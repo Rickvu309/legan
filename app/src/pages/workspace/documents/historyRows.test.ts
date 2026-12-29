@@ -89,13 +89,27 @@ test('only a saved version the server did not keep is an autosave, and a missing
   assert.equal(isAutosave({ n: 4, reason: 'agent_not_applied', applied: false, kept: false }), false)
 })
 
-test('the autosaves since the last chosen version fold into one row, the newest, and older ones stay', () => {
+test('the autosaves of one day since the last chosen version fold into one row, the newest, and older ones stay', () => {
   const auto = (n: number) => v(n, { reason: 'saved', kept: false })
   const list = [auto(7), auto(6), v(5, { reason: 'saved', kept: true }), auto(4), v(3, { author: 'legan', reason: 'agent', kept: false }), v(1)]
   assert.deepEqual(foldAutosaves(list).map(x => x.n), [7, 5, 4, 3, 1])
   assert.deepEqual(foldAutosaves([auto(2), auto(1)]).map(x => x.n), [2])
   assert.deepEqual(foldAutosaves([v(2), v(1)]).map(x => x.n), [2, 1])
   assert.deepEqual(foldAutosaves([]), [])
+})
+
+test('autosaves of several days since the last chosen version have one row for each day, and a row that holds several says how many', () => {
+  const auto = (n: number, at: string) => ({ ...v(n, { reason: 'saved', kept: false }), at })
+  const list = [auto(8, '2027-01-15T12:00:00'), auto(7, '2027-01-15T09:00:00'), auto(6, '2027-01-14T18:00:00'), auto(5, '2027-01-13T11:00:00'), auto(4, '2027-01-13T10:00:00'), v(3)]
+  assert.deepEqual(foldAutosaves(list).map(row => [row.n, row.from, historyRow(row, ctx).note]), [[8, 7, 'Show all 2'], [6, undefined, ''], [5, 4, 'Show all 2'], [3, undefined, '']])
+})
+
+test('an opened row gives way to every autosave it held, and the other days stay folded', () => {
+  const auto = (n: number, date: string) => ({ ...v(n, { reason: 'saved', kept: false }), date })
+  const list = [auto(8, 'Jan 15, 2027'), auto(7, 'Jan 15, 2027'), auto(5, 'Jan 13, 2027'), auto(4, 'Jan 13, 2027'), v(3)]
+  assert.deepEqual(foldAutosaves(list, [4]).map(row => row.n), [8, 5, 4, 3])
+  assert.deepEqual(foldAutosaves(list, [8]).map(row => [row.n, historyRow(row, ctx).number]), [[8, 'version 8'], [7, 'version 7'], [5, 'versions 4 to 5'], [3, undefined]])
+  assert.deepEqual(foldAutosaves(list, [3]).map(row => row.n), [8, 5, 3])
 })
 
 test('an autosave row carries its stored number quietly, and the folded row carries the first and the last it holds', () => {

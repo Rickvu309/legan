@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
-import { agentIssue } from '../../lib/agent/fixes.ts'
+import { agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { useDates } from './dates.ts'
 import { NOT_WINDOWS, ON_WINDOWS, agentsShown, firstShowing, folderWords, isWindows, notTakenWords, unreadyState, unusedSignIn } from './computerFacts.ts'
+import { useUnheard } from './unheard.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
@@ -94,9 +95,19 @@ export function DetailSection({ computer, ...props }: DetailProps & Omit<Compone
 const NONE: readonly AgentAccount[] = []
 const useSignIns = () => useStore(s => s.agentAccounts) ?? NONE
 
-function Agents({ computer }: { computer: Listed }) {
+function Unheard({ os }: { os: string | undefined }) {
+  return (
+    <div className="pc-agents">
+      <div className="pc-agent"><span className="pc-mark"><Badge dot tone="neutral" /></span><span>No word from this computer yet. In {isWindows({ os }) ? 'PowerShell' : 'Terminal'} there, run: {run(leganCommand('restart', os))}</span></div>
+      <div className="pc-agent pc-agent-note"><span className="pc-mark" /><span>This updates by itself. If it doesn’t, look in .legan/runner.log in your home folder there.</span></div>
+    </div>
+  )
+}
+
+function Agents({ computer, unheard }: { computer: Listed; unheard: boolean }) {
   const accounts = useAccounts()
   const signIns = useSignIns()
+  if (unheard) return <Unheard os={computer.os} />
   if (!computer.lastSeenAt) return (
     <div className="pc-agents">
       <div className="pc-agent"><span className="pc-mark"><Spinner size="sm" label="Checking" /></span><span>Checking {agentsShown({}).map(id => AGENTS[id].label).join(' and ')} on that computer…</span></div>
@@ -113,7 +124,7 @@ function Agents({ computer }: { computer: Listed }) {
         <li className="pc-agent pc-agent-note">
           <span className="pc-mark" />
           <span>
-            {notTaken ? `${notTaken.title}. ${notTaken.says} It takes the next version by itself. You don’t need to do anything.`
+            {notTaken ? `${notTaken.title}. ${notTaken.says} ${notTaken.brief}`
               : `Update available. ${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when no Legan work runs on it.${computer.updateCommand ? ' To update now, run this on it while no Legan work runs there:' : ''}`}
             {computer.updateCommand && <> <span className="pc-run"><CopyChip text={computer.updateCommand} /></span></>}
           </span>
@@ -126,6 +137,7 @@ function Agents({ computer }: { computer: Listed }) {
 const device = <Icon name="computer" size={16} />
 
 export function ComputerList({ computers = [], joining = false, joined = null, stalled = false, empty }: { computers?: Listed[]; joining?: boolean; joined?: Listed | null | undefined; stalled?: boolean; empty?: string }) {
+  const unheard = useUnheard(joining ? joined : null)
   return (
     <SettingsCard flush className="pc-list">
       {!computers.length && !joining && empty && <SettingsRow size="sm" className="pc-device pc-waiting" icon={device} label={empty} />}
@@ -137,11 +149,11 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
       {joining && (
         <div className="pc-join" role="status">
           {joined
-            ? <SettingsRow className="pc-device pc-joined" icon={device} label={joined.name}><State tone="review">Connected</State></SettingsRow>
+            ? <SettingsRow className="pc-device pc-joined" icon={device} label={joined.name}>{unheard ? <State tone="neutral">Offline</State> : <State tone="review">Connected</State>}</SettingsRow>
             : stalled
               ? <SettingsRow size="sm" className="pc-device pc-waiting" icon={device} label="Waiting for a command" />
               : <SettingsRow size="sm" className="pc-device pc-waiting" icon={<Spinner size="sm" label="Waiting" />} label="Waiting for your computer…" />}
-          <Collapse open={!!joined}>{joined && <Agents computer={joined} />}</Collapse>
+          <Collapse open={!!joined}>{joined && <Agents computer={joined} unheard={unheard} />}</Collapse>
         </div>
       )}
     </SettingsCard>

@@ -764,7 +764,7 @@ test('a computer says which newer version it doesn’t take, and why, until it r
   }
   const newest = LATEST_RUNNER_VERSION
   assert.deepEqual(await says('0.0.2'), ['0.0.2', true, undefined], 'an older runner')
-  for (const why of ['went_back', 'not_started']) {
+  for (const why of ['went_back', 'not_started', 'needs_command']) {
     const fact = { version: newest, why }
     for (const time of ['at first', 'after a restart']) assert.deepEqual(await says('0.0.2', fact), ['0.0.2', true, fact], time)
     assert.deepEqual(await says('0.0.2'), ['0.0.2', true, undefined], 'a runner that doesn’t send it clears it')
@@ -782,7 +782,7 @@ test('a computer says which newer version it doesn’t take, and why, until it r
   const command = async () => (await handle.get(account, machineId))?.updateCommand
   const installs = `curl -fsSL ${platform.config.siteOrigin}/install.sh | LEGAN_SERVER=${platform.config.siteOrigin} bash`
   for (const [fact, expected] of [
-    [undefined, installs], [{ version: '0.0.3', why: 'went_back' }, installs],
+    [{ version: newest, why: 'needs_command' }, installs], [undefined, installs], [{ version: '0.0.3', why: 'went_back' }, installs],
     [{ version: newest, why: 'went_back' }, undefined], [{ version: newest, why: 'not_started' }, undefined],
   ] as const) {
     await says('0.0.2', fact)

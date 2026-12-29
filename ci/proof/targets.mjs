@@ -140,6 +140,6 @@ export function labelOf(target) {
 
 export function slugOf(target, at) {
   const name = target.steps ? shotName(target.steps) : target.story ?? target.route ?? target.page
-  const slug = String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'target'
+  const slug = String(name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60).replace(/-+$/, '') || 'target'
   return `${String(at + 1).padStart(2, '0')}-${slug}${target.theme && target.theme !== 'light' ? `-${target.theme}` : ''}${target.width && target.width !== WIDTH.fallback ? `-${target.width}` : ''}${target.played ? '-played' : ''}`
 }

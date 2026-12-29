@@ -293,6 +293,21 @@ export const ReadyNoAnswer: Story = {
   },
 }
 
+export const ReadyNeverLooked: Story = {
+  ...page(LIST, {
+    setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: null })], [account('mach_studio', { checkedAt: ago(6) })]),
+    beforeEach: onLook(() => { throw new Error('No answer') }),
+  }),
+  name: 'Ready to build: a computer that doesn’t answer and has no last look leaves no time',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Set checks, Checks' }))
+    const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
+    await userEvent.click(how.getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(how.getByRole('status').textContent).toBe('Studio Mac didn’t answer.'))
+    await waitFor(() => expect(how.getByRole('button', { name: 'Check again' })).toBeEnabled())
+  },
+}
+
 const secondAsk = (answer: () => void) => () => {
   let asks = 0
   return onLook(() => { if (++asks === 2) answer() })()

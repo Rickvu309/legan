@@ -84,6 +84,8 @@ export function columnWidths(rows: string[][], total: number): number[] {
 
 type AnyBlock = { type: string; text?: string | undefined; rows?: string[][] | undefined }
 
+export const nextNumber = (before: number, block: { type: string; start?: number | undefined }): number => (block.type !== 'ol' ? 0 : before ? before + 1 : block.start ?? 1)
+
 const plain = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase()
 
 export function withoutTitle<B extends AnyBlock>(blocks: B[], title: string): B[] {

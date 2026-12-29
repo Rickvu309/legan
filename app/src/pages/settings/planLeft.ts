@@ -5,6 +5,26 @@ export const planCalls = {
   left: async (): Promise<PlansLeft | null> => (remote() ? api().request<PlansLeft>('GET', '/machines/left') : null),
 }
 
+const ASK_AGAIN_MS = 5 * 60_000
+
+export function followLeft(show: (left: PlansLeft | null) => void): () => void {
+  let open = true
+  let again: ReturnType<typeof setTimeout> | undefined
+  const ask = () => {
+    clearTimeout(again)
+    if (document.visibilityState !== 'visible') return
+    again = setTimeout(ask, ASK_AGAIN_MS)
+    planCalls.left().then(answer => { if (open) show(answer) }, () => {})
+  }
+  ask()
+  document.addEventListener('visibilitychange', ask)
+  return () => {
+    open = false
+    clearTimeout(again)
+    document.removeEventListener('visibilitychange', ask)
+  }
+}
+
 const NAMES: Partial<Record<string, string>> = { five_hour: 'the five-hour window', seven_day: 'the weekly window', seven_day_opus: 'the weekly Opus window', seven_day_sonnet: 'the weekly Sonnet window', seven_day_overage_included: 'the weekly window for some models' }
 const SHOWN_FIRST = Object.keys(NAMES)
 const PLANS = new Set(['claude.ai', 'chatgpt', 'oauth_token'])

@@ -159,7 +159,7 @@ export async function onCi(values, io, tokens = []) {
   for (const pair of manifest.pairs) io.out(`pair    ${lineOf(pair)}`)
   const nowhere = noPicture(manifest.pairs)
   if (nowhere.length) {
-    io.err(`${nowhere.join('\n')}\nNothing is published${pr ? ` and #${pr} is unchanged` : ''}. Check the name of each of these targets.`)
+    io.err(`${nowhere.join('\n')}\nNothing is published${pr ? ` and #${pr} is unchanged` : ''}. Check the name of ${nowhere.length === 1 ? 'this target' : 'each of these targets'}.`)
     return 1
   }
   const unmarked = notMarked(manifest.pairs)

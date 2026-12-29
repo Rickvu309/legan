@@ -18,7 +18,7 @@ On the work order, select **Review attempt 1**.
 | **Report** | The agent's own report: what it chose and why, what differs from the blueprint, what it couldn't run, what was missing on the computer, and what else it found |
 | **Tests and checks** | What Legan measured on your computer. Open a check to read its log |
 | **Built from** | The blueprint and requirement revisions, the repository and the branch |
-| The changed files | Every line that was added or removed |
+| The changed files | The lines that were added or removed. If they are too large to send, the review says how many files it shows and where the rest is. On a narrow screen, select **Files** |
 
 ## Read what the agent says
 
@@ -27,6 +27,7 @@ Everything under **Says the agent** is the agent's own words, and Legan hasn't c
 | What it says | What it means |
 | --- | --- |
 | **Done**, **Not done** or **Not sure** | What the agent thinks of this criterion |
+| **Nothing about this** | The agent's list leaves this criterion out |
 | **not found** | The agent named a file that isn't in the repository |
 | **not changed** | The file exists, but this build didn't change it |
 | **Not explained**, above the changed files | The agent changed these files but named them nowhere. Look at them first |
@@ -38,13 +39,13 @@ Attempts from before Legan asked for this list show only a short text under **Wh
 
 ## Judge the criteria
 
-Mark each criterion **Met**, **Not met** or **Unclear**. With the keyboard, <Kbd>J</Kbd> and <Kbd>K</Kbd> move, <Kbd>1</Kbd>, <Kbd>2</Kbd> and <Kbd>3</Kbd> mark, and <Kbd>M</Kbd> adds a note.
+Mark each criterion **Met**, **Not met** or **Unclear**. With the keyboard, <Kbd>J</Kbd> and <Kbd>K</Kbd> move, <Kbd>1</Kbd>, <Kbd>2</Kbd> and <Kbd>3</Kbd> mark, and <Kbd>M</Kbd> adds a note. A note without a mark counts as **Unclear**. In the changed files, <Kbd>]</Kbd> goes to the next file, <Kbd>[</Kbd> goes back, and **Go to file** finds one by name.
 
 A passed check doesn't judge a criterion for you, and neither does a [test case](/software-factory/test-the-work). Legan also points out when the agent changed a file that a check runs, because then the check may no longer test the same thing.
 
 ## See what the checks prove
 
-A green check can pass without testing the change, and a red one may have been red for weeks. So after a build Legan runs the checks once more on the code from before it, and shows what it found under **Tests and checks**.
+A green check can pass without testing the change, and a red one may have been red for weeks. So after a build Legan compares with the code from before it, and shows what it found under **Tests and checks**. If a check fails, Legan runs it on that code too, unless it already knows that it passes there. If every check passes and the build added or changed tests, Legan runs the checks on that code with only those tests.
 
 If the repository has an online check, Legan doesn't try the checks without the change, not even after you run the online ones.
 
@@ -82,7 +83,7 @@ A check that you added with `--online-check` doesn't run by itself after a build
 
 Under **Checks with the internet**, the review names the commands, and the changed files that it knows decide what runs, such as a script that a command names. Legan can't know every such file, so read the changes first. Then select **Run the online checks**. Legan runs them, and every check after them, on the computer that built the work and on the commit of this attempt. No agent starts. The results take the place of **Not run**, with the time you pressed.
 
-If the build changed a file that lists packages, such as `package.json`, you can also select **Install again and run the checks**. Legan then installs the packages of this commit and runs every check with them. It doesn't keep those packages for later attempts. The install command and your online checks can reach whatever this computer can reach.
+If the repository has an install command and the build changed a file that lists packages, such as `package.json`, you can also select **Install again and run the checks**. Legan then installs the packages of this commit and runs every check with them. It doesn't keep those packages for later attempts. The install command and your online checks can reach whatever this computer can reach.
 
 You can press until you decide. If you accept or ask for changes while the checks run, Legan stops them. If new results arrive while you decide, Legan asks you to read them first and keeps what you wrote.
 
@@ -90,10 +91,10 @@ You can press until you decide. If you accept or ask for changes while the check
 
 <Steps>
 <Step title="Select Request changes">
-Say what should change. The agent also gets the criteria you marked **Not met** or **Unclear**, and each check that didn't pass with the end of its log. You don't need to copy them.
+Say what should change. The pull request shows it too, and on a public repository anyone can read it. The agent also gets the criteria you marked **Not met** or **Unclear**, and each check that didn't pass with the end of its log. You don't need to copy them.
 </Step>
 <Step title="Add more if it helps">
-**Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Legan keeps what you type in the review, also when you close the editor or reload the page. Select **Add to the review** when the text is ready. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**.
+**Keep a lesson** saves a short rule for later work orders in this project. **Change the requirement or blueprint** suggests new text for one of them. Legan keeps what you type in the review, also when you close the editor or reload the page. Say why it should change, and select **Add to the review** when the text is ready. Neither takes effect until you confirm it on the work order with **Keep** or **Accept change**. After **Accept change**, the work order still builds from the old revision. Approve the blueprint there, then select **Use it in WO-12**, with the key of your work order.
 </Step>
 <Step title="Select Request changes again">
 The work order shows **Changes requested**. Select **Build attempt 2** when you are ready.

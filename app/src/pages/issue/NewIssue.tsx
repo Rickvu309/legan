@@ -18,10 +18,11 @@ import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './O
 import { isOutside } from './lifecycle.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
+import { useReplaced } from './useReplaced.ts'
 import { useSplitPaste } from './useSplitPaste.ts'
 import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
-import type { Doc, IssueTemplate, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
+import type { Doc, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
 
 type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
@@ -69,18 +70,19 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   const [started] = useState(() => startForm(getState().issueDrafts, opts, chosen))
   const [d, setD] = useState(() => (seed && !started.form.title ? { ...started.form, title: seed } : started.form))
   const [slot, setSlot] = useState(started.slot)
+  const { kept, applyTemplate, settle } = useReplaced(d, setD)
   const uploads = useKeptUploads(`issue:${slot}`)
   const { moveTo } = uploads
   const created = useRef(false)
   const uploaded = uploads.files.length
   useLayoutEffect(() => {
     if (created.current) return
-    const now = keptForm(getState().issueDrafts, slot, worthKeeping(d, uploaded))
+    const now = keptForm(getState().issueDrafts, slot, worthKeeping(kept, uploaded))
     update({ issueDrafts: now.drafts })
     if (now.slot === slot) return
     moveTo(`issue:${now.slot}`)
     setSlot(now.slot)
-  }, [slot, d, uploaded, moveTo])
+  }, [slot, kept, uploaded, moveTo])
   const [pop, setPop] = useState<Pop | null>(null)
   const [files, setFiles] = useState<string[]>([])
   const localFiles = available('localFiles') && !actions.canUseTools?.()
@@ -93,7 +95,10 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     return true
   }
   const [error, setError] = useState(false)
-  const office = useOffice(d.tool ?? null, change => setD(o => ({ ...o, tool: change(o.tool ?? null) })), d.tool ? allDocuments.filter(doc => !doc.kind && agentDocument(state, doc)) : NO_DOCUMENTS)
+  const office = useOffice(d.tool ?? null, change => setD(o => {
+    const now = o.tool ?? null, tool = change(now)
+    return tool === now ? o : { ...o, tool }
+  }), d.tool ? allDocuments.filter(doc => !doc.kind && agentDocument(state, doc)) : NO_DOCUMENTS)
   const title = useRef<HTMLInputElement>(null), desc = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), moreChip = useRef<HTMLButtonElement>(null), subRefs = useRef<(HTMLInputElement | null)[]>([])
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD(o => ({ ...o, [k]: v }))
   const team = teams.find(t => t.id === d.team)
@@ -152,6 +157,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     } else if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id, includeIssueInputs: true })
     if (!work) toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
+    settle()
     finishForm(slot, uploads, ready)
     onCreated()
   }
@@ -191,7 +197,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   }
 
   return {
-    office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
+    kept, applyTemplate, settle, office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
     buildShortcut, clearShortcut, stillUploading, title, desc, file, moreChip, subRefs, addSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
   }
 }
@@ -422,24 +428,16 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   ]
   const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
 
-  const clear = () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) }
+  const clear = () => { f.settle(); setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) }
   const askToClear = () => {
-    if (!worthKeeping(d, uploads.files.length + files.length + sources.length) && !text.trim()) return clear()
+    if (!worthKeeping(f.kept, uploads.files.length + files.length + sources.length) && !text.trim()) return clear()
     void confirmDialog({ title: 'Clear this form?', body: 'Everything you wrote and added here is removed. This can’t be undone.', confirm: 'Clear form', tone: 'danger', onConfirm: clear })
   }
   const teamList = teams.filter(availableTeam)
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
-  const applyTemplate = (t: IssueTemplate) => {
-    const { team: was, project: held, title: named, description, tool } = d
-    if (hasInputs(tool)) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(o => ({ ...o, team: was, project: held, title: named, description, tool })) })
-    setD(o => ({
-      ...o, ...(t.team && t.team !== o.team && { team: t.team, project: null }),
-      title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '', tool: null,
-    }))
-  }
   const templateGroups = [...teamList.filter(t => t === team), ...teamList.filter(t => t !== team), null].flatMap((g: Team | null): MenuItem[] => {
     const list = issueTemplates.filter(t => g ? t.team === g.id : !t.team)
-    return list.length ? [{ header: g ? g.name : 'Workspace' }, ...list.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate', onSelect: () => applyTemplate(t) }))] : []
+    return list.length ? [{ header: g ? g.name : 'Workspace' }, ...list.map(t => ({ id: t.id, label: t.name, icon: 'isNwTemplate', onSelect: () => f.applyTemplate(t) }))] : []
   })
 
   const tools: MenuItem[] = canDraft && actions.canUseTools?.() ? [{ header: 'Tools' }, ...toolItems(f.openTool)] : []

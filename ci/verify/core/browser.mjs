@@ -89,6 +89,8 @@ const shortPath = url => {
   return pathname.replace(/[A-Za-z0-9_-]{20,}/g, '…')
 }
 
+export const holdsName = (name, wanted) => String(name ?? '').toLowerCase().includes(wanted.toLowerCase())
+
 export async function openBrowser({ width = 1440, height = 900, scale = 2, slot = { label: 'node ci/verify.mjs drive' } } = {}) {
   await heavySlot(slot.label, { alongside: true, reason: slot.reason })
   const chrome = startChrome({ width, height })
@@ -241,11 +243,11 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   const nodesNamed = async (role, name) => {
     const { root } = await cdp.send('DOM.getDocument', { depth: 0 })
     const contains = name.startsWith('~')
-    const wanted = contains ? name.slice(1).trim().toLowerCase() : name
+    const wanted = contains ? name.slice(1).trim() : name
     let nodes
     if (contains) {
       const { nodes: all } = await cdp.send('Accessibility.getFullAXTree')
-      nodes = all.filter(n => !n.ignored && n.role?.value === role && String(n.name?.value ?? '').toLowerCase().includes(wanted))
+      nodes = all.filter(n => !n.ignored && n.role?.value === role && holdsName(n.name?.value, wanted))
     } else {
       ({ nodes } = await cdp.send('Accessibility.queryAXTree', { nodeId: root.nodeId, accessibleName: wanted, role }).catch(error => {
         if (/Could not find node/.test(error.message)) return { nodes: [] }

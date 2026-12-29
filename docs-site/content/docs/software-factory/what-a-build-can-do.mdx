@@ -30,7 +30,7 @@ No build with Codex can search the web or use connected apps, and none loads the
 
 - It uses none of the personal skills on that computer, also when the request names one.
 - It starts no helper agents.
-- That computer needs Codex 0.145 or newer, or 0.156 or newer if it is a Mac.
+- Legan first checks that Codex on that computer keeps to these limits. If it doesn't, the build stops and asks you to update Codex there. A Mac needs Codex 0.156 or newer.
 - Newer versions of Codex don't load the repository's own skills there. The agent can still read them as files.
 - A link in the repository's `.agents/skills` or `.codex/skills` must stay inside the repository. If one leads out of it, the build doesn't start.
 
@@ -45,7 +45,7 @@ Commands, your `--install` command and your checks see only these environment va
 
 The install command runs before the agent starts, on a commit of your default branch. It runs on what an agent wrote only when you select **Install again and run the checks** in the review.
 
-After a build, nothing uses the internet by itself. A check you added with `--online-check` shows as **Not run**, and so does every check after it. They run when you select **Run the online checks** in the review. If the build changed a file that lists packages, you can also select **Install again and run the checks**.
+After a build, nothing uses the internet by itself. A check you added with `--online-check` shows as **Not run**, and so does every check after it. They run when you select **Run the online checks** in the review. If the repository has an install command and the build changed a file that lists packages, you can also select **Install again and run the checks**.
 
 Both run your own commands with the internet, on the files the build changed. The review shows first which commands they are, and names the changed files that it knows decide what they do. Legan can't know every such file, so read the changes before you select either one. See [Run the online checks](/software-factory/review-and-accept#run-the-online-checks).
 
@@ -71,7 +71,7 @@ Without a working sandbox, no command runs at all. Claude Code can then only edi
 A check can still reach servers that run on the same computer, such as a local database. On Linux, only a command that runs with the internet can.
 </Callout>
 
-The copy holds the commit a build starts from. A later attempt starts from the attempt before it, and its copy also holds the commit that the first attempt started from. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
+The copy holds the commit a build starts from. That is the newest commit of your default branch. An attempt after a review starts from the files you reviewed, if they are still on that computer, and its copy also holds the commit that those files were built on. A command that reads the history, such as `git log` or `git blame`, finds no older commits.
 
 ## Your own Claude Code settings
 

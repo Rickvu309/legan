@@ -14,7 +14,7 @@ const files = readdirSync(folder).filter(name => name.endsWith('.steps'))
 const linesOf = name => readSteps(join(folder, name))
 
 test('every file of the walk parses for the stand-in and for a real agent, on a local stack and on the live site', () => {
-  assert.equal(files.length, 15)
+  assert.equal(files.length, 18)
   for (const name of files) for (const real of [false, true]) for (const live of [false, true]) assert.ok(parseSteps(forAgent(linesOf(name), real, live)).length > 3, name)
 })
 
@@ -108,11 +108,11 @@ test('a walk that waits for a notice is in daytime at every hour, summer and win
   }
 })
 
-test('on the live site every signed-in file starts at legan.app and goes to the office address before it opens a page', () => {
+test('on the live site every signed-in file starts at legan.app and goes to the address of its product before it opens a page', () => {
   const signedOut = ['home.steps', 'lab.steps', 'conversation.steps', 'sign-in-and-out.steps']
   for (const name of files.filter(file => !signedOut.includes(file))) {
     const verbs = parseSteps(forAgent(linesOf(name), true, true))
     const first = verbs.findIndex(({ verb }) => ['open', 'go'].includes(verb))
-    assert.deepEqual(verbs.slice(0, first).filter(({ verb }) => verb === 'address').map(({ at }) => at), ['office'], name)
+    assert.deepEqual(verbs.slice(0, first).filter(({ verb }) => verb === 'address').map(({ at }) => at), [name.startsWith('quickstart-factory-') ? 'factory' : 'office'], name)
   }
 })

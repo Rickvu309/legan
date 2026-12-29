@@ -82,7 +82,7 @@ export function agentCallsSince(scratch, since, runner = null) {
   })).filter(call => call?.filesAtStart && call.at >= since).sort((a, b) => a.at.localeCompare(b.at))
 }
 
-export function createDriver({ page, site: home, apps = null, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, model = null, cookieFile = null, note = () => {}, timeout = 8000, downloadWait = 30_000 }) {
+export function createDriver({ page, site: home, apps = null, dir, downloads, account, control, live, saveAccount, scratch = null, agent = null, model = null, cookieFile = null, newEmail = null, askCode = null, note = () => {}, timeout = 8000, downloadWait = 30_000, codeWait = 20_000 }) {
   const began = new Date().toISOString()
   const addresses = { site: home, ...apps }
   let site = home
@@ -294,9 +294,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
     await fillNode(await onScreen('textbox', 'Email address', 15_000), address)
     await page.pointer(await onScreen('button', 'Continue with email'))
     const codeBox = await onScreen('textbox', 'Sign-in code', 15_000)
-    const { code, seen: mails } = await ask('/mail/code', { to: address, after: seen.mail.get(address) ?? 0 })
-    seen.mail.set(address, mails)
-    await fillNode(codeBox, code)
+    await fillNode(codeBox, await codeFor(address))
     const landed = async () => (await unlessLeaving(() => page.js(APP_READY))) || (await page.find('textbox', 'Workspace name', 0)) || (await unlessLeaving(() => page.js(TEXT_LEFT)))
     await waitFor(async () => (await landed()) || (await page.find('button', 'Continue', 0)), 'the code to be taken', 20_000)
     if (!(await landed())) {
@@ -316,6 +314,29 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       link = links[0]
       return { picked: `"${subject}" links to ${new URL(link).origin}${new URL(link).pathname}` }
     } }
+  }
+  const codeFor = async address => {
+    if (live) {
+      if (!askCode) throw new Error('{code} on the live site needs --new-email')
+      return askCode(address)
+    }
+    const { code, seen: mails } = await ask('/mail/code', { to: address, after: seen.mail.get(address) ?? 0 })
+    seen.mail.set(address, mails)
+    return code
+  }
+  const TYPED = {
+    '{email}': () => mine('{email}'),
+    '{new-email}': () => {
+      if (live && !newEmail) throw new Error('{new-email} on the live site needs --new-email <address>')
+      Object.assign(account, { email: live ? newEmail : `owner-${randomBytes(4).toString('hex')}@verify-legan.test`, slug: null, session: null })
+      return account.email
+    },
+    '{code}': () => codeFor(mine('{code}')),
+    '{new-workspace}': () => `Harbour Desk ${randomBytes(3).toString('hex')}`,
+    '{bot-token}': async () => {
+      if (live) throw new Error('{bot-token} needs the local stack')
+      return (await ask('/telegram/token', {})).token
+    },
   }
   const signIn = async (email, list = null) => {
     const address = email || `owner-${randomBytes(4).toString('hex')}@verify-legan.test`
@@ -367,10 +388,10 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
   const codeInDialog = async () => {
     let code = null
     await waitFor(async () => {
-      const command = await page.js('[...document.querySelectorAll("[role=dialog] pre, [role=dialog] code, [role=dialog] input, [role=dialog] textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
+      const command = await page.js('[...(document.querySelector("[role=dialog]") ?? document.querySelector("main") ?? document.body).querySelectorAll("pre, code, input, textarea")].map(e => e.value || e.innerText || "").find(t => t.includes("LEGAN_CODE=")) || ""')
       code = /LEGAN_CODE=([A-Z0-9]+)/.exec(command)?.[1]
       return !!code
-    }, 'the code').catch(() => { throw new Error('no LEGAN_CODE in the open dialog; open Add computer first') })
+    }, 'the code').catch(() => { throw new Error('no LEGAN_CODE in the open dialog or on the page; open Add computer first') })
     return code
   }
 
@@ -411,6 +432,18 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         await enter(who)
         return
       }
+      case 'signed-in': {
+        mine('signed-in')
+        await waitFor(() => unlessLeaving(() => page.js(APP_READY)), 'the app to draw', 20_000)
+        await page.quiet()
+        account.slug = (await page.js('location.pathname')).split('/')[1]
+        account.session = (await page.session(home)) ?? (await page.session(site))
+        if (!account.session) throw new Error('the app is open and the browser holds no session')
+        saveAccount(account)
+        await takeBaseline()
+        return { picked: `workspace ${account.slug}` }
+      }
+      case 'may-build': return ask('/may-build', { email: mine('may-build') })
       case 'mail-later': return ask('/mail/later', { to: step.email ?? mine('mail-later') })
       case 'signed-out': {
         const at = address(step.at)
@@ -513,16 +546,26 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
       case 'find-later': await onScreen(step.role, step.name, Math.max(timeout, 60_000)); return
       case 'find-no': await absent(step.role, step.name, step.scope); return
       case 'fill': {
-        let text = step.text === '{email}' ? mine('{email}') : step.text
-        if (text === '{bot-token}') {
-          if (live) throw new Error('{bot-token} needs the local stack')
-          text = (await ask('/telegram/token', {})).token
-        }
-        await fillNode(await onScreen(step.role, step.name, timeout, step.scope), text)
+        const slot = Object.hasOwn(TYPED, step.text) ? TYPED[step.text] : null
+        const field = await onScreen(step.role, step.name, timeout, step.scope)
+        await fillNode(field, slot ? await slot() : step.text)
+        if (step.text === '{code}') await waitFor(async () => !(await page.find(step.role, step.name, 0)), 'the page to take the code', codeWait).catch(async error => {
+          const left = await page.find(step.role, step.name, 0)
+          if (left) await fillNode(left, '')
+          throw error
+        })
         return
       }
       case 'type': await page.cdp.send('Input.insertText', { text: step.text }); return
       case 'press': await page.press(step.keys); await page.quiet(); return
+      case 'unless-seen': {
+        const { inner } = step
+        let seen = false
+        const asked = async () => (await resolveAll(inner.role, inner.name, inner.scope)).ids.length > 0
+        await waitFor(async () => (seen = (await page.text()).includes(step.text)) || asked(), `"${step.text}" on the page or ${inner.role} "${inner.name}"`)
+        if (seen) return { picked: `not needed: the page holds "${step.text}"` }
+        return act(inner)
+      }
       case 'twice': {
         const { inner } = step
         const id = inner.verb === 'click' && await onScreen(inner.role, inner.name, timeout, inner.scope)

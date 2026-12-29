@@ -17,6 +17,8 @@ const UNFINISHED = 'Didn’t finish uploading. Attach it again.'
 
 export const toolOf = (draft: ToolDraft | null | undefined): OfficeTool | undefined => OFFICE_TOOLS.find(tool => tool.id === draft?.id)
 export const takes = (input: OfficeToolInput, kind: OfficeToolInput['takes'][number]): boolean => input.takes.includes(kind)
+const WORDS = new Set(OFFICE_TOOLS.flatMap(tool => tool.inputs).filter(input => takes(input, 'text')).map(input => input.id))
+export const isWords = (id: string): boolean => WORDS.has(id)
 export const valueOf = (draft: ToolDraft, input: OfficeToolInput): string => draft.values[input.id] ?? (input.start === undefined ? '' : String(input.start))
 
 export const pastedInto = (draft: ToolDraft | null | undefined): OfficeToolInput | undefined => toolOf(draft)?.inputs.find(input => takes(input, 'text') && takes(input, 'file'))

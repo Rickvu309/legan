@@ -177,9 +177,14 @@ test('a problem Legan doesn’t know, or a word every object answers to, is said
 })
 
 test('a computer that doesn’t take a newer version names both and why, and any other computer says nothing about it', () => {
-  const words = (why: 'went_back' | 'not_started') => Object.values(notTakenWords({ runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why } })!)
-  assert.deepEqual(words('went_back'), ['Back on an earlier version', 'Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170.'])
-  assert.deepEqual(words('not_started'), ['The new version didn’t start', 'Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170.'])
+  const words = (why: NonNullable<Computer['notTaken']>['why']) => {
+    const { title, says, next, brief } = notTakenWords({ runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why } })!
+    return [title, says, next, brief]
+  }
+  const alone = ['It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.', 'It takes the next version by itself. You don’t need to do anything.']
+  assert.deepEqual(words('went_back'), ['Back on an earlier version', 'Runner 0.2.171 didn’t stay running here, so this computer went back to 0.2.170.', ...alone])
+  assert.deepEqual(words('not_started'), ['The new version didn’t start', 'Runner 0.2.171 didn’t start when this computer tried it, so it stays on 0.2.170.', ...alone])
+  assert.deepEqual(words('needs_command'), ['This update needs a command', 'Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself.', 'To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.', 'To update, run this on it while no Legan work runs there:'])
   for (const computer of [{}, { runnerVersion: '0.2.170' }, { runnerVersion: null, notTaken: { version: '0.2.171', why: 'went_back' as const } }]) assert.equal(notTakenWords(computer), null)
 })
 
@@ -192,6 +197,7 @@ test('an update names the command only when there is one, and a version this com
   })
   assert.deepEqual(updateWords({ runnerVersion: null }), { title: 'Update available', text: BY_ITSELF })
   for (const why of ['went_back', 'not_started'] as const) assert.doesNotMatch(updateWords({ runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why } }).text, /command|To update/)
+  assert.match(updateWords({ runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why: 'needs_command' }, updateCommand }).text, /run this command on it while no Legan work runs there\. Until then/)
 })
 
 test('a reason that this page doesn’t know, or a word every object answers to, reads like an update without a reason', () => {

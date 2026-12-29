@@ -125,3 +125,9 @@ test('another chart kind counts as a change in the history', () => {
   assert.notEqual(changeCount(diffBlocks([chart('bar')], [chart('line')])), 0)
   assert.notEqual(changeCount(diffBlocks([chart('bar')], [chart('bar', '2')])), 0)
 })
+
+test('a list that only starts at another number is a change, and the same start is none', () => {
+  const step = (start?: number): Block => ({ id: 'a', type: 'ol', ...(start && { start }), text: 'Water the plants' })
+  assert.deepEqual(diffBlocks([step()], [step(2)]).map(e => e.kind), ['changed'])
+  assert.equal(changeCount(diffBlocks([step(2)], [step(2)])), 0)
+})

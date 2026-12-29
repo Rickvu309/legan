@@ -5,8 +5,8 @@ import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import { AGENTS, AGENT_IDS, knowsAgent } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
-import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
-import { RowMenu, confirmDialog, setIn } from './kit.tsx'
+import { Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
+import { RowMenu, confirmDialog } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { namesApart, readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { accountRefusal, accountView, noAccountView } from '../../lib/accounts/accountStates.ts'
@@ -120,25 +120,12 @@ function NoAccount({ computer }: { computer: Computer }) {
   )
 }
 
-const WAITS: ReadonlySet<AgentAccount['state']> = new Set(['disconnected', 'changed'])
-
-export function AllOn({ accounts }: { accounts: readonly AgentAccount[] }) {
-  const factory = useStore(s => s.settings.features?.factory)
-  if (!factory || factory.accountsOnSeen || accounts.some(account => WAITS.has(account.state))) return null
-  return (
-    <Banner className="pc-all-on" onDismiss={() => setIn('features', { factory: { ...factory, accountsOnSeen: true } })}>
-      Every sign-in on your computers is on now, also ones you had disconnected. Disconnect any you don’t want used.
-    </Banner>
-  )
-}
-
 export function ComputerAccounts({ computer }: DetailProps) {
   const accounts = useStore(s => s.agentAccounts)
   const own = accounts?.filter(a => a.machine === computer.id && !notHereYet(computer, a.agent)) ?? []
   return (
     <>
       <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. Legan doesn’t send the sign-in to its server.">
-        {own.length > 0 && <AllOn accounts={accounts!} />}
         <SettingsCard flush>
           {own.length === 0
             ? <NoAccount computer={computer} />

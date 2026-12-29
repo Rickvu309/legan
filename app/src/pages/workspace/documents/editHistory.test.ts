@@ -142,3 +142,14 @@ test('a number typed in a chart is one step, and another cell or a pause starts 
   while (history.canUndo) undone.push(history.undo(undone.at(-1)!)!.blocks)
   assert.deepEqual(undone.map(([block]) => block!.rows[1]!.slice(1)), [['12', '56'], ['12', '5'], ['12', ''], ['7', '']])
 })
+
+test('Undo gives a numbered list back with the number it started at, or without one', () => {
+  const history = createEditHistory<B & { start?: number }>(() => 0)
+  const old = [p('a', 'Water the plants', 'ol')]
+  const counted = [{ ...old[0]!, start: 2 }]
+  const text = [p('a', 'Water the plants')]
+  history.note(old, counted)
+  history.note(counted, text)
+  assert.equal(JSON.stringify(history.undo(text)!.blocks), '[{"id":"a","type":"ol","text":"Water the plants","start":2}]')
+  assert.equal(JSON.stringify(history.undo(counted)!.blocks), '[{"id":"a","type":"ol","text":"Water the plants"}]')
+})

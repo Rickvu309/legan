@@ -7,23 +7,17 @@ import { leganCommand } from '../../lib/agent/fixes.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { Button, CodeBlock, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
 import { accountView, keyExpired, noAccountView, sourcesOf, type Source } from '../../lib/accounts/accountStates.ts'
-import { AllOn, useAccountChoice } from './accounts.tsx'
+import { useAccountChoice } from './accounts.tsx'
 import { State } from './computerList.tsx'
 import { agentsShown, asksSignIn, commandsByItself, commandsFor, problemOf } from './computerFacts.ts'
 import { RowMenu } from './kit.tsx'
-import { hasPlan, leftLines, planCalls } from './planLeft.ts'
+import { followLeft, hasPlan, leftLines } from './planLeft.ts'
 import './computer.css'
 
 function usePlansLeft(accounts: readonly AgentAccount[]): PlansLeft | null {
   const [left, setLeft] = useState<PlansLeft | null>(null)
   const checked = accounts.map(account => account.checkedAt).join()
-  useEffect(() => {
-    let live = true
-    const read = () => { if (document.visibilityState === 'visible') planCalls.left().then(answer => { if (live) setLeft(answer) }, () => {}) }
-    read()
-    document.addEventListener('visibilitychange', read)
-    return () => { live = false; document.removeEventListener('visibilitychange', read) }
-  }, [checked])
+  useEffect(() => followLeft(setLeft), [checked])
   return left
 }
 
@@ -91,7 +85,6 @@ export function MySources() {
     <SettingsSection className="s-section" title="My AI" actions={holdsMore && seen.length > 0 && (
       <Button ref={choice.control} size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Sign-in commands'}</Button>
     )}>
-      {sources.length > 0 && <AllOn accounts={accounts} />}
       {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} left={left} />)}</SettingsCard>}
       {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label={byItself ? 'Account not known yet' : 'No account found'} description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : lost ? `${lost.title}. ${lost.text}` : byItself ?? 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
       {signsIn.map(({ computer, agents }) => <SignIn key={computer.id} computer={computer} agents={agents} accounts={accounts} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}

@@ -4,7 +4,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { faultOf, skippedOrFailed } from '../install/check.mjs'
+import { faultOf, serveFiles } from '../install/check.mjs'
+import { skippedOrFailed } from '../install/sandbox-tests.mjs'
 
 test('a check that ends well without its closing line did not run', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-install-check-test-'))
@@ -36,4 +37,15 @@ test('a sandbox test that was skipped, failed or never ran fails the check, and 
   assert.deepEqual(skippedOrFailed({ status: null, signal: 'SIGKILL', stdout: '' }, source).problems, ['it ended with SIGKILL', '0 of 2 tests passed'])
   assert.deepEqual(skippedOrFailed({ status: 0, signal: null, stdout: '' }, '').problems, ['the file holds 0 tests, and this check expects 1'])
   assert.deepEqual(skippedOrFailed({ status: 0, signal: null, stdout: 'ok 1 - one\nok 2 - two' }, source, 3).problems, ['the file holds 2 tests, and this check expects 3'])
+})
+
+test('the server of the install check answers a broken address with 400 and still serves the next file', { timeout: 10_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-install-check-test-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'one 1.txt'), 'One')
+  const server = await serveFiles()
+  t.after(() => server.close())
+  server.use(dir)
+  for (const path of ['/%', '/%E0%A4', '/%00']) assert.equal((await fetch(server.url + path, { signal: AbortSignal.timeout(5_000) })).status, 400, path)
+  assert.equal(await (await fetch(server.url + '/one%201.txt')).text(), 'One')
 })

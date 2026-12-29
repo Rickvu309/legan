@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { pageRequest } from './page-request.mjs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { extname, join, resolve, sep } from 'node:path'
@@ -7,7 +8,7 @@ import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
-import { settleVisuals } from './settle.mjs'
+import { iconsDrawn, settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
 import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
 
@@ -27,13 +28,12 @@ const roles = Object.values(looks).flatMap(look => look.roles)
 const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null
 
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain' }
-const server = createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+const server = createServer(pageRequest(async (path, res) => {
   const file = resolve(join(root, path === '/' ? 'index.html' : path))
   if (!file.startsWith(root + sep) && file !== root) { res.writeHead(403); return res.end() }
   try { const body = await readFile(file); res.writeHead(200, { 'content-type': types[extname(file)] || 'application/octet-stream', ...keepBuilt(path) }); res.end(body) }
   catch { res.writeHead(404); res.end() }
-})
+}))
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const origin = `http://127.0.0.1:${server.address().port}`
 
@@ -358,6 +358,7 @@ async function probeStory(tab, s) {
   if (res.error || res.play || res.timeout) return { ...r, owned: true }
   if (r.section === 'Pages') {
     try {
+      await tab.evaluate(`(${iconsDrawn})()`)
       const unsettled = await tab.evaluate(`(${settleVisuals})()`)
       if (unsettled) throw new Error(unsettled)
       const p = await tab.evaluate(`${parity}(${JSON.stringify(s.id)})`)

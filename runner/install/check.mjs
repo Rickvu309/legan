@@ -9,20 +9,35 @@ import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { capture } from '../checks.mjs'
 import { WALL_PATH } from '../grok-wall.mjs'
-import { contained, sandboxState } from '../sandbox.mjs'
+import { contained } from '../sandbox.mjs'
 import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
 import { EMAIL, fakeGrok } from '../test/fake-grok.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { buildInstall } from './build.mjs'
 import { faultLines } from './codex-turn.mjs'
+import { letSandboxStart } from './let-sandbox-start.mjs'
+import { inTurn } from './sandbox-tests.mjs'
 
 const TYPES = { '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.json': 'application/json', '.mjs': 'text/javascript' }
 const sleep = ms => new Promise(ok => setTimeout(ok, ms))
 
+function pathOf(address) {
+  try {
+    const path = decodeURIComponent(new URL(address, 'http://x').pathname)
+    return path.includes('\0') ? null : path
+  } catch {
+    return null
+  }
+}
+
 export function serveFiles() {
   let root = null
   const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+    const path = pathOf(req.url)
+    if (path === null) {
+      res.writeHead(400)
+      return res.end('not an address')
+    }
     const truncated = path.startsWith('/truncated/')
     const file = join(root, truncated ? path.slice('/truncated'.length) : path)
     if (!file.startsWith(root) || !existsSync(file) || !statSync(file).isFile()) {
@@ -115,17 +130,6 @@ function showLogins() {
     const { stdout, stderr, error } = spawnSync('loginctl', ['--no-pager', ...args], { encoding: 'utf8' })
     console.log(`\n--- loginctl ${args.join(' ')}\n${error?.message ?? (stdout + stderr).trim()}`)
   }
-}
-
-export function skippedOrFailed({ status, signal, stdout }, source, least = 1) {
-  const wanted = source.match(/^test\(/gm)?.length ?? 0
-  const said = stdout.split('\n').filter(line => /^(?:not )?ok \d+ - /.test(line))
-  const passed = said.filter(line => line.startsWith('ok ') && !/ # (?:SKIP|TODO)\b/i.test(line))
-  const problems = said.filter(line => !passed.includes(line))
-  if (status !== 0) problems.push(`it ended with ${status ?? signal}`)
-  if (passed.length !== wanted) problems.push(`${passed.length} of ${wanted} tests passed`)
-  if (wanted < least) problems.push(`the file holds ${wanted} tests, and this check expects ${least}`)
-  return { problems, passed: passed.length }
 }
 
 export function faultOf(file, closing, { args = [], env = process.env } = {}) {
@@ -442,12 +446,7 @@ async function main() {
         await eventually(() => pid() && pid() !== before, 'the new runner process')
       }
       await step('without Grok Build the service names none, also where its sandbox can start', async () => {
-        const { fix = [] } = await sandboxState({ path: WALL_PATH }) ?? {}
-        if (fix.length) {
-          const setup = spawnSync('bash', ['-ec', ['sudo apt-get update -q', ...fix].join('\n')], { encoding: 'utf8' })
-          assert.equal(setup.status, 0, setup.stdout + setup.stderr)
-        }
-        assert.equal(await sandboxState({ path: WALL_PATH }), null)
+        await letSandboxStart({ path: WALL_PATH })
         await grokNotNamed({ backend, machineId })
       })
       for (const [where, folder, prepare] of [
@@ -671,8 +670,8 @@ async function main() {
       const tools = join(work, 'tools')
       const installPrograms = async () => {
         if (existsSync(tools)) return
-        const { fix = [] } = await sandboxState() ?? {}
-        const setup = spawnSync('bash', ['-ec', [...(fix.length ? ['sudo apt-get update -q', ...fix] : []), 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3'].join('\n'), '-', tools], { encoding: 'utf8' })
+        await letSandboxStart()
+        const setup = spawnSync('bash', ['-ec', 'npm install --silent --no-audit --no-fund --prefix "$1" @anthropic-ai/claude-code@2.1.347 @openai/codex@0.177.3', '-', tools], { encoding: 'utf8' })
         assert.equal(setup.status, 0, setup.stdout + setup.stderr)
       }
       const lentCodex = () => {
@@ -756,23 +755,22 @@ async function main() {
         assert.equal(readFileSync(join(folder, 'users'), 'utf8'), readFileSync('/etc/passwd', 'utf8'))
         console.log(`Tested with the sandbox on: a command sees ${names.length} names in /etc`)
       })
-      const inSandbox = (name, least) => {
-        const file = join(import.meta.dirname, '../test', name)
-        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL' })
-        const { problems, passed } = skippedOrFailed(check, readFileSync(file, 'utf8'), least)
-        if (problems.length) console.log(check.stdout + check.stderr)
-        assert.deepEqual(problems, [])
-        return passed
-      }
+      const inSandbox = inTurn([
+        ...(groups.includes('sources') ? ['tests-sandbox', ...(process.platform === 'linux' ? ['grok-wall', 'grok-program', 'grok-stop'] : [])] : []),
+        ...(groups.includes('build') ? ['linked-sandbox'] : []),
+      ], (args, timeout) => spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...args], { encoding: 'utf8', timeout, killSignal: 'SIGKILL' }))
       await step('the commands of a test run stay inside their own copy', async () => {
-        console.log(`Tested with the sandbox on, the commands of a test run: ${inSandbox('tests-sandbox.test.mjs', 2)} tests passed, 0 skipped`)
+        console.log(`Tested with the sandbox on, the commands of a test run: ${inSandbox('tests-sandbox')}`)
       })
-      if (process.platform === 'linux' && existsSync(join(import.meta.dirname, '../grok-wall.mjs'))) await step('Grok Build stays inside its wall', async () => {
-        console.log(`Tested with the sandbox on, the wall of Grok Build: ${inSandbox('grok-wall.test.mjs', 24)} tests passed, 0 skipped`)
+      if (process.platform === 'linux') await step('Grok Build stays inside its wall', async () => {
+        console.log(`Tested with the sandbox on, the wall of Grok Build: ${inSandbox('grok-wall')}`)
+      })
+      if (process.platform === 'linux') await step('no command replaces a program that Legan starts, and a runner that stops lets the check of Grok Build end', async () => {
+        for (const name of ['grok-program', 'grok-stop']) console.log(`Tested with the sandbox on, ${name}: ${inSandbox(name)}`)
       })
       group = 'build'
       await step("a build works when Legan's folder is reached through a link", async () => {
-        console.log(`Tested with the sandbox on, a build through a link: ${inSandbox('linked-sandbox.test.mjs', 4)} tests passed, 0 skipped`)
+        console.log(`Tested with the sandbox on, a build through a link: ${inSandbox('linked-sandbox')}`)
       })
     }
 

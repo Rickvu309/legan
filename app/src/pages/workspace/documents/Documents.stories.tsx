@@ -1988,7 +1988,7 @@ const readingSlides = () => [
   slideFrom({ layout: 'section', title: 'The evidence', body: 'Three pilot kiosks ran for six months' }, 'rd-3'),
   slideFrom({
     layout: 'chart', title: 'Daily cups grew every month of the pilot', body: 'March passed the break-even line of 1,100 cups a day',
-    chart: { label: 'Cups a day, three kiosks', unit: '', series: [{ label: 'Jan', value: 820 }, { label: 'Feb', value: 1010 }, { label: 'Mar', value: 1240 }, { label: 'Apr E', value: 1380 }] },
+    chart: { label: 'Cups a day, three kiosks', unit: '', series: [{ label: 'Jan', value: 820 }, { label: 'Feb', value: 1010 }, { label: 'Mar', value: 1240 }, { label: 'Apr 2027E', value: 1380 }] },
     source: 'Source: point of sale export, January to March 2027',
   }, 'rd-4'),
   slideFrom({

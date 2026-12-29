@@ -12,7 +12,7 @@ const inline = { id, text, html: text.optional(), by }
 const Paragraph = z.strictObject({ type: z.literal('p'), ...inline })
 const Heading = z.strictObject({ type: z.literal('h'), level: z.literal([1, 2, 3]).optional(), ...inline })
 const Bullet = z.strictObject({ type: z.literal('li'), ...inline })
-const Numbered = z.strictObject({ type: z.literal('ol'), ...inline })
+const Numbered = z.strictObject({ type: z.literal('ol'), start: z.int().min(2).max(LIMITS.listStart).optional(), ...inline })
 const Check = z.strictObject({ type: z.literal('check'), done: z.boolean(), ...inline })
 const Quote = z.strictObject({ type: z.literal('quote'), ...inline })
 const Callout = z.strictObject({ type: z.literal('callout'), ...inline })
@@ -33,7 +33,13 @@ const DocLink = z.strictObject({ type: z.literal('doc'), id, ref: id, by })
 
 const BlockSchema = z.discriminatedUnion('type', [Paragraph, Heading, Bullet, Numbered, Check, Quote, Callout, Code, Table, Picture, IssueLink, DocLink])
 
-const documentBody = z.array(BlockSchema).max(LIMITS.blocks).superRefine((blocks, ctx) => {
+function startOnlyOnSteps(block: unknown): unknown {
+  if (typeof block !== 'object' || block === null || !('start' in block) || ('type' in block && block.type === 'ol')) return block
+  const { start: _start, ...rest } = block
+  return rest
+}
+
+const documentBody = z.array(z.preprocess(startOnlyOnSteps, BlockSchema)).max(LIMITS.blocks).superRefine((blocks, ctx) => {
   const seen = new Map<string, number>()
   blocks.forEach((b, i) => {
     const first = seen.get(b.id)

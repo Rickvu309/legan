@@ -172,16 +172,18 @@ async function main() {
     return child
   }
 
-  const write = async (text, values) => {
+  const query = async (text, values) => {
     const { Client } = createRequire(join(repo, 'server/package.json'))('pg')
     const db = new Client({ connectionString: pg.url })
     await db.connect()
     try {
-      return (await db.query(text, values)).rowCount
+      return await db.query(text, values)
     } finally {
       await db.end()
     }
   }
+  const write = async (text, values) => (await query(text, values)).rowCount
+  const read = async (text, values) => (await query(text, values)).rows
   const leganLinks = body => {
     const mine = new Set([site.origin, ...Object.values(site.apps ?? {})])
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))
@@ -207,6 +209,14 @@ async function main() {
       const account = listed[list].pop()
       if (!account) return { error: `all ${LISTED} accounts on the ${list} list are taken; start a new stack` }
       if (!(await write('insert into identity_accounts (id, email, created_at) values ($1, $2, now()) on conflict do nothing', [account, email]))) return { error: `${email} has an account already; only a new one can be put on the list` }
+      return { account }
+    },
+    'POST /may-build': async ({ email }) => {
+      const account = (await read('select id from identity_accounts where email = $1', [email]))[0]?.id
+      if (!account) return { error: `${email} has no account yet` }
+      await server.stop('SIGTERM')
+      server.set({ FACTORY_BUILDERS: [...listed.builder, account].join(',') })
+      await server.start()
       return { account }
     },
     'POST /move': async ({ to, next, app, state }) => {

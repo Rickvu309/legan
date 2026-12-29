@@ -196,7 +196,8 @@ export async function readWord(bytes: Uint8Array): Promise<WordFile> {
     if (!format || !text) throw new UnknownWordPart(`w:num ${number}`)
     if (value(format) === 'bullet') return value(text)
     if (value(format) !== 'decimal') return unknown(format)
-    const n = (counted.get(number) ?? 0) + 1
+    const from = child(level, 'w:start')
+    const n = (counted.get(number) ?? (from ? Number(value(from)) : 1) - 1) + 1
     counted.set(number, n)
     return value(text).replace('%1', String(n))
   }

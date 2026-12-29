@@ -1,6 +1,7 @@
 import type { Block, Criterion } from '../../../../../shared/index.ts'
 import { changeCount, diffBlocks, diffWords } from './docDiff.ts'
 import type { BlockEntry } from './docDiff.ts'
+import { nextNumber } from './docxText.ts'
 
 export type RevisionContent = { title: string; body: Block[]; criteria: Criterion[] }
 
@@ -61,7 +62,7 @@ export function numbersOf(entries: readonly BlockEntry[]): (number | undefined)[
   let count = 0
   return entries.map(({ kind, block }) => {
     if (kind === 'removed') return undefined
-    count = block.type === 'ol' ? count + 1 : 0
+    count = nextNumber(count, block)
     return count || undefined
   })
 }
