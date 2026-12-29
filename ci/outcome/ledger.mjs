@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs'
-import { createServer } from 'node:net'
+import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from 'node:fs'
+import { createServer, connect } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 
 export const MARGIN = 0.4
 
@@ -56,13 +58,38 @@ export function openLedger(path, limit) {
 }
 
 export function holdLock(name) {
-  const address = `\0legan-outcome-${createHash('sha256').update(name).digest('hex').slice(0, 32)}`
+  const hash = createHash('sha256').update(name).digest('hex').slice(0, 32)
+  const address = process.platform === 'linux' ? `\0legan-outcome-${hash}` : join(tmpdir(), `legan-outcome-${hash}.sock`)
   return new Promise((ok, fail) => {
-    const server = createServer(socket => socket.destroy())
-    server.once('error', error => (error.code === 'EADDRINUSE' ? ok(null) : fail(error)))
-    server.listen(address, () => {
-      server.unref()
-      ok(() => server.close())
-    })
+    const listen = left => {
+      const server = createServer(socket => socket.destroy())
+      server.once('error', error => {
+        if (error.code !== 'EADDRINUSE' && error.code !== 'EEXIST') return fail(error)
+        if (process.platform === 'linux' || left === 0) return ok(null)
+        const probe = connect(address)
+        probe.once('connect', () => {
+          probe.destroy()
+          ok(null)
+        })
+        probe.once('error', () => {
+          try {
+            unlinkSync(address)
+          } catch {}
+          listen(left - 1)
+        })
+      })
+      server.listen(address, () => {
+        server.unref()
+        ok(() => {
+          server.close()
+          if (process.platform !== 'linux') {
+            try {
+              unlinkSync(address)
+            } catch {}
+          }
+        })
+      })
+    }
+    listen(1)
   })
 }

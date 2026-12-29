@@ -35,13 +35,25 @@ export function parts(files, count, platform = process.platform) {
   return all.map(part => part.files)
 }
 
-const marked = () => process.platform !== 'linux' ? [] : readdirSync('/proc').filter(name => /^\d+$/.test(name)).filter(pid => {
-  try {
-    return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`${MARK}=${process.pid}`)
-  } catch {
-    return false
+const marked = () => {
+  const mark = `${MARK}=${process.pid}`
+  if (process.platform === 'linux') {
+    return readdirSync('/proc').filter(name => /^\d+$/.test(name)).filter(pid => {
+      try {
+        return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(mark)
+      } catch {
+        return false
+      }
+    }).map(Number)
   }
-}).map(Number)
+  if (process.platform !== 'darwin') return []
+  try {
+    return execFileSync('ps', ['eww', '-ax'], { encoding: 'utf8', maxBuffer: 2 ** 26, stdio: ['ignore', 'pipe', 'ignore'] })
+      .split('\n').filter(line => line.includes(mark)).map(line => Number(line.trim().split(/\s+/)[0])).filter(pid => pid > 0)
+  } catch {
+    return []
+  }
+}
 
 function endWithChildren(pids) {
   if (process.platform === 'win32') {

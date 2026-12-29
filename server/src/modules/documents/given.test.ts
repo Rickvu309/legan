@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { SessionActivity } from '../../../../shared/index.ts'
+import type { SessionActivity, VersionChecks } from '../../../../shared/index.ts'
 import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -9,7 +9,9 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { runs, type RunsHandle } from '../runs/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
+import { keepGiven } from './given.ts'
 import { documents, type DocumentsHandle } from './index.ts'
+import { docState } from './store.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }
 const RULES = 'documents/Shop rules.md'
@@ -73,7 +75,7 @@ async function setup(t: TestContext) {
   }
   const doc = async (id: string) => (await h.records.get<string>(accountId, 'documents', id))?.data ?? {}
   const textOf = async (id: string) => ((await doc(id))['body'] as { text: string }[]).map(block => block.text).join('|')
-  const versions = async (id: string) => ((await (await app.request(`/api/documents/${id}/versions`, { headers })).json()) as { versions: { n: number; reason: string; why: string | null }[] }).versions
+  const versions = async (id: string) => ((await (await app.request(`/api/documents/${id}/versions`, { headers })).json()) as { versions: { n: number; reason: string; why: string | null; checks: VersionChecks | null }[] }).versions
   const live = async () => (await h.records.list(accountId, 'documents')).filter(record => !record.deleted && !record.data?.['sample']).map(record => record.id).toSorted()
   const session = async (id = 'ses-1') => (await h.records.get<string>(accountId, 'agentSessions', id))?.data as { document: string | null; documents: string[]; activities: SessionActivity[] }
   const told = async (id?: string) => (await session(id)).activities.filter(entry => 'about' in entry && entry.about === 'result').map(entry => entry.body)
@@ -170,6 +172,21 @@ test('a file that is saved again with the same text makes no version', async t =
   await s.finish(spec, { [RULES]: `${await s.read(spec, RULES)}\n\n` })
   assert.deepEqual((await s.versions('doc-rules')).length, 0)
   assert.deepEqual(await s.told(), ['Legan didn’t change “Shop rules”.'])
+})
+
+test('a document that a one-page tool changed has its pages counted, and one that it left as it was has not', async t => {
+  const s = await setup(t)
+  const uncountable = body('会议')
+  await s.write('documents', 'doc-names', 'put', { title: 'Names', body: uncountable })
+  await s.write('documents', 'doc-lease', 'put', { title: 'Lease', body: body('Point 1 on the lease.') })
+  const { run, spec } = await s.start({ tool: { id: 'one-page-brief' }, message: 'Reader: Board', sources: ['doc-names', 'doc-lease'] })
+  const docs = (await Promise.all(['doc-names', 'doc-lease'].map(async id => docState(await s.records.get(s.accountId, 'documents', id))))).filter(doc => doc !== null)
+  await keepGiven(s.platform.db, s.accountId, { runId: run.id, sessionId: 'ses-1' }, docs, docs.map(doc => ({ doc, path: `documents/${doc.title}.md` })), s.platform.clock.now())
+  const long = Array.from({ length: 50 }, (_, i) => `Point ${i + 1} on the lease.`).join('\n\n')
+  await s.finish(spec, { 'documents/Names.md': `${uncountable.map(({ text }) => text).join('\n\n')}\n`, 'documents/Lease.md': `${long}\n` })
+  assert.deepEqual(await s.versions('doc-names'), [])
+  assert.deepEqual((await s.versions('doc-lease'))[0]?.checks, { ran: false, entries: [{ says: 'The file is 2 pages long, not one. Shorten it before you send it, or ask Legan to.', where: '', source: 'Counted in the PDF that Legan makes', quote: '' }] })
+  assert.deepEqual(s.platform.logs.filter(line => line['event'] === 'documents.pages_not_counted'), [])
 })
 
 test('an edit by the person during the work is not overwritten, and Legan’s text is kept as a version', async t => {
