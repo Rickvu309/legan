@@ -122,6 +122,27 @@ test('with ROUTER=off a Factory chat goes on with the agent that began it, as lo
   assert.equal(await answer(), 'claude')
 })
 
+test('with ROUTER=off a Factory chat asks whether the agent that began it is open to the person, and not whether their default agent is', async t => {
+  listSays(t, 'codex', { factoryChat: true, byChoice: true })
+  const s = await bench(BOTH, { router: false })
+  const { openAgents } = s.platform.config
+  const isOpen = (codex: boolean) => void Object.assign(s.platform.config, { openAgents: codex ? openAgents : async () => (agent: string) => agent !== 'codex' })
+  const answer = async (agent: AgentId) => {
+    await s.send({ sessionId: agent, agent })
+    const spec = await s.claimed()
+    await s.desk.report(spec, [{ seq: 1, type: 'started', sessionId: `agent-session-${agent}` }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
+  }
+  isOpen(true)
+  await answer('claude')
+  await answer('codex')
+  await s.byDefault('codex')
+  isOpen(false)
+  assert.equal((await s.send({ sessionId: 'codex' })).error?.code, 'agent_not_open')
+  assert.deepEqual(await s.desk.claim([], BOTH), [])
+  const { run, error } = await s.send({ sessionId: 'claude' })
+  assert.deepEqual([run?.agent, error], ['claude', undefined])
+})
+
 test('a Factory chat never goes to an agent that a person has to choose when nobody chose it', async t => {
   listSays(t, 'codex', { factoryChat: true, byChoice: true })
   const s = await bench(ONLY_CODEX)

@@ -2457,7 +2457,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const repository = owner ? repositoryOf(owner.data) : null
       const known = platform.config.router || namesItsOwn({ ...input, kind }, settings.settings, latest) ? await chooserFacts(tx, accountId, computers, settings) : null
       const picked = input.pick ?? (!known && input.agent ? { agent: input.agent } : null)
-      await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, pick: picked, earlier: known && latest && earlierOf(latest) }, settings.settings, known?.places))
+      await notClosed(tx, { accountId, person: input.startedBy }, namedAgent({ kind, pick: picked, earlier: known || factory ? latest && earlierOf(latest) : null }, settings.settings, known?.places))
       const chosen = known && choose({ kind, starter: input.startedBy, repository: repository && (input.byHand || !(await wasPlacedFor(tx, accountId, input.sessionId, repository))) ? repository : null, pick: input.pick, earlier: latest && earlierOf(latest), modes: needsModes({ work: null, mode: reach.mode }), outside: needsClaude({ work: null, mode: reach.mode }), ...(input.byHand && { byHand: true }) }, known)
       if (input.byHand && chosen?.agent && refusesOutside({ work: null, mode: reach.mode, agent: chosen.agent })) throw notHeld()
       const own = factory ? { ...defaultAgent(settings.settings, latest && can(latest.agent, 'factoryChat') ? latest.agent : agentFor(kind, settings.settings)), model: null } : defaultAgent(settings.settings)
