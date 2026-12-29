@@ -94,3 +94,29 @@ test('a server that starts with a stored account and address of an agent it does
   assert.deepEqual((await s.shown(first.person.accountId, 'computers')).map(data => ((data?.['agents'] ?? []) as { id: string }[]).map(({ id }) => id)), [['claude', LATER]])
   assert.equal((await s.shown(first.person.accountId, 'aiSources')).length, 2)
 })
+
+test('a page gets no agent without a version, also when it lists the computers, pauses one or sets how much it does at once', async t => {
+  const s = await server(t)
+  const person = await testSignIn(s.app, s.platform)
+  const { code } = await s.machines.createPairingCode(person.accountId)
+  const paired = await s.app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Studio', os: 'Ubuntu 24.04' }) })
+  const { token, machineId } = (await paired.json()) as { token: string; machineId: MachineId }
+  await s.poll(token, { agents: [PROGRAMS[0], { id: 'codex', name: 'Codex', problem: 'unchecked' }], accounts: [account('claude')], sources: [] })
+  assert.deepEqual((await s.machines.list(person.accountId))[0]?.agents.map(({ id, version }) => [id, version]), [['claude', '2.1.347'], ['codex', null]], 'the server itself knows of both')
+
+  type Shown = { owner?: string; agents: { id: string; version: string }[] }
+  const answer = async (method: string, path: string, body?: object) => {
+    const res = await s.app.request(`/api/machines${path}`, { method, headers: { 'content-type': 'application/json', ...person.headers }, ...(body && { body: JSON.stringify(body) }) })
+    assert.equal(res.status, 200, path)
+    return (await res.json()) as { computer?: Shown; computers?: Shown[] }
+  }
+  for (const [what, shown] of [
+    ['the list', (await answer('GET', '')).computers?.[0]],
+    ['a pause', (await answer('PUT', `/${machineId}/paused`, { paused: true })).computer],
+    ['how much at once', (await answer('PUT', `/${machineId}/at-once`, { atOnce: 3 })).computer],
+  ] as const) {
+    assert.ok(shown, what)
+    assert.deepEqual(shown.agents.map(({ id, version }) => [id, version]), [['claude', '2.1.347']], what)
+    assert.equal('owner' in shown, false, what)
+  }
+})

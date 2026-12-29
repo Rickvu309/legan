@@ -29,7 +29,7 @@ export type ComputerRow = {
 
 export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once'
 
-const forPages = (agents: readonly ComputerAgent[]): PageAgent[] =>
+export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] =>
   agents.flatMap(({ version, ...agent }) => (version === null ? [] : [{ ...agent, version }]))
 
 export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): Shown {

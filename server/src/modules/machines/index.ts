@@ -19,7 +19,7 @@ import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
-import { COLLECTION, createMirror, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
+import { COLLECTION, createMirror, forPages, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
@@ -133,7 +133,7 @@ const runIds = (ids: string[]): RunId[] => ids.flatMap(id => parseId('run', id) 
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
-const forPage = ({ owner: _owner, ...shown }: Computer) => shown
+const forPage = ({ owner: _owner, agents, ...shown }: Computer) => ({ ...shown, agents: forPages(agents) })
 
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
@@ -474,7 +474,7 @@ export const machines: Module<MachinesHandle> = {
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer })
+          return c.json({ computer: forPage(computer) })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())
