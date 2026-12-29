@@ -4,7 +4,6 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import { availableParallelism } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { cwdOfStep, emitAnnotations, parseStepFaults } from './annotations.mjs'
 import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason } from './changes.mjs'
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
@@ -635,7 +634,10 @@ for (const name of order) {
   for (const failure of failures) {
     if (failures.length > 1) console.log(`  step ${failure.name} (${formatSecs(failure.ms)}): ${failure.cmd}`)
     console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
-    emitAnnotations(parseStepFaults(failure.output, { cwd: cwdOfStep(failure, root), root, title: failure.name }))
+    if (process.env.GITHUB_ACTIONS === 'true') {
+      const { cwdOfStep, emitAnnotations, parseStepFaults } = await import('./annotations.mjs')
+      emitAnnotations(parseStepFaults(failure.output, { cwd: cwdOfStep(failure, root), root, title: failure.name }))
+    }
   }
   failed = true
   if (name === 'storybook') built = false
