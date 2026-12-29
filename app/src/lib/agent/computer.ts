@@ -52,7 +52,7 @@ const KNOWN: Record<AgentId, AgentSpec> = {
 }
 export const AGENT_IDS = Object.keys(KNOWN) as AgentId[]
 export const knowsAgent = (id: string | null | undefined): id is AgentId => typeof id === 'string' && Object.hasOwn(KNOWN, id)
-export function agentNamed(id: string | null | undefined): string | null {
+function agentNamed(id: string | null | undefined): string | null {
   if (knowsAgent(id)) return KNOWN[id].label
   return getState()?.computers?.flatMap(computer => computer.agents ?? []).find(agent => agent.id === id && agent.name.trim())?.name ?? null
 }

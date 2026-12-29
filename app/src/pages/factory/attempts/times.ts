@@ -1,5 +1,6 @@
 import type { AgentRun, WorkAttempt } from '../../../../../shared/index.ts'
-import { agentNamed } from '../../../lib/agent/computer.ts'
+import { AGENT_NAME } from '../../../lib/agent/agentSession.ts'
+import { said } from '../../../lib/agent/computer.ts'
 import { now as clockNow, whenText } from '../kit/clock.ts'
 
 type Attempt = Pick<WorkAttempt, 'state' | 'startedAt' | 'endedAt' | 'target'>
@@ -35,7 +36,7 @@ export function workedMs(runs: readonly Run[], now: number): number | null {
 }
 
 export function placeOf({ machineName, accountMachine, accountMachineName, machine, agent }: WorkAttempt['target']): string {
-  return `${machineName}, ${agentNamed(agent) ?? 'another agent'}${accountMachine === machine ? '' : ` on ${accountMachineName}`}`
+  return `${said(`${machineName}, ${AGENT_NAME[agent]}`)}${accountMachine === machine ? '' : ` on ${accountMachineName}`}`
 }
 
 const LIVE: ReadonlySet<WorkAttempt['state']> = new Set(['queued', 'running', 'stopping', 'waiting_input'])

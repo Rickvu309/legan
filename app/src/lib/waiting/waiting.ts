@@ -1,6 +1,5 @@
 import type { AgentId, AgentRun } from '../../../../shared/index.ts'
-import { latestRun } from '../agent/agentSession.ts'
-import { agentNamed } from '../agent/computer.ts'
+import { AGENT_NAME, latestRun } from '../agent/agentSession.ts'
 import { useStore } from '../store.ts'
 
 type RunRecord = Pick<AgentRun, 'id'> & Partial<Pick<AgentRun, 'machine' | 'requestedMachine' | 'queuedCause' | 'queuedReason' | 'unconfirmed'>>
@@ -30,7 +29,8 @@ export function waitingOf(run: Run | null | undefined, agentRuns: readonly RunRe
   if (run?.state !== 'queued') return null
   const record = agentRuns?.find(r => r.id === run.id)
   if (!record || (!record.queuedCause && !record.queuedReason)) return null
-  const label = LABEL[String(record.queuedCause)]?.(agentNamed(run.agent)) ?? 'Waiting to start'
+  const called = AGENT_NAME[run.agent!]
+  const label = LABEL[String(record.queuedCause)]?.(called === 'Another agent' ? null : called) ?? 'Waiting to start'
   return { cause: record.queuedCause ?? null, label, reason: record.queuedReason ?? null }
 }
 
