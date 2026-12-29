@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
 import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
 
@@ -168,15 +169,30 @@ test("a delivery says when GitHub's hourly limit is used up", () => {
   const reason = 'pull_request_refused'
   const title = 'GitHub’s hourly limit is used up'
   const text = 'The GitHub account on Studio Mac can’t send more requests for now. Wait up to an hour, then deliver again.'
-  const read = (error: string) => failureWords({ reason, error }, place)
+  const ended = nowMs()
+  const read = (error: string, endedAt: string | null = new Date(ended).toISOString()) => failureWords({ reason, error, endedAt }, place)
   const status = (error: string) => openedOf([{ n: 1, state: 'failed', reason, error }])
   for (const error of [
+    "GitHub's hourly limit is used up. Wait up to an hour, then try again.",
     "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.",
     'GitHub refused the pull request. API rate limit exceeded for user ID 456.',
   ]) {
     assert.deepEqual(read(error), { title, text, act: 'deliver' })
     assert.equal(status(error), 'unknown')
   }
+  const time = whenText(new Date(ended + 23 * 60000).toISOString(), { mid: true })
+  const timed = "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+  const until = `The GitHub account on Studio Mac can’t send more requests until ${time}. Deliver again after that.`
+  assert.deepEqual(read(timed), { title, text: until, act: 'deliver' })
+  assert.equal(read(timed, null).text, text)
+  const beforeMidnight = new Date(ended)
+  beforeMidnight.setHours(23, 59, 0, 0)
+  assert.match(read(timed.replace('23 minutes', '1 minute'), beforeMidnight.toISOString()).text, /until tomorrow, 12:00 AM\./)
+  assert.equal(unseenWords({ reason, error: timed }, place).text, `${timed} Choose Check GitHub to try again.`)
+  const late = `GitHub took the pull request. ${timed}`
+  assert.deepEqual(read(late), { title: 'Legan couldn’t confirm the pull request', text: until, act: 'deliver' })
+  assert.equal(status(late), 'unknown')
+  assert.equal(read(timed, '2020-01-01T00:00:00.000Z').text, 'The limit was due to reset. Deliver again now.')
   const secondary = "GitHub couldn't answer about kestrel/client-portal. You have exceeded a secondary rate limit."
   assert.deepEqual(read(secondary), { title: 'Delivery didn’t finish', text: secondary, act: 'deliver' })
   const refused = 'GitHub refused the pull request. Not accessible'
