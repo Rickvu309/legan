@@ -97,9 +97,13 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     const error = (data as RefusalBody | null)?.error
     return { ok: false, status: response.status, code: error?.code || 'unknown', retryAfter, message: error?.message || '', suggestion: error?.suggestion || null }
   }
+  async function callWithData(...args: Parameters<typeof call>): Promise<AuthAnswer> {
+    const answer = await call(...args)
+    return answer.ok && !answer.data ? { ok: false, status: 0, code: 'network' } : answer
+  }
   return {
     async session() {
-      const answer = await call('GET', '/auth/session', undefined, { 'x-legan-page-session': 'open' })
+      const answer = await callWithData('GET', '/auth/session', undefined, { 'x-legan-page-session': 'open' })
       try {
         const current = answer.ok ? (answer.data as { account?: { id?: string } } | null)?.account?.id : answer.status === 401 ? null : undefined
         if (Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i)).some(key => key?.startsWith('legan.exit.'))) await (await import('./leaveHere.ts')).recover(localStorage, current)
@@ -108,13 +112,10 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
       return answer
     },
     start: (email: string, goal: { app?: string; next?: string } = {}) => call('POST', '/auth/start', { email, ...goal }),
-    openLink: (token: string) => call('POST', '/auth/link', { token }),
+    openLink: (token: string) => callWithData('POST', '/auth/link', { token }),
     async verify(proof: { token: string } | { email: string; code: string }) {
       const body = { ...proof, pageSecret: pageSecret() }
-      const send = async (signal?: AbortSignal): Promise<AuthAnswer> => {
-        const answer = await call('POST', '/auth/verify', body, {}, signal)
-        return answer.ok && !answer.data ? { ok: false, status: 0, code: 'network' } : answer
-      }
+      const send = (signal?: AbortSignal) => callWithData('POST', '/auth/verify', body, {}, signal)
       const silence = new AbortController()
       const timer = setTimeout(() => silence.abort(), silentMs)
       const first = await send(silence.signal)
@@ -123,7 +124,7 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
       await new Promise(resolve => setTimeout(resolve, pauseMs))
       return send()
     },
-    workspace: (details: { name: string; slug?: string }) => call('POST', '/auth/workspace', details),
+    workspace: (details: { name: string; slug?: string }) => callWithData('POST', '/auth/workspace', details),
     factory: () => call('GET', '/factory'),
     signOut: (account: string, signIn?: string) => call('POST', '/auth/sign-out', {}, { 'x-legan-account': account, ...(signIn !== undefined && { 'x-legan-page-session': signIn }) }, AbortSignal.timeout(SIGN_OUT_WITHIN_MS)),
     behind,

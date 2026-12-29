@@ -150,3 +150,14 @@ test('the fallback signs out the sign-in of the opening page', async () => {
   await createAuthApi({ fetch }).signOut('acct_1', 'first')
   assert.equal(calls[0]?.headers['x-legan-page-session'], 'first')
 })
+
+test('a new workspace and a sign-in link need a complete answer', async () => {
+  const auth = createAuthApi({ fetch: async () => ({
+    ...reply(200),
+    json: async () => { throw new SyntaxError('Unexpected end of JSON input') },
+  }) })
+  const lost = { ok: false, status: 0, code: 'network' }
+  assert.deepEqual(await auth.workspace({ name: 'Nguyễn Thị Phương Thảo' }), lost)
+  assert.deepEqual(await auth.openLink('t'), lost)
+  assert.deepEqual(await auth.session(), lost)
+})
