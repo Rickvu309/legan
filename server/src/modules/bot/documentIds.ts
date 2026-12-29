@@ -3,6 +3,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { readableDocuments } from './links.ts'
 import { isVietnamese } from './marks.ts'
+import { resting } from './resting.ts'
 import { safeTitle, TITLE_CHARS } from './words.ts'
 
 const START = '(?=(?:doc|deck|sample)-)(?<![\\p{L}\\p{N}-]|[\\p{L}\\p{N}-]_+)(?:doc|deck|sample)-[A-Za-z0-9]'
@@ -255,8 +256,15 @@ export function beforeOpenId(text: string): string {
 }
 
 export function createWording(db: Queryable, records: Pick<WorkspaceHandle, 'known' | 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments'>, documents: Pick<DocumentsHandle, 'unjudged'>): WordingOf {
-  return async (accountId, said, q = db) => {
-    const maybe = [...new Set(said.flatMap(text => [...idsIn(text).ids]))]
+  return async (accountId, said, tx) => {
+    const q = tx ?? db
+    const rest = resting()
+    const all = new Set<string>()
+    for (const text of said) {
+      if (!tx) await rest(text)
+      for (const id of idsIn(text).ids) all.add(id)
+    }
+    const maybe = [...all]
     if (!maybe.length) return { show: text => text, titled: [] }
     const known = await records.known(accountId, maybe, { tx: q })
     const readable = await readableDocuments({ records, documents }, q, accountId, known, { fields: ['title'], tx: q })
