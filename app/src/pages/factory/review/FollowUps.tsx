@@ -11,6 +11,8 @@ import { useSpecs } from './useReview.ts'
 
 const NONE: never[] = []
 
+const UNREACHABLE = 'Legan can’t be reached, so this may not be saved. Check your connection, then try again.'
+
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
 
 const MOVES = { added: 'Adds', changed: 'Changes', removed: 'Drops' } as const
@@ -22,7 +24,7 @@ const CriteriaMoves = ({ move }: { move: CriteriaMove }) => move.changes.length 
 function Proposal({ proposal, order }: { proposal: SpecProposal; order: WorkOrder }) {
   const { requirements, blueprints } = useSpecs()
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
-  const { busy, problem, press } = usePress()
+  const { busy, problem, press } = usePress(UNREACHABLE)
   const spec = (proposal.kind === 'requirement' ? requirements : blueprints).find(item => item.id === proposal.of)
   const blueprint = blueprints.find(item => item.id === order.pins?.blueprint.id)
   const next = nextStepOf(proposal, order, blueprint, revisions)
@@ -74,7 +76,7 @@ const LESSON_HINT: Record<GuidanceNote['state'], string> = {
 }
 
 function Lesson({ note, n }: { note: GuidanceNote; n: number | undefined }) {
-  const { busy, problem, press } = usePress()
+  const { busy, problem, press } = usePress(UNREACHABLE)
   const decide = (decision: 'keep' | 'dismiss') => press(requestId => factoryApi().decideGuidance(note.id, decision, { requestId }), () => toast(decision === 'keep' ? 'Lesson kept' : 'Lesson dismissed'))
   return (
     <li className="fac-rv-follow">

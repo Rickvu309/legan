@@ -6,7 +6,7 @@ import { gapsOf } from '../gaps.ts'
 import { stageIs } from '../kit/stages.ts'
 import { useReviewDraft, verdictsOf, type DraftChange, type ReviewDraft } from './draft.ts'
 import { builtAgainSince, lastFinished, laterWords, stopWords } from './lastFinished.ts'
-import { usePress, type Press } from './press.ts'
+import { REVIEW_UNREACHABLE, usePress, type Press } from './press.ts'
 import { factoryApi } from '../api.ts'
 import { REMOVE_KEY, VERDICTS } from './words.ts'
 
@@ -78,7 +78,7 @@ export function useReview(order: WorkOrder, attempt: WorkAttempt, attempts: read
   const [noting, setNoting] = useState<string | null>(null)
   const [writing, setWriting] = useState(false)
   const root = useRef<HTMLDivElement>(null)
-  const press = usePress()
+  const press = usePress(REVIEW_UNREACHABLE)
   const resultsAt = attempt.evidence?.again?.at ?? null
   const seen = useRef(resultsAt)
 
