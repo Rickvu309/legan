@@ -740,12 +740,12 @@ export const ComputerGrokNotReported: Story = {
   ...showsGrok(null, {}, [account('acc_claude', ID)]),
   name: 'Computers without Grok Build name only Claude Code and Codex',
   play: async ({ canvasElement }) => {
-    const names = (part: ReturnType<typeof within>) => part.getAllByText(/^(Claude Code|Codex|Grok Build)$/).map((label: HTMLElement) => label.textContent)
+    const names = (part: ReturnType<typeof within>) => part.getAllByText(/^(Claude Code|Codex|Grok Build)( Max)?$/).map((label: HTMLElement) => label.textContent)
     const run = await region(canvasElement, 'What it can run')
     await expect(names(run)).toEqual(['Claude Code', 'Codex'])
     await expect(rowOf(run, 'Claude Code')).toHaveTextContent('Version 2.1.347. Ready for documents and chats.')
     await expect(rowOf(run, 'Codex')).toHaveTextContent('Version 0.177.3. Ready for documents and chats.')
-    await expect(names(await region(canvasElement, 'Accounts'))).toEqual(['Claude Code', 'Codex'])
+    await expect(names(await region(canvasElement, 'Accounts'))).toEqual(['Claude Code Max', 'Codex'])
     await expect(canvasElement).not.toHaveTextContent(/Grok|xAI/)
   },
 }
