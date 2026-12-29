@@ -25,6 +25,7 @@ const buildCode = { lanes: ['server', 'runner', 'image', 'journeys', 'factory', 
 const runner = { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null }
 const image = { lanes: ['image'], stories: null }
 const site = { lanes: ['site', 'journeys'], stories: null }
+const siteTests = { lanes: ['site'], stories: null }
 const docsSite = { lanes: ['docs'], stories: null }
 const withDocs = ({ lanes, stories }) => ({ lanes: lanes.flatMap(lane => lane === 'site' ? ['site', 'docs'] : [lane]), stories })
 const standIns = { lanes: ['static', 'journeys', 'factory'], stories: null }
@@ -93,10 +94,14 @@ test('test files keep their own lanes and other changed files keep all of theirs
   const appTest = 'app/src/design-system/Tag.test.ts'
   const serverTest = 'server/src/modules/factory/attempts.test.ts'
   const ciTest = 'ci/stories.test.mjs'
+  const siteTest = 'site/scripts/published.test.mjs'
   assertSelects([appTest], staticOnly)
   assertSelects([ciTest], staticOnly)
   assertSelects([serverTest, 'server/src/ownership.test.ts'], serverTests)
+  assertSelects([siteTest, 'site/worker/index.test.mjs', 'site/test/each-part.test.mjs'], siteTests)
   assertSelects([appTest, serverTest, ciTest], { lanes: ['static', 'server', 'runner'], stories: null })
+  assertSelects([siteTest, 'site/src/privacy.html'], site)
+  assertSelects([siteTest, serverTest], { lanes: ['server', 'runner', 'site'], stories: null })
   assertSelects([appTest, 'app/src/design-system/Tag.tsx'], withDocs(appAffected))
   assertSelects([serverTest, 'server/src/modules/factory/stage.ts'], buildCode)
   assertSelects([serverTest, 'server/src/modules/factory/testing/builds.ts'], factory)
@@ -214,6 +219,7 @@ test('a change only under server/, runner/, .railway/ or site/ runs only its own
   assertSelects(['runner/install/check.mjs'], { lanes: ['static', ...runner.lanes], stories: null })
   for (const path of ['.railway/package.json', '.railway/bun.lock']) assertSelects([path], image)
   for (const path of ['site/package.json', 'site/scripts/check-browser.mjs']) assertSelects([path], { lanes: ['static', 'site', 'journeys'], stories: null })
+  for (const path of ['site/scripts/published.test.mjs', 'site/scripts/times.test.mjs', 'site/worker/index.test.mjs', 'site/test/each-part.test.mjs']) assertSelects([path], siteTests)
   assertSelects(['site/bun.lock'], site)
   for (const path of ['docs-site/package.json', 'docs-site/bun.lock']) assertSelects([path], docsSite)
   assertSelects(['site/README.md'], nothing)

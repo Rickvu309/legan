@@ -66,7 +66,7 @@ export function Account() {
           } />
           <SettingsRow label="Username" description="One word, like a nickname or first name" control={
             <TextField width={180} value={uname} label="Username" normalize={v => v.trim().toLowerCase()}
-              validate={v => !/^[a-z0-9._-]{2,}$/.test(v) ? 'Use at least 2 letters or numbers' : ''}
+              validate={v => !/^[a-z0-9._-]{2,}$/.test(v) ? 'Use at least 2 characters: a to z, 0 to 9, dots, dashes or underscores' : ''}
               onCommit={v => { patch('people', me.id, { username: v }); toast('Username updated') }} />
           } />
         </SettingsCard>

@@ -555,6 +555,12 @@ input.ws-mname { font-weight: var(--weight-regular); }
 .ws-mrm { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; border-radius: var(--r-item); color: var(--caption); opacity: 0; }
 .ws-mrow:hover .ws-mrm, .ws-mrm:focus-visible { opacity: 1; }
 .ws-mrm:hover { color: var(--heading); }
+@media (hover: none) and (pointer: coarse) {
+  .ws-psec-add, .ws-pm .icon-btn, .ws-mrm { opacity: 1; }
+  .ws-lchip .icon-btn { display: inline-flex; }
+  .ws-mrm { position: relative; }
+  .ws-mrm::after { content: ""; position: absolute; inset: -6px -4px; }
+}
 
 .ws-legend { display: grid; grid-template-columns: repeat(3, 1fr); padding: 2px 4px 10px; }
 .ws-legend > div { display: flex; flex-direction: column; gap: 4px; }

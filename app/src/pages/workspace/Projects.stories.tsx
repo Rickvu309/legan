@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.ts'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import type { ProjectFile } from '../../../../shared/index.ts'
 import { icons } from '../../design-system/index.ts'
@@ -60,6 +60,36 @@ export const InitiativesDisplayOptions: Story = {
   },
 }
 export const InitiativeDetail: Story = { ...page('/initiative/q1-growth'), name: 'Initiative detail' }
+const askToDelete = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Initiative actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  const dialog = within(await screen.findByRole('alertdialog', { name: 'Delete “Practice growth”?' }))
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return dialog
+}
+const practiceGrowth = () => getState().initiatives.some(one => one.id === 'q1-growth')
+export const InitiativeDeleteQuestion: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative, a question before it is deleted',
+  play: async ({ canvasElement }) => {
+    const dialog = await askToDelete(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await expect(practiceGrowth()).toBe(true)
+    await askToDelete(canvasElement)
+    await expect(practiceGrowth()).toBe(true)
+  },
+}
+export const InitiativeDelete: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative, deleted after the question',
+  play: async ({ canvasElement }) => {
+    const dialog = await askToDelete(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete initiative' }))
+    await within(canvasElement).findByRole('table', { name: 'Initiatives' })
+    await expect(practiceGrowth()).toBe(false)
+  },
+}
 export const Projects: Story = {
   ...page('/projects'), name: 'All projects',
   play: async ({ canvasElement }) => {

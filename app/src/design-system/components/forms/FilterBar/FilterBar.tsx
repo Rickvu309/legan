@@ -3,7 +3,7 @@ import { Icon } from '../../../icons/Icon.tsx'
 import { Input } from '../Input/Input.tsx'
 import { Menu, type MenuItem, type MenuProps } from '../../../overlays/Menu/Menu.tsx'
 import { usePopover } from '../../../overlays/Popover/Popover.tsx'
-import { Tooltip } from '../../../overlays/Tooltip/Tooltip.tsx'
+import { CutText, Tooltip } from '../../../overlays/Tooltip/Tooltip.tsx'
 import { useFlip } from '../../../hooks/useFlip.ts'
 import { DURATION } from '../../../foundations/motion.ts'
 import './FilterBar.css'
@@ -121,7 +121,7 @@ export function FilterBar({ filters = [], availableFilters = [], onAdd, onText, 
                 if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); e.currentTarget.blur() }
                 if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onRemove?.(f.id) }
               }} />
-          ) : <span className="fbar-seg fbar-value">{f.valueNode}<span>{f.value}</span></span>}
+          ) : <span className="fbar-seg fbar-value">{f.valueNode}<CutText className="fbar-value-text">{f.value ?? ''}</CutText></span>}
           <button type="button" className="fbar-seg fbar-remove" aria-label={`Remove ${f.field} filter`} onClick={() => onRemove?.(f.id)}>
             <Icon name="close" />
           </button>

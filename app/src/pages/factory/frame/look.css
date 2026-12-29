@@ -13,7 +13,8 @@
 .nav-item.fac-search:hover { background: var(--hover-row); color: var(--heading); }
 .fac-search .keys { gap: 0; border-radius: var(--r-sm); background: var(--current); }
 .fac-search .kbd { border: 0; box-shadow: none; background: none; font-size: var(--text-xs); }
-.fac-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
+.side-peek-body:has(> .fac-scroll) { overflow: hidden auto; }
+.fac-scroll { flex: 1; min-height: calc(4 * var(--control-md)); overflow: hidden auto; overscroll-behavior: contain; scroll-padding-block: var(--space-1); }
 .nav-item.fac-asks .count, .fac-badge { display: inline-flex; flex: none; align-items: center; justify-content: center; min-width: 19px; height: 19px; padding-inline: var(--space-1); border-radius: 5px; background: var(--rule); color: var(--muted); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: 1; font-variant-numeric: tabular-nums; }
 .nav-item.fac-asks:is(:hover, [aria-current], [aria-expanded="true"]) .count { background: var(--panel); }
 .nav-item.fac-needs[aria-expanded="true"] { background: var(--current); }
