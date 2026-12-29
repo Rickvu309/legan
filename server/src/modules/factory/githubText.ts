@@ -29,7 +29,7 @@ export const cut = (text: string, max: number): string => {
   return letters.length > max ? `${letters.slice(0, max - 1).join('')}…` : text
 }
 
-const PATH_START = String.raw`(?:(?<![\p{L}\p{M}\p{N}._~\\/)\]}@$%+-])|(?<=(?<!\S)-[A-Za-z]))`
+const PATH_START = String.raw`(?<=(?:(?<![\p{L}\p{M}\p{N}._~\\/)\]}@$%+-])|\\[nrt])[_+-]{0,3}(?:-[A-Za-z])?)`
 const NAME = String.raw`[^\s\\/\x60'"”’),;]+`
 const NEXT_WORD = String.raw`[^\s\\/:*?"<>|\x60'’”(),;]+`
 const FULL_NAME = String.raw`${NAME}(?:\\ ${NAME})*(?:(?<![.:!?])(?: ${NEXT_WORD}|(?: (?=\p{Lu})${NEXT_WORD}){1,3})(?=[\\/]))?`

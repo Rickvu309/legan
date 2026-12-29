@@ -14,6 +14,7 @@ test('a folder inside the repository, a web address and a route keep every word'
     'app/(shop)/home/page.tsx', 'app/[lang]/home/page.tsx', 'src/màn hình/home/Trang.tsx', 'docs/~drafts/plan.md', 'About ~5/10 are done',
     'https://x.example/home/ann', 'https://x.example/~ann/notes', 'See https://x.example/a/home/start, x.example/home/start and http://localhost:3000/Users/list',
     '{"url":"https://x.example/home/ann","open":"/home"}', 'https://x.example/home/ann, https://x.example/Users/ann; done',
+    'src/-/home/index.ts', 'src/__/home/index.ts', 'my+/home/index.ts', '+app/home/index.ts', '_src/home/index.ts_', 'src\\next/home/index.ts',
     '/api/users', '/api/users/42/home/', '/settings', '/work-order/WO-3', '/home', 'Open /home, then /settings.', '/users/42/posts', '/workspace/home/settings',
   )
 })
@@ -33,6 +34,15 @@ test('a home folder is left out wherever a path starts', () => {
     '~/app/a.ts and ~ann/b.ts': 'app/a.ts and b.ts',
     '{"at":"\\/home\\/ann\\/a.ts"}': '{"at":"a.ts"}',
     '/home/ann//a.ts': 'a.ts',
+    '+/home/ann/app/a.ts': '+app/a.ts',
+    '-/home/ann/app/a.ts': '-app/a.ts',
+    'Was:\n-/home/ann/a.ts\n+/home/ann/b.ts': 'Was:\n-a.ts\n+b.ts',
+    '"+/home/ann/a.ts", (-/home/ann/b.ts)': '"+a.ts", (-b.ts)',
+    '++/home/ann/a.ts': '++a.ts',
+    '+C:\\Users\\ann\\a.ts': '+a.ts',
+    '_/home/ann/x_ and __/home/ann/y__': '_x_ and __y__',
+    '"-I/home/ann/include"': '"-Iinclude"',
+    '{"diff":"\\n/home/ann/a.ts\\n+/home/ann/b.ts\\t/home/ann/c.ts"}': '{"diff":"\\na.ts\\n+b.ts\\tc.ts"}',
     '{"url":"http://localhost:3000","cwd":"/home/ann/app"}': '{"url":"http://localhost:3000","cwd":"app"}',
     'http://localhost:3000,/home/ann/a.ts': 'http://localhost:3000,a.ts',
     'http://x.example;/home/ann/a.ts': 'http://x.example;a.ts',
@@ -91,7 +101,7 @@ test('a disk and a temporary folder of a Mac are left out, and every other path 
 })
 
 test('a long text is read in a moment, whatever it repeats', () => {
-  for (const piece of ['/home/ann ', '/Users/a b', '"/Users/a ', '/', '~a', 'a.', 'a:/', 'C:\\Users\\a', 'C:\\', '/mnt/a', '/Volumes/a ', '/media/', '/var/folders/a/', 'ssh://a', 'https://', '-I', ' A', '\\ ']) {
+  for (const piece of ['/home/ann ', '/Users/a b', '"/Users/a ', '/', '~a', 'a.', 'a:/', 'C:\\Users\\a', 'C:\\', '/mnt/a', '/Volumes/a ', '/media/', '/var/folders/a/', 'ssh://a', 'https://', '-I', ' A', '\\ ', '_/home/a ', '+/home/a ', '-', '+', '_', '\\n']) {
     const text = piece.repeat(20_000 / piece.length)
     const from = performance.now()
     withoutHome(text)
