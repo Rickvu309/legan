@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { goingOn, heldStart, sameWork } from './issueWork.ts'
+import { goingOn, heldStart, sameWork, shownStart } from './issueWork.ts'
 import { setElsewhere } from './pendingWork.ts'
 
 type State = Parameters<typeof heldStart>[0]
@@ -53,4 +53,15 @@ test('work goes on while a reply is on its way, from this tab or another one', (
   setElsewhere('req-2', true)
   assert.deepEqual(going({ agentSessions, composerDrafts }), ['ses-1'])
   setElsewhere('req-2', false)
+})
+
+test('of several starts on an issue the page follows the one on its way, then a refused tool, then the first', () => {
+  const at = '2026-12-24T09:00:00.000Z', error = 'Your computer is offline.'
+  const start = (more: object, tool?: object) => ({ input: { requestId: 'req-1', issueId: 'ADV-1', ...(tool && { tool }) }, at, ...more })
+  const shown = (pendingWork: object) => shownStart({ agentSessions: [], composerDrafts: {}, stoppedWork: {}, pendingWork } as unknown as State, 'ADV-1')?.[0]
+  const question = start({ error }), memo = { id: 'client-memo' }
+  assert.equal(shown({ question, build: start({}) }), 'build')
+  assert.equal(shown({ question, tool: start({ error }, memo), build: start({}) }), 'build')
+  assert.equal(shown({ question, tool: start({ error }, memo) }), 'tool')
+  assert.equal(shown({ question, build: start({ error }) }), 'question')
 })

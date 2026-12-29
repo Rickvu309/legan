@@ -689,8 +689,7 @@ function startRemote({ issue, ask, quote, project, document, agent, model, touch
     delegate(issue, existing.id)
     return existing.id
   }
-  const found = issue ? heldStart(s, issue.id) : null
-  const held = found && (tool || isBuild({ message: ask, tool }) && isBuild(inputOf(found[1]))) ? found : null
+  const held = issue && (tool || isBuild({ message: ask, tool })) ? heldStart(s, issue.id, start => isBuild(inputOf(start)) || (!!tool && !!inputOf(start).tool)) : null
   const id = held?.[0] ?? uid('ses')
   const title = issue ? issue.title : titleOf(ask)
   const pick = startPick(touched)

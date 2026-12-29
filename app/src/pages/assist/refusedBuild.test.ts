@@ -84,6 +84,29 @@ test('Build after a refused question in a comment starts by itself and keeps the
   assert.deepEqual(sent.map(({ message }) => message), ['What does the lease say?', null])
   assert.equal(waiting().length, 2)
   assert.equal(new Set(entries()).size, 2)
+  assert.ok(startWork({ issue: ISSUE, agent: 'claude' }))
+  await settled()
+  assert.equal(sent[2]!.requestId, sent[1]!.requestId)
+  assert.equal(waiting().length, 2)
+  assert.equal(new Set(entries()).size, 2)
+})
+
+test('a tool started after a refused question in a comment keeps the question, and started again it is the same start', async t => {
+  const sent = await refusedOnce(t, 'What does the lease say?')
+  for (let press = 0; press < 2; press++) {
+    assert.ok(startWork({ issue: ISSUE, agent: 'claude', prompt: 'Write the memo.', tool: { id: 'client-memo' } }))
+    await settled()
+  }
+  assert.deepEqual(sent.map(({ message }) => message), ['What does the lease say?', 'Write the memo.', 'Write the memo.'])
+  assert.equal(sent[2]!.requestId, sent[1]!.requestId)
+  assert.deepEqual(waiting(), [sent[0]!.sessionId, sent[1]!.sessionId])
+})
+
+test('Build on its way after a refused question in a comment is work that goes on', async t => {
+  await refusedOnce(t, 'What does the lease say?')
+  scriptRuns({ start: () => new Promise(() => {}) } as unknown as Parameters<typeof scriptRuns>[0])
+  const build = startWork({ issue: ISSUE, agent: 'claude' })
+  assert.deepEqual(workOnIssue(ISSUE), [build])
 })
 
 const outcomes = {
