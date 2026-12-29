@@ -2183,3 +2183,47 @@ export const NoAgentSaysWhyAt360: Story = {
     await expect([left >= 0, right <= 360, top >= 0, bottom <= doc.defaultView!.innerHeight]).toEqual([true, true, true, true])
   },
 }
+
+const STANDS_IN = 'Codex isn’t ready on “Linux desktop”, so this goes to Claude Code.'
+
+export const AnotherAgentStandsIn: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const agents = THREE_AGENTS.agents.map(one => one.id === 'codex' ? { id: one.id, name: one.name, version: one.version, model: null, problem: 'signed_out' as const } : one)
+      update(s => ({
+        computer: { ...s.computer, machine: STUDIO.id, agent: 'codex', models: {}, routes: {} }, computers: [STUDIO, { ...THREE_AGENTS, agents }],
+        agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: null as unknown as undefined },
+      }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async ({ pick }) => ({
+        chosen: { agent: pick?.agent ?? 'codex', source: null, label: null, model: pick?.model ?? null, machine: pick?.machine ?? STUDIO.id, account: null, reason: pick ? 'picked' : 'default_agent', because: 'your_default' }, waiting: null, refused: null,
+      }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat says which agent stands in when the usual one isn’t ready on the chosen computer',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByRole('button', { name: /^Model: Codex/ })).toBeVisible()
+    await expect(canvas.queryByText(/so this goes to/)).toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Computer: Studio Mac' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Linux desktop' }))
+    await expect(await canvas.findByText(STANDS_IN)).toBeVisible()
+    const chip = canvas.getByRole('button', { name: /^Model: Claude/ })
+    await expect(chip).toBeVisible()
+    const status = (one: 'online' | 'offline') => update(state => ({ computers: state.computers!.map(each => each.id === THREE_AGENTS.id ? { ...each, status: one } : each) }))
+    status('offline')
+    await expect(await canvas.findByText('“Linux desktop” is offline. Choose another computer.', { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.queryByText(STANDS_IN)).toBeNull()
+    status('online')
+    await expect(await canvas.findByText(STANDS_IN)).toBeVisible()
+    await userEvent.click(canvas.getByRole('button', { name: /^Model: Claude/ }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Claude Opus' }))
+    await waitFor(() => expect(canvas.queryByText(STANDS_IN)).toBeNull())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(chosenRequest)
+  },
+}

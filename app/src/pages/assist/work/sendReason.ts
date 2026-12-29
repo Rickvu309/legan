@@ -87,6 +87,21 @@ export function saidOnPage(reason: SendReason | null, { busy = false, files = []
   return reason && !busy && !uploading ? reason.text : null
 }
 
+type Place = Pick<Found, 'chosen' | 'list' | 'target' | 'ready' | 'refused'>
+
+const at = (chosen: SendComputer, list: readonly SendComputer[]) => {
+  const said = computerSaid(chosen, list)
+  return said === ONLY_COMPUTER ? lower(said) : `“${said}”`
+}
+
+export function standInWords(agent: AgentId, usual: AgentId | null, { chosen, list, target, ready, refused }: Place): string | null {
+  if (!usual || !chosen || chosen.status !== 'online' || refused) return null
+  if (ready.includes(usual) || ['ready', 'unchecked'].includes(agentOf(target, usual).state)) return null
+  const { label, on, onlyOnLinux } = AGENTS[usual]
+  const why = on(chosen).unsupported ? onlyOnLinux.replace(/\.$/, '') : `${label} isn’t ready on ${at(chosen, list)}`
+  return `${why}, so this goes to ${AGENTS[agent].label}.`
+}
+
 type Found = Pick<ReturnType<typeof workTarget>, 'chosen' | 'list' | 'target'> & { ready: readonly AgentId[] } & Omit<NonNullable<SendWork['will']>, 'unready'>
 type Unready = { text: string; blocked: boolean; others: AgentId[] }
 
@@ -96,10 +111,9 @@ export function unreadyAgent(agent: AgentId, { chosen, list, target, ready, wait
   const { state } = agentOf(target, agent)
   const unknown = refused?.reason === 'machine_unknown' && chosen.lastSeenAt !== null && state !== 'unchecked'
   const problem = state === 'missing' ? 'installed' : 'ready'
-  const said = computerSaid(chosen, list)
   const { label, on, onlyOnLinux } = AGENTS[agent]
   return {
-    text: on(chosen).unsupported ? onlyOnLinux : unknown ? `${label} isn’t ${problem} on ${said === ONLY_COMPUTER ? lower(said) : `“${said}”`}.` : answer.text,
+    text: on(chosen).unsupported ? onlyOnLinux : unknown ? `${label} isn’t ${problem} on ${at(chosen, list)}.` : answer.text,
     blocked: !!refused,
     others: chosen.status === 'online' ? ready.filter(id => knowsAgent(id) && (!needs || can(id, needs))) : [],
   }
