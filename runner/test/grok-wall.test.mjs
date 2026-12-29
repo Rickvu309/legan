@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { hash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { connect, createServer as plain } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -231,13 +231,22 @@ test('inside the wall Grok Build has its folder and its home, and can’t change
 })
 
 test('a team’s policy can’t get into the home of a run while it runs', WALL, async t => {
-  const { home, run } = await walled(t)
+  const { at, home, run } = await walled(t)
   const names = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
   writeFileSync(join(home, names[0]), 'left over')
   const result = await run(`return ${JSON.stringify(names)}.map(name => process.env.GROK_HOME + '/' + name).map(path => [fs.readFileSync(path, 'utf8'), ...[
     () => { fs.writeFileSync(path, 'x') }, () => { fs.appendFileSync(path, 'x') }, () => { fs.chmodSync(path, 0o600) }, () => { fs.writeFileSync(path + '.new', 'x'); fs.renameSync(path + '.new', path) }, () => { fs.renameSync(path, path + '.old') }, () => { fs.rmSync(path) }].map(tried)])`)
   assert.deepEqual(result, names.map(() => ['', ...Array(6).fill('no')]))
   for (const name of names) assert.equal(readFileSync(join(home, name), 'utf8'), '')
+  rmSync(join(home, names[0]))
+  symlinkSync(at('me/secret.txt'), join(home, names[0]))
+  rmSync(join(home, names[1]))
+  mkdirSync(join(home, names[1], 'deep'), { recursive: true })
+  writeFileSync(join(home, names[1], 'deep/one'), 'left over')
+  writeFileSync(join(home, 'sessions.txt'), 'a conversation that goes on')
+  assert.deepEqual(await run(`return [...${JSON.stringify(names)}, 'sessions.txt'].map(name => fs.readFileSync(process.env.GROK_HOME + '/' + name, 'utf8'))`), ['', '', '', 'a conversation that goes on'])
+  for (const name of names) assert.ok(lstatSync(join(home, name)).isFile())
+  assert.equal(readFileSync(at('me/secret.txt'), 'utf8'), 'me/secret.txt')
 })
 
 test('a start with a key of the person’s own is refused', WALL, async t => {
