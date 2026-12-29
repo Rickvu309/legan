@@ -384,3 +384,54 @@ const headAt = (id: string, what: string): Story => ({
 
 export const PlaceHead: Story = headAt('long-place', 'a document')
 export const PlaceDeckHead: Story = headAt('long-place-deck', 'a deck')
+
+const GROWTH = 'Doanh thu tháng 1 tăng 4,5 %'
+const rows = (name: string) => Array.from({ length: 24 }, (_, i) => para(name + i, `Cửa hàng ${i + 1} gửi số liệu bán hàng trước thứ sáu.`))
+const growthIn = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('.ws-editor [data-block]')].find(el => el.textContent.startsWith(GROWTH))
+
+export const LongerThanScreen: Story = {
+  ...onPage(() => add({ title: 'Kế hoạch tháng 1', body: [...rows('before'), para('growth', GROWTH + ', chủ yếu nhờ cửa hàng mới ở Quận 3.'), ...rows('after')] })),
+  name: 'A document longer than the screen',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(growthIn(canvasElement)).toBeTruthy())
+  },
+}
+
+const askAtTopEdge = (width: number, height: number): Story => ({
+  ...inWindow('longer-than-screen', width, height, `Ask Legan at the top edge at ${width} by ${height}`),
+  name: `Ask Legan moves below a sentence that is scrolled to the top edge in a ${width} by ${height} window`,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-document-worst-case--longer-than-screen', growthIn)
+    await doc.fonts.ready
+    const sentence = growthIn(doc)!
+    let scroller = sentence.parentElement!
+    while (!/auto|scroll/.test(win.getComputedStyle(scroller).overflowY) || scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement!
+    const range = doc.createRange()
+    range.setStart(sentence.firstChild!, 0)
+    range.setEnd(sentence.firstChild!, GROWTH.length)
+    const words = () => range.getBoundingClientRect()
+    const edge = () => scroller.getBoundingClientRect().top
+    const scrollTo = async (gap: number) => {
+      const ended = new Promise(done => scroller.addEventListener('scrollend', done, { once: true }))
+      scroller.scrollBy({ top: words().top - edge() - gap, behavior: 'instant' })
+      await ended
+      await expect(Math.abs(words().top - edge() - gap), `the sentence is ${gap}px under the top edge`).toBeLessThanOrEqual(1)
+    }
+    await scrollTo(200)
+    const selection = win.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const ask = () => {
+      const button = doc.querySelector('.ed-ask button')
+      expect(button, 'Ask Legan is shown').not.toBeNull()
+      return button!.getBoundingClientRect()
+    }
+    await waitFor(() => expect(ask().bottom, 'the button is above the sentence').toBeLessThanOrEqual(words().top))
+    await scrollTo(4)
+    await waitFor(() => expect(ask().top, 'the button is below the sentence').toBeGreaterThanOrEqual(words().bottom))
+    await expect(selection.toString()).toBe(GROWTH)
+  },
+})
+
+export const AskAtTopEdgeOnPhone: Story = askAtTopEdge(390, 664)
+export const AskAtTopEdgeWide: Story = askAtTopEdge(1280, 800)
