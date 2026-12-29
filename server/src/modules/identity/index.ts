@@ -592,9 +592,11 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     async membershipIn(tx, { workspace, person }) {
       const { rows } = await tx.query<Membership>(
-        `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", not exists (
-           select 1 from identity_members where account_id = $1 and person_id <> $2
-         ) as sole from identity_members m
+        `select m.role, coalesce(r.revision::text, '0') as "rightsRevision",
+           m.role = 'Owner' and m.person_id = m.account_id
+           and exists (select 1 from identity_workspaces w where w.account_id = $1 and w.shared_at is null)
+           and not exists (select 1 from identity_members where account_id = $1 and person_id <> $2) as sole
+         from identity_members m
          left join identity_reader_revisions r on r.account_id = m.account_id and r.person_id = m.person_id
          where m.account_id = $1 and m.person_id = $2
          union all
