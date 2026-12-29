@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { AGENT_IDS, can, isAgent, listed as listedAgent, nameOf, namesOf } from '../../platform/agents/agentList.ts'
+import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { cut, HttpError, newId, type AccountId, type FileId, type Log, type MachineId, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { Readable } from 'node:stream'
 import type { FileKind, FileMeta, FilesHandle, TextLine } from '../files/index.ts'
@@ -428,8 +429,9 @@ const kindOf = (row: KindRow): WorkKind =>
 const choiceColumns = (chosen: Choice | null) =>
   [chosen?.source ?? null, chosen?.label ?? null, chosen?.reason ?? null, chosen?.because ?? null, chosen?.bound ? JSON.stringify(chosen.bound) : null] as const
 
+const eachNeedsCommand = (computers: readonly Computer[]): boolean => computers.length > 0 && computers.every(needsCommand)
 const TOO_OLD_TO: Record<WorkSpec['action'], string> = { build: 'build', deliver: 'build', checks: 'run these checks', test: 'test', compare: 'compare' }
-const tooOldFor = (work: WorkSpec | null, { name, lends }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : TOO_OLD_TO[work?.action ?? 'build']}. It updates itself when it is idle, or you can update it there, and the work begins.` })
+const tooOldFor = (work: WorkSpec | null, { name, lends, command }: TooOld): Waiting => ({ cause: 'chosen_not_ready', text: `Legan on “${name}” is too old to ${lends ? `lend its ${nameOf(lends)} account to a build` : TOO_OLD_TO[work?.action ?? 'build']}. ${howItUpdates('idle_or_there_begins', command)}` })
 
 const barredBy = (row: RunRow, closed: ReadonlySet<string>): Waiting | null => (closed.has(row.id) ? waitsForClosed(row.agent, kindOf(row)) : waitsForAgent(row.agent, kindOf(row)))
 
@@ -485,7 +487,7 @@ function reasonChange(computers: readonly Computer[], signIns: SignIns, places: 
   return { target, waiting }
 }
 
-type Builder = Pick<SharedComputer, 'name' | 'status' | 'repos' | 'commands'>
+type Builder = Pick<SharedComputer, 'name' | 'status' | 'repos' | 'commands'> & Partial<Pick<SharedComputer, 'notTaken' | 'updateCommand'>>
 
 const canBuild = (computer: Builder): boolean => !!computer.repos && typeof computer.commands === 'boolean'
 
@@ -493,7 +495,7 @@ function waitingForWork(computer: Builder | undefined, work: WorkSpec, held: Too
   if (!computer) return null
   if (computer.status !== 'online') return offline(computer.name)
   if (held !== null) return tooOldFor(work, held)
-  return canBuild(computer) ? null : tooOldFor(null, { name: computer.name, lends: null })
+  return canBuild(computer) ? null : tooOldFor(null, { name: computer.name, lends: null, command: needsCommand(computer) })
 }
 
 const offline = (name: string): Waiting => ({ cause: 'chosen_offline', text: `“${name}” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` })
@@ -508,7 +510,8 @@ function waitingForRun(computers: readonly Computer[], signIns: SignIns, run: Pi
   const ready = (may: (c: Computer) => boolean) => !waitingFor((chosen ? [chosen] : computers).filter(may), [], run.agent, page, null)
   const takes = (c: Computer) => mayTake(run, c, triesWindows)
   if (ready(takes)) return waitingFor(computers.filter(takes), signIns, run.agent, page, machineId, moved, only, waitsHere)
-  if (ready(c => startsWork(c, triesWindows))) return { cause: 'chosen_not_ready', text: `Legan on ${chosen ? `“${chosen.name}”` : 'your computer'} is too old. It updates itself when it is idle, and the work begins.` }
+  const starts = (c: Computer) => startsWork(c, triesWindows)
+  if (ready(starts)) return { cause: 'chosen_not_ready', text: `Legan on ${chosen ? `“${chosen.name}”` : 'your computer'} is too old. ${howItUpdates('idle_begins', eachNeedsCommand((chosen ? [chosen] : computers).filter(c => starts(c) && ready(one => one.id === c.id))))}` }
   return waitsOnWindows(chosen ? `“${chosen.name}”` : 'Your computer', chosen ? 'Choose a Mac or a Linux computer, then send this again' : 'Use a Mac or a Linux computer, and the work begins')
 }
 
@@ -1692,8 +1695,9 @@ async function holdOn(tx: Tx, { accountId, machineId }: MachineRef): Promise<Run
 
 function mayChat(computers: readonly Computer[], machineId: string | null, input: QueueInput) {
   if (input.inputs.length) throw new HttpError(422, 'chat_takes_no_files', 'A chat turn takes no files.')
-  if (computers.some(c => (!machineId || c.id === machineId) && AGENT_IDS.some(agent => knowsModes(agent, c)))) return
-  throw new HttpError(409, 'computer_too_old', 'Legan on your computer is too old for this chat. It updates itself when it is idle, then try again.')
+  const among = computers.filter(c => !machineId || c.id === machineId)
+  if (among.some(c => AGENT_IDS.some(agent => knowsModes(agent, c)))) return
+  throw new HttpError(409, 'computer_too_old', `Legan on your computer is too old for this chat. ${howItUpdates('idle_then_retry', eachNeedsCommand(among))}`)
 }
 
 const QUEUE_TRIES = 3
@@ -2967,7 +2971,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const all = asSignedIn(computers, own.signIns, through, own.places.some(place => place.hub !== undefined))
       const able = all.computers.filter(c => readyForTurn(c, agent) && mayTake({ agent, work: null, mode: 'chat' }, c, triesWindows(accountId)))
       const [first] = able
-      if (!first) return { agent, waits: { agent, state: 'runner_outdated', computer: null }, chosen: null }
+      if (!first) return { agent, waits: { agent, state: 'runner_outdated', computer: null, ...(eachNeedsCommand(all.computers.filter(c => readyForTurn(c, agent))) && { needsCommand: true }) }, chosen: null }
       const reached = through.filter(place => able.some(c => c.id === place.machine))
       const places = [...reached, ...machines.sources(able, all.signIns).places].filter(place => place.agent === agent)
       if (places.some(place => place.state === 'ready')) return { agent, waits: null, chosen: null }
@@ -3219,7 +3223,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       let lookAgain = mayClaim && [...holds.held.values()].includes(null)
       const builder = await records.get(poll.accountId, 'computers', poll.machineId, { tx })
       const caller: Held = { runnerVersion: poll.version, os: builder?.data?.os ?? null }
-      const me = { id: poll.machineId, name: builder?.data?.name ?? 'your computer', repos: builder?.data?.repos ?? null, runnerVersion: poll.version }
+      const me = { id: poll.machineId, name: builder?.data?.name ?? 'your computer', repos: builder?.data?.repos ?? null, runnerVersion: poll.version, ...(builder?.data?.notTaken && { notTaken: builder.data.notTaken }), ...(builder?.data?.updateCommand && { updateCommand: builder.data.updateCommand }) }
       let around: [readonly Computer[], SignIns] | null = null
       const heldHere = async ({ work: asked }: Pick<RunRow, 'work'>): Promise<TooOld | null> => {
         if (asked?.action !== 'build') return heldBy(me, asked, [], [])

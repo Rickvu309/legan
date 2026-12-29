@@ -91,7 +91,7 @@ test('a Legan that knows an agent but can’t build with it yet gets no build wi
   assert.deepEqual([block(), held('codex')], [null, null])
   changesCodex(t, {}, { buildsFrom: LATEST_RUNNER_VERSION })
   assert.deepEqual(block(), { reason: 'runner_outdated_for_agent', about: 'account', text: 'Legan on Desk is too old to build with Codex. It updates itself when it is idle, or you can update it there.' })
-  assert.deepEqual([held('codex'), held('codex', null)], [{ name: 'Desk', lends: null }, { name: 'Desk', lends: null }])
+  assert.deepEqual([held('codex'), held('codex', null)], [{ name: 'Desk', lends: null, command: false }, { name: 'Desk', lends: null, command: false }])
   assert.deepEqual([held('codex', LATEST_RUNNER_VERSION), held('claude'), agentBlock('claude', desk)], [null, null, null])
 })
 
