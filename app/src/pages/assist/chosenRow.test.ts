@@ -91,9 +91,9 @@ test('Enter names the chosen record also when the list of records changes, and n
 
 test('Enter in Search opens the chosen result also when another one comes above it, and nothing when it has gone', () => {
   emptyWorkspace()
-  const issue = (n: number, updated: string): Issue => ({ id: `FIN-${n}`, team: 'fin', title: `Đặt bàn ${n}`, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: 'p', updated })
+  const issue = (n: number, created: string): Issue => ({ id: `FIN-${n}`, team: 'fin', title: `Đặt bàn ${n}`, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: 'p', created })
   const first = [issue(1, '2026-12-03T00:00:00Z'), issue(2, '2026-12-02T00:00:00Z'), issue(3, '2026-12-01T00:00:00Z')]
-  update(s => ({ issues: first, searchView: { ...s.searchView, order: 'updated' } }))
+  update(s => ({ issues: first, searchView: { ...s.searchView, order: 'created' } }))
   navigate('/search?q=Đặt')
   const page = drive(Search, { query: { q: 'Đặt' } })
   const list = () => partsOf(page).map(item => item.props).find(props => props?.['activeKey'] !== undefined || props?.['renderItem'])
