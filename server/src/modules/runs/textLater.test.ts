@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { test, type TestContext } from 'node:test'
+import type { RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
 import { newAccount, setup } from './testing/setup.ts'
@@ -13,7 +14,7 @@ const pair = [path, path + '.txt']
 const done = { type: 'done', text: 'First reply', files: [] }
 const paths = (run: RunSpec) => run.inputs.map(file => file.path).toSorted()
 
-async function earlier(t: TestContext, { question = false, privateSource = false, ready = true, upload = false, onTime = false } = {}) {
+async function earlier(t: TestContext, { question = false, privateSource = false, ready = true, upload = false, onTime = false, usedWeb = false } = {}) {
   const s = await setup()
   const account = newAccount()
   const { token } = await s.pair(account)
@@ -45,7 +46,7 @@ async function earlier(t: TestContext, { question = false, privateSource = false
   const first = await send({ inputs: [{ fileId, path }], message: 'Read this', sources: privateSource ? ['doc-a'] : [] })
   const run = await take()
   assert.deepEqual(paths(run), onTime ? pair : [path])
-  await end(run, question ? { type: 'question', text: 'What next?' } : done)
+  await end(run, question ? { type: 'question', text: 'What next?' } : { ...done, usedWeb })
   const read = async () => {
     s.platform.clock.advance(60_000)
     assert.equal((await s.files.text(account, fileId))?.status, 'ok')
@@ -86,6 +87,18 @@ test('a stop before a computer takes the message leaves the copy for the next me
   await s.runs.stop(s.account, (await s.send()).id)
   await s.send()
   assert.deepEqual(paths(await s.take()), pair)
+})
+
+for (const usedWeb of [true, false]) for (const stopped of [false, true]) test(`a message that brings the text of an earlier file ${usedWeb ? 'keeps the web mark of the message with that file' : 'has no web mark when nothing before it used the web'}${stopped ? ', also after a stop' : ''}`, async t => {
+  const s = await earlier(t, { usedWeb })
+  const markOf = async (id: RunId) => (await s.runs.usedWeb(s.account, [id])).get(id)
+  if (stopped) await s.runs.stop(s.account, (await s.send()).id)
+  const next = await s.send()
+  const run = await s.take()
+  assert.deepEqual(paths(run), pair)
+  assert.equal(await markOf(next.id), usedWeb || null)
+  await s.end(run, { ...done, usedWeb: false })
+  assert.equal(await markOf(next.id), usedWeb)
 })
 
 test('trying the message again brings its earlier file and copy again', async t => {
