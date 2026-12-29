@@ -197,3 +197,14 @@ test('an entry of Legan that is not sent yet holds its text and whose words it h
   assert.deepEqual(await kept('Send “Rent” again.', false, true), { text: 'Send “Rent” again.', origin: 'legan', own: true, version: 3 })
   assert.deepEqual(await kept('Sent.', true, false), { text: 'Send “Rent” again.', origin: 'legan', own: true, version: 3 })
 })
+
+for (const [first, then] of [['a reply', 'a sentence'], ['a sentence', 'a reply']] as const) test(`${first} of Legan that becomes ${then} before it is sent is read later only as a reply`, async t => {
+  const { handle, db, accountId } = await setup(t)
+  const kept = async (what: typeof first | typeof then) => {
+    await handle.record(db, accountId, { key: 'line', kind: 'message', author: 'legan', origin: 'legan', channel: 'telegram', text: 'The same words.', content: { files: [] }, at: AT, unsent: true, apart: what === 'a sentence' })
+    return (await db.query("select apart, version from bot_entries where key = 'line'")).rows[0]
+  }
+  assert.deepEqual(await kept(first), { apart: first === 'a sentence', version: 1 })
+  assert.deepEqual(await kept(then), { apart: then === 'a sentence', version: 2 })
+  assert.deepEqual(await kept(then), { apart: then === 'a sentence', version: 2 })
+})

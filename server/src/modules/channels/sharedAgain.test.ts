@@ -45,3 +45,39 @@ test('a reply to the notice about a private issue goes on with that issue once i
   await c.settle()
   assert.deepEqual(await c.reach(await c.work()).then(rows => rows.map(([issue]) => issue)), ['ISS-1'])
 })
+
+async function sentLater(t: TestContext, readableAtFirst: boolean) {
+  const c = await talking(t)
+  let isReadable = readableAtFirst
+  const { closedRuns } = c.s.runs
+  t.mock.method(c.s.runs, 'closedRuns', async (...asked: Parameters<typeof closedRuns>) => isReadable ? closedRuns(...asked) : new Set(asked[1]))
+  await c.write('/new Plan the garden')
+  await c.settle()
+  const [run] = await c.work()
+  assert.ok(run)
+  c.telegramAnswer.next = () => {
+    c.telegramAnswer.next = null
+    c.telegramCalls.length = 0
+    return { status: 429, body: { ok: false, error_code: 429, description: 'Too Many Requests', parameters: { retry_after: 1 } } }
+  }
+  await c.computer.finish(run, 'The garden is planned.')
+  assert.deepEqual(await c.settle(), [])
+  isReadable = !readableAtFirst
+  c.platform.clock.advance(11 * 60_000)
+  const sent = (await c.settle()).join(' ')
+  isReadable = true
+  await c.write('What did you just tell me?')
+  return { sent, isTold: /\nISS-1 \| \w+ \| Plan the garden\n/.test((await c.turn()).run.prompt) }
+}
+
+test('a sentence sent in place of a reply that may not be shown stays out of what Legan reads later', async t => {
+  const { sent, isTold } = await sentLater(t, true)
+  assert.match(sent, /Work on one of your issues is done/)
+  assert.equal(isTold, false)
+})
+
+test('a reply sent in place of the sentence, once it may be shown, is part of what Legan reads later', async t => {
+  const { sent, isTold } = await sentLater(t, false)
+  assert.match(sent, /The garden is planned\./)
+  assert.equal(isTold, true)
+})
