@@ -41,7 +41,8 @@ export function sharedSettings(data: Data | null | undefined) {
     else delete features['factory']
   }
   const enabled = fields(value['agent'])['enabled']
-  return { workspace: value['workspace'], features, enabled: typeof enabled === 'boolean' ? enabled : true }
+  const workspace = { fiscalMonth: 'January', timeZone: '', region: '', ...fields(value['workspace']) }
+  return { workspace, features, enabled: typeof enabled === 'boolean' ? enabled : true }
 }
 
 export function ownSettings(data: Data, shared: ReturnType<typeof sharedSettings>) {
@@ -51,7 +52,7 @@ export function ownSettings(data: Data, shared: ReturnType<typeof sharedSettings
   if (typeof seen === 'boolean') copy['factory'] = { ...fields(copy['factory']), accountsOnSeen: seen }
   return { value: {
     username, preferences, notifications, workspace: shared.workspace, features: copy,
-    agent: { enabled: shared.enabled, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: [], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 0 },
+    agent: { enabled: shared.enabled, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: [], sources: 'Linked only', sendThrough: 'Drafts only', draftsUsed: 0 },
     security: { emailCode: true, google: true, domains: [], invite: 'Admins', session: '30 days' },
     billing: { plan: 'Free', paymentMethod: 'No card on file', billingEmail: '', renews: '' },
   } }

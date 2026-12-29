@@ -486,10 +486,45 @@ const privateSettings = (who: Person, enabled: boolean) => ({
 })
 const expectedSettings = (who: Person, enabled: boolean) => ({ value: {
   ...personal(who), ...shared(enabled),
-  agent: { enabled, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: [], sources: 'Linked only', sendThrough: 'Gmail', draftsUsed: 0 },
+  workspace: { fiscalMonth: 'January', region: '', ...shared(enabled).workspace },
+  agent: { enabled, assigners: 'Team members', feedback: false, approver: 'Issue owner', teams: [], sources: 'Linked only', sendThrough: 'Drafts only', draftsUsed: 0 },
   security: { emailCode: true, google: true, domains: [], invite: 'Admins', session: '30 days' },
   billing: { plan: 'Free', paymentMethod: 'No card on file', billingEmail: '', renews: '' },
 } })
+
+test('H11 first settings have a complete workspace before the Owner saves anything', async t => {
+  const { owner, member, everybodyJoins, send, sync } = await setup(t)
+  await everybodyJoins()
+  const [first] = (await send(member, put(member, SETTINGS, { baseRev: 0 }))).results
+  assert.equal(first?.status, 'applied')
+  const defaults = { fiscalMonth: 'January', timeZone: '', region: '' }
+  assert.ok(first.record.data)
+  assert.deepEqual((first.record.data['value'] as Data)['workspace'], defaults)
+  await send(owner, put(owner, SETTINGS))
+  const workspaceOf = async () => ((await sync(member).snapshot())[0]!.data!['value'] as Data)['workspace']
+  assert.deepEqual(await workspaceOf(), defaults)
+  await send(owner, put(owner, SETTINGS, { data: { value: { workspace: { region: 'North' } } } }))
+  assert.deepEqual(await workspaceOf(), { ...defaults, region: 'North' })
+})
+
+test('H11 a long batch of small settings stays in one part for the Owner alone', async t => {
+  const { db, owner, readerOf } = await setup(t)
+  const batch = Array.from({ length: 40 }, () => put(owner, SETTINGS))
+  for (const writer of [owner.id, readerOf(owner)]) {
+    const sizes: number[] = []
+    await applyInParts(db, new Map(), writer, batch, async part => (sizes.push(part.length), []))
+    assert.deepEqual(sizes, [40])
+  }
+})
+
+test('H11 a member’s long batch reserves room for the shared settings', async t => {
+  const { db, member, everybodyJoins, readerOf } = await setup(t)
+  await everybodyJoins()
+  const batch = Array.from({ length: 40 }, () => put(member, SETTINGS))
+  const sizes: number[] = []
+  await applyInParts(db, new Map(), readerOf(member), batch, async part => (sizes.push(part.length), []))
+  assert.deepEqual(sizes, [25, 15])
+})
 
 test('H11 a full settings write keeps personal fields and takes shared fields only from the Owner', async t => {
   const { owner, member, admin, everybodyJoins, send, sync, plainRows } = await setup(t)
