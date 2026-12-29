@@ -32,13 +32,17 @@ function place(t) {
 
 test('a runner that is stopped goes only after the first step of the check has ended', UNIX, async t => {
   const g = place(t)
-  const server = createServer(req => req.resume())
+  const server = createServer(async (req, res) => {
+    let said = ''
+    for await (const part of req) said += part
+    if (said.includes('"agentsHeld":["grok"]')) res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ commands: [], agents: ['claude', 'codex', 'grok'] }))
+  })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => { server.closeAllConnections(); server.close() })
   legan(join(g.dir, 'home')).writeConfig({ server: `http://127.0.0.1:${server.address().port}`, machineId: 'mach_1', name: 'Desk', token: 'made-up-device-token' })
   const none = join(g.dir, 'none')
-  const runner = spawn(process.execPath, [new URL('../cli.mjs', import.meta.url).pathname, 'start'], { stdio: 'ignore', env: { ...process.env, LEGAN_HOME: join(g.dir, 'home'), LEGAN_GROK: g.command, LEGAN_CLAUDE: none, LEGAN_CODEX: none, LEGAN_GH: none } })
+  const runner = spawn(process.execPath, [new URL('../cli.mjs', import.meta.url).pathname, 'start'], { stdio: 'ignore', env: { ...process.env, LEGAN_HOME: join(g.dir, 'home'), LEGAN_GROK: g.command, LEGAN_CLAUDE: none, LEGAN_CODEX: none, LEGAN_GH: none, LEGAN_TAILSCALE: none } })
   t.after(() => runner.kill('SIGKILL'))
   const over = once(runner, 'close')
   await eventually(() => g.models().length === 1, 'the first step')
