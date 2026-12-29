@@ -66,6 +66,43 @@ test('a block that grew right after a removed one is a rewrite, not a removal an
   assert.deepEqual(same.map(e => e.kind), ['removed', 'changed'])
 })
 
+const kinds = (before: Block[], after: Block[]) => diffBlocks(before, after).map(e => e.kind)
+const rich = (id: string, html: string): Block => ({ id, type: 'p', text: 'Send the email today.', html })
+
+test('a block whose words stay is a change when its heading level, its marks or the address of a link differ', () => {
+  const level = (id: string, n: 1 | 2 | 3): Block => ({ id, type: 'h', level: n, text: 'Goal' })
+  const link = (id: string, href: string) => rich(id, `Send <a href="${href}">the email</a> today.`)
+  assert.deepEqual(kinds([level('a', 1), p('b', 'One.')], [level('c', 3), p('d', 'One.')]), ['changed', 'same'])
+  assert.deepEqual(kinds([p('a', 'Send the email today.')], [rich('b', 'Send <b>the email</b> today.')]), ['changed'])
+  assert.deepEqual(kinds([rich('a', 'Send <b>the email</b> today.')], [p('b', 'Send the email today.')]), ['changed'])
+  assert.deepEqual(kinds([link('a', 'https://one.example')], [link('b', 'https://two.example')]), ['changed'])
+  const [entry] = diffBlocks([p('a', 'Send the email today.')], [rich('b', 'Send <b>the email</b> today.')])
+  assert.deepEqual(entry, { kind: 'changed', block: rich('b', 'Send <b>the email</b> today.'), parts: [{ kind: 'same', text: 'Send the email today.' }] })
+  assert.deepEqual(restoreEffect([level('a', 1)], [level('b', 2)]), { takesOut: 0, bringsBack: 0, rewrites: 1 })
+})
+
+test('bold in a table cell is a change of the table', () => {
+  const table = (id: string, cellHtml?: (string | null)[][]): Block => ({ id, type: 'table', rows: [['Item', 'Price'], ['Tea', '20']], ...(cellHtml && { cellHtml }) })
+  assert.deepEqual(kinds([table('a')], [table('b', [[null, null], ['<b>Tea</b>', null]])]), ['changed'])
+  assert.deepEqual(kinds([table('a')], [table('b', [[null, null], [null, null]])]), ['same'])
+})
+
+test('formatting that looks the same is no change, however it was written', () => {
+  assert.deepEqual(kinds([rich('a', 'Send <strong>the email</strong> today.')], [rich('b', 'Send <b>the</b><b> email</b> today.')]), ['same'])
+  assert.deepEqual(kinds([h('a', 'Goal')], [{ id: 'b', type: 'h', level: 2, text: 'Goal' }]), ['same'])
+  assert.deepEqual(kinds([p('a', 'Send the email today.')], [rich('b', 'Send the email today.')]), ['same'])
+})
+
+test('new formatting leaves every block matched with its own words', () => {
+  const lines = ['Orders', 'Ship today.', 'Call Pat.', 'Invoices']
+  const before = lines.map((text, i) => p(`a${i}`, text))
+  const bold = lines.map((text, i): Block => ({ id: `b${i}`, type: 'p', text, html: `<b>${text}</b>` }))
+  const after = [bold[0]!, p('new', 'Check stock.'), ...bold.slice(1)]
+  const entries = diffBlocks(before, after)
+  assert.deepEqual(entries.map(e => e.kind), ['changed', 'added', 'changed', 'changed', 'changed'])
+  entries.forEach((entry, i) => assert.equal(entry.block, after[i]))
+})
+
 test('the first revision compares with nothing', () => {
   assert.deepEqual(diffBlocks([], [p('x', 'Hello')]).map(e => e.kind), ['added'])
 })
