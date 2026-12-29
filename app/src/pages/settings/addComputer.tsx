@@ -7,7 +7,7 @@ import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
 import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
-import { ON_WINDOWS, isWindows } from './computerFacts.ts'
+import { ON_WINDOWS, installAdvice, isWindows } from './computerFacts.ts'
 
 const SYSTEMS = [
   { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
@@ -25,7 +25,6 @@ const ownSystem = (): string => {
   return /^win/i.test(browser.userAgentData?.platform || browser.platform || '') ? 'windows' : 'unix'
 }
 const NONE: Computer[] = []
-const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
 const CODE_LIFE = 600_000
 
 function usePairing(): PairingState {
@@ -130,7 +129,7 @@ export function AddComputer({ close }: { close: () => void }) {
       </>}>
       <div ref={body} className="dialog-body" onTransitionEnd={event => { if (joined && event.propertyName === 'grid-template-rows') showJoined() }}>
         <Stack gap={4}>
-          <Text as="p" id={subId} tone="muted" className="ac-sub">{HOW}</Text>
+          <Text as="p" id={subId} tone="muted" className="ac-sub">{installAdvice()}</Text>
           <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />
           <Command system={system} {...pairing} />
           <ComputerList computers={listed.filter(c => known.has(c.id))} joining joined={joined} stalled={!!pairing.error && !pairing.pairing} />
@@ -160,7 +159,7 @@ function CommandToJoin() {
   const pairing = usePairing()
   return (
     <Stack gap={4}>
-      <Text as="p" tone="muted">{HOW}</Text>
+      <Text as="p" tone="muted">{installAdvice()}</Text>
       <SegmentedControl label="System" variant="inset" fill options={SYSTEMS} value={system} onChange={setSystem} />
       <Command system={system} {...pairing} />
       <Expiry until={pairing.pairing?.until} />

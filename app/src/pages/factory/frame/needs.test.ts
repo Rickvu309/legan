@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { whenAble } from '../../../lib/testing/whenAble.test.ts'
+import { explain } from '../target/target.ts'
 import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub, HubUse } from '../../../../../shared/index.ts'
 import { accountsOf } from '../../../lib/accounts/accounts.ts'
@@ -40,4 +43,14 @@ test('everybody else is told what a build needs', () => {
   assert.equal(says({ hubs: [{ ...hub, on: false }] }), SIGN_IN)
   assert.equal(says({ aiSources: [{ ...gateway, state: 'key_refused' }] }), SIGN_IN)
   for (const change of [{ status: 'offline' }, { pausedAt: '2026-12-24T10:00:00.000Z' }] as Partial<Computer>[]) assert.equal(says({ computers: [{ ...SIGNED_OUT, ...change }, DESKTOP], hubs: [hub] }), SIGN_IN)
+})
+
+test('the Factory introduction names the agents available for builds', () => {
+  whenAble('builds', () => needs([]), SIGN_IN, 'You can plan right away. A build needs a Mac or a Linux computer you own, with Claude Code or Codex signed in, or Grok Build on Linux.')
+})
+
+test('the empty account menu uses the build setup explanation', () => {
+  const menu = readFileSync(new URL('../target/BuildWith.tsx', import.meta.url), 'utf8')
+  assert.match(menu, /header: explain\('no_accounts'\)\.says/)
+  whenAble('builds', () => explain('no_accounts').says, 'No Claude Code or Codex account is connected yet.', 'No Claude Code, Codex or Grok Build account is connected yet.')
 })

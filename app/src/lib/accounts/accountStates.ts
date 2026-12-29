@@ -1,5 +1,5 @@
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, can, isWindows } from '../agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, can, isWindows } from '../agent/computer.ts'
 import { leganCommand } from '../agent/fixes.ts'
 import { FAULTS, STATES, agentFault, type Tone } from './states.ts'
 
@@ -258,7 +258,11 @@ export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccoun
   if (!computer.lastSeenAt) return { line: `${name} hasn’t connected to Legan yet. Its accounts show here once it does.`, agents: [] }
   if (computer.status !== 'online') return { line: `${name} is offline. Wake it, or start Legan on it again, and its accounts show here.`, agents: [] }
   const agents = ids.filter(id => !AGENTS[id].on(computer).unsupported).map(id => ({ id, help: accountView(computer, id, null).help }))
-  if (agents.every(a => a.help === 'fix_agent')) return { line: `Get ${computer.agents.some(({ id }) => AGENTS[id as AgentId].byChoice) ? 'an agent' : 'Claude Code or Codex'} working on ${name}, then sign in there.`, agents }
+  if (agents.every(a => a.help === 'fix_agent')) {
+    const optional = computer.agents.some(({ id }) => AGENTS[id as AgentId].byChoice && !can(id, 'documents'))
+    const names = anyAgent({ ability: 'documents', computer, withoutChoice: optional ? 'an agent' : undefined })
+    return { line: `Get ${names} working on ${name}, then sign in there.`, agents }
+  }
   if (computer.updateAvailable) return { line: outOfDate(computer), agents: [] }
   return { line: signInThere(computer), agents }
 }
