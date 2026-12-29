@@ -35,6 +35,7 @@ function computer(t) {
 }
 
 const records = at => ['runs', 'conversations'].flatMap(name => { try { return readdirSync(at(`legan/grok/${name}`)).map(one => `${name}/${one}`) } catch { return [] } })
+const [TALK, OTHER] = ['00000000-0000-4000-8000-00000000000a', '00000000-0000-4000-8000-00000000000b']
 const hookOf = home => JSON.parse(readFileSync(join(home, 'hooks/legan.json'), 'utf8')).hooks.PreToolUse[0].hooks[0]
 const event = (cwd, tool, input) => JSON.stringify({ hookEventName: 'pre_tool_use', cwd, toolName: tool, tool_name: tool, toolInput: input, tool_input: input, toolInputTruncated: false })
 const ask = ({ command, args }, input) => new Promise(done => {
@@ -137,16 +138,16 @@ test('the hook keeps each run to its own limits, several side by side, also in o
 test('a run without a conversation leaves nothing, and a conversation keeps its records and nothing else', UNIX, async t => {
   const { at, open } = computer(t)
   const fill = home => { for (const name of ['sessions/one/history', 'logs/one', 'docs/one', 'models_cache.json', 'tmp/one', 'home/one']) { mkdirSync(join(home, name, '..'), { recursive: true }); writeFileSync(join(home, name), 'made up') } }
-  const [build, talk] = [await open(), await open({ conversation: 'talk-1' })]
+  const [build, talk] = [await open(), await open({ conversation: TALK })]
   for (const { env, close } of [build, talk]) { fill(env.GROK_HOME); close() }
-  assert.deepEqual(records(at), ['conversations/talk-1'])
+  assert.deepEqual(records(at), [`conversations/${TALK}`])
   assert.deepEqual(readdirSync(talk.env.GROK_HOME), ['sessions'])
-  const [again, other] = [await open({ conversation: 'talk-1' }), await open({ conversation: 'talk-2' })]
+  const [again, other] = [await open({ conversation: TALK }), await open({ conversation: OTHER })]
   assert.equal(readFileSync(join(again.env.GROK_HOME, 'sessions/one/history'), 'utf8'), 'made up')
   assert.equal(existsSync(join(other.env.GROK_HOME, 'sessions')), false)
   for (const { close } of [again, other]) close()
-  assert.deepEqual([records(at), readdirSync(at('legan/grok/used'))], [['conversations/talk-1'], ['talk-1']])
-  for (const conversation of ['', '..', 'a/b', '/tmp', 'a b', '.', null, 4]) await assert.rejects(open({ conversation }), /conversation/, String(conversation))
+  assert.deepEqual([records(at), readdirSync(at('legan/grok/used'))], [[`conversations/${TALK}`], [TALK]])
+  for (const conversation of ['', '..', 'a/b', '/tmp', 'a b', '.', null, 4, 'talk-1', TALK.toUpperCase(), `${TALK}0`, `${TALK}\n`]) await assert.rejects(open({ conversation }), /conversation/, String(conversation))
 })
 
 test('what an ended Legan left of its runs goes at the next start, and the homes of a running one stay', UNIX, async t => {
@@ -160,8 +161,8 @@ test('what an ended Legan left of its runs goes at the next start, and the homes
 
 test('an earlier run that closes late leaves the home of the next one', UNIX, async t => {
   const { at, open } = computer(t)
-  const early = await open({ conversation: 'talk-1' })
-  const later = await open({ conversation: 'talk-1', closed: true })
+  const early = await open({ conversation: TALK })
+  const later = await open({ conversation: TALK, closed: true })
   early.close()
   assert.equal(await lets(later.env.GROK_HOME, at('legan/tasks/one'), 'read_file', { target_file: 'a.txt' }), true)
   later.close()
@@ -234,13 +235,13 @@ test('the hook in force is one hook for every tool, from the home of Legan', () 
 test('what was left in the home of a conversation beside its records is gone before the next run', UNIX, async t => {
   const { put, open } = computer(t)
   const files = home => ['config.toml', 'hooks/legan.json'].map(name => readFileSync(join(home, name), 'utf8'))
-  const first = await open({ conversation: 'talk-1' })
+  const first = await open({ conversation: TALK })
   const before = files(first.env.GROK_HOME)
   first.close()
-  const inside = name => `legan/grok/conversations/talk-1/${name}`
+  const inside = name => `legan/grok/conversations/${TALK}/${name}`
   put(inside('sessions/one'), 'kept')
   const left = ['hooks/other.json', 'hooks/legan.json', 'config.toml', 'disabled-hooks', 'trusted_folders.toml', 'trusted-hook-projects', 'trusted-plugins', 'hooks-paths', 'requirements.toml', 'managed_config.toml', 'skills/a/SKILL.md', 'AGENTS.md', 'home/.gitconfig'].map(name => put(inside(name), 'x'))
-  const { env, close } = await open({ conversation: 'talk-1' })
+  const { env, close } = await open({ conversation: TALK })
   assert.deepEqual(files(env.GROK_HOME), before)
   assert.deepEqual(readdirSync(join(env.GROK_HOME, 'hooks')), ['legan.json'])
   assert.deepEqual(left.filter(existsSync).map(path => path.slice(env.GROK_HOME.length + 1)), ['hooks/legan.json', 'config.toml'])
@@ -261,8 +262,8 @@ test('no work starts in a folder with a sign-in, or in a home that is a link', U
   symlinkSync(at('given'), at('legan/grok/runs'))
   await assert.rejects(open(), { reason: 'computer_folder' })
   mkdirSync(at('legan/grok/conversations'))
-  symlinkSync(at('given'), at('legan/grok/conversations/talk-1'))
-  await assert.rejects(open({ conversation: 'talk-1' }), { reason: 'computer_folder' })
+  symlinkSync(at('given'), at(`legan/grok/conversations/${TALK}`))
+  await assert.rejects(open({ conversation: TALK }), { reason: 'computer_folder' })
   assert.deepEqual(readdirSync(at('given')), ['c.txt'])
 })
 
