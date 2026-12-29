@@ -6,8 +6,11 @@ import { createSender } from './send.ts'
 import { recordOnce } from './store.ts'
 
 export const TELL_TOPIC = 'channels.tell'
+export const NOT_TAKEN_TOPIC = 'channels.not_taken'
 
-export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' | 'answers_notice' | 'not_taken' }
+export type Tell = { accountId: AccountId; inboundId: InboundId; what: 'failed' | 'limit' | 'answers_notice' }
+
+export type NotTaken = { accountId: AccountId; inboundId: InboundId }
 
 export function tellPeople(platform: Platform, channels: Channels, conversation: BotHandle): void {
   const { db, clock, log } = platform
@@ -15,7 +18,7 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
 
   const sender = createSender(platform, conversation, channels)
 
-  async function tellOwner(accountId: AccountId, inboundId: InboundId): Promise<void> {
+  platform.outbox.on<NotTaken>(NOT_TAKEN_TOPIC, async ({ payload: { accountId, inboundId } }) => {
     const { rows } = await db.query<{ from: string | null }>("select payload#>>'{parsed,from,address}' as \"from\" from channels_inbound where id = $1 and account_id = $2 and text_deleted_at is null", [inboundId, accountId])
     const from = rows[0]?.from
     if (!from) return
@@ -27,11 +30,10 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
     const text = `A reply from ${from} wasn’t taken, because Legan doesn’t know this address. Nothing has started. ${again}`
     const result = await sender.send(tellKey(inboundId, 'not_taken'), { accountId, workItemId: null, channel: way.channel, address: way.address }, { text, files: [] }, 'outside', inboundId)
     log.info('channels.told', { inboundId, what: 'not_taken', result, accountId })
-  }
+  })
 
   platform.outbox.on<Tell>(TELL_TOPIC, async message => {
     const { accountId, inboundId, what } = message.payload
-    if (what === 'not_taken') return tellOwner(accountId, inboundId)
     const { rows } = await db.query<{ channel: string; payload: unknown }>(
       'select channel, payload from channels_inbound where account_id = $2 and (id = $1 or joined_to = $1) and text_deleted_at is null order by (id = $1) desc, seq',
       [inboundId, accountId],

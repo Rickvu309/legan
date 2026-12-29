@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { MailMessage } from '../../platform/index.ts'
+import { NOT_TAKEN_TOPIC, TELL_TOPIC, type NotTaken } from './tell.ts'
 import { settleAll, texts } from './testing/chatting.ts'
 import { arrives, DAY, mailing, MINUTE } from './testing/mailing.ts'
 import { runner, sendEmail, setup, signIn } from './testing/support.ts'
@@ -73,4 +74,12 @@ test('a reply address of nobody is told to nobody, and a new request from an unk
   assert.deepEqual([texts(c.s), c.mails], [[], []])
   await c.post('m9', 'Thêm mục tiền cọc.', { from: OTHER })
   assert.deepEqual([texts(c.s), c.mails.map(mail => mail.to)], [[], [OTHER]])
+})
+
+test('a server from before does not take what is told about an unknown address', async t => {
+  const c = await mailing(t)
+  await c.started()
+  await arrives(c.s, 'm2', 'Thêm mục tiền cọc.', { from: OTHER, to: await c.s.handle.replyAddress(c.accountId, 'ISS-1') })
+  assert.deepEqual(await c.s.platform.outbox.waiting([TELL_TOPIC]), [])
+  assert.deepEqual((await c.s.platform.outbox.waiting<NotTaken>([NOT_TAKEN_TOPIC])).map(one => one.accountId), [c.accountId])
 })

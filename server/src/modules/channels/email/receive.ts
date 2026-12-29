@@ -3,7 +3,7 @@ import { seedSigninAddress, type AccountLookup } from '../accounts.ts'
 import { sha256 } from '../crypto.ts'
 import { cloudflareDmarc, headerFields, MAX_EMAIL_BYTES, namesRecipient, recipient, type Envelope, type HeaderField, type ParsedEmail } from './email.ts'
 import { STRANGER_TOPIC, type Stranger } from './stranger.ts'
-import { TELL_TOPIC, type Tell } from '../tell.ts'
+import { NOT_TAKEN_TOPIC, TELL_TOPIC, type NotTaken, type Tell } from '../tell.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import { emailHeard } from './heard.ts'
 import { readMail } from './large.ts'
@@ -60,7 +60,7 @@ function tellOwner(platform: Platform, accountId: AccountId, address: string, no
            and i.payload#>>'{parsed,from,address}' = r.address) order by r.address limit $4`,
       [accountId, new Date(now.getTime() - STRANGER_EVERY_MS), address, STRANGERS_A_DAY],
     )
-    if (rowCount < STRANGERS_A_DAY && (await isFirstToday(tx, address, now))) await platform.outbox.add(tx, TELL_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId, what: 'not_taken' } satisfies Tell)
+    if (rowCount < STRANGERS_A_DAY && (await isFirstToday(tx, address, now))) await platform.outbox.add(tx, NOT_TAKEN_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId } satisfies NotTaken)
   }
 }
 
