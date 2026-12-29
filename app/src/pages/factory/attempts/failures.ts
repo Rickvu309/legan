@@ -1,6 +1,6 @@
 import type { PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, said } from '../../../lib/agent/computer.ts'
+import { AGENTS, can, knowsAgent, said } from '../../../lib/agent/computer.ts'
 import { hubEnding, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
@@ -94,7 +94,7 @@ export function failureOf(attempt: Attempt): Failure | null {
   if (reason === 'repo_unsupported') return { title: `${names.folder} on ${names.computer} isn’t a repository Legan can build`, text: error?.trim() || 'Choose another repository, then build again.', about }
   if (Object.hasOwn(BUILD_ONLY, reason)) return { ...BUILD_ONLY[reason]!(names, error?.trim() ?? ''), about }
   if (reason === 'sandbox_unavailable' && target.accountMachine !== target.machine) return { ...unknown, title: `${names.accountComputer} didn’t start the agent`, about: target.accountMachine }
-  if (reason === 'sandbox_unavailable' && target.agent !== 'codex') return unknown
+  if (reason === 'sandbox_unavailable' && (!knowsAgent(target.agent) || can(target.agent, 'buildsWithoutCommands'))) return unknown
   const { reason: blocks, says, fix } = explainBlock({ reason: reason as WorkBlock['reason'], about: 'computer', text: '' }, names)
   return says ? { title: withoutStop(says), text: fix.text || error?.trim() || 'Build again.', ...(fix.command && { command: fix.command }), ...(fix.action && { action: fix.action }), about, blocks } : unknown
 }

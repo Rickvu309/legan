@@ -165,3 +165,10 @@ test('a build that needs a newer Legan for its agent points to the computer with
   assert.equal(failure.about, 'm2')
   assert.equal(failureOf(attempt('failed', 'runner_outdated'))?.about, 'm1')
 })
+
+test('a build without a sandbox says so for every agent that never builds without one', () => {
+  const here = { ...target, accountMachine: 'm1', accountMachineName: 'Studio Mac' }
+  const failed = (agent: string) => failureOf({ ...attempt('failed', 'sandbox_unavailable', 'The program’s own sentence.'), target: { ...here, agent: agent as WorkAttempt['target']['agent'] } })!
+  for (const agent of ['codex', 'grok']) assert.equal(failed(agent).blocks, 'sandbox_unavailable', agent)
+  for (const agent of ['claude', 'quill']) assert.deepEqual([failed(agent).title, failed(agent).text], ['The build failed', 'The program’s own sentence.'], agent)
+})
