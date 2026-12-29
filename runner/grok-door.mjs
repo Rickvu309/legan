@@ -4,7 +4,7 @@ import { createServer, request } from 'node:http'
 import { request as secureRequest } from 'node:https'
 import { BlockList, connect, createServer as createRelay, isIP } from 'node:net'
 
-export const SERVICE = 'cli-chat-proxy.grok.com'
+export const HOSTS = ['cli-chat-proxy.grok.com']
 const RENEWAL = 'auth.x.ai'
 const PORT = 443
 const CONNECT_MS = 20000
@@ -82,9 +82,9 @@ const join = (one, other) => {
   }
 }
 
-export async function openGrokDoor({ folder, ports = [], serves = true, env = process.env, onSignInEnded = () => {}, resolve = host => lookup(host, { all: true }), reach }) {
-  const proxy = serves ? proxyFor(SERVICE, env) : null
-  const onward = reach ?? (host => proxy ? through(proxy, `${host}:${PORT}`) : direct(host, resolve))
+export async function openGrokDoor({ folder, ports = [], serves = true, env = process.env, onSignInEnded = () => {}, onAsked, resolve = host => lookup(host, { all: true }), reach }) {
+  const proxies = new Map((serves ? HOSTS : []).map(host => [host, proxyFor(host, env)]))
+  const onward = reach ?? (host => proxies.get(host) ? through(proxies.get(host), `${host}:${PORT}`) : direct(host, resolve))
   const held = new Set()
   const servers = []
   let closed = false
@@ -102,15 +102,17 @@ export async function openGrokDoor({ folder, ports = [], serves = true, env = pr
   door.on('clientError', (_, socket) => socket.destroy())
   door.on('upgrade', (_, socket) => socket.destroy())
   door.on('connect', async ({ url }, socket, head) => {
-    if (!serves || url !== `${SERVICE}:${PORT}`) {
+    const asked = url.replace(/:\d*$/, '')
+    onAsked?.(asked)
+    if (!proxies.has(asked) || url !== `${asked}:${PORT}`) {
       socket.end(REFUSED)
-      if (closed || ended || url.slice(0, url.lastIndexOf(':')) !== RENEWAL) return
+      if (closed || ended || asked !== RENEWAL) return
       ended = true
       return onSignInEnded()
     }
     let service
-    try { service = await onward(SERVICE) } catch {
-      trouble = proxy ? 'Grok Build couldn’t reach its service through the proxy that this computer is set to use. Check that proxy, then try again.' : 'Grok Build couldn’t reach its service from this computer. Check the connection, then try again.'
+    try { service = await onward(asked) } catch {
+      trouble = proxies.get(asked) ? 'Grok Build couldn’t reach its service through the proxy that this computer is set to use. Check that proxy, then try again.' : 'Grok Build couldn’t reach its service from this computer. Check the connection, then try again.'
       return socket.end(FAILED)
     }
     hold(service)
