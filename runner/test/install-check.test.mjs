@@ -22,6 +22,6 @@ test('a check that ends well without its closing line did not run', t => {
 
 test('both checks of a build end with the line the installer check waits for', () => {
   const asked = [...readFileSync(join(import.meta.dirname, '../install/check.mjs'), 'utf8').matchAll(/faultOf\(join\(import\.meta\.dirname, '(.+?)'\), '(.+?)'/g)]
-  assert.deepEqual(asked.map(([, file]) => file), ['build-check.mjs', 'escape-check.mjs'])
+  assert.deepEqual(asked.map(([, file]) => file), ['build-check.mjs', 'build-check.mjs', 'build-check.mjs', 'escape-check.mjs'])
   for (const [, file, closing] of asked) assert.ok(readFileSync(join(import.meta.dirname, '../install', file), 'utf8').includes(closing), file)
 })
