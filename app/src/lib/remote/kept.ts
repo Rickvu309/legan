@@ -893,8 +893,8 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       settleAgain(entry, outcome)
     },
     reviewField(id: string, change: Change & { op: 'patch' }, before: Data) {
-      ask(keepOf(id, now(), change, before), 'changed')
-      return true
+      if (!stopped) ask(keepOf(id, now(), change, before), 'changed')
+      return !stopped
     },
     answer,
     withoutIt,

@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Button, Dialog, SettingsCard, SettingsRow, copyWithToast, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
 import { dueFields, dueISO, issueIdSource } from '../../lib/issueFields.ts'
-import { nameTaken } from '../../lib/phaseNames/phaseNames.ts'
 import { onConflict, remote } from '../../lib/remote/index.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { projectStatus } from './common.tsx'
+import { whyNotMine } from './keptAnswer.ts'
 import { excerpt, quoted } from './excerpt.ts'
 import { ownerNotice } from './ownerNotice.ts'
 
@@ -121,11 +121,8 @@ function numbering(ids: Map<string, string | null>) {
 }
 
 function answer(ask: Ask, use: boolean) {
-  const name = ask.mine['name']
-  if (use && ask.collection === 'factoryPhases' && typeof name === 'string' && nameTaken(getState().factoryPhases ?? [], ask.record, name)) {
-    toast(`“${name}” is taken. Not renamed.`, { tone: 'error' })
-    return
-  }
+  const problem = use && whyNotMine(ask, getState().factoryPhases ?? [])
+  if (problem) return void toast(problem, { tone: 'error' })
   const taken = ask.kind === 'taken' && ask.collection === 'issues'
   const ids = new Map<string, string | null>(taken ? [[ask.record, null]] : [])
   const id = !use || ask.kind !== 'taken' ? undefined : taken ? numbering(ids) : uid('p')

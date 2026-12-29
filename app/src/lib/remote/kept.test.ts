@@ -383,6 +383,17 @@ for (const [key, field] of [['factoryPhases', 'name'], ['projects', 'name'], ['p
     again.close()
   })
 
+  test(`${key} ${field}: no review is promised once the page has stopped keeping changes`, async () => {
+    const server = makeServer()
+    server.put(key, { id: 'item', [field]: 'Current' })
+    const browser = makeBrowser()
+    const page = await openPage(server, browser)
+    page.client.stop()
+    assert.equal(page.client.reviewField(key, 'item', field, 'Original', 'Mine'), false)
+    assert.deepEqual(page.questions(), [])
+    page.close()
+  })
+
   test(`${key} ${field}: a change saved offline meets a newer value on reconnect`, async () => {
     const server = makeServer()
     server.put(key, { id: 'item', [field]: 'Original' })
