@@ -33,7 +33,7 @@ const PATH_START = String.raw`(?<=(?:(?<![\p{L}\p{M}\p{N}._~\\/)\]}@$%+-])|\\[nr
 const NAME = String.raw`[^\s\\/\x60'"”’),;]+`
 const NEXT_WORD = String.raw`[^\s\\/:*?"<>|\x60'’”(),;]+`
 const FULL_NAME = String.raw`${NAME}(?:\\ ${NAME})*(?:(?<![.:!?])(?: ${NEXT_WORD}|(?: (?=\p{Lu})${NEXT_WORD}){1,3})(?=[\\/]))?`
-const ABOVE_HOME = String.raw`(?:(?:(?:mnt|cygdrive)/)?[a-z](?=/+Users)|var|usr|srv|data|opt|export|(?:mnt|media)/[^\s/]+(?:/[^\s/]+)?|System/Volumes/Data|Volumes/[^\s/]+(?: [^\s/]+){0,2})/+`
+const ABOVE_HOME = String.raw`(?:(?:(?:mnt|cygdrive)/)?[a-z](?=/+Users)|var|usr|srv|nfs|data|opt|export|(?:mnt|media)/[^\s/]+(?:/[^\s/]+)?|System/Volumes/Data|Volumes/[^\s/]+(?: [^\s/]+){0,2})/+`
 const HOME_FOLDER = new RegExp([
   String.raw`${PATH_START}(?:\\{2,4}\?\\{1,2})?[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/:*?"<>|\r\n]+[\\/]+|${NAME}[\\/]?)`,
   String.raw`${PATH_START}\\\\wsl(?:\.localhost|\$)\\[^\\\s]+\\home\\${FULL_NAME}\\?`,
