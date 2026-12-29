@@ -156,7 +156,7 @@
       "address": "the runner sends the name of that server",
       "expiresAt": "when the sign-in expires",
       "refused": "whether the tool just refused it",
-      "whose": "how you signed in"
+      "whose": "It sends one word instead"
     }
   },
   "hubs.ts reportSchema": {

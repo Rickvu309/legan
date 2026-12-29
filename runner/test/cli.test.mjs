@@ -16,6 +16,7 @@ import { proxySwitch } from '../proxy-switch.mjs'
 import { alive, eventually, grantees, NO_TAILSCALE, pidIn, setup, sleep, WIDE } from './harness.mjs'
 import { nodeOptions } from './node-options.mjs'
 import { ciOnly } from './real-processes.mjs'
+import { AGENTS } from '../agents.mjs'
 import { agentLines } from '../cli.mjs'
 
 const CLI = fileURLToPath(new URL('../cli.mjs', import.meta.url))
@@ -269,7 +270,7 @@ test('status says the computer is connected and which agents are ready, with the
   await signedOut.exited
   assert.match(signedOut.output(), /Claude Code: installed, but not signed in\. To sign in, run: claude/)
   assert.match(signedOut.output(), /Codex: installed, but not signed in\. To sign in, run: codex login/)
-  assert.match(signedOut.output(), /Legan needs Claude Code or Codex ready/)
+  assert.doesNotMatch(signedOut.output(), /Legan needs /)
   const missing = cli({ ...envOf(ctx), LEGAN_CODEX: join(ctx.dir, 'no-codex') }, ['status'])
   await missing.exited
   assert.match(missing.output(), /Codex: not installed\. To use it, install it with: npm install -g @openai\/codex/)
@@ -540,4 +541,35 @@ test('status says that Codex is too old before it says anything about its sandbo
   const [, codex] = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
   assert.equal(codex, `Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to ${process.platform === 'darwin' ? '0.156.0' : '0.139.0'} or newer on this computer.`)
   assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }])[1], /its safety sandbox can't start on this computer/)
+})
+
+const NEEDS = 'Legan needs Claude Code or Codex on this computer to do work here.'
+const needed = (agents, system) => agentLines(agents, {}, system).filter(line => line.startsWith('Legan needs'))
+
+test('status names the agents Legan needs only while no agent it works with on that system is installed', () => {
+  const [claude, codex, grok] = ['claude', 'codex', 'grok'].map(id => ({ id, version: '9.9.9' }))
+  for (const system of ['linux', 'darwin', 'win32']) {
+    assert.deepEqual(needed([], system), [NEEDS], system)
+    for (const agent of [claude, codex]) for (const problem of [undefined, 'signed_out', 'sandbox']) assert.deepEqual(needed([{ ...agent, problem }], system), [], `${agent.id} ${problem} ${system}`)
+  }
+  for (const problem of [undefined, 'signed_out', 'outdated', 'sandbox']) assert.deepEqual(needed([{ ...grok, problem }], 'linux'), [], problem)
+  for (const [system, problem] of [['darwin', 'not_on_mac'], ['win32', 'sandbox']]) assert.deepEqual(needed([{ ...grok, problem }], system), [NEEDS], system)
+})
+
+test('status gives each installed agent with a problem its own line that says what to do, or that Legan can’t use it here and how to install another', () => {
+  const steps = /To sign in, run: \S+|Update it to \d/
+  for (const [agent, says] of [
+    [{ id: 'claude', version: '9.9.9', problem: 'signed_out' }, steps],
+    [{ id: 'codex', version: '9.9.9', problem: 'signed_out' }, steps],
+    [{ id: 'codex', version: '0.138.0', noSandbox: true }, steps],
+    [{ id: 'grok', version: '1.0.121', problem: 'signed_out' }, steps],
+    [{ id: 'grok', version: '1.0.100', problem: 'outdated' }, steps],
+    [{ id: 'codex', version: '9.9.9', problem: 'sandbox', noSandbox: true }, /Legan can't use it here/],
+    [{ id: 'grok', version: '1.0.121', problem: 'sandbox' }, /Legan can't use it here/],
+  ]) {
+    const lines = agentLines([agent], {}, 'linux')
+    const own = lines.find(line => line.startsWith(`${AGENTS[agent.id].name}: installed`))
+    assert.match(own ?? '', says, `${agent.id} ${agent.problem}`)
+    assert.ok(lines.some(line => /: not installed\. To use it, install it with: \S/.test(line)), `${agent.id} ${agent.problem}`)
+  }
 })
