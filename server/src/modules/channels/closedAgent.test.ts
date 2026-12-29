@@ -13,7 +13,7 @@ const WHY_CLOSED = 'The agent chosen for this work isn’t open to you now. Open
 const CLOSED = answer(WHY_CLOSED)
 const CLOSED_FOR_ALL = answer(WHY_CLOSED, 'Your messages are')
 const NOT_CHOSEN = answer('The agent of this work starts only for people who have chosen it themselves, and you haven’t yet. Open the issue in Legan and go on there with this agent or another one.')
-const UNKNOWN = answer('This version of Legan doesn’t know the agent chosen for this work. Open the issue in Legan and go on there with another agent.')
+const UNKNOWN = 'This version of Legan doesn’t know the agent chosen for this work. Choose another one in Legan, then send your message again. Your message is kept in the issue.'
 
 async function closing(t: TestContext) {
   t.after(() => {

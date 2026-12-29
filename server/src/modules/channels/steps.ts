@@ -23,13 +23,13 @@ const ORIGIN = 'server:channels'
 const ONLY_STARTER = 'Legan didn’t use your answer, because only the person who started this work can answer.'
 const FILE_GONE = 'One of the files is gone. Send your message again with the file.'
 const OF_THE_AGENT: ReadonlyMap<string, string> = new Map([
-  ['agent_unknown', 'This version of Legan doesn’t know the agent chosen for this work. Open the issue in Legan and go on there with another agent.'],
   ['agent_not_open', 'The agent chosen for this work isn’t open to you now. Open the issue in Legan and go on there with another agent.'],
   ['agent_not_chosen', 'The agent of this work starts only for people who have chosen it themselves, and you haven’t yet. Open the issue in Legan and go on there with this agent or another one.'],
 ])
 const REASONS: ReadonlyMap<string, string> = new Map([
   ...OF_THE_AGENT,
   ['starter_answers', ONLY_STARTER],
+  ['agent_unknown', 'This version of Legan doesn’t know the agent chosen for this work. Choose another one in Legan, then send your message again.'],
   ['template_gone', 'The document template you chose was deleted. Choose another one.'],
   ['tool_unknown', 'This tool is no longer in Legan. Choose another one.'],
   ['document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.'],
