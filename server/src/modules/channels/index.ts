@@ -137,7 +137,8 @@ export const channelsWith = (registry: Registry): Module<ChannelsHandle> => ({
 
         app.post('/channels/app/messages', async ctx => {
           const accountId = await signedIn.requireAccount(ctx)
-          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, messageBody.parse(whole(await ctx.req.json())))
+          const said = messageBody.parse(whole(await ctx.req.json()))
+          const { stored: isNew } = await receiveApp(platform, conversation, stored, accountId, said, () => signedIn.requireReader(ctx))
           return ctx.json({ stored: isNew }, isNew ? 201 : 200)
         })
 

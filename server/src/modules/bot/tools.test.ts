@@ -246,7 +246,7 @@ test('a document counts as someone else’s until every version of it is judged,
       },
     },
   } as unknown as ReaderDeps)
-  const seen = [async () => (await reader.read(account, 'd-1', { file: null, from: 0 }))?.outside, async () => (await reader.find(account, 'memo')).outside]
+  const seen = [async () => (await reader.read({ workspace: account, person: account }, 'd-1', { file: null, from: 0 }))?.outside, async () => (await reader.find(account, 'memo')).outside]
   for (const look of seen) {
     ;[judged, marked] = [false, false]
     assert.equal(await look(), true, 'it is not judged yet')
@@ -299,7 +299,7 @@ test('a file that waits to be read says that it is tried again, any other file w
   const said = { waiting: 'Legan could not read this file right now. It will try again.', unread: NONE, failed: NONE, none: NONE }
   for (const [name, sentence] of Object.entries(said)) {
     status = name
-    const read = await reader.read(account, 'p-1', { file: 'file-1', from: 0 })
+    const read = await reader.read({ workspace: account, person: account }, 'p-1', { file: 'file-1', from: 0 })
     assert.equal(read?.text.replace(/mark:[0-9a-f]{16}/g, 'mark'), `<<<MATERIAL mark p-1 file-1>>>\n${sentence}\n<<<END mark>>>`, name)
     assert.equal(read?.outside, true, name)
   }
@@ -317,7 +317,7 @@ test('a file with a part that could not be read says so before its text, and its
   } as unknown as ReaderDeps)
   const NOTE = '[A part of this file could not be read, so this text is not complete.]\n'
   for (const from of [0, 12_000]) {
-    const [plain, damaged] = await Promise.all([{}, { damaged: true }].map(async more => (await readerOf(more).read(account, 'p-1', { file: 'file-1', from }))?.text.replace(/mark:[0-9a-f]{16}/g, 'mark')))
+    const [plain, damaged] = await Promise.all([{}, { damaged: true }].map(async more => (await readerOf(more).read({ workspace: account, person: account }, 'p-1', { file: 'file-1', from }))?.text.replace(/mark:[0-9a-f]{16}/g, 'mark')))
     assert.equal(damaged, NOTE + plain)
     assert.ok(plain?.includes(`>>>\n${words.slice(from, from + 12_000)}`))
   }
@@ -403,4 +403,16 @@ test('a file that closes during text preparation gives no words to the conversat
     return ready
   })
   assert.match(await turn.use('read_work', { id: 'ISS-1', file: file.id }), /^REFUSED: .* is not here/)
+})
+
+test('the person reading a project determines which file names and excerpts appear', async t => {
+  const c = await reading(t)
+  const file = await c.files.put(c.accountId, { name: 'costs.txt', body: Buffer.from('Figures'), source: 'upload' })
+  await c.put('projects', 'costs', { name: 'Costs', status: 'active', files: [{ id: file.id, name: file.name, excerpt: ['Figures'] }] })
+  const reader = createReader({ db: c.db, records: c.records, documents: { unjudged: async () => [], markdown: async () => [''] }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
+  const list = async (person: AccountId) => (await reader.read({ workspace: c.accountId, person }, 'costs', { file: null, from: 0 }))?.text
+  assert.match(await list(c.accountId) ?? '', /From costs.txt:\nFigures/)
+  const shown = await list(newId('acct'))
+  assert.match(shown ?? '', /Costs/)
+  assert.doesNotMatch(shown ?? '', /costs\.txt|Figures/)
 })
