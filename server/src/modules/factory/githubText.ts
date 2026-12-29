@@ -27,9 +27,18 @@ export const cut = (text: string, max: number): string => {
   return letters.length > max ? `${letters.slice(0, max - 1).join('')}…` : text
 }
 
-const HOME_FOLDER = /[A-Za-z]:[\\/]+[Uu]sers[\\/]+[^\\/:*?"<>|\r\n]+[\\/]+|(?:\/home|\/Users|\b[A-Za-z]:[\\/]+[Uu]sers)[\\/]+[^\s\\/`'"”’),;]+[\\/]?|(?<![\w~])~[\w.-]*[\\/]/g
+const PATH_START = String.raw`(?:(?<![\p{L}\p{M}\p{N}._~\\/)\]}@$%+-])|(?<=(?<!\S)-[A-Za-z]))`
+const NAME = String.raw`[^\s\\/\x60'"”’),;]+`
+const ABOVE_HOME = String.raw`(?:(?:(?:mnt|cygdrive)/)?[a-z](?=/+Users)|var)/+`
+const HOME_FOLDER = new RegExp([
+  String.raw`${PATH_START}[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/:*?"<>|\r\n]+[\\/]+|${NAME}[\\/]?)`,
+  String.raw`${PATH_START}(?:file:)?\\?/+(?:${ABOVE_HOME})?(?:home|Users)[\\/]+${NAME}[\\/]{0,2}`,
+  String.raw`${PATH_START}~(?:[\p{L}_][\w.-]*)?[\\/]`,
+].join('|'), 'gu')
+const HOME_ELSEWHERE = new RegExp(String.raw`(?<![A-Za-z])((?!https?:)[a-z][a-z+]{0,20}://[^\s/]{1,253}/)(?:home|Users)/+${NAME}/?`, 'gu')
 
-export const withoutHome = (text: string): string => text.replace(HOME_FOLDER, '')
+export const withoutHome = (text: string): string =>
+  text.split(WEB_ADDRESS).map((part, i) => (i % 2 ? part : part.replace(HOME_ELSEWHERE, '$1').replace(HOME_FOLDER, ''))).join('')
 
 const MAX_TITLE = 200
 const SKIPS_CHECKS = /\[(?=(?:skip ci|ci skip|no ci|skip actions|actions skip)\])/gi
