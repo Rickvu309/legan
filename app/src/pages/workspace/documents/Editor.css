@@ -63,6 +63,7 @@
 .ed-table td[data-number] .ed-cell { text-align: right; font-variant-numeric: tabular-nums; }
 .ed-table-tools { position: absolute; top: calc(100% + 1px); left: 0; display: flex; gap: 2px; opacity: 0; transition: opacity var(--duration-fast) var(--ease-quad-out); }
 .ed-table-wrap:hover .ed-table-tools, .ed-table-wrap:focus-within .ed-table-tools { opacity: 1; }
+@media (hover: none) { .ed-table-tools { gap: var(--space-2); opacity: 1; } }
 .ed-table-tools button { height: 20px; padding: 0 6px; border-radius: var(--r-md); font-size: var(--text-xs); color: var(--muted); }
 .ed-table-tools button:hover { background: var(--hover-control); color: var(--heading); }
 .ws-linkblock { display: flex; align-items: center; height: 32px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 .5px var(--field); padding: 0 6px 0 10px; font-size: var(--text-sm); font-weight: var(--weight-medium); }
