@@ -378,7 +378,7 @@ test('a change by another person ends the permission', async () => {
   const s = await setup()
   await s.marked()
   await s.allow()
-  const store = createStore(s.platform, s.records, async () => false, async () => [], createPictures(s.files))
+  const store = createStore(s.platform, s.records, async () => false, async () => [], createPictures(s.files), async () => null)
   const saveAs = async (by: string, body: unknown) => (await store.save(s.accountId, documentId, by, { requestId: randomUUID(), baseRev: (await s.doc(s.accountId, documentId)).rev, body })).status
   assert.equal(await saveAs(s.accountId, TAB_A), 'saved')
   assert.deepEqual(await s.webOf(), s.web)
