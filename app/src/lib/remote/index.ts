@@ -294,7 +294,7 @@ export async function startRemote({
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
-  const bring = (only?: 'late') => askThere(there => there.bring({ account: key, storage: kept!, running: () => (running ? drafts : null), ...(only && { only }) }))
+  const bring = (only?: 'late') => key === account.id && askThere(there => there.bring({ account: key, storage: kept!, running: () => (running ? drafts : null), ...(only && { only }) }))
   if (handover && storage) await bring()
   if (kept && hasAside(kept, key)) await import('./takeover.ts').then(m => m.putBackAlone(kept, key, tab, locks)).catch(() => {})
   running = true
