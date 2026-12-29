@@ -39,10 +39,10 @@ export async function createBlueprintIn(factory: Pick<Factory, 'store' | 'record
 }
 
 export function createBlueprints(factory: Factory): Lane {
-  const { requireAccount, platform, records, store, revisions } = factory
+  const { requireAccount, requireReader, platform, records, store, revisions } = factory
   const holdEdits = (tx: Tx, accountId: AccountId) => records.mutate(accountId, ORIGIN, [], { tx })
 
-  const approve = async (tx: Tx, accountId: AccountId, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> => {
+  const approve = async (tx: Tx, accountId: AccountId, person: AccountId, id: string, marks: Readonly<Record<string, string>>): Promise<Blueprint> => {
     await holdEdits(tx, accountId)
     const { data } = await store.require(accountId, 'blueprints', id, tx)
     if (marks[id] !== markOf(data)) throw changed(data.key)
@@ -63,16 +63,17 @@ export function createBlueprints(factory: Factory): Lane {
     }
     const revision = await revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'approved', requirements: pins })
     if (data.approved?.revision === revision.n && samePins(data.approved.requirements, pins)) return { ...data, id }
-    const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: accountId, requirements: pins }
+    const approved = { revision: revision.n, at: platform.clock.now().toISOString(), by: person, requirements: pins }
     return (await store.patch(tx, accountId, 'blueprints', id, { approved })).data as Blueprint
   }
 
   return {
     routes(app) {
       app.post('/factory/blueprints', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const input = createBody.parse(await c.req.json())
-        const blueprint = await store.once(accountId, `blueprint:${input.requestId}`, tx => {
+        const blueprint = await store.once(accountId, `blueprint:${records.replayKey(reader, input.requestId)}`, tx => {
           const { requestId: _request, ...fields } = input
           return createBlueprintIn(factory, tx, accountId, fields)
         })
@@ -80,10 +81,11 @@ export function createBlueprints(factory: Factory): Lane {
       })
 
       app.post('/factory/blueprints/:id/approve', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const id = idIn(c)
         const input = approveBody.parse(await c.req.json())
-        const blueprint = await store.once(accountId, `approve:${id}:${input.requestId}`, tx => approve(tx, accountId, id, input.marks))
+        const blueprint = await store.once(accountId, `approve:${id}:${records.replayKey(reader, input.requestId)}`, tx => approve(tx, accountId, reader.person, id, input.marks))
         return c.json({ blueprint })
       })
 

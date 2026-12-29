@@ -32,7 +32,7 @@ const work = z.object({ requestId, project: recordId, from: z.object({ kind: z.e
 type Said = z.output<typeof many>['items'][number]
 type Links = Partial<Pick<FeedbackTheme, 'status' | 'statusAt' | 'requirements' | 'workOrders'>>
 
-export function createCustomerFeedback({ platform, records, requireAccount, store }: Factory): Lane {
+export function createCustomerFeedback({ platform, records, requireReader, store }: Factory): Lane {
   const inProject = within(store)
   const now = () => platform.clock.now().toISOString()
 
@@ -45,9 +45,10 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
   return {
     routes(app) {
       app.post('/factory/feedback', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, project, theme: themeId, ...item } = one.parse(await c.req.json())
-        const feedback = await store.once(accountId, `feedback:${request}`, async tx => {
+        const feedback = await store.once(accountId, `feedback:${records.replayKey(reader, request)}`, async tx => {
           await inProject(tx, accountId, 'feedbackThemes', project, [themeId], 'The theme')
           return add(tx, accountId, project, themeId ?? null, item)
         })
@@ -55,9 +56,10 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
       })
 
       app.post('/factory/feedback/many', takesUpTo(MAX_MANY_REQUEST, 'This is too much feedback for one request. Add it in smaller parts.'), async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, project, theme: themeId, items } = many.parse(await c.req.json())
-        const feedback = await store.once(accountId, `feedback-many:${request}`, async tx => {
+        const feedback = await store.once(accountId, `feedback-many:${records.replayKey(reader, request)}`, async tx => {
           await inProject(tx, accountId, 'feedbackThemes', project, [themeId], 'The theme')
           const made: Pick<Feedback, 'id' | 'key'>[] = []
           for (const item of items) {
@@ -70,9 +72,10 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
       })
 
       app.post('/factory/themes', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, feedback = [], ...input } = theme.parse(await c.req.json())
-        const made = await store.once(accountId, `theme:${request}`, async tx => {
+        const made = await store.once(accountId, `theme:${records.replayKey(reader, request)}`, async tx => {
           await inProject(tx, accountId, 'requirements', input.project, input.requirements ?? [], 'One of the requirements')
           await inProject(tx, accountId, 'workOrders', input.project, input.workOrders ?? [], 'One of the work orders')
           const members = await inProject(tx, accountId, 'feedback', input.project, feedback, 'Part of the feedback')
@@ -87,9 +90,10 @@ export function createCustomerFeedback({ platform, records, requireAccount, stor
       })
 
       app.post('/factory/feedback/work', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request, project, from, make, title } = work.parse(await c.req.json())
-        const made = await store.once(accountId, `feedback-work:${request}`, async tx => {
+        const made = await store.once(accountId, `feedback-work:${records.replayKey(reader, request)}`, async tx => {
           const collection = from.kind === 'theme' ? 'feedbackThemes' : 'feedback'
           const [source] = (await inProject(tx, accountId, collection, project, [from.id], from.kind === 'theme' ? 'The theme' : 'The feedback')) as { data: Feedback | FeedbackTheme }[]
           if (!source) throw new HttpError(422, 'link_not_found', 'It is not in this project. Choose another one.')
