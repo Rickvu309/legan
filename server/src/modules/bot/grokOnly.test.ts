@@ -22,7 +22,7 @@ test('a program that isn’t ready, or that stands beside Claude Code, doesn’t
 })
 
 test('with Grok Build only a message becomes work, and Legan says once a day what the conversation needs', async t => {
-  const c = await chat(t)
+  const c = await chat(t, { grokBuild: 'open' })
   await c.computer('Office Mac', [GROK_BUILD])
   assert.equal(await c.handle.route(c.accountId, 'Hello'), 'needs_claude')
   await c.write('Hello')
@@ -37,7 +37,7 @@ test('with Grok Build only a message becomes work, and Legan says once a day wha
 })
 
 test('a person with only Grok Build is asked for Claude Code even when a colleague has it online', async t => {
-  const c = await chat(t, { ownRuns: true, router: false })
+  const c = await chat(t, { ownRuns: true, router: false, grokBuild: 'open' })
   const other = await testSignIn(c.app, c.platform, 'binh@khachhang.vn')
   await c.computer('Home', [GROK_BUILD])
   await c.computer('Office', undefined, undefined, 'Ubuntu 24.04', other.accountId)

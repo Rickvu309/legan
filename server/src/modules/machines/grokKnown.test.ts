@@ -26,7 +26,7 @@ async function connected(t: TestContext) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe])
+  const { app, platform } = await testApp([identity, workspace, machines, probe], { grokBuild: 'open' })
   t.after(() => platform.close())
   if (!handles) throw new Error('machines did not start')
   const { computers, records } = handles

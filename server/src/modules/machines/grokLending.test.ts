@@ -22,7 +22,7 @@ async function lending(t: TestContext) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe])
+  const { app, platform } = await testApp([identity, workspace, machines, probe], { grokBuild: 'open' })
   t.after(() => platform.close())
   if (!handle) throw new Error('machines did not start')
   const computers = handle
