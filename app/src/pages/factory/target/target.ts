@@ -5,7 +5,6 @@ import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '..
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { NOT_YET, notYet } from '../../../lib/notYet/notYet.ts'
 import { whenText } from '../../../lib/when.ts'
-import { builders } from '../kit/builders.ts'
 import { CLEAN_COPY, repositoryName } from '../kit/repository.ts'
 
 type ComputerReason = 'windows' | 'machine_offline' | 'machine_paused' | 'machine_revoked' | 'runner_outdated' | 'repo_missing' | 'repo_unclean' | 'repo_unsupported' | 'repo_problem' | 'sandbox_unavailable' | 'computer_folder'
