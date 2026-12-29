@@ -302,6 +302,19 @@ function signInDiffers(sent, seen) {
   return sent.address !== undefined && sent.address !== (seen.address?.custom ? seen.address.host : null)
 }
 
+const signedOut = agent => ({ reason: 'account_signed_out', error: `${AGENTS[agent].name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` })
+const signedInElse = agent => ({ reason: 'account_changed', error: `${AGENTS[agent].name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` })
+const GROK_UNNAMED = 'Legan can’t tell which account Grok Build uses on this computer, so Legan didn’t start this work.'
+
+export function grokSignInProblem(sent, seen) {
+  if (seen.state === 'out') return signedOut('grok')
+  if (sent?.method === 'api_key') return { reason: 'account_unnamed', error: 'Legan uses Grok Build with a grok.com account, not with an API key yet, so this work did not start.' }
+  if (seen.state !== 'in' || !sent?.fingerprint) return { reason: 'account_unnamed', error: `${GROK_UNNAMED} Try again in a few minutes.` }
+  if (sent.method !== 'grok.com' || seen.account.method !== 'grok.com') return signedInElse('grok')
+  if (!seen.account.fingerprint) return { reason: 'account_unnamed', error: `${GROK_UNNAMED} Try again in a few minutes.` }
+  return seen.account.fingerprint === sent.fingerprint ? null : signedInElse('grok')
+}
+
 export async function buildSignInProblem({ command, home, sent }) {
   const wanted = async () => {
     if (sent?.method) return sent
@@ -450,10 +463,15 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       kept[agent]?.account?.fingerprint === fingerprint ? Object.entries(windows).map(([window, said]) => ({ agent, window, ...said })) : []),
     check,
     checkOne,
-    async problem(agent, sent, signal) {
-      if (!sent) return null
+    async problem(agent, sent, signal, { address = false } = {}) {
+      if (!sent && (agent !== 'grok' || address)) return null
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal })
       heed(agent, seen)
+      if (agent === 'grok') {
+        const problem = grokSignInProblem(sent, seen)
+        doubted ||= !!problem
+        return problem
+      }
       const { name } = AGENTS[agent]
       if (seen === UNASKED) {
         doubted = true
@@ -469,9 +487,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
         if (!kept[agent] || !signInDiffers(sent, kept[agent].account)) return null
       } else if (seen.state === 'in' && !other) return null
       doubted = true
-      return seen.state === 'out'
-        ? { reason: 'account_signed_out', error: `${name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` }
-        : { reason: 'account_changed', error: `${name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` }
+      return seen.state === 'out' ? signedOut(agent) : signedInElse(agent)
     },
     due: () => markedAt(home) !== marked || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
