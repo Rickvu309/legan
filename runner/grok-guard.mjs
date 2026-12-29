@@ -1,6 +1,5 @@
-import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
-import { basename, dirname, join, resolve } from 'node:path'
+import { readFileSync, readlinkSync } from 'node:fs'
+import { basename, dirname, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { holds, landing } from './reach.mjs'
 
@@ -69,6 +68,21 @@ const besideSignIn = (path, signIn) => holds(dirname(signIn), path) && path.slic
 
 export const placeOf = (path, folder) => landing(resolve(folder, path || '.'))
 
+const OF_THE_SYSTEM = /^\/(?:proc|dev\/fd)(?:\/|$)/i
+
+function leadsThroughSystem(path, links = 40) {
+  let at = '/'
+  const parts = path.split('/').filter(Boolean)
+  for (const [i, part] of parts.entries()) {
+    at = resolve(at, part)
+    if (OF_THE_SYSTEM.test(at)) return true
+    let to = null
+    try { to = readlinkSync(at) } catch {}
+    if (to !== null) return links === 0 || leadsThroughSystem(resolve(dirname(at), to, ...parts.slice(i + 1)), links - 1)
+  }
+  return false
+}
+
 function placeRefused(at, kind, { folder, reads, writes, closed, never, signIn }) {
   if (kind.writes && writes !== true) return SAID.readOnly
   const roots = (kind.writes ? [folder] : [folder, ...reads]).map(root => landing(root))
@@ -94,18 +108,17 @@ export function grokRefusal({ tool, input, limits }) {
   const path = input[kind.path] ?? ''
   if (path && !isPlain(path)) return SAID.plain
   if (input.glob && !isPlainGlob(input.glob)) return SAID.glob
+  if (leadsThroughSystem(resolve(limits.folder, path || '.'))) return SAID.outside
   return placeRefused(placeOf(path, limits.folder), kind, limits)
 }
 
-export const limitsFile = (dir, folder) => join(dir, `${createHash('sha256').update(landing(resolve(folder))).digest('hex')}.json`)
-
 const sound = limits => record(limits) && some(limits.folder) && some(limits.signIn) && ['reads', 'tools', 'closed', 'never'].every(name => texts(limits[name])) && ['writes', 'web'].every(name => flag(limits[name]))
 
-function refusalOf(call, dir) {
+function refusalOf(call, file) {
   const event = JSON.parse(call)
   const { cwd, toolName: tool, toolInput: input, toolInputTruncated: cut } = event
   if (event.hookEventName !== 'pre_tool_use' || !some(cwd) || !text(tool) || event.tool_name !== tool || !isDeepStrictEqual(event.tool_input, input) || !flag(cut)) return SAID.limits
-  const limits = JSON.parse(readFileSync(limitsFile(dir, cwd), 'utf8'))
+  const limits = JSON.parse(readFileSync(file, 'utf8'))
   if (!sound(limits) || landing(limits.folder) !== landing(resolve(cwd))) return SAID.limits
   const kind = kindOf(tool)
   if (cut && kind?.whole) return SAID.fields
@@ -114,9 +127,9 @@ function refusalOf(call, dir) {
   return text(event.resolvedPath) && landing(resolve(event.resolvedPath)) === placeOf(input[kind.path], limits.folder) ? null : SAID.limits
 }
 
-export function answerTo(call, dir) {
+export function answerTo(call, file) {
   let reason = SAID.limits
-  try { reason = refusalOf(call, dir) } catch {}
+  try { reason = refusalOf(call, file) } catch {}
   return reason === null ? { decision: 'allow' } : { decision: 'deny', reason }
 }
 
