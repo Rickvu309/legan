@@ -558,7 +558,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = `You already sent this. It is ${item}.`
     } else if (n.refused) {
       text = (from.rows.flatMap(row => row.why ?? []).join('').replace(ITEM, () => item) + (n.busy ? '' : notes)).trim()
-    } else if (n.bare && n.quiet) {
+    } else if (n.bare && (n.quiet || n.tooLarge)) {
       text = said.join('\n') || null
     } else if (n.bare) {
       text = askWhatToDo(item, n.created) + (open ? orUseATool(docs.toolsFor(n.came ?? [])) : '') + notes

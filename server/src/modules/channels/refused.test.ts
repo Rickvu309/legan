@@ -55,12 +55,11 @@ async function working(t: TestContext) {
   return { s, accountId, computer, memo, post, said, refusals, loseFile, share, next, refuse, stored }
 }
 
-for (const [how, other, large] of [['', false, false], [', also when this server starts another message', true, false], [', with the note about a file that was too large', false, true]] as const) test(`a message another server let go a moment ago is told as refused and never as begun${how}`, async t => {
+for (const [how, other] of [['', false], [', also when this server starts another message', true]] as const) test(`a message another server let go a moment ago is told as refused and never as begun${how}`, async t => {
   const c = await working(t)
   await c.computer.finish(c.memo, 'Done.')
   await c.said()
-  await c.post({ caption: 'Use this', ...FILE, ...(large && { media_group_id: 'album' }) })
-  if (large) await c.post({ document: { ...TOO_LARGE.document, file_name: 'plans.txt' }, media_group_id: 'album' }, 0)
+  await c.post({ caption: 'Use this', ...FILE })
   c.s.platform.clock.advance(2100)
   const { query } = c.s.platform.db
   let raced = false
@@ -81,8 +80,7 @@ for (const [how, other, large] of [['', false, false], [', also when this server
   const said = await c.said()
   assert.ok(raced)
   const [told] = said.filter(text => text.startsWith(FILE_GONE))
-  if (large) assert.match(told ?? '', /plans\.txt/)
-  else assert.equal(told, FILE_GONE)
+  assert.equal(told, FILE_GONE)
   assert.equal(said.length, other ? 2 : 1, said.join('\n'))
   assert.equal((await c.computer.claim()).length, other ? 1 : 0)
 })
@@ -178,17 +176,16 @@ test('when no file is missing, one look tries the start once, and it is tried ag
   assert.match((await c.computer.claim())[0]?.prompt ?? '', /Use this/)
 })
 
-test('a refused message also hears what Legan could not take from it', async t => {
+test('a question stays open after a message with a file that is too large, and the next answer counts', async t => {
   const c = await working(t)
   await c.computer.ask(c.memo, 'Which year?')
   await c.said()
-  c.refuse()
   await c.post({ caption: 'The year 2026', ...TOO_LARGE })
-  const [told, ...more] = await c.said()
-  assert.deepEqual(more, [])
-  assert.ok(told?.startsWith(GONE), told)
-  assert.ok(told?.includes('lease.txt is over 20 MB, which Telegram does not let bots download. Upload it in Legan instead.'), told)
-  assert.deepEqual(c.refusals, [[]], 'no button that starts or answers anything')
+  assert.deepEqual(await c.said(), ['lease.txt is over 20 MB, which Telegram does not let bots download. Nothing has started. Upload it in Legan instead (up to 50 MB), or send your request again without it.'])
+  assert.deepEqual(await c.computer.claim(), [])
+  await c.post({ text: 'The year 2026' })
+  await c.said()
+  assert.match((await c.computer.claim())[0]?.prompt ?? '', /The year 2026/)
 })
 
 test('a server that stops after a refusal and can start on the next try says that it started, and not the old reason', async t => {
@@ -243,7 +240,7 @@ test('a refused message deleted before its reply leaves no words behind and gets
   await c.computer.ask(c.memo, 'Which year?')
   await c.said()
   c.refuse(() => c.s.platform.db.query("update channels_inbound set text_deleted_at = $1 where status = 'accepted'", [c.s.platform.clock.now()]))
-  await c.post({ caption: 'The year 2026', ...TOO_LARGE })
+  await c.post({ caption: 'The year 2026', ...FILE })
   assert.deepEqual(await c.said(), [])
   const outcome = await c.stored()
   assert.ok('workItemId' in outcome)

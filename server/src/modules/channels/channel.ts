@@ -49,6 +49,7 @@ export type Standard<A> = {
   at: Date
   attachments: Attachment[]
   bare?: boolean
+  tooLarge?: string[]
   thread: A
 }
 

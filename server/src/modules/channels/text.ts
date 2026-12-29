@@ -202,3 +202,9 @@ export function inputPaths(names: readonly string[]): string[] {
 export const retryLine = (url: string): string => `\n\nTry it again: ${url}`
 
 export const withLink = (text: string, address: string): string => `${text}\n\nOpen it: ${address}`
+
+export function whyTooLarge(names: readonly string[], nothing: string): string {
+  const [is, it, most] = names.length > 1 ? ['are', 'them', '50 MB each'] : ['is', 'it', '50 MB']
+  const all = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
+  return `${all} ${is} over 20 MB, which Telegram does not let bots download.${nothing && ` ${nothing}`} Upload ${it} in Legan instead (up to ${most})${nothing && `, or send your request again without ${it}`}.`
+}
