@@ -63,7 +63,7 @@ test('a run of Grok Build gets a home of Legan’s own and an environment built 
   assert.deepEqual([env.GROK_EXTERNAL_OTEL, Object.keys(env).filter(name => name.startsWith('OTEL_'))], ['0', []])
   for (const vendor of ['CLAUDE', 'CURSOR']) for (const part of ['SKILLS', 'RULES', 'AGENTS', 'MCPS', 'HOOKS']) assert.equal(env[`GROK_${vendor}_${part}_ENABLED`], '0')
   assert.deepEqual([env.GROK_DISABLE_AUTOUPDATER, env.GROK_TELEMETRY_ENABLED, env.GROK_TELEMETRY_TRACE_UPLOAD, env.GROK_FEEDBACK_ENABLED, env.GROK_WORKFLOWS], ['1', '0', '0', '0', '0'])
-  assert.deepEqual([env.GROK_TURN_SUMMARY, env.GROK_TITLE_REFRESH, env.GROK_SESSION_RECAP], ['0', '0', '0'])
+  assert.deepEqual([env.GROK_TURN_SUMMARY, env.GROK_TITLE_REFRESH, env.GROK_SESSION_RECAP, env.GROK_REMOTE_FETCH, env.GROK_STORAGE_MODE, env.GROK_SESSION_REGISTRY], ['0', '0', '0', '0', 'local', '0'])
   const config = readFileSync(join(env.GROK_HOME, 'config.toml'), 'utf8')
   for (const part of ['compat.claude', 'compat.cursor', 'compat.codex']) assert.ok(config.includes(`[${part}]\n`), part)
   assert.match(config, /\nrate_limit_retry_threshold = 1\n/)
@@ -408,6 +408,20 @@ test('no work starts in a folder with a sign-in, or in a home that is a link', U
   symlinkSync(at('given'), at(`legan/grok/conversations/${TALK}`))
   await assert.rejects(open({ conversation: TALK }), { reason: 'computer_folder' })
   assert.deepEqual(readdirSync(at('given')), ['c.txt'])
+})
+
+test('the chosen model stands in the settings of its own run, and only there', UNIX, async t => {
+  const { at, open } = computer(t)
+  const settings = async more => { const { home, close } = await open(more); try { return readFileSync(join(home, 'config.toml'), 'utf8') } finally { close() } }
+  const plain = await settings()
+  assert.doesNotMatch(plain, /^\[model\./m)
+  for (const model of ['made-up', 'Made_Up-4.6', 'maker/made-up:free', 'a'.repeat(100)]) assert.equal(await settings({ model, conversation: TALK }), `${plain}[model."${model}"]\nmodel = "${model}"\n`)
+  for (const model of [undefined, null]) assert.equal(await settings({ model, conversation: TALK }), plain)
+  const before = records(at)
+  for (const model of ['', 'a"b', "a'b", 'a\nb', 'a\n', 'a\r', 'a]b', '[a]', 'a b', 'a\\b', 'a#b', 'a=b', '../a', '-a', 'a\u0000', 'é', 'a'.repeat(101), 7, {}, ['made-up']]) {
+    await assert.rejects(open({ model, conversation: OTHER }), { reason: 'model', message: 'Legan can’t give the name of this model to Grok Build, so the work didn’t start. Choose another model, then try again.' }, JSON.stringify(model))
+  }
+  assert.deepEqual(records(at), before)
 })
 
 test('no work starts in a folder whose path is too long for its rules, and a long one that fits does', UNIX, async t => {
