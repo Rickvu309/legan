@@ -1,4 +1,6 @@
 import type { Block } from '../../../../../shared/index.ts'
+import { blockHtml, tableOf } from './richText.ts'
+import { cellsOf } from './tableCells.ts'
 
 type WordPart = { kind: 'same'; text: string } | { kind: 'del'; text: string } | { kind: 'ins'; text: string }
 
@@ -17,6 +19,15 @@ const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'cal
 export const blockText = (b: Block): string => b.type === 'table' ? b.rows.map(r => r.join(' | ')).join('\n')
   : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.type === 'picture' ? b.alt : b.text || ''
 const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'ol' && b.start ? '\u0000' + b.start : b.type === 'picture' ? '\u0000' + b.file : b.type === 'table' && b.chartKind ? '\u0000' + b.chartKind : '')
+const cellForm = (b: Extract<Block, { type: 'table' }>) => JSON.stringify(b.cellHtml && tableOf(cellsOf(b)).cellHtml)
+const htmlOf = (b: Block) => 'html' in b ? b.html : undefined
+function sameForm(a: Block, b: Block): boolean {
+  if (a.type === 'table' && b.type === 'table') return cellForm(a) === cellForm(b)
+  if (a.type === 'h' && b.type === 'h' && (a.level ?? 2) !== (b.level ?? 2)) return false
+  return htmlOf(a) === htmlOf(b) || ('text' in a && 'text' in b && blockHtml(a) === blockHtml(b))
+}
+const matched = (old: Block, next: Block): BlockEntry => sameForm(old, next) ? { kind: 'same', block: next }
+  : { kind: 'changed', block: next, parts: diffWords(blockText(next), blockText(next)) }
 const samePicture = (a: Block, b: Block): boolean => a.type === 'picture' && b.type === 'picture' && a.file === b.file
 
 function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolean): [number, number][] {
@@ -159,7 +170,7 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
   const a = before.map(signature), b = after.map(signature)
   let start = 0
   while (start < a.length && start < b.length && a[start] === b[start]) {
-    out.push({ kind: 'same', block: after[start]! })
+    out.push(matched(before[start]!, after[start]!))
     start++
   }
   const end = unambiguousSuffix(a, b, start)
@@ -194,11 +205,11 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
   const left = a.slice(start, a.length - end).map(signatureId), right = b.slice(start, b.length - end).map(signatureId)
   for (const [x, y] of commonIds(left, right)) {
     gap(start + x, start + y)
-    out.push({ kind: 'same', block: after[start + y]! })
+    out.push(matched(before[start + x]!, after[start + y]!))
     i = start + x + 1; j = start + y + 1
   }
   gap(a.length - end, b.length - end)
-  for (let k = b.length - end; k < b.length; k++) out.push({ kind: 'same', block: after[k]! })
+  for (let k = end; k > 0; k--) out.push(matched(before.at(-k)!, after.at(-k)!))
   return out
 }
 
