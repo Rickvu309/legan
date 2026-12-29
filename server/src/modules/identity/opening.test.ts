@@ -4,9 +4,10 @@ import { loadConfig, newId, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, TEST_SITE_ORIGIN, testApp } from '../../platform/testing/index.ts'
 import { identity, type IdentityHandle, testSignIn } from './index.ts'
 
-const read = (env: Record<string, string>) => loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN, ...env }).openAgents
+const read = (env: Record<string, string | undefined>) => loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN, ...env }).openAgents
 const workspace = newId('acct')
 const listed = { GROK_BUILD_ACCOUNTS: workspace }
+const unused = () => assert.fail('no creation times needed')
 
 test('only a full opening time with a zone enables new workspaces', () => {
   const now = new Date().toISOString()
@@ -19,7 +20,6 @@ test('only a full opening time with a zone enables new workspaces', () => {
 })
 
 test('off and empty lists stay closed, and only listed workspaces open without an age check', async () => {
-  const unused = () => assert.fail('no creation times needed')
   for (const env of [{}, listed, { GROK_BUILD: 'off', ...listed }, { GROK_BUILD: 'list' }, { GROK_BUILD: 'list', GROK_BUILD_ACCOUNTS: '' }]) {
     assert.equal((await read(env)(workspace, unused))('grok'), false)
   }
@@ -36,12 +36,16 @@ test('closed workspaces keep other agents in reports including missing and unche
   }
 })
 
-test('both stored creation times count at the opening instant, including for a guest', async t => {
+async function opening(t: test.TestContext) {
   let accounts!: IdentityHandle
-  const probe: Module = { name: 'probe', migrations: NO_MIGRATIONS, start: (_, use) => {
-    accounts = use(identity)
-    return {}
-  } }
+  const probe: Module = {
+    name: 'probe',
+    migrations: NO_MIGRATIONS,
+    start: (_, use) => {
+      accounts = use(identity)
+      return {}
+    },
+  }
   const { app, platform } = await testApp([identity, probe])
   t.after(() => platform.close())
   const { accountId: old } = await testSignIn(app, platform)
@@ -49,15 +53,34 @@ test('both stored creation times count at the opening instant, including for a g
   const now = platform.clock.now()
   const { accountId: person } = await testSignIn(app, platform)
   platform.config.openAgents = read({ GROK_BUILD: 'on', GROK_BUILD_OPENS: now.toISOString().replace('Z', '+00:00') })
-  await platform.db.tx(async tx => {
-    const allowed = async () => (await accounts.openAgents({ workspace: old, person }, tx))('grok')
-    assert.equal(await allowed(), false)
-    await tx.query('insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1, $1, $1, $2, $2)', [old, now])
-    assert.equal(await allowed(), true)
-    assert.equal((await accounts.openAgents({ workspace: old, person: old }, tx))('grok'), false)
-    await tx.query("update identity_workspaces set created_at = created_at - interval '1 millisecond' where account_id = $1", [old])
-    assert.equal(await allowed(), false)
-    platform.config.openAgents = read({ GROK_BUILD: 'list', GROK_BUILD_ACCOUNTS: old })
-    assert.equal((await accounts.openAgents({ workspace: old, person: old }, tx))('grok'), true)
+  const check = (starter: typeof person, created: Date) => platform.db.tx(async tx => {
+    const reader = { workspace: old, person: starter }
+    await tx.query('insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1, $1, $1, $2, $2)', [old, created])
+    return (await accounts.openAgents(reader, tx))('grok')
   })
+  return { accounts, platform, check, old, person, now, earlier: new Date(now.getTime() - 1) }
+}
+
+test('a listed workspace admits an earlier starter until the list closes', async t => {
+  const { accounts, platform, check, old, earlier } = await opening(t)
+  platform.config.openAgents = read({ GROK_BUILD: 'list', GROK_BUILD_ACCOUNTS: old })
+  assert.equal(await check(old, earlier), true)
+  platform.config.openAgents = read({ GROK_BUILD: 'off', GROK_BUILD_ACCOUNTS: old })
+  assert.equal((await accounts.openAgents({ workspace: old, person: old }))('grok'), false)
+})
+
+test('a new workspace stays closed for an earlier starter', async t => {
+  const { check, old, now } = await opening(t)
+  assert.equal(await check(old, now), false)
+})
+
+test('a new guest cannot open an earlier unlisted workspace', async t => {
+  const { check, person, earlier } = await opening(t)
+  assert.equal(await check(person, earlier), false)
+})
+
+test('a workspace and guest account created exactly at the opening qualify', async t => {
+  const { accounts, check, old, person, now } = await opening(t)
+  assert.equal((await accounts.openAgents({ workspace: old, person }))('grok'), false)
+  assert.equal(await check(person, now), true)
 })
