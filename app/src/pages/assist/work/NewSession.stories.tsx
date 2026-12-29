@@ -450,6 +450,26 @@ export const WorkHomeIssueBusyDraftKept: Story = {
   },
 }
 
+export const WorkHomeIssueBusyCutOffFile: Story = {
+  ...WorkHomeIssueBusy,
+  name: 'A file that didn’t finish uploading is still named in the chat a follow-up opens',
+  beforeEach: () => {
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+    return () => scriptRuns(null)
+  },
+  play: async ({ canvasElement }) => {
+    const c = await home(canvasElement)
+    saveDraft('work:files:unsent', JSON.stringify([{ key: 'cut', name: 'march.csv', state: 'uploading' }]))
+    await userEvent.type(c.getByRole('textbox', { name: 'Message Legan' }), 'Use the March list too')
+    await userEvent.click(c.getByRole('button', { name: 'Open chat' }))
+    await waitFor(() => expect(getRoute().path).toBe('/workbench/recipients'))
+    const files = within(await within(canvasElement).findByRole('group', { name: 'Attached files' }))
+    await waitFor(() => expect(files.getByText('march.csv')).toBeVisible())
+    await expect(files.getByText('Didn’t finish uploading. Attach it again.')).toBeVisible()
+  },
+}
+
 export const WorkHomeNoProjects: Story = {
   ...page('/workbench', { fresh: true }),
   name: 'Work home, no projects',
