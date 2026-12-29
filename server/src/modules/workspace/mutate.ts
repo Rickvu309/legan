@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { cut, newId, whole, type AccountId, type Clock, type Db, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
 import { fingerprint } from './fingerprint.ts'
+import { checkBatch, refused } from './grammar.ts'
 import { personCollections } from './policy.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
@@ -11,33 +12,8 @@ import { ISSUES_COLLECTION, SETTINGS_RECORD, leganMayRead } from './work.ts'
 
 export const CHANNEL = 'workspace_changes'
 
-const MUTATION_ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$/
 const RECORD_ID = /^(?!\s)\P{Cc}{1,128}$/u
 const COLLECTION = /^[a-z][A-Za-z0-9_]{0,63}$/
-const ORIGIN = /^(browser|server:[a-z][a-z0-9_-]{0,63})$/
-
-export class WorkspaceError extends Error {
-  readonly code: string
-  constructor(code: string, message: string) {
-    super(message)
-    this.name = 'WorkspaceError'
-    this.code = code
-  }
-}
-
-const REFUSALS: Record<RefusalReason, string> = {
-  invalid_mutation: 'The change is not a put, patch or delete with an object for its data.',
-  invalid_collection: 'The collection name is not allowed.',
-  invalid_id: 'The record id is not allowed.',
-  too_deep: `A record's data may be nested at most ${LIMITS.recordLevels} levels deep.`,
-  too_large: `A record's data may be at most ${LIMITS.recordBytes} bytes.`,
-  not_found: 'No record has this id.',
-  deleted: 'This record was deleted.',
-  server_owned: 'Only the server may change this record or field.',
-  taken_out: 'The list names someone who is no longer in it.',
-  switched_off: 'This feature is turned off in Settings, so nothing in it can change.',
-}
-
 type Row = { person: AccountId | null; data: Record<string, unknown> | null; rev: string; deleted: boolean }
 type Data = Record<string, unknown>
 
@@ -63,10 +39,6 @@ const toRecord = (collection: string, id: string, row: Row): WorkspaceRecord => 
   rev: Number(row.rev),
   deleted: row.deleted,
 })
-
-function refused(reason: RefusalReason): Outcome {
-  return { status: 'refused', reason, message: REFUSALS[reason] }
-}
 
 const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? null)
 
@@ -260,32 +232,6 @@ async function madeAgain(tx: Tx, accountId: AccountId, m: Mutation, policy: Poli
   const last = (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
   if (!policy.undeleted) return { m, erased: last }
   return { m: { ...m, data: without(m.data, policy.undeletedFields ?? []) as Data }, erased: { ...last, ...await policy.undeleted(tx, accountId, m.id, last ?? {}) } }
-}
-
-export function checkBatch(origin: Origin, mutations: readonly Mutation[], rules: ReadonlyMap<string, Policy>, writer: string | null): void {
-  if (typeof origin !== 'string' || !ORIGIN.test(origin)) throw new WorkspaceError('invalid_origin', 'The origin must be browser or server:<module>.')
-  if (!Array.isArray(mutations)) throw new WorkspaceError('invalid_mutations', 'Send a list of mutations.')
-  if (mutations.length > LIMITS.mutationsPerBatch) {
-    throw new WorkspaceError('too_many_mutations', `Send at most ${LIMITS.mutationsPerBatch} mutations at once.`)
-  }
-  for (const m of mutations) {
-    if (typeof m?.mutationId !== 'string' || !MUTATION_ID.test(m.mutationId)) {
-      throw new WorkspaceError('invalid_mutation_id', 'Every mutation needs a mutationId of letters, digits and _.:- up to 128 characters.')
-    }
-  }
-  if (origin === 'browser') return
-  const module = origin.slice('server:'.length)
-  for (const m of mutations) {
-    if (!m.mutationId.startsWith(`${module}:`)) {
-      throw new WorkspaceError('invalid_mutation_id', `A mutation from ${origin} needs a mutationId that starts with ${module}:, so keys of different modules never collide.`)
-    }
-    const owner = typeof m.collection === 'string' ? rules.get(m.collection)?.owner : undefined
-    if ((writer ?? module) !== owner) {
-      throw new WorkspaceError('not_owner', owner
-        ? `${module} may not write ${m.collection}, which ${owner} owns; call ${owner}'s functions instead.`
-        : `No module owns ${String(m.collection)}; its owner claims it with workspace.policy before the server writes it.`)
-    }
-  }
 }
 
 export async function markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void> {

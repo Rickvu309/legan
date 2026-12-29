@@ -1,7 +1,8 @@
 import type { AccountId, Db } from '../../platform/index.ts'
+import { checkBatch } from './grammar.ts'
 import type { Mutation, MutationResult, Policy } from './index.ts'
 import { LIMITS } from './limits.ts'
-import { checkBatch, isTooDeep } from './mutate.ts'
+import { isTooDeep } from './mutate.ts'
 
 type Sizes = { known: ReadonlyMap<string, number>; conflicts: ReadonlyMap<string, string>; records: ReadonlyMap<string, number> }
 

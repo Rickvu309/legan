@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { whole } from '../../platform/index.ts'
+import { checkBatch } from './grammar.ts'
 import type { Origin, Reader } from './index.ts'
-import { checkBatch } from './mutate.ts'
 
 type Target = { collection: string; id: string }
 
