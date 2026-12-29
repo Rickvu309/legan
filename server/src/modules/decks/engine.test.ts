@@ -110,9 +110,9 @@ for (const [many, reason] of [[1, 'memory'], [2, 'memory_shared']] as const) {
     readsMemory(t, () => 800)
     startsWith(t, stopped)
     const { engine: small } = open()
+    t.after(() => small.end())
     const made = await Promise.allSettled(Array.from({ length: many }, () => small.file('a', 'pdf', deck)))
     assert.deepEqual(made.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), Array.from({ length: many }, () => reason))
-    small.end()
   })
 }
 
