@@ -18,7 +18,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const LONG = {
-  org: 'Công ty Cổ phần Thương mại và Dịch vụ Kỹ thuật Hoàng Long',
+  org: 'Công ty Cổ phần Đầu tư Thương mại và Dịch vụ Kỹ thuật Mây Đồng',
   place: 'Số 126/20 đường Nguyễn Thị Minh Khai, phường Đa Kao, Quận 1, Thành phố Hồ Chí Minh',
   date: '16/12/2026',
   recipient: 'Sở Kế hoạch và Đầu tư Thành phố Hồ Chí Minh, Phòng Đăng ký kinh doanh',

@@ -126,6 +126,12 @@ test('intake adds the issue with the next free id, its activity and an Inbox not
   assert.match(r.notification!.line, /Client work Triage from Email/)
 })
 
+test('an issue from a message and its first activity are dated when the message arrived', () => {
+  const r = intake(state, email, { time: '9:40 AM' })
+  assert.equal(r.issue!.createdAt, email.receivedAt)
+  assert.equal(r.activity!.at, email.receivedAt)
+})
+
 test('a stranger\'s message makes no issue unless it is forced to Triage', () => {
   const stranger = { ...email, id: 'msg-3', from: 'stranger@example.com' }
   const held = intake(state, stranger)

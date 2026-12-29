@@ -44,7 +44,7 @@ still-open
 click button ~Workspace menu
 click menuitem ~Log out
 url {site}/login
-signed-out site
+asks-for-sign-in site
 unsent office has Ask the roaster on Monday
 note A signed-out visit to office. goes to the sign-in page and shows neither
 address office

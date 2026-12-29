@@ -105,6 +105,18 @@ test('while results, starts and downloads never stop, each line keeps its share'
   })
 })
 
+test('a line lets more jobs go first only while the named line has work waiting', END, async () => {
+  type Queue = 'priority' | 'regular' | 'retry'
+  const turns = endingTurns<Queue>(() => ({
+    atOnce: 1,
+    lines: { priority: {}, regular: {}, retry: { othersFirst: 1, whenWaiting: { line: 'priority', othersFirst: 3 } } },
+  }))
+  const order: Queue[] = []
+  const add = (line: Queue) => turns(async () => void order.push(line), { line, account: 'a' })
+  await Promise.all([add('regular'), add('retry'), add('retry'), add('regular'), add('priority'), add('priority'), add('priority'), add('priority')])
+  assert.deepEqual(order, ['regular', 'priority', 'priority', 'priority', 'retry', 'priority', 'retry', 'regular'])
+})
+
 test('turns are counted only while a download waits', END, async () => {
   await whileNeverEmpty(['results'], async (step, add) => {
     await step(9)
