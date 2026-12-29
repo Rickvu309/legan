@@ -155,3 +155,23 @@ test('the delivery title and pull request status reflect the answer received', (
     assert.deepEqual([failureWords(failure, place).title, openedOf([{ n: 1, state: 'failed', ...failure }])], [title, opened], String(error))
   }
 })
+
+test("a delivery says when GitHub's hourly limit is used up", () => {
+  const reason = 'pull_request_refused'
+  const title = 'GitHub’s hourly limit is used up'
+  const text = 'The GitHub account on Studio Mac can’t send more requests for now. Wait up to an hour, then deliver again.'
+  const read = (error: string) => failureWords({ reason, error }, place)
+  const status = (error: string) => openedOf([{ n: 1, state: 'failed', reason, error }])
+  for (const error of [
+    "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.",
+    'GitHub refused the pull request. API rate limit exceeded for user ID 456.',
+  ]) {
+    assert.deepEqual(read(error), { title, text, act: 'deliver' })
+    assert.equal(status(error), 'unknown')
+  }
+  const secondary = "GitHub couldn't answer about kestrel/client-portal. You have exceeded a secondary rate limit."
+  assert.deepEqual(read(secondary), { title: 'Delivery didn’t finish', text: secondary, act: 'deliver' })
+  const refused = 'GitHub refused the pull request. Not accessible'
+  assert.deepEqual(read(refused), { title: 'GitHub refused the pull request', text: 'Not accessible.', act: 'deliver' })
+  assert.equal(status(refused), 'no')
+})

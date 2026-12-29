@@ -67,6 +67,7 @@ const REFUSED = 'GitHub refused the pull request.'
 const UNFINISHED = 'Delivery didn’t finish'
 
 function pullAnswer(error: string | null) {
+  if (error && /\bAPI rate limit (?:already )?exceeded\b/i.test(error)) return { title: 'GitHub’s hourly limit is used up', uncertain: true, hourly: true }
   if (!error || error.startsWith(REFUSED)) return { title: 'GitHub refused the pull request', uncertain: false }
   if (error.startsWith("The account signed in to gh on this computer can't see ") || /^\S+\/\S+ has no branch on GitHub yet,/.test(error)) return { title: UNFINISHED, uncertain: false }
   if (error.startsWith('GitHub took the pull request') || error.startsWith("GitHub's answer about the pull request on ") || error.startsWith('The computer reported a pull request that isn’t for ')) {
@@ -109,7 +110,11 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   }),
   gh_signed_out: ({ computer }) => ({ title: `GitHub’s command line is signed out on ${computer}`, text: 'The branch is safe on that computer. Sign in there, then deliver again.', command: 'gh auth login', act: 'deliver' }),
   push_refused: ({ computer, repository }, error) => ({ title: 'GitHub refused the branch', text: joined(after(error, 'GitHub refused the push.'), `Check that ${computer} can push to ${repositoryName(repository)}, then deliver again.`), act: 'deliver' }),
-  pull_request_refused: (_place, error) => ({ title: pullAnswer(error).title, text: sentence(after(error, REFUSED)) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }),
+  pull_request_refused: ({ computer }, error) => {
+    const { title, hourly } = pullAnswer(error)
+    const text = hourly ? `The GitHub account on ${computer} can’t send more requests for now. Wait up to an hour, then deliver again.` : sentence(after(error, REFUSED)) || 'GitHub gave no reason. Deliver again.'
+    return { title, text, act: 'deliver' }
+  },
   machine_offline: ({ computer }) => ({ title: `Lost contact with ${computer}`, text: `${NOT_KNOWN} Check that ${computer} is on and connected first.`, act: 'deliver' }),
   machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
