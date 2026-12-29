@@ -144,3 +144,35 @@ test('a click on the page starts an agent that has to be chosen', async t => {
   assert.deepEqual([status, body.run?.agent], [200, 'codex'])
   assert.deepEqual(await agents(), ['codex'])
 })
+
+for (const ifWaiting of [false, true]) {
+  const how = ifWaiting ? 'only while it waits' : 'at any time'
+
+  async function waits(t: TestContext) {
+    codexByChoice(t)
+    const { s, mine } = await people(true)
+    const { id } = await s.start({ pick: { agent: 'claude' } })
+    const stored = async () => (await s.platform.db.query('select agent, model, prompt, state, source, source_reason, bound, machine_id, queued_cause, n, rev from runs_runs where id = $1', [id])).rows[0]
+    const move = (pick: SourcePick) => s.post(`/api/runs/${id}/rerun`, { pick, ...(ifWaiting && { ifWaiting }) })
+    return { s, mine, stored, move }
+  }
+
+  test(`waiting work, moved ${how}: a pick nobody marks as chosen now asks first, and the work keeps its agent, its prompt and its place in line`, async t => {
+    const { s, mine, stored, move } = await waits(t)
+    const [before, { source }] = [await stored(), await s.keyOf(mine, 'codex')]
+    for (const pick of [{ agent: 'codex' }, { source }] satisfies SourcePick[]) {
+      const { status, body } = await move(pick)
+      assert.deepEqual([status, body.error?.code], [409, 'agent_not_chosen'], JSON.stringify(pick))
+      assert.deepEqual(await stored(), before)
+    }
+    await s.set({ agent: 'codex' })
+    assert.equal((await move({ agent: 'codex' })).status, 200)
+  })
+
+  test(`waiting work, moved ${how}: a click moves it to an agent that has to be chosen`, async t => {
+    const { s, mine, move } = await waits(t)
+    const { status, body } = await move(clicked('codex'))
+    assert.deepEqual([status, body.run?.agent], [200, 'codex'])
+    assert.deepEqual((await s.claim(mine)).map(run => [run.id, run.agent]), [[body.run.id, 'codex']])
+  })
+}
