@@ -159,3 +159,9 @@ test('a build with an agent that can’t build on that computer yet asks for an 
   assert.equal(failureOf(failed({ agent: 'codex', account: 'asrc_one', accountLabel: 'Team gateway' }))?.title, 'Codex can’t build on Workstation yet')
   assert.equal(reasonOf(failed({ agent: 'quill' as WorkAttempt['target']['agent'] })), 'Another agent can’t build on Workstation yet')
 })
+
+test('a build that needs a newer Legan for its agent points to the computer with the account', () => {
+  const failure = failureOf(attempt('failed', 'runner_outdated_for_agent', 'Legan on Workstation is too old to build with Claude Code.'))!
+  assert.equal(failure.about, 'm2')
+  assert.equal(failureOf(attempt('failed', 'runner_outdated'))?.about, 'm1')
+})

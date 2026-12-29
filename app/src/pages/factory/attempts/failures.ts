@@ -66,7 +66,7 @@ function atAddress({ reason, limit, target: { agent, accountLabel: name, account
 
 const resets = (resetsAt: string | undefined) => resetsAt && `${Date.parse(resetsAt) > Date.now() ? 'It resets' : 'It was due to reset'} ${whenText(resetsAt, { mid: true })}.`
 
-const OF_ACCOUNT: ReadonlySet<string> = new Set(['proxy_off', 'plan_limit', 'change_holds_key', 'model', 'source_unreachable'])
+const OF_ACCOUNT: ReadonlySet<string> = new Set(['proxy_off', 'plan_limit', 'change_holds_key', 'model', 'source_unreachable', 'runner_outdated_for_agent'])
 
 const UNKNOWN = 'The build failed'
 const LINE = 160
