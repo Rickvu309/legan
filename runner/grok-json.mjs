@@ -26,6 +26,17 @@ const ENDED = {
 
 const words = value => typeof value === 'string' ? value : ''
 
+const asModel = ({ input_tokens, cache_read_input_tokens, cache_creation_input_tokens, output_tokens }) => ({ inputTokens: input_tokens, cacheReadInputTokens: cache_read_input_tokens, cacheCreationInputTokens: cache_creation_input_tokens, outputTokens: output_tokens })
+const nothing = counts => Object.values(counts).every(count => !count)
+
+function tokensOf({ modelUsage, usage }, model) {
+  const found = claudeTokens({ modelUsage, usage })
+  const names = Object.keys(found.tokens?.total ?? {})
+  if (!names.length || !Object.values(found.tokens.total).every(nothing)) return found
+  const whole = claudeTokens({ modelUsage: { [names.length === 1 ? names[0] : model ?? '']: asModel(usage ?? {}) }, usage })
+  return whole.tokens && !Object.values(whole.tokens.total).every(nothing) ? whole : found
+}
+
 function toolOf(name, input, cwd) {
   const own = name === 'use_tool' && OWN_TOOL.exec(input.tool_name)?.[1]
   if (own) return [`mcp__legan__${own}`, input.tool_input ?? {}]
@@ -43,7 +54,7 @@ function sentenceOf(message) {
   return message.replace(/\n\s*\n\s+Model:[\s\S]*$/, '').trim()
 }
 
-export function createGrokParser({ cwd, sessionId, now = Date.now, streams = [], secrets = [], reasonOf = () => null }) {
+export function createGrokParser({ cwd, sessionId, model, now = Date.now, streams = [], secrets = [], reasonOf = () => null }) {
   const { clean, file, folder, short } = taskPaths(cwd, secrets)
   const describe = stepLabels({ file, short })
   const flush = livePieces({ streams, now, secrets, clean, folder })
@@ -77,7 +88,7 @@ export function createGrokParser({ cwd, sessionId, now = Date.now, streams = [],
     open.clear()
     return left
   }
-  const spent = message => ({ ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...claudeTokens(message) })
+  const spent = message => ({ ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...tokensOf(message, model) })
   const failed = (message, more) => {
     const known = reasonOf(message)
     return { type: 'failed', error: clean(known?.error ?? (sentenceOf(message) || `${NAME} stopped with an error. Try again.`)), ...(known?.reason && { reason: known.reason }), ...(known?.limit && { limit: known.limit }), ...more }
@@ -108,7 +119,7 @@ export function createGrokParser({ cwd, sessionId, now = Date.now, streams = [],
     ended = true
     if (message.stopReason === 'end_turn') {
       if (!reply.trim()) return { type: 'failed', error: `${NAME} ended without an answer. Try again.`, ...spent(message) }
-      return { type: 'done', text: clean(reply), costUsd: message.total_cost_usd, ...claudeTokens(message) }
+      return { type: 'done', text: clean(reply), costUsd: message.total_cost_usd, ...tokensOf(message, model) }
     }
     if (words(message.error)) return failed(message.error, spent(message))
     const reason = words(message.stopReason)
