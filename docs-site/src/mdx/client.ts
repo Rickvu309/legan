@@ -1,3 +1,4 @@
+import { anchorId } from '../client/anchor.ts'
 import './mdx.css'
 
 const TAB_KEY = 'legan-docs-tab'
@@ -109,7 +110,7 @@ function setupAccordions() {
       collapse.toggleAttribute('inert', !open)
     }
     trigger.addEventListener('click', () => set(trigger.getAttribute('aria-expanded') !== 'true'))
-    const target = location.hash ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null
+    const target = location.hash ? document.getElementById(anchorId(location.hash)) : null
     if (target && accordion.contains(target)) set(true)
   })
 }
