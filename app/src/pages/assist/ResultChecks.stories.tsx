@@ -343,6 +343,17 @@ export const ProposalRefused: Story = {
   },
 }
 
+export const ProposalRefusedWithoutWords: Story = {
+  ...recorded(THREE, { answer: () => ({ status: 429, body: {} }) }),
+  name: 'Result says in plain words why a proposal was refused, after a try',
+  play: async ({ canvasElement }) => {
+    const { card, c } = await recordCard(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: `Accept: ${SIGNS.title}` }))
+    await expect(await within(proposalsIn(card)[1] as HTMLElement).findByRole('alert')).toHaveTextContent('Too many tries right now. Wait a minute, then try again.')
+    await expect(c.getByRole('button', { name: `Accept: ${SIGNS.title}` })).toBeEnabled()
+  },
+}
+
 export const ProposalsViewOnly: Story = {
   ...recorded(THREE, { access: [] }),
   name: 'Result shows its proposals without buttons to someone who cannot edit the document',
