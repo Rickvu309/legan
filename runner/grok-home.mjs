@@ -6,11 +6,10 @@ import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bootOf, startOf, startOfLiving } from './family.mjs'
 import { fence } from './grok-fence.mjs'
-import { grokUse } from './grok-account.mjs'
+import { GROK_MISSING, grokUse } from './grok-account.mjs'
 import { allowVersion, refuseOld } from './grok-versions.mjs'
 import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
-import { resolveCommand } from './launch.mjs'
-import { closedPlaces, folderProblem, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
+import { closedPlaces, folderProblem, grokFile, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
 
 const GUARD = join(import.meta.dirname, 'grok-guard.mjs')
 const GUARD_MS = 10000
@@ -221,10 +220,8 @@ export function grokEnv(home, env = process.env) {
   }
 }
 
-const printed = (command, args, options) => new Promise((done, failed) => {
-  const found = resolveCommand(command)
-  if (!found) return done('')
-  execFile(found.file, [...found.prefix, ...args], { ...options, encoding: 'utf8', timeout: LOOK_MS, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => options.signal?.aborted ? failed(options.signal.reason) : done(error ? '' : stdout))
+const printed = (file, args, options) => new Promise((done, failed) => {
+  execFile(file, args, { ...options, encoding: 'utf8', timeout: LOOK_MS, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => options.signal?.aborted ? failed(options.signal.reason) : done(error ? '' : stdout))
 })
 
 const LATER_OR_AROUND = new Set([
@@ -256,6 +253,8 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
   if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
   if (model != null && !(typeof model === 'string' && MODEL_NAME.test(model))) throw problem('Legan can’t give the name of this model to Grok Build, so the work didn’t start. Choose another model, then try again.', 'model')
   if (process.platform === 'win32') throw problem('Legan doesn’t work with Grok Build on Windows. Choose another agent on this computer.', 'computer_folder')
+  const file = grokFile(command)
+  if (!file) throw problem(GROK_MISSING.error, GROK_MISSING.reason)
   const wrong = folderProblem('grok')
   if (wrong) throw problem(wrong.error, 'account_folder')
   if (!grokHomes().flatMap(place => SET_FOR_THE_PERSON.map(name => join(place, name))).every(isMissing)) throw problem('Your Grok Build folder on this computer has rules that Legan’s work would leave out, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
@@ -271,13 +270,13 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
   const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, signed: signed === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }, model)
   try {
     const env = grokEnv(home)
-    const inspected = await printed(command, ['inspect', '--json'], { cwd: folder, env, signal })
+    const inspected = await printed(file, ['inspect', '--json'], { cwd: folder, env, signal })
     const version = parsed(inspected)?.grokVersion
     refuseOld(version)
     if (othersControl(inspected, home)) throw problem('Another program or a company setting on this computer also controls the steps of Grok Build, so Legan can’t keep it in the folder of its work. The work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
     if (!version || !guardInForce(inspected, home)) throw problem('The settings of Grok Build on this computer, or of your company, don’t let Legan add its check, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
-    await allowVersion(version, { command, record: join(grokHome(), 'checked.json'), checking, prove, signal })
-    return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close, clears: cleared(home) }
+    await allowVersion(version, { command: file, record: join(grokHome(), 'checked.json'), checking, prove, signal })
+    return { file, env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close, clears: cleared(home) }
   } catch (error) {
     close()
     throw error

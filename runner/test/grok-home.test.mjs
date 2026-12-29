@@ -375,7 +375,7 @@ test('nothing starts when the program leaves the hook of Legan out', UNIX, async
     say(said)
     await assert.rejects(open(), error => error.reason === 'sandbox_unavailable' && error.message.startsWith('The settings of Grok Build on this computer, or of your company, don’t let Legan add its check, so the work didn’t start. '), JSON.stringify(said))
   }
-  await assert.rejects(open({ command: at('bin/not-there') }), { reason: 'sandbox_unavailable' })
+  await assert.rejects(open({ command: at('bin/not-there') }), { reason: 'agent_missing', message: 'Grok Build is not installed on this computer.' })
   assert.deepEqual(records(at), [])
   say({ wait: true })
   const stop = new AbortController()

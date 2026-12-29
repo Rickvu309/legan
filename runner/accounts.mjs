@@ -10,7 +10,7 @@ import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
 import { closeCodex, codexAsker } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
-import { grokAgain, grokLook, grokModelUnknown, grokRefused, grokStamp, grokThere, grokTidied, grokVersion } from './grok-account.mjs'
+import { GROK_MISSING, grokAgain, grokLook, grokModelUnknown, grokProgram, grokRefused, grokStamp, grokThere, grokTidied, grokVersion } from './grok-account.mjs'
 import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
@@ -540,6 +540,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       if (!sent && (agent !== 'grok' || address)) return null
       const closed = await shut(agent)
       if (closed) return { reason: closed.reason, error: closed.error }
+      if (agent === 'grok' && !grokThere(commands.grok)) return GROK_MISSING
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs })
       heed(agent, seen)
       if (agent === 'grok') {
@@ -658,7 +659,7 @@ async function list(home, commands, print, wallProblem) {
 
 async function login(home, agent, options, commands, print) {
   const { name } = AGENTS[agent]
-  const resolved = resolveCommand(commands[agent])
+  const resolved = agent === 'grok' ? grokProgram(commands.grok) : resolveCommand(commands[agent])
   mkdirSync(home.tasks, { recursive: true })
   const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { cwd: home.tasks, stdio: 'inherit', shell: false, ...(agent === 'grok' && { env: { ...process.env, GROK_FOLDER_TRUST: '1' } }) })
   const code = child ? await once(child, 'close').then(([exit]) => exit, () => null) : null
