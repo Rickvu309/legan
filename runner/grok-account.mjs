@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { grokLimits, limitFields, limitOf } from './limits.mjs'
 import { grokSignIn, openEnv } from './reach.mjs'
@@ -12,8 +13,9 @@ export const OLDEST_GROK = '1.0.121'
 const VERSION_MS = 10_000
 const ANSWER_MS = 40_000
 const SOON_MS = 3000
-export const renewsWithin = seconds => ({ GROK_AUTH_EARLY_INVALIDATION_SECS: String(seconds) })
-export const RENEW_WITHIN_S = [600, 0]
+export const RENEWS = [{ GROK_AUTH_EARLY_INVALIDATION_SECS: '600' }, { GROK_AUTH_EARLY_INVALIDATION_SECS: '0' }]
+const [, ONLY_ENDED] = RENEWS
+const RULES = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
 const LAST_MS = 5 * 60_000
 const WAIT_MS = 5000
 const SETTLE_MS = 10_000
@@ -35,7 +37,7 @@ export function grokCheckEnv(scratch) {
   mkdirSync(home, { recursive: true, mode: 0o700 })
   return {
     ...openEnv(PROXIES), HOME: home, GROK_HOME: own, GROK_AUTH_PATH: grokSignIn(),
-    GROK_DISABLE_AUTOUPDATER: '1', GROK_WORKFLOWS: '0', GROK_TELEMETRY_ENABLED: '0', GROK_TELEMETRY_TRACE_UPLOAD: '0', GROK_FEEDBACK_ENABLED: '0',
+    GROK_DISABLE_AUTOUPDATER: '1', GROK_WORKFLOWS: '0', GROK_TELEMETRY_ENABLED: '0', GROK_TELEMETRY_TRACE_UPLOAD: '0', GROK_FEEDBACK_ENABLED: '0', GROK_STORAGE_MODE: 'local', GROK_SESSION_REGISTRY: '0',
   }
 }
 
@@ -52,6 +54,16 @@ export function grokEmptyFolder(scratch) {
   const empty = join(scratch, 'check', 'empty')
   mkdirSync(empty, { recursive: true, mode: 0o700 })
   return empty
+}
+
+export const grokTraces = scratch => ({ folder: join(scratch, 'check'), keeps: ['home', 'empty', 'agent_id'], tells: RULES })
+
+export async function grokTidied(scratch) {
+  const [use, mark] = [grokUse('ask', 0), randomUUID()]
+  try {
+    const traces = grokTraces(scratch)
+    if (existsSync(traces.folder) && !await takeUse(use, mark)) clearAllBut(traces)
+  } catch {} finally { dropUse(use, mark) }
 }
 
 const running = new Map()
@@ -85,17 +97,22 @@ export const grokAgain = () => { asked++ }
 
 export function grokStamp(command) {
   const look = grokLook()
-  try { return look && JSON.stringify([asked, stampOf(programOf(resolveCommand(command).file)), look]) } catch { return null }
+  const program = programStamp(command)
+  return look && program && JSON.stringify([asked, program, look])
 }
 
-async function saidBy(command, args, scratch, { use, renewS = 0, ...alone }) {
+function programStamp(command) {
+  try { return stampOf(programOf(resolveCommand(command).file)) } catch { return null }
+}
+
+async function saidBy(command, args, scratch, { use, renews = ONLY_ENDED, ...alone }) {
   if (leaving) return null
-  const key = JSON.stringify([command, args, scratch, grokSignIn(), renewS])
+  const key = JSON.stringify([command, args, scratch, grokSignIn(), renews])
   const known = running.get(key)
   if (known) return known
   const found = resolveCommand(command)
   if (!found || !programOf(found.file)) return null
-  const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: { ...grokCheckEnv(scratch), ...renewsWithin(renewS) }, use, alone })
+  const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: { ...grokCheckEnv(scratch), ...renews }, use, alone, clears: use && grokTraces(scratch) })
   const said = ended.finally(() => { running.delete(key); checks.delete(said) })
   running.set(key, said)
   if (use) checks.set(said, leave)
@@ -123,17 +140,25 @@ async function holdsSignIn(command, scratch, alone) {
   return { busy, holds: Array.isArray(methods) ? methods.some(method => method?.id === 'cached_token') : null }
 }
 
+const usualIn = said => (/^ {2}[*-] (\S+) \(default\)$/m.exec(said) ?? /^Default model: (\S+)$/m.exec(said))?.[1] ?? null
 const lists = new Map()
+const usuals = new Map()
+const placeOfList = command => JSON.stringify([command, grokSignIn()])
+
+export const grokDefaultModel = command => usuals.get(placeOfList(command)) ?? null
+
 const unknown = busy => ({ state: 'unknown', models: [], ...(busy && { busy }) })
 
 async function look(command, scratch, alone) {
-  const place = JSON.stringify([command, grokSignIn()])
+  const place = placeOfList(command)
   let found
-  for (const renewS of RENEW_WITHIN_S) {
-    const { said, busy } = await saidBy(command, ['models'], scratch, { ...alone, renewS }) ?? {}
+  for (const renews of RENEWS) {
+    const { said, busy, lay } = await saidBy(command, ['models'], scratch, { ...alone, renews }) ?? {}
     if (busy) return { ...unknown(busy), models: lists.get(place) ?? [] }
+    if (lay?.length) return { state: 'rules', models: [] }
     found = grokSaid(said)
     if (found.state !== 'signed_out') {
+      if (found.state !== 'unknown') usuals.set(place, found.state === 'signed_in' ? usualIn(said) : null)
       if (found.models.length) lists.set(place, found.models)
       return found
     }
@@ -141,6 +166,7 @@ async function look(command, scratch, alone) {
   const { holds, busy } = await holdsSignIn(command, scratch, alone)
   if (holds !== false) return unknown(busy)
   lists.delete(place)
+  usuals.delete(place)
   return found
 }
 
@@ -149,9 +175,22 @@ export async function grokState({ command, scratch, signal, answerMs = ANSWER_MS
   return await within(answerMs, signal, look(command, scratch, { lastMs, use: grokUse('check', waitMs) }).catch(() => null)) ?? unknown()
 }
 
-export async function grokVersion(command, scratch) {
+export async function grokVersion(command, scratch, signal = null) {
   if (process.platform === 'win32') return null
-  return /^grok (\d+\.\d+\.\d+)\b/m.exec((await within(VERSION_MS, null, saidBy(command, ['--version'], scratch, { lastMs: LAST_MS }).catch(() => null)))?.said ?? '')?.[1] ?? null
+  return /^grok (\d+\.\d+\.\d+)\b/m.exec((await within(VERSION_MS, signal, saidBy(command, ['--version'], scratch, { lastMs: LAST_MS }).catch(() => null)))?.said ?? '')?.[1] ?? null
+}
+
+const isOld = version => newer(OLDEST_GROK, version)
+const recent = new Map()
+
+export async function grokIsOld(command, scratch, signal) {
+  const stamp = programStamp(command)
+  if (stamp && recent.get(command) === stamp) return false
+  const version = await grokVersion(command, scratch, signal)
+  if (!version) return null
+  if (isOld(version)) return true
+  recent.set(command, stamp)
+  return false
 }
 
 const looks = new Map()
@@ -159,7 +198,7 @@ const looks = new Map()
 async function lookAt(command, scratch, stamp) {
   const version = await grokVersion(command, scratch)
   if (!version) return null
-  if (newer(OLDEST_GROK, version)) return { version, problem: 'outdated' }
+  if (isOld(version)) return { version, problem: 'outdated' }
   const { state, models } = await grokState({ command, scratch })
   const found = { version, ...(state === 'signed_out' && { problem: 'signed_out' }), ...(models.length && { models }) }
   if (state === 'signed_in' && stamp) looks.get(command).healthy = { stamp: grokStamp(command), found }

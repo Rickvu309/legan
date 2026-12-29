@@ -3,19 +3,21 @@ import { createHmac, randomBytes } from 'node:crypto'
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
 import { AGENTS, WITHOUT_OWN_SETTINGS, personalSettings, quiet } from './agents.mjs'
 import { Revoked, createApi } from './api.mjs'
 import { ADDRESS_QUESTIONS, codexAddress, settingsStamp } from './codex-address.mjs'
 import { closeCodex, codexAsker } from './codex-app.mjs'
 import { resolveCommand } from './launch.mjs'
-import { grokAgain, grokLook, grokModelUnknown, grokRefused, grokStamp, grokThere, grokVersion } from './grok-account.mjs'
+import { grokAgain, grokLook, grokModelUnknown, grokRefused, grokStamp, grokThere, grokTidied, grokVersion } from './grok-account.mjs'
 import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
 
 const READ_MS = 10_000
+const STEADY_MS = 100
 const ENDS_MS = 2000
 const LENT_TURN_MS = 45_000
 const KEY_MS = 5_000
@@ -213,12 +215,14 @@ export async function readAccount(agent, { command, home, key = null, build = fa
 
 const names = ({ state, account }) => state === 'out' || (state === 'in' && (!METHODS[account.method].person || account.fingerprint !== null))
 
+const bare = ({ state, account, why }) => state === 'in' && account.agent === 'grok' && account.method === 'grok.com' && !account.fingerprint && !Object.hasOwn(GROK_REFUSED, why)
+
 async function readTwice(agent, where) {
   const first = await readAccount(agent, where)
-  const unmarked = agent === 'grok' && first.why === 'unnamed'
-  if ((names(first) && !unmarked) || first === UNASKED || where.signal?.aborted) return first
+  if ((names(first) && !bare(first)) || first === UNASKED || where.signal?.aborted) return first
   const second = await readAccount(agent, { ...where, turnMs: READ_MS })
-  return second.state === 'unclear' && !unmarked ? first : second
+  if (second.state === 'unclear') return bare(first) ? second : first
+  return bare(second) && !bare(first) ? first : second
 }
 
 export async function readLimits(agent, { command, home, signal }) {
@@ -310,17 +314,25 @@ function signInDiffers(sent, seen) {
 const signedOut = agent => ({ reason: 'account_signed_out', error: `${AGENTS[agent].name} is signed out on this computer, so this work did not start. To sign in again, run this there: ${ANYWHERE} account login ${agent}` })
 const signedInElse = agent => ({ reason: 'account_changed', error: `${AGENTS[agent].name} on this computer is signed in another way than the account this work was sent to, so it did not start. Nothing else was tried. Sign in there as before, or connect the new sign-in in Legan (Router), then try again.` })
 const GROK_UNNAMED = 'Legan can’t tell which account Grok Build uses on this computer, so this work didn’t start.'
+const GROK_REFUSED = {
+  team: 'Grok Build on this computer is signed in as a team or an organization. Legan doesn’t support that yet, so this work didn’t start. Sign in with your own account, or choose another agent.',
+  unsaid: 'Legan can’t tell if Grok Build on this computer is signed in with your own account, or as a team or an organization, so this work didn’t start. Sign in again with your own account, or choose another agent.',
+  rules: 'A company’s rules apply to Grok Build with this account. Legan can’t follow them yet, so this work didn’t start. Choose another agent.',
+}
 const GROK_NEXT = {
   busy: 'Another check of its sign-in is still running. Try again in a few minutes.',
   silent: 'Check this computer’s connection to the internet, then try again. If it stays like this, xAI or your company may have switched off the answer Legan needs.',
+  outdated: 'This version of Grok Build is too old. Update it on this computer, then try again.',
   elsewhere: `Its sign-in isn’t in the usual place. Sign in again on this computer: ${ANYWHERE} account login grok`,
 }
-export const grokUnnamed = why => ({ reason: 'account_unnamed', error: `${GROK_UNNAMED} ${GROK_NEXT[why] ?? 'Try again in a few minutes.'}` })
+export const grokUnnamed = why => ({ reason: 'account_unnamed', error: GROK_REFUSED[why] ?? `${GROK_UNNAMED} ${GROK_NEXT[why] ?? 'Try again in a few minutes.'}` })
 const grokKeyHere = () => !!(process.env.XAI_API_KEY || process.env.GROK_CODE_XAI_API_KEY)
 const GROK_KEY = 'Legan uses Grok Build with a grok.com account, not with an API key yet'
-export const grokChanged = ({ mark }) => mark
+const GROK_UNCHECKED = { reason: 'account_unnamed', error: 'Legan couldn’t check whether Grok Build still uses the same account on this computer, so this work ended. Check the sign-in there, then try again.' }
+const GROK_RULED = { reason: 'account_unnamed', error: 'A company’s rules now apply to Grok Build with this account. Legan can’t follow them yet, so this work ended. Choose another agent, then start the work again.' }
+export const grokChanged = ({ mark, state }) => ({ unanswered: GROK_UNCHECKED, rules: GROK_RULED })[state] ?? (mark || state === 'team'
   ? { reason: 'account_changed', error: 'The Grok Build account on this computer changed while Legan worked, so this work ended. In Legan, open Router and choose the account you want, then start the work again.' }
-  : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' }
+  : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' })
 
 export function grokSignInProblem(sent, seen) {
   if (seen.state === 'out') return grokKeyHere() ? { reason: 'account_signed_out', error: `${GROK_KEY}, so this work did not start. To sign in, run this on that computer: ${ANYWHERE} account login grok` } : signedOut('grok')
@@ -391,6 +403,8 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   let settled = false
   const left = {}
   const unsure = new Set()
+  const watches = new Set()
+  const tidied = grokTidied(home.grok)
   let looked = grokLook()
   let healthy = null
   const heed = (agent, { state }) => state === 'unclear' ? unsure.add(agent) : unsure.delete(agent)
@@ -457,6 +471,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   }
 
   async function readGrokNow(read) {
+    await tidied
     const now = commands.grok ? grokStamp(commands.grok) : null
     if (now && healthy?.now === now) return healthy.found
     const found = await read(['grok'])
@@ -503,9 +518,17 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       const problem = await this.problem(agent, sent, signal, { ...more, hold: found => { kept = found } })
       return problem ? { problem } : { kept }
     },
-    during: (agent, held, onChanged) => agent === 'grok' && held
-      ? watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs: grokMs.lookMs, laterMs: grokMs.laterMs })
-      : () => {},
+    during(agent, held, onChanged) {
+      if (agent !== 'grok' || !held) return () => {}
+      const { lookMs, laterMs, giveUpMs } = grokMs
+      const watch = watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs, laterMs, giveUpMs })
+      watches.add(watch)
+      return () => { watch.stop(); watches.delete(watch) }
+    },
+    async steady(agent, signal) {
+      const waits = () => agent === 'grok' && !signal?.aborted && [...watches].some(watch => watch.doubts())
+      while (waits()) await sleep(STEADY_MS, null, { signal }).catch(() => {})
+    },
     async problem(agent, sent, signal, { address = false, hold } = {}) {
       if (!sent && (agent !== 'grok' || address)) return null
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs })

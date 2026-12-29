@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { Socket } from 'node:net'
 import { bootOf, family, signalTo, startOf } from './family.mjs'
-import { dropUse, takeUse } from './in-use.mjs'
+import { clearAllBut, dropUse, layIn, takeUse } from './in-use.mjs'
 import { helperOf, withHelper, writeReceipt } from './inside.mjs'
 
 const WINDOWS = process.platform === 'win32'
@@ -31,9 +31,11 @@ async function finish(result) {
   const left = kept ? await kept.end() : 0
   if (left && child?.pid && child.exitCode === null && child.signalCode === null) signalTo(child.pid, 'SIGKILL')
   if (WINDOWS && child?.pid) await (await import('./launch.mjs')).killTree(child.pid)
+  const lay = child?.pid && order.clears ? layIn(order.clears) : []
+  if (child?.pid && order.clears) clearAllBut(order.clears)
   if (order?.use && !left) dropUse(order.use, order.mark)
   if (runner.destroyed && order?.receipt) writeReceipt(order.receipt, { mark: order.mark, left })
-  say({ ended: { code: null, signal: null, ms, left, ...result } })
+  say({ ended: { code: null, signal: null, ms, left, ...(lay.length && { lay }), ...result } })
   if (runner.destroyed) process.exit(0)
   setTimeout(() => process.exit(0), 1000)
   runner.end(() => process.exit(0))
