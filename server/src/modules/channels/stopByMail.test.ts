@@ -282,3 +282,79 @@ test('a mail that stop ended while it was still to be read makes no issue when i
   await readAgain(c)
   assert.deepEqual([await live(c), (await c.computer.claim()).map(run => run.id)], [[], []])
 })
+
+async function stopHeldUp(c: Mailing) {
+  await c.finish(await c.started())
+  const to = await replyTo(c)
+  c.clock.advance(1000)
+  await arrives(c.s, 'm2', 'Stop', { to })
+  assert.ok(await c.s.handle.claimNextInbound())
+  c.clock.advance(1000)
+  await c.post('m3', 'Thêm mục tiền cọc.', { to })
+  return c.claimed()
+}
+
+async function twoMinutesLater(c: Mailing, run: Awaited<ReturnType<Mailing['claimed']>>) {
+  for (const _ of [1, 2]) {
+    c.clock.advance(MINUTE)
+    await c.computer.claim([run.id])
+  }
+  await settleAll(c.s)
+}
+
+test('a stop that is read late leaves the work that a newer mail started, and says that Legan works on it', async t => {
+  const c = await mailing(t)
+  const run = await stopHeldUp(c)
+  const before = c.mails.length
+  await twoMinutesLater(c, run)
+  assert.equal(await stateOf(c, run), 'running')
+  assert.deepEqual(told(c).slice(before), ['Legan is still working on ISS-1 (Hợp đồng thuê).'])
+})
+
+test('a stop that is read late about an issue deleted meanwhile leaves the work that a newer mail started', async t => {
+  const c = await mailing(t)
+  const run = await stopHeldUp(c)
+  await remove(c)
+  await twoMinutesLater(c, run)
+  assert.equal(await stateOf(c, run), 'running')
+  assert.deepEqual(await live(c), [])
+})
+
+test('a stop that is read late is no answer to a question of work that a newer mail started', async t => {
+  const c = await mailing(t)
+  const run = await stopHeldUp(c)
+  await c.computer.ask(run, 'Khoản nào?')
+  await twoMinutesLater(c, run)
+  assert.equal(await stateOf(c, run), 'waiting_input')
+  assert.deepEqual((await c.computer.claim()).map(next => next.id), [])
+})
+
+test('a stop that waits for its hour leaves work on the issue that began in the app meanwhile', async t => {
+  const c = await mailing(t, { perHour: { work: 1, chat: 60 } })
+  const first = await c.started()
+  c.clock.advance(1000)
+  await c.post('m2', 'Stop', { to: await replyTo(c) })
+  await c.finish(first)
+  c.clock.advance(1000)
+  await c.s.runs.start(c.accountId, { sessionId: 'ses-app', agent: 'claude', issueId: 'ISS-1', title: 'Hợp đồng thuê', message: 'Kiểm tra khoản 4.' })
+  const run = await c.claimed()
+  for (let minute = 0; minute < 61; minute++) {
+    c.clock.advance(MINUTE)
+    await c.computer.claim([run.id])
+  }
+  await settleAll(c.s)
+  assert.equal(await stateOf(c, run), 'running')
+  assert.equal(told(c).at(-1), 'Legan is still working on ISS-1 (Hợp đồng thuê).')
+})
+
+test('stop by mail stops work on the issue that the person began in the app before it', async t => {
+  const c = await mailing(t)
+  await c.finish(await c.started())
+  c.clock.advance(1000)
+  await c.s.runs.start(c.accountId, { sessionId: 'ses-app', agent: 'claude', issueId: 'ISS-1', title: 'Hợp đồng thuê', message: 'Kiểm tra khoản 4.' })
+  const run = await c.claimed()
+  c.clock.advance(1000)
+  await c.post('m2', 'Stop', { to: await replyTo(c) })
+  assert.match(await stateOf(c, run), STOPS)
+  assert.equal(told(c).at(-1), STOPPED)
+})

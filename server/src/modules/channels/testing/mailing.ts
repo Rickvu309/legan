@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import type { RunSpec } from '../../machines/index.ts'
 import { an, onTelegram, settleAll, texts } from './chatting.ts'
-import { postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup } from './support.ts'
+import { postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type SetupOptions } from './support.ts'
 
 export const DAY = 24 * 60 * 60_000
 export const MINUTE = 60_000
@@ -34,8 +34,8 @@ export async function arrives(s: Setup, name: string, text: string, { to = 'task
   return (await sendEmail(s, Buffer.from(raw), { to, from })).status
 }
 
-export async function mailing(t: TestContext) {
-  const s = await setup(t)
+export async function mailing(t: TestContext, options: SetupOptions = {}) {
+  const s = await setup(t, options)
   const { accountId } = await signIn(s, 'an@khachhang.vn')
   const computer = await runner(s, accountId)
   await computer.claim()
