@@ -328,6 +328,28 @@ test('Legan doesn’t start Grok Build where another setting controls its steps'
   assert.deepEqual(records(at), [])
 })
 
+test('Legan doesn’t start Grok Build when its own folder holds a setting that Legan would leave out', UNIX, async t => {
+  const { at, put, command, open } = computer(t)
+  put('me/.grok/config.toml')
+  put('me/.grok/managed_config.toml')
+  ;(await open()).close()
+  rmSync(`${command}.seen`)
+  put('moved/x')
+  process.env.GROK_HOME = at('moved')
+  const refused = name => assert.rejects(open(), error => error.reason === 'sandbox_unavailable' && error.message.startsWith('Your Grok Build folder on this computer has rules that Legan’s work would leave out, '), name)
+  for (const folder of ['me/.grok', 'moved']) for (const name of ['requirements.toml', 'team_hooks.json']) {
+    const file = put(`${folder}/${name}`)
+    chmodSync(file, 0)
+    await refused(file)
+    rmSync(file)
+    symlinkSync(at('not-there'), file)
+    await refused(file)
+    rmSync(file)
+  }
+  assert.deepEqual([existsSync(`${command}.seen`), records(at)], [false, []])
+  ;(await open()).close()
+})
+
 test('nothing starts when the program leaves the hook of Legan out', UNIX, async t => {
   const { at, open, say } = computer(t)
   const leftOut = [{ raw: '' }, { raw: 'null' }, { raw: '{}' }, { raw: 'words' }, { more: { hooks: [] } }, { more: { hookLoadErrors: ['x'] } }, { more: { permissions: { enforced: [{ setting: 'nonManagedHooks', enabled: false }] } } }]
@@ -385,6 +407,15 @@ test('no work starts in a folder with a sign-in, or in a home that is a link', U
   symlinkSync(at('given'), at(`legan/grok/conversations/${TALK}`))
   await assert.rejects(open({ conversation: TALK }), { reason: 'computer_folder' })
   assert.deepEqual(readdirSync(at('given')), ['c.txt'])
+})
+
+test('no work starts in a folder whose path is too long for its rules, and a long one that fits does', UNIX, async t => {
+  const { at, command, open } = computer(t)
+  const long = parts => { const path = at(['legan/tasks', ...Array.from({ length: parts }, () => 'a-long-name'.repeat(5))].join('/')); mkdirSync(path, { recursive: true }); return path }
+  ;(await open({ cwd: long(3) })).close()
+  rmSync(`${command}.seen`)
+  await assert.rejects(open({ cwd: long(12) }), error => error.reason === 'computer_folder' && /too long .* didn’t start.* LEGAN_HOME .* another agent\.$/.test(error.message))
+  assert.deepEqual([existsSync(`${command}.seen`), records(at)], [false, []])
 })
 
 test('Legan names the sign-in of Grok Build and never opens it', UNIX, async t => {
