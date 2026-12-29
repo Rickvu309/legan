@@ -13,7 +13,7 @@ for (const router of [true, false]) test(`${router ? 'with the rule on' : 'with 
   const desk = await s.computer('Desk')
   const beat = async (running: string[] = []) => (await s.poll(desk, [signIn], running, [...AGENTS, GROK_BUILD], { version: LIST.grok.runsFrom })).flatMap(command => (command.type === 'run' ? [command.run] : []))
   await beat()
-  const withGrok = router ? { pick: { agent: 'grok' as const } } : { agent: 'grok' as const }
+  const withGrok = router ? { pick: { agent: 'grok' as const, chosen: true as const } } : { agent: 'grok' as const }
   const collection: string = 'issues'
   await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'mail', op: 'put', collection, id: 'MAIL', data: { title: 'From a client', outside: true } }])
 
