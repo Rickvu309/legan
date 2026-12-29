@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { listed } from '../../platform/agents/agentList.ts'
 import { HttpError, type AccountId, type Db } from '../../platform/index.ts'
 import type { JobTokens, TokenCounts, TokenWeek } from '../../../../shared/index.ts'
 import { AGENT_ACTIONS } from './work.ts'
@@ -84,7 +85,9 @@ export function ownTokens(reported: Reported, { agent, resumed, before }: { agen
   if (!resumed) return used(reported.total)
   const [last] = before
   if (!last?.total) return null
-  if (agent === 'codex') return used(ofCodex(reported.total, last.total))
+  const way = listed(agent)?.tokens
+  if (way === 'in_one_sum') return used(ofCodex(reported.total, last.total))
+  if (way !== 'by_model') return null
   const held = heldBefore(reported, before)
   const own = held && since(reported.total, held.total)
   return own && used(own)

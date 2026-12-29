@@ -3,7 +3,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { pathToFileURL } from 'node:url'
@@ -594,8 +594,8 @@ test('adversary: a second worktree of the same repo replays every entry the firs
   t.after(() => rmSync(other, { recursive: true, force: true }))
   git('worktree', 'add', '-q', other)
   linkNx(other)
-  mkdirSync(join(root, '.nx'), { recursive: true })
-  const home = mkdtempSync(join(root, '.nx', 'adversary-home-'))
+  mkdirSync(join(homedir(), '.nx'), { recursive: true })
+  const home = mkdtempSync(join(homedir(), '.nx', 'adversary-home-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const ids = ['demo:check', 'demo:dated']
   const first = await runNxBatch(dir, ids, { env: env({ HOME: home }) })

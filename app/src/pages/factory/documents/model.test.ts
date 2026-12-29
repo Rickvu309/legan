@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Doc } from '../../../../../shared/index.ts'
+import { wasTold } from '../../../lib/told/told.ts'
 import { belongsTo, canNest, documentRows, documentTree, editorOf, nestingSaved } from './model.ts'
 
 const doc = (id: string, changes: Partial<Doc> = {}): Doc => ({ id, title: id, owner: 'mv', project: 'p', ...changes })
@@ -41,19 +42,22 @@ test('a document moves into another one, and out again only while it still belon
 
 test('a move Legan refused is told apart from one it saved', async () => {
   const client = (refuses: string | null, parent: string | null) => {
-    let tell: (change: { collection: string; id: string }) => void = () => {}
+    let tell: (change: { collection: string; id: string; data?: Record<string, unknown> }) => void = () => {}
     let off = false
+    const change = { collection: 'documents', id: refuses ?? '', data: { parent } }
     return {
       onRefused: (fn: typeof tell) => { tell = fn; return () => { off = true } },
-      idle: async () => { if (refuses) tell({ collection: 'documents', id: refuses }) },
+      idle: async () => { if (refuses) tell(change) },
       copy: () => ({ data: { parent } }),
       off: () => off,
+      told: () => wasTold(change),
     }
   }
   const refused = client('a', null)
   assert.equal(await nestingSaved(refused, 'a', 'b'), false)
-  assert.equal(refused.off(), true)
-  assert.equal(await nestingSaved(client('other', null), 'a', 'b'), true)
+  assert.deepEqual([refused.off(), refused.told()], [true, true])
+  const other = client('other', null)
+  assert.deepEqual([await nestingSaved(other, 'a', 'b'), other.told()], [true, false])
   assert.equal(await nestingSaved(client('a', 'b'), 'a', 'b'), true)
   assert.equal(await nestingSaved(client(null, 'b'), 'a', 'b'), true)
 })
