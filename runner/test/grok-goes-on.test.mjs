@@ -102,15 +102,43 @@ test('the words of an answer or a tool do not start a run again', UNIX, async t 
   assert.equal(calls(dir, 'grok').length, 2)
 })
 
-test('a run does not start beside a check of the sign-in, and says to try again', UNIX, async t => {
-  const atWall = () => {
-    const { folder } = grokUse()
-    mkdirSync(folder, { recursive: true })
-    writeFileSync(join(folder, randomUUID()), JSON.stringify({ kind: 'check', pid: process.pid, started: startOf(process.pid), boot: bootOf() }))
-  }
-  const { dir, run: does } = await walled(t, { atWall })
+const checking = () => {
+  const { folder } = grokUse()
+  mkdirSync(folder, { recursive: true })
+  const note = join(folder, randomUUID())
+  writeFileSync(note, JSON.stringify({ kind: 'check', pid: process.pid, started: startOf(process.pid), boot: bootOf() }))
+  return () => rmSync(note)
+}
+
+test('a run waits for a check of the sign-in and starts when it has ended', UNIX, async t => {
+  let ends
+  const { dir, backend, over } = await walled(t, { atWall: () => { ends = checking() } })
+  const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'write', folder: 'one' })
+  await eventually(() => ends, 'the check')
+  await sleep(1500)
+  assert.deepEqual([backend.events(run.id).length, calls(dir, 'grok').length], [0, 0])
+  ends()
+  assert.deepEqual([(await over(run)).at(-1).type, calls(dir, 'grok').length], ['done', 1])
+})
+
+test('a run that waited for a check to its limit has not started and says to try again', UNIX, async t => {
+  const { dir, run: does } = await walled(t, { atWall: checking, useWaitMs: 300 })
   const { events } = await does({ prompt: 'write', folder: 'one' })
-  assert.deepEqual([events.at(-1).type, events.at(-1).reason, calls(dir, 'grok').length], ['failed', 'account_unnamed', 0])
+  assert.deepEqual([types(events), events[0].reason, calls(dir, 'grok').length], [['failed'], 'account_unnamed', 0])
+  assert.match(events[0].error, /Another check of its sign-in is still running\./)
+})
+
+test('a stop while a run waits for a check ends it before it has started', UNIX, async t => {
+  let ends
+  const { dir, backend, over } = await walled(t, { atWall: () => { ends = checking() } })
+  const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'write', folder: 'one' })
+  await eventually(() => ends, 'the check')
+  await sleep(300)
+  backend.askStop(run.id)
+  assert.deepEqual([types(await over(run)), calls(dir, 'grok').length], [['stopped'], 0])
+  ends()
+  await sleep(700)
+  assert.equal(calls(dir, 'grok').length, 0)
 })
 
 test('a step that is still open ends first, and is not done a second time', UNIX, async t => {
