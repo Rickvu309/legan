@@ -144,6 +144,7 @@ test('a due date typed as numbers offers every reading that is a date, the day f
   assert.deepEqual(labels('01/15/2027'), ['Fri, Jan 15'])
   assert.deepEqual(labels('05/05/2027'), ['Wed, May 5'])
   assert.deepEqual(labels('31/02/2027'), ['No matching date'])
+  assert.deepEqual(labels('999999999 days'), ['No matching date'])
   const days = [0, 1].map(n => {
     typed('05/01/2027')[n]!.onSelect!()
     return getState().issues[0]!.dueDate
