@@ -66,3 +66,25 @@ test('J starts at the top again after Escape', () => {
   page.press('Escape')
   assert.equal(here(page.press('j')), 'FIN-1')
 })
+
+test('J goes on from the issue under the pointer once the pointer moves, not when an issue slides under it', () => {
+  const page = list()
+  const at = goDown(page, 400)
+  const on = (name: string) => [...items(page.shown())].map(item => item.props?.[name]).find(value => typeof value === 'function') as ((event: object) => void) | undefined
+  const rows = [...items(page.shown())].map(item => item.props).find(props => props?.['renderItem'])!
+  const enter = (id: string) => {
+    const row = (rows['renderItem'] as (row: unknown, i: number, position: object) => { props: { onHover: (id: string) => void } })((rows['items'] as unknown[])[0], 0, {})
+    row.props.onHover(id)
+  }
+  const move = (movementX: number) => { on('onMouseMove')?.({ movementX, movementY: 0 }); page.shown() }
+  change(at, { status: 'done' })
+  page.shown()
+  enter('FIN-20')
+  move(0)
+  assert.equal(here(page.press('j')), 'FIN-401')
+  change('FIN-401', { status: 'done' })
+  page.shown()
+  enter('FIN-20')
+  move(3)
+  assert.equal(here(page.press('j')), 'FIN-21')
+})

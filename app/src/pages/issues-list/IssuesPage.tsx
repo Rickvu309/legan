@@ -426,19 +426,22 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     )
   }
 
+  const onPointer = (e: MouseEvent) => { if (!focusId && hoverRef.current && (e.movementX || e.movementY)) placeRef.current = null }
   const body = (() => {
     if (shown.length === 0) return noMatch ? noMatchEmpty() : emptyState()
     if (board) {
       return (
-        <Board groups={groups} grouping={grouping} props={prefs.props}
-          cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
-          onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
-          focusId={focusId} keep={keepRows} sel={sel} onHover={id => { hoverRef.current = id }}
-          cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+        <div style={{ display: 'contents' }} onMouseMove={onPointer}>
+          <Board groups={groups} grouping={grouping} props={prefs.props}
+            cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
+            onOpen={onCardClick} onContext={onContext} onProp={openProp} onAdd={addInGroup} onMove={moveTo}
+            focusId={focusId} keep={keepRows} sel={sel} onHover={id => { hoverRef.current = id }}
+            cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+        </div>
       )
     }
     return (
-      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={keyColumn}>
+      <div className={'il-list' + (mode === 'my' ? ' my' : '')} style={keyColumn} onMouseMove={onPointer}>
         {model.sections.map(renderSection)}
       </div>
     )

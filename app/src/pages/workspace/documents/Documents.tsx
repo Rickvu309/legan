@@ -245,6 +245,7 @@ export function Documents({ query, path }: DocumentsProps) {
     hoverRef.current = id
     const at = e.clientX + ',' + e.clientY
     if (pointer.current !== at && focusId && focusId !== id && !listRef.current?.contains(document.activeElement)) unfocus()
+    if (!focusId && (e.movementX || e.movementY)) placeRef.current = null
     pointer.current = at
   }
 

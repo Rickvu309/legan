@@ -7,7 +7,7 @@ const { update } = await import('../../../lib/store.ts')
 const { getRoute, navigate } = await import('../../../lib/router.ts')
 const { Documents } = await import('./Documents.tsx')
 
-test('in the documents J and K go on from the place of a document that has left the list', () => {
+test('in the documents J and K go on from the place of a document that has left the list, until the pointer moves', () => {
   const { me } = emptyWorkspace()
   const documents = Array.from({ length: 9 }, (_, i): Doc => ({ id: `d${i + 1}`, title: `Kế hoạch ${i + 1}`, owner: me, access: [{ person: me, role: 'Owner' }] }))
   update({ documents })
@@ -29,4 +29,20 @@ test('in the documents J and K go on from the place of a document that has left 
   without(at, after)
   page.press('k')
   assert.equal(here(), before)
+  const point = (id: string, movementX: number) => {
+    const list = lists()[0]!
+    const row = (list['renderItem'] as (doc: Doc, i: number, position: object) => unknown)(documents.find(d => d.id === id)!, 0, {})
+    const run = [...items(row)].map(item => item.props?.['onMouseMove']).find(value => typeof value === 'function') as (event: object) => void
+    run({ movementX, movementY: 0, clientX: movementX, clientY: 0 })
+    page.shown()
+  }
+  const [first, second, third] = ids()
+  without(at, after, before)
+  point(first!, 0)
+  page.press('k')
+  assert.equal(here(), third)
+  without(at, after, before, third)
+  point(first!, 3)
+  page.press('j')
+  assert.equal(here(), second)
 })
