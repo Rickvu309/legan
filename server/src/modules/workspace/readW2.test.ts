@@ -188,7 +188,7 @@ for (const { collection, field, list, made } of PLACES) {
     }
     assert.deepEqual(await named('member', 'member'), ['applied', true])
     assert.deepEqual(await named('member', 'member', true), ['applied', true])
-    assert.deepEqual(await named('member', 'admin'), ['not_found', false])
+    for (const isGone of [false, true]) assert.deepEqual(await named('member', 'admin', isGone), ['not_found', false])
     assert.deepEqual(await named('account', 'member'), ['not_found', false])
   })
 
@@ -234,6 +234,13 @@ test('a run looks once for the records that name its new ids, and a refused chan
   assert.deepEqual(await asks(member, makes(['named'])), { count: 3, answers: ['applied'] })
   assert.deepEqual(await asks(guest, makes(['b', 'c'], guest.person)), { count: 0, answers: ['not_found', 'not_found'] })
   assert.deepEqual(await asks(member, [change('put', 'teams', 'd', {}), change('put', 'projects', 'e', {})]), { count: 0, answers: ['forbidden', 'forbidden'] })
+})
+
+test('a deleted record names what it held last, and an id that is not allowed stops only its own change', async () => {
+  const { account, member } = await place()
+  await ws.mutate(account, 'browser', [change('put', 'issues', 'one', { title: 'Agenda', team: 'left' }), change('patch', 'issues', 'one', { team: 'held' }), change('delete', 'issues', 'one')])
+  const answers = await send(member, ['left', 'held', 'odd\u0000', 'free'].map(id => change('put', 'teams', id, team([member.person], 'invite'))))
+  assert.deepEqual(answers.map(refusedAs), ['applied', 'not_found', 'invalid_id', 'applied'])
 })
 
 test('a start value that is no list of fields leaves the other one standing', async () => {
