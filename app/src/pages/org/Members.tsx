@@ -3,7 +3,7 @@ import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Invite as InviteRecord, InviteRole, OrgPerson, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
 import { feedTime } from '../../lib/feed.ts'
 import { pageLink } from '../../lib/pageLink.ts'
-import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system/index.ts'
+import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, findsIn } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { canInvite, availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
@@ -82,7 +82,8 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const [sort, setSort] = useState<MemberSort>({ key: 'name', dir: 'asc' })
   const [role, setRole] = useState('all')
   const [closed, setClosed] = useState<Record<string, boolean>>({})
-  const t = q.trim().toLowerCase()
+  const t = q.trim()
+  const finds = useMemo(() => findsIn(t), [t])
   const { live, teamsOf } = useMemo(() => teamMemberships(teams), [teams])
   const joinedOf = useCallback((p: PersonRecord) => p.joined ?? meta?.[p.id]?.joined ?? (available('demoCalendar') ? 'Jan 2027' : ''), [meta])
 
@@ -93,11 +94,11 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
       return fields[sort.key]
     }
     return people
-      .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.username || '').includes(t)))
+      .filter(p => (role === 'all' || p.role === role) && (!t || [p.name, p.email, p.username || ''].some(finds)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [people, teamsOf, t, sort, role, joinedOf])
-  const pending = useMemo((): (InviteRecord & { joined?: string })[] => !available('members') ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
-  const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
+  }, [people, teamsOf, t, finds, sort, role, joinedOf])
+  const pending = useMemo((): (InviteRecord & { joined?: string })[] => !available('members') ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || finds(i.email))), [invites, t, finds, role])
+  const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || finds(agent.name) || finds(agent.handle))
   const agentTeamCount = available('agentAccess') ? agentTeams.filter(id => live.some(x => x.id === id)).length : live.length
 
   const exportCsv = () => {
