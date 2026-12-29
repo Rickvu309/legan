@@ -307,6 +307,7 @@ const GIVEN = { 'the home folder': 'people/me', 'the folder above the home folde
 for (const [platform, system] of PLATFORMS) for (const [where, place] of Object.entries(GIVEN)) for (const [name, kinds, files] of [
   ['CLAUDE_CONFIG_DIR', ['Codex', 'checks', 'install'], ['.credentials.json', 'settings.json', '.claude.json', 'projects/one']],
   ['CODEX_HOME', ['Claude', 'checks', 'install'], ['auth.json', 'config.toml', 'sessions/one']],
+  ['GROK_HOME', ['Claude', 'Codex', 'checks', 'install'], ['auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'mcp_credentials.json', 'config.toml', 'sessions/one']],
 ]) test(`what goes on while ${name} is ${where} on ${system} can't read that sign-in, and still reads its own work`, UNIX, t => {
   const here = computer(t, platform)
   const program = here.put('people/me/.codex/packages/release/codex')
@@ -579,8 +580,8 @@ test('a linked home folder works the same for commands on Linux', UNIX, t => {
 for (const [platform, system] of PLATFORMS) test(`a sign-in that isn't there yet is closed by its name in the home folder and above it on ${system}`, UNIX, t => {
   const here = computer(t, platform)
   here.put('people/me/.legan/work/one/a')
-  for (const [name, place, files] of [['CODEX_HOME', 'people', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people', ['.credentials.json', 'settings.json', '.claude.json']], ['CODEX_HOME', 'people/me', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people/me', ['.credentials.json', 'settings.json', '.claude.json']]]) {
-    withEnv(t, { CLAUDE_CONFIG_DIR: here.at('people/me/.claude'), CODEX_HOME: here.at('people/me/.codex'), [name]: here.at(place) })
+  for (const [name, place, files] of [['CODEX_HOME', 'people', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people', ['.credentials.json', 'settings.json', '.claude.json']], ['CODEX_HOME', 'people/me', ['auth.json', 'config.toml']], ['CLAUDE_CONFIG_DIR', 'people/me', ['.credentials.json', 'settings.json', '.claude.json']], ...['people', 'people/me'].map(place => ['GROK_HOME', place, ['auth.json', 'auth.json.lock', 'auth.json.commit.lock', 'mcp_credentials.json', 'config.toml']])]) {
+    withEnv(t, { CLAUDE_CONFIG_DIR: here.at('people/me/.claude'), CODEX_HOME: here.at('people/me/.codex'), GROK_HOME: here.at('people/me/.grok'), [name]: here.at(place) })
     for (const file of files) for (const [kind, opens] of Object.entries(KINDS)) assert.equal(opens([], here)(here.at(`${place}/${file}`)), false, `${kind}: ${place}/${file}`)
   }
 })
