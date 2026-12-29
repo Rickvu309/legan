@@ -219,3 +219,28 @@ test('a writer or moderator can restore a removed comment exactly as it was', as
     }
   }
 })
+
+test('restoring a removed comment requires access to the item at the time of undo', async () => {
+  const issue = await holds({ team: 'studio' })
+  const data = line(member.accountId, issue)
+  const id = await store('activity', next('comment'), data)
+  const way = s.ways[1]!
+  await way.send(owner, [change('delete', 'activity', id)])
+  const team = await store('teams', next('private'), { name: 'Studio', access: 'invite', members: [colleague.accountId] })
+  await store('issues', issue, s.item({ team }))
+  for (const who of [owner, admin, member]) {
+    const [answer] = await way.send(who, [change('put', 'activity', id, data, { baseRev: 2 })])
+    assert.deepEqual(answer, { mutationId: answer?.mutationId, status: 'refused', reason: 'not_found', message: 'No record has this id.' })
+  }
+  assert.equal(await stored('activity', id), null)
+})
+
+test('a session line belongs to the same work item as its session', async () => {
+  const issue = await holds({ team: 'studio' })
+  const other = await holds({ team: 'studio' })
+  const session = next('known')
+  const [made] = await s.records.mutate<string>(workspace, 'server:runs', [{ mutationId: `runs:${session}`, collection: 'agentSessions', op: 'put', id: session, data: { issue } }])
+  assert.equal(made?.status, 'applied')
+  const answers = await s.ways[1]!.send(member, [issue, other].map(id => change('put', 'activity', next('line'), { issue: id, who: 'legan', kind: 'session', session, at: AT })))
+  assert.deepEqual(answers.map(one => one.status), ['applied', 'refused'])
+})
