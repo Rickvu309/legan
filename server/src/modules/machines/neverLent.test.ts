@@ -44,7 +44,7 @@ test('the same account builds on its own computer, and the choice of computers s
 test('an agent that Legan can’t build with is not said to build on its own computer', t => {
   never(t)
   never(t, 'builds')
-  assert.equal(elsewhere(ask()).block?.text, 'Legan can’t build with Codex yet. Choose another account.')
+  assert.equal(elsewhere(ask()).block?.text, 'Legan can’t build with Codex yet. Choose an account of another agent.')
 })
 
 test('no build waits for an update of the computer whose account is never lent', t => {

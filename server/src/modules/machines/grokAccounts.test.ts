@@ -203,6 +203,7 @@ test('an agent this version doesn’t know is left out of what a computer says w
 })
 
 test('an unclear sign-in is refused for a build with a sentence about the account, not about a computer that is off', async t => {
+  t.mock.property(AGENTS.grok.can, 'builds', true)
   const s = await connected(t)
   await s.poll([PLAN])
   const [computer] = await s.computers.list(s.accountId)
@@ -342,6 +343,7 @@ test('a sign-in that says later which account it is connects once and asks nobod
 
 for (const [when, reports] of [['from the start', [KEY]], ['after a grok.com account', [ONE, KEY]]] as const) {
   test(`with an API key ${when}, the person reads that Legan needs a grok.com account`, async t => {
+    t.mock.property(AGENTS.grok.can, 'builds', true)
     const s = await connected(t)
     for (const report of reports) await s.poll([report])
     assert.equal((await s.connect(KEY)).text, KEY_TEXT)
