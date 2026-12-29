@@ -1,0 +1,69 @@
+name: scratch-sandbox
+on:
+  push:
+    branches: [remote/sandbox-count-try]
+permissions:
+  contents: read
+jobs:
+  programs:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      LEGAN_REAL_PROCESS_TESTS: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile --cwd server
+      - run: |
+          node server/src/modules/factory/testing/secondPrompt.ts > "$RUNNER_TEMP/second-prompt.json"
+          echo "LEGAN_SECOND_PROMPT=$RUNNER_TEMP/second-prompt.json" >> "$GITHUB_ENV"
+      - run: echo "LEGAN_CHECK_HOME=$HOME" >> "$GITHUB_ENV"
+      - if: runner.os == 'Linux'
+        run: |
+          sudo loginctl disable-linger "$USER"
+          sudo systemd-run --unit=legan-check-login --uid="$USER" --property=PAMName=login sleep infinity
+          uid=$(id -u)
+          for _ in $(seq 1 40); do [ -S "/run/user/$uid/bus" ] && break; sleep 0.5; done
+          if [ ! -S "/run/user/$uid/bus" ]; then
+            echo "::error::The login session gave no session bus at /run/user/$uid/bus within 20 seconds, so the install check can't start."
+            sudo systemctl status --no-pager --full legan-check-login.service "user@$uid.service" || true
+            sudo journalctl --no-pager -n 40 -u legan-check-login.service -u "user@$uid.service" -u systemd-logind.service || true
+            loginctl list-sessions --no-pager || true
+            exit 1
+          fi
+          echo "XDG_RUNTIME_DIR=/run/user/$uid" >> "$GITHUB_ENV"
+          echo "LEGAN_CHECK_SYSTEMD=1" >> "$GITHUB_ENV"
+          echo "LEGAN_CHECK_LOGIN=legan-check-login" >> "$GITHUB_ENV"
+      - run: node ci/run.mjs install --only programs
+        env:
+          LEGAN_CHECK_SUDO: '1'
+      - run: time node --test runner/test/grok-wall.test.mjs
+  control:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - run: |
+          cat > control.mjs <<'EOF'
+          import { spawnSync } from 'node:child_process'
+          import { readFileSync } from 'node:fs'
+          import { skippedOrFailed } from './runner/install/check.mjs'
+          const file = 'runner/test/grok-wall.test.mjs'
+          const { problems, passed } = skippedOrFailed(spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { encoding: 'utf8' }), readFileSync(file, 'utf8'), 23)
+          console.log('CONTROL', passed, 'passed'); for (const p of problems) console.log('CONTROL', p)
+          process.exit(problems.length ? 0 : 1)
+          EOF
+          which bwrap socat || echo CONTROL no programs here
+          node control.mjs
