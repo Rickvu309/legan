@@ -172,8 +172,9 @@ for (const { collection, field, list, made } of PLACES) {
     await add(['teams', 'quiet', team([account], 'invite')], [collection, 'taken', collection === 'teams' ? team([account], 'invite') : project('quiet', [])], ['issues', 'one', { title: 'Agenda', [field]: 'ghost' }])
     const answers = await send(member, [change('put', collection, 'taken', made(member.person)), change('put', collection, 'ghost', made(member.person))])
     assert.deepEqual(answers.map(plain), [GONE, GONE])
-    const [named, free] = await send(member, [change('put', collection, 'ghost', {}), change('put', collection, 'free', {})])
-    assert.deepEqual([named?.status, plain(named)], ['refused', plain(free)])
+    const incomplete = await send(member, ['taken', 'ghost', 'free'].map(id => change('put', collection, id, {})))
+    assert.deepEqual(incomplete.slice(0, 2).map(plain), [GONE, GONE])
+    assert.equal(refusedAs(incomplete[2]), 'forbidden')
   })
 
   const ownKinds = collection === 'teams' ? ['documents', 'savedViews', 'orgViews'] : ['documents']
@@ -217,7 +218,7 @@ test('a project is judged as it will be stored, whatever the change says it star
   assert.deepEqual((await stored('projects', 'two'))?.data, { ...project(null, [account]), lead: account, name: 'Mine' })
 })
 
-test('a run looks once for the records that name its new ids, and a refused change does not look', async () => {
+test('a run looks once for the records that name its new ids, also for changes that are refused, and never for a Guest', async () => {
   const { account, member, guest } = await place()
   const own = Array.from({ length: 3 }, (_, n) => change('put', 'savedViews', `view-${n}`, { name: 'View', owner: member.person, shared: 'named' }))
   assert.deepEqual(new Set(statuses(await send(member, own))), new Set(['applied']))
@@ -235,7 +236,8 @@ test('a run looks once for the records that name its new ids, and a refused chan
   assert.deepEqual(await asks(member, makes(['taken-1', 'taken-2', 'taken-3', 'taken-4'])), { count: 2, answers: ['applied', 'applied', 'not_found', 'applied'] })
   assert.deepEqual(await asks(member, makes(['named'])), { count: 3, answers: ['applied'] })
   assert.deepEqual(await asks(guest, makes(['b', 'c'], guest.person)), { count: 0, answers: ['not_found', 'not_found'] })
-  assert.deepEqual(await asks(member, [change('put', 'teams', 'd', {}), change('put', 'projects', 'e', {})]), { count: 0, answers: ['forbidden', 'forbidden'] })
+  assert.deepEqual(await asks(guest, [change('put', 'teams', 'b', {}), change('put', 'projects', 'c', {})]), { count: 0, answers: ['not_found', 'not_found'] })
+  assert.deepEqual(await asks(member, ['d', 'taken-3', 'e', 'f'].map(id => change('put', 'teams', id, {}))), { count: 2, answers: ['forbidden', 'not_found', 'forbidden', 'forbidden'] })
 })
 
 test('a new team or project may not have an id that a record names in any of its shapes', async () => {

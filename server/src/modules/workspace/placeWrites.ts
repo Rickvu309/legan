@@ -97,8 +97,9 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, ru
       if (m.op !== 'put') return { refused: 'deleted' }
     }
     const decision = await decisionOn(asked)
-    if (decision.kind === 'refused') return { refused: decision.as === 'missing' ? 'not_found' : 'forbidden' }
+    if (decision.kind === 'refused' && decision.as === 'missing') return { refused: 'not_found' }
     if (!row && actor.role !== 'Owner' && (m.collection === TEAMS || m.collection === PROJECTS) && await isNamedElsewhere(m.collection, m.id)) return { refused: 'not_found' }
+    if (decision.kind === 'refused') return { refused: 'forbidden' }
     if (m.op === 'delete' || !data) return { m }
     if (m.collection === TEAMS && stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
     if (m.collection === PROJECTS && stored && row) return files.kept(m, decision.fields, stored, row, pending)

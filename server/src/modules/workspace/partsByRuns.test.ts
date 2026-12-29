@@ -85,6 +85,10 @@ function randomBatch(seed: number, account: AccountId, person: AccountId) {
 
 const outcome = (result: MutationResult) => (result.status === 'duplicate' ? result.first : result)
 const done = (result: MutationResult) => [result.status, outcome(result).status]
+const isUnread = (result: MutationResult) => {
+  const told = outcome(result)
+  return told.status === 'refused' && told.reason === 'not_found'
+}
 const inTurn = (count: number, person: AccountId, name = 'new') => Array.from({ length: count }, (_, n) => (n % 2 ? change('put', 'projects', `${name}-${n}`, { name: 'P', team: null, members: [person], lead: null }) : change('put', 'teams', `${name}-${n}`, { name: 'T', access: 'open', members: [person], lead: null })))
 
 async function partsOf(writer: AccountId | Reader, batch: readonly Mutation[]) {
@@ -93,11 +97,11 @@ async function partsOf(writer: AccountId | Reader, batch: readonly Mutation[]) {
   return sizes
 }
 
-test('a batch cut by its runs stores and allows what the whole one does, and answers with what its writer may read', { timeout: 100_000 }, async () => {
+test('a batch cut by its runs stores what the whole one stores, and answers alike but for what its writer may not read', { timeout: 100_000 }, async () => {
   const seen = { applied: 0, refused: 0, conflict: 0, duplicate: 0 }
   const across = { parts: 0, repeated: 0, records: 0 }
   for (let round = 0; round < 40; round++) {
-    const statuses: unknown[] = []
+    const answers: MutationResult[][] = []
     const stored: unknown[] = []
     for (const way of ['whole', 'cut'] as const) {
       const { account, admin, member } = people()
@@ -120,10 +124,12 @@ test('a batch cut by its runs stores and allows what the whole one does, and ans
       }
       const results = way === 'whole' ? await write(batch) : (await applyInParts(db, new Map(), reader, batch, write))!
       for (const { status } of results) seen[status]++
-      statuses.push(results.map(done))
+      answers.push(results)
       stored.push(await rowsOf(account))
     }
-    assert.deepEqual(statuses[1], statuses[0], `round ${round}`)
+    const [whole, cut] = answers as [MutationResult[], MutationResult[]]
+    assert.equal(cut.length, whole.length)
+    for (const [at, one] of whole.entries()) if (!isUnread(one) && !isUnread(cut[at]!)) assert.deepEqual(done(cut[at]!), done(one), `round ${round} change ${at}`)
     assert.deepEqual(stored[1], stored[0], `round ${round}`)
   }
   assert.ok(Object.values(seen).every(count => count > 50), JSON.stringify(seen))
