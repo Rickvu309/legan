@@ -20,24 +20,37 @@ export function folded(text: string): string {
 
 const squeezed = (text: string): string => folded(text).replace(/[^a-z0-9]/g, '')
 
-const WHOLE_KEY = 1000
+export const wholeKey = (q: string): ((key: string) => boolean) => {
+  const written = (text: string) => folded(text).replace(/[^a-z0-9-]/g, '')
+  const typed = written(q)
+  const plain = typed.includes('-') ? written : squeezed
+  return key => plain(key) === typed
+}
+
+export function withKey<T extends { id?: string }>(items: readonly T[], q: string): T[] {
+  if (!q.trim()) return []
+  const whole = wholeKey(q)
+  return items.filter(item => item.id && whole(item.id))
+}
+
+export const WHOLE_KEY = 1000
 const HERE = 100
 
-function recordScore(record: FoundRecord, toks: readonly string[], typed: string): number {
-  const key = squeezed(record.key)
-  if (key === typed) return WHOLE_KEY
+function recordScore(record: FoundRecord, toks: readonly string[], typed: string, whole: (key: string) => boolean): number {
+  if (whole(record.key)) return WHOLE_KEY
   const title = folded(record.title)
   const about = folded(`${record.kind} ${record.key} ${record.place}`)
   if (toks.every(t => title.includes(t) || about.includes(t))) return toks.reduce((sum, t) => sum + (title.includes(t) ? 3 : 1), 0)
-  return /^[a-z]+\d+$/.test(typed) && key.startsWith(typed) ? 1 : 0
+  return /^[a-z]+\d+$/.test(typed) && squeezed(record.key).startsWith(typed) ? 1 : 0
 }
 
 export function findRecords(found: Finding | null | undefined, q: string): { record: FoundRecord; score: number; whole: boolean }[] {
   const toks = tokens(q)
   if (!found || !toks.length) return []
   const typed = squeezed(q)
+  const whole = wholeKey(q)
   return found.records.flatMap(record => {
-    const score = recordScore(record, toks, typed)
+    const score = recordScore(record, toks, typed, whole)
     return score ? [{ record, score: score + (record.project === found.project ? HERE : 0), whole: score === WHOLE_KEY }] : []
   }).sort((a, b) => b.score - a.score || (Date.parse(b.record.updated) || 0) - (Date.parse(a.record.updated) || 0))
 }

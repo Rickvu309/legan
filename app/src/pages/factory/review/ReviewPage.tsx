@@ -16,8 +16,8 @@ import { Report } from './Report.tsx'
 import { FollowUps } from './FollowUps.tsx'
 import { History } from './History.tsx'
 import { orderPath, reviewPath } from './paths.ts'
-import { ChangedPaths, ShowFile } from './Place.tsx'
-import { pathsOf, unexplained } from './said.ts'
+import { ChangedPaths, OldNames, ShowFile } from './Place.tsx'
+import { oldNames, pathsOf, unexplained } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useStoredText } from './storedText.ts'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
@@ -128,9 +128,10 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
   }, [])
   useEffect(() => root.current?.focus({ preventScroll: true }), [root])
   const changed = useMemo(() => pathsOf(attempt.evidence?.files ?? []), [attempt.evidence])
+  const renamed = useMemo(() => oldNames(attempt.evidence?.files ?? []), [attempt.evidence])
   const evident = attempts.filter(item => item.evidence || item.id === order.latestAttempt)
   return (
-    <ShowFile value={showFile}><ChangedPaths value={changed}><Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
+    <ShowFile value={showFile}><OldNames value={renamed}><ChangedPaths value={changed}><Panel className="fac-review" bodyClassName="fac-rv-body" bodyRef={body} actions={<AttemptMenu order={order} attempt={attempt} attempts={evident} />}
       title={<Crumbs items={[
         ...(narrow ? [] : [{ label: project ? 'Work orders' : 'Factory', to: project ? listPath('workOrder', project.id) : FACTORY_START }]),
         { label: order.key, to: orderPath(order.key) },
@@ -156,7 +157,7 @@ function Review({ order, attempt, attempts }: { order: WorkOrder; attempt: WorkA
             : <section className="fac-rv-files" aria-label="Changed files"><Files attempt={attempt} seek={seek} onShown={review.setChangesShown} /></section>}
         </div>
       </div>
-    </Panel></ChangedPaths></ShowFile>
+    </Panel></ChangedPaths></OldNames></ShowFile>
   )
 }
 

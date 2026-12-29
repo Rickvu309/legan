@@ -1,4 +1,5 @@
 import type { AgentId, AgentSession, SourcePick } from '../../../../shared/index.ts'
+import { firstAble } from '../../lib/agent/computer.ts'
 import { splitQuote, withQuote } from './kit/quote.ts'
 
 type SentFile = { fileId?: string | null; name?: string }
@@ -60,7 +61,7 @@ export const answerInput = ({ requestId, text, quote, quoted, sources, files }: 
 export function followUpInput({ session, run, requestId, documentId, message, quote, quoted, machineId, sources = [], files = [], factory = null, pick = null, tool = null }: FollowUp) {
   return {
     requestId, sessionId: session.id, issueId: session.issue ?? null, documentId,
-    projectId: session.project ?? null, message, agent: pick?.agent ?? run?.agent ?? session.agent ?? 'claude', model: pick ? pick.model ?? null : session.model ?? run?.model ?? null, machineId,
+    projectId: session.project ?? null, message, agent: pick?.agent ?? run?.agent ?? session.agent ?? firstAble('documents'), model: pick ? pick.model ?? null : session.model ?? run?.model ?? null, machineId,
     ...carriedInput(sources, files, documentId),
     ...quotedFrom(quote, quoted),
     ...(factory && { factory }),

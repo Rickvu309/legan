@@ -1,18 +1,21 @@
 import { createContext, use, useState } from 'react'
 import type { SaidPlace } from '../../../../../shared/index.ts'
 import { Button } from '../../../design-system/index.ts'
-import { FilePath, shortPath, VisibleText } from './changes/parts.tsx'
+import { FilePath, RenamedFrom, shortPath, VisibleText } from './changes/parts.tsx'
 import { visibleText } from './changes/parse.ts'
 import { besideFile } from './said.ts'
 
 export const ShowFile = createContext<(path: string) => void>(() => {})
 export const ChangedPaths = createContext<ReadonlySet<string>>(new Set())
+export const OldNames = createContext<ReadonlyMap<string, string>>(new Map())
 
 const AT_ONCE = 3
 
 export function PathLink({ path }: { path: string }) {
   const show = use(ShowFile)
-  return <Button kind="ghost" size="sm" className="fac-rv-path" title={visibleText(shortPath(path))} onClick={() => show(path)}><FilePath path={path} /></Button>
+  const from = use(OldNames).get(path)
+  const title = [...(from ? [from] : []), path].map(name => visibleText(shortPath(name))).join(' → ')
+  return <Button kind="ghost" size="sm" className="fac-rv-path" title={title} onClick={() => show(path)}>{from && <RenamedFrom path={from} />}<FilePath path={path} /></Button>
 }
 
 export function Place({ place }: { place: SaidPlace }) {

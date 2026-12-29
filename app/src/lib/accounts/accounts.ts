@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { AgentAccount, AgentId, AiSource, Computer, Hub, HubUse, WorkKind } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../agent/computer.ts'
+import { AGENTS, AGENT_IDS, NEEDS, can, isWindows, knowsAgent } from '../agent/computer.ts'
 import { hubPlaces, type HubPlace } from '../hubs/hubs.ts'
 import { useStore } from '../store.ts'
 import { useTimePassed } from '../timePassed/useTimePassed.ts'
@@ -80,7 +80,7 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
 }
 
 export const readyWithoutSignIn = (accounts: readonly Account[], { machine, agent }: { machine?: string; agent?: AgentId } = {}): Account[] => accounts
-  .filter(one => one.own && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
+  .filter(one => one.own && knowsAgent(one.agent) && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
   .toSorted((a, b) => Number(b.called === 'hub') - Number(a.called === 'hub'))
 
 export function useAccounts(): Account[] {
@@ -93,16 +93,18 @@ export function useAccounts(): Account[] {
   return useMemo(() => accountsOf({ computers, agentAccounts, aiSources, hubs, hubUses }, now), [computers, agentAccounts, aiSources, hubs, hubUses, now])
 }
 
-const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])
-
-const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
+const takes = (kind: WorkKind, { agent }: Account): boolean => {
+  const needs = NEEDS[kind]
+  return needs ? can(agent, needs) : knowsAgent(agent)
+}
 
 type Named = { id: string; name: string; status?: Computer['status'] | undefined; os?: string | null | undefined; lastSeenAt?: string | null | undefined; agents?: Computer['agents'] | undefined }
 
 const lastSeen = ({ status, lastSeenAt }: Named, now: Date): string =>
   status === 'online' ? 'online' : lastSeenAt ? `last seen ${recentText(lastSeenAt, now) ?? whenText(lastSeenAt, { day: true, mid: true, now })}` : 'not connected yet'
 
-const programs = ({ agents }: Named): string => Array.isArray(agents) ? AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label).join(' and ') : ''
+const BOTH = new Intl.ListFormat('en-GB', { type: 'conjunction' })
+const programs = ({ agents }: Named): string => Array.isArray(agents) ? BOTH.format(AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label)) : ''
 
 export function namesApart(all: readonly Named[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): Map<string, string> {
   const facts = [({ os }: Named) => os, ...(seen ? [(one: Named) => lastSeen(one, now)] : []), programs]

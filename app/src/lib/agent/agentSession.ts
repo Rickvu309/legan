@@ -1,4 +1,5 @@
 import type { ActivityAction, AgentId, AgentSession, Issue, PlanItem, Project, RunState, SessionActivity, SessionRun } from '../../../../shared/index.ts'
+import { AGENTS, firstAble } from './computer.ts'
 
 type SessionState = 'pending' | 'active' | 'awaitingInput' | 'error' | 'complete' | 'stale' | 'stopping' | 'stopped' | 'waiting' | 'lost' | 'interrupted'
 
@@ -41,7 +42,7 @@ const TRANSITIONS: Partial<Record<string, Partial<Record<string, RunState>>>> = 
 }
 
 export const TERMINAL: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
-export const AGENT_NAME: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const AGENT_NAME = new Proxy({} as Record<AgentId, string>, { get: (_, id) => typeof id === 'symbol' ? undefined : AGENTS[id as AgentId].label })
 export const STATE_LABEL: Record<SessionState, string> = { pending: 'Starting', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Not responding', stopping: 'Stopping', stopped: 'Stopped', waiting: 'Waiting', lost: 'Lost contact', interrupted: 'Stopped before finishing' }
 export const DOING: Record<SessionState, string> = {
   pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding',
@@ -67,7 +68,7 @@ type NewSession = {
   now: string
 }
 
-export function createSession({ id, issue = null, document = null, project = null, title = '', creator = null, agent = 'claude', folder, sources = [], now }: NewSession): AgentSession {
+export function createSession({ id, issue = null, document = null, project = null, title = '', creator = null, agent = firstAble('documents'), folder, sources = [], now }: NewSession): AgentSession {
   return { id, issue, document, project, title, creator, createdAt: now, agent, sessionId: null, activities: [], plan: null, runs: [], ...(folder && { folder }), ...(sources.length > 0 && { sources }) }
 }
 
@@ -289,14 +290,6 @@ export function sourcesBrief({ documents = [], issues = [] }: { documents?: read
     issues.length > 0 && 'Issues to use:',
     ...issues.map(i => [`- ${i.id}: ${i.title}`, i.description?.trim() && '  ' + i.description.trim().replace(/\n/g, '\n  ')].filter(Boolean).join('\n')),
   ].filter(Boolean).join('\n')
-}
-
-export const sessionFor = (session: Pick<AgentSession, 'runs' | 'agent'>, agent: AgentId = session.agent): string | null => session.runs.findLast(r => r.agent === agent && r.sessionId)?.sessionId ?? null
-
-export function nextPrompt(session: Pick<AgentSession, 'runs' | 'agent' | 'activities'>, ask: string | null | undefined, agent: AgentId = session.agent, request = ''): string {
-  const message = ask ?? session.activities.findLast(a => a.type === 'prompt')?.body
-  if (!message) return request
-  return sessionFor(session, agent) ? message : [request, message].filter(Boolean).join('\n\n')
 }
 
 export function thread(session: Pick<AgentSession, 'runs' | 'activities'>): Segment[] {

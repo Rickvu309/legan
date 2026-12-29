@@ -4,6 +4,8 @@ import { test } from 'node:test'
 import JSZip from 'jszip'
 import { docxLines, pptxLines } from './office.ts'
 import { pdfLines } from './pdf.ts'
+import { readFileText } from './reading.ts'
+import { BROKEN_PDF, LOCKED_PDF, SOUND_PDF, UNUSUAL_PDFS } from './testing/pdfs.ts'
 import { LAST_PAGE, LATE, TEXT_LIMITS, finish, type TextLine } from './text.ts'
 
 const SHORT_MS = 3_000
@@ -42,6 +44,21 @@ test('a pdf that needs too long keeps the pages read so far', async () => {
   assert.deepEqual([whole.status, whole.truncated, whole.lines.at(-1)?.page], ['ok', false, 2])
   assert.deepEqual(await finish(pdfLines(new Uint8Array(bytes), 0)), { status: 'failed', lines: [], truncated: false, reason: 'timeout' })
   assert.deepEqual(await finish([[{ text: 'one', page: 1 }, LATE]]), { status: 'ok', lines: [{ text: 'one', page: 1 }], truncated: true })
+})
+
+const readPdf = (file: string) => readFileText('pdf', new TextEncoder().encode(file))
+
+test('only a pdf that is broken is marked as damaged', async () => {
+  assert.deepEqual((await readPdf(SOUND_PDF)).lines, [{ text: 'Rent form', page: 1 }])
+  for (const file of [BROKEN_PDF, '%PDF-', SOUND_PDF.slice(0, 40)]) {
+    const { status, damaged } = await readPdf(file)
+    assert.deepEqual([status, damaged], ['failed', true], file)
+  }
+  assert.equal((await readPdf(LOCKED_PDF)).damaged, undefined)
+  for (const [what, file] of Object.entries(UNUSUAL_PDFS)) {
+    const { status, damaged } = await readPdf(file)
+    assert.deepEqual([status, damaged], [what === 'a page without text' ? 'none' : 'ok', undefined], what)
+  }
 })
 
 test('a file cut short before its first line says why, and pages without text before the last page read are marked as cut', async () => {

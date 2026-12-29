@@ -1,12 +1,10 @@
 export type AgentAbility =
   | 'documents'
-  | 'chat'
   | 'slideTools'
   | 'outsideText'
   | 'hub'
   | 'lending'
   | 'builds'
-  | 'buildCommands'
   | 'buildsWithoutCommands'
   | 'agentTests'
   | 'pictures'
@@ -14,6 +12,7 @@ export type AgentAbility =
   | 'windows'
   | 'factoryChat'
   | 'botConversation'
+  | 'addresses'
 
 export type AgentProtocol = 'anthropic-messages' | 'openai-responses' | 'openai-chat'
 
@@ -27,12 +26,15 @@ export type ListedAgent = {
   oldest: string
   oldestOnMac: string
   oldestBuilder: string | null
+  runsFrom: string
+  buildsFrom: string | null
   updateCommand: string
   planSignIn: { method: string; label: string }
   models: 'any' | 'reported'
-  tokens: 'by_model' | 'in_one_sum'
+  tokens: 'by_model' | 'in_one_sum' | 'of_one_run'
   toolPrefix: string | null
   picturesAtOnce: number | null
   addressTells: boolean
+  needsFingerprint: boolean
   readBeforeStop: boolean
 }
