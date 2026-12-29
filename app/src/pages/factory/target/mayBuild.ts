@@ -5,10 +5,14 @@ import type { Access } from '../calls.ts'
 
 type Answer = Pick<Access, 'mayBuild' | 'mayTest'>
 
+const waits = [5000, 15_000, 45_000]
+
 export function createAccess(send: () => Promise<Answer>, connection: EventTarget = globalThis) {
   const readers = new Set<() => void>()
   let known: Answer | null = null
   let asking = false
+  let retry = 0
+  let timer: ReturnType<typeof setTimeout> | undefined
 
   const ask = () => {
     if (known || asking) return
@@ -17,18 +21,34 @@ export function createAccess(send: () => Promise<Answer>, connection: EventTarge
       asking = false
       known = answer
       for (const tell of readers) tell()
-    }, () => { asking = false })
+    }, () => {
+      asking = false
+      const delay = waits[retry]
+      if (readers.size && delay !== undefined) {
+        retry++
+        timer = setTimeout(ask, delay)
+      }
+    })
+  }
+
+  const restart = () => {
+    clearTimeout(timer)
+    retry = 0
+    ask()
   }
 
   return {
     read: () => known,
     subscribe(tell: () => void) {
       readers.add(tell)
-      if (readers.size === 1) connection.addEventListener('online', ask)
-      ask()
+      if (readers.size === 1) connection.addEventListener('online', restart)
+      restart()
       return () => {
         readers.delete(tell)
-        if (!readers.size) connection.removeEventListener('online', ask)
+        if (!readers.size) {
+          clearTimeout(timer)
+          connection.removeEventListener('online', restart)
+        }
       }
     },
   }

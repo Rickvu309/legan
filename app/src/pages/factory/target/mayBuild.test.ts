@@ -56,3 +56,56 @@ test('a real no survives reconnecting and another reader', async () => {
   assert.equal(calls, 1)
   assert.deepEqual(access.read(), { mayBuild: false, mayTest: false })
 })
+
+test('a server restart recovers after five seconds without an online event', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { access, calls } = setup()
+  let mayTest
+  access.subscribe(() => { mayTest = access.read()?.mayTest })
+  await Promise.resolve()
+  t.mock.timers.tick(4999)
+  assert.equal(calls(), 1)
+  t.mock.timers.tick(1)
+  await Promise.resolve()
+  assert.equal(mayTest, true)
+  t.mock.timers.tick(90_000)
+  assert.equal(calls(), 2)
+})
+
+test('four failures stop the clock until going online starts the waits again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const connection = new EventTarget()
+  let calls = 0
+  const access = createAccess(async () => {
+    calls++
+    throw new Error('server unavailable')
+  }, connection)
+  const close = access.subscribe(() => {})
+  for (const [count, delay] of [[1, 5000], [2, 15_000], [3, 45_000]] as const) {
+    await Promise.resolve()
+    t.mock.timers.tick(delay - 1)
+    assert.equal(calls, count)
+    t.mock.timers.tick(1)
+    assert.equal(calls, count + 1)
+  }
+  await Promise.resolve()
+  t.mock.timers.tick(300_000)
+  assert.equal(calls, 4)
+  connection.dispatchEvent(new Event('online'))
+  assert.equal(calls, 5)
+  await Promise.resolve()
+  t.mock.timers.tick(5000)
+  assert.equal(calls, 6)
+  close()
+})
+
+test('the last reader leaving cancels the next try', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const { access, calls, online } = setup()
+  const close = access.subscribe(() => {})
+  await Promise.resolve()
+  close()
+  t.mock.timers.tick(90_000)
+  online()
+  assert.equal(calls(), 1)
+})
