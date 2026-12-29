@@ -3,7 +3,7 @@ import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
-import { AGENT_IDS } from '../agent/computer.ts'
+import { AGENT_IDS, knowsAgent } from '../agent/computer.ts'
 import { LOGIN, workspaceAddress } from '../address.ts'
 import { nameFromAddress } from '../names/index.ts'
 import { createClient } from './client.ts'
@@ -44,6 +44,7 @@ interface Where {
 }
 
 interface SessionAnswer {
+  openAgents?: unknown
   signIn?: string
   account: { id: string, email: string }
   workspace: { slug: string, name: string } | null
@@ -201,6 +202,9 @@ function initialsOf(name: string): string {
   return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1]?.[0] : '')).toUpperCase() || 'ME'
 }
 
+const withOpen = ({ openAgents: _before, ...session }: AppState['session'], told?: unknown): AppState['session'] =>
+  Array.isArray(told) && told.every(id => typeof id === 'string') ? { ...session, openAgents: told.filter(knowsAgent) } : session
+
 export async function startRemote({
   fetch = globalThis.fetch.bind(globalThis),
   EventSource = globalThis.EventSource,
@@ -218,6 +222,7 @@ export async function startRemote({
   locks = (globalThis.navigator?.locks as unknown as TabLocks | undefined) ?? null,
   channel = openChannel,
 }: StartOptions = {}): Promise<StartAnswer> {
+  if (getState().session.openAgents) update(s => ({ session: withOpen(s.session) }))
   pageAccount = null
   pendingExit = null
   signingOut = null
@@ -257,7 +262,7 @@ export async function startRemote({
   }
   if (res.status !== 200) return { state: 'unavailable', status: res.status }
   const answer = (await res.json()) as SessionAnswer
-  const { account } = answer
+  const { account, openAgents } = answer
   await recover(account.id).catch(() => {})
   pageAccount = account.id
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
@@ -279,7 +284,7 @@ export async function startRemote({
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
-  update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false, alone: true }, ...(goingOn && { leaving: COVER }) })
+  update({ ...start, workspace, session: { ...withOpen(session, openAgents), signedIn: true, newAccount: false, alone: true }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])

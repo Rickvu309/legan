@@ -2,7 +2,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
-import { nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
@@ -353,6 +353,15 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return c.json(outcome.goal ? { ...answer, onward: onward(outcome.goal) } : answer)
   }
 
+  const openAgents: IdentityHandle['openAgents'] = ({ workspace, person }, q = db) => platform.config.openAgents(workspace, async since => {
+    const result = await q.query(
+      `select 1 from identity_workspaces w join identity_accounts a on a.id = $2
+       where w.account_id = $1 and w.created_at >= $3 and a.created_at >= $3`,
+      [workspace, person, since],
+    )
+    return result.rows.length === 1
+  })
+
   async function requireAccount(c: Context<Env>): Promise<AccountId> {
     const token = readSessionToken(c)
     if (!token) throw unauthenticated()
@@ -420,7 +429,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    return c.json(typeof rule === 'object' && c.req.header('x-legan-page-session') === 'open' ? { ...sessionBody(account), signIn: pageSession(made, hash) } : sessionBody(account))
+    if (c.req.header('x-legan-page-session') !== 'open') return c.json(sessionBody(account))
+    const isOpen = await openAgents({ workspace: row.id, person: row.id })
+    return c.json({ ...sessionBody(account), openAgents: AGENT_IDS.filter(isOpen), ...(typeof rule === 'object' && { signIn: pageSession(made, hash) }) })
   }
 
   async function createWorkspace(c: Context<Env>) {
@@ -607,16 +618,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     testSignIn,
     account: accountById,
     accountByEmail: accountWithEmail,
-    openAgents({ workspace, person }, q = db) {
-      return platform.config.openAgents(workspace, async since => {
-        const result = await q.query(
-          `select 1 from identity_workspaces w join identity_accounts a on a.id = $2
-           where w.account_id = $1 and w.created_at >= $3 and a.created_at >= $3`,
-          [workspace, person, since],
-        )
-        return result.rows.length === 1
-      })
-    },
+    openAgents,
     agentClosed: agent => ({ reason: 'agent_not_open', text: `${nameOf(agent)} isn’t open to you yet. Choose another agent.` }),
     onWorkspaceCreated: fill => void fills.push(fill),
     async accountIds({ after = null, limit }) {

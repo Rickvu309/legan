@@ -1,8 +1,8 @@
-import type { Synced } from '../../../shared/index.ts'
+import type { AgentId, Synced } from '../../../shared/index.ts'
 
 export const TODAY = '2027-01-13'
 
-type Session = { signedIn: boolean; me: string; workspace: string; newAccount: boolean; alone: boolean }
+type Session = { signedIn: boolean; me: string; workspace: string; newAccount: boolean; alone: boolean; openAgents?: readonly AgentId[] }
 
 type FreshInfo = { name?: string | undefined; workspace?: string | undefined; email?: string | null | undefined; signedIn?: boolean }
 

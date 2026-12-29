@@ -1671,3 +1671,17 @@ test('after a logout every address refuses the session cookie the browser still 
     }
   }
 })
+
+for (const said of ['anywhere', split()]) {
+  test(`a page that opens is told which agents it may use, with one sign-in ${said === 'anywhere' ? 'for every address' : 'at each address'}, and any other request is not`, async t => {
+    const stage = await setup(t)
+    const person = await other(stage, 'ada@example.com')
+    stage.state.said = said
+    const answer = async (headers: Record<string, string>) => (await (await person.send(HUB + '/api/auth/session', { headers })).json()) as Record<string, unknown>
+    const { openAgents, signIn, ...rest } = await answer({ 'x-legan-page-session': 'open' })
+    assert.deepEqual(openAgents, ['claude', 'codex'])
+    assert.equal(typeof signIn, said === split() ? 'string' : 'undefined')
+    assert.deepEqual(await answer({}), rest)
+    assert.deepEqual(Object.keys(rest).toSorted(), ['account', 'workspace'])
+  })
+}
