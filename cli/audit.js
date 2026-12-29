@@ -618,7 +618,7 @@ export async function audit(app, targets = [], options = {}) {
                 && attrValue(attrs, 'form') === undefined && attrValue(attrs, 'type') !== 'submit'
             })
             if (!fields && buttons.length === 2 && buttons.some(isCancel) && confirms) {
-              add(file, opening.loc.start.line, 'error', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', 'Use confirmDialog({ title, body, confirm, danger, onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.')
+              add(file, opening.loc.start.line, 'error', 'craft/hand-rolled-confirm', 'Hand-rolled confirmation: Dialog with a Cancel button and a confirm button.', "Use confirmDialog({ title, body, confirm, tone: 'danger', onConfirm }) from ../../design-system. It handles Enter, Escape, focus and async pending.")
             }
           }
         }

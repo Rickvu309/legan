@@ -9,7 +9,7 @@ export const removeMessage = ({ id, author, itemId }: Pick<BotEntry, 'id' | 'aut
   title: 'Delete message?',
   body: `You can’t recover this message. My replies to it and anything I remembered from it are deleted too. ${author === 'person' && itemId ? `Its issue stays, with this message’s text in it, and so do notices that show its title. ${COPIES}` : 'Copies in Telegram or a mailbox stay.'}`,
   confirm: 'Delete message',
-  danger: true,
+  tone: 'danger',
   onConfirm: async () => {
     const deleted = await source.remove(id).catch(error => {
       if (isGone(error)) return []
@@ -41,7 +41,7 @@ export async function removeDay(at: string, source: Pick<Source, 'day' | 'remove
       title: `Delete ${name}?`,
       body: `${again ? 'This day has changed, so nothing was deleted. ' : ''}You can’t recover these messages. ${shown.said}`,
       confirm: 'Delete day',
-      danger: true,
+      tone: 'danger',
       onConfirm: async () => {
         await source.removeDay(shown).catch(error => {
           if (!isChanged(error)) throw error
@@ -61,7 +61,7 @@ export const removeFact = ({ text }: BotFact, versions: readonly string[], sourc
   title: 'Delete what I remember?',
   body: `“${text}” ${versions.length > 1 ? 'What I remembered before you corrected it is deleted too. Your messages stay' : 'Your message stays'} in the conversation.`,
   confirm: 'Delete',
-  danger: true,
+  tone: 'danger',
   onConfirm: async () => {
     for (const id of versions) await source.forgetFact(id).catch(error => { if (!isGone(error)) throw error })
     done()
@@ -75,7 +75,7 @@ export async function removeConversation(source: Pick<Source, 'facts' | 'removeA
     title: 'Delete conversation?',
     body: `You can’t recover these messages.${memory} Issues stay, with the text you sent. ${COPIES}`,
     confirm: 'Delete conversation',
-    danger: true,
+    tone: 'danger',
     onConfirm: async () => {
       await source.removeAll()
       await store.refresh()

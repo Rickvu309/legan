@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { legan } from '../home.mjs'
+import { createRunner } from '../runner.mjs'
 import { firstOutput } from './hub-provider.mjs'
 import { REMOVE } from './remove.mjs'
 
@@ -94,3 +95,44 @@ test('a lock counts as held when Windows can’t say when its holder started', {
   process.env.SystemRoot = dir
   assert.equal(home.lock(), pid)
 })
+
+for (const { name, record = pid => `${pid} 1000`, answer, sure, asked = 1 } of [
+  { name: 'another runner is working when Windows confirms its start', answer: { status: 0, stdout: '900\r\n' }, sure: true },
+  { name: 'Legan couldn’t tell when Windows gives no answer in time', answer: { status: null, stdout: '' }, sure: false },
+  { name: 'Legan couldn’t tell when the answer of Windows is empty', answer: { status: 0, stdout: '' }, sure: false },
+  { name: 'Legan couldn’t tell when the answer of Windows is no time', answer: { status: 0, stdout: '-62135596800000' }, sure: false },
+  { name: 'another runner is working when its lock says only its number', record: () => null, sure: true, asked: 0 },
+  { name: 'another runner is working when the saved start is empty', record: pid => `${pid} `, answer: { status: 0, stdout: '900' }, sure: true, asked: 0 },
+  { name: 'another runner is working when the saved start is no time', record: pid => `${pid} soon`, answer: { status: null, stdout: '' }, sure: true, asked: 0 },
+]) {
+  test('on Windows a start says that ' + name, async t => {
+    const { dir, lock } = place(t)
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')
+    Object.defineProperty(process, 'platform', { ...platform, value: 'win32' })
+    const { legan: windowsHome } = await import('../home.mjs?windows').finally(() => Object.defineProperty(process, 'platform', platform))
+    const home = windowsHome(dir)
+    const pid = process.pid + 1
+    const saved = record(pid)
+    writeFileSync(lock, String(pid))
+    if (saved !== null) writeFileSync(lock + '.started', saved)
+    t.mock.method(process, 'kill', () => true)
+    const query = t.mock.method(processes, 'spawnSync', () => answer)
+    syncBuiltinESMExports()
+    t.after(() => { query.mock.restore(); syncBuiltinESMExports() })
+    if (!asked) assert.equal(home.lock(), pid)
+    const runner = createRunner({ home, api: { origin: 'http://localhost' } })
+    const message = sure
+      ? `Another runner (process ${pid}) is already working from ${dir}.`
+      : `Legan couldn’t tell if another runner (process ${pid}) is already working on this computer. Try again.`
+    await assert.rejects(runner.run(), { message })
+    assert.equal(query.mock.callCount(), asked)
+    for (const { arguments: [file, args, options] } of query.mock.calls) {
+      assert.match(file, /powershell\.exe$/i)
+      assert.ok(args.at(-1).includes(`ProcessId=${pid}'`))
+      assert.equal(options.timeout, 10000)
+    }
+    assert.equal(home.lock(), pid)
+    assert.equal(readFileSync(lock, 'utf8'), String(pid))
+    assert.equal(existsSync(lock + '.started') ? readFileSync(lock + '.started', 'utf8') : null, saved)
+  })
+}

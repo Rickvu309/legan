@@ -481,3 +481,24 @@ test('on a full device typing over text that cannot be read leaves that text whe
   store.update({ composerDrafts: { work: 'New' } })
   assert.deepEqual([own(storage as ReturnType<typeof memoryStorage>), storage.getItem(ONE), said], [[ONE], text, 1])
 })
+
+test('after a restart a stale move respects a removal and keeps the other tab’s upload', () => {
+  const storage = memoryStorage()
+  const a = memoryStore()
+  const b = memoryStore()
+  const source = 'issue:eng:files:unsent'
+  const target = 'issue:ops:files:unsent'
+  const report = { key: 'a', name: 'report', state: 'ready', fileId: 'f' }
+  const running = { key: 'b', name: 'notes', state: 'uploading' }
+  const original = { [source]: JSON.stringify([report, running]) }
+  const close = keepDrafts({ store: a, storage, account: 'acct_1', timers: INSTANT })
+  a.update({ composerDrafts: original })
+  const leave = keepDrafts({ store: b, storage, account: 'acct_1', timers: INSTANT })
+  a.update({ composerDrafts: { ...original, [target]: JSON.stringify([report]) } })
+  a.update({ composerDrafts: original })
+  close()
+  moveOlder(storage, 'acct_1')
+  b.update({ composerDrafts: { [target]: JSON.stringify([report]) } })
+  leave()
+  assert.deepEqual(saved(storage).composerDrafts, { [source]: JSON.stringify([running]) })
+})

@@ -12,6 +12,7 @@ import { Repositories } from './Repositories.tsx'
 const SETUP = [
   { page: 'phases', icon: 'calendar', label: 'Phases', text: 'Plan when work orders start and finish.' },
   { page: 'labels', icon: 'tag', label: 'Labels', text: 'Organize work orders, tests and feedback.' },
+  { page: 'modules', icon: 'grid', label: 'Modules', text: 'Choose which modules appear in the sidebar and in what order.' },
 ]
 
 const LIMITS = Array.from({ length: MOST_REVIEWS }, (_, i) => String(i + 1))

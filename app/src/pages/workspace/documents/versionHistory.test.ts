@@ -98,7 +98,7 @@ test('the local header skips a revision Legan kept without applying it', () => {
   assert.deepEqual(localDocumentHeader({ ...doc, revisions: [{ ...doc.revisions[0]!, applied: true }, doc.revisions[1]!] }), { n: 2, edited: true })
 })
 
-type Step = { save: () => { status: string; version: { n: number } } | null; restore?: () => unknown }
+type Step = { save: () => { status: string; version?: { n: number } } | null; restore?: () => unknown }
 
 const steps = ({ save, restore }: Step) => {
   const done: string[] = []
@@ -116,6 +116,13 @@ test('using a kept version saves unsaved edits first, then restores it', async (
   const clean = steps({ save: () => ({ status: 'saved', version: { n: 3 } }) })
   await adoptKept({ edited: false, save: clean.save, restore: clean.restore })
   assert.deepEqual(clean.done, ['restore'])
+})
+
+test('unsaved edits must get a version number before a kept version is restored', async () => {
+  const run = steps({ save: () => ({ status: 'saved' }) })
+  await assert.rejects(adoptKept({ edited: true, save: run.save, restore: run.restore }),
+    { message: 'The current text couldn’t be saved, so nothing was replaced. Try again.' })
+  assert.deepEqual(run.done, ['save'])
 })
 
 test('using a kept version changes nothing when the save fails or conflicts', async () => {

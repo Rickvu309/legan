@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
 import { test } from 'node:test'
 import type { IssueFile } from '../../../../shared/index.ts'
 import { Browser } from '../remote/testing/browser.test.ts'
 import type { Page } from '../remote/testing/browser.test.ts'
 
-type Draft = 'comment:ENG-1' | 'issue:eng' | 'issue:ops' | 'session:ses-1'
+Object.assign(createRequire(import.meta.url)('react') as object, { useSyncExternalStore: (_: unknown, read: () => unknown) => read() })
+const { createElement } = await import('react')
+const { renderToStaticMarkup } = await import('react-dom/server')
+
+function picker(tab: Tab, draft: Draft = DRAFT) {
+  let uploads: ReturnType<Lists['useKeptUploads']> | undefined
+  function Picker() {
+    uploads = tab.useKeptUploads(draft)
+    return null
+  }
+  renderToStaticMarkup(createElement(Picker))
+  assert.ok(uploads)
+  return uploads
+}
+
+type Draft = 'comment:ENG-1' | 'issue:eng' | 'issue:ops' | 'issue:hr' | 'session:ses-1'
 type Lists = typeof import('./keptList.ts')
 type Tab = Lists & { page: Page; store: typeof import('../store.ts') }
 
@@ -77,13 +93,13 @@ test('a file removed in one tab does not come back through the other', async () 
   assert.deepEqual([shown(two), await reloaded(browser)], [[], ['new ready']])
 })
 
-test('a tab keeps the files it attached to itself, and the list stored last is the one a reload shows', async () => {
+test('a tab keeps the files it attached to itself, and a reload shows both lists', async () => {
   const { browser, all: [one, two], settle } = await tabs()
   attach(one!, 'first')
   await settle()
   attach(two!, 'second')
   await settle()
-  assert.deepEqual([shown(one!), shown(two!), await reloaded(browser)], [['first ready'], ['second ready'], ['second ready']])
+  assert.deepEqual([shown(one!), shown(two!), await reloaded(browser)], [['first ready'], ['second ready'], ['first ready', 'second ready']])
 })
 
 test('a tab that only hears of a removal writes nothing, so its older list replaces no newer file', async () => {
@@ -150,17 +166,17 @@ test('two different new issues side by side share no file, and sending one takes
 })
 
 for (const gap of [-400, -310, -290, -1, 0, 1, 290, 400]) {
-  test(`a removal ${gap} ms after the other tab’s upload ended stays a removal`, async () => {
+  test(`the uploading tab keeps its file when another dismisses an unfinished copy at ${gap} ms`, async () => {
     const { browser, all: [one], settle } = await tabs(1)
     start(one!, 'slow')
     await settle()
     const two = await open(browser)
-    const [first, then] = gap <= 0 ? [() => remove(two, 'slow'), () => finish(one!, 'slow')] : [() => finish(one!, 'slow'), () => remove(two, 'slow')]
+    const [first, then] = gap <= 0 ? [() => picker(two).remove('slow'), () => finish(one!, 'slow')] : [() => finish(one!, 'slow'), () => picker(two).remove('slow')]
     first()
     await browser.clock.run(Math.abs(gap))
     then()
     await settle()
-    assert.deepEqual([shown(one!), shown(two), await reloaded(browser)], [[], [], []])
+    assert.deepEqual([shown(one!), shown(two), await reloaded(browser)], [['slow ready'], [], ['slow ready']])
   })
 }
 
@@ -368,13 +384,13 @@ test('a list kept by the version before reads the same, and what is stored is st
   assert.deepEqual([...browser.storage].filter(([key]) => key.startsWith('legan.drafts.')), [])
 })
 
-test('beside a tab of the version before, a file it sent stays here as it did before, and no file of this tab is lost', async () => {
+test('beside a tab of the version before, a fresh attachment keeps only its own change', async () => {
   const { browser, one, two, settle } = await bothShow('sent')
   one.store.update(s => { const { [`${DRAFT}:files:unsent`]: _sent, ...rest } = s.composerDrafts; return { composerDrafts: rest } })
   await settle()
   assert.doesNotMatch(browser.texts(), /sent/)
   attach(two, 'new')
-  assert.deepEqual(await reloaded(browser), ['new ready', 'sent ready'])
+  assert.deepEqual(await reloaded(browser), ['new ready'])
 })
 
 test('logging out leaves nothing of the files on the device, and another account never sees them', async () => {
@@ -412,4 +428,226 @@ test('a tab that slept through a logout writes no given-up file back for the nex
   two!.page.freeze(false)
   await settle()
   assert.deepEqual([shown(again), browser.texts().includes('given up')], [[], false])
+})
+
+for (const gap of [0, 301, SETTLED]) test(`attachments made ${gap} ms apart survive a reload in either order`, async () => {
+  for (const reverse of [false, true]) {
+    const { browser, all, settle } = await tabs()
+    const [first, second] = reverse ? all.reverse() : all
+    attach(first!, 'a')
+    await browser.clock.run(gap)
+    attach(second!, 'b')
+    await settle()
+    assert.deepEqual(await reloaded(browser), ['a ready', 'b ready'])
+  }
+})
+
+test('the remove button removes a ready file while a storage event is on its way', async () => {
+  const { browser, one, two, settle } = await bothShow('gone')
+  const fire = one.page.fire.bind(one.page)
+  one.page.fire = (type, event) => type === 'storage' ? void one.page.soon(() => fire(type, event), 5) : fire(type, event)
+  attach(two, 'new')
+  await browser.clock.run(303)
+  picker(two).remove('gone')
+  await settle()
+  assert.deepEqual([shown(one), await reloaded(browser)], [[], ['new ready']])
+})
+
+test('a completed upload stays with its tab when another clears the unfinished copy', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  start(one!, 'slow')
+  await settle()
+  const two = await open(browser)
+  finish(one!, 'slow')
+  await settle()
+  const uploads = picker(two)
+  assert.deepEqual(uploads.ready, [])
+  uploads.clear()
+  await settle()
+  assert.deepEqual(await reloaded(browser), ['slow ready'])
+})
+
+test('a later change to file details respects a removal even without a message', async () => {
+  const { browser, one, two, settle } = await bothShow('gone')
+  two.page.mute()
+  remove(one, 'gone')
+  await settle()
+  one.page.close()
+  await settle()
+  two.changeFiles(two.filesKey(DRAFT), list => list.map(f => ({ ...f, text: 'ok', lineCount: 42 })))
+  await settle()
+  assert.deepEqual(await reloaded(browser), [])
+})
+
+test('moving a new issue leaves an upload with the tab that started it', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  start(one!, 'slow', 'issue:eng')
+  await settle()
+  const two = await open(browser)
+  attach(two, 'new', 'issue:eng')
+  picker(two, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  finish(one!, 'slow', 'issue:eng')
+  await settle()
+  const after = await open(browser)
+  assert.deepEqual([shown(after, 'issue:eng'), shown(after, 'issue:ops')], [['slow ready'], ['new ready']])
+})
+
+test('sending a comment preserves a file attached separately in the other tab', async () => {
+  const { browser, one, two, settle } = await bothShow('sent')
+  attach(two, 'other')
+  await settle()
+  send(one)
+  await settle()
+  assert.deepEqual(await reloaded(browser), ['other ready'])
+})
+
+for (const action of ['send', 'remove']) test(`the last copy of a file stays gone after a ${action}`, async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  two.page.mute()
+  picker(one, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  if (action === 'send') send(one, 'issue:ops')
+  else remove(one, 'report', 'issue:ops')
+  await settle()
+  picker(two, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  assert.deepEqual(await reloaded(browser, 'issue:ops'), [])
+})
+
+test('a file put back after a failed send stays when the other tab attaches a file', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  one!.putBackFiles(DRAFT, [file('report')])
+  await settle()
+  const two = await open(browser)
+  send(one!)
+  await settle()
+  one!.putBackFiles(DRAFT, [file('report')])
+  await settle()
+  attach(two, 'new')
+  await settle()
+  assert.deepEqual(await reloaded(browser), ['new ready', 'report ready'])
+})
+
+test('two moves to one team respect a send before the second move is saved', async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  picker(one, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  picker(two, 'issue:eng').moveTo('issue:ops')
+  send(one, 'issue:ops')
+  await settle()
+  assert.deepEqual(await reloaded(browser, 'issue:ops'), [])
+})
+
+for (const action of ['clear', 'move', 'dismiss']) test(`the upload stays with its owner during another tab’s ${action}`, async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  start(one!, 'slow', 'issue:eng')
+  await settle()
+  const two = await open(browser)
+  const uploads = picker(two, 'issue:eng')
+  if (action === 'move') uploads.moveTo('issue:ops')
+  else if (action === 'clear') uploads.clear()
+  else uploads.remove('slow')
+  await settle()
+  const third = await open(browser)
+  assert.deepEqual([shown(one!, 'issue:eng'), shown(two, 'issue:eng'), shown(third, 'issue:eng'), shown(third, 'issue:ops')], [['slow uploading'], [], action === 'dismiss' ? [] : ['slow failed'], []])
+  finish(one!, 'slow', 'issue:eng')
+  await settle()
+  assert.deepEqual([shown(one!, 'issue:eng'), await reloaded(browser, 'issue:eng')], [['slow ready'], ['slow ready']])
+})
+
+for (const action of ['send', 'remove']) test(`a saved file can move from eng to ops after a ${action} in ops`, async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  two.page.mute()
+  two.page.freeze(true)
+  attach(one, 'report', 'issue:ops')
+  await settle()
+  if (action === 'send') send(one, 'issue:ops')
+  else remove(one, 'report', 'issue:ops')
+  await settle()
+  one.page.close()
+  two.page.freeze(false)
+  picker(two, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  two.page.close()
+  const later = await open(browser)
+  assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops')], [[], ['report ready']])
+})
+
+test('dismissing an unfinished upload after the owner closed lasts across reloads', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  start(one!, 'slow')
+  await settle()
+  one!.page.close()
+  const other = await open(browser)
+  assert.deepEqual(shown(other), ['slow failed'])
+  picker(other).remove('slow')
+  await settle()
+  assert.deepEqual(await reloaded(browser), [])
+})
+
+for (const back of ['one', 'two'] as const) test(`a new issue keeps its file when tab ${back} moves it back after both changed teams`, async () => {
+  const pair = await bothShow('report', 'issue:eng')
+  const { browser, one, two, settle } = pair
+  for (let trip = 0; trip < 3; trip++) {
+    for (const tab of [one, two]) {
+      picker(tab, 'issue:eng').moveTo('issue:ops')
+      await settle()
+    }
+    for (const tab of [pair[back], back === 'one' ? two : one]) {
+      picker(tab, 'issue:ops').moveTo('issue:eng')
+      await settle()
+      const later = await open(browser)
+      assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops')], [['report ready'], []])
+      later.page.close()
+    }
+  }
+})
+
+for (const from of ['issue:ops', 'issue:hr'] as const) test(`two tabs moving to different teams keep both copies and removing from ${from} leaves the other usable`, async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  picker(one, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  picker(two, 'issue:eng').moveTo('issue:hr')
+  await settle()
+  const later = await open(browser)
+  assert.deepEqual([shown(later, 'issue:eng'), shown(later, 'issue:ops'), shown(later, 'issue:hr')], [[], ['report ready'], ['report ready']])
+  const stays = from === 'issue:ops' ? 'issue:hr' : 'issue:ops'
+  picker(from === 'issue:ops' ? one : two, from).remove('report')
+  await settle()
+  assert.deepEqual([shown(later, from), picker(later, stays).ready], [[], [file('report')]])
+  const again = await open(browser)
+  assert.deepEqual([shown(again, from), picker(again, stays).ready], [[], [file('report')]])
+})
+
+for (const to of ['issue:eng', 'issue:ops'] as const) for (const action of ['send', 'remove']) test(`after a ${action} in ops, the file in hr can move back to ${to}`, async () => {
+  const { browser, one, two, settle } = await bothShow('report', 'issue:eng')
+  picker(one, 'issue:eng').moveTo('issue:ops')
+  await settle()
+  picker(two, 'issue:eng').moveTo('issue:hr')
+  await settle()
+  const ops = picker(one, 'issue:ops')
+  if (action === 'send') ops.clear(ops.ready)
+  else ops.remove('report')
+  await settle()
+  const hr = picker(two, 'issue:hr')
+  assert.deepEqual(hr.ready, [file('report')])
+  hr.moveTo(to)
+  assert.deepEqual(picker(two, to).ready, [file('report')])
+  await browser.clock.run(400)
+  const later = await open(browser)
+  assert.deepEqual(shown(later, to), ['report ready'])
+  attach(two, 'extra', to)
+  await settle()
+  assert.deepEqual(await reloaded(browser, to), ['extra ready', 'report ready'])
+})
+
+test('a new attachment saves with the chosen team', async () => {
+  const browser = new Browser()
+  const tab = await open(browser)
+  attach(tab, 'report', 'issue:hr')
+  picker(tab, 'issue:hr').moveTo('issue:eng')
+  picker(tab, 'issue:eng').moveTo('issue:ops')
+  await browser.clock.run(SETTLED)
+  assert.deepEqual(await reloaded(browser, 'issue:ops'), ['report ready'])
 })

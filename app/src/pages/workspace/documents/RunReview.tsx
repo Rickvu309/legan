@@ -25,8 +25,6 @@ type Step = ReturnType<typeof reviewSteps<Entries[number]>>[number]
 
 type ChangedBlockStep = Extract<Step, { entry: { parts: unknown } }>
 
-type Saving = ReturnType<Parameters<typeof adoptKept>[0]['save']>
-
 type WordPart = Parameters<typeof insertedSpans>[0][number]
 
 type Place = { top: number; left: number; height?: number }
@@ -286,7 +284,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
       body: edited ? `The current text is saved as version ${next} first, so you can go back to it.` : `The current text stays in version history as version ${keptAs}.`,
       confirm: 'Use Legan’s version',
       onConfirm: async () => {
-        await adoptKept({ edited, save: () => saveCurrent(doc!, deck) as Saving, restore: () => restoreKept(doc!, n, content, deck, me) })
+        await adoptKept({ edited, save: () => saveCurrent(doc!, deck), restore: () => restoreKept(doc!, n, content, deck, me) })
         finish()
         toast(`Legan’s version ${n} is now the current text`)
         onClose(true)

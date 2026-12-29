@@ -459,6 +459,22 @@ export const LogOutAsks: Story = {
   },
 }
 
+export const LogOutAfterAnotherLogin: Story = {
+  args: { env: env({
+    session: async () => answer({ account, workspace, signIn: 'opening' }),
+    leaving: async ({ failed, signIn }) => leaver({ press: async () => { failed(signIn === 'opening' ? 412 : 500); return false } }),
+  }) },
+  play: async ({ canvasElement, args }) => {
+    const { c } = await ready(canvasElement)
+    await logOut(canvasElement)
+    await expect(await c.findByRole('alert')).toHaveTextContent('You logged in again after this page opened')
+    await expect(args.env!.again).not.toHaveBeenCalled()
+    await userEvent.click(c.getByRole('button', { name: 'Reload' }))
+    await expect(args.env!.again).toHaveBeenCalledOnce()
+    await expect(args.env!.leave).not.toHaveBeenCalled()
+  },
+}
+
 export const LogOutFails: Story = {
   args: { env: env({ leaving: async ({ failed }) => leaver({ press: async () => { failed(); return false } }) }) },
   play: async ({ canvasElement }) => {
