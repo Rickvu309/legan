@@ -213,6 +213,13 @@ test('an answer refused because its issue is private keeps its text and says to 
   assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use 2025', why])
 })
 
+test('a reply keeps its text and says when opening the document took too long', async () => {
+  const why = 'It took too long to open this document. Try again. If it happens again, split it into two documents.'
+  reset('Use the plan')
+  await sendReply(ID, { requestId: 'req_slow', text: 'Use the plan' }, failing(Object.assign(new Error(why), { status: 503, code: 'document_open_timeout' })))
+  assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use the plan', why])
+})
+
 test('a reply refused because its document is too large says what the server said, and a code nobody knows says nothing', async () => {
   const why = 'This document is too large for Legan to work on. Split it into two documents.'
   reset('Use the plan')
@@ -719,6 +726,14 @@ const opens = () => moveToReply(ID, 'work', to => {
   saveDraft(filesKey(to), getState().composerDrafts[filesKey('work')] ?? '')
   saveDraft(filesKey('work'), '')
 })
+
+test('a follow-up asks for the names of cut-off files too, so none of them disappears', () => {
+  typed()
+  const asked: unknown[] = []
+  assert.equal(moveToReply(ID, 'work', (...move) => { asked.push(move) }), true)
+  assert.deepEqual(asked, [[KEY, { unfinished: true }]])
+})
+
 const holding = (key: 'work' | typeof KEY) => {
   const drafts = getState().composerDrafts
   return [drafts[key] ?? '', extrasOf(key).sources, extrasOf(key).addedByHand ?? [], savedFiles(drafts[filesKey(key)] ?? '').map(file => file.name)]

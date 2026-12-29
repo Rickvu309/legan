@@ -11,19 +11,13 @@ import { useAccountChoice } from './accounts.tsx'
 import { State } from './computerList.tsx'
 import { agentsShown, asksSignIn, commandsByItself, commandsFor, problemOf } from './computerFacts.ts'
 import { RowMenu } from './kit.tsx'
-import { hasPlan, leftLines, planCalls } from './planLeft.ts'
+import { followLeft, hasPlan, leftLines } from './planLeft.ts'
 import './computer.css'
 
 function usePlansLeft(accounts: readonly AgentAccount[]): PlansLeft | null {
   const [left, setLeft] = useState<PlansLeft | null>(null)
   const checked = accounts.map(account => account.checkedAt).join()
-  useEffect(() => {
-    let live = true
-    const read = () => { if (document.visibilityState === 'visible') planCalls.left().then(answer => { if (live) setLeft(answer) }, () => {}) }
-    read()
-    document.addEventListener('visibilitychange', read)
-    return () => { live = false; document.removeEventListener('visibilitychange', read) }
-  }, [checked])
+  useEffect(() => followLeft(setLeft), [checked])
   return left
 }
 

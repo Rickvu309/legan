@@ -576,6 +576,24 @@ export const DeleteSeveralFromProject: Story = {
   },
 }
 
+export const CompletedHiddenInProject: Story = {
+  ...page(PROJECT),
+  name: 'Completed issues, None, hides the finished issues of a project',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const finished = 'Approve the research hours'
+    await expect(await c.findByText(finished)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Display options' }))
+    const display = within(await screen.findByRole('dialog', { name: 'Display options' }))
+    for (const absent of [/^Nested sub-issues/, /^Sub-grouping/, 'Project']) await expect(display.queryByRole('button', { name: absent }), 'only options that change this list are offered').toBeNull()
+    await userEvent.click(display.getByRole('button', { name: 'Completed issues: All' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'None' }))
+    await expect(await display.findByRole('button', { name: 'Completed issues: None' })).toBeVisible()
+    await waitFor(() => expect(c.queryByText(finished)).toBeNull())
+    await expect(c.getByText(FAQ), 'an open issue stays').toBeInTheDocument()
+  },
+}
+
 const asBoard = () => update(s => ({ issuesList: { ...s.issuesList, prefs: { ...s.issuesList.prefs, 'project:q1-launch': { view: 'board' } as IssueListPrefs } } }))
 
 export const DeleteBesideHiddenColumn: Story = {

@@ -6,7 +6,9 @@ dependencies:
   - app/src/data
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/csv
   - app/src/lib/docs
+  - app/src/lib/names
   - app/src/lib/places
   - app/src/pages/workspace/kit
   - app/src/shell

@@ -1,0 +1,47 @@
+note setup: every name below is the one on docs.legan.app/software-factory/quickstart, part two. It goes on where quickstart-factory-plan.steps ended
+{live} note setup: Release has put the workspace on the list that may build, and deployed
+{local} may-build
+address factory
+go /work-order/WO-1
+drawn
+see-no Building isn’t open for your account yet.
+{real} note without a working safety sandbox on the computer, the checks read Not run and Accept asks once more. With one, the tests run and Accept may go on at once. Both ways pass here; the pictures review and accepted show which one it was
+{local} {stand-in} note the sandbox is a stand-in: the tests run, and Accept goes on at once
+note walk step 10: Build it
+click button Build
+see Building
+shot building
+wait run settled done
+see Ready for review
+shot ready-for-review
+note walk step 11: Review it
+click link Review attempt 1
+url /work-order/WO-1/review
+drawn
+find region Changed files
+{real} see README.md
+find region Tests and checks
+{real} note read the picture review: the check passed, or it reads Not run where the computer has no working sandbox
+{stand-in} find button ~1 check passed
+in radiogroup Verdict on criterion 1: find radio Not met
+in radiogroup Verdict on criterion 1: find radio Unclear
+in radiogroup Verdict on criterion 1: click radio Met
+in radiogroup Verdict on criterion 2: click radio Met
+shot review
+note walk step 12: Accept it
+click button ~Accept
+{real} unless-seen Accepted, not delivered : in form Accept attempt 1: find button ~Accept
+{real} shot asked-once-more-or-accepted
+{real} unless-seen Accepted, not delivered : in form Accept attempt 1: click button ~Accept
+url /work-order/WO-1
+see Accepted, not delivered
+find button Deliver
+{local} pull-requests 0
+shot accepted
+note walk step 13: Open the pull request
+click button Deliver
+wait run settled done
+see Delivered
+find link Open pull request
+{local} pull-requests 1
+shot delivered

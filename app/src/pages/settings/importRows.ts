@@ -1,4 +1,5 @@
 import type { ImportError, ImportField, ImportRow, ImportSkippedRow, NewIssueInput } from '../../../../shared/index.ts'
+import { decodeImport } from '../../lib/importText/importText.ts'
 import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 
@@ -6,20 +7,35 @@ type Column = ImportField | 'Skip column'
 type Match = { id: string; key?: string; name?: string; email?: string }
 type MatchField = keyof Match
 
-export function parseCsv(text: string): string[][] {
-  const out: string[][] = []
-  let row: string[] = [], cur = '', q = false
-  for (let i = 0; i < text.length; i++) {
+export function readCsv(input: string | Uint8Array): { rows: string[][]; spreadsheetRows: number[] } {
+  const text = typeof input === 'string' ? input : decodeImport(input)
+  const out: string[][] = [], spreadsheetRows: number[] = []
+  let separator: string | undefined
+  let row: string[] = [], cur = '', q = false, at = 0
+  const finishRow = () => {
+    row.push(cur)
+    at++
+    if (row.some(cell => cell.trim())) { out.push(row); spreadsheetRows.push(at) }
+    else if (!out.length) separator = undefined
+    row = []
+    cur = ''
+  }
+  for (let i = text.startsWith('\uFEFF') ? 1 : 0; i < text.length; i++) {
     const c = text[i]
     if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++ } else q = false } else cur += c }
     else if (c === '"') q = true
-    else if (c === ',') { row.push(cur); cur = '' }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; out.push(row); row = [] }
-    else cur += c
+    else if (c === separator || (!separator && !out.length && (c === ',' || c === ';' || c === '\t'))) {
+      separator = c
+      row.push(cur)
+      cur = ''
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      finishRow()
+    } else cur += c
   }
-  if (cur !== '' || row.length) { row.push(cur); out.push(row) }
   if (q) throw new Error("A quoted value is missing its closing quote")
-  return out.filter(r => r.some(x => x.trim() !== ''))
+  finishRow()
+  return { rows: out, spreadsheetRows }
 }
 
 function guess(header: string): Column {
@@ -38,7 +54,7 @@ export function guessAll(headers: readonly string[]): Column[] {
   return headers.map(h => { const g = guess(h); if (g !== 'Skip column' && used.has(g)) return 'Skip column'; used.add(g); return g })
 }
 
-const normalize = (text: string | null | undefined): string => (text || '').trim().toLowerCase()
+const normalize = (text: string | null | undefined): string => (text || '').trim().toLowerCase().normalize('NFC')
 const matches = <T extends Match>(items: readonly T[], fields: readonly MatchField[], value: string): T | null => {
   const key = normalize(value)
   if (!key) return null
@@ -62,9 +78,9 @@ function creationTime(value: string): string | null {
   return Number.isFinite(at.getTime()) ? at.toISOString() : null
 }
 
-type MapContext<T extends Match> = { people: readonly Match[]; teams: readonly T[]; defaultTeam?: T | undefined }
+type MapContext<T extends Match> = { people: readonly Match[]; teams: readonly T[]; defaultTeam?: T | undefined; spreadsheetRows?: readonly number[] | undefined }
 
-export function mapRows<T extends Match>(rows: readonly (readonly string[])[], columns: readonly string[], { people, teams, defaultTeam }: MapContext<T>): { ready: ImportRow[]; skipped: ImportSkippedRow[]; undated: number } {
+export function mapRows<T extends Match>(rows: readonly (readonly string[])[], columns: readonly string[], { people, teams, defaultTeam, spreadsheetRows }: MapContext<T>): { ready: ImportRow[]; skipped: ImportSkippedRow[]; undated: number } {
   const ready: ImportRow[] = [], skipped: ImportSkippedRow[] = []
   let undated = 0
   rows.forEach((cells, i) => {
@@ -76,7 +92,7 @@ export function mapRows<T extends Match>(rows: readonly (readonly string[])[], c
     const createdAt = creationTime(created)
     const priority = normalize(read('Priority')) || 'none'
     const item: ImportRow = {
-      row: i + 1, title: read('Title'), description: read('Description'),
+      row: spreadsheetRows?.[i] ?? i + 2, title: read('Title'), description: read('Description'),
       team: team?.id, assignee: owner?.id ?? null, dueDate: date || null, ...(createdAt && { createdAt }),
       priority: priority === 'no priority' ? 'none' : priority,
     }

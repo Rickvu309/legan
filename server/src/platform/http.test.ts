@@ -124,6 +124,8 @@ test('every answer to a runner is signed as Legan’s: a yes, a stream, a refusa
 
 test('a browser mutation from another origin, or without JSON, is refused', async t => {
   const { app } = await setup(t)
+  const elsewhere = await app.request('/api/notes', json({ title: 'x' }, { origin: 'https://evil.example' }))
+  assert.equal(((await elsewhere.json()) as { error: { message: string } }).error.message, 'Legan can’t take changes from this page. Reload it, or open Legan at its usual address.')
   await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: 'https://evil.example' })), 403, 'origin_refused')
   await assertError(await app.request('/api/notes', json({ title: 'x' }, { origin: 'null' })), 403, 'origin_refused')
   const cookieOnly = { method: 'POST', headers: { cookie: '__Host-legan_session=abc', 'content-type': 'application/json' }, body: '{"title":"x"}' }

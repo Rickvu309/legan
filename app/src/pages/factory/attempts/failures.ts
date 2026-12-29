@@ -4,15 +4,16 @@ import { AGENTS, can, knowsAgent } from '../../../lib/agent/computer.ts'
 import { hubEnding, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
+import { installAdvice } from '../target/install.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { explainBlock, type Fix, type TargetNames, type TargetReason } from '../target/target.ts'
 import { stoppedByServer } from './stops.ts'
 
 type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'target' | 'repository'>
 
-export type Failure = { title: string; text: string; command?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
+export type Failure = { title: string; text: string; command?: string; log?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
 
-type Words = (names: TargetNames & { folder: string; key: string; model: string | null; onHub: boolean }, error: string) => { title: string; text: string }
+type Words = (names: TargetNames & { folder: string; key: string; model: string | null; onHub: boolean }, error: string) => Pick<Failure, 'title' | 'text' | 'command' | 'log'>
 
 function needsDefaultBranch(error: string, repository: string) {
   const remote = /^The remote (\S+) of /.exec(error)?.[1]
@@ -22,12 +23,19 @@ function needsDefaultBranch(error: string, repository: string) {
 const agentOr = (agent: TargetNames['agent'], unnamed: string): string => (knowsAgent(agent) ? AGENTS[agent].label : unnamed)
 const OTHER_ACCOUNT = 'Choose another account on the work order, then build again.'
 
+function installFailed(computer: string, error: string): Pick<Failure, 'text' | 'command' | 'log'> {
+  if (error.startsWith('The install command could not start')) return { text: `No agent started. Fix the reason below on ${computer}, then build again.`, log: error }
+  const [, code, ran = null] = /^The install command ended with code (\d+), so no agent started\. The command: (.*?)(?:\n\n|$)/s.exec(error) ?? []
+  const { text, ...advice } = installAdvice({ exitCode: code ? Number(code) : null, command: ran }, { name: computer }, 'build again')
+  return { text: `No agent started. ${text}`, ...advice, ...(error && { log: error }) }
+}
+
 const BUILD_ONLY: Record<string, Words> = {
   fetch_failed: (n, error) => ({
     title: `${n.computer} couldn’t get the latest code of ${n.folder}`,
     text: /no longer has a branch/.test(error) || needsDefaultBranch(error, n.key) ? error : `Git on ${n.computer} can’t reach the remote, or isn’t signed in to an account that can read it. Check that git fetch works in the repository’s folder, then build again.`,
   }),
-  install_failed: (n, error) => ({ title: `The install command failed on ${n.computer}`, text: error || 'No agent started. Correct the command on that computer, then build again.' }),
+  install_failed: (n, error) => ({ title: `The install command failed on ${n.computer}`, ...installFailed(n.computer, error) }),
   commit_missing: n => ({ title: `The attempt this one builds on isn’t on ${n.computer} any more`, text: 'Build again. The next attempt starts from the default branch, with the earlier report.' }),
   no_changes: () => ({ title: 'The agent finished without changing a file', text: 'Say in the work order what should change, then build again.' }),
   model: n => ({ title: `${agentOr(n.agent, 'The agent')} can’t use ${n.model ? `the model “${n.model}”` : 'its default model'}`, text: n.onHub ? OTHER_ACCOUNT : 'Choose another model on the work order, then build again.' }),

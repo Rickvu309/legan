@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Callout, EmptyState, Spinner } from '../../../design-system/index.ts'
 import { dayText } from './calendar.ts'
+import { movedAt } from './docDiff.ts'
 import { Blocks, HistoryDialog, HistoryPane, HistoryRail, HistoryRow, Text } from './HistoryParts.tsx'
 import { compareRevisions, comparedWith, comparisonSentence, numbersOf } from './revisionCompare.ts'
 import type { RevisionComparison, RevisionContent, RevisionEntry, RevisionPick } from './revisionCompare.ts'
@@ -104,7 +105,7 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   return (
     <HistoryDialog className="ws-vr" label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
-        <HistoryPane title={null} label={nameOf(pick)} total={total} shown={`${pick} ${highlight} ${waiting}`} highlight={highlight} setHighlight={setHighlight} pane={pane}
+        <HistoryPane title={null} label={nameOf(pick)} total={total} moved={compared && comparison ? movedAt([comparison.title, ...comparison.body, ...comparison.criteria]) : undefined} shown={`${pick} ${highlight} ${waiting}`} highlight={highlight} setHighlight={setHighlight} pane={pane}
           head={<div className="ws-vh-top"><p className="ws-vh-says" aria-live="polite">{says}</p></div>}>
           {at => <>
             {failure && <Callout tone="error" role="alert" title={failure}><Button kind="secondary" size="sm" onClick={tryAgain}>Try again</Button></Callout>}

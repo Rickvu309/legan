@@ -15,7 +15,7 @@ function supportFor(id: string, label: string) {
       : (problem ?? agent?.problem) === 'not_on_mac' ? 'not_on_mac' : null
     return { unsupported, reported: !!agent && !unsupported } as const
   }
-  return { sandboxTitle, on }
+  return { sandboxTitle, on, onlyOnLinux: `Legan works with ${label} only on Linux.` }
 }
 
 type AgentSpec = ReturnType<typeof supportFor> & Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; folder: string | null; models: AgentModel[] }

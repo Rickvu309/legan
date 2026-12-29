@@ -122,6 +122,40 @@ export const HomeStartWindows: Story = {
   },
 }
 
+export const HomeStartNotSeen: Story = {
+  ...start('/workspace', { computers: [{ ...STUDIO, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] }), name: 'Home asks to start Legan on a paired computer until it first checks in',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await expect(t.getByRole('heading', { name: 'Connect your computer' })).toBeVisible()
+    await expect(t.getByText('Studio Mac')).toBeVisible()
+    await expect(t.getByText('Not connected yet. Start Legan on it, or run this new command there.')).toBeVisible()
+    await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
+    await expect(t.queryByText('Connected')).toBeNull()
+    await expect(t.queryByText(/^Checking/)).toBeNull()
+    await expect(t.queryByRole('heading', { name: 'Put Legan to work' })).toBeNull()
+    update({ computers: [STUDIO] })
+    await expect(await t.findByRole('heading', { name: 'Your computer' })).toBeVisible()
+    await expect(t.getByText('Connected')).toBeVisible()
+    await expect(t.getByRole('heading', { name: 'Put Legan to work' })).toBeVisible()
+    await expect(t.queryByText(/Not connected yet/)).toBeNull()
+  },
+}
+
+export const HomeStartJoining: Story = {
+  ...start('/workspace'), name: 'Home checks a computer that was just added, without asking to start Legan again',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
+    update({ computers: [{ ...STUDIO, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] })
+    await expect(await t.findByText('Studio Mac')).toBeVisible()
+    await waitFor(() => expect(t.getByText(/^Checking .* on that computer…$/)).toBeVisible())
+    await expect(t.queryByText(/Not connected yet/)).toBeNull()
+    await expect(t.queryByText(/LEGAN_CODE=/)).toBeNull()
+    await expect(t.getByRole('heading', { name: 'Connect your computer' })).toBeVisible()
+    await expect(t.queryByRole('heading', { name: 'Put Legan to work' })).toBeNull()
+  },
+}
+
 export const HomeStartNoSamples: Story = {
   ...start('/workspace', { documents: [] }), name: 'Home, get started without samples',
   play: async ({ canvasElement }) => {

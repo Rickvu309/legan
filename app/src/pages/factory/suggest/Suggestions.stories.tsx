@@ -113,7 +113,7 @@ const firstUnanswered = () => {
   decideIds.length = 0
   all.decideSuggestions = async input => {
     decideIds.push(input.requestId)
-    if (decideIds.length === 1) throw new ApiError({ code: 'internal', message: '', status: 502 })
+    if (decideIds.length === 1) throw new ApiError({ code: 'http_502', message: '', status: 502 })
     return before(input)
   }
   return () => {

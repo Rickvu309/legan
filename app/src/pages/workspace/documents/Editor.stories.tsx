@@ -536,3 +536,116 @@ export const DrivenByABar: Story = {
     await expect(line().innerHTML, 'redo brings the bold word back').toBe('<b>Clients</b> pay late')
   },
 }
+
+const TABLE: Block = { id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ']] }
+
+export const RemovedTableComesBack: Story = {
+  name: 'Document editor, undo right after Remove table brings the table back, and so for code and a link',
+  args: { initial: [{ id: 'a', type: 'p', text: 'Chi phí' }, TABLE, { id: 'x', type: 'code', text: 'total = 1' }, { id: 'l', type: 'issue', ref: 'ENG-1' }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const all = ['p', 'table', 'code', 'issue', 'p']
+    const kinds = () => latest().map(b => b.type)
+    for (const [name, type] of [['Remove table', 'table'], ['Remove code block', 'code'], ['Remove link', 'issue']] as const) {
+      await userEvent.click(within(canvasElement).getByRole('button', { name }))
+      await expect(kinds()).toEqual(all.filter(kind => kind !== type))
+      await expect(document.activeElement, 'the editor has the focus').toHaveAttribute('contenteditable')
+      await userEvent.keyboard('{Control>}z{/Control}')
+      await waitFor(() => expect(kinds(), name).toEqual(all))
+    }
+    await expect(latest()[1]).toMatchObject(TABLE)
+  },
+}
+
+export const RemovedOnlyTableComesBack: Story = {
+  name: 'Document editor, undo brings back a table that stood alone',
+  args: { initial: [TABLE] },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Remove table' }))
+    await expect(shape()).toEqual([['p', '']])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(latest()).toEqual([TABLE]))
+  },
+}
+
+export const TableRowsAndColumnsGo: Story = {
+  name: 'Document editor, a row and a column of a table can be deleted, inserted and moved',
+  args: { initial: [{ id: 't', type: 'table', rows: [['Mục', 'Ghi chú', 'Số tiền'], ['Bàn', '', '4.200.000 đ'], ['Ghế', '', '8.200.000 đ']] }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const rows = () => (latest()[0] as Extract<Block, { type: 'table' }>).rows
+    const choose = async (cell: string, name: string) => {
+      const field = c.getByRole('textbox', { name: cell })
+      await userEvent.click(field)
+      await fireEvent.contextMenu(field)
+      await userEvent.click(await screen.findByRole('menuitem', { name }))
+      await waitFor(() => expect(screen.queryByRole('menuitem', { name })).toBeNull())
+    }
+    await choose('Row 2, column 1', 'Delete row')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Ghi chú', 'Số tiền'], ['Ghế', '', '8.200.000 đ']]))
+    await expect(document.activeElement).toBe(c.getByRole('textbox', { name: 'Row 2, column 1' }))
+    await choose('Row 2, column 2', 'Delete column')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Ghế', '8.200.000 đ']]))
+    await choose('Row 2, column 1', 'Insert row above')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['', ''], ['Ghế', '8.200.000 đ']]))
+    await userEvent.keyboard('Tủ')
+    await waitFor(() => expect(rows()[1]).toEqual(['Tủ', '']))
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Ghế', '8.200.000 đ'], ['Tủ', '']]))
+    await userEvent.keyboard('{Control>}z{/Control}{Control>}z{/Control}{Control>}z{/Control}')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Ghế', '8.200.000 đ']]))
+    await userEvent.keyboard('{Control>}z{/Control}{Control>}z{/Control}')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Ghi chú', 'Số tiền'], ['Bàn', '', '4.200.000 đ'], ['Ghế', '', '8.200.000 đ']]))
+  },
+}
+
+export const TableMenuOpen: Story = {
+  name: 'Document editor, the menu for the row and the column of a cell stands open',
+  args: { initial: [{ id: 't', type: 'table', rows: [['Mục', 'Ghi chú', 'Số tiền'], ['Bàn', 'Gỗ sồi', '4.200.000 đ'], ['Ghế', 'Sáu chiếc', '8.200.000 đ']] }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 2, column 2' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Row and column' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Row and column' }))
+    for (const name of ['Insert row above', /^Move row down/, 'Delete row', 'Insert column left', 'Move column right', 'Delete column']) {
+      await waitFor(() => expect(menu.getByRole('menuitem', { name })).toBeVisible())
+    }
+  },
+}
+
+export const TableMenuLeavesTheBrowsers: Story = {
+  name: 'Document editor, a long press and a right click on selected words keep the menu of the browser, a button has the one of the table',
+  args: { initial: [{ id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', '8.200.000 đ']] }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const rows = () => (latest()[0] as Extract<Block, { type: 'table' }>).rows
+    const field = c.getByRole('textbox', { name: 'Row 3, column 1' })
+    const button = c.getByRole('button', { name: 'Row and column' })
+    await expect(button, 'no cell had the caret yet').toBeDisabled()
+    const press = async (pointerType: string) => {
+      const how = { bubbles: true, cancelable: true, button: 2, pointerType }
+      await fireEvent(field, new PointerEvent('pointerdown', how))
+      const menu = new PointerEvent('contextmenu', how)
+      await fireEvent(field, menu)
+      return menu.defaultPrevented
+    }
+    await userEvent.click(field)
+    await expect(await press('touch'), 'a long press is left to the browser').toBe(false)
+    getSelection()!.selectAllChildren(field)
+    await expect(await press('mouse'), 'a right click on selected words is left to the browser').toBe(false)
+    await expect(screen.queryByRole('menu')).toBeNull()
+    getSelection()!.collapseToEnd()
+    await expect(await press('mouse'), 'a right click without a selection opens the menu of the table').toBe(true)
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Delete row' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await userEvent.click(field)
+    await waitFor(() => expect(button).toBeEnabled())
+    await userEvent.click(button)
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete row' }))
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ']]))
+    await waitFor(() => expect(document.activeElement).toBe(c.getByRole('textbox', { name: 'Row 2, column 1' })))
+    await expect(button, 'the caret stands in the row that is left').toBeEnabled()
+    await userEvent.click(at(canvasElement, 'z'))
+    await waitFor(() => expect(button, 'the caret left the table').toBeDisabled())
+  },
+}

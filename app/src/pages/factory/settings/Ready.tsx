@@ -5,6 +5,7 @@ import { getRoute, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { computersPath, settingsPath } from '../frame/paths.ts'
+import type { BuildAccess } from '../target/mayBuild.ts'
 import { ReadyList, type OnFix } from '../target/ReadyList.tsx'
 import { readinessOf } from '../target/readiness.ts'
 import { accountOptions, readTarget, usualChoice, waitsForChoice } from '../target/target.ts'
@@ -16,7 +17,7 @@ import { pointAt } from './pointAt.ts'
 const NONE: never[] = []
 const NO_PICKER = ['choose_computer', 'choose_account'] as const
 
-export function Ready({ project, computer, mayBuild }: { project: string; computer: string | null; mayBuild: boolean | null }) {
+export function Ready({ project, computer, access }: { project: string; computer: string | null; access: BuildAccess }) {
   const orders = useStore(s => s.workOrders) ?? NONE
   const computers = useStore(s => s.computers) ?? NONE
   const repository = useMemo(() => {
@@ -28,7 +29,7 @@ export function Ready({ project, computer, mayBuild }: { project: string; comput
   const ruled = isHubSource(usual.account) && usual.machine === computer
   const choice = computer && !ruled ? { machine: computer, account: ownAccount(facts, computer), model: null } : { ...usual, account: usual.account ?? ownAccount(facts, usual.machine) }
   const known = choice.account || !facts.accounts.length || waitsForChoice(accountOptions(facts, choice.machine)) ? facts : { ...facts, accounts: NONE }
-  const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, mayBuild)
+  const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, access.mayBuild)
   const onFix: OnFix = (does, at, part) => {
     if (does === 'add_computer') return actions.addComputer?.()
     if (does === 'retry') return retry()
@@ -38,7 +39,7 @@ export function Ready({ project, computer, mayBuild }: { project: string; comput
   }
   return (
     <SettingsSection title={ready.title} description={ready.says} {...(facts.failed && { actions: <Button size="sm" onClick={retry}>Try again</Button> })}>
-      <ReadyList {...ready} mayBuild={mayBuild !== false} checking={checking} onRetry={retry} onFix={onFix} repositories={settingsPath(project)} idle={NO_PICKER} />
+      <ReadyList {...ready} access={access} checking={checking} onRetry={retry} onFix={onFix} repositories={settingsPath(project)} idle={NO_PICKER} />
     </SettingsSection>
   )
 }

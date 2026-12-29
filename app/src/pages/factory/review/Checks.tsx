@@ -3,6 +3,7 @@ import type { TouchedFile, WithoutChange, WorkAttempt, WorkEvidence } from '../.
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
 import { addRepository } from '../../../lib/agent/fixes.ts'
 import { useStore } from '../../../lib/store.ts'
+import { untested } from '../attempts/checks.ts'
 import { computersPath } from '../frame/paths.ts'
 import { checksOf } from '../gaps.ts'
 import { whenText } from '../kit/clock.ts'
@@ -70,6 +71,7 @@ function listed(names: readonly string[], left = 0): string {
 export function Checks({ attempt, section, open: undecided }: { attempt: WorkAttempt; section: Ref<HTMLElement>; open: boolean }) {
   const { evidence, target: { machine: id, machineName: machine } } = attempt
   const computer = useStore(s => s.computers?.find(one => one.id === id))
+  const now = computer?.repos?.find(repo => repo.key === attempt.repository)?.checks ?? []
   const [open, setOpen] = useState(false)
   const all = checksOf(attempt)
   const shown = ranked(all.filter(check => !clean(check)))
@@ -80,9 +82,9 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
     <section ref={section} tabIndex={-1} className="fac-rv-checks" aria-label="Tests and checks">
       <Head title="Tests and checks" {...(all.length > 0 && { who: `Measured on ${machine}` })} />
       {all.length > 0 && changed.length > 0 && <p className="fac-rv-packages">This build changed <VisibleText text={listed(changed, evidence?.left?.packages)} />. {evidence?.again?.install?.status === 'passed' ? 'The packages were installed again for these checks.' : 'The packages are from before the build.'}</p>}
-      {!all.length && (evidence
-        ? <div className="fac-rv-untested"><p>This repository has no checks on {machine}, so nothing was tested.</p><p>Add one there, with your own commands. {CLEAN_COPY} <code>{addRepository(computer)}</code></p></div>
-        : <div className="fac-rv-untested"><p>Legan didn’t get the result of this build.</p></div>)}
+      {!all.length && <div className="fac-rv-untested"><p>{untested(attempt)}</p>{evidence && (now.length
+        ? <p>{machine} has {now.length === 1 ? 'a check' : 'checks'} for this repository now.{!now.some(check => check.online) && ` The next build there runs ${now.length === 1 ? 'it' : 'them'}.`}</p>
+        : <p>Add a check on {machine}, with your own commands. The next build there runs it. {CLEAN_COPY} <code>{addRepository(computer)}</code></p>)}</div>}
       {(shown.length > 0 || without) && <ul>{shown.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}{without && <Without without={without} />}</ul>}
       {computer && shown.some(check => check.status === 'not_run' && !check.waits) && <Button size="sm" className="fac-rv-fix" to={computersPath(attempt.project, id, `repository:${attempt.repository}`)}>Open {machine} in Settings</Button>}
       {passed.length > 0 && (

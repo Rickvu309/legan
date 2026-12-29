@@ -30,10 +30,12 @@ const TOLD_ELSEWHERE = new Map([
 
 const BY_LEGAN = ['updated', 'touched', 'viewed']
 
+const AGAIN = 'Reload the page, then try again.'
+
 const why = (reason: string | undefined, collection: string): string => {
   if (reason === 'too_large') return 'It’s too large. Make it smaller, then try again.'
   const kind = KINDS.get(collection)
-  return kind && (reason === 'deleted' || reason === 'not_found') ? `The ${kind} was deleted.` : ''
+  return kind && (reason === 'deleted' || reason === 'not_found') ? `The ${kind} was deleted.` : AGAIN
 }
 
 const isToldElsewhere = ({ op, collection, data, baseRev }: RefusedChange): boolean => {
@@ -61,10 +63,10 @@ export function tellNotSaved(client: RefusingClient, nameOf: Naming, say: (text:
   const tell = () => {
     const [first, ...others] = waiting.flatMap(({ change, reason }) => {
       const failed = whatFailed(change, nameOf)
-      return failed ? [[failed, why(reason, change.collection)].filter(Boolean).join(' ')] : []
+      return failed ? [`${failed} ${why(reason, change.collection)}`] : []
     })
     waiting = []
-    if (first) say(others.length ? `${others.length + 1} changes weren’t saved.` : first)
+    if (first) say(others.length ? `${others.length + 1} changes weren’t saved. ${AGAIN}` : first)
   }
   return client.onRefused((change, reason, quiet) => {
     if (quiet) return

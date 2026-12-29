@@ -124,7 +124,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
   no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
-  no_accounts: () => ({ says: `No ${anyAgent('builds')} account is connected yet.`, fix: { text: 'Sign in on one of your computers with this command.', command: leganCommand(`account login ${firstAble('builds')}`) } }),
+  no_accounts: () => ({ says: `No ${anyAgent('builds')} account is connected yet.`, fix: { text: '', action: { does: 'open_computers', label: 'Open Computers' } } }),
   no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
   nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '', action: CHOOSE.computer, also: CHOOSE.account } }),
   computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '', action: CHOOSE.computer } }),
@@ -248,6 +248,13 @@ export function waitsForChoice(accounts: readonly AccountOption[]): AccountOptio
   return usable.some(one => byItself(one.account)) ? null : usable[0] ?? null
 }
 
+export function noAccounts(computer: Computer | undefined): Blocked {
+  const blocked = explain('no_accounts')
+  const agent = AGENT_IDS.find(id => mayPick(id, 'builds') && computer?.agents.some(one => one.id === id && one.problem !== 'missing'))
+  if (!computer || !agent) return blocked
+  return { ...blocked, fix: signIn({ ...NAMELESS, accountComputer: computer.name, os: computer.os, agent }) }
+}
+
 function whatBlocks(facts: Facts, repository: string | null, choice: Choice, computers: ComputerOption[], accounts: AccountOption[]): Blocked | null {
   const computer = computers.find(c => c.computer.id === choice.machine)
   const account = accounts.find(a => a.account.id === choice.account)
@@ -259,7 +266,7 @@ function whatBlocks(facts: Facts, repository: string | null, choice: Choice, com
   if (choice.account && !account) return explain(isAddress(choice.account) ? 'address_removed' : 'account_removed')
   if (account?.blocked) return account.blocked
   if (computers.every(c => c.blocked)) return explain('no_usable_computer', { count: computers.length })
-  if (!accounts.length) return explain('no_accounts')
+  if (!accounts.length) return noAccounts(computer?.computer)
   if (accounts.every(a => a.blocked)) return explain('no_usable_account')
   if (!computer) return explain(account ? 'computer_not_chosen' : 'nothing_chosen')
   if (account) return null

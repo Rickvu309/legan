@@ -1,12 +1,14 @@
 import type { AgentRun, AgentSession, Computer } from '../../../../shared/index.ts'
 import { AGENTS, said } from '../../lib/agent/computer.ts'
+import { canBeStopped, stopsWhenBack } from '../../lib/stopping/stopping.ts'
 
 export type Job = { run: string; title: string; says: string; stops: boolean }
 
-type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'work' | 'choice'>
+type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'work' | 'choice' | 'stopRequested' | 'createdAt'>
 
-function saysOf({ state, agent, work }: Run, computer: Pick<Computer, 'name' | 'status'>): string {
-  if (computer.status !== 'online') return `Waiting for ${computer.name} to come back.`
+function saysOf(run: Run, computer: Pick<Computer, 'name' | 'status'>): string {
+  const { state, agent, work } = run
+  if (computer.status !== 'online') return stopsWhenBack(run, computer) ?? `Waiting for ${computer.name} to come back.`
   if (state === 'stopping') return 'Stopping…'
   if (work?.action === 'checks') return 'Running the checks, with no agent.'
   return work?.action === 'deliver' ? 'Opening the pull request.' : said(`Running with ${AGENTS[agent].label}.`)
@@ -22,11 +24,14 @@ const isNow = ({ state }: Pick<AgentRun, 'state'>): boolean => state === 'runnin
 export const runningNow = (computers: readonly Pick<Computer, 'id' | 'status'>[], runs: readonly Pick<AgentRun, 'machine' | 'state'>[]): number =>
   runs.filter(run => isNow(run) && computers.some(computer => computer.id === run.machine && computer.status === 'online')).length
 
+const isAwaited = (run: Run, computer: Pick<Computer, 'status'>, runs: readonly Run[]): boolean =>
+  run.state === 'lost' && computer.status !== 'online' && !runs.some(({ session, createdAt }) => session === run.session && createdAt > run.createdAt)
+
 export function jobsOn(computer: Pick<Computer, 'id' | 'name' | 'status'>, runs: readonly Run[], sessions: readonly Pick<AgentSession, 'id' | 'title'>[]): Job[] {
-  return runs.filter(run => run.machine === computer.id && isNow(run)).map(run => ({
+  return runs.filter(run => run.machine === computer.id && (isNow(run) || isAwaited(run, computer, runs))).map(run => ({
     run: run.id,
     title: jobTitle(run, sessions.find(session => session.id === run.session)?.title, triedIn(run.work)),
     says: saysOf(run, computer),
-    stops: run.state === 'running' && run.work?.action !== 'deliver',
+    stops: canBeStopped(run, [computer]) && run.work?.action !== 'deliver',
   }))
 }

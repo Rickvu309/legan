@@ -133,3 +133,21 @@ export const InvalidDate: Story = {
     await expect(args.onChange).not.toHaveBeenCalled()
   },
 }
+
+export const DayOrMonthFirst: Story = {
+  name: 'A date typed as numbers, both readings',
+  args: { today: '2027-01-02' },
+  play: async ({ canvasElement, args }) => {
+    const c = within(canvasElement)
+    const field = c.getByRole('textbox', { name: 'Due date' })
+    await userEvent.type(field, '05/01/2027')
+    const dayFirst = c.getByRole('button', { name: /^Jan 5\s*Tuesday$/ })
+    const monthFirst = c.getByRole('button', { name: /^May 1\s*Saturday$/ })
+    await expect(dayFirst.compareDocumentPosition(monthFirst) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await userEvent.keyboard('{Enter}')
+    await expect(args.onChange).toHaveBeenLastCalledWith(new Date(2027, 0, 5))
+    await userEvent.type(field, '05/01/2027')
+    await userEvent.click(c.getByRole('button', { name: /^May 1\s*Saturday$/ }))
+    await expect(args.onChange).toHaveBeenLastCalledWith(new Date(2027, 4, 1))
+  },
+}

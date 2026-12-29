@@ -107,7 +107,7 @@ test('a hub job that found another key names the hub and the settings to look in
 })
 
 test('the limit of a hub is not the limit of a plan, and any other end is not about a hub', () => {
-  assert.deepEqual(ended('plan_limit'), { title: 'Every account on the hub on Desktop is at its limit', text: 'Wait until one resets, then try again. Anything it had written is kept on Laptop.' })
+  assert.deepEqual(ended('plan_limit'), { title: 'Limit reached on the hub on Desktop', text: 'Wait until it resets, then try again. Anything it had written is kept on Laptop.' })
   assert.equal(ended('plan_limit', { source: 'claude/mark/one' }), null)
   assert.deepEqual([ended(null), ended('sandbox'), ended('constructor')], [null, null, null])
 })
@@ -146,7 +146,7 @@ test('where a job can be sent to another account, its end names that and never a
   for (const [place, facts] of PLACES.filter(([, { kind }]) => kind !== 'build')) {
     assert.equal(says('hub_left', facts), `Connect it again in Router, then try again. Or ${SEND}`, place)
     assert.equal(says('plan_limit', facts, LATER), `Try again then, or ${SEND}`, place)
-    assert.equal(says('plan_limit', facts), `Wait until one resets, or ${SEND}`, place)
+    assert.equal(says('plan_limit', facts), `Wait until it resets, or ${SEND}`, place)
     for (const reason of ['hub_off', 'hub_refused', 'hub_left', 'hub_no_account', 'hub_account_refused', 'account_changed', 'plan_limit']) assert.doesNotMatch(says(reason, facts), /new chat/, `${place} ${reason}`)
   }
   for (const issue of ['LEG-1', null]) assert.ok(says('hub_no_account', { kind: 'chat', issue, document: null }).endsWith(`Or ${SEND}`))
@@ -162,7 +162,7 @@ for (const [place, facts, other] of PLACES) {
     assert.equal(says('hub_left'), `Connect it again in Router, then ${again}.${or(other)}`)
     assert.equal(says('plan_limit', LATER), `${capital(again)} then${rest}`)
     assert.equal(says('plan_limit', PAST), `You can ${again} now${rest}`)
-    assert.equal(says('plan_limit'), other ? `Wait until one resets, or ${other}` : `Wait until one resets, then ${again}.`)
+    assert.equal(says('plan_limit'), other ? `Wait until it resets, or ${other}` : `Wait until it resets, then ${again}.`)
     assert.equal(says('hub_no_account'), `On the hub’s computer, turn on or add an account for Claude Code that has this model, then ${again}.${or(other)}`)
     for (const reason of ['hub_off', 'hub_refused', 'hub_account_refused', 'account_changed']) {
       assert.ok(says(reason).endsWith(`then ${again}.`) && !/another account/.test(says(reason)), reason)

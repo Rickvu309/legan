@@ -1,0 +1,6 @@
+metadata:
+  purpose: Read UTF-8 and Excel Unicode Text for issue and feedback imports.
+layer: platform
+public: [importText.ts]
+dependencies: []
+max_public_names: 2

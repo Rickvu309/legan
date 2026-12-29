@@ -275,6 +275,30 @@ export const WaitsWhileAgentChecked: Story = {
   },
 }
 
+const HUB_GONE = 'Legan chose a hub for this work, but that hub can’t be used for Claude Code now. Choose where it runs, then send it again.'
+
+export const WaitsForAHubThatIsGone: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = session('queued')
+      update(s => ({ hubs: [], hubUses: [], agentRuns: s.agentRuns!.map(run => run.id === RUN ? { ...run, choice: { ...HUB_JOB, reason: 'default_agent' }, queuedCause: 'source_gone', queuedReason: HUB_GONE } : run) }))
+      return to
+    },
+    beforeEach: taking(never),
+  }),
+  decorators: ruled(),
+  name: 'Send to another account, a job that waits for a hub Legan chose says that the hub is gone and goes to an account',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText(HUB_GONE)).toBeVisible()
+    await userEvent.click(await t.findByRole('button', { name: ACTION }))
+    const menu = within(await screen.findByRole('menu'))
+    await expect(menu.queryByRole('menuitem', { name: /hub/ })).toBeNull()
+    await userEvent.click(menu.getByRole('menuitem', { name: /o…e@kestrel/ }))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' }, ifWaiting: true }]))
+  },
+}
+
 export const SendHubJobNowhere: Story = {
   ...page('/workbench', { setup: () => { const to = hubEnded(); update({ hubs: [hubOn(STUDIO.id)], aiSources: [], agentAccounts: ACCOUNTS.filter(one => one.state === 'disconnected') }); return to }, beforeEach: taking(never) }),
   decorators: ruled(),

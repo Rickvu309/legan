@@ -30,7 +30,7 @@ type Outcome = Pick<WorkDelivery, 'state' | 'pullRequest' | 'error' | 'reason'>
 
 const failed = (reason: WorkFailure | 'stopped' | 'delivery_failed', error: string): Outcome => ({ state: 'failed', pullRequest: null, error, reason })
 
-export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason' | 'endedAt'>, delivery: WorkDelivery): Outcome | null {
+export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' | 'reason' | 'claimedAt' | 'endedAt'>, delivery: WorkDelivery): Outcome | null {
   switch (run.state) {
     case 'done':
       if (!run.pullRequest || !belongs(run.pullRequest, delivery)) return failed('pull_request_refused', `The computer reported a pull request that isn’t for ${delivery.repository}, so this doesn’t count as delivered.`)
@@ -39,7 +39,7 @@ export function outcomeOf(run: Pick<RunView, 'state' | 'pullRequest' | 'error' |
     case 'failed':
       return { ...failed('delivery_failed', run.error ?? 'The delivery didn’t finish.'), ...(run.reason && { reason: run.reason }) }
     case 'stopped':
-      return { ...failed('stopped', run.error ?? 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.'), ...(run.reason && { reason: run.reason }) }
+      return { ...failed('stopped', run.error ?? (run.claimedAt ? 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.' : 'The delivery was stopped before it started. Deliver again when you’re ready.')), ...(run.reason && { reason: run.reason }) }
     case 'lost':
       return LIVE.has(delivery.state) ? failed('machine_offline', 'Legan lost contact with the computer during the delivery. Deliver again, and Legan picks up what is already on GitHub.') : null
     default:

@@ -46,7 +46,7 @@ const countOf = ({ files, more = 0 }: { files: readonly string[]; more?: number 
 function gapText(gap: PublicGap): string {
   switch (gap.kind) {
     case 'evidence': return 'The attempt sent no evidence.'
-    case 'checks': return 'No checks were run on this attempt.'
+    case 'checks': return 'No check ran in this build.'
     case 'check': return `The check ${line(gap.name)} ${GAP_CHECK[gap.status]}.`
     case 'check_doubt': return `${line(gap.name)} passed, but its result needed a look.`
     case 'weak_tests': return 'The checks also passed without this change, so the new tests don’t show that it works.'
@@ -110,7 +110,7 @@ export function pullRequestBody(facts: PullRequestFacts): string {
   const after = [
     ...section('Out of scope', words(order.outOfScope)),
     ...section('Files changed', filesText(files, moreFiles)),
-    ...section('Checks', checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check is set up for this repository.'),
+    ...section('Checks', checks.length ? checks.map(({ name, status }) => `- ${line(name)}: **${CHECK[status]}**`).join('\n') : 'No check ran in this build.'),
     ...section('Built from', [
       `- Work order \`${order.key}\`, attempt ${attempt}`,
       traced('Blueprint', blueprint),

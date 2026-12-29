@@ -6,6 +6,7 @@ import { startRemote } from '../../../lib/remote/index.ts'
 import { standInSync } from '../../../lib/remote/testing/sync.ts'
 import { getState } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
+import { downloadFile } from './downloadFile.ts'
 import { DocPage } from './index.ts'
 
 const meta = {
@@ -34,7 +35,7 @@ const timeout = { timeout: 8000 }
 const storageKey = 'legan.drafts.documents.acct_story'
 let server: ReturnType<typeof standInSync>
 
-type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; refuse?: boolean; why?: string }
+type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; denied?: boolean; refuse?: boolean | 'forbidden'; why?: string }
 
 function Page({ setup }: { setup: Setup }) {
   const [ready, setReady] = useState(false)
@@ -48,17 +49,20 @@ function Page({ setup }: { setup: Setup }) {
       const requestId = 'edit-' + at
       return [setup.own ? id : id + '\n' + requestId, { requestId, at: at + 1, baseRev: 1, base: [{ body: saved }], content: entry.content, refused: entry.reason ?? reason }]
     }))))
-    if (setup.full) {
+    if (setup.full || setup.denied) {
       const write = storage.setItem
       storage.setItem = (key, value) => {
-        if (key.startsWith(storageKey)) throw new DOMException('Full', 'QuotaExceededError')
+        if (key.startsWith(storageKey)) throw setup.denied ? new DOMException('Denied', 'SecurityError') : new DOMException('Full', 'QuotaExceededError')
         return write(key, value)
       }
     }
     if (setup.refuse) {
       const send = globalThis.fetch
+      const denied = setup.refuse === 'forbidden'
       globalThis.fetch = async (url, init) => String(url).endsWith(`/documents/${id}/save`)
-        ? Response.json({ error: { code: 'too_large', message: reason } }, { status: 413 })
+        ? denied
+          ? Response.json({ error: { code: 'forbidden', message: 'Not allowed.' } }, { status: 400 })
+          : Response.json({ error: { code: 'too_large', message: reason } }, { status: 413 })
         : send(url, init)
     }
     let live = true
@@ -93,7 +97,7 @@ async function edit() {
   return field
 }
 
-async function copyFrom(button: HTMLElement, text: string, message: string) {
+async function withClipboard(text: string, work: (written: () => string) => Promise<void>) {
   const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
   const command = Object.getOwnPropertyDescriptor(document, 'execCommand')
   let written = ''
@@ -103,10 +107,7 @@ async function copyFrom(button: HTMLElement, text: string, message: string) {
       written = value
     } } })
     Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
-    await userEvent.click(button)
-    await waitFor(() => expect(button).not.toBeInTheDocument())
-    await seen(await notice(message))
-    expect(written).toBe(text)
+    await work(() => written)
   } finally {
     if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
     else Reflect.deleteProperty(navigator, 'clipboard')
@@ -114,6 +115,13 @@ async function copyFrom(button: HTMLElement, text: string, message: string) {
     else Reflect.deleteProperty(document, 'execCommand')
   }
 }
+
+const copyFrom = (button: HTMLElement, text: string, message: string) => withClipboard(text, async written => {
+  await userEvent.click(button)
+  await waitFor(() => expect(button).not.toBeInTheDocument())
+  await seen(await notice(message))
+  expect(written()).toBe(text)
+})
 
 export const ShorterTextSaves: Story = {
   render: page({ own: true }),
@@ -161,7 +169,18 @@ export const CopiedTextCanBeDiscarded: Story = {
 export const CopyCanBeTriedAgain: Story = {
   render: page({ copies: [first] }),
   play: async () => {
-    await copyFrom(await action(copy), '', earlier())
+    await withClipboard('', async () => {
+      await userEvent.click(await action(copy))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Couldn’t copy. Select the text instead.' }))
+      const field = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: 'Earlier edit' })
+      await waitFor(() => expect(field).toHaveFocus())
+      expect(field).toHaveValue(draft)
+      expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(draft)
+      await seen(dialog.getByRole('button', { name: discard }))
+      await userEvent.keyboard('{Escape}')
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await seen(await notice(earlier()))
     await seen(await action(copy))
   },
 }
@@ -186,16 +205,19 @@ export const PictureAloneCanBeDiscarded: Story = {
   },
 }
 
-export const FullStorageNamesTheDocument: Story = {
-  render: page({ full: true }),
+const warnsUntilSaved = (setup: Setup, why: string): Story => ({
+  render: page(setup),
   play: async () => {
     await edit()
-    const warning = await notice(`This browser’s storage is full. Keep this page open until “${title}” is saved.`)
+    const warning = await notice(`${why} Keep this page open until “${title}” is saved.`)
     await userEvent.hover(warning)
     await waitFor(() => expect(server.record('documents', id)?.data?.['body']).toMatchObject([{ text: 'Open at seven!' }]), timeout)
     await seen(warning)
   },
-}
+})
+
+export const FullStorageNamesTheDocument = warnsUntilSaved({ full: true }, 'This browser’s storage is full.')
+export const DeniedStorageNamesTheDocument = warnsUntilSaved({ denied: true }, 'Legan can’t keep your edits in this browser.')
 
 export const KeyboardReturnsToText: Story = {
   render: page({ refuse: true }),
@@ -242,5 +264,32 @@ export const LongTitleAndReasonFit: Story = {
     } finally {
       stack.style.removeProperty('--toast-room')
     }
+  },
+}
+
+async function askToDownload() {
+  const field = await edit()
+  await notice(`“${title}” wasn’t saved. Not allowed.`)
+  void downloadFile(id, undefined, 'docx')
+  const dialog = await screen.findByRole('dialog', { name: 'Download without your unsaved changes?' }, timeout)
+  await seen(within(dialog).getByText('They stay on this page, but won’t be in the file.'))
+  return { field, dialog }
+}
+
+export const DownloadAsksFirst: Story = {
+  render: page({ refuse: 'forbidden' }),
+  play: async () => {
+    const { dialog } = await askToDownload()
+    for (const name of ['Cancel', 'Download']) await seen(within(dialog).getByRole('button', { name }))
+  },
+}
+
+export const DownloadWithoutUnsavedChanges: Story = {
+  render: page({ refuse: 'forbidden' }),
+  play: async () => {
+    const { field, dialog } = await askToDownload()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await expect(field).toHaveTextContent('Open at seven!')
   },
 }

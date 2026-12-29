@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubCaller, HubRefusal, HubRefusalReason, HubUse } from '../../../../shared/index.ts'
-import { accountLine, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, useLabel, usedRows, usedView } from './hubFacts.ts'
+import { STOPPING, accountLine, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, useLabel, usedRows, usedView } from './hubFacts.ts'
 
 const NOW = new Date('2026-12-24T13:20:00.000Z')
 const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -215,4 +215,8 @@ test('removing the computer of a hub says that teammates keep their access and h
 
 test('an account for a form this page does not know serves other tools', () => {
   assert.equal(accountLine({ kind: 'key', form: 'newer_form' as never }), 'API key for other tools')
+})
+
+test('the question before a computer stops using a hub says what happens to work that waits for it', () => {
+  assert.match(STOPPING, /Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account\.$/)
 })

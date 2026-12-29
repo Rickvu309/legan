@@ -14,7 +14,7 @@ const MOST_CHARS = 500
 const MOST_LISTED = 40
 const START = 'start with “Remember:” or “Nhớ:”.'
 const CORRECT = 'correct:'
-const GONE = 'Legan doesn’t remember this any more.'
+const GONE = 'I don’t remember this any more. To have me remember it again, write “Remember:” and the text in the conversation.'
 const NOTHING_BACK = 'I took nothing back. Send “undo” again if you mean what I just remembered.'
 
 const PAUSED = 'remembering is paused. I don’t save new things, but I still use what I remembered before. You can turn it on again in the Bot settings.'
@@ -83,7 +83,7 @@ async function whyNot(tx: Tx, accountId: AccountId, text: string, without: strin
   await lockReading(tx, accountId)
   if (await pausedSince(tx, accountId)) return PAUSED
   if (text.length > MOST_CHARS) return `it is longer than ${MOST_CHARS} characters. Send a shorter one.`
-  return (await hasRoom(tx, accountId, text, without)) ? null : 'I have no room left for more. Delete something I remember first.'
+  return (await hasRoom(tx, accountId, text, without)) ? null : 'I have no room left for more. Delete something I remember in the Bot settings first.'
 }
 
 const newest = async (tx: Queryable, accountId: AccountId, but: string | null): Promise<{ line: string; entry_id: string } | null> => (await tx.query<{ line: string; entry_id: string }>(
@@ -111,7 +111,7 @@ async function takeBack(tx: Tx, accountId: AccountId, entryId: string): Promise<
   const fact = rows[0]
   if (!fact) return NOTHING_BACK
   if (fact.id !== null) {
-    if (!(await hasRoom(tx, accountId, fact.text, fact.now))) return 'I took nothing back, because I have no room for what I remembered before. Delete something I remember first.'
+    if (!(await hasRoom(tx, accountId, fact.text, fact.now))) return 'I took nothing back, because I have no room for what I remembered before. Delete something I remember in the Bot settings first.'
     await tx.query('update bot_facts set closed_at = null, replaced_by = null where id = $1', [fact.id])
     await tx.query('update bot_entries set apart = $2, corrected_from = null, corrected_chars = null where id = $1', [fact.entry_id, fact.key.startsWith(CORRECT) || plainIn(fact.said) !== null])
   }
@@ -140,8 +140,8 @@ export function createFacts({ db, clock }: Pick<Platform, 'db' | 'clock'>, voice
     const repeated = made[0] && rows.find(row => row.entry_id === made[0]?.id)
     if (!old || (made[0] && !repeated)) throw new HttpError(404, 'not_found', GONE)
     if (repeated && old.closed_at && old.replaced_by === repeated.id) return { fact: factOf(repeated), closed: closedOf({ ...old, closed_at: old.closed_at }) }
-    if (old.closed_at || made[0]) throw new HttpError(409, 'already_corrected', 'This was corrected already. Correct the newer one.')
-    if (text === old.text) throw new HttpError(422, 'not_saved', 'I remember exactly this already.')
+    if (old.closed_at || made[0]) throw new HttpError(409, 'already_corrected', 'This was corrected already. Press Cancel to see what I remember now.')
+    if (text === old.text) throw new HttpError(422, 'not_saved', 'I remember exactly this already. Change the text, or press Cancel.')
     const why = text ? await whyNot(tx, accountId, text, old.id) : 'nothing is written. Write what to remember.'
     if (why) throw new HttpError(why === PAUSED ? 409 : 422, why === PAUSED ? 'remembering_paused' : 'not_saved', `I didn’t change this, because ${why}`)
     const now = clock.now()

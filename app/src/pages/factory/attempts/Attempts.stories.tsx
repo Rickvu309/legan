@@ -438,6 +438,17 @@ export const DefaultBranch: Story = scene(() => ({
   attempts: [attempt(1, 'failed', { reason: 'fetch_failed', error: 'The remote origin of github.com/kestrel/client-portal has no default branch now. Set one on its Git server, then build again.' })],
 }))
 
+const INSTALL_ENDED = 'The install command ended with code 1, so no agent started. The command: npm ci\n\nnpm error code EUSAGE\nnpm error package.json and package-lock.json are not in sync.'
+export const FailedOnTheInstall: Story = {
+  ...failed('install_failed', INSTALL_ENDED),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('No agent started. Fix the cause in the repository and push the change, or correct the install command on Studio Mac. Then build again.')).toBeVisible()
+    await expect(within(one.getByRole('region', { name: 'Log of the install command' })).getByText('npm error code EUSAGE')).toBeVisible()
+  },
+}
+export const FailedOnTheInstallOnAPhone: Story = phone('failed-on-the-install')
+
 export const FailedOnTheAccount: Story = {
   ...failed('account_expired', 'Claude Code said the sign-in is over.', { target: THERE }),
   play: async ({ canvasElement }) => {
@@ -652,7 +663,7 @@ export const ChecksNotRun: Story = {
 export const NoChecks: Story = {
   ...scene({ stage: 'review', attempts: [attempt(1, 'done', { evidence: evidence({ checks: [] }) })] }),
   play: async ({ canvasElement }) => {
-    await expect((await card(canvasElement, 1)).getByText('This repository has no checks on Studio Mac, so nothing was tested.')).toBeVisible()
+    await expect((await card(canvasElement, 1)).getByText('No check ran in this build.')).toBeVisible()
   },
 }
 

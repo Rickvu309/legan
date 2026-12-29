@@ -57,10 +57,17 @@ export function savedText(result: NumberedSave, noun: string): string {
   return `Saved version ${n}`
 }
 
+const firstOf = (problems: string): string => {
+  const first = problems.split('; ')[0]!.replace(/\.$/, '')
+  return first.charAt(0).toUpperCase() + first.slice(1)
+}
+
 export function refusalText(error: unknown, action: string): string {
   const refusal = error as Refusal
   if (refusal?.code === 'network') return `Legan can’t be reached right now. Check your connection, then try to ${action} again.`
-  if (refusal?.code === 'document_changed') return 'The document changed just now. Try the restore again.'
+  if (refusal?.code === 'document_changed') return `The document changed just now. Try to ${action} again.`
+  if (refusal?.code === 'not_found') return `Legan couldn’t find this. It may be deleted. ${action === 'save' ? 'Copy your text before you leave this page.' : 'Reload the page to see what is there now.'}`
+  if (refusal?.code === 'invalid_content' && refusal.message) return `Part of this can’t be saved. ${firstOf(refusal.message)}. Change it, then try again.`
   if (refusal?.message && !refusal.wordless) return refusal.message
   return `Could not ${action}. Try again.`
 }

@@ -1,5 +1,20 @@
 import type { BotEntry, Need } from '../../../../shared/index.ts'
 
+type Refused = { status?: number; code?: string; message?: string } | null | undefined
+
+export function whyOf(error: unknown, own = 'Check your connection and try again.'): string {
+  const { status, code, message } = (error as Refused) ?? {}
+  if (code === 'invalid_request') return 'Reload the page, then try again.'
+  return typeof status === 'number' && message ? message : own
+}
+
+export function settingNotSaved(error: unknown): string {
+  const why = whyOf(error, '')
+  if (!why) return 'Couldn’t save this setting'
+  const isPlace = ['not_connected', 'cannot_carry'].includes((error as Refused)?.code ?? '')
+  return `Couldn’t save this setting. ${why}${isPlace ? ' Choose another place.' : ''}`
+}
+
 const CHANNEL: Partial<Record<string, string>> = { telegram: 'Telegram', email: 'Email' }
 
 const KIND_WHY: Partial<Record<string, string>> = {

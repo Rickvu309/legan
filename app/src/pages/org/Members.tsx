@@ -8,6 +8,7 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { dueFields } from '../../lib/issueFields.ts'
 import { canInvite, availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
+import { nameFromAddress } from '../../lib/names/index.ts'
 import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
@@ -51,9 +52,8 @@ const ROLES: PersonRole[] = ['Admin', 'Member', 'Guest']
 const emailRe = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/
 
 const nameFromEmail = (email: string) => {
-  const part = email.split('@')[0]!.split(/[._-]+/).filter(Boolean)
-  const cap = (w: string) => w.charAt(0).toUpperCase() + w.slice(1)
-  return { first: cap(part[0] || email), initials: ((part[0]?.[0] || '') + (part[1]?.[0] || part[0]?.[1] || '')).toUpperCase() }
+  const [first = '', second = ''] = nameFromAddress(email).split(' ')
+  return { first, initials: (first.charAt(0) + (second.charAt(0) || first.charAt(1))).toUpperCase() }
 }
 const joinAnd = (list: readonly (string | undefined)[]) => list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1]
 const inviteAvatar = (email: string) => ({ id: email, name: email, initials: nameFromEmail(email).initials, color: 'var(--external-avatar)' })

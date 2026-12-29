@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { IssueFile } from '../../../../shared/index.ts'
 import { saveDraft, useDraft } from '../drafts.ts'
 import { getState } from '../store.ts'
+import { newRequestId } from '../remote/index.ts'
 import { fileGone } from './fileGone.ts'
 import { createTakenAway } from './takenAway.ts'
 import { useUploads } from './uploads.ts'
@@ -94,9 +95,11 @@ export function clearFiles(at: DraftKey, files: readonly Upload[], sent: readonl
   sayTaken(at, files.filter(file => file.state === 'ready' && sent.some(({ fileId }) => fileId === file.fileId)))
 }
 
-export function moveFiles(from: DraftKey, to: DraftKey): void {
+export function moveFiles(from: DraftKey, to: DraftKey, { unfinished = false }: { unfinished?: boolean } = {}): void {
   if (from === to) return
-  const files = filesIn(from).filter(file => file.error !== UNFINISHED)
+  const all = filesIn(from)
+  const files = all.flatMap(file => file.error !== UNFINISHED ? [file] : unfinished ? [{ ...file, key: newRequestId('upload') }] : [])
+  if (unfinished) for (const file of all) if (file.error === UNFINISHED) removeFile(from, file.key)
   changeFiles(from, () => [], undefined, true)
   for (const file of files) cameFrom.set(file.key, [...(cameFrom.get(file.key) ?? []), from])
   for (const file of files) {
@@ -116,7 +119,7 @@ export async function nameGone(key: DraftKey, saved: string): Promise<void> {
   }))
 }
 
-export function useKeptUploads(draft: DraftKey): Omit<Uploads, 'clear'> & { clear: (sent?: readonly IssueFile[]) => void; moveTo: (draft: DraftKey) => void } {
+export function useKeptUploads(draft: DraftKey): Omit<Uploads, 'clear'> & { clear: (sent?: readonly IssueFile[]) => void; moveTo: (draft: DraftKey, also?: Parameters<typeof moveFiles>[2]) => void } {
   const key = filesKey(draft)
   const [saved] = useDraft(key)
   const now = useSyncExternalStore(listen, () => JSON.stringify(filesOf(key, saved)))
@@ -124,7 +127,7 @@ export function useKeptUploads(draft: DraftKey): Omit<Uploads, 'clear'> & { clea
   const checked = useSyncExternalStore(listen, () => seen)
   useEffect(() => { void nameGone(key, saved) }, [key, saved, checked])
   const uploads = useUploads({ kept: { files, remove: id => removeFile(key, id), change: (fn, file) => changeFiles(key, fn, file) } })
-  const moveTo = useCallback((next: DraftKey) => moveFiles(key, filesKey(next)), [key])
+  const moveTo = useCallback((next: DraftKey, also?: Parameters<typeof moveFiles>[2]) => moveFiles(key, filesKey(next), also), [key])
   return { ...uploads, clear: sent => clearFiles(key, files, sent), moveTo }
 }
 

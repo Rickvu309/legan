@@ -423,11 +423,11 @@ export function groupDefaults(grouping: string, g: { key: string }): { status?: 
   }
 }
 
-export function moveToGroup(id: string, grouping: string, key: string): void {
+export function moveToGroup(ids: readonly string[], grouping: string, key: string): void {
   const setters = { status: setStatus, priority: setPriority, assignee: setAssignee, project: setProject } as Partial<Record<string, Setter>>
   const set = setters[grouping]
   if (!set) return
-  set([id], ['assignee', 'project'].includes(grouping) && key === 'none' ? null : key)
+  set(ids, ['assignee', 'project'].includes(grouping) && key === 'none' ? null : key)
 }
 
 const DUE_RULES: Record<string, string> = { week: 'week', overdue: 'overdue', month: 'month', january: 'month', before: 'month' }

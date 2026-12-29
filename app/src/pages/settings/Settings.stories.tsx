@@ -67,6 +67,37 @@ export const SettingsAppearance: Story = {
   },
 }
 export const SettingsAccount: Story = { ...page('/settings/account'), name: 'Account' }
+export const SettingsAccountData: Story = {
+  ...page('/settings/account'),
+  name: 'Account, how to ask about your data',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const search = await c.findByRole('textbox', { name: 'Search settings' })
+    const nav = within(c.getByRole('navigation', { name: 'Settings sections' }))
+    for (const words of ['delete my account', 'export my data']) {
+      await userEvent.clear(search)
+      await userEvent.type(search, words)
+      await expect(nav.getByRole('link', { name: 'Profile' })).toBeVisible()
+    }
+    await userEvent.clear(search)
+    await expect(c.getByText('Your data')).toBeVisible()
+    await expect(c.getByRole('link', { name: 'support@legan.app' })).toHaveAttribute('href', 'mailto:support@legan.app')
+  },
+}
+export const SettingsPictureWords: Story = {
+  ...page('/settings/account'),
+  name: 'Color and logo rows promise only what they offer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('heading', { level: 1, name: 'Profile' })
+    await expect(c.getByText('Avatar color')).toBeVisible()
+    await expect(c.queryByText('Profile picture')).toBeNull()
+    navigate('/settings/workspace')
+    await c.findByRole('heading', { level: 1, name: 'Workspace' })
+    await expect(c.getByText('Logo')).toBeVisible()
+    await expect(c.queryByText(/Recommended size/)).toBeNull()
+  },
+}
 export const Settings: Story = { ...page('/settings/workspace'), name: 'Workspace' }
 
 const workspaceWithZone = (timeZone: string): Story => ({
@@ -236,6 +267,56 @@ export const SettingsMemberChangedMeanwhile: Story = {
   },
 }
 export const SettingsImport: Story = { ...page('/settings/import'), name: 'Import' }
+const showImportError = async (canvasElement: HTMLElement) => {
+  const card = within(await within(canvasElement).findByRole('region', { name: 'Import from' }))
+  const input = card.getByLabelText('Choose a CSV file')
+  const choose = card.getByRole('button', { name: 'Choose file' })
+  await expect(choose).not.toHaveAttribute('aria-describedby')
+  await userEvent.upload(input, new File([new Uint8Array([0xea])], 'bad.csv', { type: 'text/csv' }))
+  const error = await card.findByRole('alert')
+  await expect(error).toBeVisible()
+  await expect(error).toHaveTextContent(/Legan can’t read the letters.*CSV UTF-8.*choose the new file[.]$/)
+  await expect(choose).toHaveAttribute('aria-describedby', error.id)
+  await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  return input
+}
+
+export const SettingsImportEncodingError: Story = {
+  ...page('/settings/import'),
+  name: 'Import, the file has unreadable letters',
+  play: async ({ canvasElement }) => { await showImportError(canvasElement) },
+}
+
+export const SettingsImportRetry: Story = {
+  ...page('/settings/import'),
+  name: 'Import, choosing a readable file clears the error',
+  play: async ({ canvasElement }) => {
+    const input = await showImportError(canvasElement)
+    const blocked = new File(['Title'], 'blocked.csv', { type: 'text/csv' })
+    blocked.arrayBuffer = async () => { throw new Error('Mock browser detail') }
+    await userEvent.upload(input, blocked)
+    await expect(await within(canvasElement).findByText('Legan couldn’t open this file. Choose it again.')).toHaveAttribute('role', 'alert')
+    await expect(screen.queryByText(/Mock browser detail/)).toBeNull()
+    await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+    await userEvent.upload(input, new File(['Title,Team\nWrite a brief,ADV'], 'good.csv', { type: 'text/csv' }))
+    const c = within(canvasElement)
+    await c.findByRole('button', { name: 'Start import' })
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
+
+export const SettingsImportRowNumbers: Story = {
+  ...page('/settings/import'),
+  name: 'Import, a skipped row has its number from the spreadsheet, empty rows counted',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['\nTitle,Team\n\nWrite a brief,NONE\n,ADV'], 'briefs.csv', { type: 'text/csv' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Review skipped rows' }))
+    await c.findByText('Unknown team')
+    await expect([...canvasElement.querySelectorAll('.s-rrow')].map(row => row.textContent)).toEqual(['4Write a briefUnknown team', '5UntitledMissing title'])
+  },
+}
+
 export const SettingsImportCreationDates: Story = {
   ...page('/settings/import/map', {
     setup: () => {
@@ -714,7 +795,16 @@ export const SettingsPreferences: Story = {
     await expect(link).toHaveAttribute('href', '//task.legan.app/app/unsent')
   },
 }
-export const SettingsNotifications: Story = { ...page('/settings/notifications'), name: 'Notifications' }
+export const SettingsNotifications: Story = {
+  ...page('/settings/notifications'),
+  name: 'Notifications',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('switch', { name: 'Agent needs you' })
+    await expect(c.getByText('An agent asked a question, couldn’t finish or lost contact with your computer.')).toBeVisible()
+    await expect(c.getByRole('switch', { name: 'Work finished' })).toBeVisible()
+  },
+}
 export const SettingsGmail: Story = { ...page('/settings/connections/gmail'), name: 'Gmail' }
 export const SettingsIntegrationsOneStyle: Story = {
   ...page('/settings/connections'),

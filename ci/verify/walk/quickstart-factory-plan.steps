@@ -1,0 +1,89 @@
+note setup: every name below is the one on docs.legan.app/software-factory/quickstart, part one. The account and its computer are the ones of quickstart-office.steps, and it may not build yet
+{live} note setup: drive with --site for legan.app, --app for office and factory, and the session file that quickstart-office.steps wrote
+note setup: before this file, on the connected computer: ~/.legan/bin/legan repo add . --install "npm ci" --check "npm test"
+address factory
+{local} note not proved here: the path ~/.legan/bin/legan. The command runs from this checkout, under the stack's own LEGAN_HOME
+note walk step 1: Open the Factory
+open /
+find heading Factory is off
+shot factory-is-off
+click switch Enable Factory
+find-no heading Factory is off
+see No projects yet
+find-no link ~Requirements
+shot no-projects-yet
+note walk step 2: Create a project
+click button New project
+fill textbox Project name = Desk list
+click button Create project
+url /factory/
+drawn
+find link Home
+find link ~Requirements
+find-no button Settings, back to the main menu
+shot project-home
+note walk step 3: Connect your computer. It is connected from the Office quickstart, so the page goes on; the way to the window is looked at and closed
+click link Settings
+click link Computers
+drawn
+see Verify computer
+click button Add computer
+find dialog Add computer
+find radio macOS / Linux
+click button Done
+find-no dialog Add computer
+note walk step 4: Add your repository. The command ran before this file
+server computers has "install":"npm ci"
+note walk step 5: Write the requirement
+click button Settings, back to the main menu
+click link ~Requirements
+click button ~Add a feature
+url /requirement/REQ-1
+fill textbox Requirement title = New contributors can run the tests
+click textbox Text
+type A new contributor can install the project and run its tests from the README.
+fill textbox Add a criterion = The README has a section called Run the tests
+press Enter
+type The section has the commands that install the packages and run the tests
+see Saved
+server requirements has New contributors can run the tests
+server requirements has The section has the commands that install the packages and run the tests
+shot requirement
+note walk step 6: Write the blueprint
+click button ~New blueprint
+find dialog New blueprint
+value textbox Blueprint title = New contributors can run the tests
+fill textbox Description = Add one section to the README, after the introduction.
+press Enter
+type Take the commands from the project's own package file. Change nothing else.
+click button Create blueprint
+find-no dialog New blueprint
+click link ~Open BP-1
+url /blueprint/BP-1
+drawn
+note walk step 7: Approve it
+click button Approve
+see Approved revision 1
+shot approved
+note walk step 8: Make the work order
+click button ~New work order
+find dialog New work order
+value textbox Work order title = New contributors can run the tests
+value textbox Criterion 1 = The README has a section called Run the tests
+value textbox Criterion 2 = The section has the commands that install the packages and run the tests
+fill textbox Description = {stand-in:work:good} Add the section to the README as the blueprint says.
+find-no button Repository
+shot new-work-order
+click button Create work order
+find-no dialog New work order
+note walk step 9: Mark it ready
+click button Blueprints, back to the main menu
+click link ~Work orders
+click rowheader ~WO-1
+url /work-order/WO-1
+drawn
+click button Mark ready
+server workOrders has "stage":"ready"
+find button Build
+see Building isn’t open for your account yet.
+shot ready-and-build-is-grey

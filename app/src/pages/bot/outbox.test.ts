@@ -59,6 +59,14 @@ test('a lost connection sends the same message again under the same id', async (
   assert.deepEqual([states(), repeats(), kept()], [[], 1, []])
 })
 
+test('a message that is too long, or has too many files, says how much fits', async () => {
+  const { outbox } = box(() => Promise.reject(Object.assign(refusal(400, 'That didn’t work.'), { code: 'invalid_request' })))
+  outbox.start()
+  outbox.send('One', [], null)
+  await settle()
+  assert.equal(outbox.get()[0]!.why, 'A message can have up to 20,000 characters and 10 files. Edit it, then send it again.')
+})
+
 test('a refused message says why, does not hold up the next one, and goes when asked', async () => {
   let refuse = true
   const { outbox, states, sent } = box(({ text }) => (refuse && text === 'One' ? Promise.reject(refusal(404, 'A file is gone.')) : Promise.resolve({ stored: true })))

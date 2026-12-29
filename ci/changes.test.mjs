@@ -512,3 +512,19 @@ test('run.mjs parses its arguments before it runs anything', () => {
     assert.deepEqual([r.status, r.stdout], [2, ''], args.join(' '))
   }
 })
+
+test('the guide jobs run for every app script the guide imports, directly or through another one', () => {
+  const ROOT = join(import.meta.dirname, '..')
+  const found = new Set()
+  const follow = file => {
+    for (const [, name] of readFileSync(join(ROOT, file), 'utf8').matchAll(/from '(\.[^']+\.mjs)'/g)) {
+      const path = join(file, '..', name)
+      if (!path.startsWith('app/scripts/') || found.has(path)) continue
+      found.add(path)
+      follow(path)
+    }
+  }
+  for (const file of globSync('docs-site/scripts/*.mjs', { cwd: ROOT })) follow(file)
+  assert.deepEqual([...found].sort(), ['app/scripts/chrome.mjs', 'app/scripts/heavy-slot.mjs', 'app/scripts/page-request.mjs'])
+  for (const path of found) assertSelects([path], withDocs(appEverything))
+})

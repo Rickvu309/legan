@@ -1,0 +1,6 @@
+metadata:
+  purpose: Prepares CSV cells and downloaded text for spreadsheets.
+layer: platform
+public: [csv.ts]
+dependencies: []
+max_public_names: 2

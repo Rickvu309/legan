@@ -5,9 +5,10 @@ import type { AppState } from '../store.ts'
 type Patch = Partial<AppState>
 import { AGENT_IDS } from '../agent/computer.ts'
 import { LOGIN, workspaceAddress } from '../address.ts'
+import { nameFromAddress } from '../names/index.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
-import { createApi, refusedForNow } from './api.ts'
+import { cameWithoutWords, createApi, refusedForNow } from './api.ts'
 import { createSaver, stillChecking } from './documents.ts'
 import type { SaveEvent, Saver } from './documents.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
@@ -200,11 +201,6 @@ function initialsOf(name: string): string {
   return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1]?.[0] : '')).toUpperCase() || 'ME'
 }
 
-function nameFrom(email: unknown): string {
-  const local = String(email || '').split('@')[0] || 'Me'
-  return local.charAt(0).toUpperCase() + local.slice(1)
-}
-
 export async function startRemote({
   fetch = globalThis.fetch.bind(globalThis),
   EventSource = globalThis.EventSource,
@@ -279,7 +275,7 @@ export async function startRemote({
     if (target !== where.pathname + where.search + where.hash) replaceAddress(target)
   }
   moveTo(answer.workspace.slug)
-  const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email }
+  const info = { name: nameFromAddress(account.email), workspace: answer.workspace.name, email: account.email }
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
@@ -320,7 +316,7 @@ export async function startRemote({
     if (!out.ok) {
       if (out.status === 401) sessionOver?.(loginAddress(here()))
       const error = (body as RefusalBody | null)?.error ?? {}
-      return { ok: false, code: error.code ?? `http_${out.status}`, message: error.message ?? '', suggestion: error.suggestion ?? null }
+      return { ok: false, code: error.code ?? `http_${out.status}`, message: cameWithoutWords(error.code) ? '' : error.message ?? '', suggestion: error.suggestion ?? null }
     }
     const next = (body as { workspace: { slug: string, name: string } }).workspace
     const initials = next.name === workspace!.name ? workspace!.initials : initialsOf(next.name)

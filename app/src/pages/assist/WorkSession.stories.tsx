@@ -207,6 +207,26 @@ export const SessionStepsOpenStill: Story = {
   name: 'Session finished, steps open, still',
   decorators: [Story => <OpenWorkedFor><Story /></OpenWorkedFor>],
 }
+const answerEnds = (runId: string, line: string) => update(s => ({
+  agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
+    ...x,
+    activities: x.activities.map((a): Activity => a.id === runId + '-end' ? { ...a, body: `${a.body}\n\n${line}` } : a),
+  } : x),
+}))
+const TOO_LONG_NAMED = 'Legan didn’t read “Factory rules 2025” and “Long An site survey”, because there was too much text for this work.'
+export const SessionNamesUnread: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession()
+    answerEnds('run-story-1', TOO_LONG_NAMED)
+    return to
+  } }),
+  name: 'Session names the documents that did not fit',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG_NAMED)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
+  },
+}
 export const SessionFollowUp: Story = { ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }), name: 'Session with a follow-up' }
 const pushStep = (n: number, label: string, detail: string) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
@@ -439,6 +459,21 @@ export const SessionRerun: Story = {
     const t = within(thread(canvasElement))
     const line = await t.findByText(/^First try finished at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/)
     await expect(line).toBeVisible()
+  },
+}
+
+const TOO_LONG = 'Legan left one or more documents out of this work, because there was too much text.'
+export const SessionRerunLeftOut: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = codeSession({ runs: 2, rerun: true })
+    answerEnds('run-story-2', TOO_LONG)
+    return to
+  } }),
+  name: 'Session ran again and says that documents were left out',
+  play: async ({ canvasElement }) => {
+    const line = await within(thread(canvasElement)).findByText(TOO_LONG)
+    await expect(line).toBeVisible()
+    await expect(line.tagName).toBe('P')
   },
 }
 
@@ -842,6 +877,32 @@ export const SessionLost: Story = {
     await expect(computersLink(block)).toBeVisible()
     await expect(within(block).queryAllByRole('button')).toHaveLength(0)
     await expect(endActions(canvasElement)).toEqual([])
+  },
+}
+
+const lostOnDesk = (stopRequested: boolean) => update({
+  computers: [{ ...DESK_MAC, status: 'offline' }],
+  agentRuns: [{ ...chosenRun('run-story-2', 'lost', undefined), stopRequested, lostWhile: stopRequested ? 'stopping' : 'running' }],
+})
+export const SessionLostStop: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2, lost: true, computer: 'offline' })
+      lostOnDesk(false)
+      return to
+    },
+    beforeEach: () => {
+      scriptRuns(hosted({ stop: async runId => { lostOnDesk(true); return { id: runId, state: 'lost' } } }))
+      return () => scriptRuns(null)
+    },
+  }),
+  name: 'Session lost contact, then stopped',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const block = within((await t.findByText('Lost contact with “Bàn làm việc”')).closest<HTMLElement>('.ses-end')!)
+    await userEvent.click(await block.findByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(block.getByText('It stops when Bàn làm việc is back.')).toBeVisible())
+    await expect(block.queryByRole('button', { name: 'Stop' })).toBeNull()
   },
 }
 
@@ -1556,7 +1617,7 @@ const HUB_ENDS: [string, string, RegExp, string][] = [
   ['hub_left', 'Bàn làm việc stopped using the hub on Desktop', /^Connect it again in Router/, 'This computer no longer uses the hub on Desktop.'],
   ['hub_no_account', 'The hub on Desktop has no account for this work or this model', /^On the hub’s computer, turn on or add an account for Claude Code that has this model, then try again\. Or choose another account in Router and start a new chat\.$/, 'No account on the hub on Desktop answers this kind of request or this model.'],
   ['hub_account_refused', 'The provider refused the account on the hub on Desktop', /^Check the key on the hub’s computer/, 'The provider refused the account that the hub on Desktop used.'],
-  ['plan_limit', 'Every account on the hub on Desktop is at its limit', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
+  ['plan_limit', 'Limit reached on the hub on Desktop', /^Try again then, or choose another account in Router and start a new chat/, 'Every account on the hub that you may use rests.'],
 ]
 
 const hubEnded = (reason: string) => {

@@ -6,7 +6,7 @@ import { updateStep } from './fold.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
 
 export type ToChoose = { agent: AgentId; computer: string }
-type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; toChoose?: () => ToChoose | null; unsent?: boolean }
+type Asked = { kind: WorkKind; agent: AgentId; source: Placed['source']; computers: readonly Pick<SourceComputer, 'state'>[]; left?: string | undefined; byItself?: boolean; toChoose?: () => ToChoose | null; unsent?: boolean }
 type Said = { cause: QueuedCause; text: string }
 
 export const AGENT_UNKNOWN = {
@@ -60,7 +60,7 @@ export const computersPage = (kind: WorkKind): string => (IN_THE_FACTORY.has(kin
 
 export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind === 'test'
 
-const LOGIN = '~/.legan/bin/legan account login'
+export const LOGIN = '~/.legan/bin/legan account login'
 
 const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string) => Said> = {
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
@@ -92,7 +92,7 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
   return { cause: 'computer_full', text: `Waiting for “${computer}”. ${ahead === 0 ? 'This is next.' : ahead === 1 ? '1 job is ahead.' : `${ahead} jobs are ahead.`}` }
 }
 
-export function saysWaiting({ state, computer, version = null, unchecked, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, toChoose, unsent = false }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, byItself = false, toChoose, unsent = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
   if (state === 'choose') return {
@@ -116,7 +116,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   if (!computers.length) return { cause: 'no_computer', text: `No computer is connected yet. Connect one in ${page}, and the work begins.` }
   if (isHubKey(source) && !can(agent, 'hub')) return { cause: 'source_gone', text: `${nameOf(agent)} can’t use a hub yet. Choose another account for it, then send this again.` }
   if (left) return { cause: 'source_gone', text: `Your computer no longer uses ${left}. Ask its owner for a new code, or choose where this work runs, then send it again.` }
-  if (isHubKey(source)) return { cause: 'source_gone', text: `The hub this work was sent to can’t be used for ${nameOf(agent)} now. Choose where it runs, then send it again.` }
+  if (isHubKey(source)) return { cause: 'source_gone', text: `${byItself ? 'Legan chose a hub for this work, but that hub' : 'The hub this work was sent to'} can’t be used for ${nameOf(agent)} now. Choose where it runs, then send it again.` }
   if (isAddress(source)) return { cause: 'source_gone', text: `${name ? `“${name}”` : 'The AI chosen for this work'} isn’t on a computer that can do this work now. ${builds ? 'Choose another AI, then build again.' : 'Add it there again, or send this to another account.'}` }
   if (source !== null) return { cause: 'source_gone', text: `The ${nameOf(agent)} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or ${builds ? 'choose another account, then build again' : 'send this to another account'}.` }
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }

@@ -1,0 +1,7 @@
+metadata:
+  purpose: What a workspace's name and address must look like, with the sentence for each, for the sign-up screens and for Settings.
+layer: platform
+public: [index.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 5

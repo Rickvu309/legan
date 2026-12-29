@@ -295,7 +295,7 @@ test('hostile Markdown is refused with a reason', () => {
   refuse('[a]'.repeat(100_000), 'report.md: line 1 takes a paragraph past 500 square brackets')
   refuse('_*'.repeat(20_000), 'report.md: line 1 takes a paragraph past 500 unescaped * _ ~ characters')
   refuse('a\n' + '**a_'.repeat(1_000), 'report.md: line 2 takes a paragraph past 500 unescaped * _ ~ characters')
-  refuse(Array.from({ length: 20_001 }, (_, i) => `p${i}`).join('\n\n'), 'document is too long: at most 20000 items')
+  refuse(Array.from({ length: 20_001 }, (_, i) => `p${i}`).join('\n\n'), 'document is too long: at most 20,000 items')
 })
 
 test('hostile Markdown is refused before the parser, in work that grows in step with its size', () => {
