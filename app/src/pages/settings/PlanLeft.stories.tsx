@@ -24,8 +24,8 @@ const HOUR = 60
 const DAY = 24 * HOUR
 const left = (window: string, used: number, resets: number, reported: number): PlanWindow => ({ window, used, resetsAt: at(resets), reportedAt: at(reported) })
 
-const shows = (windows: Record<string, PlanWindow[]>, accounts = [CLAUDE, CODEX]): Story => page('/router', {
-  setup: () => update({ computers: [LAPTOP], agentAccounts: accounts, agentRuns: [] }),
+const shows = (windows: Record<string, PlanWindow[]>, accounts = [CLAUDE, CODEX], computer = LAPTOP): Story => page('/router', {
+  setup: () => update({ computers: [computer], agentAccounts: accounts, agentRuns: [] }),
   now: atClock(STORY_NOW),
   beforeEach: () => {
     const before = planCalls.left
@@ -78,5 +78,18 @@ export const OnAPhone: Story = {
     const { doc } = await frameReady(canvasElement, 'pages-router-left--what-is-left', found => /62% of/.test(found.querySelector('.s-page')?.textContent ?? ''))
     const body = doc.querySelector('.s-panel')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+  },
+}
+
+export const GrokBuildHasNoShare: Story = {
+  name: 'Grok Build shows no share of its plan',
+  ...shows({ [CLAUDE.source!]: [left('five_hour', 38, 90, -10)], 'grok/mark/one': [left('five_hour', 0, 90, -10)] }, [CLAUDE, { ...CLAUDE, id: 'laptop-grok', agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', source: 'grok/mark/one' }],
+    { ...LAPTOP, os: 'Ubuntu 24.04', agents: [...LAPTOP.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }),
+  play: async ({ canvasElement }) => {
+    await expect((await lines(canvasElement)).filter(line => /left/.test(line))).toEqual([`62% of the five-hour window left. Resets at ${clock(90)}. As of ${clock(-10)}.`])
+    const row = within(canvasElement).getByText('Grok Build').closest<HTMLElement>('.setlist-row')!
+    await expect(row).toHaveTextContent('grok.com account')
+    await expect(row).not.toHaveTextContent(/left|reported|%/)
+    await expect(within(row).queryByRole('progressbar')).toBeNull()
   },
 }

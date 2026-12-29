@@ -34,7 +34,7 @@ export function ComputerRows() {
 }
 
 export function ComputerState({ computer }: { computer: ComputerRecord }) {
-  const { tone, label } = computerMark(computer, useAccounts())
+  const { tone, label } = computerMark(computer, useAccounts(), useStore(s => s.agentAccounts))
   return <State tone={tone}>{label}</State>
 }
 
