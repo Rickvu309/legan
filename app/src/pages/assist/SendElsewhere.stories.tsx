@@ -249,6 +249,32 @@ export const WaitsBesideAnotherPersonsHub: Story = {
   },
 }
 
+const STILL_CHECKING = 'Grok Build on “Office desktop” isn’t ready yet. Legan is still checking it there, and then the work begins.'
+
+export const WaitsWhileAgentChecked: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = session('queued')
+      update(s => ({
+        agentRuns: s.agentRuns!.map(run => run.id === RUN ? { ...run, agent: 'grok', choice: { ...run.choice!, source: 'grok/mark/one', label: 'grok.com account' }, queuedCause: 'chosen_not_ready', queuedReason: STILL_CHECKING } : run),
+        agentSessions: s.agentSessions.map(one => one.id === ID ? { ...one, agent: 'grok', runs: one.runs.map(run => ({ ...run, agent: 'grok' })) } : one),
+      }))
+      return to
+    },
+    beforeEach: taking(never),
+  }),
+  decorators: ruled(),
+  name: 'Send to another account, a job that waits for a check can be stopped or sent to another agent',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByText(STILL_CHECKING)).toBeVisible()
+    await expect(within(canvasElement).getByRole('button', { name: 'Stop responding' })).toBeVisible()
+    await userEvent.click(await t.findByRole('button', { name: ACTION }))
+    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /o…e@kestrel/ }))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: { source: 'claude/mark/two' }, ifWaiting: true }]))
+  },
+}
+
 export const SendHubJobNowhere: Story = {
   ...page('/workbench', { setup: () => { const to = hubEnded(); update({ hubs: [hubOn(STUDIO.id)], aiSources: [], agentAccounts: ACCOUNTS.filter(one => one.state === 'disconnected') }); return to }, beforeEach: taking(never) }),
   decorators: ruled(),
@@ -450,6 +476,27 @@ const outside = (ready: boolean) => {
   return path
 }
 const outsideLabel = () => `Run with ${anyAgent('outsideText')}`
+
+export const SendGrokAtLimit: Story = {
+  ...page('/workbench', { setup: () => {
+    const path = session('failed')
+    update(s => ({
+      agentRuns: s.agentRuns!.map(run => ({ ...run, agent: 'grok', limit: undefined, choice: { ...run.choice!, source: 'grok/mark/one' } })),
+      agentSessions: s.agentSessions.map(one => one.id !== ID ? one : {
+        ...one, agent: 'grok', runs: [{ id: RUN, state: 'failed', agent: 'grok', reason: 'plan_limit', startedAt: ago(9), endedAt: ago(4) }],
+        activities: one.activities.map(a => a.type === 'error' ? { ...a, body: 'Grok Build usage limit reached.' } : a),
+      }),
+    }))
+    return path
+  }, beforeEach: taking(never) }),
+  decorators: ruled(),
+  name: 'Send to another account, Grok Build at its limit says that nobody knows when it ends',
+  play: async ({ canvasElement }) => {
+    const thread = await threadOf(canvasElement)
+    await expect(await thread.findByText('Stopped at your plan’s limit')).toBeVisible()
+    await expect(thread.getByText('Legan doesn’t know when it ends.')).toBeVisible()
+  },
+}
 
 export const SendOutsideWork: Story = {
   ...page('/workbench', { setup: () => outside(true), beforeEach: taking(never) }),

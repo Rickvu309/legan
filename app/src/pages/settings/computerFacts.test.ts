@@ -4,10 +4,12 @@ import * as facts from './computerFacts.ts'
 import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
+import { sourcesOf } from '../../lib/accounts/accountStates.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
-import { agentsShown, computerLine, firstShowing, folderWords, unusedSignIn, checkWords, computerMark, givenName, problemsFirst, notTakenWords, problemState, repositoryName, unreadyState, updateWords } from './computerFacts.ts'
+import { agentsShown, computerLine, firstShowing, folderWords, unusedSignIn, checkWords, computerMark, givenName, problemsFirst, notTakenWords, problemState, repositoryName, seenLine, unreadyState, updateWords } from './computerFacts.ts'
 import { givenAgents } from './givenAgents.ts'
 import { sandboxSteps } from '../../lib/agent/fixes.ts'
+import { recentText } from '../../lib/when.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
 const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
@@ -65,6 +67,35 @@ test('an offline computer shows when it was seen and none of its details', () =>
   assert.equal(line(offline), 'Last seen 2 days ago. Wake it, or start Legan on it again.')
   assert.equal(line({ ...offline, pausedAt: mac.lastSeenAt }), 'Paused. Last seen 2 days ago.')
   assert.equal(line({ ...offline, lastSeenAt: null }), 'Not connected yet')
+})
+
+const fiveMinutes = new Date(Date.now() - 5 * 60_000).toISOString()
+const beside = (changes: Partial<Computer>) => {
+  const computer = { ...mac, lastSeenAt: fiveMinutes, ...changes }
+  return [seenLine(computer, { seen: recentText(computer.lastSeenAt) ?? '', list: [] }), computerMark(computer, []).label]
+}
+const away = { status: 'offline', lastSeenAt: new Date(Date.now() - 62 * 60_000).toISOString() } as const
+const signedOut = { agents: [{ ...claude, problem: 'signed_out' }, { ...codex, problem: 'signed_out' }] }
+
+test('an online computer never says when it was last seen, and says that it is online only where its state says something else', () => {
+  assert.deepEqual(beside({}), ['', 'Online'])
+  assert.deepEqual(beside({ lastSeenAt: null }), ['', 'Online'])
+  assert.deepEqual(beside({ os: 'Windows 11' }), ['Legan doesn’t start work on Windows yet.', 'Online'])
+  assert.deepEqual(beside(signedOut), ['Online.', 'Not ready'])
+  assert.deepEqual(beside({ ...signedOut, os: 'Windows 11' }), ['Online. Legan doesn’t start work on Windows yet.', 'Not ready'])
+  assert.deepEqual(beside({ pausedAt: fiveMinutes }), ['Online. Paused for new work.', 'Paused'])
+})
+
+test('a computer that isn’t online says when it was last seen, or that it never connected', () => {
+  assert.deepEqual(beside(away), ['Last seen 1 hour ago.', 'Offline'])
+  assert.deepEqual(beside({ ...away, pausedAt: fiveMinutes }), ['Last seen 1 hour ago. Paused for new work.', 'Offline'])
+  assert.deepEqual(beside({ ...away, os: 'Windows 11' }), ['Last seen 1 hour ago. Legan doesn’t start work on Windows yet.', 'Offline'])
+  assert.deepEqual(beside({ ...away, lastSeenAt: null }), ['Not connected yet.', 'Offline'])
+})
+
+test('a computer that may be an earlier one asks about that beside its state, online or not', () => {
+  const sameAs = { id: 'mach_b', lastSeenAt: fiveMinutes, holds: true, hub: false }
+  for (const more of [{}, away, { pausedAt: fiveMinutes }]) assert.equal(beside({ sameAs, ...more })[0], 'Is this the same computer?')
 })
 
 test('only a computer that can take work now has the green mark', () => {
@@ -298,4 +329,40 @@ test('adding a computer names the agents available to install', () => {
   whenAble('documents', () => facts.installAdvice(),
     'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.',
     'Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
+})
+
+const deskWith = (...agents: [string, string?][]): Computer => ({ ...mac, id: 'desk', name: 'Desk', os: 'Ubuntu 24.04', agents: agents.map(([id, problem]) => ({ id, name: id, version: '1.0.0', model: null, ...(problem && { problem }) })) })
+const onDesk = (agent: string, state: string, method = agent === 'grok' ? 'grok.com' : 'claude.ai') => ({ ...account, id: `desk-${agent}`, machine: 'desk', agent, method, state, source: `${agent}/mark/one` }) as AgentAccount
+
+test('sign-in commands stay folded while every agent of a computer is still being checked, and by hand all of them show', () => {
+  const desk = deskWith(['claude', 'unchecked'], ['codex', 'missing'], ['grok', 'unchecked'])
+  assert.equal(facts.commandsByItself(desk, []), null)
+  assert.deepEqual(facts.commandsFor(desk, []), ['claude', 'grok'])
+})
+
+test('Claude Code signed out, and Grok Build signed out before and now unchecked: only the command for Claude Code opens by itself, and by hand both show', () => {
+  const desk = deskWith(['claude', 'signed_out'], ['codex', 'missing'], ['grok', 'unchecked'])
+  const accounts = [onDesk('claude', 'signed_out'), onDesk('grok', 'signed_out')]
+  assert.equal(facts.asksSignIn(sourcesOf([desk], accounts)), true)
+  assert.deepEqual(facts.commandsByItself(desk, accounts), ['claude'])
+  assert.deepEqual(facts.commandsFor(desk, accounts), ['claude', 'grok'])
+})
+
+test('only an agent that is still being checked is left out of the commands that open by themselves', () => {
+  for (const problem of [undefined, 'signed_out', 'expired', 'outdated', 'sandbox']) {
+    const desk = deskWith(['claude', problem], ['codex', 'missing'])
+    assert.deepEqual([facts.commandsByItself(desk, []), facts.commandsFor(desk, [])], [['claude'], ['claude']], problem)
+  }
+  const none = deskWith(['claude', 'missing'], ['codex', 'missing'])
+  assert.deepEqual([facts.commandsByItself(none, []), facts.commandsFor(none, [])], [[], []])
+  const key = [onDesk('claude', 'expired', 'api_key')]
+  assert.deepEqual(facts.commandsFor(deskWith(['claude', 'signed_out'], ['codex', 'missing']), key), [])
+})
+
+test('an account asks for a sign-in while its agent is still being checked only if its sign-in had ended before', () => {
+  const asks = (state: string, problem?: string, method?: string) => facts.asksSignIn(sourcesOf([deskWith(['claude', problem])], [onDesk('claude', state, method)]))
+  for (const state of ['signed_out', 'expired']) assert.deepEqual([asks(state), asks(state, 'unchecked')], [true, true], state)
+  for (const state of ['ready', 'disconnected', 'changed', 'unknown']) assert.deepEqual([asks(state), asks(state, 'unchecked')], [false, false], state)
+  assert.deepEqual([asks('expired', undefined, 'api_key'), asks('expired', 'unchecked', 'api_key')], [false, false])
+  assert.equal(facts.asksSignIn([]), true)
 })

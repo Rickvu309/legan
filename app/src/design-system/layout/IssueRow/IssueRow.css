@@ -26,11 +26,13 @@ button.issue-tags:hover .chip { background: var(--hover-control); color: var(--h
 .issue-owner { margin-left: var(--space-1); border-radius: 50%; }
 button.issue-owner:hover { box-shadow: 0 0 0 3px var(--hover-control); }
 .issue-unassigned { width: 18px; height: 18px; border-radius: 50%; border: 1px dashed var(--status); display: inline-flex; align-items: center; justify-content: center; color: var(--status); }
-.issue-due { width: var(--space-10); margin-left: var(--space-6); justify-content: flex-end; height: var(--space-5); }
+.issue-due { width: calc(var(--space-10) + var(--space-11)); justify-content: flex-end; height: var(--space-5); }
+.issue-row .issue-due .date { width: auto; white-space: nowrap; }
 button.issue-due:hover .date { color: var(--heading); }
 .issue-note { margin-left: var(--space-6); font: var(--type-caption); color: var(--muted); white-space: nowrap; }
 @container issue-row (min-width: 561px) {
   .issue-row .title { min-width: 30%; }
+  .issue-meta:has(> .issue-due):not(:has(> .issue-tags)) { flex-shrink: 0; }
 }
 @container issue-row (max-width: 780px) {
   .issue-row .title { flex: 1 3 auto; }

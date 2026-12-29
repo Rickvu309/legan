@@ -56,7 +56,7 @@ async function withApi(stubs: { machines?: Partial<ReturnType<typeof api>['machi
 }
 
 const FLEET: Shown = {
-  computers: [LAPTOP, DESKTOP, STUDIO],
+  computers: [{ ...LAPTOP, lastSeenAt: ago(5) }, DESKTOP, STUDIO],
   accounts: [signIn('laptop'), signIn('desktop'), codex('desktop')],
   jobs: [[runOn('laptop', 'run-catalogue'), 'Spring catalogue']],
 }
@@ -67,7 +67,7 @@ export const Several: Story = {
     await expect(await heading(canvasElement, 'One job is running')).toBeVisible()
     await expect(within(canvasElement).getByText('2 of 3 computers are online. Claude Code and Codex are ready.')).toBeVisible()
     await expect(await rows(canvasElement, 'My computers')).toBe([
-      'LaptopLast seen just now.Online', 'Spring catalogueRunning with Claude Code.Stop', 'DesktopLast seen just now.Online', 'StudioLast seen 1 hour ago.Offline', 'Models and permissions',
+      'LaptopOnline', 'Spring catalogueRunning with Claude Code.Stop', 'DesktopOnline', 'StudioLast seen 1 hour ago.Offline', 'Models and permissions',
     ].join('\n'))
     await expect(await rows(canvasElement, 'My AI')).toBe([
       'Claude Codet•••@k•••.com on Laptop and Desktop. Only you. Included in your Max plan.Connected',
@@ -146,6 +146,53 @@ export const WithoutSignIn: Story = {
   },
 }
 
+const DESK: Computer = { ...DESKTOP, id: 'desk', name: 'Desk', repos: [], agents: [{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'unchecked' }] }
+const GROK_SIGNED_OUT = signIn('desk', { id: 'desk-grok', agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', source: 'grok/mark/one', state: 'signed_out' })
+
+export const UncheckedAgent: Story = {
+  ...shows({ computers: [DESK], accounts: [GROK_SIGNED_OUT] }),
+  name: 'The only agent couldn’t be checked, and its sign-in had ended before',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    const row = await rows(canvasElement, 'My AI')
+    await expect(row).toContain('Not checked yet')
+    await expect(row).not.toMatch(/Signed out|Sign in|Open Terminal/)
+  },
+}
+
+export const UncheckedAgentFirst: Story = {
+  ...shows({ computers: [DESK] }),
+  name: 'The only agent couldn’t be checked, and no account is known yet',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('Account not known yet')).toBeVisible()
+    await expect(ai.queryByText('No account found')).toBeNull()
+    await expect(ai.getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    await expect(ai.queryByText(/account login/)).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getByText('~/.legan/bin/legan account login grok')).toBeVisible()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.queryByText(/account login/)).toBeNull()
+  },
+}
+
+export const UncheckedAgentMixed: Story = {
+  ...shows({ computers: [{ ...DESK, agents: [{ ...LAPTOP.agents[0]!, problem: 'signed_out' }, { id: 'codex', name: 'Codex', version: '', model: null, problem: 'missing' }, ...DESK.agents] }], accounts: [signIn('desk', { state: 'signed_out' }), GROK_SIGNED_OUT] }),
+  name: 'One agent is signed out, and another that was signed out before isn’t checked yet',
+  play: async ({ canvasElement }) => {
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('~/.legan/bin/legan account login claude')).toBeVisible()
+    await expect(ai.getAllByText(/account login/)).toHaveLength(1)
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getAllByText(/account login/)).toHaveLength(2)
+    await expect(ai.getByText('~/.legan/bin/legan account login grok')).toBeVisible()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.getAllByText(/account login/)).toHaveLength(1)
+  },
+}
+
 export const SignInCommands: Story = {
   ...shows({ computers: [LAPTOP, { ...DESKTOP, os: 'Windows 11', agents: [DESKTOP.agents[0]!] }], accounts: [signIn('laptop')] }),
   play: async ({ canvasElement }) => {
@@ -165,7 +212,7 @@ export const WindowsOnly: Story = {
   name: 'A Windows computer is not counted as able to work',
   play: async ({ canvasElement }) => {
     await expect(await heading(canvasElement, 'Legan doesn’t start work on Windows yet')).toBeVisible()
-    await expect(await rows(canvasElement, 'My computers')).toContain('Last seen just now. Legan doesn’t start work on Windows yet.')
+    await expect(await rows(canvasElement, 'My computers')).toContain('Office PCLegan doesn’t start work on Windows yet.Online')
     await expect(within(canvasElement).queryByText('Connected')).toBeNull()
   },
 }

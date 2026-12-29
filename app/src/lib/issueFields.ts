@@ -72,8 +72,10 @@ export function dueISO(issue: Pick<Issue, 'dueDate' | 'due'> | null | undefined)
   return `${m[3] || 2027}-${String(mo + 1).padStart(2, '0')}-${String(m[2]!).padStart(2, '0')}`
 }
 
-export function dueFields(iso: string | null | undefined): DueFields {
-  if (!iso) return { due: null, dueFull: null, dueSort: null, dueDate: null }
+export function dueFields(from: string | Partial<DueFields> | null | undefined): DueFields {
+  const stored = typeof from === 'object' ? from : null
+  const iso = typeof from === 'string' ? from : stored?.dueDate
+  if (!iso) return { due: stored?.due ?? null, dueFull: stored?.dueFull || (stored?.due ?? null), dueSort: stored?.dueSort ?? null, dueDate: null }
   const [y, m, d] = iso.split('-').map(Number) as [number, number, number]
   const label = `${MON[m - 1]} ${d}` + (y !== today().getFullYear() ? `, ${y}` : '')
   return { due: label, dueFull: available('demoCalendar') ? `${label}, 9:00 AM ICT` : label, dueSort: daySort(iso), dueDate: iso }

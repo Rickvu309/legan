@@ -1,15 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { AgentAccount, Computer, PlansLeft } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, Computer, PlansLeft } from '../../../../shared/index.ts'
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { AGENTS, anyAgent } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { Button, CodeBlock, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
-import { keyExpired, noAccountView, sourcesOf, type Source } from '../../lib/accounts/accountStates.ts'
+import { accountView, keyExpired, noAccountView, sourcesOf, type Source } from '../../lib/accounts/accountStates.ts'
 import { AllOn, useAccountChoice } from './accounts.tsx'
 import { State } from './computerList.tsx'
-import { agentsShown, problemOf } from './computerFacts.ts'
+import { agentsShown, asksSignIn, commandsByItself, commandsFor, problemOf } from './computerFacts.ts'
 import { RowMenu } from './kit.tsx'
 import { hasPlan, leftLines, planCalls } from './planLeft.ts'
 import './computer.css'
@@ -55,10 +55,9 @@ const outOfDate = (computer: Computer, accounts: readonly AgentAccount[]): strin
   return agents.length ? null : line
 }
 
-function SignIn({ computer, accounts, title }: { computer: Computer; accounts: readonly AgentAccount[]; title: string }) {
+function SignIn({ computer, agents, accounts, title }: { computer: Computer; agents: readonly AgentId[]; accounts: readonly AgentAccount[]; title: string }) {
   const old = outOfDate(computer, accounts)
   if (old) return <SettingsCard flush><SettingsRow className="pc-row" label={computer.name} description={old} /></SettingsCard>
-  const agents = installedOn(computer).filter(id => !keyExpired(accounts, computer, id))
   return (
     <SettingsCard flush>
       <SettingsRow className="pc-row" label={title}
@@ -75,22 +74,27 @@ export function MySources() {
   const left = usePlansLeft(accounts)
   const [asked, setAsked] = useState(false)
   const sources = sourcesOf(computers, accounts.map(choice.current))
-  const signedOut = sources.every(source => source.signIn)
+  const signedOut = asksSignIn(sources)
   const seen = computers.filter(computer => computer.lastSeenAt && !(installedOn(computer).length && installedOn(computer).every(id => keyExpired(accounts, computer, id))))
   const online = seen.filter(computer => computer.status === 'online')
   const list = useAccounts()
   const ownReady = readyWithoutSignIn(list).length > 0
   const lost = ownReady ? null : list.find(one => one.lost)?.lost
-  const unfolded = signedOut && online.length > 0 && !ownReady && !lost
-  const signsIn = unfolded ? online : asked ? seen : []
+  const allOf = (list: readonly Computer[]) => list.map(computer => ({ computer, agents: commandsFor(computer, accounts) }))
+  const opens = online.flatMap(computer => { const agents = commandsByItself(computer, accounts); return agents ? [{ computer, agents }] : [] })
+  const unfolded = signedOut && opens.length > 0 && !ownReady && !lost
+  const holdsMore = !unfolded || allOf(online).flatMap(one => one.agents).length > opens.flatMap(one => one.agents).length
+  const signsIn = holdsMore && asked ? allOf(seen) : unfolded ? opens : []
+  const checking = ownReady || lost ? undefined : online.find(computer => !commandsByItself(computer, accounts))
+  const byItself = checking && accountView(checking, commandsFor(checking, accounts)[0]!, null).byItself
   return (
-    <SettingsSection className="s-section" title="My AI" actions={!unfolded && seen.length > 0 && (
+    <SettingsSection className="s-section" title="My AI" actions={holdsMore && seen.length > 0 && (
       <Button ref={choice.control} size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Sign-in commands'}</Button>
     )}>
       {sources.length > 0 && <AllOn accounts={accounts} />}
       {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} left={left} />)}</SettingsCard>}
-      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : lost ? `${lost.title}. ${lost.text}` : 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
-      {signsIn.map(computer => <SignIn key={computer.id} computer={computer} accounts={accounts} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}
+      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label={byItself ? 'Account not known yet' : 'No account found'} description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : lost ? `${lost.title}. ${lost.text}` : byItself ?? 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
+      {signsIn.map(({ computer, agents }) => <SignIn key={computer.id} computer={computer} agents={agents} accounts={accounts} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}
     </SettingsSection>
   )
 }

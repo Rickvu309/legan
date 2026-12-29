@@ -2,7 +2,7 @@ import { createContext, type ComponentProps } from 'react'
 import type { actions } from '../../shell/actions.ts'
 import type { AgentAccount, AgentId, Computer, MachineRepository } from '../../../../shared/index.ts'
 import { AGENT_STATE } from '../../lib/agent/fixes.ts'
-import { accountView } from '../../lib/accounts/accountStates.ts'
+import { accountView, keyExpired, type Source } from '../../lib/accounts/accountStates.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, anyAgent, can, isWindows } from '../../lib/agent/computer.ts'
 
@@ -29,6 +29,22 @@ export const problemOf = (computer: Partial<Pick<Computer, 'agents'>>, id: strin
 const quietlyMissing = (computer: Partial<Pick<Computer, 'agents'>>, id: AgentId): boolean => AGENTS[id].byChoice && problemOf(computer, id) === 'missing'
 
 export const agentsShown = (computer: Partial<Pick<Computer, 'agents' | 'os'>>): AgentId[] => AGENT_IDS.filter(id => !quietlyMissing(computer, id) && !notHereYet(computer, id))
+
+const isUnchecked = (computer: Computer, id: AgentId): boolean => problemOf(computer, id) === 'unchecked'
+
+export const commandsFor = (computer: Computer, accounts: readonly AgentAccount[]): AgentId[] =>
+  agentsShown(computer).filter(id => problemOf(computer, id) !== 'missing' && !keyExpired(accounts, computer, id))
+
+export function commandsByItself(computer: Computer, accounts: readonly AgentAccount[]): AgentId[] | null {
+  const all = commandsFor(computer, accounts)
+  const checked = all.filter(id => !isUnchecked(computer, id))
+  return all.length && !checked.length ? null : checked
+}
+
+const ENDED: ReadonlySet<AgentAccount['state']> = new Set(['signed_out', 'expired'])
+
+export const asksSignIn = (sources: readonly Pick<Source, 'signIn' | 'held'>[]): boolean => sources.every(({ signIn, held }) =>
+  signIn || held.every(({ computer, account }) => isUnchecked(computer, account.agent) && ENDED.has(account.state) && !keyExpired([account], computer, account.agent)))
 
 const QUIET: ReadonlySet<string> = new Set(['missing', 'unchecked'])
 
@@ -148,6 +164,15 @@ export function computerLine(computer: Computer, { seen, builds, accounts = [], 
   if (isWindows(computer)) return `${computer.os}. ${ON_WINDOWS}.`
   if (!builds || !readyIds(computer, accounts).length) return `${computer.os}, ${agentWords(computer, accounts, list)}`
   return `${computer.os}, ${buildWords(computer, accounts)}`
+}
+
+export function seenLine(computer: Computer, { seen, accounts, list }: { seen: string; accounts?: readonly AgentAccount[] | undefined; list: readonly Account[] }): string {
+  if (computer.sameAs) return SAME_COMPUTER
+  const at = computer.status === 'online'
+    ? computerMark(computer, list, accounts).label !== 'Online' && 'Online.'
+    : computer.lastSeenAt ? `Last seen ${seen}.` : 'Not connected yet.'
+  const more = computer.pausedAt ? 'Paused for new work.' : isWindows(computer) && `${ON_WINDOWS}.`
+  return [at, more].filter(Boolean).join(' ')
 }
 
 export const repositoryName = (repo: Pick<MachineRepository, 'key'>): string => repo.key.replace(/^github\.com\//, '')

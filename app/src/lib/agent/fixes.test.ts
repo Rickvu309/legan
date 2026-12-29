@@ -61,3 +61,9 @@ test('a Mac is told nothing about bubblewrap', () => {
   const { text, steps } = issueOn('macOS 26.1')
   assert.deepEqual([/bubblewrap/.test(text), steps.map(({ title }) => title)], [false, ['Check again']])
 })
+
+test('an agent that its sandbox stops, and that has no steps in the app, names the command that says what is missing', () => {
+  const there = (id: 'grok' | 'codex') => agentIssue({ os: 'Ubuntu 24.04', agents: { [id]: { version: null, state: 'sandbox' } } }, id)!.there
+  assert.equal(there('grok'), 'Grok Build can’t start its safety sandbox on that computer. To see what is missing, run ~/.legan/bin/legan status there.')
+  assert.equal(there('codex'), 'Codex can’t start its safety sandbox on that computer.')
+})

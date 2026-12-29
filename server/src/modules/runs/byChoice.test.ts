@@ -69,15 +69,15 @@ test('reading: a chat without the repository says that its own agent is ready on
   assert.deepEqual((await s.run(taken.run.id)).read, { repository: REPO, reason: 'elsewhere', computer: 'Laptop' })
 })
 
-test('the page offers an agent that is ready with the same words for mail, Telegram and ordinary chat', async t => {
+test('the page offers an agent that is ready as the default for mail and Telegram, and for this work in a chat that isn’t sent yet', async t => {
   onlyByChoice(t, 'codex')
   const s = await bench({ router: true })
   const desk = await s.pair(s.person.accountId, 'Desk')
   await s.poll(desk, [CODEX], [], ONLY_CODEX)
-  for (const kind of ['message', 'chat']) {
+  for (const [kind, text] of [['message', SAYS], ['chat', 'Codex is ready on “Desk”. Choose it for this work, then send.']]) {
     const res = await s.request('POST', '/api/runs/resolve', { headers: s.person.headers, body: { kind } })
     assert.equal(res.status, 200)
-    assert.deepEqual(((await res.json()) as SourceAnswer).waiting, { cause: 'agent_not_ready', text: SAYS })
+    assert.deepEqual(((await res.json()) as SourceAnswer).waiting, { cause: 'agent_not_ready', text })
   }
 })
 
