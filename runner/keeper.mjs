@@ -60,8 +60,10 @@ async function takes({ use, mark }) {
   }
 }
 
-function hears({ input, lastMs }) {
+function hears({ input, lastMs, slowMs = Infinity, restMs = 0 }) {
   const parts = []
+  const asked = performance.now()
+  const end = () => setTimeout(() => child.stdin.end(), performance.now() - asked > slowMs ? restMs : 0)
   let bytes = 0
   child.stdin.on('error', () => {})
   if (!input) child.stdin.end()
@@ -71,7 +73,7 @@ function hears({ input, lastMs }) {
     bytes += part.length
     if (bytes > MOST_BYTES) return
     parts.push(part)
-    if (input && Buffer.concat(parts).toString().split('\n').some(line => { try { return JSON.parse(line).id === input.id } catch { return false } })) child.stdin.end()
+    if (input && Buffer.concat(parts).toString().split('\n').some(line => { try { return JSON.parse(line).id === input.id } catch { return false } })) end()
   })
   setTimeout(() => finish({ signal: 'SIGKILL' }), lastMs)
   return async () => {

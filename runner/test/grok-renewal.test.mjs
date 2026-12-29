@@ -19,7 +19,7 @@ const ofTeam = sub => ({ sub, team_id: 'made-up-team', principal_id: sub, princi
 const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 async function signInService(t) {
-  const has = { renewals: 0, refused: 0, asked: 0, waitMs: 0, down: false, used: new Set(), who: ofTeam('made-up'), life: 1 }
+  const has = { renewals: 0, refused: 0, asked: 0, askedBy: [], waitMs: 0, down: false, used: new Set(), who: ofTeam('made-up'), life: 1 }
   const server = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += chunk }).on('end', async () => {
@@ -33,6 +33,7 @@ async function signInService(t) {
       const renews = given.get('grant_type') === 'refresh_token'
       if (renews) {
         has.asked++
+        has.askedBy.push(readFileSync(has.starts, 'utf8').trim().split('\n').at(-1))
         if (has.down) return say({ error: 'server_error' }, 500)
         if (has.used.has(given.get('refresh_token'))) return has.refused++, say({ error: 'invalid_grant' }, 400)
         has.used.add(given.get('refresh_token'))
@@ -55,14 +56,14 @@ async function ended(t, { who, life } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-renewal-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const service = await signInService(t)
-  Object.assign(service, who && { who }, life && { life })
+  Object.assign(service, { starts: join(dir, 'starts') }, who && { who }, life && { life })
   const signIn = join(dir, 'sign-in', 'auth.json')
   mkdirSync(join(dir, 'sign-in'))
   mkdirSync(join(dir, 'home'))
   const closed = 'http://127.0.0.1:9'
   const own = { GROK_OAUTH2_ISSUER: service.address, GROK_OAUTH2_CLIENT_ID: 'made-up', GROK_CLI_CHAT_PROXY_BASE_URL: `${service.address}/v1`, GROK_XAI_API_BASE_URL: `${service.address}/v1`, GROK_DISABLE_AUTOUPDATER: '1', GROK_AUTH_PATH: signIn, HTTPS_PROXY: closed, HTTP_PROXY: closed, ALL_PROXY: closed, NO_PROXY: '127.0.0.1' }
   const command = join(dir, 'grok')
-  writeFileSync(command, `#!/bin/sh\n${Object.entries(own).map(([name, value]) => `export ${name}='${value}'`).join('\n')}\nexec '${REAL}' "$@"\n`, { mode: 0o755 })
+  writeFileSync(command, `#!/bin/sh\n${Object.entries(own).map(([name, value]) => `export ${name}='${value}'`).join('\n')}\necho "$1" >> '${service.starts}'\nexec '${REAL}' "$@"\n`, { mode: 0o755 })
   const start = (args, more) => spawn(command, args, { cwd: dir, env: { ...more, PATH: process.env.PATH, HOME: join(dir, 'home'), GROK_HOME: join(dir, 'own') }, stdio: 'ignore' })
   const login = async () => assert.equal((await once(start(['login', '--device-auth']), 'close'))[0], 0)
   await login()
@@ -164,7 +165,35 @@ test('a real Grok Build names its account', NEEDS, async t => {
     await once(g.start(['models'], { GROK_AUTH_EARLY_INVALIDATION_SECS: '600' }), 'close')
     assert.deepEqual([g.service.refused, g.service.renewals, g.file().refresh_token], [0, 1, 'made-up-1'])
   })
-  await t.test('and beside other work the question alone renews a sign-in that has ended', async t => {
+  await t.test('and the question for the account never renews, also when the sign-in lasts only minutes', async t => {
+    await Promise.all([false, true].map(async working => {
+      const g = await ended(t, { life: 200 })
+      g.service.down = true
+      assert.equal((await g.mark({ working })).state, 'in')
+      assert.deepEqual([[...new Set(g.service.askedBy)], g.file().refresh_token], [['models'], 'made-up-0'])
+      assert.equal(readFileSync(g.service.starts, 'utf8').trim().split('\n').at(-1), 'agent')
+    }))
+  })
+  await t.test('and two checks beside a run renew once', async t => {
+    const g = await ended(t)
+    g.service.waitMs = 700
+    const found = await Promise.all(['one', 'two'].map(place => g.mark({ working: true, scratch: join(g.scratch, '..', place) })))
+    assert.deepEqual([found.map(({ state }) => state), g.service.renewals, g.service.refused, g.file().refresh_token], [['in', 'in'], 1, 0, 'made-up-1'])
+  })
+  await t.test('and a renewal beside a run is no change for the run', async t => {
+    const g = await ended(t, { life: 400 })
+    const kept = await g.mark()
+    assert.equal(g.service.renewals, 0)
+    const found = []
+    const watch = watchGrok({ kept, named: signal => g.mark({ signal, working: true }), onChanged: now => found.push(now), giveUpMs: 20_000 })
+    t.after(watch.stop)
+    await once(g.start(['models'], { GROK_AUTH_EARLY_INVALIDATION_SECS: '600' }), 'close')
+    assert.deepEqual([g.service.renewals, watch.doubts()], [1, true])
+    await eventually(() => !watch.doubts(), 'the same account')
+    await sleep(1500)
+    assert.deepEqual([found, g.service.renewals], [[], 1])
+  })
+  await t.test('and beside other work the check renews a sign-in that has ended', async t => {
     const g = await ended(t)
     const { mark } = await g.mark({ working: true })
     assert.deepEqual([mark, g.service.renewals, g.file().refresh_token], [JSON.stringify(['grok', 'made-up', 'made-up-team']), 1, 'made-up-1'])

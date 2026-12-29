@@ -13,7 +13,7 @@ import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { grokSignIn } from '../reach.mjs'
 import { reportSources, sourceCommand } from '../own-sources.mjs'
-import { alive, eventually, hasPid, pidIn, withEnv } from './harness.mjs'
+import { alive, eventually, hasPid, pidIn, sleep, withEnv } from './harness.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { IN, OUT, fakeGrok, listed, named } from './fake-grok.mjs'
 
@@ -121,6 +121,25 @@ test('one “not authenticated” is asked again, and twice is signed out only w
   assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ early }) => early), [undefined, '0', '0'], 'the first question keeps the program’s own time of renewing, the others renew nothing that still counts')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: null }).state()).state, 'unknown')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: ['grok.com'] }).state()).state, 'signed_out')
+})
+
+test('a program that greets late keeps its input for a while longer, and one that greets at once closes', UNIX, async t => {
+  for (const [slowMs, least, most] of [[100, 2000, Infinity], [20_000, 0, 1500]]) {
+    const g = place(t, { models: [listed(OUT)], greets: '' })
+    const greets = join(g.dir, 'greets')
+    writeFileSync(greets, '')
+    g.plant({ models: [listed(OUT)], greets })
+    const asked = g.state({ slowMs, restMs: 2000 })
+    const said = () => g.calls().filter(({ args }) => args[0] === 'agent')
+    await eventually(() => said().length === 1, 'the question')
+    await sleep(300)
+    rmSync(greets)
+    await eventually(() => said().some(({ greeted }) => greeted), 'the greeting')
+    const since = performance.now()
+    assert.equal((await asked).state, 'unknown')
+    const took = performance.now() - since
+    assert.ok(took > least - 200 && took < most, `${slowMs}: ${took} ms`)
+  }
 })
 
 test('a stop lets go of the check at once, and the program still ends by itself', UNIX, async t => {

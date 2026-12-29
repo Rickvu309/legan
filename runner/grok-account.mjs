@@ -14,9 +14,11 @@ const VERSION_MS = 10_000
 const ANSWER_MS = 40_000
 const SOON_MS = 3000
 export const RENEWS = [{}, { GROK_AUTH_EARLY_INVALIDATION_SECS: '0' }]
-const [, ONLY_ENDED] = RENEWS
+export const [, ONLY_ENDED] = RENEWS
 const RULES = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
 const LAST_MS = 5 * 60_000
+const SLOW_MS = 4000
+const REST_MS = 16_000
 const WAIT_MS = 5000
 const SETTLE_MS = 10_000
 const CLOSED = 'http://127.0.0.1:9'
@@ -107,7 +109,7 @@ function programStamp(command) {
 
 async function saidBy(command, args, scratch, { use, renews = ONLY_ENDED, ...alone }) {
   if (leaving) return null
-  const key = JSON.stringify([command, args, scratch, grokSignIn(), renews])
+  const key = JSON.stringify([command, args, scratch, grokSignIn(), renews, use?.kind])
   const known = running.get(key)
   if (known) return known
   const found = resolveCommand(command)
@@ -135,7 +137,7 @@ export function grokSaid(text) {
 }
 
 async function holdsSignIn(command, scratch, alone) {
-  const { said, busy } = await saidBy(command, ['agent', 'stdio'], scratch, { ...alone, input: GREETING }) ?? {}
+  const { said, busy } = await saidBy(command, ['agent', 'stdio'], scratch, { slowMs: SLOW_MS, restMs: REST_MS, ...alone, input: GREETING }) ?? {}
   const methods = (said ?? '').split('\n').map(parsed).find(one => one?.id === GREETING.id)?.result?.authMethods
   return { busy, holds: Array.isArray(methods) ? methods.some(method => method?.id === 'cached_token') : null }
 }
@@ -170,9 +172,9 @@ async function look(command, scratch, alone) {
   return found
 }
 
-export async function grokState({ command, scratch, signal, answerMs = ANSWER_MS, lastMs = LAST_MS, waitMs = WAIT_MS }) {
+export async function grokState({ command, scratch, signal, answerMs = ANSWER_MS, lastMs = LAST_MS, waitMs = WAIT_MS, kind = 'check', ...rests }) {
   if (process.platform === 'win32') return unknown()
-  return await within(answerMs, signal, look(command, scratch, { lastMs, use: grokUse('check', waitMs) }).catch(() => null)) ?? unknown()
+  return await within(answerMs, signal, look(command, scratch, { lastMs, use: grokUse(kind, waitMs), ...rests }).catch(() => null)) ?? unknown()
 }
 
 export async function grokVersion(command, scratch, signal = null) {
