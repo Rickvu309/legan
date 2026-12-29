@@ -98,6 +98,7 @@ test('a run also starts with rules for its own folder and its given places', UNI
   const flags = places => fence(places).flatMap(rule => ['--deny', rule])
   const opened = [await open({ reads: [at('given')] }), await open({ cwd: two, closed: true })]
   for (const { close } of opened) close()
+  assert.deepEqual(opened.map(({ folder, reads, home, temp }) => ({ folder, reads, home, temp })), opened.map(({ env }, i) => ({ folder: [one, two][i], reads: i ? [] : [at('given')], home: env.GROK_HOME, temp: env.TMPDIR })))
   assert.deepEqual(opened[0].args, flags({ read: [one, at('given')], write: [one] }))
   assert.deepEqual(opened[1].args, flags({ read: [two], write: [] }))
   withEnv(t, { GROK_AUTH_PATH: at('given/keys/auth.json') })
@@ -177,7 +178,7 @@ test('only a version that was proven starts, and no other can take its place on 
   close()
   assert.deepEqual([env.GROK_REQUIRED_MINIMUM_VERSION, env.GROK_REQUIRED_MAXIMUM_VERSION], ['1.0.121', '1.0.121'])
   assert.deepEqual(['1.0.121', '1.0.120', '0.9.300', '1.0.122', '2.0.0', '1.0.121-beta', '', undefined, 4].map(versionProblem), [null, 'outdated', 'outdated', 'unchecked', 'unchecked', 'unchecked', 'missing', 'missing', 'missing'])
-  const wrong = { '1.0.120': ['agent_outdated', /^Grok Build 1\.0\.120 is too old .* Update it/], '1.0.122-beta': ['sandbox_unavailable', /^Legan hasn’t checked Grok Build 1\.0\.122-beta yet, .* Update Legan .* or choose another agent\.$/] }
+  const wrong = { '1.0.120': ['agent_outdated', /^Grok Build 1\.0\.120 is too old for Legan to keep it .* Update it .* 1\.0\.121 or newer, then start the work again\.$/], '1.0.122-beta': ['sandbox_unavailable', /^Legan hasn’t checked Grok Build 1\.0\.122-beta yet, so the work didn’t start\. Update Legan on this computer, or choose another agent\.$/] }
   for (const [grokVersion, [reason, words]] of Object.entries(wrong)) {
     say({ more: { grokVersion } })
     await assert.rejects(open(), error => error.reason === reason && words.test(error.message), grokVersion)
@@ -192,7 +193,7 @@ test('only a version that was proven starts, and no other can take its place on 
 const NEWER = { more: { grokVersion: '1.0.122' } }
 const kept = at => { try { return JSON.parse(readFileSync(at('legan/grok/checked.json'), 'utf8')) } catch { return null } }
 
-test('a newer version shows once on this computer that it holds, and then starts at once', UNIX, async t => {
+test('Legan checks a new version of Grok Build before the first work with it, and only once', UNIX, async t => {
   const { at, open, say, command } = computer(t)
   say(NEWER)
   const asked = []
@@ -224,15 +225,15 @@ test('a newer version shows once on this computer that it holds, and then starts
   assert.equal(await again(), 0)
 })
 
-test('a newer version that does not hold never starts, and one whose check did not finish is checked again', UNIX, async t => {
+test('a new version that Legan could not confirm does not start, and one whose check did not finish is checked again', UNIX, async t => {
   const { at, open, say, command } = computer(t)
   say(NEWER)
   let times = 0
   const fails = async () => { times++; throw new Error('no answer') }
-  for (let i = 0; i < 2; i++) await assert.rejects(open({ prove: fails }), error => error.reason === 'sandbox_unavailable' && /^Legan couldn’t finish its check of Grok Build 1\.0\.122 .* again/.test(error.message))
+  for (let i = 0; i < 2; i++) await assert.rejects(open({ prove: fails }), error => error.reason === 'sandbox_unavailable' && /^Legan couldn’t finish its check of Grok Build 1\.0\.122 .* the work didn’t start\. Start it again/.test(error.message))
   assert.deepEqual([times, kept(at)], [2, null])
   const open1 = async () => { times++; return ['hook: beside'] }
-  for (let i = 0; i < 2; i++) await assert.rejects(open({ prove: open1 }), error => error.reason === 'sandbox_unavailable' && /^Grok Build 1\.0\.122 didn’t keep to the folder .* Choose another agent/.test(error.message) && !error.message.includes('beside'))
+  for (let i = 0; i < 2; i++) await assert.rejects(open({ prove: open1 }), error => error.reason === 'sandbox_unavailable' && /^Legan couldn’t confirm on this computer that Grok Build 1\.0\.122 stays in the folder .* the work didn’t start\. Choose another agent/.test(error.message) && !error.message.includes('beside'))
   assert.deepEqual([times, kept(at)], [3, null])
   assert.deepEqual(records(at), [])
   writeFileSync(command, `${readFileSync(command, 'utf8')}\n`)
@@ -244,7 +245,7 @@ test('a newer version that does not hold never starts, and one whose check did n
   assert.equal(times, 3)
 })
 
-test('a newer version that did not hold is checked again after some hours', UNIX, async t => {
+test('a new version that Legan could not confirm is checked again after some hours', UNIX, async t => {
   const { open, say } = computer(t)
   say(NEWER)
   let times = 0
