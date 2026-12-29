@@ -18,7 +18,7 @@ export function fakeGrok(dir, planned = {}) {
 const plan = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8'))
 const before = fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map(line => JSON.parse(line)) : []
 const [first, second] = process.argv.slice(2)
-const note = more => fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args: process.argv.slice(2), names: Object.keys(process.env), signIn: process.env.GROK_AUTH_PATH, home: process.env.HOME, pid: process.pid, gates: Object.fromEntries(['OTEL_LOG_USER_PROMPTS', 'OTEL_LOG_ASSISTANT_RESPONSES', 'OTEL_LOG_TOOL_DETAILS', 'OTEL_LOG_TOOL_CONTENT', 'OTEL_METRICS_EXPORTER', 'OTEL_TRACES_EXPORTER'].map(name => [name, process.env[name]])), ...more }) + '\\n')
+const note = more => fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args: process.argv.slice(2), names: Object.keys(process.env), signIn: process.env.GROK_AUTH_PATH, home: process.env.HOME, early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS, pid: process.pid, gates: Object.fromEntries(['OTEL_LOG_USER_PROMPTS', 'OTEL_LOG_ASSISTANT_RESPONSES', 'OTEL_LOG_TOOL_DETAILS', 'OTEL_LOG_TOOL_CONTENT', 'OTEL_METRICS_EXPORTER', 'OTEL_TRACES_EXPORTER'].map(name => [name, process.env[name]])), ...more }) + '\\n')
 if (first === '--version') { note(); console.log(plan.version); process.exit(0) }
 if (first === 'models') {
   const turn = before.filter(({ args, ended }) => args[0] === 'models' && !ended).length
