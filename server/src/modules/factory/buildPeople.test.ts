@@ -92,9 +92,9 @@ for (const router of [true, false]) {
     await s.press('first')
     const run = await claim(s.desk)
     await s.desk.report(run, [{ seq: 1, type: 'question', text: 'First private question?' }])
-    await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'Only A', sources: ['private-document'] }), { code: 'build_takes_no_sources' })
-    await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'Only A', inputs: [{ fileId: newId('file'), path: 'private-file' }] }), { code: 'build_takes_no_files' })
-    await s.settle(s.runs.answer(s.accountId, run.id, { text: 'First private answer' }))
+    await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'Only A', sources: ['private-document'] }), { code: 'build_takes_no_sources' })
+    await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'Only A', inputs: [{ fileId: newId('file'), path: 'private-file' }] }), { code: 'build_takes_no_files' })
+    await s.settle(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'First private answer' }))
     await s.desk.report(await claim(s.desk), [{ seq: 1, type: 'done', text: 'Shared report', evidence: evidence() }])
     await s.inTx(tx => s.orders.record(tx, s.accountId, { review: {
       id: 'review-1', order: s.id, attempt: `${s.id}:1`, n: 1, decision: 'changes_requested', findings: ['defect'], note: 'Shared note', criteria: [{ id: 'c1', verdict: 'unmet', note: 'Shared result' }],

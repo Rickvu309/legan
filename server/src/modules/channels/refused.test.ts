@@ -186,7 +186,7 @@ test('a forward held only by a message whose file is gone gets its question once
   await c.loseFile('Give them ten percent off')
   const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
   const [again] = await c.computer.claim()
   assert.ok(again)
   await c.computer.finish(again, 'Done.')

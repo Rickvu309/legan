@@ -2,16 +2,64 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, HttpError, Tx } from '../../platform/index.ts'
-import { outboxMessages } from '../../platform/testing/index.ts'
+import { isOutboxClaim, outboxMessages } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { setPollHold } from '../machines/index.ts'
 import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
-import type { StartInput } from './index.ts'
+import type { RunsHandle, StartInput } from './index.ts'
 import { AGENTS, MARK, OTHER, REPO, SHARED, account, bench, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 type Bench = Awaited<ReturnType<typeof bench>>
+
+type NeedsPerson<F, Args extends unknown[]> = F extends (...args: Args) => unknown ? false : true
+type Id = Parameters<RunsHandle['answer']>[1]
+const required: {
+  start: NeedsPerson<RunsHandle['start'], [AccountId, { sessionId: string }]>
+  answer: NeedsPerson<RunsHandle['answer'], [AccountId, Id, { text: string }]>
+  rerun: NeedsPerson<RunsHandle['rerun'], [AccountId, Id, {}]>
+  resolve: NeedsPerson<RunsHandle['resolve'], [AccountId, { kind: 'chat' }]>
+} = { start: true, answer: true, rerun: true, resolve: true }
+
+for (const alone of [true, false]) {
+  test(`the named person resolves, starts, answers and retries work ${alone ? 'alone' : 'as a colleague'}`, async t => {
+    const s = await bench({ router: true })
+    const workspace = s.person.accountId
+    const person = alone ? workspace : newAccount()
+    const on = await s.computer('Desk', undefined, undefined, person)
+    const { db } = s.platform
+    const { tx, query } = db
+    let count = 0
+    const measure = (connection: Pick<Tx, 'query'>): Tx['query'] => (sql, params) => {
+      if (!isOutboxClaim(sql)) count++
+      return connection.query(sql, params)
+    }
+    db.query = measure({ query: query.bind(db) })
+    db.tx = run => tx.call(db, inner => run({ ...inner, query: measure(inner) })) as ReturnType<typeof run>
+    t.after(() => Object.assign(db, { tx, query }))
+    const check = async <T>(name: keyof typeof required, action: () => Promise<T>) => {
+      count = 0
+      const result = await action()
+      t.diagnostic(`${name} ${count} queries`)
+      return result
+    }
+    const pick = { source: SHARED, machine: on.machineId }
+    const preview = await check('resolve', () => s.runs.resolve(workspace, { kind: 'chat', pick }, { person }))
+    assert.equal(preview.chosen?.machine, on.machineId)
+    const start = await check('start', () => s.start({ startedBy: person, pick }))
+    const ask = async (id: string) => {
+      const [spec] = await s.claim(on)
+      assert.equal(spec?.id, id)
+      await s.finish(on, id, spec!.leaseToken, { type: 'question', text: 'Which floor?' })
+    }
+    await ask(start.id)
+    const next = await check('answer', () => s.runs.answer(workspace, start.id, { startedBy: person, text: 'Third' }))
+    await ask(next.id)
+    const retry = await check('rerun', () => s.runs.rerun(workspace, next.id, { startedBy: person }))
+    for (const run of [start, next, retry]) assert.ok(await s.runs.startedBy(workspace, run.id, person))
+  })
+}
 
 const notYours = (error: HttpError) => error.status === 403 && error.code === 'not_your_source'
 const theirsIn = (s: Bench, owner = newAccount(), accounts?: unknown[]) => s.computer('Theirs', accounts, undefined, owner)
@@ -135,7 +183,7 @@ test('a page that asks where work would run hears that it is not the person’s 
   const s = await bench()
   await s.computer('Mine')
   await theirsIn(s, undefined, [account('claude', OTHER)])
-  const { refused, chosen } = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { source: `claude/mark/${OTHER}` } })
+  const { refused, chosen } = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { source: `claude/mark/${OTHER}` } }, { person: s.person.accountId })
   assert.deepEqual([refused?.reason, chosen], ['not_your_source', null])
 })
 
@@ -199,7 +247,7 @@ test('a build that finds its repository only on somebody else’s computer never
   await theirsIn(s, undefined, [account('claude', OTHER)])
   await s.set({ machine: mine.machineId })
   await s.poll(mine, undefined, [], AGENTS, { repos: [] })
-  const looked = async () => (await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO })).refused
+  const looked = async () => (await s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO }, { person: s.person.accountId })).refused
   assert.deepEqual([(await looked())?.reason, (await looked())?.machine], ['cannot_start', mine.machineId])
   const second = await s.pair(s.person.accountId, 'Second')
   await s.poll(second, [], [], [])
@@ -492,7 +540,7 @@ for (const router of [true, false]) {
       }
       const before = await stored()
       const messages = await outboxMessages(s.platform)
-      await assert.rejects(s.runs.rerun(accountId, first.id, { requestId: 'tap:1', unlessMoved: true }), { status: 409, code })
+      await assert.rejects(s.runs.rerun(accountId, first.id, { startedBy: accountId, requestId: 'tap:1', unlessMoved: true }), { status: 409, code })
       assert.deepEqual(await stored(), before)
       assert.deepEqual(await outboxMessages(s.platform), messages)
     })

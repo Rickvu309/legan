@@ -285,7 +285,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
       return
     }
     const { itemId, joined, instead, created, bare, quiet } = placed
-    const { run, busy, blockedBy, isPrivate, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.attempt)
+    const { run, busy, blockedBy, isPrivate, alone } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.accountId, claim.attempt)
     const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }) }
     await finish(claim, notice, notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })

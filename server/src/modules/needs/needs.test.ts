@@ -156,7 +156,7 @@ test('a question leaves when it is answered or its work is closed, not when it i
     assert.deepEqual(await p.ids(), [])
     await p.write('agentSessions', 'ses-ask', { [field]: null }, 'patch')
   }
-  const next = await h.runs.answer(p.accountId, run, { text: '2026' })
+  const next = await h.runs.answer(p.accountId, run, { startedBy: p.accountId, text: '2026' })
   assert.deepEqual(await p.ids(), [`working:${next.id}`])
 })
 
@@ -165,7 +165,7 @@ test('the same failure keeps its id over two calls, and a second failure gets a 
   const first = await p.ends('ses-fail', FAILS)
   assert.deepEqual(await p.ids(), [`failed:${first}`])
   assert.deepEqual(await p.ids(), [`failed:${first}`])
-  const again = await h.runs.rerun(p.accountId, first)
+  const again = await h.runs.rerun(p.accountId, first, { startedBy: p.accountId })
   assert.deepEqual(await p.ids(), [`working:${again.id}`])
   await p.report(await p.claim(), FAILS)
   assert.deepEqual(await p.ids(), [`failed:${again.id}`])

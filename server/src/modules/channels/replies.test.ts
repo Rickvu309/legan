@@ -64,7 +64,7 @@ const endAgain = async (s: Setup, accountId: AccountId, spec: RunSpec, key: stri
 async function onItemPage(s: Setup, accountId: AccountId, message: string) {
   const session = (await s.runs.latestForIssue(accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  return s.runs.start(accountId, { sessionId: session, issueId: 'ISS-1', message, agent: 'claude' })
+  return s.runs.start(accountId, { startedBy: accountId, sessionId: session, issueId: 'ISS-1', message, agent: 'claude' })
 }
 
 for (const [what, files, converts] of [['only text', [], false], ['a report', [{ path: 'report.md', content: '# Lease\n\nThree points.' }], true]] as const) {

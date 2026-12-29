@@ -85,7 +85,7 @@ test('with yes, a chat that lost contact moves along, and disconnecting its acco
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
   assert.equal((await s.run(run.id)).state, 'lost')
-  await s.runs.rerun(s.person.accountId, run.id, { requestId: 'again', pick: { source: (await s.keyOf(s.now, 'claude')).source, model: null, machine: s.now.machineId } })
+  await s.runs.rerun(s.person.accountId, run.id, { startedBy: s.person.accountId, requestId: 'again', pick: { source: (await s.keyOf(s.now, 'claude')).source, model: null, machine: s.now.machineId } })
   const kept = (await s.keyOf(s.old, 'claude')).id
   assert.notEqual(await s.signInOf(run.id), kept)
   assert.equal((await s.answer()).status, 204)
@@ -106,7 +106,7 @@ test('after yes, a disconnected account takes no more answers', async () => {
   assert.equal((await s.report(s.now.token, run.id, lease, [{ seq: 1, type: 'started', sessionId: 'agent-session-1' }])).status, 200)
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  await s.runs.rerun(s.person.accountId, run.id, { requestId: 'again', pick: { source: (await s.keyOf(s.now, 'claude')).source, model: null, machine: s.now.machineId } })
+  await s.runs.rerun(s.person.accountId, run.id, { startedBy: s.person.accountId, requestId: 'again', pick: { source: (await s.keyOf(s.now, 'claude')).source, model: null, machine: s.now.machineId } })
   s.platform.clock.advance(1)
   assert.equal((await s.request('DELETE', `/api/machines/${s.now.machineId}/accounts/${s.used}`, { headers: s.person.headers })).status, 204)
   assert.equal((await s.answer()).status, 204)

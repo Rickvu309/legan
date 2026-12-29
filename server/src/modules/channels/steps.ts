@@ -350,7 +350,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     return rowCount ? { ...NOT_STARTED, alone: true } : NOT_STARTED
   }
 
-  async function startWith(accountId: AccountId, workItemId: string, inboundId: string, attempt = 1, person = accountId): Promise<Started> {
+  async function startWith(accountId: AccountId, workItemId: string, inboundId: string, person: AccountId, attempt = 1): Promise<Started> {
     const { rows } = await db.query<{ run_id: string | null; waits: boolean }>('select run_id, waits_for is not null as waits from channels_inbound where id = $1', [inboundId])
     const known = rows[0]?.run_id
     if (known) {
@@ -366,7 +366,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     if (started.refused) {
       const causes = started.causes ?? (own ? [inboundId] : step.resumed ? [step.last] : [])
       await letDown(accountId, workItemId, step, started.refused, causes)
-      return causes.length ? startWith(accountId, workItemId, inboundId, attempt, person) : leftOut(inboundId)
+      return causes.length ? startWith(accountId, workItemId, inboundId, person, attempt) : leftOut(inboundId)
     }
     return own ? started : { run: null, busy: true, blockedBy: started.run?.id ?? started.blockedBy }
   }

@@ -34,7 +34,7 @@ test('material is asked for each time a run is sent to its computer or tried aga
   for (const requestId of ['again-1', 'again-2']) {
     assert.ok(spec)
     assert.equal((await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])).status, 200)
-    assert.notEqual((await s.runs.rerun(accountId, spec.id, { requestId })).id, id)
+    assert.notEqual((await s.runs.rerun(accountId, spec.id, { startedBy: accountId, requestId })).id, id)
     spec = (await s.claim(token))[0]
   }
   assert.deepEqual(asked.slice(2), ['channels:inb_1', 'channels:inb_1'], 'work that is tried again is known by the first try')
@@ -93,7 +93,7 @@ test('work that somebody else tries again goes without the material', async () =
   const [first] = await s.claim(token)
   assert.ok(first)
   await s.report(token, first.id, first.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }])
-  await s.runs.rerun(accountId, first.id, { requestId: 'again-1' })
+  await s.runs.rerun(accountId, first.id, { startedBy: accountId, requestId: 'again-1' })
   await s.platform.db.query("update runs_runs set started_by = 'acc_other' where id = $1", [first.id])
   const [again] = await s.claim(token)
   assert.match(again?.prompt ?? '', /Tóm tắt hợp đồng$/)
@@ -243,7 +243,7 @@ test('the answer to the question starts work that is told so, and is not asked a
   await s.end(FAILED)
   const { id } = await s.start(3)
   await s.asks(id)
-  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_4' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'Cut the memo to half a page', requestId: 'channels:inb_4' })
   const { prompt } = await s.end(FAILED)
   assert.match(prompt, /Cut the memo to half a page[^]*don’t say on their own what to do, change nothing/)
   assert.equal(times(prompt), 0)
@@ -259,7 +259,7 @@ test('material that is gone leads to the question: for the next request, when th
     else await s.end(FAILED)
     s.answers['channels:inb_1'] = null
     if (way === 'sent') s.platform.clock.advance(20_000)
-    await s.asks(way === 'sent' ? id : (way === 'next' ? await s.start(2) : await s.runs.rerun(s.accountId, id, { requestId: 'again' })).id)
+    await s.asks(way === 'sent' ? id : (way === 'next' ? await s.start(2) : await s.runs.rerun(s.accountId, id, { startedBy: s.accountId, requestId: 'again' })).id)
   }
 })
 
@@ -276,7 +276,7 @@ for (const session of ['without a conversation', 'in the same conversation'] as 
   s.answers['channels:inb_2'] = null
   s.asked.length = 0
   if (way === 'sent again') s.platform.clock.advance(20_000)
-  await s.asks(way === 'sent again' ? id : (await s.runs.rerun(s.accountId, id, { requestId: 'again' })).id)
+  await s.asks(way === 'sent again' ? id : (await s.runs.rerun(s.accountId, id, { startedBy: s.accountId, requestId: 'again' })).id)
   assert.ok(!s.asked.includes('channels:inb_1'), 'the work before is not looked at')
 })
 
@@ -289,7 +289,7 @@ for (const session of ['without a conversation', 'in the same conversation'] as 
   const { id } = await s.start(2, 'Yes, do that')
   await s.asks(id)
   assert.ok(!s.asked.includes('channels:inb_1'), 'the work before is not looked at')
-  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
   const { prompt } = await s.take()
   assert.match(prompt, /Cut the memo to half a page/)
   assert.equal(times(prompt), 0)
@@ -303,7 +303,7 @@ test('work that stands alone starts without a question and without the material 
     await s.end(FAILED, talk)
     const { id } = await s.start(2, 'Write a letter')
     const first = await s.end(FAILED, talk)
-    await s.runs.rerun(s.accountId, id, { requestId: 'again' })
+    await s.runs.rerun(s.accountId, id, { startedBy: s.accountId, requestId: 'again' })
     for (const { prompt } of [first, await s.end(FAILED, talk)]) {
       assert.match(prompt, /Write a letter/)
       assert.equal(times(prompt), 0)
@@ -353,7 +353,7 @@ for (const agent of ['claude', 'codex'] as const) test(`the next request in the 
   const { id } = await s.start(2, 'try again', { agent })
   await s.asks(id)
   assert.deepEqual((await s.platform.db.query('select 1 from runs_runs where agent_session_id = $1 or (id = $2 and agent_session_id is not null)', [SESSION, id])).rows, [])
-  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
   const answered = await s.end(FAILED, { sessionId: OTHER_SESSION, read: true })
   assert.equal(answered.resumeSessionId, undefined)
   assert.match(answered.prompt, /Cut the memo to half a page[^]*don’t say on their own what to do, change nothing/)
@@ -388,7 +388,7 @@ test('an answer that arrives after the question is kept, and the work that follo
   assert.equal((await s.report(s.token, first.id, first.leaseToken, [{ seq: 2, type: 'started', sessionId: SESSION }, { seq: 3, type: 'done', text: 'It is done.' }])).status, 200)
   const kept = (await s.records.get(s.accountId, 'agentRuns', first.id))?.data as { late?: { text: string } } | undefined
   assert.equal(kept?.late?.text, 'It is done.')
-  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
   assert.equal((await s.take()).resumeSessionId, undefined)
 })
 
@@ -426,7 +426,7 @@ test('every work of the conversation is looked at, by its first try and by the w
   const s = await followed()
   const { id } = await s.start(1)
   await s.end(FAILED)
-  await s.runs.rerun(s.accountId, id, { requestId: 'again' })
+  await s.runs.rerun(s.accountId, id, { startedBy: s.accountId, requestId: 'again' })
   await s.end(FAILED)
   await s.start(2, 'try again')
   await s.end(DONE, { sessionId: SESSION, read: true })
@@ -491,7 +491,7 @@ test('the answer of a second try, and of work that took over an agreement, is le
     const s = await followed()
     const { id } = await s.start(1, 'Yes, do that')
     await s.end(FAILED)
-    if (way === 'tried again') await s.runs.rerun(s.accountId, id, { requestId: 'again' })
+    if (way === 'tried again') await s.runs.rerun(s.accountId, id, { startedBy: s.accountId, requestId: 'again' })
     else await s.start(2, 'try again')
     assert.equal(times((await s.end(wrote('The price is 40.'))).prompt), 1)
     s.gone.add('channels:inb_1')
@@ -511,7 +511,7 @@ test('a question of the agent is left out once what it was based on is gone, and
   s.gone.add('channels:inb_1')
   const { id } = await s.start(2, 'Yes')
   await s.asks(id)
-  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
   const { prompt } = await s.take()
   assert.ok(!prompt.includes('Does 40 stay the price?'))
   assert.ok(prompt.includes(`You: ${QUESTION}`), prompt)
@@ -590,7 +590,7 @@ test('a question of the agent itself is answered in the same conversation', asyn
   const s = await followed()
   await s.start(1)
   const { id } = await s.end({ type: 'question', text: 'Which part?' }, { sessionId: SESSION, read: true })
-  await s.runs.answer(s.accountId, id, { text: 'The first one', requestId: 'channels:inb_2' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'The first one', requestId: 'channels:inb_2' })
   assert.equal((await s.take()).resumeSessionId, SESSION)
 })
 
@@ -598,7 +598,7 @@ for (const [way, gone] of [['is deleted', 'channels:inb_1'], ['is still there', 
   const s = await followed()
   const { id } = await s.start(1)
   await s.end(FAILED)
-  await s.runs.rerun(s.accountId, id, { requestId: 'again' })
+  await s.runs.rerun(s.accountId, id, { startedBy: s.accountId, requestId: 'again' })
   await s.end(FAILED, { sessionId: SESSION, read: true })
   for (const n of [2, 3]) {
     await s.start(n, 'try again')
@@ -638,14 +638,14 @@ test('work that got its material from the work before it leads to the question w
   await s.end(FAILED)
   await s.start(2)
   const second = await s.end(FAILED)
-  await s.asks((await s.runs.rerun(s.accountId, second.id, { requestId: 'again' })).id)
+  await s.asks((await s.runs.rerun(s.accountId, second.id, { startedBy: s.accountId, requestId: 'again' })).id)
 })
 
 test('work tried again by its button still leads the next request to the material of its first try', async () => {
   const s = await followed()
   await s.start(1)
   const first = await s.end(FAILED)
-  await s.runs.rerun(s.accountId, first.id, { requestId: 'again' })
+  await s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId, requestId: 'again' })
   assert.equal(times((await s.end(FAILED)).prompt), 1)
   await s.start(2)
   assert.equal(times((await s.take()).prompt), 1)
@@ -682,7 +682,7 @@ test('work that answers the question gets the files from another computer when t
   s.gone.add('channels:inb_2')
   s.platform.clock.advance(20_000)
   await s.asks(id, desk.token)
-  await s.runs.answer(s.accountId, id, { text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'Cut the memo to half a page', requestId: 'channels:inb_3' })
   const answered = await s.take(desk.token)
   assert.match(answered.prompt, /Cut the memo to half a page/)
   assert.deepEqual(answered.inputs.map(file => file.path), ['memo.md'])
@@ -740,7 +740,7 @@ test('an answer to a question of the agent brings the material along where the c
   const s = await followed()
   await s.start(1)
   const { id } = await s.end({ type: 'question', text: 'Which title stays, the old or the new one?' })
-  await s.runs.answer(s.accountId, id, { text: 'The first', requestId: 'channels:inb_2' })
+  await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'The first', requestId: 'channels:inb_2' })
   const { prompt } = await s.take()
   assert.match(prompt, /You: Which title stays, the old or the new one\?[^]*The first\n[^]*stopped at a question\. Their message above answers it[^\n]*\nYour question: Which title stays, the old or the new one\?\nTheir answer: The first\n[^]*Agreed$/)
   assert.equal(times(prompt), 1)
@@ -777,7 +777,7 @@ for (const foreign of [false, true]) test(`a question of the agent ${foreign ? '
   await s.start(1)
   const { id } = await s.end({ type: 'question', text: 'Which title stays?' })
   await s.platform.db.query("update runs_runs set mode = 'work' where id = $1", [id])
-  const next = await s.runs.answer(s.accountId, id, { text: 'The old one', requestId: 'channels:inb_2' })
+  const next = await s.runs.answer(s.accountId, id, { startedBy: s.accountId, text: 'The old one', requestId: 'channels:inb_2' })
   await s.platform.db.query("update runs_runs set mode = 'work' where id = $1", [next.id])
   const { prompt } = await s.take()
   const [, asked = ''] = prompt.split('stopped at a question.')

@@ -120,7 +120,7 @@ test('two servers that see the hub go tell the reason once', async t => {
 
 const NOTHING_MORE: Record<string, (b: Awaited<ReturnType<typeof bench>>, run: { id: string; issue: string }) => Promise<unknown>> = {
   'stopped it': (b, { id }) => b.runs.stop(b.accountId, id as Parameters<typeof b.runs.stop>[1]),
-  'sent it to another account': (b, { id }) => b.runs.rerun(b.accountId, id as Parameters<typeof b.runs.rerun>[1], { pick: { source: MIRAS, model: 'their-model' } }),
+  'sent it to another account': (b, { id }) => b.runs.rerun(b.accountId, id as Parameters<typeof b.runs.rerun>[1], { startedBy: b.accountId, pick: { source: MIRAS, model: 'their-model' } }),
   'deleted its issue': (b, { issue }) => b.records.mutate(b.accountId, 'browser', [{ mutationId: `gone:${issue}`, op: 'delete', collection: 'issues', id: issue }]),
 }
 for (const [what, act] of Object.entries(NOTHING_MORE)) test(`a reply that waited for another person’s hub tells nothing more once its person ${what}`, async t => {

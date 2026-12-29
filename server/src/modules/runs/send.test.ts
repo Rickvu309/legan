@@ -589,7 +589,7 @@ test('a start that stands in for ones Legan never got begins, and is the same jo
   const { s, laptop } = await two()
   await s.start({ requestId: 'elsewhere', sessionId: 'other' })
   const stranger = await testSignIn(s.app, s.platform)
-  await s.runs.start(stranger.accountId, { requestId: 'theirs', sessionId: 'talk', message: 'Do it' })
+  await s.runs.start(stranger.accountId, { startedBy: stranger.accountId, requestId: 'theirs', sessionId: 'talk', message: 'Do it' })
   const start = () => s.post('/api/runs', { requestId: 'second', insteadOf: ['first', 'elsewhere', 'theirs'], sessionId: 'talk', message: 'Count the pages', pick: { source: SECOND } })
   const [one, same] = [await start(), await start()]
   assert.deepEqual([one.status, same.status, one.body.run.choice?.source], [200, 200, SECOND])

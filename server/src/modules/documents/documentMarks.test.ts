@@ -73,7 +73,7 @@ test('restoring a version that marked work wrote marks the document', async () =
   const s = await outsideSetup()
   await s.issue('MKT-1', { outside: true })
   await s.newDocument(s.browser, 'doc-1', { title: 'Mine', body: BODY })
-  await s.runs.start(s.accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Change it', issueId: 'MKT-1', documentId: 'doc-1' })
+  await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', agent: 'claude', message: 'Change it', issueId: 'MKT-1', documentId: 'doc-1' })
   const spec = await s.runner.claim()
   await s.save(s.browser, 'doc-1', { requestId: 'edit-1', baseRev: 1, body: TAB_A })
   await s.runner.finish(spec, REPORT)

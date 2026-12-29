@@ -109,7 +109,7 @@ test('a channel’s file and a marked note in a project are left out of work wit
   const note = 'Legan did not use “mail.txt”, “Their note” from this project, because they come from someone else and this work can use the web. To use them, attach them to MKT-1 and ask again.'
   assert.equal(await finish(spec), `Xong.\n\n${note}`)
   assert.deepEqual((await s.runs.events(accountId, started.id))?.events.map(e => e['text']), [`Xong.\n\n${note}`])
-  await s.runs.rerun(accountId, started.id)
+  await s.runs.rerun(accountId, started.id, { startedBy: accountId })
   assert.equal(await finish(await claimOne()), 'Xong.')
 })
 
@@ -175,11 +175,11 @@ test('an answer, a second try and a move to another computer keep the run withou
   await issue('MKT-1')
   const { started, spec } = await run({ issueId: 'MKT-1', inputs: [await file('brief.txt')] })
   await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
-  await s.runs.answer(accountId, started.id, { text: '2026' })
+  await s.runs.answer(accountId, started.id, { startedBy: accountId, text: '2026' })
   const answered = await claimOne()
   assert.deepEqual([answered.mode, answered.web], ['outside', false])
   await s.report(token, answered.id, answered.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])
-  const again = await s.runs.rerun(accountId, answered.id)
+  const again = await s.runs.rerun(accountId, answered.id, { startedBy: accountId })
   s.platform.clock.advance(10 * 60_000)
   const other = await s.pair(accountId, 'Office Mac')
   const moved = await claimOne(other.token)
@@ -197,7 +197,7 @@ test('a file from someone else puts work in the same mode with an answer as at t
   const { started, spec } = await run({ issueId: 'MKT-2' })
   assert.deepEqual([spec.mode, spec.web], ['work', true])
   await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
-  await s.runs.answer(accountId, started.id, { text: 'It is in the mail', inputs: [theirs] })
+  await s.runs.answer(accountId, started.id, { startedBy: accountId, text: 'It is in the mail', inputs: [theirs] })
   const answered = await claimOne()
   assert.ok(answered.inputs.some(input => input.path === theirs.path))
   assert.deepEqual([answered.mode, answered.web], ['outside', false])
@@ -301,7 +301,7 @@ test('marked work goes to Claude Code when only the default agent names Codex, a
   const { s, accountId, write } = await besideCodex()
   await write('settings', 'computer', { agent: 'codex', models: { claude: 'claude-opus-5-6', codex: 'gpt-5-codex' } })
   const start = async (issueId: string) => {
-    const run = await s.runs.start(accountId, { sessionId: `ses-${issueId}`, message: 'Go on', issueId })
+    const run = await s.runs.start(accountId, { startedBy: accountId, sessionId: `ses-${issueId}`, message: 'Go on', issueId })
     return [run.agent, run.model, run.choice?.reason, run.state]
   }
   assert.deepEqual(await start('MKT-1'), ['claude', 'claude-opus-5-6', 'default_agent', 'queued'])
@@ -342,7 +342,7 @@ test('work that turns out marked, and a chat turn, go to the program named for t
   assert.ok(spec)
   await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
   await issue('MKT-2', { outside: true })
-  assert.deepEqual(by(await s.runs.answer(accountId, own.id, { text: 'See the mail', whenHeld: chosen.whenHeld })), ['claude', 'claude-opus-5-6', 'queued'])
+  assert.deepEqual(by(await s.runs.answer(accountId, own.id, { startedBy: accountId, text: 'See the mail', whenHeld: chosen.whenHeld })), ['claude', 'claude-opus-5-6', 'queued'])
 })
 
 for (const [router, TOO_OLD] of [
@@ -597,7 +597,7 @@ test('the part of a request that was passed on stays in a block on a second try 
   const { started, spec } = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message, quoted: [[14, message.length]] })
   assert.equal(blocksOf(spec.prompt).at(-1), 'their words')
   await finish(spec)
-  await s.runs.rerun(accountId, started.id)
+  await s.runs.rerun(accountId, started.id, { startedBy: accountId })
   const second = await claimOne()
   assert.equal(blocksOf(second.prompt).at(-1), 'their words')
   await finish(second)
@@ -615,7 +615,7 @@ test('a request with text from someone else runs under the rules for such text, 
   assert.deepEqual([spec.mode, spec.web], ['outside', false])
   assert.equal(blocksOf(spec.prompt).at(-1), 'their words')
   await finish(spec)
-  await s.runs.rerun(accountId, started.id)
+  await s.runs.rerun(accountId, started.id, { startedBy: accountId })
   const second = await claimOne()
   assert.deepEqual([second.mode, second.web, blocksOf(second.prompt).at(-1)], ['outside', false, 'their words'])
   await finish(second)
@@ -725,7 +725,7 @@ test('the text above a question keeps its marks when a run that holds text from 
   const { started, spec } = await run({ issueId: 'MKT-1', sessionId: 'ses-1', message: 'Shorten it' })
   assert.equal(started.mode, 'outside')
   await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'text', text: 'I would cut the history.\n\nLEGAN_QUESTION: Is that fine?' }, { seq: 2, type: 'question', text: 'Is that fine?' }])
-  const next = await s.runs.answer(accountId, started.id, { text: 'Yes', requestId: 'yes-1' })
+  const next = await s.runs.answer(accountId, started.id, { startedBy: accountId, text: 'Yes', requestId: 'yes-1' })
   assert.equal(next.mode, 'outside')
   const { prompt, resumeSessionId } = await claimOne()
   assert.equal(resumeSessionId, undefined)
@@ -739,12 +739,12 @@ test('an answer from a mail stands in marks of its own, and a retry keeps it', a
   const { started, spec } = await run({ issueId: 'MKT-1', sessionId: 'ses-1', message: 'Shorten it' })
   await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'text', text: 'I would cut the history.\n\nLEGAN_QUESTION: Is that fine?' }, { seq: 2, type: 'question', text: 'Is that fine?' }])
   const text = 'Yes\n\nMai wrote: keep the logo'
-  const next = await s.runs.answer(accountId, started.id, { text, quoted: [[0, text.length]], answer: [0, 3], requestId: 'yes-1' })
+  const next = await s.runs.answer(accountId, started.id, { startedBy: accountId, text, quoted: [[0, text.length]], answer: [0, 3], requestId: 'yes-1' })
   const shown = /\n\nThis came as the reply to your question by email[^\n]* with the id ([a-f0-9]{16})\.[^\n]*\n<<<TEXT_FROM_OUTSIDE id="\1">>>\nYes\n<<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\n<<<TEXT_FROM_OUTSIDE id="([a-f0-9]{16})">>>\nMai wrote: keep the logo\n<<<END_TEXT_FROM_OUTSIDE id="\2">>>$/
   const second = await claimOne()
   assert.match(second.prompt, shown)
   await s.report(token, second.id, second.leaseToken, [{ seq: 1, type: 'failed', error: 'The disk is full.' }])
-  await s.runs.rerun(accountId, next.id)
+  await s.runs.rerun(accountId, next.id, { startedBy: accountId })
   assert.match((await claimOne()).prompt, shown)
 })
 
@@ -757,11 +757,11 @@ test('white space before or after a message moves no mark, in a start and in an 
   const piece = (words: string, before = 0, after = 0): [number, number] => [text.indexOf(words) - before, text.indexOf(words) + words.length + after]
   const rest = `${block('Mai wrote: keep the logo')}\n\nand hurry\n\n${block('Tom wrote: no logo')}$`
   const quoted = [piece('Mai wrote: keep the logo'), piece('Tom wrote: no logo', 0, 2)]
-  await s.runs.start(accountId, { sessionId: 'ses-1', issueId: 'MKT-1', message: text, quoted, requestId: 'start-1' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', issueId: 'MKT-1', message: text, quoted, requestId: 'start-1' })
   const spec = await claimOne()
   assert.match(spec.prompt, new RegExp(`\n\nYes\n\n${rest}`))
   await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Is that fine?' }])
-  await s.runs.answer(accountId, spec.id, { text, quoted: [piece('Yes', 5), ...quoted], answer: piece('Yes', 5), requestId: 'yes-1' })
+  await s.runs.answer(accountId, spec.id, { startedBy: accountId, text, quoted: [piece('Yes', 5), ...quoted], answer: piece('Yes', 5), requestId: 'yes-1' })
   assert.match((await claimOne()).prompt, new RegExp(`\n${block('Yes')}\n\n${rest}`))
 })
 

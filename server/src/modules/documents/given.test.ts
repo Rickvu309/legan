@@ -315,7 +315,7 @@ test('work that fails changes nothing, and trying it again gives the document as
   const { run, spec } = await s.start()
   await s.end(spec, { type: 'failed', error: 'It broke.' })
   assert.deepEqual([await s.versions('doc-rules'), await s.told()], [[], []])
-  await s.runs.rerun(s.accountId, run.id)
+  await s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId })
   const again = await s.claim()
   await s.finish(again, { [RULES]: nine(await s.read(again, RULES)) })
   assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.')

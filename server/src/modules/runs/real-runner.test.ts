@@ -195,7 +195,7 @@ test('the real runner takes runs from the real backend: inputs in, result out, a
   platform.clock.advance(61_000)
   await handle.sweep()
   assert.equal(await stateOf(late.id), 'lost')
-  const newer = await handle.rerun(accountId, late.id, { requestId: 'real-late-again' })
+  const newer = await handle.rerun(accountId, late.id, { startedBy: accountId, requestId: 'real-late-again' })
   await new Promise(resolve => setTimeout(resolve, 1000))
   isOffline = false
   await settled(newer.id, ['done', 'failed'], 40_000)

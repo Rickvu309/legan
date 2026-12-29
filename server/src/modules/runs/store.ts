@@ -136,7 +136,9 @@ export type StartInput = {
   mode?: 'chat'
   tool?: RunTool | null
   startedFrom?: string | null
-} & ({ work: WorkSpec; startedBy: AccountId } | { work?: null; startedBy?: AccountId })
+  startedBy: AccountId
+  work?: WorkSpec | null
+}
 
 export type IncomingEvent = { seq: number; type: string } & Record<string, unknown>
 
@@ -1220,7 +1222,7 @@ export type HeldBuilds = {
   queue(input: WorkInput): Promise<RunView>
 }
 export type Resolve = {
-  (accountId: AccountId, ask: ResolveAsk, options?: { person: AccountId }): Promise<SourceAnswer>
+  (accountId: AccountId, ask: ResolveAsk, options: { tx?: undefined; person: AccountId }): Promise<SourceAnswer>
   (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx; person: AccountId }): Promise<SourceAnswer>
 }
 
@@ -1686,7 +1688,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
   }
 
-  async function resolve(accountId: AccountId, { sessionId, kind, pick: asked, repository, machine: named, ...about }: ResolveAsk, { tx, person = accountId }: { tx?: Tx; person?: AccountId } = {}): Promise<SourceAnswer> {
+  async function resolve(accountId: AccountId, { sessionId, kind, pick: asked, repository, machine: named, ...about }: ResolveAsk, { tx, person }: { tx?: Tx; person: AccountId }): Promise<SourceAnswer> {
     if (!platform.config.router) return NO_CHOICE
     const builds = kind === 'build' || kind === 'test'
     const computers = await machines.list(accountId, tx)

@@ -863,7 +863,7 @@ test('a repeated press starts one build, in a conversation of its own', async ()
   const s = await setupPresses()
   const id = await s.add()
   const requestId = `attempt:${id}:1`
-  const chat = await s.runs.start(s.person.accountId, { sessionId: 'chat', requestId, message: 'Plan tomorrow', agent: 'claude', machineId: s.desk.machineId })
+  const chat = await s.runs.start(s.person.accountId, { startedBy: s.person.accountId, sessionId: 'chat', requestId, message: 'Plan tomorrow', agent: 'claude', machineId: s.desk.machineId })
   await s.stop(chat.id)
   const press = () => s.pressAll([id], { requestId: 'press-again' })
   const first = await press()

@@ -307,7 +307,7 @@ test('a run that finished in the app also ends an ask for a PDF', async t => {
   await computer.fail(asked.run, 'No file')
   await settleAll(s)
   const sessionId = (await s.runs.latestForIssue(accountId, 'ISS-1'))?.sessionId ?? ''
-  await s.runs.start(accountId, { sessionId, issueId: 'ISS-1', message: 'Again', agent: 'claude' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId, issueId: 'ISS-1', message: 'Again', agent: 'claude' })
   const [again] = await computer.claim()
   assert.ok(again)
   s.platform.mail.sent.length = 0
@@ -331,7 +331,7 @@ for (const again of [false, true]) test(`an ask for a PDF ${again ? 'stays with 
     assert.equal(made?.status, 'applied')
     s.platform.clock.advance(60_000)
   }
-  await s.runs.start(accountId, { sessionId: 'later', issueId: 'ISS-1', message: 'Write a report', agent: 'claude' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: 'later', issueId: 'ISS-1', message: 'Write a report', agent: 'claude' })
   const [run] = await computer.claim()
   assert.ok(run)
   s.platform.mail.sent.length = 0
@@ -525,7 +525,7 @@ test('work that was given something no longer shared is answered without files a
   const { s, accountId, computer } = asked
   await finished(asked)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'given', op: 'put', collection: 'issues', id: 'ABC-1', data: { title: 'Rent', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await s.runs.start(accountId, { sessionId: asked.run.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: asked.run.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
   const [run] = await computer.claim()
   assert.ok(run)
   await s.platform.db.query("update channels_inbound set run_id = $1, payload = jsonb_set(payload, '{parsed,text}', '\"Send a PDF\"')", [run.id])

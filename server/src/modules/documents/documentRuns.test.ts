@@ -18,13 +18,13 @@ test('a run is asked to check its report only when files are behind it, also whe
     await runner.finish(spec, result)
     return spec.prompt.includes('write .legan-check.md with one line')
   }
-  const work = (sessionId: string, inputs: { fileId: typeof file.id; path: string }[] = []) => () => s.runs.start(browser.accountId, { sessionId, agent: 'claude', message: 'Viết báo cáo', inputs })
+  const work = (sessionId: string, inputs: { fileId: typeof file.id; path: string }[] = []) => () => s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId, agent: 'claude', message: 'Viết báo cáo', inputs })
   assert.equal(await asksForCheck(work('ses-files', [{ fileId: file.id, path: 'so-lieu.csv' }])), true)
   assert.equal(await asksForCheck(work('ses-files')), true, 'files from earlier in the conversation')
   assert.equal(await asksForCheck(work('ses-none')), false)
 
   await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'MKT-7', op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt' } }])
-  const onIssue = () => s.runs.start(browser.accountId, { sessionId: 'ses-pair', issueId: 'MKT-7', agent: 'claude', message: 'Viết' })
+  const onIssue = () => s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-pair', issueId: 'MKT-7', agent: 'claude', message: 'Viết' })
   assert.equal(await asksForCheck(onIssue, { 'report.md': '# Báo cáo\n\nNội dung.\n' }), false)
   assert.equal(await asksForCheck(onIssue, { 'deck.json': JSON.stringify({ slides: [{ layout: 'section', title: 'Kế hoạch' }] }) }), false)
   assert.equal(await asksForCheck(onIssue), true, 'the slide deck is a companion the run gets under reference/')
@@ -37,7 +37,7 @@ test('a run stopped during the check of its report still makes the document, mar
   const browser = await testSignIn(s.app, s.platform)
   const runner = s.runner(await s.pair(browser.accountId))
   await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'MKT-4', op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt' } }])
-  const early = await s.runs.start(browser.accountId, { sessionId: 'ses-1', issueId: 'MKT-4', agent: 'claude', message: 'Viết báo cáo' })
+  const early = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-1', issueId: 'MKT-4', agent: 'claude', message: 'Viết báo cáo' })
   const first = await runner.claim()
   await runner.upload(first, { 'report.md': '# Nửa' })
   await runner.end(first, { type: 'stopped' })
@@ -46,7 +46,7 @@ test('a run stopped during the check of its report still makes the document, mar
   for (const [event, state] of [[{ type: 'stopped' }, 'stopped'], [{ type: 'failed', error: 'Agent died.' }, 'failed']] as const) {
     const issueId = `MKT-${state}`
     await s.sync(browser, [{ mutationId: `i-${state}`, collection: 'issues', id: issueId, op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt' } }])
-    const run = await s.runs.start(browser.accountId, { sessionId: `ses-${state}`, issueId, agent: 'claude', message: 'Viết báo cáo' })
+    const run = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: `ses-${state}`, issueId, agent: 'claude', message: 'Viết báo cáo' })
     const spec = await runner.claim()
     await runner.upload(spec, { 'report.md': '# Báo cáo thị trường\n\nNội dung.\n' }, true)
     await runner.end(spec, event)
@@ -63,7 +63,7 @@ test('a run lost during the check delivers its draft, and the checked report rep
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   const runner = s.runner(await s.pair(browser.accountId))
-  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-lost', agent: 'claude', message: 'Viết báo cáo' })
+  const run = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-lost', agent: 'claude', message: 'Viết báo cáo' })
   const spec = await runner.claim()
   await runner.upload(spec, { 'report.md': '# Báo cáo\n\nBản nháp.\n' }, true)
   s.platform.clock.advance(61_000)
@@ -86,7 +86,7 @@ test('a draft handled late never touches a report a later run made: it becomes i
     const s = await setup()
     const browser = await testSignIn(s.app, s.platform)
     const runner = s.runner(await s.pair(browser.accountId))
-    const old = await s.runs.start(browser.accountId, { sessionId: 'ses-retry', agent: 'claude', message: 'Viết báo cáo' })
+    const old = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-retry', agent: 'claude', message: 'Viết báo cáo' })
     const spec = await runner.claim()
     await runner.upload(spec, { 'report.md': '# Báo cáo cũ\n\nBản nháp cũ.\n' }, true)
     if (ended === 'stopped') await runner.end(spec, { type: 'stopped' }, false)
@@ -97,7 +97,7 @@ test('a draft handled late never touches a report a later run made: it becomes i
     assert.equal((await s.runs.get(browser.accountId, old.id))?.state, ended)
     const release = await holdBack(s.platform, 'runs.settled.documents', old.id)
 
-    const next = await s.runs.start(browser.accountId, { sessionId: 'ses-retry', agent: 'claude', message: 'Viết báo cáo' })
+    const next = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-retry', agent: 'claude', message: 'Viết báo cáo' })
     await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo mới\n\nBản đã kiểm tra.\n' })
     await release()
     await s.platform.outbox.drain()
@@ -119,12 +119,12 @@ test('a finished run handled late never touches what a later run made: it become
     const s = await setup()
     const browser = await testSignIn(s.app, s.platform)
     const runner = s.runner(await s.pair(browser.accountId))
-    const old = await s.runs.start(browser.accountId, { sessionId: 'ses-late', agent: 'claude', message: 'Làm đi' })
+    const old = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-late', agent: 'claude', message: 'Làm đi' })
     await runner.finish(await runner.claim(), { [name]: text('Bản cũ') }, false)
     const release = await holdBack(s.platform, 'runs.settled.documents', old.id)
 
     s.platform.clock.advance(1000)
-    const next = await s.runs.start(browser.accountId, { sessionId: 'ses-late', agent: 'claude', message: 'Làm lại' })
+    const next = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-late', agent: 'claude', message: 'Làm lại' })
     await runner.finish(await runner.claim(), { [name]: text('Bản mới') })
     await release()
     await s.platform.outbox.drain()
@@ -142,11 +142,11 @@ test('two finished runs of one conversation handled at the same moment leave it 
   const runner = s.runner(await s.pair(browser.accountId))
   for (let round = 0; round < 6; round++) {
     const sessionId = `ses-same-moment-${round}`
-    const old = await s.runs.start(browser.accountId, { sessionId, agent: 'claude', message: 'Làm đi' })
+    const old = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId, agent: 'claude', message: 'Làm đi' })
     await runner.finish(await runner.claim(), { 'report.md': '# Bản cũ\n\nNội dung.\n' }, false)
     const releaseOld = await holdBack(s.platform, 'runs.settled.documents', old.id)
     s.platform.clock.advance(1000)
-    const next = await s.runs.start(browser.accountId, { sessionId, agent: 'claude', message: 'Làm lại' })
+    const next = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId, agent: 'claude', message: 'Làm lại' })
     await runner.finish(await runner.claim(), { 'report.md': '# Bản mới\n\nNội dung.\n' }, false)
     const releaseNext = await holdBack(s.platform, 'runs.settled.documents', next.id)
     await Promise.all(round % 2 ? [releaseOld(), releaseNext()] : [releaseNext(), releaseOld()])
@@ -182,7 +182,7 @@ test('an unfinished check is recorded whatever the reply says, and also when the
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   const runner = s.runner(await s.pair(browser.accountId))
-  const late = await s.runs.start(browser.accountId, { sessionId: 'ses-late', agent: 'claude', message: 'Viết báo cáo' })
+  const late = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-late', agent: 'claude', message: 'Viết báo cáo' })
   const spec = await runner.claim()
   const sent = await runner.upload(spec, { 'report.md': '# Báo cáo\n\nNội dung.\n' }, true)
   await runner.end(spec, { type: 'done', text: '', files: sent, unchecked: true })
@@ -217,7 +217,7 @@ for (const [how, importedPrivate] of [['private', true], ['shared', false]] as c
     const browser = await testSignIn(s.app, s.platform)
     const runner = s.runner(await s.pair(browser.accountId))
     await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'SHUT-1', op: 'put', data: { title: 'Pay', team: 'mkt' } }])
-    const run = await s.runs.start(browser.accountId, { sessionId: 'ses-1', issueId: 'SHUT-1', agent: 'claude', message: 'Write a memo and slides' })
+    const run = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-1', issueId: 'SHUT-1', agent: 'claude', message: 'Write a memo and slides' })
     const spec = await runner.claim()
     await s.sync(browser, [{ mutationId: 'i-2', collection: 'issues', id: 'SHUT-1', op: 'patch', data: { importedPrivate } }, { mutationId: 'i-3', collection: 'issues', id: 'SHUT-1', op: 'delete' }])
     await runner.finish(spec, { 'report.md': '# Memo\n\nText.\n' })
@@ -253,12 +253,12 @@ test('what Legan makes from documents of private issues follows every one of tho
   await place('SHUT-1', 'p-1')
   assert.deepEqual(await open(first, second, third), [true, false, true])
   await place('SHUT-1', null)
-  const left = await s.runs.start(browser.accountId, { sessionId: 'ses-left', agent: 'claude', message: 'One memo of both', sources: ['doc-1', 'doc-2', 'doc-3'] })
+  const left = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-left', agent: 'claude', message: 'One memo of both', sources: ['doc-1', 'doc-2', 'doc-3'] })
   await runner.finish(await runner.claim(), { 'report.md': '# May\n\nText.\n' })
   assert.deepEqual(await open(`doc-${left.id}`), [true], 'they were left out from the start')
   await place('SHUT-1', 'p-1')
   await place('SHUT-2', 'p-1')
-  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-2', agent: 'claude', message: 'One memo of both', sources: ['doc-1', 'doc-2', 'doc-3'] })
+  const run = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-2', agent: 'claude', message: 'One memo of both', sources: ['doc-1', 'doc-2', 'doc-3'] })
   const spec = await runner.claim()
   await place('SHUT-1', null)
   await place('SHUT-2', null)
@@ -329,7 +329,7 @@ test('a run on a work item with no document tells the agent to write report.md o
   await s.newDocument(browser, 'doc-9', { title: 'Báo cáo', body: [{ type: 'p', id: 'p1', text: 'Nội dung.' }], issue: 'MKT-9' })
   const rules = /save it as report\.md in this folder: Legan turns report\.md into the work item’s document\. If they ask for slides, save them as deck\.json/
 
-  await s.runs.start(browser.accountId, { sessionId: 'ses-new', issueId: 'MKT-8', agent: 'claude', message: 'Viết báo cáo' })
+  await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-new', issueId: 'MKT-8', agent: 'claude', message: 'Viết báo cáo' })
   const fresh = await runner.claim()
   assert.match(fresh.prompt, rules)
   assert.match(fresh.prompt, /A "chart" slide needs "chart"/)
@@ -337,15 +337,15 @@ test('a run on a work item with no document tells the agent to write report.md o
   assert.ok(fresh.prompt.indexOf('report.md') < fresh.prompt.indexOf('---'), 'the rules are in the head, before the request')
   await runner.finish(fresh, { 'report.md': '# Báo cáo quý\n\nNội dung.\n' })
 
-  await s.runs.start(browser.accountId, { sessionId: 'ses-new', issueId: 'MKT-8', agent: 'claude', message: 'Thêm một dòng' })
+  await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-new', issueId: 'MKT-8', agent: 'claude', message: 'Thêm một dòng' })
   const next = await runner.claim()
   assert.doesNotMatch(next.prompt, rules)
   assert.deepEqual(next.inputs.map(i => i.path), ['report.md'])
   await runner.finish(next, {})
 
   for (const start of [
-    () => s.runs.start(browser.accountId, { sessionId: 'ses-linked', issueId: 'MKT-9', agent: 'claude', message: 'Sửa' }),
-    () => s.runs.start(browser.accountId, { sessionId: 'ses-plain', agent: 'claude', message: 'Chỉ trả lời' }),
+    () => s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-linked', issueId: 'MKT-9', agent: 'claude', message: 'Sửa' }),
+    () => s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-plain', agent: 'claude', message: 'Chỉ trả lời' }),
   ]) {
     await start()
     const spec = await runner.claim()

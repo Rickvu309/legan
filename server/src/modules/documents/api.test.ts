@@ -657,7 +657,7 @@ test('a run on a work item with no document that writes report.md or deck.json m
     { mutationId: 'i-1', collection: 'issues', id: 'MKT-4', op: 'put', data: { title: 'Soạn báo cáo', team: 'mkt', project: 'p-1', assignee: 'mv' } },
     { mutationId: 'i-2', collection: 'issues', id: 'MKT-5', op: 'put', data: { title: 'Làm slide', team: 'mkt' } },
   ])
-  const report = await s.runs.start(browser.accountId, { sessionId: 'ses-r', issueId: 'MKT-4', agent: 'claude', message: 'Viết báo cáo' })
+  const report = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-r', issueId: 'MKT-4', agent: 'claude', message: 'Viết báo cáo' })
   await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo thị trường\n\nNội dung.\n', 'notes.txt': 'x' })
   const made = await s.doc(browser.accountId, `doc-${report.id}`)
   assert.deepEqual([made.data['title'], made.data['issue'], made.data['project'], made.data['team'], made.data['owner'], made.data['createdBy']], ['Báo cáo thị trường', 'MKT-4', 'p-1', 'mkt', 'mv', 'legan'])
@@ -666,12 +666,12 @@ test('a run on a work item with no document that writes report.md or deck.json m
   const said = (await s.activity(browser.accountId)).find(a => a['run'] === report.id && a['document'])
   assert.equal(said?.['text'], 'Legan made the document “Báo cáo thị trường” for this work item.')
 
-  const deck = await s.runs.start(browser.accountId, { sessionId: 'ses-d', issueId: 'MKT-5', agent: 'claude', message: 'Làm slide' })
+  const deck = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-d', issueId: 'MKT-5', agent: 'claude', message: 'Làm slide' })
   await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides: [{ layout: 'section', title: '' }] }) })
   const madeDeck = await s.doc(browser.accountId, `deck-${deck.id}`)
   assert.deepEqual([madeDeck.data['kind'], madeDeck.data['title'], (madeDeck.data['slides'] as unknown[]).length], ['deck', 'Làm slide', 1])
 
-  const follow = await s.runs.start(browser.accountId, { sessionId: 'ses-r', issueId: 'MKT-4', agent: 'claude', message: 'Thêm một dòng' })
+  const follow = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-r', issueId: 'MKT-4', agent: 'claude', message: 'Thêm một dòng' })
   await runner.finish(await runner.claim(), { 'report.md': '# Báo cáo thị trường\n\nNội dung.\n\nMột dòng nữa.\n' })
   const updated = await s.doc(browser.accountId, `doc-${report.id}`)
   assert.equal(updated.rev, 2)
@@ -690,7 +690,7 @@ test('a run on a work item that already has a document, in a new session, edits 
   await s.newDocument(browser, 'doc-20', { title: 'Báo cáo', body: BODY, issue: 'MKT-20' })
   await s.newDocument(browser, 'deck-21', { kind: 'deck', title: 'Kế hoạch', slides: SLIDES, issue: 'MKT-21' })
 
-  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-a', issueId: 'MKT-20', agent: 'claude', message: 'Thêm phần chi phí' })
+  const run = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-a', issueId: 'MKT-20', agent: 'claude', message: 'Thêm phần chi phí' })
   const spec = await runner.claim()
   assert.deepEqual(spec.inputs.map(i => i.path), ['report.md'])
   const markdown = await runner.input(spec, 'report.md')
@@ -704,7 +704,7 @@ test('a run on a work item that already has a document, in a new session, edits 
   assert.deepEqual((await s.versions(browser, 'doc-20')).map(v => [v.n, v.reason, v.run]), [[2, 'agent', run.id], [1, 'saved', null]])
   assert.equal((await s.activity(browser.accountId)).find(a => a['run'] === run.id && a['document'])?.['text'], 'Legan updated “Báo cáo”. The earlier text is kept in the document’s history.')
 
-  const raced = await s.runs.start(browser.accountId, { sessionId: 'ses-b', issueId: 'MKT-20', agent: 'claude', message: 'Viết lại' })
+  const raced = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-b', issueId: 'MKT-20', agent: 'claude', message: 'Viết lại' })
   const racing = await runner.claim()
   const person = (applied.data['body'] as unknown[]).concat([p('mine', 'Tôi vừa sửa.')])
   assert.equal((await s.save(browser, 'doc-20', { requestId: 'person', baseRev: 2, body: person })).status, 'saved')
@@ -713,7 +713,7 @@ test('a run on a work item that already has a document, in a new session, edits 
   assert.deepEqual([kept.rev, kept.data['body']], [3, person])
   assert.deepEqual((await s.versions(browser, 'doc-20')).slice(0, 2).map(v => [v.reason, v.run, v.applied]), [['agent_not_applied', raced.id, false], ['saved', null, true]])
 
-  await s.runs.start(browser.accountId, { sessionId: 'ses-c', issueId: 'MKT-21', agent: 'claude', message: 'Thêm slide' })
+  await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-c', issueId: 'MKT-21', agent: 'claude', message: 'Thêm slide' })
   const deckRun = await runner.claim()
   assert.deepEqual(deckRun.inputs.map(i => i.path), ['deck.json'])
   assert.match(deckRun.prompt, /already has the deck “Kế hoạch”, and it is the file deck\.json/)
@@ -729,14 +729,14 @@ test('a new document drops a first heading that only repeats its title; another 
     { mutationId: 'i-1', collection: 'issues', id: 'MKT-30', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } },
     { mutationId: 'i-2', collection: 'issues', id: 'MKT-31', op: 'put', data: { title: 'Báo cáo', team: 'mkt' } },
   ])
-  const titled = await s.runs.start(browser.accountId, { sessionId: 'ses-t', issueId: 'MKT-30', agent: 'claude', message: 'Viết' })
+  const titled = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-t', issueId: 'MKT-30', agent: 'claude', message: 'Viết' })
   await runner.finish(await runner.claim(), { 'report.md': '#   Báo cáo Quý 1  \n\nNội dung.\n\n# Phần hai\n' })
   const made = await s.doc(browser.accountId, `doc-${titled.id}`)
   assert.equal(made.data['title'], 'Báo cáo Quý 1')
   assert.deepEqual((made.data['body'] as Array<{ type: string; text: string }>).map(b => [b.type, b.text]), [['p', 'Nội dung.'], ['h', 'Phần hai']])
   assert.deepEqual((await s.version(browser, `doc-${titled.id}`, 1)).body, made.data['body'])
 
-  const other = await s.runs.start(browser.accountId, { sessionId: 'ses-o', issueId: 'MKT-31', agent: 'claude', message: 'Viết' })
+  const other = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-o', issueId: 'MKT-31', agent: 'claude', message: 'Viết' })
   await runner.finish(await runner.claim(), { 'report.md': '## Tóm tắt\n\nNội dung.\n' })
   const kept = await s.doc(browser.accountId, `doc-${other.id}`)
   assert.deepEqual((kept.data['body'] as Array<{ type: string; text: string }>).map(b => [b.type, b.text]), [['h', 'Tóm tắt'], ['p', 'Nội dung.']])
@@ -748,7 +748,7 @@ test('a document from an agent whose first heading is over the title limit is ma
   const runner = s.runner(await s.pair(browser.accountId))
   await s.sync(browser, [{ mutationId: 'i-1', collection: 'issues', id: 'MKT-40', op: 'put', data: { title: 'Memo', team: 'mkt' } }])
   const heading = `${'a'.repeat(499)}😀 and more`
-  const run = await s.runs.start(browser.accountId, { sessionId: 'ses-long', issueId: 'MKT-40', agent: 'claude', message: 'Viết' })
+  const run = await s.runs.start(browser.accountId, { startedBy: browser.accountId, sessionId: 'ses-long', issueId: 'MKT-40', agent: 'claude', message: 'Viết' })
   await runner.finish(await runner.claim(), { 'report.md': `# ${heading}\n\nNội dung.\n` })
   const made = await s.doc(browser.accountId, `doc-${run.id}`)
   assert.equal(made.data['title'], 'a'.repeat(499))
