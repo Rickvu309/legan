@@ -3,7 +3,7 @@ import type { ComponentProps, ReactNode } from 'react'
 import type { Doc, Team } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Collection, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
-import { useStore } from '../../../lib/store.ts'
+import { useStore, type AppState } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { pageLink } from '../../../lib/pageLink.ts'
@@ -16,9 +16,9 @@ registerIcons({
   homeHide: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.6 3.1A5.6 5.6 0 0 1 7 3c2.9 0 4.8 2.5 5.4 3.6a.8.8 0 0 1 0 .8 8.4 8.4 0 0 1-1.3 1.7M3.8 4.2A8.2 8.2 0 0 0 1.6 6.6a.8.8 0 0 0 0 .8C2.2 8.5 4.1 11 7 11c1.1 0 2.1-.3 2.9-.9"/><path d="M5.8 5.9a1.7 1.7 0 0 0 2.4 2.4M2 2l10 10"/></g></svg>',
 })
 
-type PinsProps = { team: Team | undefined; documents: Doc[]; readable: boolean; me: string; create: () => void }
+type PinsProps = { team: Team | undefined; documents: Doc[]; readable: boolean; session: AppState['session']; create: () => void }
 
-function Pins({ team, documents, readable, me, create }: PinsProps) {
+function Pins({ team, documents, readable, session, create }: PinsProps) {
   const pins = useStore(s => s.pins)
   const all = useStore(s => s.documents)
   const edit = usePopover()
@@ -52,7 +52,7 @@ function Pins({ team, documents, readable, me, create }: PinsProps) {
           action={blank ? <Button kind="secondary" onClick={create}>Create document<EmptyChord kind="" keys={['N', 'D']} /></Button> : choose} />
       ) : (
         <DocumentCardGrid plain label="Pinned documents" className="home-pins">
-          {pinned.map(doc => <PinnedCard key={doc.id} doc={doc} me={me} />)}
+          {pinned.map(doc => <PinnedCard key={doc.id} doc={doc} session={session} />)}
         </DocumentCardGrid>
       )}
     </section>
@@ -96,11 +96,11 @@ export function HomePage({ team, tab, options, description, details, automations
   const workspace = useStore(s => s.workspace)
   const all = useStore(s => s.documents)
   const projects = useStore(s => s.projects)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const access = useStore(s => s.settings.features?.documents?.access)
-  const docs = useMemo(() => documentsForTab({ documents: all, projects, me, place: placement }, team ? 'team' : 'workspace', team?.id),
-    [all, projects, me, access, team?.id])
-  const latest = useMemo(() => (team ? docs : documentsForTab({ documents: all, projects, me }, 'recent')).filter(doc => !doc.sample), [team, docs, all, projects, me])
+  const docs = useMemo(() => documentsForTab({ documents: all, projects, session, place: placement }, team ? 'team' : 'workspace', team?.id),
+    [all, projects, session, access, team?.id])
+  const latest = useMemo(() => (team ? docs : documentsForTab({ documents: all, projects, session }, 'recent')).filter(doc => !doc.sample), [team, docs, all, projects, session])
   const { tools, filters, list } = useHomeDocuments(docs, team, tab === 'documents')
   const results = useTabScroll(tab)
   const name = (team || workspace).name
@@ -142,7 +142,7 @@ export function HomePage({ team, tab, options, description, details, automations
             {details && <div className="home-details">{details}</div>}
           </header>
           {first}
-          <Pins team={team} documents={docs} readable={latest.length > 0} me={me} create={create} />
+          <Pins team={team} documents={docs} readable={latest.length > 0} session={session} create={create} />
           {resources.groups}
           {!recentHidden && (
             <HomeSection title="Recently updated" actions={<>

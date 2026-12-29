@@ -133,17 +133,29 @@ export function compareStrict(client, server, unresolved = []) {
   return problems
 }
 
-export function check({ root }) {
-  const client = clientStrict(readFileSync(join(root, CLIENT_FILE), 'utf8'))
+function scanStrict(_file, payload) {
+  const [clientSource, moduleSources] = JSON.parse(payload)
+  const { strict, unresolved } = serverStrict(moduleSources)
+  return compareStrict(clientStrict(clientSource), strict, unresolved)
+}
+
+export function check({ root, cache }) {
+  const clientSource = readFileSync(join(root, CLIENT_FILE), 'utf8')
   const dir = join(root, SERVER_MODULES)
   const moduleSources = readdirSync(dir, { withFileTypes: true })
     .filter(d => d.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))
     .map(d => {
       const modDir = join(dir, d.name)
       return readdirSync(modDir)
         .filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+        .sort()
         .map(f => readFileSync(join(modDir, f), 'utf8'))
     })
-  const { strict, unresolved } = serverStrict(moduleSources)
-  return compareStrict(client, strict, unresolved)
+  if (!cache) {
+    const { strict, unresolved } = serverStrict(moduleSources)
+    return compareStrict(clientStrict(clientSource), strict, unresolved)
+  }
+  const scan = cache.wrap(import.meta.filename, scanStrict)
+  return scan(CLIENT_FILE, JSON.stringify([clientSource, moduleSources]))
 }

@@ -111,8 +111,8 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     setD(o => ({ ...o, subs: o.subs.filter((_, j) => j !== i) }))
     setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
   }
-  const linkable = state.documents.filter(doc => documentRole(doc, state.session.me))
-  const documentOf = (link: string) => linkedDocument(state.documents, link, state.session.me)
+  const linkable = state.documents.filter(doc => documentRole(doc, state.session))
+  const documentOf = (link: string) => linkedDocument(state.documents, link, state.session)
   const dropLink = (link: string) => setD(o => ({ ...o, links: o.links.filter(l => l !== link) }))
   const toggleLink = (id: string) => setD(o => ({ ...o, links: o.links.some(l => documentOf(l)?.id === id) ? o.links.filter(l => documentOf(l)?.id !== id) : [...o.links, id] }))
 

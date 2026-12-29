@@ -301,13 +301,15 @@ async function launchCdp() {
     `--user-data-dir=${userDataDir}`, `--window-size=${viewport.width},${viewport.height}`, 'about:blank',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
   const stop = chromeStopper(proc, userDataDir)
+  const COMMAND_TIMEOUT = 45000
   const wsUrl = await new Promise((ok, bad) => {
     let buf = ''
-    const onD = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) }
+    const timer = setTimeout(() => bad(new Error('chrome CDP timeout')), 15000)
+    const done = (fn, v) => { clearTimeout(timer); fn(v) }
+    const onD = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) done(ok, m[1]) }
     proc.stderr.on('data', onD)
     proc.stdout.on('data', onD)
-    proc.once('exit', c => bad(new Error(`chrome exited early (${c})`)))
-    setTimeout(() => bad(new Error('chrome CDP timeout')), 15000)
+    proc.once('exit', c => done(bad, new Error(`chrome exited early (${c})`)))
   })
   const ws = new WebSocket(wsUrl)
   await new Promise((ok, bad) => {
@@ -319,14 +321,15 @@ async function launchCdp() {
   const buckets = new Map()
   const axReaders = new Map()
   ws.addEventListener('close', () => {
-    for (const { bad } of pending.values()) bad(new Error('Chromium connection closed'))
+    for (const { bad, timer } of pending.values()) { clearTimeout(timer); bad(new Error('Chromium connection closed')) }
     pending.clear()
   })
   ws.addEventListener('message', ev => {
     const m = JSON.parse(ev.data)
     if (m.id && pending.has(m.id)) {
-      const { ok, bad } = pending.get(m.id)
+      const { ok, bad, timer } = pending.get(m.id)
       pending.delete(m.id)
+      clearTimeout(timer)
       m.error ? bad(new Error(m.error.message)) : ok(m.result)
     } else if (m.method === 'Runtime.bindingCalled' && m.params.name === AX_BINDING && axReaders.has(m.sessionId)) {
       axReaders.get(m.sessionId)(m.params)
@@ -337,7 +340,11 @@ async function launchCdp() {
   })
   const send = (method, params = {}, sessionId) => new Promise((ok, bad) => {
     const id = ++seq
-    pending.set(id, { ok, bad })
+    const timer = setTimeout(() => {
+      if (!pending.delete(id)) return
+      bad(new Error(`CDP ${method} timed out after ${COMMAND_TIMEOUT}ms`))
+    }, COMMAND_TIMEOUT)
+    pending.set(id, { ok, bad, timer })
     ws.send(JSON.stringify({ id, method, params, sessionId }))
   })
   const axeSource = (a11y || withA11y) && (await import('axe-core')).default.source

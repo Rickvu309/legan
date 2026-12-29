@@ -141,7 +141,7 @@ const sameDocs = (a: readonly ShownDoc[], b: readonly ShownDoc[]): boolean => a.
 export function useSessionDocuments(session: SessionDocs | null | undefined): Doc[] {
   const last = useRef<Doc[]>([])
   return useStore(s => {
-    const next = readableDocuments(sessionDocuments(session, s.documents), s.session.me)
+    const next = readableDocuments(sessionDocuments(session, s.documents), s.session)
     if (sameDocs(next, last.current)) return last.current
     last.current = next
     return next

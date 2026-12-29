@@ -9,8 +9,8 @@ type Made = Pick<AgentSession, 'id' | 'runs' | 'document' | 'activities'> & { do
 
 type Listed = Pick<Doc, 'id' | 'title' | 'kind' | 'sample'> & Parameters<typeof readableDocuments>[0][number]
 
-export function recentResults(sessions: readonly Made[], documents: readonly Listed[], me: string | null | undefined, most = 3): RecentResult[] {
-  const byId = new Map(readableDocuments(documents, me).map(doc => [doc.id, doc]))
+export function recentResults(sessions: readonly Made[], documents: readonly Listed[], reader: Parameters<typeof readableDocuments>[1], most = 3): RecentResult[] {
+  const byId = new Map(readableDocuments(documents, reader).map(doc => [doc.id, doc]))
   const latest = new Map<string, RecentResult>()
   for (const session of sessions) {
     const run = latestRun(session)

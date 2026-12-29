@@ -15,6 +15,7 @@ dependencies:
   - app/src/lib/remote
   - app/src/lib/timePassed
   - app/src/lib/titles
+  - app/src/lib/told
   - app/src/lib/uploads
   - app/src/shell
   - app/src/pages/assist

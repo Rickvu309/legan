@@ -215,7 +215,13 @@ export function Inbox({ params }: { params: { id?: string } }) {
       : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + th.latest.session) },
   ]
   const markAllRead = () => { setAutoRead(null); updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
-  const archiveRead = () => { updateInbox(l => l.map(n => n.read ? { ...n, archived: true } : n)); toast('Read notifications archived') }
+  const archiveRead = () => {
+    const ids = new Set(inbox.filter(n => n.read && !n.archived).map(n => n.id))
+    if (!ids.size) { toast('No read notifications'); return }
+    const setArchived = (archived: boolean) => updateInbox(l => l.map(n => ids.has(n.id) ? { ...n, archived } : n))
+    setArchived(true)
+    toast('Read notifications archived', { action: 'Undo', onAction: () => setArchived(false) })
+  }
 
   const needsOptions = filterMenu.open || filters.length > 0
   const definitions = useMemo(() => {

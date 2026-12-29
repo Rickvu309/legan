@@ -1,6 +1,6 @@
-import { useState, type ComponentProps } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps } from 'react'
 import type { DocAccess, Person } from '../../../../../shared/index.ts'
-import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system/index.ts'
+import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, findsIn, openDialog, toast } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
 import { accessOf } from '../../../lib/access/access.ts'
@@ -31,11 +31,16 @@ function ShareBody({ id }: BodyProps) {
   const teams = useStore(s => s.teams)
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
+  const listId = useId()
+  const highlighted = useRef<HTMLDivElement>(null)
+  const field = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => { highlighted.current?.scrollIntoView({ block: 'nearest' }) }, [active, q])
   if (!doc) return null
   const access = accessOf(doc, me)
   const has = (p: Person) => access.some(a => a.person === p.id)
   const query = q.trim().toLowerCase()
-  const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
+  const finds = findsIn(query)
+  const matches = people.filter(p => !has(p) && (finds(p.name) || finds(p.email ?? '')))
   const asEmail = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
   const options: Option[] = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
   const add = (o: Option | undefined) => {
@@ -49,9 +54,9 @@ function ShareBody({ id }: BodyProps) {
     { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can edit')) },
     { id: 'view', label: 'Can view', checked: a.role === 'Can view', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can view')) },
     { separator: true },
-    { id: 'rm', label: 'Remove access', onSelect: () => shareDocument(id, list => withRole(list, a, null)) },
+    { id: 'rm', label: 'Remove access', onSelect: () => { shareDocument(id, list => withRole(list, a, null)); field.current?.focus() } },
   ]
-  const general = documentRole(doc, '\u0000') || 'No access'
+  const general = documentRole(doc, { me: '\u0000', alone: false }) || 'No access'
   const team = teams.find(t => t.id === documentTeam(doc, projects))
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
@@ -60,30 +65,31 @@ function ShareBody({ id }: BodyProps) {
   return (
     <>
       {shareable && <div className="ws-sp-add">
-        <Input bare className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
-          role="combobox" aria-expanded={!!query} aria-controls={query ? 'ws-sp-options' : undefined}
+        <Input bare ref={field} className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
+          role="combobox" aria-autocomplete="list" aria-expanded={!!options.length} aria-controls={options.length ? listId : undefined}
+          aria-activedescendant={options[active] && `${listId}-${active}`}
           onChange={e => { setQ(e.target.value); setActive(0) }}
           onKeyDown={e => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(options.length - 1, a + 1)) }
+            if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.max(0, Math.min(options.length - 1, a + 1))) }
             else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
             else if (e.key === 'Enter') { e.preventDefault(); add(options[active]) }
             else if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') }
           }} />
       </div>}
-      {query ? (
-        <div className="ws-sp-options" id="ws-sp-options" role="listbox" aria-label="Share with">
+      <div role="status">{query && !options.length && <div className="ws-sp-none">No one found. Type an email to invite.</div>}</div>
+      {query ? !!options.length && (
+        <div className="ws-sp-options" id={listId} role="listbox" aria-label="Share with">
           {options.map((o, i) => (
-            <div key={o.person?.id || o.email} role="option" aria-selected={i === active} className={'ws-sp-row ws-sp-opt' + (i === active ? ' active' : '')}
-              onMouseEnter={() => setActive(i)} onMouseDown={e => { e.preventDefault(); add(o) }}>
+            <div key={o.person?.id || o.email} id={`${listId}-${i}`} ref={i === active ? highlighted : undefined} role="option" aria-selected={i === active} className={'ws-sp-row ws-sp-opt' + (i === active ? ' active' : '')}
+              onMouseMove={e => { if (i !== active && (e.movementX || e.movementY)) setActive(i) }} onMouseDown={e => { e.preventDefault(); add(o) }}>
               <Avatar person={o.person || { name: o.email, initials: '@' }} size={16} />
               <span className="wx-n">{o.person ? o.person.name : `Invite ${o.email}`}</span>
-              {o.person && <small>{o.person.email}</small>}
+              {o.person && <small title={o.person.email}>{o.person.email}</small>}
             </div>
           ))}
-          {!options.length && <div className="ws-sp-none">No one found. Type an email to invite.</div>}
         </div>
       ) : (
-        <>
+        <div className="ws-sp-people">
           <div className="ws-sp-h">People with access</div>
           {access.map(a => {
             const person = people.find(p => p.id === a.person)
@@ -106,7 +112,7 @@ function ShareBody({ id }: BodyProps) {
               { id: 'none', label: 'No access', checked: general === 'No access', onSelect: () => setGeneral(true) },
             ]}>{short(general)}<Icon name="chevronDown" /></PickButton>
           </div>}
-        </>
+        </div>
       )}
       <div className="ws-sp-foot">
         {!doc.sample && <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>

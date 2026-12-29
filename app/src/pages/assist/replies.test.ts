@@ -287,6 +287,21 @@ test('a reply refused because Legan is still working says so and can be tried ag
   assert.notEqual(retryReply(ID, rid()), null)
 })
 
+for (const [what, carried] of [['a reply', undefined], ['an answer', { answers: 'run_1' }]] as const) {
+  test(`${what} refused because this page is out of date says to reload it, keeps its words and can be sent again`, async () => {
+    const reload = 'Reload this page to go on with this work.'
+    reset('Keep Jan 15')
+    let refuses = true
+    const call = async () => { if (refuses) throw Object.assign(new Error(reload), { status: 409, code: 'page_outdated' }); return { id: 'run_2' } }
+    await sendReply(ID, { requestId: 'req_old_page', text: 'Keep Jan 15', with: carried }, call)
+    assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Keep Jan 15', reload])
+    update({ pendingReplies: {} })
+    assert.equal(unsentReply(ID, 'req_old_page')!.text, 'Keep Jan 15')
+    refuses = false
+    assert.equal(await retryReply(ID, 'req_old_page'), true)
+  })
+}
+
 test('a failed reply outlives the store and comes back as a failed reply with its text', async () => {
   reset('Move it to Jan 19')
   await sendReply(ID, { requestId: 'req_k1', text: 'Move it to Jan 19' }, failing(new Error('down')))
