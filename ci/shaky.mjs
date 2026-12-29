@@ -64,10 +64,23 @@ export async function rerunFailures({ lane, step, env, attempt, note }) {
   }
 }
 
+const placeOf = frames => {
+  const places = frames.map(frame => frame.match(/([^\s()\\/]+):(\d+):\d+\)?$/)).filter((found, i) => found && !frames[i].includes('node:'))
+  const place = places.find(([, file]) => /\.(?:ui-)?test\.[cm]?[jt]sx?$/.test(file)) ?? places[0]
+  return place ? `(${place[1]}:${place[2]})` : ''
+}
+
 export function firstFailureOf(output, name) {
   const lines = stripVTControlCharacters(String(output)).split('\n').map(line => line.trim())
   const at = lines.findLastIndex(line => line.startsWith(`✖ ${name} (`))
-  return (at === -1 ? null : lines.slice(at + 1).find(Boolean)) ?? 'it did not run the first time, because its file or its group failed before'
+  const next = lines.findIndex((line, i) => i > at && /^(?:✖ |test at )/.test(line))
+  const [error, ...rest] = at === -1 ? [] : lines.slice(at + 1, next === -1 ? undefined : next).filter(Boolean)
+  if (!error) return 'it did not run the first time, because its file or its group failed before'
+  const trace = rest.findIndex(line => line.startsWith('at '))
+  if (trace === -1) return error
+  const said = rest.slice(0, trace)
+  const differs = said[0] === '+ actual - expected' ? said.slice(1).filter(line => /^[+-]\s/.test(line)) : said
+  return [error, placeOf(rest.slice(trace).filter(line => line.startsWith('at '))), ...differs].filter(Boolean).join(' ').replace(/\s+/g, ' ')
 }
 
 const escape = text => String(text).replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A')

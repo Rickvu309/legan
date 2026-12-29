@@ -98,7 +98,7 @@ test('a test that starts a test run of its own makes no later file shaky, and th
   try {
     const result = await rerunFailures({ lane: 'server', step: { name: 'nested', tests: 'server' }, env: { ...process.env, NODE_OPTIONS: '' }, attempt, note: record => noted.push(record) })
     assert.equal(result.ok, true)
-    assert.deepEqual(noted, [{ lane: 'server', name: 'goes once', files: ['server/a.test.mjs'], error: 'Error: first' }])
+    assert.deepEqual(noted, [{ lane: 'server', name: 'goes once', files: ['server/a.test.mjs'], error: 'Error: first (a.test.mjs:3)' }])
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -163,6 +163,19 @@ test('the first failure of a test is read from the failing tests list, not the s
   assert.match(firstFailureOf(output, 'missing'), /^it did not run the first time/)
   const colored = '\u001b[31m✖ goes once \u001b[90m(0.4ms)\u001b[39m\u001b[39m\r\n  Error: first in a terminal\r\n'
   assert.equal(firstFailureOf(colored, 'goes once'), 'Error: first in a terminal', 'Nx runs a task in a terminal, so its log is colored')
+})
+
+test('the first failure says where it was and what differed, in one line', () => {
+  const failed = (...said) => ['✖ goes once (0.6ms)', ...said.map(line => `  ${line}`)].join('\n')
+  const at = (where, line) => `    at ${where} (file:///home/runner/work/legan/legan/server/src/${line}:7)`
+  const inner = '    at Test.run (node:internal/test_runner/test:1432:25)'
+  assert.equal(firstFailureOf(failed('AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:', '+ actual - expected', '', '  [', '    1,', '+   null', '-   {', "-     until: 'x'", '-   }', '  ]', '', at('TestContext.<anonymous>', 'hub.test.ts:222'), inner, '  actual: [ 1, null ],'), 'goes once'),
+    "AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal: (hub.test.ts:222) + null - { - until: 'x' - }")
+  assert.equal(firstFailureOf(failed('AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:', '', "'left' !== 'right'", '', at('TestContext.<anonymous>', 'hub.test.ts:9'), inner), 'goes once'),
+    "AssertionError [ERR_ASSERTION]: Expected values to be strictly equal: (hub.test.ts:9) 'left' !== 'right'")
+  assert.equal(firstFailureOf(failed('Error: waited for it', at('until', 'helper.ts:3'), '    at async file:///D:/a/legan/legan/server/src/hub.test.ts:12:5', inner), 'goes once'), 'Error: waited for it (hub.test.ts:12)', 'the line of the test, not of the helper it called')
+  assert.equal(firstFailureOf(failed('Error: waited for it', inner, at('until', 'helper.ts:3')), 'goes once'), 'Error: waited for it (helper.ts:3)', 'a helper, when the trace names no test')
+  assert.equal(firstFailureOf(`${failed('Error: said nothing more')}\n\ntest at b.test.mjs:9:1\n✖ another (1ms)\n  Error: not mine\n      at a (file:///b.test.mjs:9:1)`, 'goes once'), 'Error: said nothing more', 'never the lines of the next test')
 })
 
 test('a test step reruns only when its first try fails and leaves a rerun state, and a second failure keeps the first log with both durations', async () => {
