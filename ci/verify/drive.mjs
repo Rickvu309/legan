@@ -1,6 +1,8 @@
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { Writable } from 'node:stream'
+import { createInterface } from 'node:readline/promises'
 import { parseArgs } from 'node:util'
 import { writeProof } from './core/evidence.mjs'
 import { appsOf, compareSides, compareText, driveSteps, liveTarget, localTarget, newDriveDir } from './core/drive.mjs'
@@ -15,6 +17,7 @@ export const USAGE = `Usage:
   node ci/verify.mjs drive <run> [--fresh] [--steps <file|journey>] [--agent real|stand-in] [--timeout <ms>] [--json] <step>...
   node ci/verify.mjs drive <run> --base [<ref>] [--base-run <run>] [--steps <file|journey>] <step>...
   node ci/verify.mjs drive --site <origin> --cookie-file <path> --slug <slug> [--app <name>=<origin>]... [--agent real|stand-in] [--model <model>] <step>...   (lead only)
+  node ci/verify.mjs drive --site <origin> --new-email <address> --cookie-file <new file> [the same options] <step>...   (lead only)
 
 Each drive adds a numbered evidence folder to the run's folder: proof.md, meta.json, report.json, network.jsonl,
 steps.json, the pictures and their .aria.txt snapshots (ci/verify/EVIDENCE.md). Downloads stay in the run's scratch. A drive of the release walk (ci/verify/walk) ends with the requests that each walk step sent to public addresses. A drive starts signed in as the run's saved account; --fresh starts signed out. --steps reads one step per
@@ -34,7 +37,8 @@ one and stops it afterwards. Exit 0 when every step passed on <run>, 1 when one 
 asks-for-sign-in and for {office} in a url step.
 
 On a deployed site (lead only) the cookie comes from the file and is never printed or saved, and a bare
-sign-in passes because the cookie is the signed-in account. sign-in <email>, email, email-reply, mail-sent,
+sign-in passes because the cookie is the signed-in account. With --new-email the drive starts signed out: {new-email} types that
+address, {code} asks for the mailed code on the terminal, and signed-in writes the new session to the cookie file. sign-in <email>, email, email-reply, mail-sent,
 telegram, telegram-start, telegram-sent and {bot-token} need the local stand-ins. connect-computer pairs a throwaway runner
 there (real Claude Code with --agent real, capped at haiku or at --model), which node ci/verify.mjs runner down <id> --cookie-file <path> removes.
 
@@ -43,7 +47,7 @@ ${stepHelp()}`
 const OPTIONS = {
   fresh: { type: 'boolean' }, agent: { type: 'string' }, model: { type: 'string' }, steps: { type: 'string' }, timeout: { type: 'string' }, json: { type: 'boolean' },
   base: { type: 'string' }, 'base-run': { type: 'string' },
-  site: { type: 'string' }, 'cookie-file': { type: 'string' }, slug: { type: 'string' }, app: { type: 'string', multiple: true }, help: { type: 'boolean' },
+  'new-email': { type: 'string' }, site: { type: 'string' }, 'cookie-file': { type: 'string' }, slug: { type: 'string' }, app: { type: 'string', multiple: true }, help: { type: 'boolean' },
 }
 
 function agentOf(run) {
@@ -51,6 +55,20 @@ function agentOf(run) {
     return readState(run).agent === 'claude' ? 'real' : 'stand-in'
   } catch {
     return 'stand-in'
+  }
+}
+
+export async function askCode({ input = process.stdin, output = process.stderr } = {}) {
+  output.write('The sign-in code mailed to the new address, not shown as you type: ')
+  const prompt = createInterface({ input, output: new Writable({ write: (chunk, encoding, done) => done() }), terminal: Boolean(input.isTTY) })
+  try {
+    return (await new Promise((done, fail) => {
+      prompt.once('line', done)
+      prompt.once('close', () => fail(new Error('the input closed before the code came')))
+    })).trim()
+  } finally {
+    prompt.close()
+    output.write('\n')
   }
 }
 
@@ -91,6 +109,7 @@ export async function run(argv, io) {
   if (comparing && values.site) return setup(io, '--base drives two local stacks; it does not run against a deployed site')
   if (values.agent !== undefined && !['real', 'stand-in'].includes(values.agent)) return setup(io, '--agent is real or stand-in')
   if (values.model !== undefined && !(values.site && values.agent === 'real')) return setup(io, '--model caps the real Claude Code of a deployed site; it goes with --site and --agent real')
+  if (values['new-email'] !== undefined && !values.site) return setup(io, '--new-email names the account of a deployed site; on a local stack {new-email} makes one up')
   const agent = values.agent ?? (runId ? agentOf(runId) : 'stand-in')
   let steps
   try {
@@ -101,7 +120,7 @@ export async function run(argv, io) {
   const say = line => !values.json && io.out(line)
   try {
     if (!comparing) {
-      const target = { ...(values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug, apps: appsOf(values.app) }) : localTarget(runId, { fresh: values.fresh })), agent, model: values.model ?? null }
+      const target = { ...(values.site ? liveTarget({ site: values.site, cookieFile: values['cookie-file'], slug: values.slug, apps: appsOf(values.app), newEmail: values['new-email'] }) : localTarget(runId, { fresh: values.fresh })), agent, model: values.model ?? null, askCode: () => askCode() }
       const dir = newDriveDir(target.root)
       const { passed, results, requests } = await driveSteps(target, steps, { dir, timeout, say })
       if (!target.live) proof(runId, `- ${dir.split('/').at(-1)}: ${passed ? 'passed' : 'failed'} (${tally(results)}/${steps.length} steps), ${dir}`)

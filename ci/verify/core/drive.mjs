@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
@@ -6,6 +6,7 @@ import { openBrowser } from './browser.mjs'
 import { createDriver } from './driver.mjs'
 import { startEvidence } from './evidence.mjs'
 import { createRequestCount, requestLines } from './public-requests.mjs'
+import { writeSessionFile } from './session.mjs'
 import { PLACES } from './steps.mjs'
 import { evidenceDir, evidenceRoot, ownsPid, readAccount, readState, saveAccount, scratchDir } from './runs.mjs'
 
@@ -49,7 +50,17 @@ export function appsOf(named = []) {
   }))
 }
 
-export function liveTarget({ site, cookieFile, slug, apps = null }) {
+export function liveTarget({ site, cookieFile, slug, apps = null, newEmail = null }) {
+  if (newEmail) {
+    if (!cookieFile || slug) throw setupError(new Error('--new-email goes with --cookie-file <path>, where the new session is kept, and without --slug'))
+    if (existsSync(cookieFile)) throw setupError(new Error(`${cookieFile} exists already; --new-email writes a new session file`))
+    return {
+      run: null, live: true, site: new URL(site).origin, apps, control: null, commit: null, newEmail,
+      root: join(evidenceRoot, `live-${new Date().toISOString().slice(0, 10)}`),
+      cookieFile, account: {},
+      save: ({ session }) => writeSessionFile(cookieFile, session.split(';')[0]),
+    }
+  }
   if (!cookieFile || !slug) throw Object.assign(new Error('live driving needs --cookie-file <path> and --slug <workspace>'), { code: 2 })
   return {
     run: null, live: true, site: new URL(site).origin, apps, control: null, commit: null,
@@ -69,7 +80,7 @@ export async function withDriver(target, { dir, timeout = 8000, note, open = ope
   let driver = null
   try {
     if (account.session) await page.setSession(target.site, account.session)
-    driver = createDriver({ page, site: target.site, apps: target.apps ?? null, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, model: target.model ?? null, cookieFile: target.cookieFile ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
+    driver = createDriver({ page, site: target.site, apps: target.apps ?? null, dir, downloads: downloadsFor(target, dir), account, control: target.control, live: target.live, scratch: target.run ? scratchDir(target.run) : null, agent: target.agent ?? null, model: target.model ?? null, cookieFile: target.cookieFile ?? null, newEmail: target.newEmail ?? null, askCode: target.askCode ?? null, saveAccount: target.save, timeout, note: note ?? (line => appendFileSync(join(dir, '..', 'proof.md'), `- ${line}\n`)) })
     return await use({ page, driver })
   } finally {
     await driver?.restore().catch(() => {})

@@ -29,6 +29,8 @@ export const GRAMMAR = [
   ['sign-in-here [email]', 'sign in again to that account, or to the last signed-in one, on the login page that is open, with the code from a new mail, stay where that leads and use the address of that page from now on'],
   ['session-expires', 'the browser loses its session at the address in use, as when it ran out; nothing else that it stores changes'],
   ['kept-page held|answers', 'on a stack with two addresses, forget the copies this browser holds and hold back every answer of /kept, or let it answer again, for text that comes along late'],
+  ['signed-in', 'the person is signed in with the page’s own fields: wait until the app is open, and use its account and workspace for the steps after it'],
+  ['may-build', 'put the signed-in account on the server’s list of workspaces that may build and start the local server again, as Release does on the live site'],
   ['mail-later [email]', 'let the limits on sign-in mail to that address, or to the signed-in one, pass, as an hour later'],
   [`signed-out ${AT}`, 'the browser holds no session for that address, and the server refuses the last one it held there'],
   [`asks-for-sign-in ${AT}`, 'the server answers 401 to that address, when this browser asks and with the last session it held there; a dead session cookie may still be in the browser, which signed-out does not allow'],
@@ -53,10 +55,11 @@ export const GRAMMAR = [
   ['edit-elsewhere <collection> <words> : <field> = <text>', 'change that text field of the one live record holding the words, as the same person does on another device'],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
   ['click <role> <name>', 'click the control with that ARIA role and full accessible name; ~name matches part of it'],
-  ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token and {email} the signed-in address'],
+  ['fill <role> <name> = <text>', 'replace the value of that field; nothing after = clears it; {bot-token} types the stand-in Telegram bot token, {email} the signed-in address, {new-email} the address of an account that does not exist yet, {new-workspace} a workspace name that nobody has yet, and {code} the code from the newest sign-in mail to it, waits until the page takes it, and never records it'],
   ['type <text>', 'type into the focused field'],
   ['press <keys>', 'press keys such as Enter, Escape, Mod+Enter'],
   ['twice <step>', 'do a click or press step twice with nothing in between, as an impatient person does'],
+  ['unless-seen <text> : <step>', 'wait until the page text holds that text or the control of that click or find step is on screen; run the step only when the page does not hold the text, for a question that the page asks only sometimes'],
   ['upload <file>[, <file>] [to <label>]', 'set files on the last file input on the page, or on the file input with that aria-label'],
   ['find <role> <name>', 'wait until that control is on screen'],
   ['find-later <role> <name>', 'wait up to a minute for that control without reloading the page'],
@@ -87,7 +90,7 @@ export const GRAMMAR = [
   ['downloads', 'save downloads from now on into the drive folder'],
   ['see-download <ext>', 'wait until a file with that extension that was not there at the last downloads or see-download step is in the drive folder'],
   ['connect-grok-computer', 'pair with the code in Add computer and report Claude Code and Grok Build once on the local stack'],
-  ['connect-computer [name]', 'read the code from the open Add computer dialog and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
+  ['connect-computer [name]', 'read the code from the open Add computer dialog, or from the page when no dialog is open, and pair the real runner with it; on a deployed site, a throwaway runner that runner down removes'],
   ['stop-computer', 'kill the runner and its agent at once, as when a computer is lost mid-run; on a live site without connect-computer it acts on the one throwaway runner paired to the account'],
   ['start-computer', 'start that same runner again, as when the lost computer comes back'],
   ['same-computer', 'the computer from connect-computer still runs in the same process, with the same saved server address and identity, so nobody connected it again'],
@@ -116,7 +119,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'may-build', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -239,6 +242,8 @@ const PARSERS = {
   address: rest => ({ at: oneOf('address', PLACES)(rest) }),
   move: moveOf,
   'sign-in-here': rest => ({ email: rest || null }),
+  'signed-in': bare('signed-in'),
+  'may-build': bare('may-build'),
   'mail-later': rest => ({ email: rest || null }),
   'signed-out': rest => ({ at: oneOf('signed-out', PLACES)(rest) }),
   'asks-for-sign-in': rest => ({ at: oneOf('asks-for-sign-in', PLACES)(rest) }),
@@ -310,6 +315,13 @@ const PARSERS = {
     return { ...control('fill', target), text }
   },
   type: rest => ({ text: needs('type', rest, 'type <text>') }),
+  'unless-seen': rest => {
+    const at = rest.indexOf(' : ')
+    if (at < 1) refuse(`"unless-seen ${rest}" reads as unless-seen <text> : <step>, such as unless-seen Saved : click button Save anyway`)
+    const inner = parseStep(rest.slice(at + 3))
+    if (!['click', 'find'].includes(inner.verb)) refuse(`"unless-seen ${rest}" runs a click or a find step, not ${inner.verb}`)
+    return { text: rest.slice(0, at).trim(), inner }
+  },
   twice: rest => {
     const inner = parseStep(rest)
     if (!['click', 'press'].includes(inner.verb)) refuse(`"twice ${rest}" repeats a click or a press step, not ${inner.verb}`)
