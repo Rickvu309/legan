@@ -202,7 +202,7 @@ for (const { collection, field, made } of PLACES) {
     assert.equal((await stored('documents', 'plan'))?.data?.[field], 'fresh')
     const views = [change('put', 'orgViews', 'view', { name: 'View', owner: member.person, shared: 'own' }), change('put', 'teams', 'own', team([member.person], 'invite'))]
     assert.deepEqual(statuses(await send(member, views)), ['applied', 'applied'])
-    assert.deepEqual(statuses(await send(owner, [change('put', 'issues', 'one', { title: 'Agenda', [field]: 'ghost' }), change('put', collection, 'ghost', made(owner.person))])), ['applied', 'applied'])
+    assert.deepEqual(statuses(await send(owner, [change('put', 'issues', 'one', { title: 'Agenda', [field]: 'ghost' }), change('put', collection, 'ghost', made(owner.person))])), ['refused', 'applied'])
   })
 }
 
@@ -364,8 +364,9 @@ test('a repeated delete tells of the record only whoever may read what it held',
   const late = change('patch', 'issues', 'one', { title: 'Next' })
   assert.deepEqual(statuses(await send(owner, [gone, late])), ['applied', 'refused'])
   const again = await send(owner, [gone, late])
-  assert.deepEqual(statuses(again), ['duplicate', 'duplicate'])
-  for (const answer of again) assert.equal(answer.status === 'duplicate' && answer.first.record?.deleted, true)
+  assert.deepEqual(statuses(again), ['duplicate', 'refused'])
+  assert.equal(again[0]?.status === 'duplicate' && again[0].first.record?.deleted, true)
+  assert.deepEqual(again.slice(1).map(plain), [GONE])
   const leaves = change('delete', 'teams', 'studio')
   assert.deepEqual((await send(member, [leaves])).map(plain), [{ status: 'applied', seq: 0, record: { collection: 'teams', id: 'studio', data: null, rev: 2, deleted: true } }])
   assert.deepEqual((await send(member, [leaves])).map(plain), [GONE])
@@ -383,12 +384,12 @@ async function deletedInTeam() {
   return { ...s, issue, late: change('patch', 'savedViews', 'due', { name: 'Mine' }), keepsIn }
 }
 
-test('whoever may read what a deleted record held hears that it was deleted', async () => {
+test('a reader can repeat their delete and a later change finds nothing', async () => {
   const { owner, member, issue, late } = await deletedInTeam()
   const [again] = await send(owner, [issue])
   assert.equal(again?.status === 'duplicate' && again.first.status === 'applied' && again.first.record.deleted, true)
   const [told] = await send(member, [late])
-  assert.equal(told?.status === 'refused' && told.reason, 'deleted')
+  assert.deepEqual(told && plain(told), GONE)
 })
 
 test('whoever left the team of a deleted record hears that nothing is there, and nothing of what it held', async () => {

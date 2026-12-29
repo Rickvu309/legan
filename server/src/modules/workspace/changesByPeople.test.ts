@@ -361,12 +361,12 @@ test('a closed view, a deleted one and one that is nowhere are answered alike', 
   }
 })
 
-test('a person hears that their own view was deleted', async () => {
+test('a change to a deleted view has the same answer as a missing view', async () => {
   const { member } = await place()
   for (const collection of ['savedViews', 'orgViews']) {
     const own = { name: 'Quiet view', kind: 'projects', owner: member.person, shared: 'Only me' }
     assert.deepEqual(statuses(await send(member, [change('put', collection, 'gone', own), change('delete', collection, 'gone')])), ['applied', 'applied'])
-    assert.deepEqual(reasons(await send(member, [change('patch', collection, 'gone', { name: 'Mine' })])), ['deleted'])
+    assert.deepEqual(reasons(await send(member, [change('patch', collection, 'gone', { name: 'Mine' })])), ['not_found'])
   }
 })
 

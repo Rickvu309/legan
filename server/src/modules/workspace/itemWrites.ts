@@ -98,10 +98,10 @@ function reviewers(data: Data | null) {
 
 export const isItem = (collection: string) => collection === ISSUES_COLLECTION || collection === ACTIVITY_COLLECTION
 
-export function itemWritesIn(tx: Tx, reader: Reader, members: Members, messages: Map<string, string>) {
+export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role'], members: Members, messages: Map<string, string>) {
   const { workspace, person } = reader
   const roles = new Map<string, Members[number]>(members.map(member => [member.person, member]))
-  const role = roles.get(person)?.role
+  roles.set(person, { person, role })
   const actor = { mine: (id: unknown) => personIn(workspace, id) === person, name: storedPerson(workspace, person), moderator: role === 'Owner' || role === 'Admin' }
   let places: ReturnType<typeof placeRolesIn> | undefined
   const load = () => (places ??= placeRolesIn(tx, workspace))
@@ -158,7 +158,7 @@ export function itemWritesIn(tx: Tx, reader: Reader, members: Members, messages:
   }
 
   const rule: Rule = async (m, { row, last }) => {
-    if (!role || (!row && (m.op !== 'put' || m.baseRev))) return missing
+    if (!row && (m.op !== 'put' || m.baseRev)) return missing
     const before = row?.deleted ? await last() : row?.data ?? null
     const issue = m.collection === ISSUES_COLLECTION
     if (row && (!before || !(issue ? await reads(person, before) : await open(before['issue'])))) return missing

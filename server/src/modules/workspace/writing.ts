@@ -91,7 +91,7 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const links = fileLinksIn(tx, reader, files)
   const results: MutationResult[] = []
   for (const run of inRuns(allowed)) {
-    const itemRule = itemWritesIn(tx, reader, roster, messages)
+    const itemRule = itemWritesIn(tx, reader, role, roster, messages)
     const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
     const places = placeWritesIn(tx, reader, membership, run)
     const written = await apply(run, {
