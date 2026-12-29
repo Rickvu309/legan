@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, Computer, MachineRepository } from '../../../../shared/index.ts'
+import type { AgentAccount, Computer, ComputerAgent, MachineRepository } from '../../../../shared/index.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getState, update } from '../../lib/store.ts'
@@ -680,5 +680,145 @@ export const ComputersOneUnreadable: Story = {
     await userEvent.click(c.getByRole('link', { name: /^Studio Mac/ }))
     await expect(await c.findByText('Legan can’t read this part of the report')).toBeVisible()
     await expect(c.getByRole('button', { name: 'Remove' })).toBeEnabled()
+  },
+}
+
+const GROK: ComputerAgent = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+const NO_GROK: ComputerAgent = { ...GROK, version: '', problem: 'missing' }
+const GROK_INSTALL = 'curl -fsSL https://x.ai/cli/install.sh | bash'
+const problemMarks = (row: HTMLElement) => row.querySelectorAll('.tone-pending, .tone-error')
+const grokRow = async (canvasElement: HTMLElement) => rowOf(await region(canvasElement, 'What it can run'), 'Grok Build')
+const showsGrok = (grok: ComputerAgent | null, changes: Partial<Computer> = {}, accounts: AgentAccount[] = []) => page(PATH, {
+  setup: () => update({ computers: [{ ...STUDIO, os: 'Ubuntu 24.04', name: 'Build box', agents: [...STUDIO.agents, ...(grok ? [grok] : [])], ...changes }], agentAccounts: accounts }),
+})
+const fitsWith = (id: string, says: RegExp): Story['play'] => async ({ canvasElement }) => {
+  const { doc } = await frameReady(canvasElement, id, found => says.test(found.querySelector('.s-page')?.textContent ?? ''))
+  const body = doc.querySelector('.s-panel')!
+  await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
+}
+
+export const ComputerThreeAgents: Story = {
+  ...showsGrok(GROK, {}, [
+    account('acc_claude', ID), { ...account('acc_codex', ID), agent: 'codex', method: 'chatgpt', plan: 'plus' },
+    { ...account('acc_grok', ID), agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account' },
+  ]),
+  name: 'One computer with Claude Code, Codex and Grok Build',
+  play: async ({ canvasElement }) => {
+    const run = await region(canvasElement, 'What it can run')
+    for (const [label, version] of [['Claude Code', '2.1.347'], ['Codex', '0.177.3'], ['Grok Build', '1.0.121']] as const) {
+      await expect(rowOf(run, label)).toHaveTextContent(`Version ${version}. Ready for documents and chats.`)
+      await expect(within(rowOf(run, label)).getByText('Installed')).toBeVisible()
+    }
+    await expect(problemMarks(rowOf(run, 'Grok Build'))).toHaveLength(0)
+    const accounts = await region(canvasElement, 'Accounts')
+    await expect(accounts.getAllByText('Connected')).toHaveLength(3)
+    await expect(rowOf(accounts, 'Grok Build')).toHaveTextContent('grok.com account')
+  },
+}
+
+export const ComputerThreeAgentsAt360: Story = { ...inFrame('pages--computer-three-agents', 360, 'One computer with three agents, on a phone'), name: 'One computer with three agents at 360 px', play: fitsWith('pages--computer-three-agents', /1\.0\.121/) }
+
+export const ComputerGrokNotInstalled: Story = {
+  ...showsGrok(NO_GROK, {}, [account('acc_claude', ID)]),
+  name: 'Grok Build not installed is one quiet row with the way to install it',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Grok Build is not installed. To install it, run on that computer:')
+    await expect(within(row).getByRole('button', { name: `Copy ${GROK_INSTALL}` })).toBeVisible()
+    await expect(within(row).queryByRole('link')).toBeNull()
+    await expect(within(row).getByText('Not installed')).toBeVisible()
+    await expect(problemMarks(row)).toHaveLength(0)
+    const accounts = await region(canvasElement, 'Accounts')
+    await expect(accounts.getByText('Connected')).toBeVisible()
+    await expect(accounts.queryByText('Grok Build')).toBeNull()
+  },
+}
+
+export const ComputerGrokNotInstalledAt360: Story = { ...inFrame('pages--computer-grok-not-installed', 360, 'Grok Build not installed, on a phone'), name: 'Grok Build not installed at 360 px', play: fitsWith('pages--computer-grok-not-installed', /To install it, run/) }
+
+export const ComputerGrokNotReported: Story = {
+  ...showsGrok(null, {}, [account('acc_claude', ID)]),
+  name: 'Computers without Grok Build name only Claude Code and Codex',
+  play: async ({ canvasElement }) => {
+    const names = (part: ReturnType<typeof within>) => part.getAllByText(/^(Claude Code|Codex|Grok Build)( Max)?$/).map((label: HTMLElement) => label.textContent)
+    const run = await region(canvasElement, 'What it can run')
+    await expect(names(run)).toEqual(['Claude Code', 'Codex'])
+    await expect(rowOf(run, 'Claude Code')).toHaveTextContent('Version 2.1.347. Ready for documents and chats.')
+    await expect(rowOf(run, 'Codex')).toHaveTextContent('Version 0.177.3. Ready for documents and chats.')
+    await expect(names(await region(canvasElement, 'Accounts'))).toEqual(['Claude Code Max', 'Codex'])
+    await expect(canvasElement).not.toHaveTextContent(/Grok|xAI/)
+  },
+}
+
+export const ComputerGrokTooOld: Story = {
+  ...showsGrok({ ...GROK, version: '1.0.99', problem: 'outdated' }),
+  name: 'Grok Build too old says which version Legan needs',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Grok Build 1.0.99 is too old. Legan needs 1.0.121 or newer.')
+    await expect(within(row).getByRole('button', { name: 'Copy grok update' })).toBeVisible()
+    await expect(within(row).getByText('Needs an update')).toBeVisible()
+  },
+}
+
+export const ComputerGrokTooOldAt360: Story = { ...inFrame('pages--computer-grok-too-old', 360, 'Grok Build too old, on a phone'), name: 'Grok Build too old at 360 px', play: fitsWith('pages--computer-grok-too-old', /Legan needs 1\.0\.121/) }
+
+export const ComputerGrokSignedOut: Story = {
+  ...showsGrok({ ...GROK, problem: 'signed_out' }),
+  name: 'Grok Build not signed in gives the command to run',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Grok Build is not signed in. On that computer, run:')
+    await expect(within(row).getByRole('button', { name: 'Copy grok login' })).toBeVisible()
+    await expect(within(row).getByText('Not signed in')).toBeVisible()
+  },
+}
+
+export const ComputerGrokUnchecked: Story = {
+  ...showsGrok({ ...GROK, version: '', problem: 'unchecked' }),
+  name: 'Grok Build with a sign-in that Legan couldn’t check is not signed out',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Legan couldn’t check the sign-in of Grok Build. It will look again.')
+    await expect(row).not.toHaveTextContent(/not signed in|grok login/i)
+    await expect(within(row).getByText('Not checked')).toBeVisible()
+    await expect(problemMarks(row)).toHaveLength(0)
+  },
+}
+
+export const ComputerGrokUncheckedOffline: Story = {
+  ...showsGrok({ ...GROK, version: '', problem: 'unchecked' }, { status: 'offline', lastSeenAt: ago(120) }),
+  name: 'An offline computer doesn’t say that it will look at Grok Build again',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Legan couldn’t check the sign-in of Grok Build.')
+    await expect(row).not.toHaveTextContent('It will look again.')
+  },
+}
+
+export const ComputerGrokWithApiKey: Story = {
+  ...showsGrok(GROK, {}, [account('acc_claude', ID), { ...account('acc_grok', ID), agent: 'grok', method: 'api_key', plan: null, label: 'API key', state: 'unknown' }]),
+  name: 'Grok Build with an API key says that Legan uses it with a grok.com account',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Legan can’t use its sign-in. See Accounts, below.')
+    await expect(row).not.toHaveTextContent('Ready for')
+    const own = rowOf(await region(canvasElement, 'Accounts'), 'Grok Build')
+    await expect(own).toHaveTextContent('Legan uses Grok Build only with a grok.com account for now.')
+    await expect(own).not.toHaveTextContent(/signed out|not checked/i)
+    await expect(within(own).getByText('Can’t be used')).toBeVisible()
+  },
+}
+
+export const ComputerGrokOnWindows: Story = {
+  ...showsGrok(NO_GROK, { os: 'Windows 11', name: 'Front desk', repos: [], commands: false, proxy: null }),
+  name: 'Grok Build on Windows says that it is not there yet, with no steps',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Legan doesn’t work with Grok Build on Windows yet.')
+    await expect(within(row).getByText('Not on Windows yet')).toBeVisible()
+    await expect(within(row).queryByRole('link')).toBeNull()
+    await expect(within(row).queryByRole('button')).toBeNull()
+    await expect(problemMarks(row)).toHaveLength(0)
   },
 }

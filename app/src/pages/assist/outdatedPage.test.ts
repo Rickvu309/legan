@@ -5,7 +5,7 @@ import { setImmediate as settled } from 'node:timers/promises'
 
 const standIns = new Map([
   ['/lib/mode.ts', 'export const remoteMode = () => true, shownHost = () => ""'],
-  ['/design-system/index.ts', 'export const statusLabel = id => id, toast = () => {}'],
+  ['/design-system/index.ts', 'export const statusLabel = id => id, confirmDialog = async () => true, toast = () => {}'],
   ['/lib/router.ts', 'export const getRoute = () => ({ path: "" }), navigate = () => {}'],
   ['/lib/agent/agentTransport.ts', 'export const transport = {}'],
   ['/lib/remote/index.ts', 'export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null'],

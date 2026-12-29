@@ -9,6 +9,7 @@ export const STATES = {
   different_sign_in: { tone: 'pending', state: 'Different sign-in' },
   disconnected: { tone: 'neutral', state: 'Disconnected' },
   offline: { tone: 'neutral', state: 'Computer is offline' },
+  unnamed: { tone: 'pending', state: 'Can’t be used' },
   unchecked: { tone: 'neutral', state: 'Not checked yet' },
   not_found: { tone: 'neutral', state: 'No account found' },
   missing: { tone: 'neutral', state: 'Not installed' },
