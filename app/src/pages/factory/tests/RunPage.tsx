@@ -18,7 +18,7 @@ import { Pager } from './Pager.tsx'
 import { CASES, TestTools } from './TestTools.tsx'
 import { CountsBar, RESULT, Standing, RunTag, TO_CONFIRM, confirmText, countsText, doneText, shownLabel, type Shown } from './marks.tsx'
 import { useMayTest } from '../target/mayBuild.ts'
-import { askOf, isActive } from './agentRun.ts'
+import { askOf, isActive, stopAfterEnd } from './agentRun.ts'
 import { attemptName } from './attempts.ts'
 import { AgentState, RunWithAgent } from './RunWithAgent.tsx'
 import { asRecorded, STATUSES, casesIn, countsOf, csvOf, nextToTest, passesToConfirm, readyAgain, resultIn, runState, toConfirmIn, totalOf, waitingFor, whenOf } from './model.ts'
@@ -129,12 +129,13 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     const left = counts.untested
     const sure = await confirmDialog({
       title: `End ${run.title}?`, confirm: 'End run',
-      body: <><p>{countsText(counts)}.</p><p>{left ? `${left === 1 ? '1 test case has' : `${left} test cases have`} no result and will stay untested. ` : ''}{unconfirmed ? `${unconfirmed === 1 ? '1 pass by the agent isn’t' : `${unconfirmed} passes by the agent aren’t`} confirmed and won’t count. ` : ''}{run.agentRun && isActive(run.agentRun) ? 'The agent stops testing. ' : ''}Results can’t change after a run ends. You can reopen it from its menu.</p></>,
+      body: <><p>{countsText(counts)}.</p><p>{left ? `${left === 1 ? '1 test case has' : `${left} test cases have`} no result and will stay untested. ` : ''}{unconfirmed ? `${unconfirmed === 1 ? '1 pass by the agent isn’t' : `${unconfirmed} passes by the agent aren’t`} confirmed and won’t count. ` : ''}{run.agentRun && isActive(run.agentRun) ? 'Legan will ask the agent to stop testing. ' : ''}Results can’t change after a run ends. You can reopen it from its menu.</p></>,
     })
     if (!sure) return
     editRecord('testRuns', run.id, { completedAt: nowISO(), completedBy: getState().session.me })
-    const { agentRun } = getState().testRuns?.find(one => one.id === run.id) ?? run
-    if (agentRun && isActive(agentRun)) factoryApi().agentRun(run.id, { requestId: newRequestId('agent'), act: 'stop' }).catch(() => {})
+    const currentRun = () => getState().testRuns?.find(one => one.id === run.id)
+    await stopAfterEnd(currentRun()?.agentRun, () => factoryApi().agentRun(run.id, { requestId: newRequestId('agent'), act: 'stop' }),
+      message => toast(message, { tone: 'error' }), currentRun)
   }
   const again = () => openNewTestRun({ project: run.project, attempt: run.attempt, cases: rows.filter(row => row.result?.status !== 'passed').map(row => row.id) })
   const attempt = useStore(s => run.attempt ? s.workAttempts?.find(one => one.id === run.attempt) : undefined)
