@@ -13,7 +13,7 @@ import { actions } from '../../shell/actions.ts'
 import './icons.ts'
 import './issue.css'
 import { StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
-import { me, stamp, dueFields, nextIssueId } from './lib.ts'
+import { me, stamp, dueFields, nextIssueId, useDraft } from './lib.ts'
 import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './OfficeInputs.tsx'
 import { isOutside } from './lifecycle.ts'
 import { useMissingDocument } from './linkWords.ts'
@@ -364,7 +364,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
     isOpen = true
     return () => { isOpen = false }
   }, [])
-  const [text, setText] = useState('')
+  const [text, setText] = useDraft('work:new-issue')
   const [wide, setWide] = useState(false)
   const [sources, setSources] = useState<string[]>([])
   const [connection, setConnection] = useState<string | null>(null)
@@ -388,14 +388,16 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
     if (!t) { prompt.current?.focus(); return }
     if (stillUploading(uploads)) return
     const context = { project, sources, files: localFiles ? files : uploads.ready.map(f => ({ fileId: f.fileId })), connection }
+    if (actions.canStartWork?.() === false) return
     if (mode === 'chat') {
       if (!actions.askLegan?.(t, { type: 'compose', ...context } as AgentContext)) return
+      setText('')
       uploads.clear()
       close()
     } else {
-      if (actions.canStartWork?.() === false) return
       const run = actions.startWork?.({ prompt: t, ...context, ...(chosenModel && { agent: chosenModel.agent, model: chosenModel.model, touched: chosenModel }) })
       if (!run) return toast('Legan doesn’t have access here')
+      setText('')
       uploads.clear()
       close()
       navigate('/workbench/' + (run as string))
