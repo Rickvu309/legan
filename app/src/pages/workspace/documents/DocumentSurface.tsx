@@ -16,6 +16,7 @@ import { available } from '../../../lib/available.ts'
 import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.ts'
 import { Editor, newBlock } from './Editor.tsx'
+import { createLiveHeadings } from './liveHeadings.ts'
 import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
 import { DocHistory } from './DocHistory.tsx'
 import { EditNotice } from './EditNotice.tsx'
@@ -268,8 +269,10 @@ function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: 
     resize.observe(bar)
     const change = new MutationObserver(later)
     change.observe(bar, { childList: true, subtree: true, characterData: true })
+    document.fonts.addEventListener('loadingdone', later)
     return () => {
       cancelAnimationFrame(frame)
+      document.fonts.removeEventListener('loadingdone', later)
       resize.disconnect()
       change.disconnect()
       delete bar.dataset['fit']
@@ -532,6 +535,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
   const since = useRef(0)
   const shown = useRef<Block[] | null | undefined>(doc ? doc.body : null)
+  const [headings] = useState(() => createLiveHeadings(doc?.body))
 
   const ensure = (t: string, body: Block[]) => {
     if (idRef.current) return idRef.current
@@ -565,6 +569,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     if (!pending.current) since.current = Date.now()
     pending.current = body
     shown.current = body
+    headings.show(body)
     clearTimeout(timer.current)
     timer.current = setTimeout(flush, Math.min(HAND_OVER_AFTER_PAUSE, Math.max(0, since.current + HAND_OVER_WITHIN - Date.now())))
   }
@@ -599,6 +604,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const [incoming, setIncoming] = useState<Block[] | null | undefined>(null)
   useLayoutEffect(() => {
     if (!doc || pending.current) return
+    headings.show(doc.body)
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
     setIncoming(doc.body)
   }, [doc?.body]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -634,7 +640,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   latest.current = flush
   useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, addPage }
+  return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, headings, addPage }
 }
 
 function useRunMarks(doc: ShownDoc | undefined, busy: boolean) {
@@ -930,7 +936,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     bodyClassName: review.active ? 'scroll-fade ws-report-review' : '',
     body: (
       <>
-        {doc && <DocRail key={doc.id} ref={outlineRail} blocks={doc.body || []} root={docRoot} />}
+        {doc && <DocRail key={doc.id} ref={outlineRail} live={editing.headings} shown={review.shows as Block[] | null | undefined} root={docRoot} />}
         <div className={'ws-doc ws-report' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
           <div className="ws-doc-col" ref={reviewCol}>
             <div className="ws-doc-titlerow">

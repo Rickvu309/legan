@@ -120,10 +120,10 @@ export function Agent() {
         <SettingsSection className="as-section" title="Recent work">
           <SettingsCard flush>
             {recent.length ? recent.map(item => (
-              <SettingsRow key={item.id} compact label={item.title} description={item.subtitle} href={hrefTo('/workbench/' + item.id)}>
+              <SettingsRow key={item.id} size="sm" label={item.title} description={item.subtitle} href={hrefTo('/workbench/' + item.id)}>
                 {stateWord(item)}
               </SettingsRow>
-            )) : <SettingsRow compact label="Nothing yet" description="Chats and work you start with Legan show here." />}
+            )) : <SettingsRow size="sm" label="Nothing yet" description="Chats and work you start with Legan show here." />}
           </SettingsCard>
         </SettingsSection>
         {available('integrations') && <div className="as-gmail">

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChartPoint, Slide, SlideChart, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
 import { Button, ContextMenu, Input, Textarea } from '../../../design-system/index.ts'
@@ -9,6 +9,7 @@ import type { DocumentLanguage } from './documentLanguage.ts'
 import { cellItems, cellKey, cellKeyDown, oneLine, useTableActions } from './tableActions.ts'
 import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
 import { rowsMore, rowsOff } from './tableEdits.ts'
+import { chainScale, fitKey, fitOf, onFits, tellFit } from './tableFits.ts'
 
 const DESIGN_WIDTH = 1280
 
@@ -22,6 +23,7 @@ type BodyProps = {
   section?: number | undefined
   onOverflow?: ((over: number) => void) | undefined
   below?: Element | null | undefined
+  chain: readonly Slide[]
 }
 
 type ChartStyle = CSSProperties & { '--n': number; '--step': number }
@@ -44,6 +46,7 @@ function useSlideScale() {
   return frame
 }
 
+const ALONE: readonly Slide[] = []
 const Skeleton = createContext(false)
 const Bar = ({ className = '' }: { className?: string }) => <span className={'dk-skel ' + className} aria-hidden="true" />
 
@@ -51,6 +54,7 @@ type Props = {
   slide: Slide
   language?: DocumentLanguage
   number: number
+  chain?: readonly Slide[]
   section?: number
   onChange?: SetSlide | undefined
   onOverflow?: (over: number) => void
@@ -60,7 +64,7 @@ type Props = {
   skeleton?: boolean
 }
 
-export function SlideView({ slide, language = deckLanguage([slide]), number, section, onChange, onOverflow, below, label, className = '', skeleton = false }: Props) {
+export function SlideView({ slide, language = deckLanguage([slide]), number, chain = ALONE, section, onChange, onOverflow, below, label, className = '', skeleton = false }: Props) {
   const frame = useSlideScale()
   const editable = !!onChange
   const set: SetSlide = changes => onChange?.(changes)
@@ -72,7 +76,7 @@ export function SlideView({ slide, language = deckLanguage([slide]), number, sec
         <div className="dk-slide-page">
           {slide.layout !== 'title' && slide.layout !== 'section' && <span className="dk-slide-tracker" aria-hidden="true" />}
           <Skeleton.Provider value={skeleton && !editable}>
-            <Body slide={slide} language={language} editable={editable} set={set} section={section} onOverflow={onOverflow} below={below} />
+            <Body slide={slide} language={language} editable={editable} set={set} section={section} onOverflow={onOverflow} below={below} chain={chain} />
           </Skeleton.Provider>
           {slide.layout !== 'title' && (
             <footer className="dk-slide-foot">
@@ -403,21 +407,25 @@ function keepInView(e: FocusEvent<HTMLDivElement>) {
   })
 }
 
-function TableBody({ slide, editable, set, onOverflow, below }: BodyProps) {
+function TableBody({ slide, editable, set, onOverflow, below, chain }: BodyProps) {
   const table = slide.table!
   const { columns, rows } = table
   const numeric = numericColumns(table)
   const act = useTableActions(table, next => set({ table: next }), slide.id, editable)
   const skeleton = useContext(Skeleton)
   const tableRef = useRef<HTMLTableElement>(null)
-  const fit = useTableFit(tableRef, JSON.stringify([slide.title, columns, rows]), rows.length, editable)
+  const fit = useTableFit(tableRef, fitKey(slide), rows.length, editable)
   const settled = useRef(fit)
   if (fit.done) settled.current = fit
   const last: Pick<Fit, 'shown' | 'over'> & { scale?: number } = settled.current.done ? settled.current : { shown: rows.length, over: 0 }
   useEffect(() => { if (fit.done) onOverflow?.(fit.over) }, [fit.done, fit.over]) // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { if (!editable && fit.done) tellFit(slide, fit.scale) }, [editable, fit.done, fit.key, fit.scale]) // eslint-disable-line react-hooks/exhaustive-deps
+  const shared = useSyncExternalStore(onFits, () => chain.length > 1 ? chainScale(chain) : 1)
+  const scale = fit.done ? Math.min(fit.scale, shared) : fit.scale
+  useLayoutEffect(() => { if (editable && fit.done) fitHeights([...tableRef.current!.querySelectorAll('textarea')]) }, [editable, fit.done, fit.key, scale])
   const geo = useColumns(tableRef, fit)
   const shown = fit.done ? rows.slice(0, fit.shown) : rows
-  const fitStyle: TableStyle = { '--dk-table-scale': fit.scale }
+  const fitStyle: TableStyle = { '--dk-table-scale': scale }
   const offStyle: TableStyle = { '--dk-table-scale': last.scale }
   const cell = (Tag: 'th' | 'td', row: number, column: number, value: string, onValue: (value: string) => void, name: string, props: { scope?: 'col'; className: string | undefined }) => {
     if (!editable) return <Tag key={column} {...props}>{value || (skeleton && <Bar />)}</Tag>
@@ -461,3 +469,9 @@ function TableBody({ slide, editable, set, onOverflow, below }: BodyProps) {
 const LAYOUTS: Record<SlideLayout, (props: BodyProps) => ReactNode> = { title: TitleBody, section: SectionBody, action: ActionBody, chart: ChartBody, twoColumn: ColumnsBody, table: TableBody }
 
 export const sectionNumber = (slides: readonly object[], index: number) => slides.slice(0, index + 1).filter(s => 'layout' in s && s.layout === 'section').length
+
+export function ChainFits({ chain, shown }: { chain: readonly Slide[]; shown: string | undefined }) {
+  const unknown = () => chain.filter(slide => slide.id !== shown && fitOf(slide) === undefined)
+  useSyncExternalStore(onFits, () => unknown().length)
+  return <div className="dk-slide-measure" aria-hidden="true" inert>{unknown().map(slide => <SlideView key={slide.id} slide={slide} number={1} label="" />)}</div>
+}

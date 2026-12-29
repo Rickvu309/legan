@@ -336,11 +336,14 @@ test('the real tree: every story graph resolves and every file under app/src is 
   assert.deepEqual(orphans, [], 'files no story, preview or app entry reaches and not on the inert list')
 })
 
-test('the real tree: a page file selects only page stories and a leaf component stays narrow in the design system', () => {
-  const page = selectStories(['app/src/pages/org/Views.tsx'], repo, realGraph)
-  assert.equal(page.all, false)
-  assert.ok(page.files.length > 0 && page.files.every(f => /^\.\/(src\/pages|src\/auth|scripts\/flows)\//.test(f)), page.files.join(' '))
+test('the real tree: a page file reaches only page stories and a leaf component stays narrow in the design system', () => {
   const graph = realGraph()
+  const views = 'app/src/pages/org/Views.tsx'
+  const reached = [...graph.storyReach].filter(([, files]) => files.has(views)).map(([story]) => './' + story.slice(4)).sort()
+  assert.ok(reached.length > 0 && reached.every(f => /^\.\/(src\/pages|src\/auth|scripts\/flows)\//.test(f)), reached.join(' '))
+  const page = selectStories([views], repo, realGraph)
+  if (page.all) assert.match(page.reason, new RegExp(`^${reached.length} of ${graph.stories.length} story files are affected, over the \\d+% where`))
+  else assert.deepEqual(page.files, reached)
   const leaf = [...graph.storyReach.keys()].find(p => p.endsWith('/Badge.stories.tsx'))
   const badge = leaf.replace('.stories.tsx', '.tsx')
   const system = f => f.includes('src/design-system/')

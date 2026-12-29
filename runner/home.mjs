@@ -85,11 +85,15 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
       writePrivate(path('sources/list.json'), sources)
     },
     lock() {
+      return this.takeLock()?.pid ?? null
+    },
+    takeLock() {
       ensure()
       const file = path('runner.lock')
       const started = path('runner.lock.started')
-      const holder = Number(existsSync(file) && readFileSync(file, 'utf8'))
-      if (holder && holder !== process.pid && alive(holder) && !tookNumber(holder, started)) return holder
+      const pid = Number(existsSync(file) && readFileSync(file, 'utf8'))
+      const another = pid && pid !== process.pid && alive(pid) ? tookNumber(pid, started) : true
+      if (!another) return { pid, unknown: another === null }
       const start = WINDOWS ? String(Math.floor(performance.timeOrigin)) : startOf(process.pid)
       if (start) writeFileSync(started, `${process.pid} ${start}`, { mode: 0o600 })
       writeFileSync(file, String(process.pid), { mode: 0o600 })
@@ -132,7 +136,11 @@ function createdAt(pid) {
 function tookNumber(pid, file) {
   const saved = existsSync(file) ? readFileSync(file, 'utf8') : ''
   if (!saved.startsWith(`${pid} `)) return false
-  if (WINDOWS) return createdAt(pid) > Number(saved.slice(`${pid} `.length))
+  if (WINDOWS) {
+    const start = saved.slice(`${pid} `.length)
+    const created = /^\d+$/.test(start) ? createdAt(pid) : 0
+    return created === null ? null : created > Number(start)
+  }
   const start = startOf(pid)
   return !!start && saved !== `${pid} ${start}`
 }

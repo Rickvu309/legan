@@ -37,6 +37,15 @@ const cardIn = (root: ParentNode, id: string) => waitFor(() => {
   return card!
 })
 
+const showsFirstLetters = async (row: HTMLElement, count = 12) => {
+  const link = row.querySelector<HTMLElement>('.wx-n a')!
+  const words = link.firstChild as Text
+  const range = link.ownerDocument.createRange()
+  range.setStart(words, 0)
+  range.setEnd(words, Math.min(count, words.length))
+  await expect(range.getBoundingClientRect().right, `"${range}" ends inside the room of the name`).toBeLessThanOrEqual(link.getBoundingClientRect().right + 0.5)
+}
+
 const wide = (el: Element) => el.scrollWidth - el.clientWidth
 
 export const OldDocumentGroup: Story = {
@@ -65,11 +74,44 @@ export const SampleOnPhone: Story = {
 
 export const SampleOnPhoneAt320: Story = {
   ...inFrame('pages-documents-worst-case--sample-on-phone', 320, 'Documents at 320px'),
-  name: 'Documents in a 320px window, the name of a sample keeps room to be read',
+  name: 'Documents in a 320px window, the name of a sample shows its first 12 letters',
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, 'pages-documents-worst-case--sample-on-phone', found => !!found.querySelector('[data-doc="sample-on-phone"]'))
     const row = await rowIn(doc, 'sample-on-phone')
-    await expect(row.querySelector('.wx-n a')!.getBoundingClientRect().width, 'the width left for the name').toBeGreaterThanOrEqual(64)
+    await showsFirstLetters(row)
+  },
+}
+
+const LIBRARY = ['library-long', 'library-short']
+
+const addLibrary = () => {
+  add('library-long', { title: LONG_NAME, visibility: 'Workspace', draft: false, updatedAt: '2023-12-28T09:00:00.000Z' })
+  add('library-short', { title: 'Fee table', visibility: 'Workspace', draft: false, updatedAt: '2024-11-20T09:00:00.000Z' })
+  update(s => ({
+    people: s.people.map(person => (person.id === s.session.me ? { ...person, name: 'Nguyễn Hoàng Phương Uyên Thảo' } : person)),
+    library: LIBRARY.map(doc => ({ id: 'row-' + doc, doc, group: 'Project files' })),
+  }))
+}
+
+export const LibraryOnPhone: Story = { ...page('/library', { setup: addLibrary }), name: 'Library, a long name and a long owner' }
+
+export const LibraryAt320: Story = {
+  ...inFrame('pages-documents-worst-case--library-on-phone', 320, 'Library at 320px'),
+  name: 'Library in a 320px window, a name shows 12 letters or all of itself',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-documents-worst-case--library-on-phone', found => !!found.querySelector('[data-doc="library-short"]'))
+    for (const id of LIBRARY) {
+      const row = await rowIn(doc, id)
+      await showsFirstLetters(row)
+      const name = row.querySelector('.wx-n')!.getBoundingClientRect()
+      const owner = row.querySelector('.wx-o')!.getBoundingClientRect()
+      const edited = row.querySelector('.wx-d')!
+      await expect(owner.top, 'the owner stands under the name').toBeGreaterThanOrEqual(name.bottom - 1)
+      await expect(owner.right, 'the owner ends before the day').toBeLessThanOrEqual(edited.getBoundingClientRect().left)
+      await expect(edited, 'the day shows').toHaveTextContent(/^\w{3} \d+, 20\d\d$/)
+      await expect(wide(edited), 'pixels of the day that are cut').toBeLessThanOrEqual(0)
+      await expect(owner.bottom, 'both lines stay in the row').toBeLessThanOrEqual(row.getBoundingClientRect().bottom)
+    }
   },
 }
 

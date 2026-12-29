@@ -148,7 +148,7 @@ export function DataTable<T extends object>({
 
   const tableStyle: TableStyle = { '--table-min': fit ? undefined : typeof minWidth === 'number' ? minWidth + 'px' : minWidth }
   return (
-    <div className={['dtable', stackOnNarrow && 'stackable', showActions && 'show-actions', className].filter(Boolean).join(' ')}>
+    <div className={['dtable table-fade', stackOnNarrow && 'stackable', showActions && 'show-actions', className].filter(Boolean).join(' ')}>
       <table className="dtable-table" aria-label={label} style={tableStyle}>
         <colgroup>{columns.map(c => <col key={c.key} style={{ width: columnWidth(c.width) }} />)}</colgroup>
         <thead>
