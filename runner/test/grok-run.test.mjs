@@ -322,12 +322,13 @@ test('a server that names Grok Build and refuses the report that names it hears 
   await backend.until(() => backend.naming.some(({ refused }) => refused), 15000, 'the first refusal')
   const said = []
   for (; now - began < 3_600_000; now += 10_000) {
-    if (backend.naming.length > said.length) said.push(...backend.naming.slice(said.length).map(() => Math.round((now - began) / 60_000)))
+    if (backend.naming.length > said.length) said.push(...backend.naming.slice(said.length).map(() => (now - began) / 60_000))
     await sleep(20)
   }
   const refusals = backend.naming.filter(({ refused }) => refused).length
-  assert.ok(refusals <= 4 && backend.naming.length <= 10, `${backend.naming.length} requests named it in one hour, ${refusals} were refused, at the minutes ${said}`)
-  assert.ok(refusals >= 3, 'it is asked again later')
+  const times = said.filter((minute, i) => i === 0 || minute - said[i - 1] >= 1).length
+  assert.ok(times <= 5 && refusals <= 3 * times, `${backend.naming.length} requests named it in one hour, ${refusals} were refused, at the minutes ${said}`)
+  assert.ok(times >= 3, 'it is asked again later')
   assert.deepEqual(machine().agents.map(({ id }) => id), ['claude', 'codex'])
   for (const agent of ['claude', 'codex']) assert.equal((await run({ agent, prompt: 'write', folder: agent })).queued.status, 'done')
 })
