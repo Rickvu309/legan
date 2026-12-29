@@ -644,16 +644,18 @@ for (const change of ['another source is deleted', 'an unread document is delete
   }
 })
 
-for (const again of ['tried again', 'started again by a reply'] as const) test(`work that is ${again} still says that documents were left out, without their names`, async () => {
+for (const again of ['tried again', 'started again by a reply', 'asked for again after it failed', 'answered after a question'] as const) test(`work that is ${again} still says that documents were left out, without their names`, async () => {
   const s = await waiting()
   await s.write('documents', 'doc-c', { title: 'Agenda' })
   const first = await s.send({ issueId: 'OPEN', sources: ['doc-c'], tooLong: unread })
-  await s.finish(await s.take(), { type: 'failed', error: 'It stopped' })
-  const repeat = async (id: typeof first.id) => again === 'tried again'
-    ? s.runs.rerun(s.accountId, id)
-    : s.runs.start(s.accountId, { sessionId: 'ses-check', issueId: 'OPEN', message: 'Go on' }, { replyToRun: id })
+  const stop = again === 'answered after a question' ? { type: 'question', text: 'For whom?' } : { type: 'failed', error: 'It stopped' }
+  await s.finish(await s.take(), stop)
+  const repeat = async (id: typeof first.id) => again === 'tried again' ? s.runs.rerun(s.accountId, id)
+    : again === 'answered after a question' ? s.runs.answer(s.accountId, id, { text: 'For the shop' })
+      : again === 'asked for again after it failed' ? s.send({ issueId: 'OPEN', message: 'Go on' })
+        : s.runs.start(s.accountId, { sessionId: 'ses-check', issueId: 'OPEN', message: 'Go on' }, { replyToRun: id })
   const second = await repeat(first.id)
-  await s.finish(await s.take(), { type: 'failed', error: 'It stopped' })
+  await s.finish(await s.take(), stop)
   const third = await repeat(second.id)
   for (const { id } of [second, third]) {
     const run = await s.stored(id)
@@ -664,6 +666,29 @@ for (const again of ['tried again', 'started again by a reply'] as const) test(`
   await s.finish(await s.take())
   const next = await s.send({ issueId: 'OPEN', message: 'And tomorrow?' })
   assert.equal((await s.stored(next.id)).note, null)
+})
+
+for (const after of ['a question', 'a failure'] as const) test(`a message after ${after} that brings its own documents says only what is true of them`, async () => {
+  const s = await waiting()
+  await s.write('documents', 'doc-c', { title: 'Agenda' })
+  await s.write('documents', 'doc-d', { title: 'Index' })
+  const go = async (own: Pick<NonNullable<Parameters<typeof s.send>[0]>, 'sources' | 'chosen' | 'tooLong'>) => {
+    const sessionId = randomUUID()
+    const first = await s.send({ issueId: 'OPEN', sessionId, sources: ['doc-d'], tooLong: unread.slice(0, 1) })
+    await s.finish(await s.take(), after === 'a question' ? { type: 'question', text: 'For whom?' } : { type: 'failed', error: 'It stopped' })
+    const next = after === 'a question'
+      ? await s.runs.answer(s.accountId, first.id, { text: 'Yes, do exactly that', ...own })
+      : await s.send({ issueId: 'OPEN', sessionId, message: 'Yes, do exactly that', ...own })
+    const { note } = await s.stored(next.id)
+    await s.finish(await s.take())
+    return note
+  }
+  assert.equal(await go({ sources: ['doc-a'], chosen: ['doc-a'] }), null)
+  assert.equal(await go({ sources: ['doc-a', 'doc-c'], chosen: [] }), null)
+  assert.equal(await go({ chosen: [], tooLong: [{ id: 'doc-c', title: 'Agenda', outside: false }] }), 'Legan didn’t read “Agenda”, because there was too much text for this work.')
+  assert.equal(await go({ sources: ['doc-a'] }), null)
+  assert.equal(await go({ sources: ['doc-a'], chosen: 'by the person in the app' }), null)
+  for (const own of [{}, { chosen: [] }, { sources: ['doc-d'] }]) assert.equal(await go(own), 'Legan left one or more documents out of this work, because there was too much text.')
 })
 
 test('work on a document without an issue says what did not fit and keeps the web off for outside text', async () => {

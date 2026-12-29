@@ -1264,6 +1264,14 @@ function leftByFailed(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'chose
   return (before.chosen ?? []).filter(id => input.kind === 'message' || !input.sources.includes(id))
 }
 
+function unfinishedOf<R extends EndedRun & Pick<RunRow, 'sources'>>(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'startedBy' | 'issueId' | 'sources' | 'tooLong'>, earlier: readonly R[]): R | undefined {
+  if (input.tooLong?.length || input.sources.some(id => !earlier.some(run => run.sources.includes(id)))) return undefined
+  const known = input.previous ?? input.replyToRun
+  if (known) return earlier.find(run => run.id === known)
+  const last = earlier.at(-1)
+  return last && last.started_by === input.startedBy && last.issue_id === input.issueId && (last.state === 'waiting_input' || canContinue(last)) ? last : undefined
+}
+
 type WaitingRow = RunRow & { given: string[] | null; quote: QuoteSource[] | null }
 type Rewrite = { row: WaitingRow; removed: string[]; without: RunId[]; outside: boolean; web: boolean }
 type About = { rewrite?: Rewrite } & Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat'>
@@ -2348,7 +2356,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return false
   }
 
-  type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
+  type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'startedBy' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
   async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>, limit: () => AbortSignal) {
     const { factory, earlier, chat, read, context, issue } = gathered
@@ -2384,8 +2392,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const missing = rewrite ? !!rewrite.row.note?.split('\n\n').includes(MISSING_MENTION) : !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
     const shut = await records.closedDocuments(accountId, (input.tooLong ?? []).map(({ id: long }) => long))
     const tooLong = (input.tooLong ?? []).filter(({ id: long }) => !shut.has(long) && !read.some(record => record.id === long))
-    const again = input.repeats ?? input.replyToRun
-    const unread = unreadWithoutNames(rewrite ? rewrite.row.note : earlier.find(run => run.id === again)?.note ?? null)
+    const unread = unreadWithoutNames(rewrite ? rewrite.row.note : unfinishedOf(input, earlier)?.note ?? null)
     const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
     const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
@@ -3933,7 +3940,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const sources = row.sources.filter(keep)
     const chosen = (row.chosen ?? []).filter(keep)
     const input: PrepareInput = {
-      rewrite: change, title: null, sessionId: row.session_id, requestId: row.request_id, issueId: row.issue_id, documentId: row.document_id, projectId: row.project_id,
+      rewrite: change, title: null, sessionId: row.session_id, requestId: row.request_id, issueId: row.issue_id, documentId: row.document_id, projectId: row.project_id, startedBy: row.started_by,
       sources, inputs, previous: null, quote: row.quote, factory: row.factory, chat: row.mode === 'chat', tool: row.tool, message: row.message,
       quoted: null, answer: null, ask: false, retry: !!row.repeats,
     }
