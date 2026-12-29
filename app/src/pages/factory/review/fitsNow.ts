@@ -11,7 +11,7 @@ const WAIT: Record<Wait, (machine: string) => string> = {
   too_many: () => 'Legan compares only the 20 newest open results again.',
   branch_moved: () => 'Its pull request has newer commits, so Legan can’t compare it again.',
   not_fetched: machine => `${machine} couldn’t get the newest commits of that branch. Legan will try again.`,
-  starter_left: () => 'Legan can’t compare it again, because the person who started this build left the workspace. A new build is compared.',
+  starter_left: () => 'Legan can’t compare this build again. It will compare a new build.',
   failed: () => 'Legan couldn’t compare it again.',
 }
 

@@ -109,3 +109,11 @@ test('a word that this page does not know ends the comparison with a sentence, a
   }
   for (const wait of ['branch_moved', 'not_fetched'] as const) assert.deepEqual(left(orderOf(7, [], {}, { wait })), ['Not compared with WO-8 yet.'], wait)
 })
+
+test('a build that can’t be compared again says which new build will be, and never that somebody left', () => {
+  const gone = { wait: 'starter_left' as FitsWait }
+  const left = (own: object, ...others: object[]) => shown(facts([orderOf(7, [], {}, own), ...others.map((one, i) => orderOf(8 + i, [], {}, one))]))?.left
+  assert.deepEqual(left(gone, {}), ['Can’t compare with WO-8. Legan will compare a new build of this work order.'])
+  assert.deepEqual(left({}, gone), ['Can’t compare with WO-8. Legan will compare a new build of WO-8.'])
+  assert.deepEqual(left({}, gone, gone, {}), ['Can’t compare with WO-8 and WO-9. Legan will compare new builds of them.', 'Not compared with WO-10 yet.'])
+})
