@@ -36,12 +36,7 @@ test('an older page can read, write and stream until its person joins another wo
   assert.deepEqual(await ask('second-project'), Array.from({ length: 3 }, () => [409, 'workspace_needed']))
 })
 
-const requireAccount = [
-  'GET /api/auth/workspaces',
-  'GET /api/auth/sessions',
-  'DELETE /api/auth/sessions',
-  'DELETE /api/auth/sessions/:id',
-  'POST /api/auth/workspace',
+const personal = [
   'POST /api/machines/pairing',
   'GET /api/machines',
   'GET /api/machines/targets',
@@ -66,12 +61,35 @@ const requireAccount = [
   'GET /api/machines/:id/hub/used',
   'GET /api/machines/:id/hub/former',
   'DELETE /api/machines/:id/hub/former/:guest/name',
+  'GET /api/auth/workspaces',
+  'GET /api/auth/sessions',
+  'DELETE /api/auth/sessions',
+  'DELETE /api/auth/sessions/:id',
+  'POST /api/auth/workspace',
+  'GET /api/bot/history',
+  'GET /api/bot/days/:day',
+  'DELETE /api/bot/days/:day',
+  'DELETE /api/bot/entries/:id',
+  'DELETE /api/bot/entries',
+  'POST /api/bot/search',
+  'GET /api/bot/export',
+  'GET /api/bot/facts',
+  'PUT /api/bot/facts/pause',
+  'POST /api/bot/facts/:id/correct',
+  'DELETE /api/bot/facts/:id',
+  'GET /api/bot/notices',
+  'PATCH /api/bot/notices',
+  'POST /api/bot/notices/:entryId/less',
+]
+
+const notConverted = [
   'GET /api/runs/tokens',
   'GET /api/runs/:id',
   'GET /api/runs/:id/events',
   'POST /api/runs/:id/stop',
   'GET /api/decks/runs/:id',
   'GET /api/documents/:id/export',
+  'GET /api/factory',
   'POST /api/factory/requirements',
   'POST /api/factory/blueprints',
   'POST /api/factory/blueprints/:id/approve',
@@ -113,25 +131,11 @@ const requireAccount = [
   'GET /api/needs',
   'GET /api/bot/stream',
   'GET /api/bot/state',
-  'GET /api/bot/history',
   'GET /api/bot/entries/:entry/files/:id',
   'GET /api/bot/entries/:entry/files/:id/text',
-  'GET /api/bot/days/:day',
-  'DELETE /api/bot/days/:day',
-  'DELETE /api/bot/entries/:id',
-  'DELETE /api/bot/entries',
   'POST /api/bot/entries/:id/undo',
   'POST /api/bot/turns/:id/stop',
-  'POST /api/bot/search',
-  'GET /api/bot/export',
-  'GET /api/bot/facts',
-  'PUT /api/bot/facts/pause',
-  'POST /api/bot/facts/:id/correct',
-  'DELETE /api/bot/facts/:id',
-  'GET /api/bot/notices',
-  'PATCH /api/bot/notices',
   'POST /api/bot/notices/:entryId/again',
-  'POST /api/bot/notices/:entryId/less',
   'GET /api/channels',
   'POST /api/channels/app/messages',
   'POST /api/channels/email/senders',
@@ -168,13 +172,66 @@ const requireReader = [
   'GET /api/documents/:id/slides',
   'POST /api/documents/:id/slides/edit',
   'POST /api/documents/:id/ask',
-  'GET /api/factory',
 ]
 
 test('every signed-in address names the person or the workspace reader', async t => {
   const { app, platform } = await testApp(modules)
   t.after(() => platform.close())
   const signedIn = LINES.filter(line => line.who === 'signed-in').map(line => line.route)
-  assert.deepEqual([...requireAccount, ...requireReader].toSorted(), signedIn.toSorted())
+  assert.deepEqual([...personal, ...notConverted, ...requireReader].toSorted(), signedIn.toSorted())
   assertSameAddresses(app)
+})
+
+test('addresses without workspace checks refuse another workspace before doing the work', async t => {
+  const { app, platform } = await testApp(modules)
+  t.after(() => platform.close())
+  const { headers, accountId } = await testSignIn(app, platform)
+  const other = await testSignIn(app, platform)
+  const made = await app.request('/api/auth/workspace', { method: 'POST', headers: other.headers, body: JSON.stringify({ name: 'Studio' }) })
+  assert.equal(made.status, 201)
+  const members = membersFor(platform.db, other.accountId)
+  await members.allowSeveral()
+  await members.join(accountId, 'Member')
+  const named = { ...headers, 'x-legan-workspace': other.accountId }
+  const personalList = await app.request('/api/auth/workspaces', { headers: named })
+  assert.equal(personalList.status, 200)
+  assert.equal((await app.request('/api/machines', { headers: named })).status, 200)
+  const none = await app.request('/api/sync/snapshot?workspace=unknown', { headers })
+  assert.equal(none.status, 404)
+  const refused = await none.text()
+  const different: string[] = []
+  for (const address of notConverted) {
+    const [method, path] = address.split(' ')
+    assert.ok(method && path)
+    const url = path.replace(/:\w+/g, 'unknown')
+    const controller = new AbortController()
+    const response = await app.request(url + '?workspace=' + other.accountId, {
+      method, headers, signal: controller.signal, ...(method !== 'GET' && { body: '{}' }),
+    })
+    if (response.status !== 404 || await response.text() !== refused) different.push(address)
+    controller.abort()
+  }
+  assert.deepEqual(different, [])
+  const needs = (id: string) => app.request('/api/needs', { headers: { ...headers, 'x-legan-workspace': id } })
+  assert.equal((await needs(accountId)).status, 200)
+  assert.equal((await needs(other.accountId)).status, 404)
+})
+
+test('a Member naming the Owner’s workspace cannot read or write Factory records before the rights check is ready', async t => {
+  const { app, platform } = await testApp(modules)
+  t.after(() => platform.close())
+  const owner = await testSignIn(app, platform)
+  const member = await testSignIn(app, platform)
+  const made = await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
+  assert.equal(made.status, 201)
+  const members = membersFor(platform.db, owner.accountId)
+  await members.allowSeveral()
+  await members.join(member.accountId, 'Member')
+  const headers = { ...member.headers, 'x-legan-workspace': owner.accountId }
+  assert.equal((await app.request('/api/auth/workspaces', { headers })).status, 200)
+  const transactions = t.mock.method(platform.db, 'tx')
+  const read = await app.request('/api/factory', { headers })
+  const body = JSON.stringify({ requestId: 'new', project: 'portal', title: 'Compare dates' })
+  const write = await app.request('/api/factory/requirements', { method: 'POST', headers, body })
+  assert.deepEqual([read.status, write.status, transactions.mock.callCount()], [404, 404, 0])
 })
