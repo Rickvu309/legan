@@ -6,7 +6,7 @@ import { documentLanguage } from './documentLanguage.ts'
 import { BUSY, DECK_OVER_LIMIT, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
 import type { Block, DocumentBody } from './model.ts'
 import { LEFT, PicturesNotRead, type Pictures } from './pictures.ts'
-import { DOCUMENTS_COLLECTION, type Store } from './store.ts'
+import { DOCUMENTS_COLLECTION, type DocState, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
 
 const ISSUES = 'issues'
@@ -110,6 +110,16 @@ function picturesNotRead(error: unknown): unknown {
   return error.cause === LEFT ? new ConvertError(BUSY, LEFT) : new ConvertError(LOST, `file store: ${String(error.cause).slice(0, 300)}`)
 }
 
+type Written = { kind: DocState['kind']; data: DocState['data']; title: string; body: DocumentBody }
+
+export async function printed(accountId: AccountId, records: WorkspaceHandle, pictures: Pictures, doc: Written, { nameProject = false, sharedOnly = false, signal }: { nameProject?: boolean; sharedOnly?: boolean; signal?: AbortSignal | undefined } = {}) {
+  const titled = await withTitles(accountId, records, doc.body, sharedOnly)
+  const template = await exportTemplate(records, accountId, doc)
+  const language = documentLanguage({ title: doc.title, body: doc.body, layout: template?.layout, fields: template?.fields })
+  const body = await pictures.draw(accountId, titled.body, signal).catch((error: unknown) => { throw picturesNotRead(error) })
+  return { document: { title: doc.title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body, template }, outside: titled.outside }
+}
+
 export function createExporter(store: Store, pictures: Pictures, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
     const open = async () => {
@@ -132,13 +142,9 @@ export function createExporter(store: Store, pictures: Pictures, records: Worksp
       if (!content) return null
       const at = clock.now().toISOString()
       if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at }, keepPlace)), outside }
-      const titled = await withTitles(accountId, records, content.body, sharedOnly)
-      const template = await exportTemplate(records, accountId, doc)
-      const language = documentLanguage({ title, body: content.body, layout: template?.layout, fields: template?.fields })
-      const body = await pictures.draw(accountId, titled.body, turn?.signal).catch((error: unknown) => { throw picturesNotRead(error) })
-      const document = { title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body, template }
+      const { document, outside: linked } = await printed(accountId, records, pictures, { kind: doc.kind, data: doc.data, title, body: content.body }, { nameProject, sharedOnly, signal: turn?.signal })
       const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at }, keepPlace)
-      return { ...file, outside: outside || titled.outside }
+      return { ...file, outside: outside || linked }
     }
 
     const needsTurn = async () => {

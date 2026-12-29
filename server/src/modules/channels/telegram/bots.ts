@@ -46,7 +46,6 @@ type BotRow = {
   chat_id: string | null
   telegram_user_id: string | null
   chat_username: string | null
-  new_armed_at: Date | null
   linked_at: Date | null
   connected_at: Date
   look_at: Date | null
@@ -345,7 +344,7 @@ export function createBots(platform: Platform): Bots {
                bot_id = excluded.bot_id, username = excluded.username, hook_id = excluded.hook_id, secret_hash = excluded.secret_hash,
                token_sealed = excluded.token_sealed, token_key_version = excluded.token_key_version, chat_id = excluded.chat_id,
                telegram_user_id = excluded.telegram_user_id, chat_username = excluded.chat_username, linked_at = excluded.linked_at,
-               connected_at = excluded.connected_at, new_armed_at = null, updates = excluded.updates, old_secret_hash = null, look_at = excluded.look_at
+               connected_at = excluded.connected_at, updates = excluded.updates, old_secret_hash = null, look_at = excluded.look_at
              returning *`,
             [
               accountId, me.id, me.username, hookId, sha256(secret), seal(k, token, context(accountId)), TOKEN_KEY_VERSION,
