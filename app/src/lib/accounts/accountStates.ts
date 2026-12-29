@@ -1,6 +1,7 @@
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS, anyAgent, can, isWindows } from '../agent/computer.ts'
 import { leganCommand } from '../agent/fixes.ts'
+import { howItUpdates } from '../updates/updates.ts'
 import { FAULTS, STATES, agentFault, type Tone } from './states.ts'
 
 type Help = 'sign_in' | 'fix_agent' | null
@@ -19,7 +20,7 @@ type AccountView = {
 
 type NoAccountView = { line: string; agents: { id: AgentId; help: Help }[] }
 
-type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'> & Partial<Pick<Computer, 'os' | 'notTaken'>>
+type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
 
 const SIGN_INS = AGENT_IDS.flatMap(id => AGENTS[id].planSignIn ?? [])
 const PEOPLE: ReadonlySet<string> = new Set(SIGN_INS.map(({ method }) => method))
@@ -67,9 +68,7 @@ function planName(plan: string | null | undefined): string | null {
   return plan?.split(/[\s_-]+/).filter(Boolean).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') || null
 }
 
-const outOfDate = (computer: Seen): string => computer.notTaken?.why === 'needs_command'
-  ? `Legan on ${computer.name} is out of date, and this update needs a command. The computer’s page has it. After you run it, the accounts show here.`
-  : `Legan on ${computer.name} is out of date. It updates by itself when it isn’t working, then its accounts show here.`
+const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. ${howItUpdates('its_accounts', computer)}`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 
 function addressLine({ address, method }: AgentAccount, where?: string): string | null {

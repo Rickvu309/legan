@@ -100,7 +100,7 @@ export function Guests({ hub, view, unnamed }: { hub: Hub; view: HubView; unname
   if (!rows) {
     return (
       <SettingsSection className="s-section" title="Teammates">
-        <SettingsCard flush><SettingsRow label="Not known yet" description={`Legan on ${view.name} hasn’t said who joined with a code. It may need its next version, which it installs by itself.`} /></SettingsCard>
+        <SettingsCard flush><SettingsRow label="Not known yet" description={`Legan on ${view.name} hasn’t said who joined with a code. ${view.next}`} /></SettingsCard>
       </SettingsSection>
     )
   }
@@ -110,7 +110,7 @@ export function Guests({ hub, view, unnamed }: { hub: Hub; view: HubView; unname
       actions={!none && <Button size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Invite teammate'}</Button>}>
       {!none && <SettingsCard flush>
         {rows.map(row => <GuestLine key={row.id} hub={hub} row={row} />)}
-        {hub.guests?.some(({ limit, removed }) => limit === undefined && !removed) && <SettingsRow className="pc-row" label="Limits aren’t available now" description={`Legan on ${view.name} hasn’t said which limits it has. It may need its next version, which it installs by itself. If this stays, check the hub on that computer.`} />}
+        {hub.guests?.some(({ limit, removed }) => limit === undefined && !removed) && <SettingsRow className="pc-row" label="Limits aren’t available now" description={`Legan on ${view.name} hasn’t said which limits it has. ${view.next} If this stays, check the hub on that computer.`} />}
       </SettingsCard>}
       {(former.guests.length > 0 || former.error) && <SettingsCard flush>
         {former.guests.map(guest => <FormerLine key={guest.id} hub={hub} guest={guest} done={done} />)}

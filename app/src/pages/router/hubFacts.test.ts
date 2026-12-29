@@ -220,3 +220,10 @@ test('an account for a form this page does not know serves other tools', () => {
 test('the question before a computer stops using a hub says what happens to work that waits for it', () => {
   assert.match(STOPPING, /Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account\.$/)
 })
+
+test('a hub that may need its next version says how its computer gets it', () => {
+  const next = (more: object = {}) => hubView(hub(), [{ ...DESKTOP, ...more }], NOW).next
+  assert.equal(next(), 'It may need its next version, which it installs by itself.')
+  assert.equal(next({ notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' }), 'It may need its next version. The computer’s page shows the command for it.')
+  assert.equal(hubView(hub(), [], NOW).next, next())
+})

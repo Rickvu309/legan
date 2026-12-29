@@ -37,9 +37,15 @@ test('a Windows computer never counts as able to take work', () => {
 test('the heading never advises a sign-in that would not help', () => {
   const old: Computer = { ...LAPTOP, updateAvailable: true }
   assert.deepEqual(Object.values(headlineOf([old], [], 0, [])), ['Legan on Laptop is out of date', 'It updates by itself when it isn’t working, then your accounts show here.'])
-  const byHand: Computer = { ...old, runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why: 'needs_command' } }
-  assert.deepEqual(Object.values(headlineOf([byHand], [], 0, [])), ['Legan on Laptop is out of date', 'This update needs a command. The computer’s page has it. After you run it, your accounts show here.'])
-  assert.deepEqual(Object.values(headlineOf([old, { ...byHand, id: 'b', name: 'Desktop' }], [], 0, [])), ['Legan is out of date on your computers', 'Each computer’s page says how it updates. After the update, your accounts show here.'])
+  const needs: Computer = { ...old, id: 'c', runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why: 'needs_command' }, updateCommand: 'update' }
+  const text = (...computers: Computer[]) => headlineOf(computers, [], 0, []).text
+  assert.equal(headlineOf([needs], [], 0, []).title, 'Legan on Laptop is out of date')
+  assert.equal(headlineOf([old, needs], [], 0, []).title, 'Legan is out of date on your computers')
+  assert.equal(text(needs), 'The computer’s page shows the command for the update. Run it on that computer, then your accounts show here.')
+  assert.equal(text(needs, { ...needs, id: 'd' }), 'Each computer’s page shows the command for its update. Run it on that computer, then your accounts show here.')
+  assert.equal(text(needs, old), 'They update by themselves when they aren’t working. If a computer’s page shows a command, run it on that computer. Then your accounts show here.')
+  assert.equal(text(old, needs), text(needs, old))
+  assert.equal(text(old, { ...old, id: 'd' }), 'It updates by itself when it isn’t working, then your accounts show here.')
   assert.equal(headlineOf([old], [{ ...CLAUDE, state: 'signed_out' }], 0, []).title, 'Sign in on Laptop')
   assert.equal(headlineOf([old, { ...LAPTOP, id: 'b', name: 'Desktop' }], [], 0, []).title, 'Sign in on Desktop')
   assert.deepEqual(Object.values(headlineOf([LAPTOP], [{ ...CLAUDE, method: 'api_key', state: 'expired' }], 0, [])), ['Replace a key for Claude Code', 'The key or token on Laptop has expired. Replace it there.'])

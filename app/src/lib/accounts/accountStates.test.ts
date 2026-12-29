@@ -140,9 +140,9 @@ test('with no account at all, the computer says what to do next', () => {
   assert.deepEqual(none({ agents: [] }), ['Get Claude Code or Codex working on Studio Mac, then sign in there.', 'fix_agent', 'fix_agent'])
   assert.match(String(none({ status: 'offline' })[0]), /is offline\. Wake it/)
   assert.match(String(none({ status: 'offline', lastSeenAt: null, agents: [] })[0]), /hasn’t connected to Legan yet/)
-  assert.match(String(none({ updateAvailable: true })[0]), /out of date\. It updates by itself/)
+  assert.equal(none({ updateAvailable: true })[0], 'Legan on Studio Mac is out of date. It updates by itself when it isn’t working, then its accounts show here.')
   assert.match(String(none({ updateAvailable: true, notTaken: { version: '0.2.2', why: 'not_started' } })[0]), /out of date\. It updates by itself/)
-  assert.equal(none({ updateAvailable: true, notTaken: { version: '0.2.2', why: 'needs_command' } })[0], 'Legan on Studio Mac is out of date, and this update needs a command. The computer’s page has it. After you run it, the accounts show here.')
+  assert.equal(none({ updateAvailable: true, notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' })[0], 'Legan on Studio Mac is out of date. The computer’s page shows the command for the update. Run it on that computer, then its accounts show here.')
 })
 
 test('a refusal says what happened, where, and what to do, never a code', () => {

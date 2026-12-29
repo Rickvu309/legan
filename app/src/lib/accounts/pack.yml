@@ -7,4 +7,5 @@ dependencies:
   - app/src/lib#testing
   - app/src/lib/hubs
   - app/src/lib/timePassed
+  - app/src/lib/updates
 max_public_names: 14
