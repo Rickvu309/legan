@@ -5,6 +5,7 @@ import { Button, Input, Popover, Stack, usePopover } from '../../design-system/i
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
 import type { ProjectsView, Update } from '../../../../shared/index.ts'
+import './issue.css'
 
 const meta = {
   title: 'Pages/Issue and project, worst case',
@@ -384,9 +385,9 @@ function Suggesting() {
   return (
     <Stack gap={3} style={{ padding: 24, width: 280 }}>
       <Input ref={setField} aria-label="Message" value={text} onChange={e => setText(e.target.value)} />
-      {text && <Popover anchor={field} onClose={() => setText('')} label="Suggestions"><Button kind="ghost">First suggestion</Button></Popover>}
+      {text && <Popover anchor={field} onClose={() => setText('')} label="Suggestions" className="add-menu"><Button kind="ghost">First suggestion</Button></Popover>}
       <Button ref={pointed.ref} aria-expanded={pointed.open} onClick={pointed.toggle}>Options</Button>
-      {pointed.open && <Popover anchor={pointed.anchor} onClose={pointed.close} label="Options"><Button kind="ghost">First option</Button></Popover>}
+      {pointed.open && <Popover anchor={pointed.anchor} onClose={pointed.close} label="Options" className="add-menu"><Button kind="ghost">First option</Button></Popover>}
     </Stack>
   )
 }
