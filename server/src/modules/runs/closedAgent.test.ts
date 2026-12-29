@@ -57,11 +57,20 @@ for (const router of [true, false]) {
 
   test(`${how}: a default agent that is closed is refused for work of the person’s own, in the Factory’s chat and for text from someone else, and never becomes another agent`, async t => {
     const { start, set, shut, agents, records, owner } = await door(t, router)
+    t.mock.property(LIST.codex.can, 'factoryChat', true)
     await records.mutate(owner, 'browser', [{ mutationId: 'mail', op: 'put', collection: 'issues', id: 'MAIL', data: { title: 'From a mail', outside: true } as never }])
     await set({ agent: 'codex' })
     shut()
     for (const more of [{}, { factory: { record: null } }, { issueId: 'MAIL' }] satisfies Partial<StartInput>[]) await assert.rejects(start(more), closed, JSON.stringify(more))
     assert.deepEqual(await agents(), [])
+  })
+
+  test(`${how}: a closed default agent that can’t do the Factory’s chat is passed over there, as when it is open`, async t => {
+    const { start, set, shut, agents } = await door(t, router)
+    await set({ agent: 'codex' })
+    shut()
+    await start({ factory: { record: null } })
+    assert.deepEqual(await agents(), ['claude'])
   })
 
   test(`${how}: a click on another agent goes past a closed default`, async t => {
@@ -177,6 +186,7 @@ test('work that waits for a closed agent and is sent again with another agent is
 
 test('the page hears that an agent is closed before anything is sent, also for a computer that no longer shows it', async t => {
   const { request, person, mine, poll, set, shut } = await door(t, true)
+  t.mock.property(LIST.codex.can, 'factoryChat', true)
   const resolve = async (body: object) => (await (await request('POST', '/api/runs/resolve', { headers: person.headers, body })).json()) as SourceAnswer
   await set({ agent: 'codex' })
   shut()
