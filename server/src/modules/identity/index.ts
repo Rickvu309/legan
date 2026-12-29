@@ -24,11 +24,15 @@ export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record
 type Reader = { workspace: AccountId; person: AccountId }
 type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean; rightsRevision: string }
 
+const IS_SOLE = `(m.role = 'Owner' and m.person_id = m.account_id
+  and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)
+  and not exists (select 1 from identity_members other where other.account_id = m.account_id and other.person_id <> m.person_id))`
+
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
-  membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role'] }[]>
+  membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
   holdAccount(tx: Tx, person: AccountId): Promise<boolean>
   advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]): Promise<void>
   connection(c: Context<Env>): Promise<Connection>
@@ -592,10 +596,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     async membershipIn(tx, { workspace, person }) {
       const { rows } = await tx.query<Membership>(
-        `select m.role, coalesce(r.revision::text, '0') as "rightsRevision",
-           m.role = 'Owner' and m.person_id = m.account_id
-           and exists (select 1 from identity_workspaces w where w.account_id = $1 and w.shared_at is null)
-           and not exists (select 1 from identity_members where account_id = $1 and person_id <> $2) as sole
+        `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole
          from identity_members m
          left join identity_reader_revisions r on r.account_id = m.account_id and r.person_id = m.person_id
          where m.account_id = $1 and m.person_id = $2
@@ -609,7 +610,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       return rows[0] ?? null
     },
     async membersIn(tx, workspace) {
-      return (await tx.query<{ person: AccountId; role: Membership['role'] }>('select person_id as person, role from identity_members where account_id = $1 order by person_id', [workspace])).rows
+      return (await tx.query<{ person: AccountId; role: Membership['role']; sole: boolean }>(`select m.person_id as person, m.role, ${IS_SOLE} as sole from identity_members m where m.account_id = $1 order by m.person_id`, [workspace])).rows
     },
     async holdAccount(tx, person) {
       return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0

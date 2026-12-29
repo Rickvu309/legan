@@ -33,7 +33,7 @@ export async function advanceRights(tx: Tx, rights: Rights, workspace: AccountId
   if (rows[0]?.transaction_isolation !== 'read committed') throw new Error('A change of rights requires read committed isolation.')
   const members = await rights.membersIn(tx, workspace)
   const [only] = members
-  if (!only || (members.length === 1 && soleOwner({ role: only.role, sole: true }))) return
+  if (!only || soleOwner(only)) return
   const everyone = changed.some(({ collection }) => !isAnsweredByPerson(collection))
   const roles = everyone ? null : await placeRolesIn(tx, workspace)
   const moves = changed.map(({ collection, passed }) => ({ collection, places: [...passed.values()] }))

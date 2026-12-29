@@ -16,14 +16,18 @@ const { db } = platform
 await migrate(db, [identity, workspace])
 const signedIn = identity.start(platform, () => { throw new Error('Unexpected dependency') })
 const roles = new Map<string, Role>()
+const isSole = (account: AccountId, person: string) => roles.get(`${account} ${person}`) === 'Owner' && ![...roles.keys()].some(key => key.startsWith(`${account} `) && key !== `${account} ${person}`)
 const service = {
   ...signedIn,
   async membershipIn(_tx: Tx, { workspace: account, person }: Reader) {
     const role = roles.get(`${account} ${person}`)
-    return role ? { role, sole: ![...roles.keys()].some(key => key.startsWith(`${account} `) && key !== `${account} ${person}`) } : null
+    return role ? { role, sole: isSole(account, person) } : null
   },
   async membersIn(_tx: Tx, account: AccountId) {
-    return [...roles].flatMap(([key, role]) => (key.startsWith(`${account} `) ? [{ person: key.split(' ')[1] as AccountId, role }] : []))
+    return [...roles].flatMap(([key, role]) => {
+      const person = key.split(' ')[1] as AccountId
+      return key.startsWith(`${account} `) ? [{ person, role, sole: isSole(account, person) }] : []
+    })
   },
 }
 const ws = workspace.start(platform, <H extends object>() => service as unknown as H)

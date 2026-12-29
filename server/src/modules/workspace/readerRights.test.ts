@@ -402,6 +402,32 @@ test('revisions are written after the workspace lock, in a read committed transa
   }), /read committed/)
 })
 
+test('an open page of an owner alone again starts over after a change of places or rights', async t => {
+  const { owner, admin, member, guest, members, write, advanced, sync } = await setup(t)
+  await write(
+    ['put', 'teams', 't', { access: 'invite', members: ['mv'] }],
+    ['put', 'issues', 'A-1', { title: 'Plan', team: 't' }],
+    ['put', 'documents', 'd', { owner, visibility: 'Restricted', title: 'Agenda' }],
+  )
+  for (const person of [admin, member, guest]) await members.leave(person)
+  const page = sync(owner)
+  const seen = async () => (await page.snapshot())!.value.records.map(({ id }) => id).toSorted()
+  assert.deepEqual(await seen(), ['A-1', 'd', 't'])
+  const { continuation: before } = (await page.snapshot())!
+  assert.deepEqual(await advanced(() => write(['patch', 'documents', 'd', { title: 'Agenda two' }])), [])
+  const words = await page.changes(before, 9)
+  assert.deepEqual(!words.resync && words.changes.map(({ id }) => id), ['d'])
+  for (const [change, shown] of [
+    [['patch', 'documents', 'd', { owner: member }], ['A-1', 't']],
+    [['patch', 'teams', 't', { members: [member] }], ['t']],
+  ] as const) {
+    const { continuation } = (await page.snapshot())!
+    assert.deepEqual(await advanced(() => write([...change])), ['owner'])
+    assert.deepEqual(await page.changes(continuation, 9), { resync: true })
+    assert.deepEqual(await seen(), shown)
+  }
+})
+
 for (const answer of ['snapshot', 'page'] as const) {
   test(`a ${answer} held open during a change of rights keeps its records and its stamp together, and the next request loads again`, async t => {
     const { db, owner, member, people, write } = await setup(t)

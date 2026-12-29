@@ -62,7 +62,11 @@ async function setup() {
         const role = who.person === home ? 'Owner' : members.get(who.person)
         return role ? { role, sole: false, rightsRevision: '0' } : null
       }
-      auth.membersIn = async (tx, asked) => [...await membersIn(tx, asked), ...(asked === home ? [...members].map(([person, role]) => ({ person, role })) : [])]
+      auth.membersIn = async (tx, asked) => {
+        const stored = await membersIn(tx, asked)
+        if (asked !== home || !members.size) return stored
+        return [...stored.map(one => ({ ...one, sole: false })), ...[...members].map(([person, role]) => ({ person, role, sole: false }))]
+      }
       const engine: DecksHandle = use(decks)
       const { paint } = engine
       const made = new WeakSet<object>()
