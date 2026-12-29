@@ -2,7 +2,7 @@ import { memo, useEffect, useId, useMemo, useState } from 'react'
 import { Button, Icon, Menu, Tooltip, useCut, usePopover } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
-import type { Doc } from '../../../../shared/index.ts'
+import type { Doc, Issue } from '../../../../shared/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { api } from '../../lib/remote/index.ts'
 import { agentDocument, agentIssue } from './access.ts'
@@ -155,9 +155,18 @@ export function SentWith({ session, run }: { session: SentSession; run: SentRun 
   return <SentRow sent={sent} label="Sent with" menuLabel="Files sent with this message" />
 }
 
-export const BuildSends = memo(function BuildSends({ issueId }: { issueId: string }) {
-  const json = useStore(s => JSON.stringify(buildSends(s, issueId)))
-  const sent = useMemo((): Sent | null => JSON.parse(json), [json])
+export const BuildSends = memo(function BuildSends(props: { issueId: string } | { draft: Pick<Issue, 'project' | 'files'> }) {
+  const target = 'issueId' in props ? props.issueId : props.draft
+  const issue = useStore(s => typeof target === 'string' ? s.issues.find(i => i.id === target) : null)
+  const documents = useStore(s => s.documents)
+  const projects = useStore(s => s.projects)
+  const teams = useStore(s => s.teams)
+  const session = useStore(s => s.session)
+  const people = useStore(s => s.people)
+  const settings = useStore(s => s.settings)
+  const sent = useMemo(() => buildSends({
+    issues: issue ? [issue] : [], documents, projects, teams, session, people, settings,
+  }, target), [target, issue, documents, projects, teams, session, people, settings])
   if (!sent) return null
   return <SentRow sent={sent} label="Build sends" menuLabel="Files Build sends" lead />
 })

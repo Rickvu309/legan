@@ -1,7 +1,10 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { Computer, Doc, IssueFile } from '../../../../shared/index.ts'
-import { expect, waitFor } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { update } from '../../lib/store.ts'
+import { actions } from '../../shell/actions.ts'
+import { putBackFiles } from './keptUploads.ts'
+import { scriptRuns } from './replies.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
 export default {
@@ -216,3 +219,72 @@ export const BuildSendsStacksBelowThreshold: Story = {
     }
   },
 }
+
+const withHostedWork = () => {
+  const queued = async () => ({ id: 'run-story', state: 'queued' })
+  scriptRuns({ start: queued, stop: queued, answer: queued, rerun: queued })
+  return () => scriptRuns(null)
+}
+
+const draftWithInputs = () => {
+  update(s => ({
+    projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, resources: [] } : p),
+    documents: [{ ...DOC, id: 'launch-plan', title: 'Launch plan', project: 'q1-launch', issue: null }],
+  }))
+  putBackFiles('issue:mkt', FILES.slice(0, 1))
+  setTimeout(() => actions.newIssue?.({ team: 'mkt', project: 'q1-launch', title: 'Prepare the launch report' }), 0)
+}
+
+export const NewIssueInputs: Story = {
+  ...page('/team/mkt/issues', { setup: draftWithInputs, beforeEach: withHostedWork }),
+  name: 'New issue shows the project document and attached file before Build',
+  play: async () => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'New issue' }))
+    const row = () => dialog.queryByRole('group', { name: 'Build sends' })
+    const delegate = dialog.getByRole('button', { name: 'Delegate to Legan' })
+    await expect(row()).toBeNull()
+    await userEvent.click(dialog.getByRole('button', { name: 'More create options' }))
+    await expect(row()).toHaveTextContent('Launch plan')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(row()).toBeNull())
+    await userEvent.click(delegate)
+    await expect(row()).toHaveTextContent('1 file')
+    await userEvent.click(delegate)
+    await expect(row()).toBeNull()
+    await userEvent.click(delegate)
+    await expect(row()).toHaveTextContent('Launch plan')
+  },
+}
+
+export const AssigneeInputs: Story = {
+  ...page('/issue/ADV-87', { setup: withDocs(SHORT), beforeEach: withHostedWork }),
+  name: 'The assignee menu shows the files and documents Legan gets',
+  play: async () => {
+    const assignee = await waitFor(() => {
+      const button = screen.getByRole('button', { name: /^Assignee:/ })
+      const body = button.closest<HTMLElement>('.iss-body')!
+      if (body.clientWidth < 900) expect(button.closest('.iss-inline')).toBeInTheDocument()
+      expect(button).toBeInTheDocument()
+      expect(button).toBeVisible()
+      return button
+    })
+    await userEvent.click(assignee)
+    await waitFor(() => expect(assignee).toHaveAttribute('aria-expanded', 'true'))
+    await waitFor(() => expect(screen.getByRole('menuitemcheckbox', { name: 'Legan, 2 files, 2 documents' })).toBeVisible())
+  },
+}
+
+const inputsAt360 = (id: string, selector: string, name: string): Story => ({
+  ...inFrame(id, 360, name),
+  name,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, id, found => found.querySelector(selector))
+    const row = doc.querySelector<HTMLElement>(selector)!
+    await waitFor(() => expect(row).toBeVisible())
+    await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1)
+    await expect(box(row).right).toBeLessThanOrEqual(360)
+  },
+})
+
+export const NewIssueInputsAt360 = inputsAt360('pages--new-issue-inputs', '.ni-body .ses-sent-before', 'New issue shows what Build sends at 360px')
+export const AssigneeInputsAt360 = inputsAt360('pages--assignee-inputs', '.iss-input-counts', 'The assignee menu shows input counts at 360px')
