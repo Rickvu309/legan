@@ -8,7 +8,7 @@ import { filesOf } from './parts.mjs'
 const userArgs = process.argv.slice(2)
 const reporters = ['spec', join(import.meta.dirname, 'ran.mjs')].flatMap(name => [`--test-reporter=${name}`, '--test-reporter-destination=stdout'])
 const inPart = userArgs[0] === '--shard'
-const testArgs = ['--test', ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
+const testArgs = ['--test', '--test-concurrency=4', ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
 const heavySlotScript = join(import.meta.dirname, '../../app/scripts/heavy-slot.mjs')
 const postgresWatcher = join(import.meta.dirname, '../src/platform/testing/postgres-watcher.ts')
 

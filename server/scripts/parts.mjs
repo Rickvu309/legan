@@ -4,7 +4,7 @@ import { join } from 'node:path'
 const root = join(import.meta.dirname, '..')
 const SECONDS = JSON.parse(readFileSync(join(import.meta.dirname, 'seconds.json'), 'utf8'))
 const BYTES_PER_SECOND = 3400
-const FILES_AT_ONCE = 3
+const FILES_AT_ONCE = 4
 
 const testFiles = () => globSync('src/**/*.test.ts', { cwd: root }).map(path => path.replaceAll('\\', '/')).toSorted()
 
