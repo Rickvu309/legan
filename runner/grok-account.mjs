@@ -12,7 +12,8 @@ export const OLDEST_GROK = '1.0.121'
 const VERSION_MS = 10_000
 const ANSWER_MS = 40_000
 const SOON_MS = 3000
-export const RENEWS_EARLY = { GROK_AUTH_EARLY_INVALIDATION_SECS: '600' }
+export const renewsWithin = seconds => ({ GROK_AUTH_EARLY_INVALIDATION_SECS: String(seconds) })
+export const RENEW_WITHIN_S = [600, 0]
 const LAST_MS = 5 * 60_000
 const WAIT_MS = 5000
 const SETTLE_MS = 10_000
@@ -87,14 +88,14 @@ export function grokStamp(command) {
   try { return look && JSON.stringify([asked, stampOf(programOf(resolveCommand(command).file)), look]) } catch { return null }
 }
 
-async function saidBy(command, args, scratch, { use, renewsEarly = false, ...alone }) {
+async function saidBy(command, args, scratch, { use, renewS = 0, ...alone }) {
   if (leaving) return null
-  const key = JSON.stringify([command, args, scratch, grokSignIn(), renewsEarly])
+  const key = JSON.stringify([command, args, scratch, grokSignIn(), renewS])
   const known = running.get(key)
   if (known) return known
   const found = resolveCommand(command)
   if (!found || !programOf(found.file)) return null
-  const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: { ...grokCheckEnv(scratch), ...(renewsEarly && RENEWS_EARLY) }, use, alone })
+  const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: { ...grokCheckEnv(scratch), ...renewsWithin(renewS) }, use, alone })
   const said = ended.finally(() => { running.delete(key); checks.delete(said) })
   running.set(key, said)
   if (use) checks.set(said, leave)
@@ -128,8 +129,8 @@ const unknown = busy => ({ state: 'unknown', models: [], ...(busy && { busy }) }
 async function look(command, scratch, alone) {
   const place = JSON.stringify([command, grokSignIn()])
   let found
-  for (const renewsEarly of [true, true, false]) {
-    const { said, busy } = await saidBy(command, ['models'], scratch, { ...alone, renewsEarly }) ?? {}
+  for (const renewS of RENEW_WITHIN_S) {
+    const { said, busy } = await saidBy(command, ['models'], scratch, { ...alone, renewS }) ?? {}
     if (busy) return { ...unknown(busy), models: lists.get(place) ?? [] }
     found = grokSaid(said)
     if (found.state !== 'signed_out') {

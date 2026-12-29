@@ -69,15 +69,14 @@ test('the list of models stays with the probe', UNIX, async t => {
   assert.deepEqual((await withModels({ grok: g.command }, found, g.tasks))[0].models, ['grok-4.6', 'own/model'])
 })
 
-test('one “not authenticated” is asked again, and three times is signed out only when the program holds no sign-in', UNIX, async t => {
+test('one “not authenticated” is asked again, and twice is signed out only when the program holds no sign-in', UNIX, async t => {
   const renewed = place(t, { models: [listed(OUT), listed(IN)] })
   assert.equal((await renewed.state()).state, 'signed_in')
   assert.deepEqual(renewed.asked(), ['models', 'models'])
   const holds = place(t, { models: [listed(OUT)] })
   assert.equal((await holds.state()).state, 'unknown')
-  assert.deepEqual(holds.asked(), ['models', 'models', 'models', 'agent stdio'])
-  assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ early }) => early), ['600', '600', undefined, undefined], 'the last word is asked for without an early renewal')
-  assert.equal((await place(t, { models: [listed(OUT), listed(OUT), listed(IN)] }).state()).state, 'signed_in')
+  assert.deepEqual(holds.asked(), ['models', 'models', 'agent stdio'])
+  assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ early }) => early), ['600', '0', '0'], 'only the first question renews early')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: null }).state()).state, 'unknown')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: ['grok.com'] }).state()).state, 'signed_out')
 })
