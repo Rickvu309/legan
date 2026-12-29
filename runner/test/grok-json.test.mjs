@@ -90,7 +90,7 @@ test('the plan is shown once for each change, and writing it is no step', () => 
 test('the task folder leaves no text, thought, label or reason', () => {
   const events = reads([thought(`In ${FIXTURE_CWD}/a.md`), text(`Saved ${FIXTURE_CWD.slice(0, 20)}`), text(`${FIXTURE_CWD.slice(20)}/note.md.`), call('c1', 'read_file', { target_file: `${FIXTURE_CWD}/a.md` }), { type: 'error', message: `Lost ${FIXTURE_CWD}/a.md` }])
   assert.ok(!JSON.stringify(events).includes(FIXTURE_CWD), JSON.stringify(events))
-  assert.equal(events.at(-1).error, 'Lost a.md')
+  assert.equal(events.at(-1).type, 'failed')
 })
 
 test('a cost is given only when the program names one', () => {
@@ -193,9 +193,10 @@ test('a reason that is known by its words travels with the failure, and gets the
 })
 
 test('a conversation that is gone is known by its words', () => {
-  const { error } = last([{ type: 'error', message: `No session found with ID: ${SESSION}. Sessions saved to the session registry weren't searched.` }])
-  assert.equal(conversationGone(SESSION, error), true)
-  assert.equal(conversationGone('70052d2a-a5eb-4681-9f1c-3d1e605a4176', error), false)
+  const parse = parser()
+  parse(JSON.stringify({ type: 'error', message: `No session found with ID: ${SESSION}. Sessions saved to the session registry weren't searched.` }))
+  assert.equal(conversationGone(SESSION, parse.trouble()), true)
+  assert.equal(conversationGone('70052d2a-a5eb-4681-9f1c-3d1e605a4176', parse.trouble()), false)
 })
 
 test('an event it does not know is passed over, and a broken line ends nothing', () => {
