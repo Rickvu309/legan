@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -10,7 +11,7 @@ import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAre
 import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, storyIds } from './proof/shoot.mjs'
 import { restoreStorybook } from './proof/restore.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
-import { MAX_MARKS, checkTarget, checkTargets, labelOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
+import { MAX_MARKS, checkTarget, checkTargets, labelOf, pageOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
 import { TASKS, checkTask, planOf } from './remote/tasks.mjs'
 
 const REPO = 'rickvu309/legan'
@@ -476,4 +477,31 @@ test('a story identical at rest is shot again after its play, and the played pai
   assert.equal(shot[1].target.played, true, 'a story that differs after the play is reported played')
   assert.equal(shot[2], rest[2])
   assert.equal(shot[3], rest[3])
+})
+
+test('a page of the guide or the site is a target with a heading, a theme and a width, and nothing else is a page', () => {
+  const { target } = checkTarget(parseTarget('page', 'docs:/docs/factory/review#two-ways:dark:390'))
+  assert.deepEqual(target, { page: 'docs:/docs/factory/review#two-ways', theme: 'dark', width: 390 })
+  assert.deepEqual(pageOf(target), { site: 'docs', path: '/docs/factory/review', heading: 'two-ways' })
+  assert.equal(labelOf(target), 'page docs:/docs/factory/review#two-ways, dark, 390px')
+  assert.match(slugOf(target, 0), /^01-docs-docs-factory-review-two-ways-dark-390$/)
+  assert.deepEqual(checkTarget(parseTarget('page', 'site:/')).target, { page: 'site:/', theme: 'light', width: 1440 })
+  for (const page of ['docs', 'app:/inbox', 'docs:docs', 'https://example.com/', 'site:/a?b=1', 'site:/#a"b']) assert.match(checkTarget({ page }).problem, /is not a page of the guide or the site/, page)
+  assert.match(checkTarget({ page: 'site:/', story: 'a--b' }).problem, /exactly one/)
+  assert.deepEqual(planOf(checkTask({ task: 'proof', options: { targets: [target] } })).install, [])
+})
+
+test('a page is shot from its own build with its heading at the top, and a side that lacks it says so', async t => {
+  const server = createServer((req, res) => res.writeHead(req.url === '/docs/one' ? 200 : 404).end())
+  await new Promise(ok => server.listen(0, '127.0.0.1', ok))
+  t.after(() => server.close())
+  const seen = []
+  const page = { cdp: { send: async () => {} }, quiet: async () => {}, go: async url => seen.push(url), js: async code => (seen.push(code), !code.includes('"gone"')), screenshot: async file => seen.push(file) }
+  const where = { sites: { docs: `http://127.0.0.1:${server.address().port}` } }
+  await capture(page, { page: 'docs:/docs/one#two', theme: 'light', width: 1440 }, where, 'one.png')
+  assert.ok(seen.includes(`${where.sites.docs}/docs/one`) && seen.some(code => code.includes('getElementById("two")')))
+  assert.equal(seen.at(-1), 'one.png')
+  await assert.rejects(capture(page, { page: 'docs:/docs/one#gone', theme: 'light', width: 1440 }, where, 'two.png'), /nothing with the id gone/)
+  await assert.rejects(capture(page, { page: 'docs:/docs/none', theme: 'light', width: 1440 }, where, 'two.png'), /the build holds no such page/)
+  assert.ok(!seen.includes('two.png'))
 })
