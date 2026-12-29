@@ -145,6 +145,16 @@ test('with no account at all, the computer says what to do next', () => {
   assert.equal(none({ updateAvailable: true, notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' })[0], 'Legan on Studio Mac is out of date. The computer’s page shows the command for the update. Run it on that computer, then its accounts show here.')
 })
 
+test('on the page of a computer whose update needs a command, nobody is sent to that page', () => {
+  const old: Computer = { ...computer, updateAvailable: true }
+  const needs: Computer = { ...old, notTaken: { version: '0.2.2', why: 'needs_command' }, updateCommand: 'update' }
+  const said = (on: Computer & { onItsPage?: true }) => [noAccountView(on, BOTH).line, ...accountView(on, 'claude', null).lines]
+  const twice = (text: string) => [text, text]
+  assert.deepEqual(said({ ...needs, onItsPage: true }), twice('Legan on Studio Mac is out of date. Run the command for the update on that computer, then its accounts show here.'))
+  assert.deepEqual(said(needs), twice('Legan on Studio Mac is out of date. The computer’s page shows the command for the update. Run it on that computer, then its accounts show here.'))
+  assert.deepEqual(said({ ...old, onItsPage: true }), said(old))
+})
+
 test('a refusal says what happened, where, and what to do, never a code', () => {
   assert.match(accountRefusal.connect({ code: 'account_moved', message: 'x' }, 'Studio Mac'), /sign-in on Studio Mac changed/)
   assert.match(accountRefusal.connect({ code: 'computer_offline', message: 'x' }, 'Studio Mac'), /Studio Mac is offline\. Wake it/)

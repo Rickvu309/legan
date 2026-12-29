@@ -577,7 +577,7 @@ const needsCommand = (os: string, updateCommand: string, name: string): Story =>
     await expect(await c.findByText('This update needs a command')).toBeVisible()
     await expect(c.getByText('Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself. To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.')).toBeVisible()
     await expect(canvasElement.querySelector('.pc-terminal .cblock')).toHaveTextContent(updateCommand)
-    await expect(c.getByText(`Legan on ${LONG_VIETNAMESE} is out of date, and this update needs a command. The computer’s page has it. After you run it, the accounts show here.`)).toBeVisible()
+    await expect(c.getByText(`Legan on ${LONG_VIETNAMESE} is out of date. Run the command for the update on that computer, then its accounts show here.`)).toBeVisible()
     await expect(canvasElement.textContent).not.toMatch(/Update available|by itself when/)
   },
 })

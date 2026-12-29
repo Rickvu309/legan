@@ -77,7 +77,7 @@ function AccountRow({ computer, agent, stored }: { computer: Computer; agent: Ag
   const { label } = AGENTS[agent]
   const account = stored && current(stored)
   const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id, agent })
-  const view = accountView(computer, agent, account, through?.own?.name)
+  const view = accountView({ ...computer, onItsPage: true }, agent, account, through?.own?.name)
 
   return (
     <SettingsRow className="pc-row pc-account" data-part={`account:${agent}`} icon={<ModelLogo agent={agent} />} label={view.plan ? `${label} ${view.plan}` : label}
@@ -107,7 +107,7 @@ function NoSignInNeeded({ computer, through }: { computer: Computer; through: Ac
 
 function NoAccount({ computer }: { computer: Computer }) {
   const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id })
-  const { line, agents } = noAccountView(computer, agentsShown(computer))
+  const { line, agents } = noAccountView({ ...computer, onItsPage: true }, agentsShown(computer))
   if (through) return <NoSignInNeeded computer={computer} through={through} />
   return (
     <SettingsRow className="pc-row pc-account" data-part="account" icon={<Icon name="bot" size={16} />} label="No account found"

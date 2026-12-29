@@ -20,7 +20,7 @@ type AccountView = {
 
 type NoAccountView = { line: string; agents: { id: AgentId; help: Help }[] }
 
-type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
+type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>> & { onItsPage?: true }
 
 const SIGN_INS = AGENT_IDS.flatMap(id => AGENTS[id].planSignIn ?? [])
 const PEOPLE: ReadonlySet<string> = new Set(SIGN_INS.map(({ method }) => method))
@@ -68,7 +68,7 @@ function planName(plan: string | null | undefined): string | null {
   return plan?.split(/[\s_-]+/).filter(Boolean).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') || null
 }
 
-const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. ${howItUpdates('its_accounts', computer)}`
+const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. ${howItUpdates(computer.onItsPage ? 'its_accounts_here' : 'its_accounts', computer)}`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 
 function addressLine({ address, method }: AgentAccount, where?: string): string | null {
