@@ -1,7 +1,7 @@
 import type { SlideTable } from '../../../../../shared/index.ts'
 import { TABLE_COLUMNS, TABLE_ROWS } from './tableEdits.ts'
 
-const MARK = /^\s*(?:[•●▪◦‣\u00b6-\u00b8*–-]\s+)?/
+const MARK = /^\s*(?:[•\u25cf\u25aa\u25e6\u2023\u00b6-\u00b8*–-]\s+)?/
 const most = (numbers: readonly number[]) => numbers.reduce((a, b) => Math.max(a, b), 0)
 const whole = (text: string) => text.replace(/\r\n?/g, '\n').replace(/\n$/, '')
 

@@ -5,6 +5,10 @@ import { TABLE_COLUMNS, TABLE_ROWS } from './tableEdits.ts'
 
 test('a pasted list is one point per line, without its marks and empty lines', () => {
   assert.deepEqual(pastedPoints('• Rent\r\n' + String.fromCharCode(0xb7) + '\tBeans\r\n\r\n- Two people\r\n'), ['Rent', 'Beans', 'Two people'])
+  for (const mark of [0x2022, 0x25cf, 0x25aa, 0x25e6, 0x2023, 0xb6, 0xb7, 0xb8, 0x2013]) {
+    const sign = String.fromCharCode(mark)
+    assert.deepEqual(pastedPoints(`${sign} Rent\n${sign}\tBeans`), ['Rent', 'Beans'], mark.toString(16))
+  }
   assert.deepEqual(pastedPoints('-5% in March\n1. Open'), ['-5% in March', '1. Open'])
   assert.equal(pastedPoints('Rent'), null)
   assert.equal(pastedPoints('Rent\n'), null)
