@@ -299,7 +299,7 @@ test('the workspace owner links a document to an issue, also to one made before 
   await s.put('issues', 'one', { title: 'One' })
   const [linked, issue, late, gone, after] = await s.send(s.owner,
     ['put', 'documents', 'a', { owner: s.owner, issue: 'one' }],
-    ['put', 'issues', 'two', { title: 'Two' }],
+    ['put', 'issues', 'two', { title: 'Two', team: null, project: null }],
     ['patch', 'documents', 'a', { issue: 'two' }],
     ['delete', 'issues', 'one'],
     ['patch', 'documents', 'a', { issue: 'one' }],
