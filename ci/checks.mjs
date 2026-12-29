@@ -1,9 +1,8 @@
-import { readdirSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { emitAnnotations, parseCheckFaults } from './annotations.mjs'
 import { localScans, scanCache } from './clean-files.mjs'
 import { mergeBase } from './diff.mjs'
 
@@ -60,7 +59,7 @@ if (!isMainThread) {
   const results = new Map()
   const previous = cache ? [...cache.previous] : null
 
-  await new Promise((done, fail) => {
+  if (poolSize > 0) await new Promise((done, fail) => {
     let active = poolSize
     let settled = false
     const workers = []
@@ -102,7 +101,7 @@ if (!isMainThread) {
   })
 
   let failed = 0
-  const annotations = []
+  const failedProblems = []
   for (const name of names) {
     const result = results.get(name)
     const tag = name.padEnd(12)
@@ -119,9 +118,12 @@ if (!isMainThread) {
     console.log(`fail  ${tag}  ${result.summary}`)
     for (const p of result.problems) console.log(`    ${p}`)
     console.log(`    Fix: ${result.fix}`)
-    annotations.push(...parseCheckFaults(result.problems, { title: name }))
+    failedProblems.push({ name, problems: result.problems })
   }
-  if (annotations.length) emitAnnotations(annotations)
+  if (failedProblems.length && process.env.GITHUB_ACTIONS === 'true' && existsSync(join(import.meta.dirname, 'annotations.mjs'))) {
+    const { emitAnnotations, parseCheckFaults } = await import('./annotations.mjs')
+    emitAnnotations(failedProblems.flatMap(({ name, problems }) => parseCheckFaults(problems, { title: name })))
+  }
   cache?.save()
   console.log(failed ? `${failed} of ${names.length} checks failed.` : `All ${names.length} checks passed.`)
   process.exit(failed ? 1 : 0)

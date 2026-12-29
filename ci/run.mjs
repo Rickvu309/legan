@@ -634,7 +634,7 @@ for (const name of order) {
   for (const failure of failures) {
     if (failures.length > 1) console.log(`  step ${failure.name} (${formatSecs(failure.ms)}): ${failure.cmd}`)
     console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
-    if (process.env.GITHUB_ACTIONS === 'true') {
+    if (process.env.GITHUB_ACTIONS === 'true' && existsSync(join(import.meta.dirname, 'annotations.mjs'))) {
       const { cwdOfStep, emitAnnotations, parseStepFaults } = await import('./annotations.mjs')
       emitAnnotations(parseStepFaults(failure.output, { cwd: cwdOfStep(failure, root), root, title: failure.name }))
     }
