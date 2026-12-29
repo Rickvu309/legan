@@ -72,6 +72,18 @@ test('a home folder under another path is left out, and so is the one of root', 
   stays('Never write to /root.', 'app/root/index.ts', 'src/var/home/index.ts')
 })
 
+test('a disk and a temporary folder of a Mac are left out, and every other path stays', () => {
+  reads({
+    '/Volumes/Work/app/a.ts': 'app/a.ts',
+    '/Volumes/Ann Disk/app/a.ts': 'app/a.ts',
+    '/Volumes/Work/Users/ann/a.ts': 'a.ts',
+    '/var/folders/zz/abc123/T/out.txt': 'out.txt',
+    'It wrote /private/var/folders/zz/abc123/T/out.txt.': 'It wrote out.txt.',
+    '/private/var/log/app.log': 'log/app.log',
+  })
+  stays('/etc/hosts', '/api/issues', '/var/log/app.log', '/srv/www/shop', '/tmp/export.csv', '/usr/bin/git', '/data/export.csv', 'C:\\Program Files\\Shop\\shop.exe', 'src/Volumes/list.ts', 'https://x.example/Volumes/list')
+})
+
 test('a long text is read in a moment, whatever it repeats', () => {
   for (const piece of ['/home/ann ', '/Users/a b', '"/Users/a ', '/', '~a', 'a.', 'a:/', 'C:\\Users\\a', 'C:\\', '/mnt/a', '/Volumes/a ', '/media/', '/var/folders/a/', 'ssh://a', 'https://', '-I', ' A', '\\ ']) {
     const text = piece.repeat(20_000 / piece.length)
