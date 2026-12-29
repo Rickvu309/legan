@@ -48,7 +48,7 @@ test('the two halves of the stack tests take the same files and the same pattern
 test('the browser check refuses a group it does not have', () => {
   const refused = spawnSync(process.execPath, [join(root, 'site/scripts/check-browser.mjs'), 'no-such-group'], { encoding: 'utf8' })
   assert.deepEqual([refused.status, refused.stdout], [2, ''], refused.stderr)
-  assert.match(refused.stderr, /^Usage: .*\[home\|read\|rest\|sign\|skew\|parts\|move\]/)
+  assert.match(refused.stderr, /^Usage: .*\[landing\|home\|lab\|legal\|products\|held\|sign\|skew\|parts\|move\]/)
 })
 
 test('the site job takes its parts from the change map', () => {

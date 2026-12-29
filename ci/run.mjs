@@ -352,20 +352,35 @@ const SITE = {
     atRoot('site:test', 'bun run --cwd site test'),
     atRoot('bundle:budget', 'node app/scripts/check-bundle.mjs site/dist/assets/app'),
   ],
+  landing: [
+    atRoot('site:build:landing', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:landing', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:landing', 'bun run --cwd site check:browser landing'),
+  ],
   home: [
     atRoot('site:build:home', 'bun run --cwd site build:preview'),
     atRoot('site:build:lab:home', 'bun run --cwd site build:lab'),
     atRoot('site:browser:home', 'bun run --cwd site check:browser home'),
   ],
-  read: [
-    atRoot('site:build:read', 'bun run --cwd site build:preview'),
-    atRoot('site:build:lab:read', 'bun run --cwd site build:lab'),
-    atRoot('site:browser:read', 'bun run --cwd site check:browser read'),
+  lab: [
+    atRoot('site:build:labpage', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:labpage', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:lab', 'bun run --cwd site check:browser lab'),
   ],
-  rest: [
-    atRoot('site:build:rest', 'bun run --cwd site build:preview'),
-    atRoot('site:build:lab:rest', 'bun run --cwd site build:lab'),
-    atRoot('site:browser:rest', 'bun run --cwd site check:browser rest'),
+  legal: [
+    atRoot('site:build:legal', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:legal', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:legal', 'bun run --cwd site check:browser legal'),
+  ],
+  products: [
+    atRoot('site:build:products', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:products', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:products', 'bun run --cwd site check:browser products'),
+  ],
+  held: [
+    atRoot('site:build:held', 'bun run --cwd site build:preview'),
+    atRoot('site:build:lab:held', 'bun run --cwd site build:lab'),
+    atRoot('site:browser:held', 'bun run --cwd site check:browser held'),
   ],
   sign: [
     atRoot('site:build:sign', 'bun run --cwd site build:preview'),
