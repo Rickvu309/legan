@@ -12,8 +12,10 @@ dependencies:
   - app/src/lib/hubs
   - app/src/lib/places
   - app/src/lib/remote
+  - app/src/lib/remote#testing
   - app/src/lib/timePassed
   - app/src/lib/titles
+  - app/src/lib/told
   - app/src/lib/uploads
   - app/src/shell
   - app/src/pages/assist

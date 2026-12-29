@@ -1,6 +1,6 @@
 import type { AgentId, SourcePick } from '../../../../shared/index.ts'
 import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
-import { agentOf, modelsOf } from '../../lib/agent/computer.ts'
+import { agentOf, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
 
 export type Touched = { agent: AgentId; model: string | null; machine?: string | null | undefined }
 
@@ -19,7 +19,7 @@ export function followUpPick(ran: Ran | null, sessionModel: string | null | unde
 }
 
 export function modelStill(target: Parameters<typeof modelsOf>[0], agent: AgentId | undefined, saved: string | null | undefined): string | null {
-  if (!saved || !agent) return saved ?? null
+  if (!saved || !agent || !knowsAgent(agent)) return saved ?? null
   const offers = (id: AgentId) => modelsOf(target, id).some(({ value }) => value === saved)
   const unreported = agent === 'codex' && !agentOf(target, agent).models?.length
   return offers(agent) || (unreported && !offers('claude')) ? saved : null
@@ -35,6 +35,6 @@ export function sentTo<Input extends Sendable>(input: Input, source: string, to:
   if (input.pick?.source === source) return input
   const agent = to?.agent ?? input.agent
   const chosen = [...models.before, chosenIn(input)].findLast(one => one.agent === agent && one.model)
-  const model = to?.ownModel ? null : chosen?.model ?? models.usual[agent] ?? null
+  const model = to?.ownModel ? null : chosen?.model ?? (Object.hasOwn(models.usual, agent) ? models.usual[agent] : null) ?? null
   return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, ...(model && { model }) } }
 }

@@ -1,6 +1,6 @@
 import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
-import type { Block, BlockType, PictureBlock } from '../../../../../shared/index.ts'
+import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
@@ -12,6 +12,7 @@ import {
 import { numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
+import { canOpen, documentRole, linkedName } from './documentState.ts'
 import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
@@ -19,13 +20,15 @@ import { AskSelection } from './AskSelection.tsx'
 import { createEditHistory } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
 import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
+import { ReportChart } from './ReportChart.tsx'
+import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import { looksLikePicture } from './pictureFile.ts'
 import { filled, isLocal, pictureWords, sentOf, withWaiting } from './pictures.ts'
 import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
 
-type EdBlock = { id: string; type: BlockType | 'cell'; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
+type EdBlock = { id: string; type: BlockType | 'cell'; chartKind?: ChartBlock['chartKind']; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
 type Kind = { type: BlockType | 'cell'; level?: number; done?: boolean }
 type Pos = 'start' | 'end' | number
 type Sel = { start: number; end: number; collapsed: boolean }
@@ -272,7 +275,8 @@ type LinkBlockProps = { b: EdBlock; on: Handlers; readOnly?: boolean | undefined
 const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBlockProps) {
   const mark = { 'data-changed': changed ? '' : undefined, 'aria-description': changed ? CHANGED : undefined }
   const issues = useStore(s => s.issues)
-  const documents = useStore(s => s.documents)
+  const name = useStore(s => b.type === 'doc' ? linkedName(s, { type: 'doc', ref: b.ref! }) : '')
+  const readable = useStore(s => b.type === 'doc' && canOpen(s, b.ref!))
   if (b.type === 'issue') {
     const i = issues.find(x => x.id === b.ref)
     return (
@@ -282,10 +286,9 @@ const LinkBlock = memo(function LinkBlock({ b, on, readOnly, changed }: LinkBloc
       </div>
     )
   }
-  const d = documents.find(x => x.id === b.ref)
   return (
     <div data-block={b.id} className="ws-linkblock ed-node" {...mark}>
-      <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{d?.title || 'Document'}</span></a>
+      {readable ? <a href={hrefTo('/document/' + b.ref)} onClick={openLink('/document/' + b.ref, on.openPage)}><Icon name="docRow" /><span>{name}</span></a> : <span className="wx-gone"><Icon name="docRow" /><span>{name}</span></span>}
       {!readOnly && <IconButton size="xs" icon="close" aria-label="Remove link" onClick={() => on.remove(b.id)} />}
     </div>
   )
@@ -324,6 +327,7 @@ type Props = {
   onAskAbout?: ((picked: { blockId: string | null; text: string; blocks: Block[] }) => void) | undefined
   onOpenPage?: ((path: string) => void) | undefined
   readOnly?: boolean | undefined
+  language?: DocumentLanguage | undefined
   placeholder?: string | undefined
   changed?: ReadonlySet<string> | undefined
   marksArrived?: boolean | undefined
@@ -331,7 +335,7 @@ type Props = {
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
+export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -346,6 +350,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const slashId = useId()
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
+  const session = useStore(s => s.session)
 
   const [history] = useState(() => createEditHistory<EdBlock>())
   const pictured = useRef(false)
@@ -896,7 +901,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const row = marked ? '' : undefined
     const common = { b, reg, readOnly, on, changed: marked }
     switch (b.type) {
-      case 'table': return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
+      case 'table':
+        if (b.chartKind) return <ReportChart key={b.id} block={b as ChartBlock} locale={(language ?? documentLanguage({ body: blocks })) === 'vi' ? 'vi-VN' : 'en-US'} readOnly={readOnly} changed={marked ? CHANGED : undefined} onRows={rows => replace(b.id, { ...b, rows })} onRemove={() => remove(b.id)} />
+        return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
       case 'picture': return <PictureFigure key={b.id} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
@@ -949,7 +956,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
         <Menu anchor={refs.current[picker.id]} onClose={() => { setPicker(null); focus(picker.id, 'start') }} search placeholder={picker.kind === 'issue' ? 'Link an issue…' : 'Link a document…'} width={320}
           items={picker.kind === 'issue'
             ? issues.map(i => ({ id: i.id, label: i.id + '  ' + i.title, iconNode: <StatusIcon status={i.status} />, onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'issue', ref: i.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))
-            : documents.map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
+            : documents.filter(d => documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => { const b = blocks.find(x => x.id === picker.id)!; const after = newBlock(); commit(blocks.flatMap<EdBlock>(x => (x.id === b.id ? [{ id: b.id, type: 'doc', ref: d.id }, after] : [x]))); setPicker(null); focus(after.id, 'start') } }))} />
       )}
       {!readOnly && takesPictures && <input ref={fileInput} type="file" accept="image/*" multiple hidden aria-label="Pictures" onChange={e => { if (e.target.files?.length) addPictures(e.target.files, pictureAt.current); e.target.value = '' }} />}
       {link && <LinkField at={link} onApply={applyLink} onClose={() => { const at = link; setLink(null); focus(at.id, at.start, { end: at.end }) }} />}

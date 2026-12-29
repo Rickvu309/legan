@@ -52,7 +52,9 @@ test('the lane gives each journey that moves its own stack, stops every stack ev
 })
 
 test('a stack that does not come up is a setup problem, and an unknown journey is refused', async () => {
-  assert.equal(await runLane({ io: capture().io, up: async () => { throw new Error('no build') } }), 2)
+  const { lines, io } = capture()
+  assert.equal(await runLane({ io, journeys: ['move-split'], up: async () => { throw new Error('no build') } }), 2)
+  assert.match(lines.join('\n'), /^no stack for move-split after \d+ s: no build$/)
   assert.equal(await runLane({ io: capture().io, journeys: ['nope'] }), 2)
 })
 

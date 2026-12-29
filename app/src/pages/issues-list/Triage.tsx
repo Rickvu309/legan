@@ -210,7 +210,7 @@ export function Triage({ params }: { params: { id: string } }) {
 
   return (
     <Panel title={title} actions={tools} className="tri-page" bodyClassName="tri-body"
-      data-picked={previewing || undefined} data-empty={!all.length || undefined}>
+      data-picked={previewing || undefined} data-empty={!all.length || undefined} data-no-match={(all.length > 0 && !list.length) || undefined}>
       <div className="tri-list-pane" onMouseLeave={() => { hover.current = null }}>
         {filters.length > 0 && (
           <FilterBar className="tri-filters" filters={shown} availableFilters={fields} onAdd={(_, def, option) => toggleFilter(def.id, option!.value as string)}

@@ -471,7 +471,11 @@ export const SettingsEmailConnect: Story = {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
     await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@kestrel.example' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
+    const question = await screen.findByRole('alertdialog', { name: 'Remove lan@kestrel.example?' })
+    await expect(senders.getByText('lan@kestrel.example')).toBeInTheDocument()
+    await userEvent.click(within(question).getByRole('button', { name: 'Remove sender' }))
     await waitFor(() => expect(senders.queryByText('lan@kestrel.example')).toBeNull())
+    await waitFor(() => expect(senders.getByRole('button', { name: 'Add' })).toHaveFocus())
   },
 }
 export const SettingsEmailPendingSender: Story = {

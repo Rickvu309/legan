@@ -1,7 +1,7 @@
 import { use, useState } from 'react'
 import type { ComponentProps } from 'react'
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import {
   SettingsSection, SettingsCard, SettingsRow, Button, Icon, Select, Toggle, CodeBlock, Callout, Banner, Badge, toast,
@@ -9,7 +9,7 @@ import {
 import { Page, Val, MetaGap } from './kit.tsx'
 import {
   AGENTS, AGENT_IDS, agentOf, modelOf, modelsOf, isEnabled, setEnabled, switchTo, setModel,
-  checkAgent, computerOf, setComputer,
+  checkAgent, setComputer,
 } from '../../lib/agent/computer.ts'
 import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
 import { ComputersPlace } from './computerFacts.ts'
@@ -35,11 +35,11 @@ function CheckAgain({ id }: { id: AgentId }) {
   const label = AGENTS[id].label
   const check = async () => {
     setBusy(true)
-    const was = agentOf(computerOf(), id).state
+    const was = agentOf(getState().computer, id).state
     await wait(1200)
     checkAgent(id)
     setBusy(false)
-    const now = agentOf(computerOf(), id)
+    const now = agentOf(getState().computer, id)
     toast(now.state !== 'ready' ? `${label}: ${AGENT_STATE[now.state]!.label}` : was === 'sandbox' ? `${label} can write files now` : `${label} ${now.version} found`)
   }
   return <Button kind="primary" loading={busy} onClick={check} aria-label={busy ? `Checking ${label}` : `Check again for ${label}`}>{busy ? 'Checking' : 'Check again'}</Button>

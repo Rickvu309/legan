@@ -25,6 +25,8 @@ export const staticRoots = projects => projects.filter(p => NEW_PACKAGE.test(p.r
 const STATIC_ROOTS = staticRoots(existsSync(REGISTRY) ? JSON.parse(readFileSync(REGISTRY, 'utf8')).projects : [])
 
 const ROWS = [
+  { name: 'workflow docs', match: p => /^\.github\/(actions|workflows)\/.*\.md$/.test(p), selects: { lanes: ['static'], stories: null } },
+  { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('docs-site/') && !p.startsWith('app/src/'), selects: nothing },
   {
     name: 'product list',
     match: p => p === 'server/src/platform/products.json',
@@ -87,8 +89,10 @@ const ROWS = [
   { name: 'runner', match: p => p.startsWith('runner/'), selects: { lanes: ['server', 'runner', 'site', 'journeys', 'factory', 'install', 'windows'], stories: null } },
   { name: 'ci workflow', match: p => p === '.github/workflows/ci.yml', selects: { lanes: ALL_LANES, stories: 'all' } },
   { name: 'remote workflow', match: p => p === '.github/workflows/remote.yml', selects: { lanes: ['static'], stories: null } },
+  { name: 'auxiliary workflows', match: p => /^\.github\/workflows\/(audit|description|live|metrics|nx-fresh|red-main|runner-release|shaky)\.yml$/.test(p), selects: { lanes: ['static'], stories: null } },
   { name: 'railway', match: p => p.startsWith('.railway/'), selects: { lanes: ['image'], stories: null } },
   { name: 'the check of the site', match: p => p === 'site/package.json' || p === 'site/scripts/check-browser.mjs', selects: { lanes: ['static', 'site', 'journeys'], stories: null } },
+  { name: 'site tests', match: p => /^site\/(?:worker|scripts|test)\/[^/]+\.test\.mjs$/.test(p), selects: { lanes: ['site'], stories: null } },
   { name: 'site', match: p => p.startsWith('site/'), selects: { lanes: ['site', 'journeys'], stories: null } },
   { name: 'the picture of the home page', match: p => p === 'docs-site/public/shots/pages-factory--blueprint-approved-light.webp', selects: { lanes: ['docs', 'site'], stories: null } },
   { name: 'the routing check of both sites', match: p => ['docs-site/scripts/ask-wrangler.mjs', 'docs-site/scripts/routing.mjs'].includes(p), selects: { lanes: ['static', 'docs', 'site'], stories: null } },
@@ -112,12 +116,15 @@ const ROWS = [
     selects: { lanes: ['static', 'image'], stories: null },
   },
   { name: 'journey steps', match: p => /^ci\/verify\/journeys\/[^/]+\.steps$/.test(p), selects: { lanes: ['static', 'journeys'], stories: null } },
-  { name: 'developer commands', match: p => p === 'ci/dev.mjs' || (p.startsWith('ci/dev/') && p.endsWith('.mjs')), selects: { lanes: ['static', 'site'], stories: null } },
+  { name: 'developer commands', match: p => p === 'ci/dev.mjs' || (p.startsWith('ci/dev/') && p.endsWith('.mjs')) || /^ci\/(?:pr-body|title)\.mjs$/.test(p), selects: { lanes: ['static', 'site'], stories: null } },
+  {
+    name: 'ci tools',
+    match: p => /^ci\/(metrics|recheck|culprit|not-yours|outcome|ops)\.mjs$/.test(p) || /^ci\/(outcome|evals|ops)\//.test(p),
+    selects: { lanes: ['static'], stories: null },
+  },
   { name: 'ci tests', match: p => p.startsWith('ci/') && p.endsWith('.test.mjs'), selects: { lanes: ['static'], stories: null } },
   { name: 'ci', match: p => p.startsWith('ci/'), selects: everything },
   { name: 'Storybook config', match: p => p.startsWith('app/.storybook/'), selects: appEverything },
-  { name: 'workflow docs', match: p => /^\.github\/(actions|workflows)\/.*\.md$/.test(p), selects: { lanes: ['static'], stories: null } },
-  { name: 'docs', match: p => p.endsWith('.md') && !p.startsWith('app/src/'), selects: nothing },
   { name: 'agent skills', match: p => p.startsWith('.agents/') || p.startsWith('.claude/'), selects: { lanes: ['static'], stories: null } },
   { name: 'lint config', match: p => p === 'app/oxlint.config.ts' || p === 'app/lint/outtrue-baseline.json', selects: { lanes: ['static'], stories: null } },
   {
@@ -142,6 +149,8 @@ const ROWS = [
     match: p => /^app\/src\/(pages|lib)\//.test(p) || /^app\/src\/App\.[jt]sx$/.test(p),
     selects: { lanes: [...APP_BASE_LANES, 'site', 'journeys'], stories: 'affected' },
   },
+  { name: 'bundle budget check', match: p => /^app\/scripts\/check-bundle\.mjs$/.test(p), selects: { lanes: ['static', 'site'], stories: null } },
+  { name: 'app static checks', match: p => /^app\/scripts\/(check-tokens|check-icons|check-harness|token-contract)\.mjs$/.test(p), selects: { lanes: ['static'], stories: null } },
   { name: 'app scripts', match: p => p.startsWith('app/scripts/') && !p.startsWith('app/scripts/flows/'), selects: appEverything },
   { name: 'app other', match: p => p.startsWith('app/'), selects: appAffected },
 ]

@@ -7,7 +7,7 @@ import { stamped, whenText } from '../../lib/when.ts'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
 import { shownHost } from '../../lib/mode.ts'
-import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
+import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, CutText, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
 import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
 
 const IMPORT_FIELDS: ImportField[] = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Creation date', 'Priority']
@@ -200,7 +200,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
       {draft.headers.map((h, i) => (
         <div key={i} className="s-maprow s-mapgrid">
           <div>{h}</div>
-          <div className="val" style={{ minWidth: 0, overflow: 'var(--shorten)', textOverflow: 'ellipsis', whiteSpace: 'nowrap', paddingRight: 12 }}>{draft.rows[0]?.[i]}</div>
+          <div className="val"><CutText className="s-clip">{draft.rows[0]?.[i] ?? ''}</CutText></div>
           <div><Select variant="field" value={map[i]} options={FIELDS} onChange={v => setMap(m => m.map((x, j) => j === i ? v : x))} ariaLabel={`Field for ${h}`} style={{ width: 160 }} width={160} /></div>
         </div>
       ))}

@@ -1,6 +1,6 @@
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
 
 type Headline = { title: string; text: string }
@@ -31,7 +31,8 @@ function needOf(open: readonly Computer[], usable: readonly AgentAccount[], acco
   return { title: signs.length === 1 ? `Sign in on ${signs[0]!.name}` : 'Sign in on a computer', text: 'Sign in to Claude Code or Codex to start work.' }
 }
 
-export function headlineOf(computers: readonly Computer[], accounts: readonly AgentAccount[], running: number, list: readonly Account[]): Headline {
+export function headlineOf(computers: readonly Computer[], every: readonly AgentAccount[], running: number, list: readonly Account[]): Headline {
+  const accounts = every.filter(({ agent }) => knowsAgent(agent))
   const [first] = computers
   if (!first) return { title: 'Add your first computer', text: 'Legan runs your work on a computer where you’ve signed in to Claude Code or Codex.' }
   const online = computers.filter(computer => computer.status === 'online')

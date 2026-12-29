@@ -7,6 +7,7 @@ import JSZip from 'jszip'
 import { newId, type AccountId, type FileId, type Module, type RunId } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, waitFor } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
+import { BROKEN_PDF } from '../files/testing/pdfs.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { machines, setPollHold, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { workspace } from '../workspace/index.ts'
@@ -1923,6 +1924,18 @@ test('a run that waits for a file with a part that could not be read is told so'
   release()
   assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/one.docx', 'ok'], ['inputs/one.docx.txt', undefined]])
   assert.match((await s.claim(token))[0]?.prompt ?? '', PARTLY)
+})
+
+test('a run with a PDF that can’t be opened gets no line about a part of it', async t => {
+  const s = await setup()
+  const accountId = newAccount()
+  const { token } = await s.pair(accountId)
+  const { start, release } = await startInLine(t, s, accountId, { name: 'form.pdf', body: Buffer.from(BROKEN_PDF) })
+  release()
+  assert.deepEqual((await start).inputs.map(i => [i.path, i.text]), [['inputs/form.pdf', 'failed']])
+  const [run] = await s.claim(token)
+  assert.ok(run)
+  assert.doesNotMatch(run.prompt, /could not read a part of these files/)
 })
 
 test('a file whose text comes after the limit of a start is told with its mark to the next run', { timeout: 10_000 }, async t => {
