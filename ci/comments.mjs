@@ -2,7 +2,6 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, extname, join } from 'node:path'
-import { emitAnnotations } from './annotations.mjs'
 import { localScans } from './clean-files.mjs'
 import { commentSpans } from './parse.mjs'
 import { reportLaneFailure } from './fail-artifacts.mjs'
@@ -87,7 +86,10 @@ cache?.save()
 
 if (found.length) {
   console.log(found.map(({ file, line, text }) => `${file}:${line}  ${text}`).join('\n'))
-  emitAnnotations(found.map(({ file, line, text }) => ({ level: 'error', file, line, title: 'comments', message: `Comment not allowed: ${text}` })))
+  if (process.env.GITHUB_ACTIONS === 'true' && existsSync(join(import.meta.dirname, 'annotations.mjs'))) {
+    const { emitAnnotations } = await import('./annotations.mjs')
+    emitAnnotations(found.map(({ file, line, text }) => ({ level: 'error', file, line, title: 'comments', message: `Comment not allowed: ${text}` })))
+  }
   console.log(`${found.length} comment${found.length === 1 ? '' : 's'}. Legan bans comments: name things so the code reads without one, and put the reason in the commit message.`)
   reportLaneFailure('comments', [{ name: 'comments', cmd: 'node ci/comments.mjs', output: found.join('\n') }])
   process.exit(1)

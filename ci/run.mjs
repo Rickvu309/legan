@@ -643,7 +643,7 @@ for (const name of order) {
     const cause = blockLines((failure.output || '').split('\n'))
     if (cause.length) console.log(cause.map(l => '    ' + l).join('\n'))
     console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
-    if (process.env.GITHUB_ACTIONS === 'true') {
+    if (process.env.GITHUB_ACTIONS === 'true' && existsSync(join(import.meta.dirname, 'annotations.mjs'))) {
       const { cwdOfStep, emitAnnotations, parseStepFaults } = await import('./annotations.mjs')
       emitAnnotations(parseStepFaults(failure.output, { cwd: cwdOfStep(failure, root), root, title: failure.name }))
     }
