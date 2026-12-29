@@ -52,7 +52,8 @@ export const BeforeWork: Story = {
     patch('documents', ID, { outside: undefined })
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Web access' })).toBeNull())
     patch('documents', ID, { outside: true })
-    await row()
+    const shown = await row()
+    await waitFor(() => expect(Math.abs(shown.getBoundingClientRect().left - screen.getByRole('textbox', { name: 'Title' }).getBoundingClientRect().left)).toBeLessThanOrEqual(1))
   },
 }
 
@@ -105,8 +106,16 @@ export const OnADeck: Story = {
     patch('documents', DECK, { outside: true })
     return '/document/' + DECK
   } }),
-  name: 'A marked deck has the same row',
-  play: async () => { expect(within(await row()).getByRole('button', { name: 'Allow the web' })).toBeVisible() },
+  name: 'A marked deck has the same row, above slides that keep the whole width',
+  play: async ({ canvasElement }) => {
+    const shown = await row()
+    expect(within(shown).getByRole('button', { name: 'Allow the web' })).toBeVisible()
+    await waitFor(() => {
+      const deck = canvasElement.querySelector('.dk-doc')!.getBoundingClientRect()
+      expect(deck.width).toBe(canvasElement.querySelector('.dk-doc-body')!.clientWidth)
+      expect(deck.top).toBeGreaterThanOrEqual(shown.getBoundingClientRect().bottom)
+    })
+  },
 }
 
 const issue = () => getState().issues[0]!
