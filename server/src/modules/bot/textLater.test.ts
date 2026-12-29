@@ -2,14 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import { test } from 'node:test'
-import { createReader, type ReaderDeps } from './reading.ts'
+import { createReader } from './reading.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
 
 test('the Bot reads a result made with an earlier outside text as work with material from others', async t => {
   const c = await chat(t, { ownRuns: true })
   const worker = await c.computer('Office', [CLAUDE], '1.0.0')
   const { accountId, runs: work, files, db, records } = c
-  const busy = t.mock.method(c.platform.files, 'open', () => Readable.from((async function* () { throw new Error('Busy') })()))
+  const busy = t.mock.method(c.platform.files, 'open', () => new Readable({ read() { this.destroy(new Error('Busy')) } }))
   const { id } = await files.put(accountId, { source: 'channel', name: 'report.docx', body: readFileSync(new URL('../runs/fixtures/report.docx', import.meta.url)) })
   assert.equal((await files.text(accountId, id))?.status, 'waiting')
   busy.mock.restore()
@@ -33,7 +33,7 @@ test('the Bot reads a result made with an earlier outside text as work with mate
   }
   await put('issues', 'ISS-1', { title: 'Summary', status: 'done' })
   await put('activity', 'act-1', { issue: 'ISS-1', kind: 'comment', who: 'legan', text: 'Ready', at: AT.toISOString(), replies: [], run: made.id, session: sessionId, attach: [{ fileId: 'file_result', path: 'result.md', name: 'result.md' }] })
-  const reader = createReader({ files, db, work, records } as ReaderDeps)
+  const reader = createReader({ files, db, work, records, documents: { markdown: async () => [], unjudged: async () => [], usedWeb: async () => new Map(), markedProposal: async () => false }, decks: { outline: async () => [] } })
   const page = await reader.read(accountId, 'ISS-1', { file: null, from: 0 })
   assert.match(page?.text ?? '', /File file_result/)
   assert.equal(page?.ownOnly, false)

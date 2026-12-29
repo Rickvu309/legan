@@ -133,7 +133,7 @@ test('a newer file at the same path takes the place of the earlier one', async t
 test('two different messages sent together leave one run with the copy', async t => {
   const s = await earlier(t)
   const results = await Promise.allSettled(['one', 'two'].map(message => s.send({ requestId: message, message })))
-  assert.deepEqual(results.map(result => result.status === 'fulfilled' ? 'sent' : result.reason.code).sort(), ['sent', 'session_busy'])
+  assert.deepEqual(results.map(result => result.status === 'fulfilled' ? 'sent' : result.reason.code).toSorted(), ['sent', 'session_busy'])
   assert.deepEqual(paths(await s.take()), pair)
 })
 
@@ -189,4 +189,25 @@ test('an answer brings the text of the earlier file', async t => {
   const run = await s.take()
   assert.deepEqual(paths(run), pair)
   assert.match(run.prompt, /now read.*report\.docx/)
+})
+
+test('a start waits for a successful check of the earlier message and can be tried again', async t => {
+  const s = await earlier(t)
+  let busy = true
+  s.runs.deletedMessages(async () => {
+    if (busy) throw new Error('Busy')
+    return new Set()
+  })
+  const send = () => s.send({ requestId: 'next' })
+  await assert.rejects(send(), /Busy/)
+  busy = false
+  await send()
+  assert.deepEqual(paths(await s.take()), pair)
+})
+
+test('an earlier file still awaiting its text needs no message lookup', async t => {
+  const s = await earlier(t, { ready: false })
+  s.runs.deletedMessages(async () => { throw new Error('Busy') })
+  await s.send()
+  assert.deepEqual(paths(await s.take()), [])
 })
