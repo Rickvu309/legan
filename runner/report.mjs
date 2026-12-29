@@ -73,7 +73,7 @@ export const pollReport = record({}, {
   agents: list(record({ id: exact(WORD), name: text(80), version: exact(VERSION) }, { model: orNull(exact(MODEL)), problem: exact(WORD), settings: exact(WORD), models: list(exact(MODEL)) })),
   agentsHeld: list(exact(WORD)),
   accounts: unlessNull(list(record({ agent: exact(WORD), method: exact(WORD) }, {
-    plan: orNull(exact(WORD)), label: exact(LINE), fingerprint: orNull(exact(HEX)), mark: orNull(exact(HEX)), address: unlessNull(record({ host: exact(HOST), custom: flag })), expiresAt: orNull(exact(DATE)), refused: flag,
+    plan: orNull(exact(WORD)), label: exact(LINE), fingerprint: orNull(exact(HEX)), mark: orNull(exact(HEX)), address: unlessNull(record({ host: exact(HOST), custom: flag })), expiresAt: orNull(exact(DATE)), refused: flag, whose: exact(/^(?:team|organization|unclear)$/),
   }))),
   sources: list(record({ id: exact(ID), agent: exact(WORD), name: text(60), kind: exact(WORD), host: exact(HOST), rev: number }, { model: orNull(exact(MODEL)), problem: orNull(exact(WORD)) })),
   sourcesHeld: flag,

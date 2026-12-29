@@ -163,10 +163,11 @@ const namedGrok = (command, home, { signal, ...times }) => grokNamed({ command, 
 
 async function readGrok(command, home, _key, { times: { signal, grokMs } }) {
   if (!grokThere(command)) return OUT
-  const { state, mark, look } = await namedGrok(command, home, { signal, ...grokMs }).catch(() => ({ state: 'unclear' }))
+  const { state, mark, look, stands } = await namedGrok(command, home, { signal, ...grokMs }).catch(() => ({ state: 'unclear' }))
   if (state === 'out') return OUT
   if (!grokAnswered(state)) return { ...UNCLEAR, why: state }
-  return { ...signedIn(home, 'grok', { method: state === 'key' ? 'api_key' : 'grok.com' }, { fingerprint: mark }), look, why: state }
+  const { account } = signedIn(home, 'grok', { method: state === 'key' ? 'api_key' : 'grok.com' }, { fingerprint: mark })
+  return { state: 'in', account: { ...account, ...(stands && { whose: stands.team ? 'team' : stands.organisation ? 'organization' : 'unclear' }) }, look, why: state }
 }
 
 const addressIn = answers => { try { return codexAddress(answers) } catch { return undefined } }
