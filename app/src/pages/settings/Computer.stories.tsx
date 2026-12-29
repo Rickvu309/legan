@@ -814,15 +814,27 @@ const grokSignIn = (whose: 'team' | 'unclear'): AgentAccount => ({
   ...account('acc_grok', ID), agent: 'grok', method: 'grok.com', plan: null, label: 'm•••@e•••.com', state: 'unknown', whose,
 })
 
+const endsWithGrokAccount = (says: string): Story['play'] => async ({ canvasElement }) => {
+  const row = rowOf(await region(canvasElement, 'Accounts'), 'Grok Build')
+  await expect(row).toHaveTextContent(says)
+  await document.fonts.ready
+  await waitFor(() => {
+    row.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const [whole, shown] = [row.getBoundingClientRect(), row.closest('.s-panel')!.getBoundingClientRect()]
+    return expect(whole.height > 0 && whole.top >= Math.max(shown.top, 0) && whole.bottom <= Math.min(shown.bottom, window.innerHeight), 'the whole row is in the window').toBe(true)
+  })
+}
+
 export const ComputerGrokPersonalSignIn: Story = {
   ...showsGrok(GROK, {}, [grokSignIn('team')]),
-  name: 'Grok Build needs a personal sign-in',
-  play: async ({ canvasElement }) => {
-    const accounts = await region(canvasElement, 'Accounts')
-    await expect(rowOf(accounts, 'Grok Build')).toHaveTextContent('Grok Build on this computer is signed in as a team or an organization. Legan doesn’t support that yet. Sign in with your own account, or choose another agent.')
-    update({ agentAccounts: [grokSignIn('unclear')] })
-    await waitFor(() => expect(rowOf(accounts, 'Grok Build')).toHaveTextContent('Legan can’t tell if Grok Build on this computer is signed in with your own account, or as a team or an organization. Sign in again with your own account, or choose another agent.'))
-  },
+  name: 'Grok Build is signed in as a team or an organization',
+  play: endsWithGrokAccount('Grok Build on this computer is signed in as a team or an organization. Legan doesn’t support that yet. Sign in with your own account, or choose another agent.'),
+}
+
+export const ComputerGrokUnclearSignIn: Story = {
+  ...showsGrok(GROK, {}, [grokSignIn('unclear')]),
+  name: 'Legan can’t tell if Grok Build is signed in with your own account',
+  play: endsWithGrokAccount('Legan can’t tell if Grok Build on this computer is signed in with your own account, or as a team or an organization. Sign in again with your own account, or choose another agent.'),
 }
 
 export const ComputerGrokOnWindows: Story = {
