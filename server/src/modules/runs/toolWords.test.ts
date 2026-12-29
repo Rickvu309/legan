@@ -47,3 +47,15 @@ test('only Legan’s own rules get the names an agent knows, and the person’s 
   assert.equal(given('claude', deck), `${RULES}\nCheck it.\nLook at each slide.\n\n---\n\n${ASKED}`)
   assert.equal(given('codex', deck), CHECKED)
 })
+
+test('an agent that was given tools it has to search for reads no order not to look, and keeps that order when it was given none', t => {
+  t.after(() => Object.assign(AGENTS.grok.can, { slideTools: false }))
+  Object.assign(AGENTS.grok.can, { slideTools: true })
+  const orders = 'If you do not have those tools, do not look for them: save it.\nIf you do not have those tools, do not look for them. Write it.\nIf you do not have those tools, change nothing. Say so. Do not look for the tools.'
+  const asked = `\n\n---\n\n${orders}`
+  const read = (agent: AgentId, tools: typeof deck | null) => promptOf({ agent, prompt: orders + asked, check_rules: null, slides_check: null, read: null, tool: null }, LATEST_RUNNER_VERSION, tools)
+  const searched = 'If one search does not find those tools, do without them: save it.\nIf one search does not find those tools, do without them. Write it.\nIf one search does not find those tools, change nothing. Say so.'
+  assert.equal(read('grok', deck), `${searched}\n${searchRule(AGENTS.grok)}\n${picturesRule(5)}${asked}`)
+  for (const tools of [other, null]) assert.equal(read('grok', tools), orders + asked)
+  for (const agent of ['claude', 'codex'] as const) assert.equal(read(agent, deck), orders + asked)
+})

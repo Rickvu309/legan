@@ -20,6 +20,10 @@ test('each set of rules names the tools once, in the words the server puts anoth
   for (const text of rules()) assert.equal(text.split('the tools whose names start with mcp__legan__').length, 2)
 })
 
+test('each set of rules says once not to look for tools that were not given', () => {
+  for (const text of rules()) assert.deepEqual([text.match(/not look for/gi)?.length, text.match(/do not have those tools/gi)?.length], [1, 1])
+})
+
 test('who has no deck tools is told every agent that can change the slides, and safe mode only beside the agent that has one', t => {
   assert.match(last(), /can be changed with Claude Code on a computer where Legan is up to date and Claude Code’s safe mode is off, and that/)
   t.after(() => Object.assign(AGENTS.grok.can, { slideTools: false }))

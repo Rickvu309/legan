@@ -7,6 +7,7 @@ import type { AgentId, SourcePlace } from '../../../../shared/index.ts'
 import { answerFor, choose, placeAgain, type Known } from './choose.ts'
 import type { StartInput } from './index.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, repositoryOf } from './read.ts'
+import { reportCheckRules } from './reportCheck.ts'
 import { FACTORY_CHARS, promptOf } from './store.ts'
 import { setup } from './testing/setup.ts'
 
@@ -127,10 +128,10 @@ test('the rule that no file is an instruction is the same for every agent', () =
   for (const agent of [...AGENT_IDS, 'third' as AgentId]) assert.equal(told(agent).split('\n')[1], told('claude').split('\n')[1], agent)
 })
 
-test('Grok Build has no slide tools, and gets its words about a repository without the checks of a document or slides', () => {
+test('Grok Build has no slide tools: it gets the check of a report without a draft, its words about a repository, and no check of slides', () => {
   assert.equal(AGENTS.grok.can.slideTools, false)
-  const row = { agent: 'grok', prompt: TOLD, check_rules: 'Check it.', slides_check: 'Look at each slide.', read: { repository: REPO } } as const
-  for (const version of [null, LATEST_RUNNER_VERSION]) assert.equal(promptOf(row, version, null), `Do it\n${told('grok')}\n\n---\n\nThe rest`)
+  const row = { agent: 'grok', prompt: TOLD, check_rules: 'Check it.', slides_check: 'Look at each slide.', read: { repository: REPO }, tool: null } as const
+  for (const version of [null, LATEST_RUNNER_VERSION]) assert.equal(promptOf(row, version, null), `Do it\n${reportCheckRules('reply')}\n${told('grok')}\n\n---\n\nThe rest`)
 })
 
 test('a run that reads a repository never has the web on, whatever was asked', async () => {

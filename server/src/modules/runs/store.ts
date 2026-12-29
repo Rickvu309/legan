@@ -33,7 +33,7 @@ import { defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
-import { buildsSlides, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
+import { afterSearch, buildsSlides, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForClosed, waitsForUnknown, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -875,13 +875,14 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
   const end = row.prompt.indexOf(PROMPT_BREAK)
   if (end < 0) return row.prompt
   const slides = agent?.can.slideTools ? agent : null
+  const given = slides !== null && buildsSlides(tools)
   const checks = slides
     ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check] : []
     : agent?.can.documents && row.check_rules ? [reportCheckRules(row.tool ? 'list' : 'reply')] : []
-  const forSlides = slides && buildsSlides(tools) ? [searchRule(slides), picturesRule(slides.picturesAtOnce)] : []
+  const forSlides = given ? [searchRule(slides), picturesRule(slides.picturesAtOnce)] : []
   const rules = [...checks, row.read && readRules(row.read, row.agent), ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
   const written = row.prompt.slice(0, end)
-  const own = slides ? toolsNamedFor(written, slides.toolPrefix) : written
+  const own = slides ? toolsNamedFor(given && slides.searchesTools ? afterSearch(written) : written, slides.toolPrefix) : written
   return own + rules.join('') + row.prompt.slice(end)
 }
 
