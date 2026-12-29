@@ -33,6 +33,7 @@ export interface CommandItem {
   danger?: boolean
   onSelect?: () => void
   children?: CommandItem[]
+  empty?: string
   placeholder?: string
   fillSearch?: string
 }
@@ -125,7 +126,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const pop = () => { setStack(s => s.slice(0, -1)); search('') }
   const run = (it: CommandItem | undefined) => {
     if (!it) return
-    if (it.children?.length) return push(it)
+    if (it.children) return push(it)
     if (it.fillSearch) {
       it.onSelect?.()
       search(it.fillSearch)
@@ -170,7 +171,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       <span className="cmdm-icon">{it.iconNode ?? (it.icon && <Icon name={it.icon} />)}</span>
       {it.content == null ? <CutText className="cmdm-label" chosen={byKey && i === active}>{it.label}</CutText> : <RowContent chosen={byKey && i === active}>{it.content}</RowContent>}
       {it.shortcut && <CommandShortcut keys={it.shortcut} />}
-      {(it.children?.length ?? 0) > 0 && !it.shortcut && <Icon name="caretRight" className="cmdm-caret" />}
+      {it.children && !it.shortcut && <Icon name="caretRight" className="cmdm-caret" />}
     </div>
   )
   let index = -1
@@ -206,7 +207,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
             {last.hint && <CutText className="cmdm-label cmdm-hint">{last.hint}</CutText>}
           </div>
         )}
-        {flat.length === 0 && !last && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{emptyText}</div>}
+        {flat.length === 0 && !last && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{page?.children?.length === 0 ? page.empty ?? emptyText : emptyText}</div>}
       </div>
     </div>
   )
