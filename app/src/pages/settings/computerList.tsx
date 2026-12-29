@@ -124,7 +124,7 @@ function Agents({ computer, unheard }: { computer: Listed; unheard: boolean }) {
         <li className="pc-agent pc-agent-note">
           <span className="pc-mark" />
           <span>
-            {notTaken ? `${notTaken.title}. ${notTaken.says} It takes the next version by itself. You don’t need to do anything.`
+            {notTaken ? `${notTaken.title}. ${notTaken.says} ${notTaken.brief}`
               : `Update available. ${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when no Legan work runs on it.${computer.updateCommand ? ' To update now, run this on it while no Legan work runs there:' : ''}`}
             {computer.updateCommand && <> <span className="pc-run"><CopyChip text={computer.updateCommand} /></span></>}
           </span>

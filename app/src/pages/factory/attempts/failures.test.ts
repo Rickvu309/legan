@@ -132,7 +132,7 @@ test('a build that a hub ended says so and the way on', () => {
   assert.deepEqual([title, action, command], ['Claude Code didn’t start with the key of the hub on Desktop', undefined, undefined])
   assert.match(text, /in the Claude Code settings on Studio Mac and remove it, then build again\.$/)
   assert.equal(failed('source_managed').text, 'API Error: 403')
-  assert.equal(failed('plan_limit').title, 'Every account on the hub on Desktop is at its limit')
+  assert.equal(failed('plan_limit').title, 'Limit reached on the hub on Desktop')
   assert.match(failed('plan_limit', { resetsAt: '2020-01-05T10:00:00.000Z' }).text, /^It was due to reset Jan 5, 2020, .+ You can build again now, or choose another account on the work order\. Anything it had written is kept on Studio Mac\.$/)
 })
 

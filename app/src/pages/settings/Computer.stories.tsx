@@ -569,6 +569,25 @@ export const ComputerNewVersionNotStarted: Story = notTaken('not_started', 'One 
 
 export const ComputerNewVersionNotStartedAt320: Story = { ...inFrame('pages--computer-new-version-not-started', 320, 'One computer at 320 pixels'), name: 'One computer, the new version didn’t start at 320 px', play: fits('pages--computer-new-version-not-started', LONG_VIETNAMESE) }
 
+const needsCommand = (os: string, updateCommand: string, name: string): Story => ({
+  ...shows({ os, name: LONG_VIETNAMESE, runnerVersion: '0.2.170', updateAvailable: true, notTaken: { version: '0.2.171', why: 'needs_command' }, updateCommand }),
+  name,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('This update needs a command')).toBeVisible()
+    await expect(c.getByText('Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself. To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.')).toBeVisible()
+    await expect(canvasElement.querySelector('.pc-terminal .cblock')).toHaveTextContent(updateCommand)
+    await expect(c.getByText(`Legan on ${LONG_VIETNAMESE} is out of date, and this update needs a command. The computer’s page has it. After you run it, the accounts show here.`)).toBeVisible()
+    await expect(canvasElement.textContent).not.toMatch(/Update available|by itself when/)
+  },
+})
+
+export const ComputerUpdateNeedsCommand: Story = needsCommand('macOS 16.2', UPDATE, 'One computer, the update needs a command')
+
+export const ComputerUpdateNeedsCommandAt320: Story = { ...inFrame('pages--computer-update-needs-command', 320, 'One computer at 320 pixels'), name: 'One computer, the update needs a command at 320 px', play: fits('pages--computer-update-needs-command', LONG_VIETNAMESE) }
+
+export const ComputerUpdateNeedsCommandWindows: Story = needsCommand('Windows 11', 'irm https://legan.app/install.ps1 | iex', 'One Windows computer, the update needs a command')
+
 const EVERY = () => update({
     agentAccounts: [account('acc_studio', ID)],
     computers: [

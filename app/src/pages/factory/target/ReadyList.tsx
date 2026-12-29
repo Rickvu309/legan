@@ -73,7 +73,7 @@ const LOOK_MS = 15_000
 const ASK_AGAIN_MS = 5_000
 
 function useLook(machine: string | null, onRetry: () => void) {
-  const { computers, accounts } = useFleet()
+  const { computers } = useFleet()
   const computer = computers.find(one => one.id === machine)
   const lookedAt = computer?.lookedAt ?? null
   const [from, setFrom] = useState<{ lookedAt: string | null } | null>(null)
@@ -106,8 +106,7 @@ function useLook(machine: string | null, onRetry: () => void) {
     setEnded('looked')
     onRetry()
   }
-  const last = lookedAt ?? accounts.filter(one => one.machine === machine).map(one => one.checkedAt ?? '').toSorted().at(-1)
-  const age = last ? recentText(last) ?? whenText(last, { mid: true }) : null
+  const age = lookedAt ? recentText(lookedAt) ?? whenText(lookedAt, { mid: true }) : null
   return { again, looking: from !== null, ended, silence: `${computer?.name ?? 'The computer'} didn’t answer.${age ? ` Checked ${age}.` : ''}` }
 }
 

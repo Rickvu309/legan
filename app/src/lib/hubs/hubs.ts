@@ -116,7 +116,7 @@ export function hubEnding(ended: Ended): Said | null {
 }
 
 function atLimit(resetsAt: string | undefined, again: string, other: string | null): string {
-  if (!resetsAt) return other ? 'Wait until one resets' : `Wait until one resets, then ${again}`
+  if (!resetsAt) return other ? 'Wait until it resets' : `Wait until it resets, then ${again}`
   return Date.parse(resetsAt) > Date.now() ? `${capital(again)} then` : `You can ${again} now`
 }
 
@@ -139,7 +139,7 @@ function endingOf(ended: Ended): Said | null {
   const again = ended.kind === 'build' ? 'build again' : 'try again'
   const other = otherAccount(ended)
   if (reason === 'plan_limit' && hub && isHubSource(source, 'guest')) return guestAtLimit(hub, limit?.resetsAt, again, other)
-  if (reason === 'plan_limit') return hub ? { title: `Every account on ${name} is at its limit`, text: `${atLimit(limit?.resetsAt, again, other)}${other ? `, or ${other}` : ''}.` } : null
+  if (reason === 'plan_limit') return hub ? { title: `Limit reached on ${name}`, text: `${atLimit(limit?.resetsAt, again, other)}${other ? `, or ${other}` : ''}.` } : null
   if (!reason || !Object.hasOwn(ENDINGS, reason) || (reason === 'account_changed' && !hub)) return null
   const facts: Facts = { hub: name, Hub: capital(name), program: AGENT_NAME[agent], computer: computer ?? 'this computer', Computer: computer ?? 'This computer', again, other }
   const said = ENDINGS[reason]!(facts)

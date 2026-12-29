@@ -17,7 +17,6 @@ import { notOwnAccount, whoseSchema, type Whose } from './whose.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
-const CHECKED_EVERY_MS = 5 * 60_000
 
 type SignInId = Id<'agac'>
 type Detected = DetectedAccount & { agent: AgentId; whose?: Whose }
@@ -178,6 +177,7 @@ type Row = {
   last_seen_at: Date | null
   owner: AccountId
 }
+type LockedRow = Row & { was_offline: boolean }
 type Shown = Omit<AgentAccount, 'id'>
 
 const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
@@ -188,10 +188,8 @@ const unclear = ({ choice, detected }: Row): Unnamed | null => (choice === 'off'
 const nameless = (detected: Detected | null) => detected !== null && detected.method !== UNREAD && isUnclear(detected)
 const lostName = ({ choice, detected }: Row) => choice === 'on' && nameless(detected)
 
-const timeOf = (shown: Shown): number => (shown.checkedAt ? Date.parse(shown.checkedAt) : 0)
-const stillFresh = (a: Shown, b: Shown): boolean => (b.state === 'unknown' ? a.checkedAt === b.checkedAt : timeOf(b) - timeOf(a) < CHECKED_EVERY_MS)
 const saying = (shown: Shown) => ({ ...shown, checkedAt: null, ...(ADDRESS_FROM[shown.agent] && { address: shown.address ?? null }) })
-const same = (a: Shown | null, b: Shown) => a !== null && stillFresh(a, b) && isDeepStrictEqual(saying(a), saying(b))
+const same = (a: Shown | null, b: Shown, exactTime: boolean) => a !== null && (!exactTime || a.checkedAt === b.checkedAt) && isDeepStrictEqual(saying(a), saying(b))
 
 const personOf = (row: Pick<Row, 'id'>, { fingerprint }: SignIn): string | null => fingerprint && createHash('sha256').update(`${row.id}:${fingerprint}`).digest('hex').slice(0, 32)
 
@@ -206,7 +204,7 @@ async function lockMachine(tx: Tx, accountId: AccountId, machineId: MachineId) {
   return rows[0] ?? null
 }
 
-const rowsOf = async (tx: Tx, machineId: MachineId) => (await tx.query<Row>(`select ${FIELDS} where a.machine_id = $1 order by a.agent for update of a`, [machineId])).rows
+const rowsOf = async (tx: Tx, machineId: MachineId) => (await tx.query<LockedRow>(`select c.shown->>'status' is not distinct from 'offline' as was_offline, ${FIELDS} where a.machine_id = $1 order by a.agent for update of a`, [machineId])).rows
 
 const machineIdOf = (c: Context<Env>) => {
   const machineId = parseId('mach', c.req.param('id'))
@@ -217,7 +215,8 @@ const machineIdOf = (c: Context<Env>) => {
 export function createAccounts({ platform, records, requireAccount, requireMachine }: PartContext) {
   const { db, clock, log } = platform
 
-  const stateOf = (row: Row) => unclear(row) && row.choice !== 'asks' ? 'unknown' : accountState({ online: freshness(row.last_seen_at, clock.now()).status === 'online', choice: row.choice, detected: row.detected, now: clock.now() })
+  const online = (row: Row) => freshness(row.last_seen_at, clock.now()).status === 'online'
+  const stateOf = (row: Row) => unclear(row) && row.choice !== 'asks' ? 'unknown' : accountState({ online: online(row), choice: row.choice, detected: row.detected, now: clock.now() })
 
   function shownOf(row: Row): Shown | null {
     const facts = row.detected ?? row.connected
@@ -238,13 +237,14 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
   const announce = (tx: Tx, row: Row, state: AgentAccountState | 'unnamed', key: string) =>
     platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${key}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, agent: row.agent, state, ...(state === 'unnamed' && row.detected?.whose && { unnamed: row.detected.whose }), onlyBuilds: stopsOnlyBuilds(state, row.detected), at: clock.now().toISOString() })
 
-  async function reconcile(tx: Tx, row: Row, before: Detected | null = row.detected): Promise<Shown | null> {
+  async function reconcile(tx: Tx, row: LockedRow, before: Detected | null = row.detected): Promise<Shown | null> {
     const next = shownOf(row)
     const was = row.shown?.state
     const state = next?.state ?? 'disconnected'
     const worse = was === 'expired' && stopsOnlyBuilds(was, before) && !stopsOnlyBuilds(state, row.detected)
     const lost = lostName(row) && !nameless(before)
-    if (next && !worse && !lost && same(row.shown, next)) return next
+    const exactTime = !online(row) || (row.was_offline && state === 'unknown')
+    if (next && !worse && !lost && same(row.shown, next, exactTime)) return next
     if (row.shown || next) await mirror(tx, row, next)
     await tx.query('update machines_accounts set shown = $2, shown_rev = shown_rev + 1 where id = $1', [row.id, next && JSON.stringify(next)])
     if (was && (was !== state || worse) && was !== 'disconnected' && state !== 'ready' && state !== 'unknown') {
@@ -298,8 +298,12 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
 
   async function sweep(): Promise<number> {
     const { rows } = await db.query<{ id: MachineId; account_id: AccountId }>(
-      `select distinct c.id, c.account_id from machines_computers c join machines_accounts a on a.machine_id = c.id
-       where c.revoked_at is null and c.last_seen_at <= $1 and a.choice <> 'off' and a.shown->>'state' is distinct from 'unknown'`,
+      `select c.id, c.account_id from machines_computers c
+       where c.revoked_at is null and c.last_seen_at <= $1 and (
+         select true from machines_accounts a where a.machine_id = c.id and a.choice <> 'off'
+           and (a.shown->>'state' is distinct from 'unknown' or (a.shown->>'checkedAt')::timestamptz is distinct from a.checked_at)
+         order by a.agent limit 1
+       )`,
       [new Date(clock.now().getTime() - OFFLINE_AFTER_MS)],
     )
     for (const { id, account_id } of rows) {

@@ -100,20 +100,31 @@ const FOLDERS: Record<string, (id: AgentId) => string | null> = {
 
 export const folderWords = (id: AgentId, problem: string): string | null => Object.hasOwn(FOLDERS, problem) ? FOLDERS[problem]!(id) : null
 
-const NOT_TAKEN = {
-  went_back: { title: 'Back on an earlier version', says: (left: string, now: string) => `Runner ${left} didn’t stay running here, so this computer went back to ${now}.` },
-  not_started: { title: 'The new version didn’t start', says: (left: string, now: string) => `Runner ${left} didn’t start when this computer tried it, so it stays on ${now}.` },
+const ITS_NEXT = {
+  next: () => 'It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.',
+  brief: 'It takes the next version by itself. You don’t need to do anything.',
 }
 
-export function notTakenWords({ notTaken, runnerVersion }: Partial<Pick<Computer, 'notTaken' | 'runnerVersion'>>): { title: string; says: string } | null {
+const NOT_TAKEN = {
+  went_back: { ...ITS_NEXT, title: 'Back on an earlier version', says: (left: string, now: string) => `Runner ${left} didn’t stay running here, so this computer went back to ${now}.` },
+  not_started: { ...ITS_NEXT, title: 'The new version didn’t start', says: (left: string, now: string) => `Runner ${left} didn’t start when this computer tried it, so it stays on ${now}.` },
+  needs_command: {
+    title: 'This update needs a command',
+    says: (left: string) => `Runner ${left} comes with a newer Node.js, which this computer can’t install by itself.`,
+    next: (now: string) => `To update, run this command on it while no Legan work runs there. Until then it goes on with ${now}.`,
+    brief: 'To update, run this on it while no Legan work runs there:',
+  },
+}
+
+export function notTakenWords({ notTaken, runnerVersion }: Partial<Pick<Computer, 'notTaken' | 'runnerVersion'>>): { title: string; says: string; next: string; brief: string } | null {
   if (!notTaken || !runnerVersion || !Object.hasOwn(NOT_TAKEN, notTaken.why)) return null
-  const { title, says } = NOT_TAKEN[notTaken.why]
-  return { title, says: says(notTaken.version, runnerVersion) }
+  const { title, says, next, brief } = NOT_TAKEN[notTaken.why]
+  return { title, says: says(notTaken.version, runnerVersion), next: next(runnerVersion), brief }
 }
 
 export function updateWords(computer: Partial<Pick<Computer, 'notTaken' | 'runnerVersion' | 'updateCommand'>>): { title: string; text: string } {
   const notTaken = notTakenWords(computer)
-  if (notTaken) return { title: notTaken.title, text: `${notTaken.says} It takes the next version by itself when it’s online and no Legan work runs on it. You don’t need to do anything.` }
+  if (notTaken) return { title: notTaken.title, text: `${notTaken.says} ${notTaken.next}` }
   const { runnerVersion, updateCommand } = computer
   return {
     title: 'Update available',
