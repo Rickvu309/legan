@@ -165,7 +165,7 @@ test('a real Grok Build names its account', NEEDS, async t => {
     await once(g.start(['models'], { GROK_AUTH_EARLY_INVALIDATION_SECS: '600' }), 'close')
     assert.deepEqual([g.service.refused, g.service.renewals, g.file().refresh_token], [0, 1, 'made-up-1'])
   })
-  await t.test('and the question for the account never renews, also when the sign-in lasts only minutes', async t => {
+  await t.test('and the question for the account doesn’t renew a sign-in that still counts, also one that lasts only minutes', async t => {
     await Promise.all([false, true].map(async working => {
       const g = await ended(t, { life: 200 })
       g.service.down = true

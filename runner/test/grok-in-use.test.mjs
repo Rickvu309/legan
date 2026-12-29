@@ -252,7 +252,7 @@ test('beside a run the list is asked first, one check at a time, and it ends by 
   await eventually(() => g.models().some(({ ended }) => ended) && !alive(pid), 'its own end')
   await eventually(() => g.notes().length === 1, 'only the note of the run to stay')
   assert.equal((await g.known({ working: true })).state, 'in')
-  assert.deepEqual(g.asks().filter(({ early }) => early !== '0'), [], 'the question renews nothing')
+  assert.deepEqual(g.asks().filter(({ early }) => early !== '0'), [], 'the question renews no sign-in early')
 })
 
 test('a check that waits for its turn when the runner stops never starts, and the stop doesn’t wait for it', UNIX, async t => {
