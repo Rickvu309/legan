@@ -128,9 +128,13 @@ export const ALONGSIDE: Partial<Record<string, readonly string[]>> = {
 }
 
 export const ASKED: Partial<Record<string, readonly string[]>> = {
-  issues: ['title', 'status', 'description', 'priority', 'assignee'],
+  issues: ['title', 'status', 'description', 'priority', 'assignee', 'project', 'due', 'dueFull', 'dueSort', 'dueDate'],
   projects: ['name', 'status'],
   documents: ['title', 'status'],
+}
+
+export const TOGETHER: Partial<Record<string, { by: string; fields: readonly string[] }>> = {
+  issues: { by: 'dueDate', fields: ['due', 'dueFull', 'dueSort', 'dueDate'] },
 }
 
 export const VALUES = 'storeValues'

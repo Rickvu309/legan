@@ -107,7 +107,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
   const openTab = async target => {
     const cdp = connect(target.webSocketDebuggerUrl)
     await cdp.opened
-    const log = { calls: [], errors: [], failed: [], page: [], loads: 0 }
+    const log = { calls: [], snapshots: [], errors: [], failed: [], page: [], loads: 0 }
+    let documentFrame
     const requests = new Map()
     const inflight = new Map()
     requestCount.watchTab(cdp, target.id)
@@ -116,7 +117,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
       if (type !== 'EventSource' && !/[?&]wait=1(?:&|$)/.test(request.url)) inflight.set(requestId, Date.now())
       if (/\/api\//.test(request.url) && request.method !== 'GET') requests.set(requestId, `${request.method} ${shortPath(request.url)}`)
     })
-    cdp.on('Network.responseReceived', ({ requestId, response }) => {
+    cdp.on('Network.responseReceived', ({ requestId, loaderId, response }) => {
+      if (documentFrame && loaderId === documentFrame.loaderId && response.url === documentFrame.snapshot) log.snapshots.push(response.status)
       if (requests.has(requestId)) log.calls.push(`${requests.get(requestId)} ${response.status}`)
       if (response.status >= 400) log.failed.push(`${response.status} ${shortPath(response.url)}`)
     })
@@ -133,6 +135,8 @@ export async function openBrowser({ width = 1440, height = 900, scale = 2, slot 
     })
     cdp.on('Page.frameNavigated', ({ frame }) => {
       if (frame.parentId) return
+      documentFrame = { loaderId: frame.loaderId, snapshot: `${frame.securityOrigin}/api/sync/snapshot` }
+      log.snapshots.length = 0
       log.page.length = 0
       log.loads += 1
     })

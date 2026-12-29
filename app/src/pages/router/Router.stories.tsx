@@ -56,7 +56,7 @@ async function withApi(stubs: { machines?: Partial<ReturnType<typeof api>['machi
 }
 
 const FLEET: Shown = {
-  computers: [LAPTOP, DESKTOP, STUDIO],
+  computers: [{ ...LAPTOP, lastSeenAt: ago(5) }, DESKTOP, STUDIO],
   accounts: [signIn('laptop'), signIn('desktop'), codex('desktop')],
   jobs: [[runOn('laptop', 'run-catalogue'), 'Spring catalogue']],
 }
@@ -67,7 +67,7 @@ export const Several: Story = {
     await expect(await heading(canvasElement, 'One job is running')).toBeVisible()
     await expect(within(canvasElement).getByText('2 of 3 computers are online. Claude Code and Codex are ready.')).toBeVisible()
     await expect(await rows(canvasElement, 'My computers')).toBe([
-      'LaptopLast seen just now.Online', 'Spring catalogueRunning with Claude Code.Stop', 'DesktopLast seen just now.Online', 'StudioLast seen 1 hour ago.Offline', 'Models and permissions',
+      'LaptopOnline', 'Spring catalogueRunning with Claude Code.Stop', 'DesktopOnline', 'StudioLast seen 1 hour ago.Offline', 'Models and permissions',
     ].join('\n'))
     await expect(await rows(canvasElement, 'My AI')).toBe([
       'Claude Codet•••@k•••.com on Laptop and Desktop. Only you. Included in your Max plan.Connected',
@@ -165,7 +165,7 @@ export const WindowsOnly: Story = {
   name: 'A Windows computer is not counted as able to work',
   play: async ({ canvasElement }) => {
     await expect(await heading(canvasElement, 'Legan doesn’t start work on Windows yet')).toBeVisible()
-    await expect(await rows(canvasElement, 'My computers')).toContain('Last seen just now. Legan doesn’t start work on Windows yet.')
+    await expect(await rows(canvasElement, 'My computers')).toContain('Office PCLegan doesn’t start work on Windows yet.Online')
     await expect(within(canvasElement).queryByText('Connected')).toBeNull()
   },
 }

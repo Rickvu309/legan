@@ -219,7 +219,7 @@ test('a teammate joins a hub with a code, works through it until the owner’s l
   assert.deepEqual([over.state, over.reason], ['failed', 'plan_limit'], over.error ?? '')
   assert.match(over.error ?? '', /^You have used the tokens that the owner of Tuấn’s hub allows you, until .+\. If you need more, ask them\.$/)
   assert.equal(asked.length, 2)
-  assert.deepEqual((await use())?.limited, { until: reached.used?.until })
+  assert.deepEqual(await until(async () => (await use())?.limited, 'the teammate’s own account to know the limit'), { until: reached.used?.until })
   const waiting = await start()
   const held = await until(async () => { const run = await now(waiting); return run?.queuedCause && run }, 'the reason to wait')
   assert.deepEqual([held.state, held.queuedCause, held.queuedReason], ['queued', 'hub_limit', 'Your limit on Tuấn’s hub is reached. Wait until it starts again, or ask its owner for a higher one, and the work begins.'])
@@ -343,6 +343,11 @@ test('the counts of a teammate hold for a month and for a hub that was cut off, 
     const { join: old } = using()
     await desktop.rest()
     if (act) {
+      while ((await guest())?.id !== old) {
+        desktop.begin()
+        await until(async () => (await guest())?.id === old, 'the owner to see the teammate whom the hub lists')
+        await desktop.rest()
+      }
       const res = await act(old)
       assert.equal(res.status, 204, await res.text())
     }
