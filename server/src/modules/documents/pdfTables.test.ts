@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { readFileText } from '../files/reading.ts'
+import { afterEach, test } from 'node:test'
+import { testSignIn } from '../identity/index.ts'
 import { SAMPLES, drawn } from './pdfSamples.testkit.ts'
+import { setup } from './testing/documents.ts'
 
-const linesOf = async (bytes: Uint8Array | undefined) => (await readFileText('pdf', bytes ?? new Uint8Array())).lines
+async function opened() {
+  const s = await setup()
+  return { files: s.files, accountId: (await testSignIn(s.app, s.platform)).accountId }
+}
+let app: ReturnType<typeof opened> | null = null
+afterEach(() => { app = null })
+const linesOf = async (bytes: Uint8Array | undefined) => {
+  const { files, accountId } = await (app ??= opened())
+  const { id } = await files.put(accountId, { name: 'table.pdf', body: bytes ?? new Uint8Array(), source: 'upload' })
+  const read = await files.text(accountId, id)
+  assert.equal(read?.status, 'ok')
+  return read.lines
+}
 const read = async (name: string) => (await linesOf(await SAMPLES[name]?.())).map(line => line.text)
 type Cells = [x: number, text: string][]
 const placed = (...rows: Cells[]) => rows.flatMap((cells, row) => cells.map(([x, text]) => ({ x, y: 760 - row * 18, text })))
