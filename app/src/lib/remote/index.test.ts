@@ -553,6 +553,33 @@ test('after start, every request the page makes names the account it was opened 
   before.stop()
 })
 
+test('from the first request on, the page tells the server which agents it knows, with uploads and on the live stream too', async () => {
+  fresh()
+  const server = backend()
+  const heard: [string, string | null][] = []
+  const hears = (send: (url: string, init: RequestInit) => Promise<SyncResponse>) => (url: string, init: RequestInit = {}) => {
+    heard.push([url, new Headers(init.headers).get('x-legan-agents')])
+    return send(url, init)
+  }
+  const page = clientOf(await startRemote({ fetch: hears(server.fetch), EventSource: server.EventSource, leave: () => {} }))
+  update(s => ({ projects: [...s.projects, { id: 'p-agents', name: 'Agents' } as Project] }))
+  await becomes(() => heard.some(([url]) => url === '/api/sync/mutations'), true)
+  const browserFetch = globalThis.fetch
+  globalThis.fetch = hears(async () => response(200, { computers: [] })) as unknown as typeof globalThis.fetch
+  const before = uploads.length
+  try {
+    await api().machines.list()
+    await api().files.upload(new Blob(['x']), { name: 'x.txt' })
+  } finally {
+    globalThis.fetch = browserFetch
+    page.stop()
+  }
+  assert.deepEqual([...new Set(heard.map(([url]) => url))].sort(), ['/api/auth/session', '/api/machines', '/api/sync/mutations', '/api/sync/snapshot'])
+  assert.deepEqual([...new Set(heard.map(([, agents]) => agents))], ['claude,codex,grok'])
+  assert.deepEqual(uploads.slice(before).map(xhr => xhr.headers['x-legan-agents']), ['claude,codex,grok'])
+  assert.match(server.sources[0]!.url, /^\/api\/sync\/stream\?after=0&agents=claude%2Ccodex%2Cgrok&account=acct_1$/)
+})
+
 test('a write the server answers 401 for, as it does when the browser session belongs to another account, leaves for the sign-in page', async () => {
   fresh()
   const server = backend({ mutations: 401 })
