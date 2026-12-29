@@ -38,8 +38,8 @@ const cameAs = (m: Message): NonNullable<Notice['came']> => [
 
 const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex')
 
-const fingerprintOf = (m: Message, addressed: string | null): string =>
-  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', (m.asSent ?? m.text).trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
+const fingerprintOf = (m: Message, addressed: string | null, answered: string | undefined): string =>
+  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', (m.asSent ?? m.text).trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)]), ...(answered ? [answered] : [])])))
 
 async function startedByStep(claim: InboundClaim, first: string | undefined, tx: Tx): Promise<boolean> {
   if (first === claim.id || !claim.after || !first) return first === claim.id
@@ -193,7 +193,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
   }
 
   async function repeatOf(claim: InboundClaim, m: Message, addressed: string | null, onlyRetry: boolean): Promise<string | null> {
-    const fingerprint = fingerprintOf(m, addressed)
+    const fingerprint = fingerprintOf(m, addressed, channels.of(claim.channel).adapter.heard(claim.payload)?.repliesTo[0])
     await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1 and text_deleted_at is null', [claim.id, m.from, fingerprint])
     const { rows } = await db.query<{ work_item_id: string }>(
       `select work_item_id from channels_inbound
