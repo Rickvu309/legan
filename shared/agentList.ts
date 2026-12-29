@@ -34,5 +34,6 @@ export type ListedAgent = {
   toolPrefix: string | null
   picturesAtOnce: number | null
   addressTells: boolean
+  needsFingerprint: boolean
   readBeforeStop: boolean
 }

@@ -36,6 +36,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     toolPrefix: 'mcp__legan__',
     picturesAtOnce: null,
     addressTells: true,
+    needsFingerprint: false,
     readBeforeStop: true,
   },
   codex: {
@@ -71,6 +72,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     toolPrefix: null,
     picturesAtOnce: null,
     addressTells: false,
+    needsFingerprint: false,
     readBeforeStop: false,
   },
   grok: {
@@ -106,6 +108,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     toolPrefix: 'legan__',
     picturesAtOnce: 5,
     addressTells: false,
+    needsFingerprint: true,
     readBeforeStop: false,
   },
 }
