@@ -312,7 +312,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       if (!report.accounts) return
       const now = clock.now()
       const { rows: before } = await tx.query<Pick<Row, 'agent' | 'detected'>>('select agent, detected from machines_accounts where machine_id = $1', [machine.machineId])
-      const found = reportedAccounts(report.agents, report.accounts.map(account => withoutUnreadAddress(account, report.version ?? null)), new Map(before.map(row => [row.agent, row.detected])))
+      const found = reportedAccounts(report.agents, report.accounts.map(account => withoutUnreadAddress(account, report.version ?? null)), new Map(before.map(row => [row.agent, row.detected]))).filter(({ agent }) => report.open(agent))
       for (const detected of found) {
         await tx.query(
           `${EARLIER_ENTRIES} insert into machines_accounts (id, account_id, machine_id, agent, checked_at, choice, held)
@@ -323,7 +323,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
         )
       }
       for (const row of await rowsOf(tx, machine.machineId)) {
-        if (!isAgent(row.agent)) continue
+        if (!isAgent(row.agent) || !report.open(row.agent)) continue
         const detected = found.find(a => a.agent === row.agent) ?? null
         const { choice, connected } = followSignIn(row, detected)
         const connected_at = choice === 'off' ? null : row.connected_at ?? now
