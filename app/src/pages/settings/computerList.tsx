@@ -7,7 +7,7 @@ import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.t
 import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
 import { useDates } from './dates.ts'
-import { NOT_WINDOWS, ON_WINDOWS, agentsShown, firstShowing, folderWords, isWindows, notTakenWords, unreadyState, unusedSignIn } from './computerFacts.ts'
+import { NOT_WINDOWS, ON_WINDOWS, agentsShown, firstShowing, folderWords, isWindows, joinedNote, notTakenWords, unreadyState, unusedSignIn } from './computerFacts.ts'
 import { useUnheard } from './unheard.ts'
 import './computer.css'
 
@@ -15,7 +15,7 @@ const COPIED_FOR = 1500
 
 type Tone = ComponentProps<typeof Badge>['tone']
 
-type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable' | 'notTaken' | 'updateCommand'>>
+type Listed = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'os' | 'agents' | 'lastSeenAt' | 'runnerVersion' | 'updateAvailable' | 'notTaken' | 'updateCommand' | 'pausedAt'>>
 
 type Readiness = { ok: boolean; missing?: boolean; text: ReactNode }
 
@@ -115,9 +115,11 @@ function Agents({ computer, unheard }: { computer: Listed; unheard: boolean }) {
   )
   const notTaken = notTakenWords(computer)
   const lines = agentsShown(computer).map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0], unusedSignIn(computer, id, signIns))])
+  const note = joinedNote(computer, lines.map(([id, { ok, missing = false }]) => ({ id, ok, missing })))
   return (
     <ul className="pc-agents">
       {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : unreadyState(computer, id, unusedSignIn(computer, id, signIns)).tone} /></span><span>{line.text}</span></li>)}
+      {note && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>{note}</span></li>}
       {lines.some(([, line]) => line.missing) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>This updates by itself once it’s installed.</span></li>}
       {isWindows(computer) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>{ON_WINDOWS}. {NOT_WINDOWS}</span></li>}
       {computer.updateAvailable && (
