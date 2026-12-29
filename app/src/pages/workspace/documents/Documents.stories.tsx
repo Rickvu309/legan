@@ -2502,6 +2502,41 @@ export const DeckChartValueNotANumber: Story = {
     await expect(series()).toEqual([['April', 6200], ['March', 4500]])
   },
 }
+const oneSlideDeck = (slide: Partial<Slide>) => () => {
+  addDeck()
+  setSlides('market-entry-deck', [makeSlide(slide)])
+}
+const onlySlide = () => getDeck('market-entry-deck')!.slides![0]!
+export const DeckPasteList: Story = {
+  ...page('/document/market-entry-deck', { setup: oneSlideDeck({ layout: 'action', title: 'What we need', body: 'Before\n' }) }), name: 'Deck, a list pasted into a slide becomes one point per line, and one Undo takes it back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('textbox', { name: 'Point 2' }))
+    await userEvent.paste('• Rent\r\n• Beans\r\n• Two people\r\n')
+    await waitFor(() => expect(onlySlide().body).toBe('Before\nRent\nBeans\nTwo people'))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Point 4' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByText('Pasted 3 points')).toBeVisible())
+    await userEvent.type(c.getByRole('textbox', { name: 'Point 1' }), ' June')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(onlySlide().body).toBe('Before June\n'))
+    await userEvent.click(c.getByRole('textbox', { name: 'Point 2' }))
+    await userEvent.paste('Rent')
+    await waitFor(() => expect(onlySlide().body, 'one line pastes as text').toBe('Before June\nRent'))
+  },
+}
+export const DeckPasteCells: Story = {
+  ...page('/document/market-entry-deck', { setup: oneSlideDeck({ layout: 'table', title: 'Costs', table: { columns: ['Item', 'Plan'], rows: [['Cups', '10'], ['', '']] } }) }), name: 'Deck, cells pasted from a sheet fill the table, and one Undo takes them back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('textbox', { name: 'Row 2, Item' }))
+    await userEvent.paste('Rent\t3000\tMarch\r\nBeans\t800\tApril\r\n')
+    await waitFor(() => expect(onlySlide().table).toEqual({ columns: ['Item', 'Plan', ''], rows: [['Cups', '10', ''], ['Rent', '3000', 'March'], ['Beans', '800', 'April']] }))
+    await waitFor(() => expect(screen.getByText('Pasted 6 cells')).toBeVisible())
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 1, Plan' }), '5')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(onlySlide().table, 'what was typed since stays').toEqual({ columns: ['Item', 'Plan'], rows: [['Cups', '105'], ['', '']] }))
+  },
+}
 
 const LINE_HINT = 'Type / for commands'
 const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'

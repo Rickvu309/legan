@@ -1,13 +1,14 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChartPoint, Slide, SlideChart, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
-import { Button, ContextMenu, Input, Textarea } from '../../../design-system/index.ts'
+import { Button, ContextMenu, Input, Textarea, toast } from '../../../design-system/index.ts'
 import './SlideView.css'
 import './deckIcons.ts'
 import { TAKEAWAY, deckLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
-import { cellItems, cellKey, cellKeyDown, oneLine, useTableActions } from './tableActions.ts'
+import { cellItems, cellKey, cellKeyDown, cellPaste, oneLine, useTableActions } from './tableActions.ts'
 import { chartPoints, chartValuesShown, isEstimate, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
+import { pastedPoints, withPoints, withoutPoints } from './slidePaste.ts'
 import { rowsMore, rowsOff } from './tableEdits.ts'
 import { chainScale, fitKey, fitOf, onFits, tellFit } from './tableFits.ts'
 
@@ -139,6 +140,10 @@ export function Bullets({ text, editable, onChange, label = 'Point', className =
   const list = useRef<HTMLUListElement>(null)
   const next = useRef<{ index: number; caret: number } | null>(null)
   const lines = text ? text.split('\n') : ['']
+  const latest = useRef({ text, onChange })
+  const undo = useRef<ReturnType<typeof toast>>(undefined)
+  useLayoutEffect(() => { latest.current = { text, onChange } })
+  useLayoutEffect(() => () => undo.current?.(), [])
   const skeleton = useContext(Skeleton)
   useLayoutEffect(() => {
     if (!next.current) return
@@ -154,12 +159,28 @@ export function Bullets({ text, editable, onChange, label = 'Point', className =
   }
   const focus = (index: number, caret = 0) => { next.current = { index, caret } }
   const write = (next: string[]) => onChange!(next.join('\n'))
+  const paste = (e: ClipboardEvent<HTMLTextAreaElement>, at: number) => {
+    const points = pastedPoints(e.clipboardData.getData('text/plain'))
+    if (!points) return
+    e.preventDefault()
+    const was = lines[at]!
+    const { selectionStart: from, selectionEnd: to } = e.currentTarget
+    const pasted = withPoints(lines, at, from, to, points)
+    write(pasted.lines)
+    focus(at + points.length - 1, points.at(-1)!.length)
+    undo.current = toast(`Pasted ${points.length} points`, { replaceKey: 'dk-points-paste', action: 'Undo', onAction: () => {
+      const back = withoutPoints(latest.current.text.split('\n'), at, pasted.added, was)
+      if (back) latest.current.onChange!(back.join('\n'))
+      else toast('These points changed again, so they stay as they are.', { replaceKey: 'dk-points-paste' })
+    } })
+  }
   return (
     <ul className={className} ref={list}>
       {lines.map((line, i) => (
         <li key={i}>
           <Textarea bare autoSize rows={1} value={line} placeholder={i === 0 ? 'Add a point' : ''} aria-label={`${label} ${i + 1}`}
             onChange={e => write(lines.map((l, j) => j === i ? e.target.value.replace(/\n/g, ' ') : l))}
+            onPaste={e => paste(e, i)}
             onKeyDown={e => {
               const field = e.currentTarget
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -432,7 +453,7 @@ function TableBody({ slide, editable, set, onOverflow, below, chain }: BodyProps
     return (
       <ContextMenu as={Tag} key={column} {...props} items={() => cellItems(table, act, row, column)}>
         <Textarea bare autoSize rows={1} value={value} aria-label={name} data-cell={cellKey(row, column)} onChange={e => onValue(oneLine(e.target.value))}
-          onKeyDown={e => cellKeyDown(e, table, act, row, column)} />
+          onKeyDown={e => cellKeyDown(e, table, act, row, column)} onPaste={e => cellPaste(e, act, row, column)} />
       </ContextMenu>
     )
   }

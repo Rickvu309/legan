@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, type ComponentProps } from 'react'
+import { useLayoutEffect, useRef, type ClipboardEvent, type ComponentProps } from 'react'
 import type { SlideTable } from '../../../../../shared/index.ts'
 import { toast, type Menu } from '../../../design-system/index.ts'
 import {
-  canAddColumn, canAddRow, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
+  TABLE_COLUMNS, TABLE_ROWS, canAddColumn, canAddRow, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
 } from './tableEdits.ts'
+import { pastedCells, withCells, withoutCells } from './slidePaste.ts'
 import { enterAddsNoLine } from './oneLineKeys.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
@@ -11,6 +12,8 @@ type KeyPress = Parameters<typeof enterAddsNoLine>[0]
 
 export const cellKey = (row: number, column: number) => `${row},${column}`
 const focusCell = (slide: string | undefined, key: string) => requestAnimationFrame(() => document.querySelector<HTMLElement>(`.dk-canvas-wrap [data-table="${slide}"] [data-cell="${key}"]`)?.focus())
+
+const cellsOf = (n: number) => `${n} ${n === 1 ? 'cell' : 'cells'}`
 
 let structure = 0
 let pending: ReturnType<typeof toast>
@@ -37,6 +40,15 @@ export function tableActions(table: SlideTable, setTable: (next: SlideTable) => 
   }
   return {
     edit: save,
+    paste: (text: string, row: number, column: number) => {
+      const cells = pastedCells(text)
+      if (!cells) return false
+      const { table: next, kept, cut } = withCells(table, cells, row, column)
+      write(next, row, column)
+      undoable(cut ? `Pasted ${cellsOf(kept)}. ${cellsOf(cut)} didn’t fit: a table holds up to ${TABLE_ROWS} rows and ${TABLE_COLUMNS} columns.` : `Pasted ${cellsOf(kept)}`,
+        () => write(withoutCells(latest(), next, table), row, column))
+      return true
+    },
     addRow: (at: number, column = 0) => canAddRow(table) && write(withTableRow(table, at), at, column),
     addColumn: (at: number, row = -1) => canAddColumn(table) && write(withTableColumn(table, at), row, at),
     moveRow: (from: number, to: number, column: number) => to >= 0 && to < table.rows.length && write(movedTableRow(table, from, to), to, column),
@@ -100,6 +112,10 @@ export const cellItems = (table: SlideTable, act: Actions, row: number, column: 
 export { enterAddsNoLine, oneLine } from './oneLineKeys.ts'
 
 const rowMoveKey = (e: KeyPress) => e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+
+export const cellPaste = (e: ClipboardEvent, act: Actions, row: number, column: number) => {
+  if (act.paste(e.clipboardData.getData('text/plain'), row, column)) e.preventDefault()
+}
 
 export function cellKeyDown(e: KeyPress, table: SlideTable, act: Actions, row: number, column: number) {
   enterAddsNoLine(e)
