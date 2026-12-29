@@ -33,7 +33,8 @@ async function connected(t: TestContext) {
     return { answer: (await response.json()) as { commands: unknown[]; agents?: string[] }, held: response.headers.get('x-accel-buffering') === 'no' }
   }
   const shown = async () => (await computers.get(accountId, machineId))?.agents.map(({ id }) => id)
-  return { platform, poll, shown }
+  const signedIn = async () => (await computers.signIns(platform.db, accountId)).map(({ agent }) => agent)
+  return { platform, poll, shown, signedIn }
 }
 
 test('a computer that holds back an agent Legan knows hears the list at once, and that agent is not shown yet', async t => {
@@ -45,6 +46,16 @@ test('a computer that holds back an agent Legan knows hears the list at once, an
     assert.equal(held, false)
   }
   assert.deepEqual(await s.shown(), ['claude'])
+})
+
+test('a computer that holds back Grok Build hears at once that Legan knows it, and neither the computer nor its accounts show it yet', async t => {
+  const s = await connected(t)
+  setPollHold(s.platform, 1500, 300)
+  const account = { agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null }
+  const { answer, held } = await s.poll({ accounts: [account], agentsHeld: ['grok'] })
+  assert.ok(answer.agents?.includes('grok'))
+  assert.equal(held, false)
+  assert.deepEqual([await s.shown(), await s.signedIn()], [['claude'], ['claude']])
 })
 
 test('a computer that holds back only agents Legan doesn’t know hears the list when its usual poll ends', async t => {
