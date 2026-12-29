@@ -16,7 +16,8 @@ const PROGRAM = { id: 'grok', name: 'Grok Build', version: '1.0.121' }
 const PLAN = { agent: 'grok', method: 'grok.com', plan: null, label: null, fingerprint: null, mark: null, address: null, expiresAt: null }
 const KEY = { ...PLAN, method: 'api_key' }
 const ONE = { ...PLAN, fingerprint: 'a'.repeat(64) }
-const KEY_TEXT = 'Legan uses Grok Build with a grok.com account, not with an API key yet.'
+const KEY_TEXT = 'Legan uses Grok Build only with a grok.com account for now.'
+const CODEX = { ...PLAN, agent: 'codex', method: 'chatgpt', fingerprint: 'a'.repeat(64) }
 const OTHER = { ...PLAN, fingerprint: 'b'.repeat(64) }
 
 const facts = (agent: 'claude' | 'codex' | 'grok', fingerprint: string | null) => ({ agent, method: AGENTS[agent].planSignIn.method, fingerprint, mark: null, address: null })
@@ -26,10 +27,12 @@ const later = (fingerprint: string | null) => ({ agent: 'later-agent' as 'grok',
 
 async function connected(t: TestContext) {
   let handles: { computers: MachinesHandle; records: WorkspaceHandle } | undefined
+  const endings: string[] = []
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
-    start(_platform, use) {
+    start(platform, use) {
+      platform.outbox.on<{ agent: string; state: string }>('machines.account.ended', async ({ payload }) => void endings.push(`${payload.agent} ${payload.state}`))
       handles = { computers: use(machines), records: use(workspace) }
       handles.computers.workSwitch(async () => null)
       handles.computers.buildGate(async () => null)
@@ -88,7 +91,11 @@ async function connected(t: TestContext) {
   }
   const disconnect = async () => assert.equal((await app.request(`/api/machines/${machineId}/accounts/${await id()}`, { method: 'DELETE', headers })).status, 204)
   const connectedAt = async () => (await records.snapshot(accountId)).records.find(({ collection }) => collection === 'agentAccounts')?.data?.['connectedAt']
-  return { poll, shown, connect, connectedAt, disconnect, signIn, place, issue, granted, redeem, building, computers, accountId }
+  const ended = async () => {
+    await platform.outbox.drain()
+    return endings.splice(0)
+  }
+  return { poll, ended, shown, connect, connectedAt, disconnect, signIn, place, issue, granted, redeem, building, computers, accountId }
 }
 
 test('a Grok Build sign-in without a fingerprint starts no work: it is not connected, has no ready place and gets no grant', async t => {
@@ -237,16 +244,44 @@ test('a running build ends when its account is disconnected, also while the sign
   assert.equal(await beat(), 'account_disconnected')
 })
 
-test('a running build goes on when its sign-in only stops saying which account it is, and no new build starts', async t => {
-  const s = await connected(t)
-  for (const report of [[PLAN], []]) {
+for (const [what, report, expected] of [
+  ['ends when its sign-in stops saying which account it is', [PLAN], 'account_unnamed'],
+  ['goes on while the computer can’t read its sign-in at all', [], 'goes on'],
+] as const) {
+  test(`a running build ${what}, and no new build starts`, async t => {
+    const s = await connected(t)
     await s.poll([ONE])
     const beat = await s.building()
-    await s.poll(report)
-    assert.equal(await beat(), 'goes on', JSON.stringify(report))
+    await s.poll([...report])
+    assert.equal(await beat(), expected)
     const issued = await s.issue()
     assert.equal('reason' in issued && issued.reason, 'account_unnamed')
-  }
+  })
+}
+
+test('work that runs with an account is told once when the sign-in stops saying which account it is, and not when a check fails', async t => {
+  const s = await connected(t)
+  await s.poll([ONE])
+  await s.poll([])
+  assert.deepEqual(await s.ended(), [])
+  await s.poll([PLAN])
+  assert.deepEqual(await s.ended(), ['grok unnamed'])
+  await s.poll([PLAN])
+  await s.poll([])
+  await s.poll([ONE])
+  assert.deepEqual(await s.ended(), [])
+  await s.poll([OTHER])
+  await s.poll([PLAN])
+  assert.deepEqual(await s.ended(), ['grok changed'])
+})
+
+test('work with Codex goes on when its sign-in no longer says which account it is', async t => {
+  const s = await connected(t)
+  const program = { id: 'codex', name: 'Codex', version: '99.0.0' }
+  await s.poll([CODEX], program)
+  await s.poll([{ ...CODEX, fingerprint: null }], program)
+  assert.deepEqual(await s.ended(), [])
+  assert.equal((await s.signIn())?.refusal, null)
 })
 
 test('a sign-in that says later which account it is connects once and asks nobody, also when it was known before', async t => {

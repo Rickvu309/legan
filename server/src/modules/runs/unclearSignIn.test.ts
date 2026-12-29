@@ -6,7 +6,7 @@ import { account, bench, MARK } from './testing/router.ts'
 const NAMED = [account('claude', MARK), account('codex', null)]
 const UNCLEAR = [account('claude', MARK), account('codex', null, { fingerprint: null })]
 const KEY = [account('claude', MARK), account('codex', null, { method: 'api_key', fingerprint: null })]
-const KEY_TEXT = 'Legan uses Codex with a ChatGPT account, not with an API key yet.'
+const KEY_TEXT = 'Legan uses Codex only with a ChatGPT account for now.'
 const TEXT = 'Codex on “laptop” doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.'
 
 async function world(t: TestContext, router: boolean, accounts: unknown[]) {
