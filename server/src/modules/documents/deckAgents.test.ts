@@ -13,12 +13,12 @@ const parts = (prompt: string) => {
 }
 
 test('another agent that may use the slide tools builds and changes a deck with them, under the names it knows', async t => {
-  const { toolPrefix, picturesAtOnce } = AGENTS.codex
+  const { toolPrefix, searchesTools, picturesAtOnce } = AGENTS.codex
   t.after(() => {
-    Object.assign(AGENTS.codex, { toolPrefix, picturesAtOnce })
+    Object.assign(AGENTS.codex, { toolPrefix, searchesTools, picturesAtOnce })
     Object.assign(AGENTS.codex.can, { slideTools: false })
   })
-  Object.assign(AGENTS.codex, { toolPrefix: 'legan__', picturesAtOnce: 5 })
+  Object.assign(AGENTS.codex, { toolPrefix: 'legan__', searchesTools: true, picturesAtOnce: 5 })
   Object.assign(AGENTS.codex.can, { slideTools: true })
 
   const run = await s.start(MESSAGE, { sessionId: 'ses-agents', ...CODEX })
@@ -29,6 +29,7 @@ test('another agent that may use the slide tools builds and changes a deck with 
   assert.match(rules, /the tools whose names start with legan__airdesign/)
   assert.doesNotMatch(rules, /mcp__legan__/)
   assert.equal(rules.split('at most 5 slides in one call').length, 2)
+  assert.equal(rules.split('Search for legan__airdesign once').length, 2)
   assert.ok(request.includes(MESSAGE))
   await s.title(toolsOf(spec), 'Made by another agent')
   await s.finish(spec)
@@ -42,17 +43,17 @@ test('another agent that may use the slide tools builds and changes a deck with 
   assert.equal((await s.painted(`/api/documents/deck-${run.id}/slides`)).slides[0]?.title, 'Changed by another agent')
 })
 
-test('work with no slides gives that agent no tools and no word about pictures', async t => {
+test('work with no slides gives that agent no tools and no word about searching or pictures', async t => {
   t.after(() => {
-    Object.assign(AGENTS.codex, { picturesAtOnce: null })
+    Object.assign(AGENTS.codex, { searchesTools: false, picturesAtOnce: null })
     Object.assign(AGENTS.codex.can, { slideTools: false })
   })
-  Object.assign(AGENTS.codex, { picturesAtOnce: 5 })
+  Object.assign(AGENTS.codex, { searchesTools: true, picturesAtOnce: 5 })
   Object.assign(AGENTS.codex.can, { slideTools: true })
   await s.start('Write a report', { sessionId: 'ses-agents-text', ...CODEX })
   const spec = await s.claim()
   assert.equal(spec.tools, undefined)
-  assert.doesNotMatch(spec.prompt, /pictures of at most/)
+  assert.doesNotMatch(spec.prompt, /pictures of at most|tool search/)
   await s.finish(spec)
 })
 

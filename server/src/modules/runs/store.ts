@@ -33,7 +33,7 @@ import { defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
-import { buildsSlides, picturesRule, toolsNamedFor } from './toolWords.ts'
+import { buildsSlides, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForClosed, waitsForUnknown, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -870,7 +870,7 @@ export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 
   const checks = slides
     ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)] : []
     : agent?.can.documents && row.check_rules ? [reportCheckRules(row.tool ? 'list' : 'reply')] : []
-  const forSlides = slides && buildsSlides(tools) ? [picturesRule(slides.picturesAtOnce)] : []
+  const forSlides = slides && buildsSlides(tools) ? [searchRule(slides), picturesRule(slides.picturesAtOnce)] : []
   const rules = [...checks, ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
   const written = row.prompt.slice(0, end)
   const own = slides ? toolsNamedFor(written, slides.toolPrefix) : written
