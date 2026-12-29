@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { Refused, Revoked, Unreachable, createApi } from './api.mjs'
 import { OWN_KEY, holdsAccountKey } from './account-keys.mjs'
 import { account } from './accounts.mjs'
-import { AGENTS, agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName } from './agents.mjs'
+import { AGENTS, agentFolderProblem, computerName, personalGrants, probeAgents, runProblem, systemName, worksOn } from './agents.mjs'
 import { OLDEST_GROK, grokChecking, grokSettled } from './grok-account.mjs'
 import { grokWallLines } from './grok-wall.mjs'
 import { legan } from './home.mjs'
@@ -28,7 +28,7 @@ import { installLines, repo } from './repos.mjs'
 import { leave, restarts, within } from './restart.mjs'
 import { leganHere, linkCommand, usage } from './command.mjs'
 import { renewLauncher } from './launcher.mjs'
-import { createRunner } from './runner.mjs'
+import { createRunner, KNOWN_EVERYWHERE } from './runner.mjs'
 import { codexLines, sandboxLines } from './sandbox.mjs'
 import { UPDATE_EXIT, createUpdater, goBack, installed, linkKeeper } from './update.mjs'
 import pkg from './package.json' with { type: 'json' }
@@ -369,7 +369,9 @@ const FIXES = {
 
 const outdatedCodex = ({ id, version }) => id === 'codex' ? runProblem({ agent: id, version }) : null
 
-export function agentLines(agents, programs = commands()) {
+const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
+
+export function agentLines(agents, programs = commands(), system = process.platform) {
   const lines = ['claude', 'codex', ...(agents.some(({ id }) => id === 'grok') ? ['grok'] : [])].map(id => {
     const agent = agents.find(a => a.id === id)
     const { name } = AGENTS[id]
@@ -383,7 +385,7 @@ export function agentLines(agents, programs = commands()) {
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
     return `${name}: ready (version ${agent.version}).`
   })
-  if (!agents.some(a => !a.problem)) lines.push('Legan needs Claude Code or Codex ready on this computer to do work here.')
+  if (!agents.some(({ id }) => worksOn(id, system))) lines.push(`Legan needs ${EITHER.format(KNOWN_EVERYWHERE.filter(id => worksOn(id, system)).map(id => AGENTS[id].name))} on this computer to do work here.`)
   return lines
 }
 

@@ -63,7 +63,7 @@ const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ?
 const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
-const KNOWN_EVERYWHERE = ['claude', 'codex']
+export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
