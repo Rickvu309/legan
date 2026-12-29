@@ -59,6 +59,7 @@ export type ClientOptions = {
   log?: (event: string, fields: Data) => void
   snapshot?: PrefetchedSnapshot | null
   cache?: SnapshotStore | null
+  draftOwner?: string
   shared?: boolean | undefined
   onShared?: () => void
   before?: (() => Promise<unknown>) | null
@@ -186,7 +187,7 @@ export function retryWait(online = onOnline) {
   }
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -1647,6 +1648,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   return {
     start,
+    draftOwner,
     keep(make: (queue: Queue) => Keeper): Keeper {
       const made = keeper = make({ server, echoed, pending, pendingByRk, pendingIds, edits, now, index, addPending, dropPending, remember, markDirty, setServer, pendingView, goneAfter, enqueue, flush: () => void flush(), landed: () => { saveCache(); wake() }, onQueue, keyOf, rk, same })
       for (const [entry, outcome] of turnedAway) {

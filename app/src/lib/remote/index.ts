@@ -344,6 +344,7 @@ export async function startRemote({
     defaults: () => freshState(info),
     snapshot,
     cache: copy,
+    draftOwner: key,
     shared: workspace.isShared,
     onShared: () => {
       if (started.status === 'stopped' || workspace!.isShared) return
