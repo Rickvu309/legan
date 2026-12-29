@@ -204,7 +204,7 @@ for (const router of [true, false]) test(`a build does not start with an agent t
   const pick: SourcePick = { source, machine: mine.machineId, model: null, chosen: true }
   shut()
   const held = await platform.db.tx(async tx => (await runs.holdBuilds(tx, owner, owner, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick }])).resolve({ sessionId: 'wo-1', repository: REPO, pick }))
-  assert.equal(held.refused?.reason ?? null, router ? 'agent_not_open' : null)
+  assert.equal(held.refused?.reason, 'agent_not_open')
   await assert.rejects(start({
     startedBy: owner, sessionId: 'wo-1', prompt: 'Build it.', machineId: mine.machineId, agent: 'codex', pick: router ? pick : null,
     work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null } as WorkSpec,

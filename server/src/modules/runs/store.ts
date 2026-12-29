@@ -20,7 +20,7 @@ import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRun
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
-import { askedFirst, asksFirst } from './ownChoice.ts'
+import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
@@ -1265,8 +1265,8 @@ type WaitingRow = RunRow & { given: string[] | null; quote: QuoteSource[] | null
 type Rewrite = { row: WaitingRow; removed: string[]; without: RunId[]; outside: boolean; web: boolean }
 type About = { rewrite?: Rewrite } & Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat'>
 
-export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { sessionId?: string | null; quote?: readonly QuoteSource[] | undefined } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
-export type BuildAsk = { openBuilds?: OpenBuild[]; sessionId: string; repository: string; pick: SourcePick | null }
+export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { starts?: true; sessionId?: string | null; quote?: readonly QuoteSource[] | undefined } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
+export type BuildAsk = { starts?: true; openBuilds?: OpenBuild[]; sessionId: string; repository: string; pick: SourcePick | null }
 type BuildEntries = ReturnType<MachinesHandle['buildEntries']>
 type Looks = {
   pick(asked: SourcePick, person: AccountId): Promise<SourcePick>
@@ -1779,8 +1779,21 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (closed) throw new HttpError(409, closed.reason, closed.text)
   }
 
-  async function resolve(accountId: AccountId, { sessionId, kind, pick: asked, repository, machine: named, ...about }: ResolveAsk, { tx, person = accountId }: { tx?: Tx; person?: AccountId } = {}): Promise<SourceAnswer> {
-    if (!platform.config.router) return NO_CHOICE
+  async function askedAhead(accountId: AccountId, person: AccountId, { pick, starts }: Pick<BuildAsk, 'pick' | 'starts'>, tx?: Tx, signIns = () => machines.signIns(tx ?? db, accountId)): Promise<SourceAnswer> {
+    if (!pick || starts) return NO_CHOICE
+    const [first] = pick.source?.split('/') ?? []
+    const account = first && !isAgent(first) ? (await signIns()).find(signIn => signIn.id === first) : null
+    const agent = account?.agent ?? pick.agent ?? null
+    if (!listedAgent(agent)?.byChoice) return NO_CHOICE
+    const { settings } = await settingsOf(accountId, tx)
+    const refused = await asksFirst(tx ?? db, { accountId, person, settings, door }, agent, pick)
+    if (refused?.reason !== NOT_CHOSEN) return { ...NO_CHOICE, refused: refused && { ...refused, machine: null, account: null } }
+    const { machine = null } = await machines.followed(tx ?? db, accountId, person, pick)
+    return { ...NO_CHOICE, refused: { ...refused, machine, account: account?.id ?? null } }
+  }
+
+  async function resolve(accountId: AccountId, { sessionId, kind, pick: asked, repository, machine: named, starts, ...about }: ResolveAsk, { tx, person = accountId }: { tx?: Tx; person?: AccountId } = {}): Promise<SourceAnswer> {
+    if (!platform.config.router) return kind === 'build' ? askedAhead(accountId, person, { pick: asked ?? null, ...(starts && { starts }) }, tx) : NO_CHOICE
     const builds = kind === 'build' || kind === 'test'
     const computers = await machines.list(accountId, tx)
     const pick = asked && await machines.followed(tx ?? db, accountId, person, asked, computers)
@@ -2750,7 +2763,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (round > 1) platform.log.info('runs.builds_held_again', { accountId, rounds: round })
         return {
           resolve: async ask => {
-            if (!platform.config.router) return NO_CHOICE
+            if (!platform.config.router) return askedAhead(accountId, person, ask, tx, looks.signIns)
             const pick = ask.pick && entries.follow(ask.pick)
             const known = await looks.known()
             const latest = await latestBuildOf(tx, accountId, ask.sessionId)

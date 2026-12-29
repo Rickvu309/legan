@@ -173,7 +173,7 @@ export function createStarts({ platform, records, files, documents, machines, ru
     if (unmerged.length && !asked.anyway) throw new HttpError(409, 'work_order_waits', waitsText(order.key, unmerged))
     const pick = runs.readPick(asked.pick)
     const own = (builds.sessions ?? await runs.buildSessions(tx, accountId, person, [id])).get(id)!
-    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick })
+    const { chosen, refused } = await builds.resolve({ sessionId: own.sessionId, repository, pick, starts: true })
     refuseAtOnce(refused)
     const at = chosen ?? refused ?? asked
     const model = chosen ? chosen.model : refused ? null : asked.model ?? null
