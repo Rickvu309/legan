@@ -2476,7 +2476,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
     const listed = new Set(context.projectFiles.flatMap(f => (leftOut.includes(f) ? [] : f.fileId)))
     const dropped = new Set(asked.flatMap(f => (f.project && !listed.has(f.fileId) && !asked.some(of => `${of.path}.txt` === f.path) ? [f.path, `${f.path}.txt`] : [])))
-    const { inputs, damaged, cutShort } = rewrite ? await withText(accountId, asked.filter(f => !f.project || !dropped.has(f.path)), true) : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }): RunFile => ({ ...file, project: true }))])
+    const selected = rewrite ? asked.filter(f => !f.project || !dropped.has(f.path)) : [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }): RunFile => ({ ...file, project: true }))]
+    const { inputs, damaged, cutShort } = await withText(accountId, selected, !!rewrite)
+    const textLater = inputs.filter(f => f.textLater && !f.path.endsWith('.txt')).map(f => f.path)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
     const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
@@ -2520,6 +2522,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         earlier: session ? [] : said.earlier,
         groundless: said.groundless,
         files: (session && !input.retry ? explicit : inputs).map(f => f.path),
+        textLater,
         earlierFiles: session ? [] : before.map(f => f.path),
         notReadNow: inputs.filter(notRead).map(f => f.path),
         earlierNotRead: before.filter(f => notRead(f) && !inFolder.has(`${f.path}.txt`)).map(f => f.path),

@@ -28,6 +28,7 @@ export type PromptInput = {
   groundless?: number
   files: string[]
   earlierFiles: string[]
+  textLater?: readonly string[]
   notReadNow?: readonly string[]
   earlierNotRead?: readonly string[]
   damaged?: readonly string[]
@@ -86,14 +87,16 @@ const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PD
 
 const HAS_TEXT_COPY = /\.(docx|pptx|xlsx|pdf)$/i
 
-function filesLine({ files, earlierFiles: earlier, notReadNow = [], earlierNotRead = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
+function filesLine({ files, earlierFiles: earlier, textLater = [], notReadNow = [], earlierNotRead = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
+  const current = files.filter(path => !textLater.includes(path) && !textLater.includes(path.replace(/\.txt$/, '')))
   const all = new Set([...files, ...earlier])
   const without = [...notReadNow.filter(f => files.includes(f) && !all.has(`${f}.txt`)), ...earlierNotRead].filter(f => HAS_TEXT_COPY.test(f))
   const copied = (names: readonly string[]) => names.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && all.has(`${f}.txt`)).join(', ')
   const partly = copied(damaged)
   const early = copied(cutShort)
   return [
-    files.length ? `The files for this request are in this folder: ${files.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
+    current.length ? `The files for this request are in this folder: ${current.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
+    textLater.length > 0 && `Legan has now read the text of these files from earlier in this conversation: ${textLater.join(', ')}. Read the copy with the same name and .txt at the end.`,
     earlier.length > 0 && `Files from earlier in this conversation are in this folder too: ${earlier.join(', ')}.`,
     [...all].some(f => TEXT_COPY.test(f) && all.has(f.slice(0, -4))) && COPIES,
     without.length > 0 && `Legan could not read the text of these files right now, so they have no text copy: ${without.join(', ')}. Nothing is known to be wrong with them. Open them yourself.`,

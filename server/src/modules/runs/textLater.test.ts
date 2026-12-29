@@ -13,7 +13,7 @@ const pair = [path, path + '.txt']
 const done = { type: 'done', text: 'First reply', files: [] }
 const paths = (run: RunSpec) => run.inputs.map(file => file.path).toSorted()
 
-async function earlier(t: TestContext, { question = false, privateSource = false, ready = true, upload = false } = {}) {
+async function earlier(t: TestContext, { question = false, privateSource = false, ready = true, upload = false, onTime = false } = {}) {
   const s = await setup()
   const account = newAccount()
   const { token } = await s.pair(account)
@@ -28,10 +28,10 @@ async function earlier(t: TestContext, { question = false, privateSource = false
     await write('documents', 'doc-a', { title: 'Costs', issue: 'NOTE', body: [{ type: 'p', text: 'Draft' }] })
   }
   const close = () => write('issues', 'NOTE', { project: null }, 'patch')
-  const open = t.mock.method(s.platform.files, 'open', () => Readable.from((async function* () { throw new Error('Busy') })()))
+  const open = onTime ? null : t.mock.method(s.platform.files, 'open', () => new Readable({ read() { this.destroy(new Error('Busy')) } }))
   const { id: fileId } = await s.files.put(account, { name: 'report.docx', body, source: upload ? 'upload' : 'channel' })
-  assert.equal((await s.files.text(account, fileId))?.status, 'waiting')
-  open.mock.restore()
+  assert.equal((await s.files.text(account, fileId))?.status, onTime ? 'ok' : 'waiting')
+  open?.mock.restore()
   const send = (more: Partial<StartInput> = {}) => s.start(account, { sessionId: 'ses-report', message: 'Continue', ...more })
   const take = async () => {
     const found = await s.claim(token)
@@ -44,16 +44,16 @@ async function earlier(t: TestContext, { question = false, privateSource = false
   }
   const first = await send({ inputs: [{ fileId, path }], message: 'Read this', sources: privateSource ? ['doc-a'] : [] })
   const run = await take()
-  assert.deepEqual(paths(run), [path])
+  assert.deepEqual(paths(run), onTime ? pair : [path])
   await end(run, question ? { type: 'question', text: 'What next?' } : done)
   const read = async () => {
     s.platform.clock.advance(60_000)
     assert.equal((await s.files.text(account, fileId))?.status, 'ok')
     await s.poll(token)
   }
-  if (ready) await read()
+  if (ready && !onTime) await read()
   const stored = async (id: string) => (await s.platform.db.query<{ inputs: Record<string, unknown>[]; prompt: string; fresh_prompt: string }>('select inputs, prompt, fresh_prompt from runs_runs where id = $1', [id])).rows[0]!
-  return { ...s, account, first, send, take, end, read, close, stored, remove: () => s.files.remove(account, fileId) }
+  return { ...s, account, first, fileId, write, send, take, end, read, close, stored, remove: () => s.files.remove(account, fileId) }
 }
 
 test('the next message shows only what the person attached to it', async t => {
@@ -80,7 +80,6 @@ test('two sends of one message take one copy and leave the earlier prompts and i
   assert.deepEqual(paths(await s.take()), [])
   assert.deepEqual(await s.stored(s.first.id), before)
 })
-
 
 test('a stop before a computer takes the message leaves the copy for the next message', async t => {
   const s = await earlier(t)
@@ -136,4 +135,58 @@ test('two different messages sent together leave one run with the copy', async t
   const results = await Promise.allSettled(['one', 'two'].map(message => s.send({ requestId: message, message })))
   assert.deepEqual(results.map(result => result.status === 'fulfilled' ? 'sent' : result.reason.code).sort(), ['sent', 'session_busy'])
   assert.deepEqual(paths(await s.take()), pair)
+})
+
+test('both prompts name the newly read report as an earlier file', async t => {
+  const s = await earlier(t)
+  const next = await s.send()
+  const run = await s.take()
+  assert.equal(run.resumeSessionId, 'agent-report')
+  for (const prompt of [run.prompt, (await s.stored(next.id)).fresh_prompt]) {
+    assert.match(prompt, /now read.*earlier in this conversation: inputs\/report\.docx\./)
+    assert.doesNotMatch(prompt, /files for this request are.*report/)
+  }
+})
+
+test('an earlier upload keeps the run outside and the web off', async t => {
+  const s = await earlier(t, { upload: true })
+  await s.send()
+  const run = await s.take()
+  assert.deepEqual(paths(run), pair)
+  assert.deepEqual([run.mode, run.web], ['outside', false])
+})
+
+test('the text copy of an earlier channel file carries its outside mark', async t => {
+  const s = await earlier(t)
+  await s.send()
+  const copy = (await s.take()).inputs.find(f => f.path === pair[1])
+  assert.ok(copy)
+  assert.equal((await s.files.meta(s.account, copy.fileId))?.outside, true)
+})
+
+for (const onTime of [true, false]) test(`a project conversation can use the web with an upload first read ${onTime ? 'on time' : 'later'}`, async t => {
+  const s = await earlier(t, { upload: true, onTime })
+  let copy = s.first.inputs.find(file => file.path === pair[1])
+  if (!onTime) {
+    await s.send()
+    const run = await s.take()
+    copy = run.inputs.find(file => file.path === pair[1])
+    await s.end(run)
+  }
+  assert.ok(copy)
+  const file = { id: s.fileId, fileId: s.fileId, name: 'report.docx', usedByLegan: true }
+  await s.write('projects', 'library', { name: 'Library', files: [file] })
+  await s.send({ sessionId: 'ses-project', projectId: 'library' })
+  const next = await s.take()
+  assert.deepEqual(paths(next), pair)
+  assert.equal(next.inputs.find(f => f.path === pair[1])?.fileId, copy.fileId)
+  assert.deepEqual([next.mode, next.web], ['work', true])
+})
+
+test('an answer brings the text of the earlier file', async t => {
+  const s = await earlier(t, { question: true })
+  await s.runs.answer(s.account, s.first.id, { text: 'Summarize' })
+  const run = await s.take()
+  assert.deepEqual(paths(run), pair)
+  assert.match(run.prompt, /now read.*report\.docx/)
 })
