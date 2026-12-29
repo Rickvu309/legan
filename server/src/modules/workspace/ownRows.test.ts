@@ -508,6 +508,11 @@ test('H11 a full settings write keeps personal fields and takes shared fields on
     }
   }
   assert.deepEqual(await plainRows(), before)
+  await send(member, put(member, SETTINGS, { data: { value: { features: { factory: { accountsOnSeen: true } } } } }))
+  await send(owner, put(owner, SETTINGS, { data: { value: shared(true) } }))
+  const factory = async (who: Person) => ((await sync(who).snapshot())[0]!.data!['value'] as ReturnType<typeof shared>).features.factory
+  assert.deepEqual(await factory(member), { enabled: true, accountsOnSeen: true })
+  for (const who of [admin, owner]) assert.deepEqual(await factory(who), { enabled: true })
 })
 
 test('H11 only shared changes advance existing personal settings in snapshots and changes', async t => {
@@ -529,16 +534,17 @@ test('H11 only shared changes advance existing personal settings in snapshots an
   assert.deepEqual((await records.get<string>(owner.id, ...SETTINGS))?.data?.['value'], { ...privateSettings(owner, true), billing: { plan: 'new' } })
 })
 
+const factorySetting = (who: Person, enabled: boolean) => put(who, SETTINGS, { data: { value: shared(enabled) } })
+
 test('H11 a member cannot open the factory in the same batch as their settings write', async t => {
   const { records, member, owner, everybodyJoins, send } = await setup(t)
   await everybodyJoins()
   records.policy('drafts', { owner: 'probe', reads: 'owner', openWhile: settings => (settings as ReturnType<typeof shared>).features.factory.enabled })
-  const save = (who: Person, enabled: boolean) => put(who, SETTINGS, { data: { value: shared(enabled) } })
-  await send(owner, save(owner, false))
+  await send(owner, factorySetting(owner, false))
   const write = () => put(member, ['drafts', 'factory'])
-  assert.deepEqual(statuses((await send(member, save(member, true), write())).results), ['applied', 'refused:switched_off'])
-  await send(owner, save(owner, true))
-  assert.deepEqual(statuses((await send(member, save(member, false), write())).results), ['applied', 'applied'])
+  assert.deepEqual(statuses((await send(member, factorySetting(member, true), write())).results), ['applied', 'refused:switched_off'])
+  await send(owner, factorySetting(owner, true))
+  assert.deepEqual(statuses((await send(member, factorySetting(member, false), write())).results), ['applied', 'applied'])
 })
 
 const bound: Parameters<typeof syncRead>[3] = async (_tx, _scope, batch) => new Map(batch.map(row => [row, { documents: [], allowWithoutDocuments: true }]))
@@ -619,8 +625,8 @@ test('H13 a notice disappears when its document closes and returns on reopening'
 
 test('H13 the Owner retains notices after a member joins', { todo: 'move to main with run sources' }, async t => {
   const { owner, member, join, records, sync } = await setup(t)
-  const { id, mutationId, notice } = runNotice(owner)
-  await records.notify(owner.id, 'server:runs', { id, mutationId, notice })
+  const { id, mutationId, notice: done } = runNotice(owner)
+  await records.notify(owner.id, 'server:runs', { id, mutationId, notice: done })
   const before = inbox(await sync(owner).snapshot())
   assert.equal(before.length, 1)
   await join(member, 'Member')

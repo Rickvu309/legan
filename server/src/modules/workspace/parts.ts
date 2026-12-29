@@ -12,9 +12,9 @@ type Sizes = { known: ReadonlyMap<string, number>; conflicts: ReadonlyMap<string
 const keyOf = (collection: unknown, id: unknown) => `${String(collection)}\0${String(id)}`
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value) ?? '')
 
-const isAddedTo = (rules: ReadonlyMap<string, Policy>) => ({ collection, op }: Mutation): boolean => {
+const isAddedTo = (rules: ReadonlyMap<string, Policy>) => ({ collection, id, op }: Mutation): boolean => {
   const policy = rules.get(collection)
-  return !!policy?.rewrite || (op === 'put' && !!policy?.undeleted)
+  return (collection === 'storeValues' && id === 'settings') || !!policy?.rewrite || (op === 'put' && !!policy?.undeleted)
 }
 
 export function inParts(mutations: readonly Mutation[], { known, conflicts, records }: Sizes, room: number, isLargest: (m: Mutation) => boolean = () => false): Mutation[][] {

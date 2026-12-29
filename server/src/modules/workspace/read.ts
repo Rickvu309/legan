@@ -123,7 +123,8 @@ async function checkedRows(gate: Gate, { person }: Reader, rows: WorkspaceRecord
   const result: { ordinal: number; record: WorkspaceRecord }[] = []
   for (const [ordinal, row] of rows.entries()) {
     const isPersonal = personCollections.includes(row.collection) && !gate.whenRead.has(row.collection)
-    const record = isPersonal || isOwn(row, person) ? row : visible.get(ordinal)
+    if (row.collection === 'inbox' && !isOwn(row, person) && gate.membership.role !== 'Owner') continue
+    const record = isPersonal || isOwn(row, person, 'read') ? row : visible.get(ordinal)
     if (record) result.push({ ordinal, record: row.deleted ? { ...record, data: null } : record })
   }
   return result
@@ -601,7 +602,7 @@ export async function countVersions(q: Queryable, accountId: AccountId, collecti
 
 export type ValueRow<K extends keyof SyncedValues> = { id: K; data: ValueRecord<K> | null; rev: number }
 
-export async function readValue<K extends keyof SyncedValues>(q: Queryable, accountId: AccountId, key: K): Promise<ValueRow<K> | null> {
-  const record = await readOne(q, accountId, 'storeValues', key)
+export async function readValue<K extends keyof SyncedValues>(q: Queryable, accountId: AccountId, key: K, storedId: string = key): Promise<ValueRow<K> | null> {
+  const record = await readOne(q, accountId, 'storeValues', storedId)
   return record ? { id: key, data: record.data as ValueRecord<K> | null, rev: record.rev } : null
 }
