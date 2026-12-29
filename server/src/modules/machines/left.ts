@@ -1,9 +1,10 @@
 import { z } from 'zod'
-import type { DetectedAccount, PlansLeft } from '../../../../shared/index.ts'
+import type { AgentId, DetectedAccount, PlansLeft } from '../../../../shared/index.ts'
+import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
 import type { AccountId } from '../../platform/index.ts'
 import type { Part, PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
-import { sourceKey } from './sources.ts'
+import { PLAN_SIGN_INS, sourceKey } from './sources.ts'
 
 const SAVE_AGAIN_MS = 5 * 60_000
 const OLDEST_MS = 30 * 86_400_000
@@ -11,7 +12,7 @@ const LISTED_MS = 14 * 86_400_000
 const MAX_WINDOWS = 20
 
 const windowSchema = z.object({
-  agent: z.enum(['claude', 'codex']),
+  agent: z.enum(AGENT_IDS),
   window: z.string().regex(/^[a-z0-9_]{1,40}$/),
   used: z.int().min(0).max(100),
   resetsAt: reportedTime.nullable().catch(null),
@@ -30,10 +31,9 @@ export function readableLeft(value: unknown): Reported[] {
 }
 
 type Facts = Pick<DetectedAccount, 'method' | 'mark'>
-type SignIn = { id: string; version: number; agent: 'claude' | 'codex'; facts: Facts }
+type SignIn = { id: string; version: number; agent: AgentId; facts: Facts }
 type Row = SignIn & { source: string; window_name: string; used: number; resets_at: Date | null; reported_at: Date }
 
-const ON_A_PLAN = new Set(['claude.ai', 'chatgpt'])
 const keyOf = ({ facts, ...signIn }: SignIn) => sourceKey({ ...signIn, mark: facts.mark })
 
 export function createLeft({ platform, requireAccount }: PartContext): Part {
@@ -64,7 +64,7 @@ export function createLeft({ platform, requireAccount }: PartContext): Part {
       const { rows } = await tx.query<SignIn>("select id, version, agent, detected as facts from machines_accounts where machine_id = $1 and choice <> 'off' and detected is not null", [machineId])
       const now = clock.now().getTime()
       const windows = left.flatMap(({ agent, window, used, resetsAt, agoMs }) => {
-        const signIn = rows.find(row => row.agent === agent && ON_A_PLAN.has(row.facts.method) && row.facts.mark)
+        const signIn = rows.find(row => row.agent === agent && can(agent, 'planShare') && PLAN_SIGN_INS.has(row.facts.method) && row.facts.mark)
         return signIn ? [{ sign_in_id: signIn.id, source: keyOf(signIn), window_name: window, used, resets_at: resetsAt, reported_at: new Date(now - agoMs) }] : []
       })
       if (!windows.length) return
