@@ -298,6 +298,28 @@ const wholeText = (el: Element) => {
   return range.getBoundingClientRect().width <= room + .01
 }
 
+export const BreadcrumbPhone: Story = {
+  render: () => (
+    <Frame style={{ width: 390, maxWidth: '100%' }}>
+      <Panel title={<Crumbs items={[{ label: 'Router', to: '/router' }, { label: 'Máy tính của Phòng Kinh doanh và Chăm sóc khách hàng khu vực miền Nam' }]} />} />
+    </Frame>
+  ),
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    const c = within(canvasElement)
+    const router = c.getByRole('link', { name: 'Router' })
+    const computer = c.getByText(/^Máy tính/, { selector: '[aria-current=page]' })
+    const head = router.closest('.panel-head')!
+    await expect(wholeText(router)).toBe(true)
+    await expect(computer.clientWidth).toBeGreaterThan(0)
+    await expect(computer.scrollWidth).toBeGreaterThan(computer.clientWidth)
+    await expect(getComputedStyle(computer).textOverflow).toBe('ellipsis')
+    await expect(head.scrollWidth).toBeLessThanOrEqual(head.clientWidth)
+  },
+}
+
+export const BreadcrumbPhoneDark: Story = { ...BreadcrumbPhone, globals: { theme: 'dark' } }
+
 export const BreadcrumbNarrowPanel: Story = {
   name: 'With breadcrumbs, a long parent crumb in a narrow panel inside a wide window shrinks first and leaves the current crumb whole',
   render: () => (

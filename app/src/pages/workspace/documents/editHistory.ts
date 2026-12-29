@@ -38,6 +38,7 @@ function typedPlace(was: Typed, is: Typed): string | null {
 export function createEditHistory<B extends Typed>(now: () => number = Date.now) {
   let past: Step<B>[] = []
   let future: B[][] = []
+  let pasting: 'started' | 'recorded' | null = null
 
   const step = (from: B[][] | Step<B>[], current: B[]): { blocks: B[]; id: string | null } | null => {
     const last = from.pop()
@@ -55,11 +56,17 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
       past = []
       future = []
     },
+    paste(apply: () => void) {
+      const previous = pasting
+      pasting = 'started'
+      try { apply() } finally { pasting = previous }
+    },
     note(before: B[], after: B[], separate = false, composition: number | null = null) {
-      if (sameBlocks(before, after)) return
+      if (pasting === 'recorded' || sameBlocks(before, after)) return
+      if (pasting) pasting = 'recorded'
       const id = onlyChange(before, after)
       const was = before.find(b => b.id === id), is = after.find(b => b.id === id)
-      const place = !separate && was && is ? typedPlace(was, is) : null
+      const place = !pasting && !separate && was && is ? typedPlace(was, is) : null
       const at = now()
       const last = past.at(-1)
       const goesOn = last && (at - last.at < TYPING_PAUSE_MS || (composition !== null && last.composition === composition))
@@ -84,4 +91,20 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
       return forward
     },
   }
+}
+
+type HistoryKey = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'keyCode' | 'isComposing' | 'defaultPrevented'>
+type HistoryInput = Pick<InputEvent, 'inputType' | 'isComposing' | 'defaultPrevented'>
+export type HistoryStep = 'undo' | 'redo'
+
+export function historyAction(event: HistoryKey | HistoryInput, inField: boolean, composing = false, shortcut: HistoryStep | null = null): HistoryStep | 'cancel' | null {
+  if (!inField || event.defaultPrevented) return null
+  if ('inputType' in event) {
+    const step = event.inputType === 'historyUndo' ? 'undo' : event.inputType === 'historyRedo' ? 'redo' : null
+    return step && (composing || event.isComposing || step === shortcut) ? 'cancel' : step
+  }
+  if (event.isComposing || event.keyCode === 229 || !(event.metaKey || event.ctrlKey) || event.altKey) return null
+  const key = event.key.toLowerCase()
+  if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
+  return key === 'y' && !event.shiftKey ? 'redo' : null
 }

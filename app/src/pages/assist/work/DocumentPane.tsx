@@ -34,6 +34,7 @@ type Props = {
   expanded: boolean
   onExpand: (expanded: boolean) => void
   onClose: () => void
+  onGone?: () => void
   narrow?: boolean
   onAskLegan: () => void
   onAskAbout?: (reference: Reference) => void
@@ -109,7 +110,7 @@ function PaneDocument({ doc, building, width, box, surface, history, onHistory, 
   )
 }
 
-export function DocumentPane({ docs, building = null, tab, onTab, expanded, onExpand, onClose, narrow, onAskLegan, onAskAbout, details }: Props) {
+export function DocumentPane({ docs, building = null, tab, onTab, expanded, onExpand, onClose, onGone, narrow, onAskLegan, onAskAbout, details }: Props) {
   const panelId = useId()
   const body = useRef<HTMLDivElement>(null)
   const surface = useRef<Surface>(null)
@@ -118,6 +119,12 @@ export function DocumentPane({ docs, building = null, tab, onTab, expanded, onEx
   const doc = docs.find(d => d.id === tab)
   const making = building?.doc.id ?? null
   const saved = useStore(s => s.documents.some(d => d.id === tab))
+  const selectedDeck = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const previous = selectedDeck.current
+    selectedDeck.current = saved && doc?.kind === 'deck' ? tab : null
+    if (previous && previous !== selectedDeck.current && !getState().documents.some(d => d.id === previous)) onGone?.()
+  }, [saved, doc, tab, onGone])
   useLayoutEffect(() => {
     const selected = document.getElementById(`${panelId}-${tab}`)
     const strip = selected?.parentElement

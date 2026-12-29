@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, Slide } from '../../../../../shared/index.ts'
+import { splitQuote, withQuote } from '../../assist/kit/quote.ts'
 import { sectionOf, slideReference, slideText, textReference, tidyLabel, tidyQuote } from './askAbout.ts'
 
 const BLOCKS: Block[] = [
@@ -50,18 +51,40 @@ test('a very long heading and a very long selection are cut with an ellipsis', (
   assert.ok(quote.endsWith('…'))
 })
 
-test('a slide is labeled by its number and quotes its words', () => {
+test('a slide quotes its words under its number and title', () => {
   const slides = [
     { id: 's1', layout: 'title', title: 'Q3 review', body: 'For the board' },
     { id: 's2', layout: 'chart', title: 'Sales doubled', body: 'Mostly March', source: 'Finance', chart: { label: 'Sales', unit: 'k', series: [{ label: 'Jan', value: 4 }, { label: 'Mar', value: 8 }] } },
     { id: 's3', layout: 'table', title: 'Costs', body: '', table: { columns: ['Item', 'Cost'], rows: [['Rent', '3']] } },
     { id: 's4', layout: 'action', title: '', body: '' },
   ] as Slide[]
-  assert.deepEqual(slideReference(slides, 's1'), { label: 'Slide 1', text: 'Q3 review\nFor the board' })
+  assert.deepEqual(slideReference(slides, 's1'), { label: 'Slide 1: Q3 review', text: 'Q3 review\nFor the board' })
   assert.equal(slideText(slides[1]!), 'Sales doubled\nSales\nJan: 4k\nMar: 8k\nMostly March\nFinance')
   assert.equal(slideText(slides[2]!), 'Costs\nItem | Cost\nRent | 3')
   assert.deepEqual(slideReference(slides, 's4'), { label: 'Slide 4', text: '' })
   assert.equal(slideReference(slides, 'gone'), null)
+})
+
+const slide = (id: string, title: string): Slide => ({ id, title, layout: 'title', body: 'March', notes: '', source: '' })
+
+test('a slide is named by its number and its title, and by its number alone when it has no title', () => {
+  const slides = [slide('a', ''), slide('b', '   '), slide('c', ' Sales   doubled ')]
+  assert.equal(slideReference(slides, 'a')?.label, 'Slide 1')
+  assert.equal(slideReference(slides, 'b')?.label, 'Slide 2')
+  assert.equal(slideReference(slides, 'c')?.label, 'Slide 3: Sales doubled')
+})
+
+test("a very long slide title is cut, and the slide's number stays", () => {
+  const title = 'x'.repeat(109)
+  assert.equal(slideReference([slide('a', title + '🙏 and more')], 'a')?.label, `Slide 1: ${title}…`)
+})
+
+test('a quoted slide keeps its words and question when its title contains stars and a line break', () => {
+  const quote = slideReference([slide('a', 'Sales **doubled**\nin March')], 'a')
+  assert.deepEqual(splitQuote(withQuote(quote, 'Why?')), {
+    quote: { label: 'Slide 1: Sales *doubled* in March', text: 'Sales **doubled**\nin March\nMarch' },
+    message: 'Why?',
+  })
 })
 
 test('a long quote or heading is cut between characters, never inside an emoji', () => {

@@ -305,6 +305,18 @@ export const SettingsImportRetry: Story = {
   },
 }
 
+export const SettingsImportRowNumbers: Story = {
+  ...page('/settings/import'),
+  name: 'Import, a skipped row has its number from the spreadsheet, empty rows counted',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['\nTitle,Team\n\nWrite a brief,NONE\n,ADV'], 'briefs.csv', { type: 'text/csv' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Review skipped rows' }))
+    await c.findByText('Unknown team')
+    await expect([...canvasElement.querySelectorAll('.s-rrow')].map(row => row.textContent)).toEqual(['4Write a briefUnknown team', '5UntitledMissing title'])
+  },
+}
+
 export const SettingsImportCreationDates: Story = {
   ...page('/settings/import/map', {
     setup: () => {

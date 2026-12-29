@@ -291,11 +291,12 @@ export const PointAskDeckSlide = workStory('Point and ask, a deck slide', { docs
   await waitFor(() => expect(p.getByRole('listbox', { name: 'Slides' })).toBeVisible())
   await userEvent.click(p.getByRole('button', { name: 'Ask Legan about slide 1' }))
   const slide = getState().documents.find(d => d.id === 'deck-run-1')!.slides![0]!
-  const call = await sendAsk(c, 'Slide 1')
-  await expect(call.message.startsWith(`> **Slide 1**\n> ${slide.title.trim()}`)).toBe(true)
+  const label = `Slide 1: ${slide.title.trim()}`
+  const call = await sendAsk(c, label)
+  await expect(call.message.startsWith(`> **${label}**\n> ${slide.title.trim()}`)).toBe(true)
   await expect(call.message.endsWith('\n\nMake this shorter')).toBe(true)
   await expect(call.documentId).toBe('deck-run-1')
-  await landSent(c, call.message, 'Slide 1')
+  await landSent(c, call.message, label)
 })
 
 export const PointAskEmptySlide = workStory('Point and ask, an empty slide in the outline', { docs: ['doc-ask-1', 'deck-run-1'], emptySlide: true, view: { deck: 'reading' } }, async ({ canvasElement }) => {

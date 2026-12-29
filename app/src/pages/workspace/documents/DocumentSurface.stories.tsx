@@ -785,6 +785,33 @@ export const ReviewGrownCallout: Story = {
   },
 }
 
+const COSTS = 'costs-table'
+const costs = (chairs: string): Block => ({ id: 'costs', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', chairs]] })
+function addCosts() {
+  addFieldNotes(COSTS)
+  update(s => ({
+    documents: s.documents.map(d => d.id !== COSTS ? d : {
+      ...d, body: [costs('8.200.000 đ')], revision: 2,
+      revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', body: [costs('8.200.000 đ')] }, { ...d.revisions![0]!, body: [costs('7.500.000 đ')] }],
+    }),
+    documentVersions: [summary(COSTS, 1), summary(COSTS, 2, { reason: 'agent', run: 'run-costs-1', by: 'legan' })],
+  }))
+  requestReview(COSTS, 2)
+}
+
+export const ReviewTableAmount: Story = {
+  name: 'Changes after a run, one new amount in a table is one change and is lit in its cell',
+  beforeEach: forget(COSTS),
+  render: () => <Start setup={addCosts}><Surface id={COSTS} /></Start>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const bar = await c.findByRole('toolbar', { name: 'Review changes' })
+    await waitFor(() => expect(bar).toHaveTextContent('1 of 1'))
+    await expect(c.queryByRole('button', { name: /^Removed/ }), 'the table is not shown as removed').toBeNull()
+    await expect([...CSS.highlights.get('ws-review-ins')!].map(range => range.toString())).toEqual(['8.200.000'])
+  },
+}
+
 const LONG_TITLE = 'Báo cáo thẩm định thị trường cà phê đóng chai tại TP. Hồ Chí Minh quý I năm 2027'
 export const LongTitleFillsColumn: Story = {
   name: 'Reading, a long title runs the full width of the text',

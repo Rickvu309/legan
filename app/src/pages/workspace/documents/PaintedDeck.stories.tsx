@@ -54,7 +54,7 @@ export const Opened: Story = {
     await expect(canvas.getByRole('note', { name: 'Slide 2 speaker notes' })).toHaveTextContent('Revenue was under budget in all five')
     for (const name of ['New slide', 'Duplicate slide', 'Delete slide', 'Save version', /^Layout: /]) await expect(canvas.queryByRole('button', { name })).toBeNull()
     await userEvent.click(canvas.getByRole('button', { name: 'Ask Legan about slide 2' }))
-    await waitFor(() => expect(screen.getByRole('group', { name: 'Asking about' })).toHaveTextContent('Slide 2'))
+    await waitFor(() => expect(screen.getByRole('group', { name: 'Asking about' })).toHaveTextContent(SECOND))
   },
 }
 
@@ -190,7 +190,7 @@ const refused = (code: string, line: string, button: string | null): Story => {
 
 export const DownloadTooLarge = refused('document_too_large', 'Too large to download', 'How to split it')
 export const DeckTooLargeForPowerPoint = refused('deck_too_large', 'Too large for PowerPoint', 'Download PDF')
-export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'How to split it')
+export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'Try again')
 export const DownloadNotMade = refused('file_not_made', 'Couldn’t make the file', 'Try again')
 export const DownloadBusy = refused('files_busy', 'Busy. Try again in a minute.', null)
 

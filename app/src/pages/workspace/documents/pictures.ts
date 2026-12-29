@@ -12,6 +12,12 @@ export const isWaiting = (block: Held): boolean => block.type === 'picture' && !
 
 export const sentOf = <B extends Held>(blocks: B[]): B[] => (blocks.some(isWaiting) ? blocks.filter(block => !isWaiting(block)) : blocks)
 
+type Sending = { state: 'uploading' | 'failed' | 'done'; again: boolean }
+export const isUnkept = (blocks: readonly Held[], uploads: Readonly<Record<string, Sending>>): boolean => blocks.some(block => {
+  const upload = isWaiting(block) && uploads[block.id]
+  return !!upload && (upload.state !== 'failed' || upload.again)
+})
+
 export function withWaiting<B extends Held>(next: B[], now: readonly B[]): B[] {
   const has = new Set(next.map(block => block.id))
   const missing = now.filter(block => isWaiting(block) && !has.has(block.id))

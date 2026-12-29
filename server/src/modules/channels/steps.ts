@@ -41,6 +41,7 @@ const NOT_OPENED = 'Legan could not open the document just now. Send your messag
 
 const reasonFor = (error: unknown, attempt: number): string | undefined => {
   if (!(error instanceof HttpError)) return undefined
+  if (error.code === 'document_open_timeout' && attempt >= START_ATTEMPTS) return 'It took too long to open the document. Send your message again. If it happens again, split the document in two.'
   return error.code === 'document_not_ready' && attempt >= START_ATTEMPTS ? NOT_OPENED : REASONS.get(error.code)
 }
 
@@ -263,7 +264,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
     const startedFrom = await addressOf(last)
     let run: RunView | null = null
     const held = await whenHeld(accountId)
-    const { sources, chosen, missing } = await conversation.documentsForWork(accountId, ids, !!quoted.length)
+    const { sources, chosen, tooLong, missing } = await conversation.documentsForWork(accountId, ids, !!quoted.length)
     let again: string | null = null
     if (latest?.runId && (latest.state === 'failed' || latest.state === 'stopped') && ids.length === 1 && !chosen && words && !quoted.length) {
       const inbound = (await db.query<{ channel: string; received_at: Date }>("select channel, received_at from channels_inbound where account_id = $1 and id = $2 and kind = 'reply' and continues_item_id = $3", [accountId, last, workItemId])).rows[0]
@@ -275,7 +276,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
       if (latest?.runId && latest.state === 'waiting_input') {
         try {
           const isBuild = !!(await work.get(accountId, latest.runId as RunView['id']))?.work
-          run = await work.answer(accountId, latest.runId as RunView['id'], { startedBy: person, text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources: isBuild ? [] : sources, ...(chosen && { chosen }) })
+          run = await work.answer(accountId, latest.runId as RunView['id'], { startedBy: person, text: text || FILES_ONLY, quoted, answer: await answered(accountId, latest.runId, mails), requestId: key, whenHeld: held, startedFrom, inputs, sources: isBuild ? [] : sources, tooLong, ...(chosen && { chosen }) })
         } catch (error) {
           if (!(error instanceof HttpError) || error.status !== 409) throw error
         }
@@ -292,6 +293,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
         whenHeld: held,
         kind: 'message',
         sources,
+        tooLong,
         ...(chosen && { chosen }),
         ...(!mayChange && { chosen: [] }),
         startedFrom,

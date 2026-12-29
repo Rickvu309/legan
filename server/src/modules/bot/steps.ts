@@ -1,7 +1,7 @@
 import { nfc } from '../../platform/whole.ts'
 import { newId, ToolRefused, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
-import type { RunsHandle } from '../runs/index.ts'
+import type { RunsHandle, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Shown } from './documentIds.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
@@ -36,7 +36,7 @@ type Place = { turnId: string; channel: string; belongsTo: string | null }
 export type Steps = {
   plainAnswer(tx: Tx, accountId: AccountId, turnId: string, answering: readonly { id: string; text: string }[]): Promise<{ message: string; question: string } | null>
   propose(tx: Tx, accountId: AccountId, turnId: string, item: string | null, messages: readonly string[], change?: string): Promise<string>
-  documentsForWork(accountId: AccountId, keys: string[], quoted: boolean): Promise<{ sources: string[]; chosen: string[] | null; missing?: (tx: Tx, actual: string[]) => Promise<void> }>
+  documentsForWork(accountId: AccountId, keys: string[], quoted: boolean): Promise<{ sources: string[]; chosen: string[] | null; tooLong: NonNullable<StartInput['tooLong']>; missing?: (tx: Tx, actual: string[]) => Promise<void> }>
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
   drop(tx: Tx, accountId: AccountId, turnId: string): Promise<Dropped[]>
   dropUnhanded(tx: Tx, accountId: AccountId, turnId: string): Promise<void>
@@ -255,7 +255,9 @@ async function changeableDocuments(records: Pick<WorkspaceHandle, 'list' | 'know
   return going.filter(id => byId.includes(id) || only(titles.get(id)))
 }
 
-async function documentsIn(records: Pick<WorkspaceHandle, 'list'>, q: Queryable, accountId: AccountId, rows: readonly Pick<Agreed, 'text' | 'opened'>[]): Promise<string[]> {
+const documentsIn = async (...asked: Parameters<typeof fittingDocuments>): Promise<string[]> => (await fittingDocuments(...asked)).going
+
+async function fittingDocuments(records: Pick<WorkspaceHandle, 'list'>, q: Queryable, accountId: AccountId, rows: readonly Pick<Agreed, 'text' | 'opened'>[]): Promise<{ going: string[]; tooLong: string[] }> {
   const unopened = rows.flatMap(({ text, opened }) => (opened.length ? [] : idsIn(text)))
   const known = new Set(unopened.length ? (await records.list(accountId, 'documents', { ids: unopened, fields: [], tx: q })).map(({ id }) => id) : [])
   const agreed = [...new Set(rows.flatMap(({ text, opened }) => {
@@ -266,12 +268,13 @@ async function documentsIn(records: Pick<WorkspaceHandle, 'list'>, q: Queryable,
   }))]
   const chars = new Map(agreed.length ? (await records.list(accountId, 'documents', { ids: agreed, fields: ['body'], tx: q })).map(({ id, data }) => [id, charsIn(data?.['body'])]) : [])
   let left = MOST_DOCUMENT_CHARS
-  return agreed.filter(id => {
+  const going = agreed.filter(id => {
     const wanted = chars.get(id) ?? 0
     if (wanted > left) return false
     left -= wanted
     return true
   })
+  return { going, tooLong: agreed.filter(id => !going.includes(id)) }
 }
 
 async function isRecalled(q: Queryable, accountId: AccountId, key: string): Promise<boolean> {
@@ -472,7 +475,9 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     async documentsForWork(accountId, keys, hasQuote) {
       return db.tx(async tx => {
         const proposals = await agreedProposals(tx, accountId, keys)
-        const sources = await documentsIn(records, tx, accountId, proposals)
+        const { going: sources, tooLong: unread } = await fittingDocuments(records, tx, accountId, proposals)
+        const readable = await readableDocuments({ records, documents: written }, tx, accountId, unread, { fields: ['title', 'source', 'outside'], tx })
+        const tooLong = unread.flatMap(id => readable.filter(({ doc }) => doc.id === id).map(({ doc, outside }) => ({ id, title: safeTitle(doc.title ?? ''), outside })))
         const chosen = await changeableDocuments(records, tx, accountId, proposals, sources)
         const { rows: taken } = await tx.query<Pick<Step, 'changes' | 'reads'> & { id: string; item_id: string | null; entries: string[]; channel: string }>(
           `select s.id, ${CHANGES}, s.item_id, array_agg(e.id order by e.seq) as entries, max(e.channel) as channel
@@ -485,7 +490,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
           const reading = hasQuote || proposals.length ? [] : taken.filter(({ reads }) => reads)
           const doc = reading.length ? await documentNamed(tx, accountId, reading.flatMap(({ entries }) => entries)) : null
           const item = reading.find(({ item_id: id }) => id)?.item_id ?? null
-          return { sources: doc && !(await ownDocuments(tx, accountId, item)).includes(doc.id) ? [...sources, doc.id] : sources, chosen }
+          return { sources: doc && !(await ownDocuments(tx, accountId, item)).includes(doc.id) ? [...sources, doc.id] : sources, chosen, tooLong }
         }
         const named = new Set<string>()
         const own = new Set<string>()
@@ -496,7 +501,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         }
         const ids = named.size === 1 ? [...named] : []
         const leftOf = (actual: string[]) => rows.find(({ changes }) => !own.has(changes) && !actual.includes(changes))
-        return { sources: [...sources, ...ids], chosen: chosen ?? (ids.length || leftOf([]) ? ids : null), missing: async (q: Tx, actual: string[]) => {
+        return { sources: [...sources, ...ids], chosen: chosen ?? (ids.length || leftOf([]) ? ids : null), tooLong, missing: async (q: Tx, actual: string[]) => {
           const left = leftOf(actual)
           if (left) await voice.say(q, accountId, { key: `step:${step.id}:missing`, channel: step.channel, text: await whyLeft(q, accountId, left.item_id, left.changes), ownOnly: true })
         } }

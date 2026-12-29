@@ -325,7 +325,7 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
 
 function contentKey(b: Block | Draft): string {
   const { id: _id, by: _by, ...rest } = b as Block
-  return JSON.stringify(canonical(rest as Draft))
+  return nfc(JSON.stringify(canonical(rest as Draft)))
 }
 
 export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOptions = {}): Result<DocumentBody> {
@@ -368,7 +368,11 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   })
   const blocks = walk.out.map(draft => {
     const match = pool.get(contentKey(draft))?.shift()
-    if (match) return { id: match.id, ...draft, ...(match.by !== undefined ? { by: match.by } : {}) } as Block
+    if (match?.type === 'ol' && draft.type === 'ol') {
+      const { start: _start, ...kept } = match
+      return { ...kept, ...(draft.start && { start: draft.start }) }
+    }
+    if (match) return match
     const id = fresh()
     taken.add(id)
     return { id, ...draft, ...(options.by !== undefined ? { by: options.by } : {}) } as Block

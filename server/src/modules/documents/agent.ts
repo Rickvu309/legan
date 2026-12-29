@@ -213,6 +213,7 @@ function existingRules(holder: Holder, kind: DocumentKind, title: string): strin
     kind === 'document' && `Its title ${quote(title)} is kept apart: report.md holds only the body, so do not add the title as a heading and do not mention that it is not there.`,
     kind === 'deck' ? `${nameRule(title, name, DECK_NAME_PLACE)} ${DECK_NAME_ONLY}` : nameRule(title, name, 'at the top of the document'),
     `In your reply, call it ${kind === 'deck' ? 'the slides' : 'the document'}, never ${name}: the person sees it in Legan as a ${noun(kind)} they can open and edit, not as a file.`,
+    `Earlier versions of ${called(kind)} are not in this folder. If the person asks for one back, do not try to rebuild it in ${name}, do not write it again from memory, and tell them that they can restore it in Legan, from Version history in Document options.`,
     PDF_RULES[kind],
     OTHER_PDF,
     agentInstructions(kind),
@@ -317,7 +318,8 @@ export const fileText = async (content: Exclude<VersionContent, { design: unknow
 
 export function notOpened(error: unknown): unknown {
   if (!(error instanceof ConvertError)) return error
-  return error.reason === OVER_LIMIT || error.reason === TIMEOUT
+  if (error.reason === TIMEOUT) return new HttpError(503, 'document_open_timeout', 'It took too long to open this document. Try again. If it happens again, split it into two documents.')
+  return error.reason === OVER_LIMIT
     ? new HttpError(422, 'document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.')
     : new HttpError(503, 'document_not_ready', 'Legan could not open this document. Try again.')
 }
