@@ -257,7 +257,7 @@ export const DeckNewChartHasNoNumbers: Story = {
     await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 1 label' })).toHaveFocus())
     await userEvent.keyboard('Jan{Tab}{Control>}a{/Control}820{Enter}')
     await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 2 label' })).toHaveFocus())
-    await userEvent.keyboard('Feb{Tab}{Control>}a{/Control}1.010')
+    await userEvent.keyboard('Feb{Tab}{Control>}a{/Control}1,010')
     await expect(added()!.chart!.series).toEqual([{ label: 'Jan', value: 820 }, { label: 'Feb', value: 1010 }])
     await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
     await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 1 value' })).toHaveFocus())
