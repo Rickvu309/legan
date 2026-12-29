@@ -7,6 +7,7 @@ import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
 import { answersAtOnce, slowAnswers } from '../attempts/samples.ts'
+import { nowMs } from '../kit/clock.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { explain } from '../target/target.ts'
 
@@ -227,8 +228,44 @@ export const NotListedYet: Story = {
   },
 }
 
+const limited = (error: string, elapsed: number) => page('/work-order/WO-1', {
+  setup: () => {
+    const endedAt = new Date(nowMs() - elapsed * 60000).toISOString()
+    setup({ stage: 'delivery_failed', delivery: { state: 'failed', reason: 'pull_request_refused', error, endedAt } })()
+  },
+})
+const taken = "GitHub took the pull request. GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+
+export const LimitAhead: Story = {
+  ...limited(taken, 2),
+  name: 'GitHub took the pull request and the page says when to deliver again',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText(/^GitHub took the pull request\. The GitHub account on Studio Mac can’t send more requests until .*\d+:\d\d.*\. Deliver again after that\.$/)).toBeVisible()
+  },
+}
+
+export const LimitPassed: Story = {
+  ...limited(taken, 25),
+  name: 'GitHub took the pull request and the reset time has passed',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan couldn’t confirm the pull request')).toBeVisible()
+    await expect(canvas.getByText('GitHub took the pull request. GitHub’s hourly limit was used up, and was due to reset by now. Deliver again.')).toBeVisible()
+  },
+}
+
+export const LimitAfterHour: Story = {
+  ...limited("GitHub's hourly limit is used up. Wait up to an hour, then try again.", 65),
+  name: 'An hour has passed without a specific reset time',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('GitHub’s hourly limit was used up')).toBeVisible()
+    await expect(canvas.getByText('It was due to reset by now. Deliver again.')).toBeVisible()
+  },
+}
+
 export const HourlyLimit: Story = {
-  ...failed('pull_request_refused', 'GitHub couldn\'t answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.'),
+  ...limited('GitHub couldn\'t answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.', 2),
   name: 'Delivery failed: GitHub’s hourly limit is used up, so the page says to wait',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)

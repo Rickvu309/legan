@@ -71,7 +71,7 @@ function pullAnswer(error: string | null) {
   const limit = /^(GitHub took the pull request\. )?GitHub's hourly limit is used up\. Wait up to (?:an hour|(\d{1,2}) minutes?), then try again\.$/.exec(error ?? '')
   if (limit || /\bAPI rate limit (?:already )?exceeded\b/i.test(error ?? '')) {
     const title = limit?.[1] ? 'Legan couldn’t confirm the pull request' : 'GitHub’s hourly limit is used up'
-    return { title, uncertain: true, hourly: true, minutes: Number(limit?.[2]) }
+    return { title, uncertain: true, hourly: true, prefix: limit?.[1] ?? '', minutes: limit?.[2] ? Number(limit[2]) : undefined }
   }
   if (!error || error.startsWith(REFUSED)) return { title: 'GitHub refused the pull request', uncertain: false }
   if (error.startsWith("The account signed in to gh on this computer can't see ") || /^\S+\/\S+ has no branch on GitHub yet,/.test(error)) return { title: UNFINISHED, uncertain: false }
@@ -136,13 +136,16 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
 
 export function failureWords({ reason, error, pullRequest, endedAt }: Failure, place: Place): FailureWords {
   if (reason === 'pull_request_refused') {
-    const { title, hourly, minutes } = pullAnswer(error)
+    const { title, hourly, minutes, prefix } = pullAnswer(error)
     if (!hourly) return { title, text: sentence(after(error, REFUSED)) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }
-    const reset = Date.parse(endedAt ?? '') + minutes * 60000
-    if (reset <= nowMs()) return { title, text: 'The limit was due to reset. Deliver again now.', act: 'deliver' }
-    const time = reset && whenText(new Date(reset).toISOString(), { mid: true })
+    const reset = Date.parse(endedAt ?? '') + (minutes ?? 60) * 60000
+    if (reset <= nowMs()) {
+      if (prefix) return { title, text: 'GitHub took the pull request. GitHub’s hourly limit was used up, and was due to reset by now. Deliver again.', act: 'deliver' }
+      return { title: 'GitHub’s hourly limit was used up', text: 'It was due to reset by now. Deliver again.', act: 'deliver' }
+    }
+    const time = minutes !== undefined && Number.isFinite(reset) && whenText(new Date(Math.ceil(reset / 60000) * 60000).toISOString(), { mid: true })
     const text = `The GitHub account on ${place.computer} can’t send more requests ${time ? `until ${time}. Deliver again after that.` : 'for now. Wait up to an hour, then deliver again.'}`
-    return { title, text, act: 'deliver' }
+    return { title, text: prefix + text, act: 'deliver' }
   }
   const known = reason && Object.hasOwn(WORDS, reason) ? WORDS[reason] : undefined
   return known?.(place, error, pullRequest) ?? { title: UNFINISHED, text: joined(error ?? '', NOT_KNOWN), act: 'deliver' }
