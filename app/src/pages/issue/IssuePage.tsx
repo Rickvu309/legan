@@ -19,7 +19,7 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime, useSessionOrPending } from '../assist/SessionView.tsx'
@@ -848,6 +848,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
   const outside = isSaidByOther(c, useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))), meId)
   const session = useSessionOrPending(thread?.id)
+  const replied = useStore(s => !!thread?.id && !!pendingOf(s, thread.id)?.tried?.some(attempt => attempt.added))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
   const replies = c.replies || []
   const [editing, setEditing] = useState<string | null>(null)
@@ -922,7 +923,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
             <div className="rp ses-threaded">
               <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
-              <SessionBody session={session} skipFirstPrompt />
+              <SessionBody session={session} skipFirstPrompt={!replied} />
             </div>
           )}
         </div>
