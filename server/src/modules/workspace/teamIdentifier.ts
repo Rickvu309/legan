@@ -36,7 +36,7 @@ type Lookup = ReturnType<typeof lookupIn>
 export function teamIdentifiersIn(lookup: Lookup, initial: Awaited<ReturnType<Lookup>> | null) {
   let claims = initial
   return async (team: string, identifier: unknown, stored: unknown) => {
-    if (identifier === undefined || identifier === '') return null
+    if (identifier === undefined || identifier === null || identifier === '') return null
     if (typeof identifier !== 'string') return isDeepStrictEqual(identifier, stored) ? null : 'forbidden' as const
     const key = identifier.toUpperCase()
     if (typeof stored === 'string' && stored.toUpperCase() === key) return null

@@ -288,3 +288,17 @@ test('a chain of one hundred renames reads issue prefixes once', async t => {
   assert.equal(results.filter(result => result.status === 'applied').length, 100)
   assert.equal(reads, 1)
 })
+
+test('a new team can have a null identifier', async t => {
+  const s = await setup(t)
+  const answer = await s.one(s.member, 'put', 'teams', 'new', { ...team('', 'open', s.member), key: null })
+  assert.equal(answer.status, 'applied')
+  assert.equal((await s.stored('new', 'teams'))?.data?.['key'], null)
+})
+
+test('a team can clear its identifier with a null patch', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.owner, ['patch', 'teams', 'open', { key: null }], ['put', 'teams', 'new', team('OPS', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status), ['applied', 'applied'])
+  assert.equal((await s.stored('open', 'teams'))?.data?.['key'], null)
+})
