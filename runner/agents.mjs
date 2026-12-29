@@ -17,7 +17,7 @@ import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { openGrokHome } from './grok-home.mjs'
 import { NOT_CHECKED, keptAnswer, keptTrouble } from './grok-session.mjs'
-import { createGrokParser } from './grok-json.mjs'
+import { createGrokParser, grokTrouble } from './grok-json.mjs'
 import { grokPrompt } from './grok-prompt.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { hiding, redact } from './redact.mjs'
@@ -115,12 +115,14 @@ async function grokReach({ command, cwd, sessionId, web, closed, signal }) {
   return { newSession, env, fence, close, place }
 }
 
-const grokParser = ({ source, ...options }) => createGrokParser({ ...options, reasonOf: message => grokReason(message, { source }) })
+const grokParser = ({ source, ...options }) => createGrokParser({ ...options, source, reasonOf: message => grokReason(message, { source }) })
 
 const GROK_UNHELD = {
   words: /^(?:warning: Deny rule .* matches no path|Error: --deny )/m,
   failure: { error: 'Legan can’t keep Grok Build inside the folder of this work on this computer, so Legan stopped the work. Choose another agent.', reason: 'sandbox_unavailable' },
 }
+
+const GROK_SHUT_OUT = 'Grok Build couldn’t write files in the folder of this work. Start the work again. If it happens again, choose another agent.'
 
 const GROK_GOES_ON = {
   prompt: 'Your last answer in this conversation was cut off, and you have been started again. The request above, your finished steps and the files in this folder all stand. Only the sentence you were writing is lost. Look at what is done, do not do any of it a second time, and finish the request. If a step may have changed something outside this folder, read how it is now before you do it again. Do not mention the break, unless you can’t tell whether a step was done. Then say which one.',
@@ -143,7 +145,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, silentMs: 15 * 60 * 1000 },
+  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, silentMs: 15 * 60 * 1000 },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')

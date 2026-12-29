@@ -714,7 +714,7 @@ export function createRunner({
   }
 
   async function spawnAgent(run, before = null) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, silentMs: mostSilentMs } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, silentMs: mostSilentMs } = AGENTS[run.agent]
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
     const sessionId = again ? run.sessionId : run.resumeSessionId
@@ -923,15 +923,20 @@ export function createRunner({
         const asked = { type: 'question', text: question }
         if (question && !run.seen?.commit) return dispatch(run, { type: 'ended', event: asked })
         run.outcome = question ? asked : outcome
+        if (shutOut && !run.chat && !run.closed && parse.shutOut()) run.unwritten = shutOut
         return dispatch(run, { type: 'finished' })
       }
-      const error = (!outcome?.reason && outer?.trouble?.()) || (outcome?.error ?? (stderr.trim().split('\n').at(-1) || `${name} exited with code ${code} before it finished.`))
-      const refused = agentEnded(run, error, source)
+      const last = stderr.trim().split('\n').at(-1)
+      const raw = parse.trouble?.() ?? (saidAtLast && !outcome && last ? last : null)
+      if (raw && limit === undefined) log(`run ${run.id}: ${name} ended with an error: ${errorLine(raw, { secrets, home: home.home })}`)
+      const shown = !outcome && raw && saidAtLast(raw, !!source)
+      const error = (!outcome?.reason && outer?.trouble?.()) || (outcome?.error ?? (shown?.error || last || `${name} exited with code ${code} before it finished.`))
+      const refused = agentEnded(run, raw ?? error, source)
       if (run.draft) return deliverDraft(run)
-      run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
-      const known = run.gone || run.overdue || refused || outcome?.reason
+      run.gone = conversationGone(run.resumeSessionId, `${raw ?? outcome?.error ?? ''}\n${stderr}`)
+      const known = run.gone || run.overdue || refused || outcome?.reason || shown?.reason
       if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? checkWords(run).notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', ...(shown?.reason && { reason: shown.reason, ...(shown.limit && { limit: shown.limit }) }), error: run.overdue ? checkWords(run).notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 
@@ -1076,6 +1081,10 @@ export function createRunner({
       for (const path of skipped) log(`run ${run.id}: ${path} is over 50 MB, so it stays on this computer.`)
       if (reused) log(`run ${run.id}: ${reused} of ${changed.length} files went up before the agent had closed.`)
       run.names = changed.map(({ path }) => path)
+      if (run.unwritten && !changed.length && !skipped.length) {
+        const { text: _text, ...spent } = run.outcome
+        return dispatch(run, { type: 'uploaded', event: { ...spent, type: 'failed', error: run.unwritten } })
+      }
       dispatch(run, { type: 'uploaded', event: { ...run.outcome, files, ...read } })
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
