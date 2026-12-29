@@ -51,7 +51,7 @@ export function ImportWorker() {
         issues: [...issues, ...state.issues],
         importJob: { ...result, created: issues.length, status: 'done', finished: stamped(FINISHED) },
       })
-      logAudit(job.startedBy, `Imported ${issues.length} issues from ${job.file}`)
+      logAudit(job.startedBy, `Imported ${issues.length} ${issues.length === 1 ? 'issue' : 'issues'} from ${job.file}`)
       toast('Import complete', { action: 'View results', onAction: () => navigate('/settings/import/results') })
     }, 350)
     return () => clearTimeout(timer)

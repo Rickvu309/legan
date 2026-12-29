@@ -8,18 +8,31 @@ type MatchField = keyof Match
 
 export function parseCsv(text: string): string[][] {
   const out: string[][] = []
+  let separator: string | undefined
   let row: string[] = [], cur = '', q = false
-  for (let i = 0; i < text.length; i++) {
+  const finishRow = () => {
+    row.push(cur)
+    if (row.some(cell => cell.trim())) out.push(row)
+    else if (!out.length) separator = undefined
+    row = []
+    cur = ''
+  }
+  for (let i = text.startsWith('\uFEFF') ? 1 : 0; i < text.length; i++) {
     const c = text[i]
     if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++ } else q = false } else cur += c }
     else if (c === '"') q = true
-    else if (c === ',') { row.push(cur); cur = '' }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cur); cur = ''; out.push(row); row = [] }
-    else cur += c
+    else if (c === separator || (!separator && !out.length && (c === ',' || c === ';' || c === '\t'))) {
+      separator = c
+      row.push(cur)
+      cur = ''
+    } else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      finishRow()
+    } else cur += c
   }
-  if (cur !== '' || row.length) { row.push(cur); out.push(row) }
   if (q) throw new Error("A quoted value is missing its closing quote")
-  return out.filter(r => r.some(x => x.trim() !== ''))
+  finishRow()
+  return out
 }
 
 function guess(header: string): Column {
@@ -38,7 +51,7 @@ export function guessAll(headers: readonly string[]): Column[] {
   return headers.map(h => { const g = guess(h); if (g !== 'Skip column' && used.has(g)) return 'Skip column'; used.add(g); return g })
 }
 
-const normalize = (text: string | null | undefined): string => (text || '').trim().toLowerCase()
+const normalize = (text: string | null | undefined): string => (text || '').trim().toLowerCase().normalize('NFC')
 const matches = <T extends Match>(items: readonly T[], fields: readonly MatchField[], value: string): T | null => {
   const key = normalize(value)
   if (!key) return null

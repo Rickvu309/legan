@@ -26,6 +26,40 @@ const documents = [
 const state = { session, teams, people, issues, projects, documents, labels: [], updates: [], reviews: [], automationRuns: {}, savedViews: [] }
 const ids = (rows: readonly { id: string }[]) => rows.map(r => r.id)
 
+test('semicolon imports keep commas in titles and ignore the opening byte order mark', () => {
+  assert.deepEqual(parseCsv('\uFEFF"Title";Owner;Due date\r\nPlan, review;Lan;2027-01-16'), [
+    ['Title', 'Owner', 'Due date'], ['Plan, review', 'Lan', '2027-01-16'],
+  ])
+})
+
+test('tab imports ignore separators inside quoted headings and values', () => {
+  assert.deepEqual(parseCsv('"Title, ""task""; name"\tOwner\n"Plan\tand review"\tLan'), [
+    ['Title, "task"; name', 'Owner'], ['Plan\tand review', 'Lan'],
+  ])
+})
+
+test('a single column keeps punctuation in later rows', () => {
+  assert.deepEqual(parseCsv('Title\nPlan, review; send\tnow'), [['Title'], ['Plan, review; send\tnow']])
+})
+
+test('import matches Vietnamese names, teams and emails in either Unicode form', () => {
+  for (const form of ['NFC', 'NFD'] as const) {
+    const other = form === 'NFC' ? 'NFD' : 'NFC'
+    const person = { id: 'p', name: 'Nguyễn'.normalize(form), email: 'tú@example.com'.normalize(form) }
+    const team = { id: 't', name: 'Kế hoạch'.normalize(form) }
+    const rows = [person.name, person.email].map(owner => ['Plan', owner.normalize(other), team.name.normalize(other)])
+    const result = mapRows(rows, ['Title', 'Owner', 'Team'], { people: [person], teams: [team] })
+    assert.deepEqual(result.skipped, [])
+    assert.deepEqual(result.ready.map(row => [row.assignee, row.team]), [['p', 't'], ['p', 't']])
+  }
+})
+
+test('equivalent spellings of two owners stay ambiguous', () => {
+  const owners = [{ id: 'a', name: 'Nguyễn' }, { id: 'b', name: 'Nguyễn'.normalize('NFD') }]
+  const result = mapRows([['Plan', 'Nguyễn']], ['Title', 'Owner'], { teams, defaultTeam: teams[0], people: owners })
+  assert.deepEqual(result.skipped.map(row => row.error), ['Unknown owner'])
+})
+
 test('CSV maps quoted fields and preserves corrected owner, date, priority and team', () => {
   const [header, ...rows] = parseCsv('Task,Owner,Team,Description,Due date,Priority\r\n"Plan, review",LAN@EXAMPLE.COM,Advisory,"one\ntwo",2027-01-16,High\r\n"Say ""hi""",,CL,,2027-02-01,Urgent\nFollow,me,mkt,,2027-02-29,none')
   const { ready, skipped } = mapRows(rows, guessAll(header!), { ...state, defaultTeam: teams[0] })
