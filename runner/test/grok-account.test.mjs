@@ -9,12 +9,13 @@ import test from 'node:test'
 import { grokSignInProblem, readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
 import { probeAgents, withModels } from '../agents.mjs'
 import { grokAgain, grokDefaultModel, grokReason, grokRefused, grokSaid, grokState, grokUse } from '../grok-account.mjs'
+import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { grokSignIn } from '../reach.mjs'
 import { reportSources, sourceCommand } from '../own-sources.mjs'
 import { alive, eventually, hasPid, pidIn, withEnv } from './harness.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { IN, OUT, fakeGrok, listed } from './fake-grok.mjs'
+import { IN, OUT, fakeGrok, listed, named } from './fake-grok.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const KEY = 'made-up-key-of-a-person'
@@ -70,6 +71,22 @@ test('the list of models stays with the probe', UNIX, async t => {
   assert.deepEqual((await withModels({ grok: g.command }, found, g.tasks))[0].models, ['grok-4.6', 'own/model'])
 })
 
+test('no start by Legan makes the program renew a sign-in earlier than it does by itself', UNIX, async t => {
+  const g = place(t, { models: [listed(OUT)], account: { ...named(), logs: [] } })
+  withEnv(t, { GROK_AUTH_EARLY_INVALIDATION_SECS: '900' })
+  await g.probe()
+  await grokNamed({ command: g.command, scratch: join(g.dir, 'mark'), seal: String, limitMs: 1000, againMs: 100 })
+  g.plant({ account: { ...named(), logs: [] } })
+  for (const working of [false, true]) await grokNamed({ command: g.command, scratch: join(g.dir, 'mark'), seal: String, limitMs: 1000, againMs: 100, working })
+  const starts = g.calls().filter(({ ended, authenticate }) => !ended && !authenticate)
+  assert.deepEqual([...new Set(starts.map(({ args }) => args.join(' ')))].sort(), ['--version', 'agent stdio', 'models'])
+  assert.deepEqual(starts.filter(({ early }) => ![undefined, '0'].includes(early)), [])
+  const own = new URL('..', import.meta.url)
+  const sets = readdirSync(own).filter(name => name.endsWith('.mjs')).flatMap(name => [...readFileSync(new URL(name, own), 'utf8').matchAll(/GROK_AUTH_EARLY_INVALIDATION_SECS\W{0,4}(\w*)/g)].map(([, value]) => [name, value]))
+  assert.ok(sets.length)
+  assert.deepEqual(sets.filter(([, value]) => value !== '0'), [])
+})
+
 test('the default model of the account is known from its last list, wherever it stands, and gone after a sign-out', UNIX, async t => {
   const g = place(t, { models: [`${IN}\n\nAvailable models:\n  - grok-4.5\n  * grok-4.6 (default)`] })
   assert.equal(grokDefaultModel(g.command), null)
@@ -101,7 +118,7 @@ test('one “not authenticated” is asked again, and twice is signed out only w
   const holds = place(t, { models: [listed(OUT)] })
   assert.equal((await holds.state()).state, 'unknown')
   assert.deepEqual(holds.asked(), ['models', 'models', 'agent stdio'])
-  assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ early }) => early), ['600', '0', '0'], 'only the first question renews early')
+  assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ early }) => early), [undefined, '0', '0'], 'the first question keeps the program’s own time of renewing, the others renew nothing that still counts')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: null }).state()).state, 'unknown')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: ['grok.com'] }).state()).state, 'signed_out')
 })
