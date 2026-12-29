@@ -10,12 +10,24 @@ export function withSlideBack(slides: readonly Slide[], removed: Slide, { after,
 
 const wide = (cells: readonly string[], width: number) => Array.from({ length: width }, (_, i) => cells[i] ?? '')
 
-export function withRowsBack(slides: readonly Slide[], keptId: string, moved: Slide): Slide[] | null {
-  const kept = slides.find(s => s.id === keptId), next = slides.find(s => s.id === moved.id)
-  if (!kept?.table || !next?.table) return null
+function keepsColumns(now: SlideTable, then: SlideTable) {
+  if (now.columns.length < then.columns.length) return false
+  return then.columns.every((heading, i) => {
+    if (heading && now.columns[i] === heading) return true
+    if (heading && now.columns.some((other, j) => other === heading && then.columns[j] !== heading)) return false
+    const values = then.rows.map(row => row[i]).filter(Boolean)
+    const holds = (column: number) => now.rows.some(row => values.includes(row[column]))
+    return !values.length || holds(i) || (!heading && !now.columns.some((_, j) => holds(j)))
+  })
+}
+
+export function withRowsBack(slides: readonly Slide[], left: Slide, moved: Slide): Slide[] | null {
+  const kept = slides.find(s => s.id === left.id), next = slides.find(s => s.id === moved.id)
+  if (!kept?.table || !next?.table || !keepsColumns(kept.table, left.table!) || !keepsColumns(next.table, moved.table!)) return null
   const width = Math.max(kept.table.columns.length, next.table.columns.length)
   const then = wide(moved.table!.columns, width), here = wide(kept.table.columns, width), there = wide(next.table.columns, width)
   const columns = here.map((heading, i) => heading === then[i] ? there[i]! : heading)
+  if (columns.some((heading, i) => i >= moved.table!.columns.length && heading && there[i] && heading !== there[i])) return null
   const table: SlideTable = { columns, rows: [...kept.table.rows, ...next.table.rows].map(row => wide(row, width)) }
   const stays = next.title !== moved.title || next.source !== moved.source || there.some((heading, i) => heading !== then[i] && heading !== columns[i])
   const notes = stays ? kept.notes : [kept.notes, next.notes].filter(Boolean).join('\n')

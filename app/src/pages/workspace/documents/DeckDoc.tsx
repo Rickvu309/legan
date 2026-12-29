@@ -357,7 +357,7 @@ export function DeckBody({ doc, readOnly, selected, onSelect, onAsk, head, railR
     write([...before.slice(0, i), kept, created, ...before.slice(i + 1)])
     onSelect(created.id)
     toast(`Moved ${rowsOff(n)} to slide ${i + 2}`, { replaceKey: 'dk-move-rows', action: 'Undo', onAction: () => {
-      const back = withRowsBack(now(), id, created)
+      const back = withRowsBack(now(), kept, created)
       if (!back) return void toast('These slides changed again, so they stay as they are.', { replaceKey: 'dk-move-rows' })
       write(back)
       onSelect(id)
