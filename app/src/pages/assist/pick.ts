@@ -24,7 +24,7 @@ export const byHandAt = (place: string, agent: AgentId): ByHand => (clicks.get(p
 
 type Ran = { agent?: AgentId | undefined; asked: string | null; source: string | null }
 
-export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched?.source ? { source: touched.source, ...(touched.chosen && { chosen: true }) } : touched
+export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched?.source ? { source: touched.source, ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) } : touched
   ? { agent: touched.agent, model: touched.model, ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) }
   : null
 

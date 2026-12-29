@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
 import { accountsOf, choicesFor } from '../../lib/accounts/accounts.ts'
 import { followUpPick, startPick } from './pick.ts'
+import { moveAccount, moveWork, pickFor, workPick } from './runModel.ts'
 import { outsideWork } from './work/sendReason.ts'
 
 const desk: Computer = {
@@ -123,4 +124,39 @@ test('a token or unread account on its own shows its menu name without adding a 
     assert.equal(action.place?.label, `Claude Code, ${name}`)
     assert.equal(action.place?.description, undefined)
   }
+})
+
+test('a computer move keeps the chosen account for starts and follow-ups where it is ready', () => {
+  const accounts = listed([account])
+  const chosen = outsideWork('not_held', accounts)!.account!
+  const pick = { agent: chosen.agent, source: chosen.source, model: null }
+  const other = { ...account, id: 'other', machine: 'other' }
+  const moved = moveAccount(pick, other.machine, ['claude', 'grok'], accounts, [account, other])
+  const expected = { source: chosen.source, machine: other.machine }
+  assert.deepEqual(startPick(moved.selected), expected)
+  assert.deepEqual(followUpPick({ agent: chosen.agent, asked: null, source: null }, null, moved.selected), expected)
+  assert.deepEqual(moved.runWith, { agent: 'claude', model: null, machine: other.machine, pickedAgent: true })
+})
+
+test('Run with Claude Code keeps the chosen agent on a computer with a different sign-in', () => {
+  const accounts = listed([account])
+  const action = outsideWork('not_held', accounts)!
+  assert.equal(action.label, 'Run with Claude Code')
+  const chosen = action.account!
+  const pick = { agent: chosen.agent, source: chosen.source, model: null }
+  const agents = ['claude', 'grok'] as const
+  const moved = moveAccount(pick, 'other', agents, accounts, [account, { ...second, machine: 'other' }])
+  assert.equal(moved.selected, null)
+  assert.deepEqual(pickFor({ pick: workPick(moved.runWith, 'grok', agents) }), { agent: 'claude', machine: 'other', model: null })
+})
+
+test('a temporary fallback on another computer leaves the chosen agent for the return trip', () => {
+  const accounts = listed([account])
+  const chosen = outsideWork('not_held', accounts)!.account!
+  const pick = { agent: chosen.agent, source: chosen.source, model: null }
+  const agents = ['codex', 'grok'] as const
+  const moved = moveAccount(pick, 'other', agents, accounts, [account])
+  assert.equal(moved.selected, null)
+  assert.equal(workPick(moved.runWith, 'grok', agents)?.agent, 'codex')
+  assert.equal(workPick(moveWork(moved.runWith, desk.id), 'grok', ['claude', 'grok'])?.agent, 'claude')
 })

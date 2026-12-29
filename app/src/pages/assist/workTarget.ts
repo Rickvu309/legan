@@ -5,7 +5,7 @@ import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hu
 import { AGENT_IDS, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
-import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, type RunRecord } from './runModel.ts'
+import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, workPick, type RunRecord } from './runModel.ts'
 
 type RunsAsk = Parameters<ReturnType<typeof api>['runs']['resolve']>[0]
 export type Resolve = (ask: RunsAsk) => Promise<SourceAnswer>
@@ -101,6 +101,14 @@ export function useRunRecord(run: string | undefined): RunRecord {
   return useMemo(() => ({ requestedModel, choice: { source } }), [requestedModel, source])
 }
 
+export function useWorkPick() {
+  const saved = useStore(s => s.workView?.runWith)
+  const computer = useStore(s => s.computer) ?? NO_COMPUTER
+  const listed = useStore(s => s.computers)
+  const there = saved?.machine ? workTarget(computer, listed, { machine: saved.machine }).agentIds : []
+  return workPick(saved, computer?.agent ?? firstAble('documents'), there)
+}
+
 export function useWorkTarget(ask: RunsAsk) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
@@ -118,8 +126,8 @@ export function useWorkTarget(ask: RunsAsk) {
     const agentIds = through ? AGENT_IDS.filter(id => id === through || target.agentIds.includes(id)) : target.agentIds
     return { ...target, agentIds: agent && agentIds.length && !agentIds.includes(agent) ? [...agentIds, agent] : agentIds }
   }, [computer, listed, chosen, known, machine, agent, places])
-  const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const uses: WillUse | null = known && chosen?.label ? { label: chosen.label, several: several || goesOnThroughHub(chosen), why: hubWhy(chosen, places, found.list) } : null
+  const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   return { ...found, agentsOn, waiting: known ? waiting : null, refused: known ? refused : null, uses, chooses: known && !!(chosen || waiting || refused) }
 }
 
