@@ -3,12 +3,13 @@ import { test, type TestContext } from 'node:test'
 import type { AgentId, SourceAnswer, SourcePick, WorkSpec } from '../../../../shared/index.ts'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError } from '../../platform/index.ts'
-import { closedTo } from './closedAgent.ts'
+import { closedAmong, closedTo } from './closedAgent.ts'
 import type { StartInput } from './index.ts'
 import { account, bench, MARK, REPO } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
-const SAYS = 'Codex isn’t open to you in this workspace yet. Choose another agent.'
+const SAYS = 'Codex isn’t open to you yet. Choose another agent.'
+const waitsClosed = (then: string) => ({ state: 'queued', agent: 'codex', queuedCause: 'agent_not_ready', queuedReason: `Codex isn’t open to you now. The work begins when it opens again. To go on now, ${then}.` })
 const BOTH = [account('claude', MARK), account('codex', null)]
 const clicked = (agent: AgentId): SourcePick => ({ agent, chosen: true })
 
@@ -96,6 +97,55 @@ for (const router of [true, false]) {
   })
 }
 
+for (const router of [true, false]) {
+  const how = router ? 'with the rule on' : 'with ROUTER=off'
+
+  test(`${how}: work that waits when its agent closes stays in line with that agent, says why, lets other work go first, and begins when the agent opens`, async t => {
+    const { start, claim, mine, named, shut, open, run, settled } = await door(t, router)
+    const { id } = await start(named('codex'))
+    shut()
+    const other = await start(named('claude'))
+    assert.deepEqual((await claim(mine)).map(spec => spec.id), [other.id])
+    await settled()
+    assert.deepEqual(await claim(mine), [])
+    const { state, agent, queuedCause, queuedReason } = await run(id)
+    assert.deepEqual({ state, agent, queuedCause, queuedReason }, waitsClosed('send this again with another agent'))
+    open(() => true)
+    await settled()
+    assert.equal((await run(id)).queuedReason, null)
+    assert.deepEqual((await claim(mine)).map(spec => [spec.id, spec.agent]), [[id, 'codex']])
+  })
+
+  test(`${how}: a build that waits when its agent closes is not handed out, says why, and begins when the agent opens`, async t => {
+    const { owner, mine, keyOf, start, claim, shut, open, run, settled } = await door(t, router)
+    const { id: signIn, source } = await keyOf(mine, 'codex')
+    const { id } = await start({
+      startedBy: owner, sessionId: 'wo-1', prompt: 'Build it.', machineId: mine.machineId, agent: 'codex', pick: router ? { source, machine: mine.machineId, model: null, chosen: true } : null,
+      work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: signIn, proxy: null } as WorkSpec,
+    })
+    shut()
+    assert.deepEqual(await claim(mine), [])
+    await settled()
+    assert.deepEqual(await claim(mine), [])
+    const { state, agent, queuedCause, queuedReason } = await run(id)
+    assert.deepEqual({ state, agent, queuedCause, queuedReason }, waitsClosed('choose another agent, then build again'))
+    open(() => true)
+    await settled()
+    assert.deepEqual((await claim(mine)).map(spec => [spec.id, spec.agent]), [[id, 'codex']])
+  })
+
+  test(`${how}: work that a computer was given but never took goes back in line when its agent closes`, async t => {
+    const { start, claim, mine, named, shut, run, platform } = await door(t, router)
+    const { id } = await start(named('codex'))
+    assert.deepEqual((await claim(mine)).map(spec => spec.id), [id])
+    shut()
+    platform.clock.advance(60_000)
+    assert.deepEqual(await claim(mine), [])
+    const { state, agent } = await run(id)
+    assert.deepEqual([state, agent], ['queued', 'codex'])
+  })
+}
+
 test('a conversation with an agent that is closed now goes on only with another agent', async t => {
   const { done, start, shut, named, agents } = await door(t, true)
   await done({ sessionId: 'ses-talk', ...named('codex') })
@@ -148,4 +198,15 @@ test('open is asked for the person who starts the work, in the workspace where i
   assert.deepEqual([await closedTo(platform.db, who, 'claude'), await closedTo(platform.db, who, null), readers], [null, null, []])
   assert.deepEqual(await closedTo(platform.db, who, 'codex'), { reason: 'agent_not_open', text: SAYS })
   assert.deepEqual(readers, [{ workspace, person }])
+})
+
+test('work that waits is asked about once for each person who started it, and not when no agent runs in it', async t => {
+  const { platform } = await door(t, true)
+  const [workspace, shutOut, letIn] = [newAccount(), newAccount(), newAccount()]
+  const readers: unknown[] = []
+  const asks = { openAgents: async (reader: { person: string }) => (readers.push(reader), () => reader.person === letIn), agentClosed: () => ({ reason: 'agent_not_open' as const, text: SAYS }) }
+  const row = (id: string, person: typeof workspace, agent = 'codex', kind: 'chat' | 'build' | 'delivery' | 'checks' = 'chat') => ({ id, agent, started_by: person, kind })
+  const rows = [row('a', shutOut), row('b', letIn), row('c', shutOut, 'codex', 'build'), row('d', shutOut, 'claude'), row('e', shutOut, 'codex', 'delivery'), row('f', shutOut, 'codex', 'checks')]
+  assert.deepEqual([...await closedAmong(platform.db, workspace, asks, rows)], ['a', 'c'])
+  assert.deepEqual(readers, [{ workspace, person: shutOut }, { workspace, person: letIn }])
 })
