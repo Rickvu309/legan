@@ -181,9 +181,10 @@ test('F3 only who started a run stops it, answers it and goes on with it', async
   })
 })
 
+const refusalOf = ({ status, text }: { status: number; text: string }) => [status, (JSON.parse(text) as { error?: { code: string } }).error?.code]
 const again = (id: string): Ask => ({ path: `/runs/${id}/rerun`, body: { requestId: fresh() } })
 
-test('F3 a run that another person tries again is fresh work with their own rights', async t => {
+test('F3 work without an issue is tried again only by who started it', async t => {
   await document(member, 'again-open', { visibility: 'Workspace' })
   await document(member, 'again-closed')
   const of = async (name: string) => {
@@ -193,16 +194,12 @@ test('F3 a run that another person tries again is fresh work with their own righ
     return given
   }
   const [open, closed] = [await of('open'), await of('closed')]
-  const tried = await colleague.ask('POST', again(open.spec.id))
-  const fromOpen = await allDone()
+  assert.deepEqual(refusalOf(await colleague.ask('POST', again(open.spec.id))), [409, 'issue_required'])
+  assert.deepEqual(await allDone(), [])
   const { theirs, none } = await asForNobody(colleague, closed.spec.id, again, 'POST')
-  const fromClosed = await allDone()
-  await waitsFor(t, '6a, 6c', async () => {
-    assert.equal(tried.status, 200, tried.text)
-    assert.deepEqual(fromOpen.map(({ spec, text }) => ({ goesOn: spec.resumeSessionId ?? null, sameFolder: spec.folder === open.spec.folder, result: text.includes('Result again-open.'), document: text.includes('Text again-open.') })), [{ goesOn: null, sameFolder: false, result: false, document: true }])
-    assert.deepEqual(fromClosed.map(({ text }) => text.includes('Text again-closed.')), [])
-    assert.deepEqual(theirs, none)
-  })
+  assert.deepEqual(await allDone(), [])
+  assert.ok(!theirs.text.includes('again-closed'))
+  await waitsFor(t, '6a', async () => assert.deepEqual(theirs, none))
 })
 
 test('F4 work with a closed document goes to the computer of who asked', async t => {
@@ -217,14 +214,10 @@ test('F4 work with a closed document goes to the computer of who asked', async t
   await waitsFor(t, '6b', async () => assert.deepEqual(computers.filter(name => name !== member.name), []))
 })
 
-test('F4 work with a closed document waits and says why when who asked has no computer', async t => {
+test('F4 work is refused when who asked has no computer', async () => {
   await document(admin, 'place-none')
-  await waitsFor(t, '6b', async () => {
-    const id = await starts(admin, { sources: ['place-none'] })
-    const given = (await allDone()).map(({ who }) => who.name)
-    const view = (await admin.ok<{ run: { state: string; queuedReason: string | null } }>('GET', `/runs/${id}`)).run
-    assert.deepEqual([given, view.state, !!view.queuedReason], [[], 'queued', true])
-  })
+  assert.deepEqual(refusalOf(await admin.ask('POST', asks({ sources: ['place-none'] }))), [403, 'not_your_source'])
+  assert.deepEqual(await allDone(), [])
 })
 
 test('F5 work that waits does not start once its document is closed to who asked', async t => {
@@ -332,23 +325,23 @@ test('F11 a person is told the use of their own computers alone', async t => {
   await waitsFor(t, 'LEG-787', async () => assert.deepEqual(await whoFinds([owner, admin, colleague, guest], words, usage), []))
 })
 
+const oneRequest = (who: Person, message: string) => asks({ requestId: 'one-request', sessionId: `request-${who.name}`, message })
 const asked = async (who: Person, message: string) => {
-  const { status, text } = await who.ask('POST', asks({ requestId: 'one-request', sessionId: `request-${who.name}`, message }))
+  const { status, text } = await who.ask('POST', oneRequest(who, message))
   assert.equal(status, 200, text)
   const { run: { id } } = JSON.parse(text) as { run: { id: RunId } }
   return { id, text }
 }
 
-test('F13 work under the request id of another person’s work is work of its own', async t => {
+test('F13 the request id of another person’s work answers as if nothing is there', async () => {
   const theirs = await asked(member, 'Message first.')
   assert.equal((await asked(member, 'Message first.')).id, theirs.id)
+  const refused = await colleague.ask('POST', oneRequest(colleague, 'Message second.'))
+  assert.deepEqual(refusalOf(refused), [404, 'not_found'])
+  for (const word of ['Message first.', theirs.id, `request-${member.name}`]) assert.ok(!refused.text.includes(word), word)
   const other = await asked(stranger, 'Message third.')
   await allDone()
   assert.deepEqual([other.id === theirs.id, other.text.includes('Message third.')], [false, true])
-  await waitsFor(t, '6a', async () => {
-    const own = await asked(colleague, 'Message second.')
-    assert.deepEqual([own.id === theirs.id, own.text.includes('Message first.'), own.text.includes('Message second.')], [false, false, true])
-  })
 })
 
 test('F12 the computer of a person who left takes no work and is given no input', async t => {
