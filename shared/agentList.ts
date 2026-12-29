@@ -33,6 +33,7 @@ export type ListedAgent = {
   models: 'any' | 'reported'
   tokens: 'by_model' | 'in_one_sum' | 'of_one_run'
   toolPrefix: string | null
+  searchesTools: boolean
   picturesAtOnce: number | null
   addressTells: boolean
   needsFingerprint: boolean

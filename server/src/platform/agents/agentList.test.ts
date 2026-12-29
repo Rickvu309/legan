@@ -54,6 +54,11 @@ test('Claude Code and Grok Build have their own start for the names of Legan’s
   assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], [null, null], ['legan__', 5]])
 })
 
+test('only Grok Build finds the tools it is given through a search of its own', () => {
+  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].searchesTools), [false, false, true])
+  assert.equal(listed('third')?.searchesTools ?? false, false)
+})
+
 const MODULES = join(import.meta.dirname, '../../modules')
 
 const PICKS: Record<string, number> = {
