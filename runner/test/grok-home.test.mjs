@@ -381,7 +381,7 @@ test('nothing starts when the program leaves the hook of Legan out', UNIX, async
   assert.deepEqual(records(at), [])
 })
 
-test('the hook in force is one hook for every tool, from the home of Legan', () => {
+test('the hook in force is one hook for every tool, from the home of Legan', UNIX, () => {
   const hook = { event: 'pre_tool_use', target: '/bin/sh', matcher: null, source: { type: 'user', path: '/x/hooks' } }
   const said = (...hooks) => guardInForce(JSON.stringify({ hooks }), '/x')
   assert.equal(said(hook), true)

@@ -10,6 +10,7 @@ import { createEnding } from '../limits.mjs'
 import { conversationGone, isHiddenPiece } from '../stream-json.mjs'
 import { FIXTURE_CWD } from './fake-agents.mjs'
 
+const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const SESSION = '70052d2a-a5eb-4681-9f1c-3d1e605a4175'
 const USAGE = { input_tokens: 60, cache_read_input_tokens: 40, cache_creation_input_tokens: 0, output_tokens: 20, reasoning_tokens: 5, total_tokens: 120 }
 const MODELS = { 'grok-one': { inputTokens: 60, outputTokens: 20, cacheReadInputTokens: 40, cacheCreationInputTokens: 0, modelCalls: 1 } }
@@ -147,7 +148,7 @@ test('an error that Legan does not know is told in Legan’s own words, is no st
   assert.deepEqual(told(wrapped(boom, 500), { reasonOf: () => ({ error: 'Known.' }) }), ['Known.', null])
 })
 
-test('a run counts as shut out when the limits refused each write in its own folder, and nothing else counts', async t => {
+test('a run counts as shut out when the limits refused each write in its own folder, and nothing else counts', UNIX, async t => {
   const root = await mkdtemp(join(tmpdir(), 'legan-shut-'))
   t.after(() => rm(root, { recursive: true, force: true }))
   const [cwd, beside] = ['.legan/one', 'beside'].map(name => join(root, name))

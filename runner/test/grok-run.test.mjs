@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -348,6 +349,24 @@ test('after a program that died in the middle of an answer, the next message sta
   const records = join(grokHome(), 'conversations', sessionId, 'sessions')
   const [file] = readdirSync(records, { recursive: true }).filter(name => name.endsWith('chat_history.jsonl'))
   assert.deepEqual(readFileSync(join(records, file), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(({ type }) => type === 'user').map(({ content }) => content[0].text.trim()), ['the first [killed]', 'the second'])
+})
+
+test('on Windows no computer names Grok Build, and work with it is refused with a sentence before anything starts', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-grok-windows-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const command = join(dir, 'grok.exe')
+  writeFileSync(command, 'no program')
+  const code = `Object.defineProperty(process, 'platform', { value: 'win32' })
+const { probeAgents, runProblem } = await import(${JSON.stringify(new URL('../agents.mjs', import.meta.url).href)})
+const { openGrokHome } = await import(${JSON.stringify(new URL('../grok-home.mjs', import.meta.url).href)})
+const [command, cwd] = ${JSON.stringify([command, dir])}
+const named = [await probeAgents({ grok: command }, cwd), await probeAgents({ grok: command }, cwd, { whole: true, wallProblem: async () => null }), await probeAgents({ grok: command }, cwd, { open: () => false })]
+const refused = await openGrokHome({ command, cwd }).then(() => null, ({ message, reason }) => [message, reason])
+console.log(JSON.stringify({ named, refused, chat: runProblem({ agent: 'grok', version: '1.0.121', cwd, chat: true }), work: runProblem({ agent: 'grok', version: '1.0.121', cwd }) }))`
+  const said = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000 }))
+  assert.deepEqual(said.named, [[], [], []])
+  assert.deepEqual(said.refused, ['Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder'])
+  assert.deepEqual([said.work, said.chat], Array(2).fill('Grok Build doesn’t work with Legan on Windows yet.'))
 })
 
 test('a conversation that is gone, also one removed after a month, is reported as its own reason and as nothing else', UNIX, async t => {
