@@ -96,7 +96,7 @@ export function toolFolders(added = []) {
   return [...new Set(places.filter(mayOpen))]
 }
 
-function programFile(command) {
+export function programFile(command) {
   const places = isAbsolute(command) ? [command] : [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), join(homedir(), '.local/bin')].map(folder => join(folder, command))
   return places.map(real).find(Boolean)
 }
