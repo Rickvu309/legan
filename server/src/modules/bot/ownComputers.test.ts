@@ -52,3 +52,15 @@ test('a person with only Grok Build hears how to connect Claude Code and has no 
   assert.deepEqual(await c.states(), [])
   assert.deepEqual(await desk.poll(), [])
 })
+
+for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} a saved conversation names Router when another agent is ready`, async t => {
+  t.after(() => Object.assign(AGENTS.codex.can, { botConversation: false }))
+  Object.assign(AGENTS.codex.can, { botConversation: true })
+  const c = await chat(t, { ownRuns: true, router })
+  const data = { agent: 'codex', models: {}, routes: { thread: { agent: 'claude', source: null, model: null } } } as const
+  await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'route', op: 'put', collection: 'settings', id: 'computer', data }])
+  await c.computer('Desk', [CODEX], '1.0.0')
+  await c.write('Hello')
+  assert.deepEqual(await c.said(), ['Codex is ready on “Desk”. To talk with me here, choose it in Router for “The conversation with Legan”. Until then, each message becomes a piece of work.'])
+  assert.deepEqual(await c.states(), [])
+})

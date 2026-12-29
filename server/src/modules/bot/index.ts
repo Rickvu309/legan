@@ -132,7 +132,11 @@ export const bot: Module<BotHandle> = {
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
-    const readyToTalk = async (accountId: AccountId, tx?: Tx) => readiness(await computers.list(accountId, tx), config.windowsTries.has(accountId), await chatTurns.agent(accountId, tx))
+    const readyToTalk = async (accountId: AccountId, tx?: Tx) => {
+      const { agent, routed } = await chatTurns.choice(accountId, tx)
+      const ready = readiness(await computers.list(accountId, tx), config.windowsTries.has(accountId), agent)
+      return { ready, agent, routed }
+    }
 
     let looking = false
     platform.every(LOOK_EVERY_MS, async () => {
@@ -183,7 +187,7 @@ export const bot: Module<BotHandle> = {
         if (commandIn(typed)) return 'command'
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
-        const { is } = await readyToTalk(accountId)
+        const { ready: { is } } = await readyToTalk(accountId)
         if (is === 'other_only') return 'needs_claude'
         return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
@@ -200,7 +204,8 @@ export const bot: Module<BotHandle> = {
         if (route === 'turn' || route === 'question') return turns.hear(tx, accountId, { ...message, writtenAt, pressed })
         if (route === 'needs_claude') {
           const day = clock.now().toISOString().slice(0, 10)
-          const text = toTalk(await readyToTalk(accountId, tx), await chatTurns.agent(accountId, tx))
+          const { ready, agent, routed } = await readyToTalk(accountId, tx)
+          const text = toTalk(ready, agent, routed)
           await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
           return
         }

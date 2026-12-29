@@ -19,7 +19,7 @@ export const turnWait = ({ state, computer, hub, guest }: WaitsFor, agent: Agent
 
 export type ChatTurns = {
   questionPrefix: string
-  agent(accountId: AccountId, tx?: Tx): Promise<AgentId>
+  choice(accountId: AccountId, tx?: Tx): Promise<{ agent: AgentId; routed: boolean }>
   waits(accountId: AccountId): Promise<TurnWait | null>
   queue(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stop(accountId: AccountId, turn: string): Promise<void>

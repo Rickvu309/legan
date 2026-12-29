@@ -29,7 +29,7 @@ import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
-import { defaultAgent, defaultComputer, movedRoutes, settingFor } from './setting.ts'
+import { defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
@@ -1294,7 +1294,7 @@ export type Store = {
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
-  turnAgent(accountId: AccountId, tx?: Tx): Promise<AgentId>
+  turnChoice(accountId: AccountId, tx?: Tx): Promise<{ agent: AgentId; routed: boolean }>
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
@@ -4178,7 +4178,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     stopTogether,
     holdBuilds,
     going,
-    turnAgent: async (accountId, tx) => talksWith(await settingsOf(accountId, tx)),
+    async turnChoice(accountId, tx) {
+      const { settings } = await settingsOf(accountId, tx)
+      const { agent, source } = settingFor('thread', settings)
+      if (isHubKey(source)) {
+        const { state } = await machines.hubs.others(tx ?? db, accountId)
+        if (state.ended(source)) return { agent: settingFor('thread', settings, false, state.ended).agent, routed: false }
+      }
+      return { agent, routed: savedFor('thread', settings)?.agent === agent }
+    },
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,

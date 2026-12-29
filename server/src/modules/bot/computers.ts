@@ -30,9 +30,10 @@ export function readiness(all: readonly Seen[], triesWindows: boolean, agent: Ag
   return { is: 'off', until: `${name} is ready on ${computer.name}`, since: null }
 }
 
-export function toTalk(ready: Readiness, agent: AgentId): string {
+export function toTalk(ready: Readiness, agent: AgentId, routed = false): string {
   const choose = ready.is === 'other_only' ? ready.choose : null
-  return `${choose ? `${nameOf(choose.agent)} is ready on “${choose.computer}”. Choose it as your default agent to talk with me here.` : `To talk with me here, connect a computer with ${nameOf(agent)}.`} Until then, each message becomes a piece of work.`
+  const how = routed ? 'To talk with me here, choose it in Router for “The conversation with Legan”.' : 'Choose it as your default agent to talk with me here.'
+  return `${choose ? `${nameOf(choose.agent)} is ready on “${choose.computer}”. ${how}` : `To talk with me here, connect a computer with ${nameOf(agent)}.`} Until then, each message becomes a piece of work.`
 }
 
 export type Wait = { agent?: AgentId; state: string; computer: string | null; guest?: true }
