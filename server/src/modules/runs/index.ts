@@ -109,6 +109,7 @@ export type RunsHandle = {
   questionPrefix: string
   startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
+  usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
@@ -254,7 +255,7 @@ const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
-  events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
+  events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES), usedWeb: z.boolean().optional() })).max(200),
 })
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
@@ -577,6 +578,7 @@ export const runs: Module<RunsHandle> = {
           runs_artifacts: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
         },
       },
+      usedWeb: store.usedWeb,
       wroteOutside: store.wroteOutside,
       cleanSessions: store.cleanSessions,
       givenTo: store.givenTo,
