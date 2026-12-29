@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline'
 import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
-import { OLDEST_GROK, grokReason, grokStillLooks, probeGrok, probeGrokSoon } from './grok-account.mjs'
+import { OLDEST_GROK, grokReason, grokStillLooks, grokUse, probeGrok, probeGrokSoon } from './grok-account.mjs'
 import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
@@ -111,8 +111,8 @@ export function grokArgs({ model, sessionId, newSession, closed = false, web = t
 
 async function grokReach({ command, cwd, sessionId, web, closed, signal }) {
   const newSession = randomUUID()
-  const { env, args: fence, close } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, web: web && !closed, closed, signal })
-  return { newSession, env, fence, close }
+  const { env, args: fence, close, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, web: web && !closed, closed, signal })
+  return { newSession, env, fence, close, place }
 }
 
 const grokParser = ({ source, ...options }) => createGrokParser({ ...options, reasonOf: message => grokReason(message, { source }) })
@@ -120,6 +120,12 @@ const grokParser = ({ source, ...options }) => createGrokParser({ ...options, re
 const GROK_UNHELD = {
   words: /^(?:warning: Deny rule .* matches no path|Error: --deny )/m,
   failure: { error: 'Legan can’t keep Grok Build inside the folder of this work on this computer, so Legan stopped the work. Choose another agent.', reason: 'sandbox_unavailable' },
+}
+
+const GROK_GOES_ON = {
+  prompt: 'Your last answer in this conversation was cut off, and you have been started again. The request above, your finished steps and the files in this folder all stand. Only the sentence you were writing is lost. Look at what is done, do not do any of it a second time, and finish the request. If a step may have changed something outside this folder, read how it is now before you do it again. Do not mention the break, unless you can’t tell whether a step was done. Then say which one.',
+  failure: { error: 'The Grok Build sign-in on this computer ran out while Legan worked, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_signed_out' },
+  refusal: { error: 'Grok Build’s service refused the sign-in on this computer, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_expired' },
 }
 
 function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
@@ -137,7 +143,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
+  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, silentMs: 15 * 60 * 1000 },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')

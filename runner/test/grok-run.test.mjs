@@ -9,23 +9,13 @@ import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
 import { grokHome } from '../grok-home.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
-import { calls, fakeAgent, fakeGrok } from './fake-agents.mjs'
+import { calls, fakeAgent } from './fake-agents.mjs'
+import { UNIX, withGrok } from './with-grok.mjs'
 import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, setup, sleep, types, withEnv } from './harness.mjs'
 
-const UNIX = { skip: process.platform === 'win32' && 'Grok Build is not offered on Windows' }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const OLD = '70052d2a-a5eb-4681-9f1c-3d1e605a4175'
 
-async function withGrok(t, { knownAgents = ['claude', 'codex', 'grok'], ...backend } = {}) {
-  const ctx = await setup(t, { backend: { knownAgents, ...backend } })
-  ctx.commands.grok = fakeGrok(ctx.dir)
-  const run = async spec => {
-    const queued = ctx.backend.queueRun({ agent: 'grok', mode: 'work', ...spec })
-    await ctx.backend.settled(queued.id)
-    return { queued, events: ctx.backend.events(queued.id) }
-  }
-  return { ...ctx, run, machine: () => ctx.backend.machines.get(ctx.config.machineId) }
-}
 const after = (args, flag) => args[args.indexOf(flag) + 1]
 
 test('a run gets the prompt on its input and only the tools its work may use', () => {
