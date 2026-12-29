@@ -11,15 +11,15 @@ import { refusalOf } from '../kit/refusal.ts'
 import { cantRun, isActive, recordedBy, stateText, type Ask } from './agentRun.ts'
 import type { Results } from './model.ts'
 
-function useAgentRun({ id, agentRun }: Pick<TestRun, 'id' | 'agentRun'>, act: 'start' | 'stop') {
-  const { busy, send } = useSend(`${agentRun?.run}:${agentRun?.state}`)
+function useAgentRun({ id, agentRun }: Pick<TestRun, 'id' | 'agentRun'>, act: 'start' | 'stop', removed?: (message: string | null) => void) {
+  const { busy, send } = useSend(`${agentRun?.run}:${agentRun?.state}`, removed)
   const press = () => send(`${id}:${act}:${agentRun?.run ?? ''}`, requestId => factoryApi().agentRun(id, { requestId, act }), error => toast(refusalOf(error), { tone: 'error' }))
   return { busy, press }
 }
 
-export function RunWithAgent({ run, attempt, order, ask: { count, total, reason } }: { run: TestRun; attempt: WorkAttempt; order: WorkOrder; ask: Ask }) {
+export function RunWithAgent({ run, attempt, order, removed, ask: { count, total, reason } }: { run: TestRun; attempt: WorkAttempt; order: WorkOrder; removed: (message: string | null) => void; ask: Ask }) {
   const facts = useTargetFacts(attempt.repository)
-  const { busy, press } = useAgentRun(run, 'start')
+  const { busy, press } = useAgentRun(run, 'start', removed)
   return <ReasonButton icon="agent" loading={busy} reason={reason ?? cantRun(facts, attempt, order)} onClick={press}>Run with agent <span className="tst-of">{count} of {total}</span></ReasonButton>
 }
 

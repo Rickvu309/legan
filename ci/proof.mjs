@@ -188,7 +188,7 @@ export async function onCi(values, io, tokens = []) {
     } finally {
       rmSync(scratch, { recursive: true, force: true })
     }
-    io.out(`Replaced the generated part of ## Before / after in #${pr}. Rerun its failed pr-body job: gh run rerun <run id> --failed`)
+    io.out(`Replaced the generated part of ## Before / after in #${pr}. Rerun the ci run: gh run rerun <run id>`)
   }
   return result.code
 }

@@ -880,6 +880,24 @@ const lockWaits = async (s: Awaited<ReturnType<typeof hubBench>>) => {
   }
 }
 const pairOnly = (s: Awaited<ReturnType<typeof hubBench>>) => s.reconnect(undefined, undefined, false)
+
+test('an answer uses the new hub account before earlier runs have moved to the new entry', async () => {
+  const s = await hubBench()
+  await s.join()
+  const build = await s.start(buildThrough(s.HUB, s.laptop, true))
+  const [spec] = await s.beat(s.laptop)
+  assert.ok(spec)
+  await s.finish(s.laptop, build.id, spec.leaseToken, { type: 'question', text: 'Which?' })
+  const { desktop, HUB } = await pairOnly(s)
+  await s.beat(desktop)
+  await s.join()
+  const before = await s.run(build.id)
+  assert.equal(before.work?.action === 'build' && before.work.account, s.HUB)
+  assert.notEqual(HUB, s.HUB)
+  const answered = await s.runs.answer(s.person.accountId, build.id, { text: 'This one.' })
+  assert.equal(answered.work?.action === 'build' && answered.work.account, HUB)
+})
+
 const later = async (s: Awaited<ReturnType<typeof hubBench>>) => {
   s.platform.clock.advance(1_100)
   await s.platform.outbox.drain()

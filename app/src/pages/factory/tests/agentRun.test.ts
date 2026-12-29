@@ -56,7 +56,8 @@ const order = (stage: Parameters<typeof cantRun>[2]['stage'] = 'review') => ({ k
 test('only the computer that built the attempt can test it, with a Claude Code account that is there', () => {
   const claude = signedIn('one', 'studio', 'claude')
   assert.equal(cantRun(facts([claude]), built, order()), null)
-  assert.match(cantRun(facts([claude], fine, fine, []), built, order()) ?? '', /^Studio isn’t in Legan anymore/)
+  assert.equal(cantRun(facts([], fine, fine, []), built, order()), null)
+  assert.equal(cantRun(facts([signedIn('new', 'other', 'claude')], fine, fine, [{ ...studio, id: 'other' }]), built, order()), null)
   assert.match(cantRun(facts([claude], no('machine_offline', 'computer')), built, order()) ?? '', /^Studio is offline/)
   for (const others of [[], [signedIn('two', 'studio', 'codex')], [signedIn('three', 'laptop', 'claude')]]) assert.equal(cantRun(facts(others), built, order()), 'The agent needs a Claude Code account on Studio.')
   assert.match(cantRun(facts([claude], fine, no('account_expired', 'account')), built, order()) ?? '', /has expired/)
