@@ -69,6 +69,10 @@ export function exportItems(doc: Exported, options: ExportOptions) {
   return getState().settings.features?.documents?.export !== false ? downloadItems(doc, options) : undefined
 }
 
+const FORMATS: Readonly<Record<string, string>> = { word: 'Word', pdf: 'PDF', powerpoint: 'PowerPoint' }
+
+export const downloadFormats = (doc: Exported): string => (exportItems(doc, {}) ?? []).flatMap(item => FORMATS[item.id ?? ''] ?? []).join(' or ')
+
 export function documentMenuItems(doc: Exported, { flush, onFill, onPrint, onHistory }: MenuOptions): MenuItem[] {
   const preferences = getState().settings.features?.documents
   const exports = exportItems(doc, { flush, onFill, onPrint })
