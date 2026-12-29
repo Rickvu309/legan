@@ -223,7 +223,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
       hiddenCount={0} onShowOptions={() => setPop('display')} onOpen={(id, e) => e ? onRowClick(e, { id }) : open(id)}
       onContext={(e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(issue.id) }) }}
       onProp={(kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targets(issue.id) : selIds })}
-      onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(id, grouping, g.key)}
+      onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(targets(id), grouping, g.key)}
       focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
       cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
   ) : (

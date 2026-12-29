@@ -459,6 +459,39 @@ export const BoardLongColumn: Story = {
     await expect(scroller.scrollTop).toBe(0)
   },
 }
+
+export const BoardMovesSelection: Story = {
+  ...page('/team/mkt/issues?view=board&tab=all'),
+  name: 'Board, dragging one of several selected cards moves them all',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const ids = ['ADV-84', 'ADV-91']
+    const statuses = () => ids.map(id => getState().issues.find(i => i.id === id)!.status)
+    const card = (id: string) => c.getByRole('button', { name: new RegExp(`^${id} `) })
+    await waitFor(() => { for (const id of ids) expect(card(id)).toBeVisible() })
+    await expect(statuses()).toEqual(['todo', 'todo'])
+    for (const id of ids) {
+      fireEvent.click(card(id), { ctrlKey: true })
+      await waitFor(() => expect(card(id)).toHaveAccessibleDescription('Selected'))
+    }
+    const drag = async (id: string, column: string) => {
+      const target = c.getByRole('region', { name: column })
+      const data = new DataTransfer()
+      await fireEvent.dragStart(card(id).closest('.il-drag')!, { dataTransfer: data })
+      await fireEvent.dragOver(target, { dataTransfer: data })
+      await fireEvent.drop(target, { dataTransfer: data })
+    }
+    await drag('ADV-84', 'In Progress')
+    await waitFor(() => expect(statuses()).toEqual(['in-progress', 'in-progress']))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(statuses()).toEqual(['todo', 'todo']))
+    fireEvent.click(card('ADV-91'), { ctrlKey: true })
+    await waitFor(() => expect(card('ADV-91')).not.toHaveAccessibleDescription('Selected'))
+    await drag('ADV-91', 'In Progress')
+    await waitFor(() => expect(statuses()).toEqual(['todo', 'in-progress']))
+  },
+}
+
 const LONG_CHIP = 'Kế hoạch mở rộng thị trường Đông Nam Á cho khách hàng doanh nghiệp'
 const longChips = () => update(s => ({
   projects: s.projects.map(p => ({ ...p, name: LONG_CHIP + ', dự án' })),
