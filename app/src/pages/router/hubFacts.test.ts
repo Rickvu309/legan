@@ -212,3 +212,7 @@ test('removing the computer of a hub says that teammates keep their access and h
   assert.deepEqual([hub(), hub([]), hub([guest]), hub([{ ...guest, removed: true }])].map(one => removalText('desktop', [one])), [plain, plain, more, more])
   assert.equal(removalText('laptop', [hub([guest])]), null)
 })
+
+test('an account for a form this page does not know serves other tools', () => {
+  assert.equal(accountLine({ kind: 'key', form: 'newer_form' as never }), 'API key for other tools')
+})

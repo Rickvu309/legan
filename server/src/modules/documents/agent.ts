@@ -12,10 +12,11 @@ import { deckFromJson, deckToJson } from './deckJson.ts'
 import { deckCheckRules, newDeckRules, toolDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { BUSY, LOST, OVER_LIMIT, TIMEOUT } from './files.ts'
 import { CONVERT_TURNS } from './limits.ts'
-import { GIVEN_FOLDER, GIVEN_TO_READ, SLIDES_PDF_RULE, givenFileRules, givenRows, givesText, joinedIn, keepGiven, markJoined, toReadRules, unchangedLine, type GivenRow } from './given.ts'
+import { GIVEN_FOLDER, GIVEN_TO_READ, SLIDES_PDF_RULE, givenFileRules, givenRows, givesText, joinedIn, keepGiven, markJoined, narrowGiven, toReadRules, unchangedLine, type GivenRow } from './given.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
+import { writeReportChart } from './reportChart.ts'
 import { documentScope } from './visibility.ts'
 import { readProposals } from './proposals.ts'
 import type { MadeFile, PageCheck } from './pages.ts'
@@ -61,13 +62,24 @@ const EXTENSION: Readonly<Record<DocumentKind, string>> = { document: '.md', dec
 
 const otherKind = (kind: DocumentKind): DocumentKind => (kind === 'deck' ? 'document' : 'deck')
 
+const CHART_FORMAT = [
+  '- A chart, only when at least three numbers belong together, over time or by group, and the text says something about them. Write it as a block of its own between paragraphs, not inside a list, a quote or a table, in exactly this form:',
+  writeReportChart({ kind: 'column', categories: ['Q1', 'Q2', 'Q3'], series: [{ name: 'Revenue (bn VND)', values: [12, 15.5, 14] }] }),
+  '- Use exactly these keys and valid JSON. In a chart, "kind" is "column", "bar" or "line": a line for a change over time, bars for long names, columns for the rest. Each series has one value for each category: a plain number without quotes, units or thousands separators, or null where the value is missing. Each category and series name is one line of plain text. The unit stands in the name of the series, and one chart holds one unit.',
+  '- Every number in a chart comes from the files or from the person, or is worked out from them. Never make one up. Put one line with the source under each chart, in the language of the document. Use at most three charts, with at most four series in a chart, and do not repeat the numbers of a chart in a table: Legan shows them with it.',
+  '- The person sees a chart with numbers they can edit. In your reply, call it the chart, and never mention the block or its name. In Word and PDF, the chart is a table with its numbers, so never promise a picture of it there.',
+]
+
 const REPORT_FORMAT = [
   '- Headings with #, ## and ### only. Paragraphs separated by a blank line.',
   '- Lists with - or 1. on one level only. Tasks with - [ ] and - [x]. Quotes with >. A callout is a quote that starts with [!NOTE] on its own line.',
   '- Tables in GitHub form, with a header row. Code in ``` fences.',
+  ...CHART_FORMAT,
   '- **bold**, *italic*, ~~struck~~, <u>underlined</u>, `code` and [links](https://example.com). Use <br> for a line break inside a paragraph.',
   '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
 ]
+
+const TITLE_RULE = '- Start report.md with one line, “# ” and the document’s title: the name the person gave it, else a few words that say what it is about. Legan names the document with it and takes the line out of the text. So write it also when they say exactly what the text may hold.'
 
 const PICTURE_RULE = '- A line that holds only ![what it shows](picture:ID) is a picture the person added. Keep that line as it is, or move or remove the whole line. You can’t add a picture or change its ID.'
 
@@ -87,7 +99,7 @@ const UNCHECKED = 'Legan did not finish checking it against your files.'
 const checkRules = (open: 'reply' | 'list' = 'reply'): string => [
   'Check a report before you finish, when you wrote it new or rewrote it as a whole and it draws on files in this folder. Skip the check for an answer, a small change, slides, or a report with no files behind it.',
   `- First make report.md complete, so that it could go out as it is. Then, before you check anything, write ${CHECK_FILE} with one line: the reply the person should get if the check is cut short, in the language of their request. It says what the report is and that its check against their files did not finish. From then on report.md must stay a complete report. The person never sees ${CHECK_FILE}; do not mention it.`,
-  '- Read the source files and report.md again and compare them. Look for these: a figure, date, name or quote that differs from the files. A conclusion the numbers do not support: recompute each one you derived, and ask what a condition, a balance or a right in the files does to it. Two places that contradict each other. A comparison that leaves out a case the report itself lists. A claim from outside the files with no link to its source. Your own suggestion written as if the files had decided it. A goal, benchmark or reason in the files that would change the reader’s decision and is missing.',
+  '- Read the source files and report.md again and compare them. Look for these: a figure, in the text, a table or a chart, or a date, name or quote that differs from the files. A conclusion the numbers do not support: recompute each one you derived, and ask what a condition, a balance or a right in the files does to it. Two places that contradict each other. A comparison that leaves out a case the report itself lists. A claim from outside the files with no link to its source. Your own suggestion written as if the files had decided it. A goal, benchmark or reason in the files that would change the reader’s decision and is missing.',
   '- Correct each mistake in report.md with small edits. An edit may correct, soften or remove a claim, or add something the files say. It never adds a fact the files do not give, not even one you are sure of, such as a date, a figure, a name or a law. Leave the rest as it is and keep to the length asked for. Take two minutes at most.',
   ...(open === 'list'
     ? ['- If something is missing that the files do not give, it is a point in the list of points to check, not a line in the report or in your reply.', '- Then give your normal reply about the report.']
@@ -129,6 +141,7 @@ function newResultRules(forIssue: boolean): string {
   return [
     `If the person asks for a written document, such as a report, memo, plan or letter, save it as report.md in this folder: Legan turns report.md into ${document}. If they ask for slides, save them as deck.json in this folder: Legan turns deck.json into ${deck}. Save at most one of the two, and neither when they ask for something else, such as an answer about a file. Any other file you save is sent as it is.`,
     'Write report.md as Markdown, this way:',
+    TITLE_RULE,
     ...REPORT_FORMAT,
     '- Images and horizontal rules are dropped.',
     'Write deck.json as valid JSON, this way:',
@@ -210,6 +223,7 @@ function createRules(kind: DocumentKind, target: DocState): string {
   return [
     `This work item has no ${noun(kind)} yet. If the person asks for ${asked}, save ${kind === 'deck' ? 'them' : 'it'} as ${name} in this folder: Legan turns ${name} into a new ${noun(kind)} in this work item, and ${quote(target.title)} stays as it is unless you also change ${FILE_FOR[target.kind]}. Save at most one new ${noun(kind)}, and none when they ask for something else.`,
     ...formatRules(kind),
+    ...(kind === 'document' ? [TITLE_RULE] : []),
     `In your reply, call it ${called(kind)}, never ${name}.`,
     PDF_RULES[kind],
   ].join('\n')
@@ -693,13 +707,21 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     }
   }
 
-  const references = async (accountId: AccountId, run: { runId: string; requestId: string | null }, others: readonly DocState[], turn: ConvertTurn, folder = REFERENCE_FOLDER): Promise<{ given: Reference[]; inputs: RunFile[]; left: number }> => {
+  const references = async (accountId: AccountId, run: Pick<PromptRulesRun, 'runId' | 'requestId' | 'retained'>, others: readonly DocState[], turn: ConvertTurn, folder = REFERENCE_FOLDER): Promise<{ given: Reference[]; inputs: RunFile[]; left: number }> => {
     const taken = new Set<string>()
     const given: Reference[] = []
     const inputs: RunFile[] = []
     let bytes = 0
     let refused = 0
     for (const doc of others.toReversed()) {
+      if (run.retained) {
+        const file = run.retained.inputs.find(input => input.document === doc.id && input.path.startsWith(folder + '/'))
+        if (file) {
+          given.push({ doc, path: file.path })
+          inputs.push(file)
+        }
+        continue
+      }
       if (given.length >= REFERENCE_LIMIT || refused >= REFERENCES_NOT_WRITTEN) break
       const text = await textOf(accountId, doc, turn).catch(notWritten)
       if (text === null) {
@@ -789,8 +811,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (await store.remembered(tx, accountId, givenDone(run.id))) return
       const titles: string[] = []
       const closed = await records.closedDocuments(accountId, rows.map(row => row.document_id), { tx })
+      const given = new Set(rows.some(row => !row.path) ? await runs.givenTo(accountId, run.id, { tx, currentOnly: true }) : [])
       for (const row of rows) {
-        if (!saved || closed.has(row.document_id)) continue
+        if (!saved || closed.has(row.document_id) || (!row.path && !given.has(row.document_id))) continue
         const result = isFinished(run) && givenFile(run, row) ? await store.remembered<Outcome>(tx, accountId, givenKey(run.id, row)) : SAME
         const doc = result?.outcome === 'ignored' && result.why === SAME.why ? await store.read(accountId, row.document_id, { tx }) : null
         if (!doc) continue
@@ -806,6 +829,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const givenResults = async (accountId: AccountId, run: RunView, rows: readonly GivenRow[]): Promise<AgentResult[]> => {
     const results: AgentResult[] = []
     for (const row of rows) {
+      if (!row.path) continue
       const result = await store.remembered<Outcome>(db, accountId, givenKey(run.id, row))
       if (!result || (result.outcome === 'ignored' && result.why === SAME.why)) continue
       const file = givenFile(run, row)?.path ?? null
@@ -924,11 +948,23 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     }
   }
 
+  const retainedTarget = async (accountId: AccountId, run: PromptRulesRun): Promise<Target> => {
+    const issue = await liveIssue(accountId, run.issueId)
+    const handed = await handedTo(accountId, run.runId)
+    const refs = run.retained?.inputs.flatMap(file => file.document && file.path.startsWith(REFERENCE_FOLDER + '/') ? [file.document] : []) ?? []
+    const others = (await Promise.all(refs.toReversed().map(id => liveDoc(accountId, id)))).filter(doc => doc !== null)
+    const doc = handed ? await liveDoc(accountId, handed.document_id) : toolOf(run.tool) ? others.pop() : null
+    if (!doc) return { issue, holder: null, doc: null, left: 0 }
+    return { issue, holder: run.documentId ? 'request' : issue?.document === doc.id ? 'issue' : 'session', doc, others, creates: handed?.creates ?? null, left: 0 }
+  }
+
   const promptRules: AgentWork['promptRules'] = async (accountId, run) => {
     if (run.factory) return null
-    const target = await targetOf(accountId, run)
+    const target = run.retained ? await retainedTarget(accountId, run) : await targetOf(accountId, run)
     if (!target) return null
     const rules = await rulesFor(accountId, run, target)
+    const removed = run.retained?.removed
+    if (rules && removed?.length) rules.narrow = tx => narrowGiven(tx, accountId, run.runId, removed)
     return rules && target.left ? { ...rules, instructions: `${rules.instructions}\n${leftOutRules(target.left)}`, note: leftOutNote(target.left) } : rules
   }
 
@@ -942,7 +978,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { given, inputs } = await references(accountId, run, plain.filter(mayChange).toReversed(), startTurn(accountId), GIVEN_FOLDER)
     const decksToRead = plain.filter(doc => doc.kind === 'deck' && !mayChange(doc) && !(target.doc && target.others.some(({ id }) => id === doc.id)))
     const toRead = await references(accountId, run, decksToRead.toReversed(), startTurn(accountId), GIVEN_TO_READ)
-    await keepGiven(db, accountId, run, docs, given, clock.now())
+    if (!run.retained) await keepGiven(db, accountId, run, docs, given, clock.now())
     const unread = decksToRead.filter(doc => !toRead.given.some(file => file.doc.id === doc.id))
     const rules = [givenFileRules(given, docs.length - given.length), toReadRules(toRead.given, unread)].filter(Boolean).join('\n')
     return { ids: new Set(given.map(({ doc }) => doc.id)), rules, inputs: [...inputs.map(file => ({ ...file, aside: true as const })), ...toRead.inputs] }
@@ -957,9 +993,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { doc, holder, others, creates } = target
     const name = FILE_FOR[doc.kind]
     const turn = startTurn(accountId)
-    const file = 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await ownText(accountId, doc, turn)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
+    const retained = run.retained?.inputs.find(input => input.document === doc.id && input.path === name)
+    const file = run.retained ? retained && { id: retained.fileId } : 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await ownText(accountId, doc, turn)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
     const read = await references(accountId, run, others.filter(other => !came.ids.has(other.id)), turn)
-    await db.query(
+    if (!run.retained) await db.query(
       `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, file_id, creates, created_at)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) on conflict do nothing`,
       [accountId, run.runId, run.sessionId, doc.id, doc.kind, doc.rev, contentHash(doc.content), file?.id ?? null, creates, clock.now()],

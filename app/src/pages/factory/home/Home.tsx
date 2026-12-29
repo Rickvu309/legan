@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { Button, Composer, Icon, Tooltip, useCut, useHotkey } from '../../../design-system/index.ts'
+import { firstAble } from '../../../lib/agent/computer.ts'
 import { useDraft } from '../../../lib/drafts.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { update, useStore } from '../../../lib/store.ts'
@@ -112,9 +113,9 @@ function Ask({ project, facts }: { project: string; facts: HomeFacts }) {
             setText('')
             clear()
           }}
-          footerLeft={ModelChip && <ModelChip pick={pick} only="claude" about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
+          footerLeft={ModelChip && <ModelChip pick={pick} only={firstAble('factoryChat')} about={{ projectId: project }} onPick={(agent: string, model: string) => update(s => ({ workView: { ...s.workView, runWith: { agent, model } } }) as Partial<typeof s>)} />} />
       )}</PromptExtras>
-      {AccountLine && <AccountLine pick={pick} only="claude" about={{ projectId: project }} />}
+      {AccountLine && <AccountLine pick={pick} only={firstAble('factoryChat')} about={{ projectId: project }} />}
       {!text && (
         <div className="fac-ask-starts" role="group" aria-label="Ideas">
           {starters(facts).map(one => <Tooltip key={one.label} label={one.prompt}><Button size="sm" className="fac-ask-idea" onClick={() => fill(one.prompt)}><span>{one.label}</span></Button></Tooltip>)}

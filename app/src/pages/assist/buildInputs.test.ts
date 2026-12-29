@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildInputs, buildSends } from './buildInputs.ts'
+import { buildInputs, buildSends, workSources } from './buildInputs.ts'
 
 const asState = (fields: object) => fields as Parameters<typeof buildInputs>[0]
 
@@ -101,7 +101,7 @@ test('Build uses the run request limits for sources and files', () => {
   const inputs = buildInputs(asState({ ...state, documents, issues: [{ ...state.issues[0], files }] }), 'ADV-87')
   const carried = schema.split('const carried = {')[1]!.split('\n}')[0]!
   for (const key of ['sources', 'files'] as const) {
-    const line = carried.split('\n').find(row => row.trim().startsWith(key + ':'))
+    const line = carried.split('\n').find(row => row.trim().startsWith(key + ':')) ?? schema.split('\n').find(row => row.startsWith(`const ${key} =`))
     assert.equal(inputs[key].length, Number(line?.match(/\.max\((\d+)\)/)?.[1]))
   }
 })
@@ -116,4 +116,13 @@ test('Build uses a newer server change even when a document has an older local c
   const saved = doc('saved', 'Saved report', { project: 'report', touched: 1000, updatedAt: new Date(61000).toISOString() })
   const large = asState({ ...state, documents: [...many(60), saved] })
   assert.deepEqual(buildInputs(large, 'ADV-87').sources.slice(0, 2), ['saved', '59'])
+})
+
+test('a document of both the issue and its project goes to Build once as a page source', () => {
+  const both = asState({ ...state, documents: [doc('outline', 'Report outline', { issue: 'ADV-87', project: 'report' })] })
+  assert.deepEqual(buildInputs(both, 'ADV-87'), { files: [{ fileId: 'f-data' }, { fileId: 'f-scan' }], sources: ['outline'] })
+})
+
+test('an issue comment and a new message take just the document IDs from the page', () => {
+  assert.deepEqual(workSources(state, 'ADV-87'), ['outline', 'voice', 'plan'])
 })

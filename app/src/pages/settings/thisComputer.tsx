@@ -8,11 +8,13 @@ import {
 } from '../../design-system/index.ts'
 import { Page, Val, MetaGap } from './kit.tsx'
 import {
-  AGENTS, AGENT_IDS, agentOf, modelOf, modelsOf, isEnabled, setEnabled, switchTo, setModel,
-  checkAgent, setComputer,
+  AGENTS, AGENT_IDS, agentOf, modelOf, modelsOf, isEnabled, mayPick, setComputer, anyAgent,
 } from '../../lib/agent/computer.ts'
+import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
 import { ComputersPlace } from './computerFacts.ts'
+import { givenHere } from './givenAgents.ts'
+import { checkAgent, setEnabled, setModel, switchTo } from './setAgent.ts'
 import './computer.css'
 
 type Tone = ComponentProps<typeof Badge>['tone']
@@ -47,7 +49,7 @@ function CheckAgain({ id }: { id: AgentId }) {
 
 function AgentIssue({ c, id }: { c: ThisComputer; id: AgentId }) {
   const issue = agentIssue(c, id)!
-  const other = AGENT_IDS.find(o => o !== id && agentOf(c, o).state === 'ready')
+  const other = AGENT_IDS.find(o => o !== id && mayPick(o, 'documents') && agentOf(c, o).state === 'ready')
   const label = AGENTS[id].label
   return (
     <div className="pc-issue" role="group" aria-label={issue.title}>
@@ -118,17 +120,18 @@ function AgentCard({ c, id }: { c: ThisComputer; id: AgentId }) {
 }
 
 function Agents({ c }: { c: ThisComputer }) {
-  const enabled = AGENT_IDS.filter(id => isEnabled(c, id))
+  const given = givenHere(c)
+  const enabled = given.filter(id => isEnabled(c, id))
   return (
     <SettingsSection className="s-section" title="Agents" description="Legan uses one of these for each chat, on your own plan">
       <SettingsCard flush>
         <SettingsRow label="Default agent" description="Chats you start with Legan use this agent">
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200}
-            options={AGENT_IDS.map(value => ({ value, label: AGENTS[value].label, disabled: !enabled.includes(value) }))}
-            onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
+            options={given.map(value => ({ value, label: AGENTS[value].label, disabled: !enabled.includes(value) }))}
+            onChange={v => { const agent: AgentId = v as AgentId; beforePick(null, () => { setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }, { agent }) }} />
         </SettingsRow>
       </SettingsCard>
-      {AGENT_IDS.map(id => <AgentCard key={id} c={c} id={id} />)}
+      {given.map(id => <AgentCard key={id} c={c} id={id} />)}
     </SettingsSection>
   )
 }
@@ -162,7 +165,7 @@ export function Computer() {
   const c = useStore(s => s.computer)
   const builds = useStore(factoryOn)
   return (
-    <Page title="This computer" sub="Let Legan work on this computer with Claude Code or Codex">
+    <Page title="This computer" sub={`Let Legan work on this computer with ${anyAgent()}`}>
       {c.status === 'online' && <Device c={c} />}
       <Banner className="pc-preview" icon="details">Preview. Agent sessions play a recorded sample.</Banner>
       <Agents c={c} />

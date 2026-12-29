@@ -6,7 +6,7 @@ import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
-import { AGENTS, AGENT_IDS, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
+import { AGENTS, can, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
 import { addRepository, leganCommand, sandboxSteps } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
@@ -15,7 +15,8 @@ import { DetailSection, State, readiness, type DetailProps } from './computerLis
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, problemOf, problemWords, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, notHereYet, problemOf, problemState, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
+import { givenAgents } from './givenAgents.ts'
 import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
@@ -116,17 +117,17 @@ const DETAIL_ICON = 16
 
 function AgentRow({ computer, id, builds }: { computer: Computer; id: AgentId; builds: boolean }) {
   const account = useStore(s => s.agentAccounts?.find(a => a.machine === computer.id && a.agent === id))
-  const online = computer.status === 'online'
   const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id, agent: id })
   const problem = problemOf(computer, id)
   const { says } = use(ComputersPlace)
   const windows = isWindows(computer)
-  const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows, ready: windows ? () => '' : says?.ready })
+  const installed = installedView(computer, id, account ?? null, { builds: builds || windows, buildsHere: !windows && can(id, 'builds'), ready: windows ? () => '' : says?.ready })
+  const fault = problem || notHereYet(computer, id) ? problemState(computer, id, problem ?? 'missing') : null
   return (
     <SettingsRow className="pc-detail" data-part={problem?.endsWith('_folder') ? `folder:${id}` : undefined} icon={<ModelLogo agent={id} size={DETAIL_ICON} />} label={AGENTS[id].label}
-      description={problem ? readiness(computer, id, through).text : installed.note}>
-      {problem && through ? <State tone="review">Ready</State> : problem
-        ? <State tone={online ? 'pending' : 'neutral'}>{problemWords(problem)}</State>
+      description={fault ? readiness(computer, id, through).text : installed.note}>
+      {problem && through ? <State tone="review">Ready</State> : fault
+        ? <State tone={fault.tone}>{fault.state}</State>
         : <State tone={installed.tone}>{installed.state}</State>}
     </SettingsRow>
   )
@@ -188,9 +189,9 @@ function CanRun({ computer, builds }: DetailProps & { builds: boolean }) {
   return (
     <DetailSection computer={computer} title="What it can run">
       <SettingsCard flush>
-        {AGENT_IDS.map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
+        {givenAgents([computer]).map(id => <AgentRow key={id} computer={computer} id={id} builds={builds} />)}
         {builds && computer.repos && !isWindows(computer) && <Commands computer={computer} />}
-        {builds && computer.commands !== false && !isWindows(computer) && computer.agents.some(agent => agent.problem === 'sandbox') && <SandboxFix computer={computer} codexOnly />}
+        {builds && computer.commands !== false && !isWindows(computer) && computer.agents.some(({ id, problem }) => problem === 'sandbox' && can(id, 'builds') && !can(id, 'buildsWithoutCommands')) && <SandboxFix computer={computer} codexOnly />}
       </SettingsCard>
     </DetailSection>
   )
@@ -284,7 +285,7 @@ function NothingYet() {
   return (
     <SettingsSection className="s-section" title="What it can run">
       <SettingsCard flush>
-        <SettingsRow label="Not connected yet" description="Legan checks Claude Code and Codex when this computer connects. Start Legan on it, or run a new command from Add computer." />
+        <SettingsRow label="Not connected yet" description="Legan checks which agents are on this computer when it connects. Start Legan on it, or run a new command from Add computer." />
       </SettingsCard>
     </SettingsSection>
   )

@@ -9,7 +9,7 @@ import { scriptLocks } from './sendLock.ts'
 import { keptStart, pendingOf, startKey } from './pendingWork.ts'
 
 const standIns = new Map([
-  ['/design-system/index.ts', 'export const statusLabel = id => id, toast = (text, options) => { toast.undo = options?.onAction }'],
+  ['/design-system/index.ts', 'export const statusLabel = id => id, confirmDialog = async () => true, toast = (text, options) => { toast.undo = options?.onAction }'],
   ['/lib/router.ts', 'export const getRoute = () => ({ path: "" }), navigate = () => {}'],
   ['/lib/agent/agentTransport.ts', 'export const transport = {}'],
   ['/lib/remote/index.ts', 'export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null'],

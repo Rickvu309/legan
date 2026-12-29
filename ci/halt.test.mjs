@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { gate, start, stoppable } from './halt.mjs'
+import { gate, look, start, stoppable } from './halt.mjs'
 
 const job = (name, status, conclusion = null) => ({ name, status, conclusion })
 
@@ -26,34 +26,24 @@ test('halt leaves changes, halt and ci running and names every other live job', 
   assert.deepEqual(live.map(item => item.name), ['static (checks)', 'journeys (group-1)'])
 })
 
-test('the start look fails the step when a gate already failed, and a jobs list error leaves the job running', async () => {
-  const failed = await start({
-    env: { GITHUB_EVENT_NAME: 'pull_request' },
-    jobs: () => [job('title', 'completed', 'failure'), job('pr-body', 'in_progress')],
-  })
-  assert.equal(failed.stop, true)
-  const pending = await start({
-    env: { GITHUB_EVENT_NAME: 'pull_request' },
-    jobs: () => [job('title', 'in_progress'), job('pr-body', 'queued')],
-  })
-  assert.equal(pending.stop, false)
-  const missed = await start({
-    env: { GITHUB_EVENT_NAME: 'pull_request' },
-    jobs: () => {
-      throw new Error('jobs list failed')
-    },
-  })
-  assert.equal(missed.stop, false)
-  const skipped = await start({
-    env: { GITHUB_EVENT_NAME: 'push' },
-    jobs: () => assert.fail('push runs do not list jobs'),
-  })
-  assert.equal(skipped.stop, false)
-  process.exitCode = 0
+test('one look names the failed gate for the jobs after it, and a jobs list error lets them run', () => {
+  const env = { GITHUB_EVENT_NAME: 'pull_request', GITHUB_RUN_ATTEMPT: '2' }
+  const out = () => {}
+  assert.equal(look({ env, out, jobs: () => [job('title', 'completed', 'failure'), job('pr-body', 'in_progress')] }), '2:title')
+  assert.equal(look({ env, out, jobs: () => [job('title', 'in_progress'), job('pr-body', 'queued')] }), '')
+  assert.equal(look({ env, out, jobs: () => { throw new Error('jobs list failed') } }), '')
+  assert.equal(look({ env: { GITHUB_EVENT_NAME: 'push' }, out, jobs: () => assert.fail('push runs do not list jobs') }), '')
+})
+
+test('a job stops on a look of its own attempt, and a rerun of failed jobs does not stop on an earlier one', () => {
+  assert.equal(start({ HALT: '1:title and pr-body', GITHUB_RUN_ATTEMPT: '1' }), 'title and pr-body')
+  assert.equal(start({ HALT: '1:title', GITHUB_RUN_ATTEMPT: '2' }), null)
+  assert.equal(start({ HALT: '', GITHUB_RUN_ATTEMPT: '1' }), null)
+  assert.equal(start({ GITHUB_RUN_ATTEMPT: '1' }), null)
 })
 
 test('halt.mjs has no process-kill path and starts no background watcher', () => {
   const source = readFileSync(new URL('./halt.mjs', import.meta.url), 'utf8')
   assert.doesNotMatch(source, /pkill|taskkill|Runner\.Worker|detached/)
-  assert.match(source, /Usage: node ci\/halt\.mjs start\|report/)
+  assert.match(source, /Usage: node ci\/halt\.mjs look\|start\|report/)
 })

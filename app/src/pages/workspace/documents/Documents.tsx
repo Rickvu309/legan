@@ -19,6 +19,7 @@ import { DocumentFilters, PinnedCard, filterProps, flip, useDocumentFields, useD
 import { LEGAN, ownerIdOf } from './documentPeople.ts'
 import { activityStamp, ago, createStamp, createdOn, createdSort, deletedDay, editStamp, lastEdit, updatedDay, viewedLast } from './documentDates.ts'
 import { filterDocuments, withParents } from './documentFilters.ts'
+import { useToday } from './useToday.ts'
 import './Documents.css'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -114,6 +115,7 @@ export function Documents({ query, path }: DocumentsProps) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const session = useStore(s => s.session)
+  const today = useToday()
   const isLibrary = path === '/library'
   const queryTab = query['tab']
   const tab: Tab = isLibrary ? 'library' : (listTab(queryTab) ? queryTab : 'recent')
@@ -155,9 +157,9 @@ export function Documents({ query, path }: DocumentsProps) {
       edited: lastEdit,
       created: createdSort,
     }
-    const sections = documentSections(sortBy(rows, sort, getters), { tab, group, projects, teams })
+    const sections = documentSections(sortBy(rows, sort, getters), { tab, group, projects, teams, today })
     return { rows, context, sections }
-  }, [tab, viewed, base, filters, fields, parents, sort, group, projects, teams, whereOf, ownerFor])
+  }, [tab, viewed, base, filters, fields, parents, sort, group, projects, teams, today, whereOf, ownerFor])
   const visible = sections.flatMap(s => (closed.includes(s.id) ? [] : s.items))
   const ids = visible.map(d => d.id)
   const columns = list.columns.filter(c => !hidden.includes(c))

@@ -2,6 +2,8 @@ import type { AgentAccount, AiKind, DeviceSession, ProposedIssue, SlideEdit, Sli
 
 type QuoteSource = { run?: string; document?: string }
 
+type RunMessage = WithRequestId & { addedByHand?: readonly string[] | undefined }
+
 type RunsAsk = {
   kind: AiKind
   sessionId?: string | null | undefined
@@ -328,11 +330,11 @@ export function createApi({
     },
     runs: {
       resolve: (ask: RunsAsk) => request<SourceAnswer>('POST', '/runs/resolve', { json: ask }),
-      start: async (input: WithRequestId) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
+      start: async (input: RunMessage) => (await request<{ run: Fields }>('POST', '/runs', { json: needsRequestId(input) })).run,
       get: async (runId: string, options?: ReadOptions) => (await request<{ run: Fields }>('GET', `/runs/${segment(runId)}`, options)).run,
       events: (runId: string, after = 0, { wait, ...options }: ReadOptions & { wait?: boolean | undefined } = {}) => request<Fields>('GET', `/runs/${segment(runId)}/events?after=${Math.max(0, Math.floor(after))}${wait ? '&wait=1' : ''}`, options),
       stop: async (runId: string) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/stop`)).run,
-      answer: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
+      answer: async (runId: string, input: RunMessage) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/answer`, { json: needsRequestId(input) })).run,
       rerun: async (runId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/runs/${segment(runId)}/rerun`, { json: needsRequestId(input) })).run,
     },
     issues: {

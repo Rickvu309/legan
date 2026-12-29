@@ -5,7 +5,7 @@ import { Button, Icon, Textarea, toast } from '../../../design-system/index.ts'
 import { cutText } from '../../../lib/cutText.ts'
 import { localeOf } from './deckSlides.ts'
 import { EditNotice } from './EditNotice.tsx'
-import { askBeforeClosing, holdEdits } from './openEdits.ts'
+import { askBeforeClosing, holdEdits, unsavedSlides } from './openEdits.ts'
 import type { slideServer } from './paintedDeck.ts'
 import { PaintedChartData, type ChartEntry } from './PaintedChartData.tsx'
 import { createSlideEdits, editOf, moved, NOT_A_NUMBER, saidOr, type OpenEdit, type SlideEdits } from './slideEdits.ts'
@@ -191,7 +191,7 @@ export function SlideEditor({ id, server, slides, slide, below, onDeck, onSelect
 
   useEffect(() => {
     edits.enter()
-    const release = holdEdits({ id: () => id, flush: () => edits.flush(), settled: edits.settled })
+    const release = holdEdits({ id: () => id, flush: () => edits.flush(), settled: edits.settled, left: () => unsavedSlides(edits, latest.current.slides) })
     const hidden = () => { if (document.visibilityState === 'hidden') edits.flush(true) }
     const leave = () => edits.flush(true)
     document.addEventListener('visibilitychange', hidden)

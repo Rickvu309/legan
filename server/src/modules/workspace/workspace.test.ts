@@ -1070,6 +1070,26 @@ test('a document of a deleted private issue stays closed when its number is give
   assert.deepEqual([...(await ws.closedDocuments(a, ['doc-USED-4'])).keys()], ['doc-USED-4'], 'nothing is left to say what the first issue was')
 })
 
+test('a check before work starts also counts deleted documents', async () => {
+  const a = account()
+  const refs = ['memo', 'other', 'unknown-id'].map((id, index) => ({ id, at: platform.clock.now(), index }))
+  const changes = [put('documents', 'memo', { title: 'Memo' }), put('documents', 'other', { title: 'Other' }), del('documents', 'memo')]
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', changes)), ['applied', 'applied', 'applied'])
+  assert.deepEqual(await ws.closedRefs(a, refs), [])
+  const all = { includeDeletedDocuments: 'ifAllDeleted' as const }
+  assert.deepEqual(await ws.closedRefs(a, refs, all), [])
+  const unknown = { id: ws.unknownOrigin, at: platform.clock.now(), index: 3 }
+  assert.deepEqual(await ws.closedRefs(a, [unknown], all), [])
+  assert.deepEqual(await ws.closedRefs(a, [refs[0]!, unknown], all), [{ ...refs[0], gone: true, again: false }])
+  await platform.db.tx(async tx => {
+    const options = { tx, includeDeletedDocuments: true }
+    assert.deepEqual(await ws.closedRefs(account(), refs, options), [])
+    assert.deepEqual(await ws.closedRefs(a, refs, options), [{ ...refs[0], gone: true, again: false }])
+  })
+  assert.deepEqual(statuses(await ws.mutate(a, 'browser', [put('documents', 'memo', { title: 'Memo' })])), ['applied'])
+  assert.deepEqual(await ws.closedRefs(a, refs, { includeDeletedDocuments: true }), [])
+})
+
 test('what was made under a used number belongs to the issue that had the number then', async () => {
   const [a, other] = [account(), account()]
   const step = async (...changes: Parameters<typeof ws.mutate>[2][number][]) => assert.deepEqual(statuses(await ws.mutate(a, 'browser', changes)), changes.map(() => 'applied'))

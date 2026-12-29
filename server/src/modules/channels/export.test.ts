@@ -209,7 +209,7 @@ test('when the report was edited while Legan worked, the reply keeps report.md, 
   await drainUntilSent(s)
 
   assert.deepEqual(names(s), ['report.md', 'Kế hoạch thuê nhà.pptx'])
-  assert.equal(s.platform.mail.sent[0]?.text, 'Bản hai.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the work item has both versions.\n\nAttached: report.md, Kế hoạch thuê nhà.pptx.')
+  assert.equal(s.platform.mail.sent[0]?.text, 'Bản hai.\n\nThe document was edited while Legan worked, so Legan’s version was not applied. Its working file is attached, and the issue has both versions.\n\nAttached: report.md, Kế hoạch thuê nhà.pptx.')
 })
 
 test('a request that came by email and was stopped, failed or cut off during the check still gets its report, and is told it was not checked', async t => {

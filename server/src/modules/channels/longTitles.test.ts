@@ -24,7 +24,7 @@ test('a long title with an emoji where it is shortened goes out on Telegram, fro
   let run = await claimed()
   assert.match(await next(() => write('Also this')) ?? '', new RegExp(`^Legan is still working on ISS-1 \\(${SHOWN}\\)\\. `))
   assert.equal(await next(() => computer.ask(run, 'Which one?')), `Legan has a question about ISS-1 (${SHOWN}):`)
-  assert.equal(await next(() => write('The first')), `Got it. Added to ISS-1 (${SHOWN}). To make this a new task instead, send /new and your request.`)
+  assert.equal(await next(() => write('The first')), `Got it. Added to ISS-1 (${SHOWN}). To make this a new issue instead, send /new and your request.`)
   run = await claimed()
   assert.equal(await next(() => computer.finish(run, '', [{ path: 'plan.txt', content: 'x' }])), `Done: ISS-1 (${SHOWN}).`)
   await write('/new Please do this too')

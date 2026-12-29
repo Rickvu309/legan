@@ -83,6 +83,32 @@ test('that something may be left is said once, as a plain yes', () => {
   }
 })
 
+test('the word in the address says once that something may be left, and the rest of the address stays', () => {
+  const before = (['location', 'history'] as const).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  let place = new URL('https://legan.app/login')
+  const moves: unknown[] = []
+  Object.defineProperty(globalThis, 'location', { configurable: true, get: () => place })
+  Object.defineProperty(globalThis, 'history', { configurable: true, value: { state: { at: 1 }, replaceState: (state: unknown, _title: string, path: string) => { moves.push(state); place = new URL(path, place) } } })
+  try {
+    for (const [asked, says, stays] of [
+      ['/login?here&left#', true, '/login?here'],
+      ['/login?here&left&next=%2Facme%2Finbox&app=office#token=a%26left', true, '/login?here&next=%2Facme%2Finbox&app=office#token=a%26left'],
+      ['/login?left', true, '/login'],
+      ['/login?here&left=yes', false, '/login?here&left=yes'],
+      ['/login?here&next=left#left', false, '/login?here&next=left#left'],
+    ] as const) {
+      place = new URL(asked, 'https://legan.app')
+      moves.length = 0
+      const auth = createAuthApi()
+      assert.deepEqual([auth.wasBehind(), auth.wasBehind()], [says, false], asked)
+      assert.equal(place.pathname + place.search + place.hash, stays)
+      assert.deepEqual(moves, says ? [{ at: 1 }] : [])
+    }
+  } finally {
+    for (const [name, was] of before) if (was) Object.defineProperty(globalThis, name, was); else Reflect.deleteProperty(globalThis, name)
+  }
+})
+
 const keyOf = (body: string | undefined) => (JSON.parse(body ?? '{}') as { pageSecret?: string }).pageSecret
 
 test('a code whose answer never came is sent once more with the same key, and every new try has a key of its own', { timeout: 5000 }, async () => {

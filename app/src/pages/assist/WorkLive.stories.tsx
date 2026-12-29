@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import type { AgentRun, AgentSession, Doc, DocumentVersion, RunState, SessionActivity } from '../../../../shared/index.ts'
+import type { AgentId, AgentRun, AgentSession, Doc, DocumentVersion, RunState, SessionActivity } from '../../../../shared/index.ts'
 import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { scriptLive } from '../../lib/remote/testing/liveScript.ts'
@@ -45,16 +45,16 @@ function feed() {
 
 let server: ReturnType<typeof feed> | null = null
 
-function hostedRun() {
+function hostedRun(agent: AgentId = 'claude', model = 'sonnet') {
   server = feed()
   scriptLive({ api: server.api })
   update(s => ({
     remote: { status: 'live' },
-    agentRuns: [{ id: RUN, session: ID, state: 'running', agent: 'claude', events: 0 } as AgentRun],
+    agentRuns: [{ id: RUN, session: ID, state: 'running', agent, events: 0 } as AgentRun],
     agentSessions: [{
       id: ID, issue: null, document: null, project: null, title: 'Sum the budget', creator: s.session.me, createdAt: ago(60), seenAt: ago(1),
-      agent: 'claude', sessionId: null, plan: null, folder: 'work-story-live', activities: [prompt],
-      runs: [{ id: RUN, state: 'running', startedAt: ago(60), agent: 'claude', model: 'sonnet' }],
+      agent, sessionId: null, plan: null, folder: 'work-story-live', activities: [prompt],
+      runs: [{ id: RUN, state: 'running', startedAt: ago(60), agent, model }],
     } satisfies AgentSession, ...s.agentSessions],
   }))
   return '/workbench/' + ID
@@ -397,5 +397,23 @@ export const SessionDeckGrows: Story = {
     await expect(card).toHaveTextContent(/Deck.*2 slides/)
     await expect(card).not.toHaveTextContent(/layout|\{/)
     await expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent(/^Writing the deck$/)
+  },
+}
+
+export const SessionLiveGrokBuild: Story = {
+  ...page('/workbench', { setup: () => hostedRun('grok', 'model-one') }),
+  name: 'A run by Grok Build shows its steps, its answer and its name',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
+    server!.push({ type: 'started' }, { type: 'text', text: 'Reading the brief.' }, { type: 'step', id: 's1', tool: 'Read', label: 'Read budget.xlsx', detail: '' })
+    await waitFor(() => expect(canvas.getByText('Reading the brief.')).toBeVisible())
+    await waitFor(() => expect(canvas.getByText('Read budget.xlsx')).toBeVisible())
+    server!.push({ type: 'stepDone', id: 's1', ok: true }, { type: 'text', text: 'The total is 42.' }, { type: 'done', text: 'The total is 42.' })
+    server!.stored('done')
+    await waitFor(() => expect(canvasElement.querySelector('.ses-response')).toHaveTextContent('The total is 42.'))
+    await userEvent.click(canvas.getByRole('button', { name: 'Chat details' }))
+    await waitFor(() => expect(canvasElement.querySelector('.as-ses-side')).toHaveTextContent('Grok Build'))
+    await expect(canvasElement.querySelector('.as-ses-side')).not.toHaveTextContent(/Claude Code|Codex/)
   },
 }

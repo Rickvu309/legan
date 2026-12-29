@@ -1,8 +1,8 @@
-import { AGENT_IDS, knowsAgent, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
+import { firstAble, knowsAgent, mayPick, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
-import { startPick, type Touched } from './pick.ts'
+import { NEW_WORK, byHandAt, startPick, type ByHand, type Touched } from './pick.ts'
 import type { AgentId, AgentRun, AgentSession, Issue, SessionRun, SourcePick, ThisComputer } from '../../../../shared/index.ts'
 
 type ModelPick = { agent?: string | undefined; model?: string | null | undefined; machine?: string | null | undefined }
@@ -21,33 +21,37 @@ type RunModelInput = {
   pick?: ModelPick | null | undefined
 }
 
-type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'build' | 'work' | 'computer' }
+type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'build' | 'work' | 'computer' } & ByHand
+
+export const agentThere = (there: readonly AgentId[], agent: AgentId | undefined): AgentId =>
+  there.find(id => id === agent) ?? there.find(id => mayPick(id, 'documents')) ?? agent ?? firstAble('documents')
 
 const newerBuild = (issue: RunModelInput['issue'], last: Pick<SessionRun, 'startedAt'> | null | undefined) => (issue?.build && (!last || (issue.build.at ?? '') > (last.startedAt ?? '')) ? issue.build : null)
 
 export function pickFor({ issue = null, issueSession = null, pick = null }: Pick<RunModelInput, 'issue' | 'issueSession'> & { pick?: Touched | null }): SourcePick | null {
   const last = issueSession ? latestRun(issueSession) : null
-  const build = newerBuild(issue, last) as Touched | null
-  if (!last) return startPick(build ?? pick)
+  const picked = newerBuild(issue, last) as Touched | null
+  const build = picked && { ...picked, ...byHandAt(issue!.id, picked.agent) }
+  if (!last) return startPick(build ?? (pick && { agent: pick.agent, model: pick.model, machine: pick.machine, ...byHandAt(NEW_WORK, pick.agent) }))
   return build && build.agent !== (last.agent ?? issueSession!.agent) ? startPick(build) : null
 }
 
 const hubPicked = (record: RunRecord): boolean => !record?.requestedModel && isHubSource(record?.choice?.source)
 
-export function modelRan(run: Partial<Pick<SessionRun, 'model' | 'reason'>> | null | undefined, record: RunRecord): string | null {
+export function modelRan(run: Partial<Pick<SessionRun, 'agent' | 'model' | 'reason'>> | null | undefined, record: RunRecord): string | null {
   if (!run?.model || (hubPicked(record) && run.reason === 'hub_no_account')) return null
   const source = record?.choice?.source
-  return modelName(run.model) ?? (isHubSource(source) || isAddress(source) ? run.model : null)
+  return modelName(run.model, run.agent) ?? (isHubSource(source) || isAddress(source) ? run.model : null)
 }
 
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
   const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id) || (!!id && !knowsAgent(id))
-  const fallback = [target.agent].find(listed) ?? agentIds[0] ?? target.agent ?? AGENT_IDS[0]!
+  const fallback = [target.agent].find(listed) ?? agentThere(agentIds, target.agent)
   const known = (agent: AgentId, value: string | null | undefined): string | null => {
     if (!value) return null
     if (!knowsAgent(agent)) return value === 'default' ? null : value
     const models = modelsOf(target, agent)
-    const short = modelShortName(value)
+    const short = modelShortName(value, agent)
     return (models.find(m => m.value === value) ?? models.find(m => m.short === short))?.value ?? null
   }
   const usual = (agent: AgentId): string | null => known(agent, modelOf(target, agent).value)
@@ -65,12 +69,13 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
   const agent = listed(wanted?.agent) ? wanted.agent : fallback
   const from = wanted?.agent !== agent ? 'computer' : picked ? 'build' : used ? 'issue' : 'work'
   const model = from === 'issue' ? kept(agent, issueSession!) : (wanted?.agent === agent ? known(agent, wanted.model) : null) ?? usual(agent)
-  return { agent, model, from }
+  const mark = from === 'build' ? byHandAt(issue!.id, agent) : from === 'work' ? byHandAt(NEW_WORK, agent) : {}
+  return { agent, model, from, ...mark }
 }
 
-export const touched = ({ agent, model, from }: RunModelChoice, picked: ModelPick | null = null): Touched | null => {
+export const touched = ({ agent, model, from, chosen }: RunModelChoice, picked: ModelPick | null = null): Touched | null => {
   if (from !== 'build' && from !== 'work' && !picked?.machine) return null
-  return { agent, model, ...(picked?.machine && { machine: picked.machine }) }
+  return { agent, model, ...(picked?.machine && { machine: picked.machine }), ...(chosen && { chosen }) }
 }
 
 type Target = NonNullable<RunModelInput['target']>
@@ -86,8 +91,10 @@ export function sentModel({ target, agentIds }: { target: Target; agentIds: read
   return agentIds.includes(agent) && modelsOf(target, agent).some(m => m.value === runs.value) ? runs.value : null
 }
 
-export const onComputer = (there: readonly AgentId[], choice: { agent: AgentId; model: string | null }): { agent: AgentId; model: string | null } =>
-  !there.length || there.includes(choice.agent) || !knowsAgent(choice.agent) ? choice : { agent: there[0]!, model: null }
+export function onComputer(there: readonly AgentId[], choice: { agent: AgentId; model: string | null }): { agent: AgentId; model: string | null } {
+  const agent = knowsAgent(choice.agent) ? agentThere(there, choice.agent) : choice.agent
+  return agent === choice.agent ? choice : { agent, model: null }
+}
 
 export const picksModel = (agentIds: readonly AgentId[], agent: AgentId): boolean => knowsAgent(agent) && agentIds.includes(agent)
 export const needsSetup = (agentIds: readonly AgentId[]): boolean => !agentIds.some(knowsAgent)

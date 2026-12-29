@@ -59,9 +59,11 @@ export function blueprintItems(blueprints: readonly Blueprint[], value: string |
 
 const STAGE_ICONS = { ready: 'check', draft: 'back', cancel: 'close', reopen: 'back' } as const
 
+const STAYS: Partial<Record<string, string>> = { delivered: 'Delivered. This is final.', delivering: 'Being delivered. Wait for it to end.' }
+
 export function stageItems(row: OrderRow): MenuItem[] {
   const changes = stageChanges(row)
-  if (!changes.length) return [{ id: 'none', label: row.stage === 'delivered' ? 'Delivered. This is final.' : 'Being delivered. Wait for it to end.', disabled: true }]
+  if (!changes.length) return [{ id: 'none', label: STAYS[row.stage] ?? 'It can’t be changed at this stage.', disabled: true }]
   return changes.map(({ change, label, missing }) => ({
     id: change, label, iconNode: <Icon name={STAGE_ICONS[change]} />, disabled: !!missing, danger: change === 'cancel', ...(missing && { trail: missing }), onSelect: () => changeStage(row, change),
   }))

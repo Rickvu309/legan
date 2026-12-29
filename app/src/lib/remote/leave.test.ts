@@ -194,6 +194,24 @@ test('losing them really tries to sign out, and only an unreachable server keeps
   assert.equal(await again, true)
 })
 
+test('once the login is known to be alive, the question comes back with what is unsaved now', async () => {
+  const { leave, world, shown, pass, change } = setUp({ left: [item('a', true), item('b', true)], ends: 'unreachable' })
+  leave.resume()
+  const done = leave.press()
+  await pass(100)
+  void leave.lose()
+  await pass(0)
+  assert.deepEqual([world.ended, shown.at(-1)], [1, 'offline 2 unreachable'])
+  await change({ left: [item('a', true)], ends: true })
+  assert.equal(shown.at(-1), 'offline 2 unreachable')
+  leave.resume()
+  await pass(ASK_AFTER_MS)
+  assert.deepEqual([world.ended, shown.at(-1)], [1, 'asking 1'])
+  void leave.lose()
+  assert.equal(await done, true)
+  assert.equal(world.ended, 2)
+})
+
 test('a change heard while the state is still being written is looked at afterwards, not inside it', async () => {
   const { leave, world, watchers, pass } = setUp({ left: [item('a')] })
   void leave.press()
