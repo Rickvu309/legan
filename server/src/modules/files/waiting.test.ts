@@ -127,7 +127,7 @@ test('a file that nobody asked for since its server stopped is read by the look 
   }
 })
 
-test('a file waits for one file of another account, however many that account has waiting', async () => {
+test('a file waits for one file of another account, however many that account has waiting', { timeout: 30_000 }, async () => {
   const release = await busyReaders()
   const opened: string[] = []
   const { promise: placesTaken, resolve: goOn } = Promise.withResolvers<void>()

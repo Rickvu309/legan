@@ -111,7 +111,7 @@ export function watchEntrances(root: Element) {
   let first = 0
   const note = (e: Event) => {
     if ((e as AnimationEvent).animationName !== 'enter') return
-    const now = document.timeline.currentTime
+    const now = root.ownerDocument.timeline.currentTime
     if (now === null || now !== frame) first = entered.length
     frame = now
     entered.push(e.target as Element)
