@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect } from 'storybook/test'
+import { expect, within } from 'storybook/test'
 import { settled, watchEntrances } from './motion.ts'
 
 const meta = {
@@ -71,9 +71,9 @@ const enter = (el: Element) => el.dispatchEvent(new AnimationEvent('animationsta
 
 export const EntrancesOfOneFrame: Story = {
   name: 'watchEntrances lists the entrances of one frame in page order, and those of two frames as they came',
-  render: () => <ol data-testid="list"><li>Question</li><li>Answer</li></ol>,
+  render: () => <ol><li>Question</li><li>Answer</li></ol>,
   play: async ({ canvasElement }) => {
-    const list = canvasElement.querySelector('[data-testid=list]')!
+    const list = within(canvasElement).getByRole('list')
     const [question, answer] = [...list.children] as [Element, Element]
     const watch = watchEntrances(list)
     await frame()
