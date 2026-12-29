@@ -8,6 +8,12 @@ import { account, AGENTS, bench, MARK } from './testing/router.ts'
 const GROK_BUILD = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
 const SAYS = 'This conversation can’t use Grok Build yet. Choose another agent, then send this again.'
 
+const closed = (error: unknown) => {
+  assert.ok(error instanceof HttpError)
+  assert.deepEqual([error.status, error.code, error.message], [409, 'agent_not_open', 'Grok Build isn’t open to you yet. Choose another agent.'])
+  return true
+}
+
 async function withGrok(router: boolean) {
   const s = await bench({ router, grokBuild: 'open' })
   const desk = await s.computer('Desk')
@@ -67,11 +73,6 @@ for (const router of [true, false]) {
     assert.equal(await turns.queue(owner, 'waiting'), null)
     await s.set(router ? { routes: { thread: { agent: 'grok', source: null, model: null } } } : { agent: 'grok' })
     s.platform.config.openAgents = loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).openAgents
-    const closed = (error: unknown) => {
-      assert.ok(error instanceof HttpError)
-      assert.deepEqual([error.status, error.code, error.message], [409, 'agent_not_open', 'Grok Build isn’t open to you yet. Choose another agent.'])
-      return true
-    }
     await assert.rejects(turns.queue(owner, 'another'), closed)
     await assert.rejects(turns.queue(owner, 'waiting'), closed)
     await assert.rejects(turns.waits(owner), closed)
