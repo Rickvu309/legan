@@ -36,11 +36,15 @@ export function toDate(value: DateInput, today?: Date): Date | null {
 export const formatDate = (d: Date, today = startOfDay(new Date())) =>
   `${MONTHS[d.getMonth()]!.slice(0, 3)} ${d.getDate()}${d.getFullYear() !== today.getFullYear() ? ', ' + d.getFullYear() : ''}`
 
-export function parseDates(text: string, today = startOfDay(new Date()), start = 0): Date[] {
+function slashDates(text: string): Date[] | null {
   const slashes = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(text)
-  if (!slashes) return [parseDate(text, today, start)].filter(date => date !== null)
+  if (!slashes) return null
   const [first, second, year] = [+slashes[1]!, +slashes[2]!, +slashes[3]!]
   return [calendarDay(year, second - 1, first), first === second ? null : calendarDay(year, first - 1, second)].filter(date => date !== null)
+}
+
+export function parseDates(text: string, today = startOfDay(new Date()), start = 0): Date[] {
+  return slashDates(text) ?? [parseDate(text, today, start)].filter(date => date !== null)
 }
 
 export function parseDate(text: string, today = startOfDay(new Date()), start = 0): Date | null {
@@ -81,7 +85,7 @@ export function parseDate(text: string, today = startOfDay(new Date()), start = 
   }
   m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t)
   if (m) return calendarDay(+m[1]!, +m[2]! - 1, +m[3]!)
-  return t.includes('/') ? parseDates(t)[0] ?? null : null
+  return slashDates(t)?.[0] ?? null
 }
 
 export interface DatePreset {
