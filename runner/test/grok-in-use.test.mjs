@@ -10,6 +10,7 @@ import test from 'node:test'
 import { bootOf, startOf } from '../family.mjs'
 import { grokUse } from '../grok-account.mjs'
 import { grokNamed } from '../grok-mark.mjs'
+import { dropUse, takeUse } from '../in-use.mjs'
 import { fakeGrok, named } from './fake-grok.mjs'
 import { alive, eventually, sleep, withEnv } from './harness.mjs'
 
@@ -206,6 +207,37 @@ test('a note that nobody holds blocks nothing, and one that can’t be read bloc
   utimesSync(damaged, new Date(), new Date(Date.now() - 61_000))
   assert.equal((await g.known()).state, 'in')
   assert.deepEqual(g.notes(), [])
+})
+
+test('an unknown start of the computer or of a process never frees a note, and nothing is taken without knowing both', UNIX, async t => {
+  const g = place(t)
+  const use = { ...grokUse('check', 0), folder: join(g.dir, 'notes') }
+  const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+  t.after(() => holder.kill('SIGKILL'))
+  mkdirSync(use.folder)
+  const living = join(use.folder, randomUUID())
+  const note = { kind: 'check', pid: holder.pid, started: startOf(holder.pid), boot: bootOf() }
+  const own = randomUUID()
+  const once = value => { let first = true; return () => first ? (first = false, value) : null }
+  for (const [name, written, knows] of [
+    ['a boot that isn’t known now', note, { boot: once(bootOf()) }],
+    ['a start that isn’t known now', note, { startNow: () => undefined }],
+    ['a boot that wasn’t known then', { ...note, boot: null }, {}],
+    ['a start that wasn’t known then', { ...note, started: null }, {}],
+  ]) {
+    writeFileSync(living, JSON.stringify(written))
+    utimesSync(living, new Date(), new Date(Date.now() - 3_600_000))
+    assert.equal(await takeUse(use, own, undefined, knows), 'check', name)
+    assert.deepEqual(readdirSync(use.folder), [living.split('/').at(-1)], name)
+  }
+  rmSync(living)
+  for (const knows of [{ boot: () => null }, { start: () => null }]) {
+    assert.equal(await takeUse(use, own, undefined, knows), 'unknown')
+    assert.deepEqual(readdirSync(use.folder), [])
+  }
+  let asked = 0
+  assert.equal(await takeUse(use, own, undefined, { start: pid => ++asked > 1 ? startOf(pid) : null }), null, 'it asks again')
+  dropUse(use, own)
 })
 
 test('Legans with other folders that share a sign-in share its notes, which name neither the file nor the person', UNIX, async t => {

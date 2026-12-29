@@ -22,26 +22,36 @@ function noteOf(path) {
   }
   try {
     const { kind, pid, started, boot } = JSON.parse(text)
-    if (typeof kind === 'string' && Number.isInteger(pid) && typeof started === 'string') return { kind, pid, started, boot }
+    if (typeof kind === 'string' && Number.isInteger(pid) && (started === null || typeof started === 'string')) return { kind, pid, started, boot }
   } catch {}
   return { damaged: true, at }
 }
 
-async function lives(mark, { pid, started, boot, damaged, at }) {
+const known = async (ask, tries = 3) => {
+  for (let i = 0; i < tries; i++) {
+    if (i) await sleep(WAIT_MS[1])
+    const said = ask()
+    if (said) return said
+  }
+  return null
+}
+
+async function lives(mark, { pid, started, boot, damaged, at }, knows) {
   if (damaged) return Math.abs(Date.now() - at) < DAMAGED_MS
-  if (boot !== bootOf()) return false
-  const now = startOfLiving(pid)
-  return now === started || now === undefined && isThere(pid) || await marked(mark)
+  const here = knows.boot()
+  if (boot && here && boot !== here) return false
+  const now = knows.startNow(pid)
+  return started !== null && now === started || (now === undefined || started === null) && isThere(pid) || await marked(mark)
 }
 
 const isThere = pid => { try { return process.kill(pid, 0) } catch (error) { return error.code !== 'ESRCH' } }
 
-async function others(folder, kind, own) {
+async function others(folder, kind, own, knows) {
   for (const mark of readdirSync(folder)) {
     if (mark === own || !NOTE.test(mark)) continue
     const note = noteOf(join(folder, mark))
     if (!note) continue
-    if (!await lives(mark, note)) rmSync(join(folder, mark), { force: true })
+    if (!await lives(mark, note, knows)) rmSync(join(folder, mark), { force: true })
     else if (inTheWay(kind, note.kind)) return note.kind ?? 'check'
   }
   return null
@@ -59,12 +69,14 @@ function write(folder, path, note) {
   }
 }
 
-export async function takeUse({ folder, kind, waitMs }, mark, over = () => false) {
+export async function takeUse({ folder, kind, waitMs }, mark, over = () => false, { boot = bootOf, start = startOf, startNow = startOfLiving } = {}) {
   const path = join(folder, mark)
-  const note = JSON.stringify({ kind, pid: process.pid, started: startOf(process.pid), boot: bootOf() })
+  const [started, booted] = [await known(() => start(process.pid)), await known(boot)]
+  if (!started || !booted) return 'unknown'
+  const note = JSON.stringify({ kind, pid: process.pid, started, boot: booted })
   for (const last = performance.now() + waitMs; ;) {
     write(folder, path, note)
-    const busy = await others(folder, kind, mark)
+    const busy = await others(folder, kind, mark, { boot, startNow })
     if (!busy) return null
     dropUse({ folder }, mark)
     if (over() || (kind === 'check' && busy === 'run') || performance.now() >= last) return busy
