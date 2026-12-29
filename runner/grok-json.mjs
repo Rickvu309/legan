@@ -54,20 +54,41 @@ function sentenceOf(message) {
   return message.replace(/\n\s*\n\s+Model:[\s\S]*$/, '').trim()
 }
 
-export function createGrokParser({ cwd, sessionId, model, now = Date.now, streams = [], secrets = [], reasonOf = () => null }) {
+function statusOf(message) {
+  try {
+    return JSON.parse(message.slice(message.indexOf('{'))).http_status
+  } catch {}
+}
+
+const NONE = { fresh: 0, cached: 0, written: 0, output: 0 }
+const sum = (one, two) => Object.fromEntries(Object.keys(NONE).map(name => [name, one[name] + two[name]]))
+
+function withEarlier(found, earlier, model) {
+  if (nothing(earlier)) return found
+  if (!found.tokens) return { tokens: { total: { [model ?? '']: earlier }, turn: earlier } }
+  const { total, turn = NONE } = found.tokens
+  const names = Object.keys(total)
+  const name = names.length === 1 ? names[0] : model ?? ''
+  return { tokens: { total: { ...total, [name]: sum(total[name] ?? NONE, earlier) }, turn: sum(turn, earlier) } }
+}
+
+export function createGrokParser({ cwd, sessionId, model, now = Date.now, streams = [], secrets = [], reasonOf = () => null, before = {} }) {
   const { clean, file, folder, short } = taskPaths(cwd, secrets)
   const describe = stepLabels({ file, short })
   const flush = livePieces({ streams, now, secrets, clean, folder })
   const open = new Set()
   let started = false
-  let texts = 0
+  let texts = before.texts ?? 0
   let live = null
   let thinking = ''
   let reply = ''
   let plan = null
-  let web = false
-  let unclear = false
+  let web = before.web ?? false
+  let unclear = before.unclear ?? false
+  const earlier = before.counts ?? NONE
+  let counts = NONE
   let ended = false
+  let refused = false
 
   const thoughtOver = () => {
     const text = clean(thinking)
@@ -88,7 +109,9 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     open.clear()
     return left
   }
-  const spent = message => ({ ...(message.total_cost_usd > 0 && { costUsd: message.total_cost_usd }), ...tokensOf(message, model) })
+  const tokens = message => withEarlier(tokensOf(message, model), earlier, model)
+  const costOf = message => nothing(earlier) ? message.total_cost_usd : undefined
+  const spent = message => ({ ...(costOf(message) > 0 && { costUsd: message.total_cost_usd }), ...tokens(message) })
   const failed = (message, more) => {
     const known = reasonOf(message)
     return { type: 'failed', error: clean(known?.error ?? (sentenceOf(message) || `${NAME} stopped with an error. Try again.`)), ...(known?.reason && { reason: known.reason }), ...(known?.limit && { limit: known.limit }), ...more }
@@ -119,7 +142,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     ended = true
     if (message.stopReason === 'end_turn') {
       if (!reply.trim()) return { type: 'failed', error: `${NAME} ended without an answer. Try again.`, ...spent(message) }
-      return { type: 'done', text: clean(reply), costUsd: message.total_cost_usd, ...tokensOf(message, model) }
+      return { type: 'done', text: clean(reply), costUsd: costOf(message), ...tokens(message) }
     }
     if (words(message.error)) return failed(message.error, spent(message))
     const reason = words(message.stopReason)
@@ -139,13 +162,22 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
       case 'tool_call': return called(message)
       case 'tool_call_update': return ['completed', 'failed'].includes(message.status) && open.delete(message.toolCallId) ? [{ type: 'stepDone', id: message.toolCallId, ok: message.status === 'completed' }] : []
       case 'plan': return planned(message)
+      case 'usage': {
+        const { turn } = claudeTokens({ modelUsage: { [model ?? '']: asModel(message.usage ?? {}) }, usage: message.usage }).tokens ?? {}
+        if (turn) counts = sum(counts, turn)
+        return []
+      }
       case 'end': return [...stranded(), over(message)]
-      case 'error': return [...stranded(), failed(words(message.message), spent(message))]
+      case 'error':
+        refused = !open.size && statusOf(words(message.message)) === 401
+        return [...stranded(), failed(words(message.message), spent(message))]
       default: return []
     }
   }
 
-  return Object.assign(parse, { rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined), whole })
+  const soFar = () => ({ texts: live ? texts - 1 : texts, web, unclear, counts: sum(earlier, counts) })
+
+  return Object.assign(parse, { soFar, working: () => open.size > 0, refused: () => refused, rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined), whole })
 
   function whole(kept) {
     const text = words(kept).trim()
