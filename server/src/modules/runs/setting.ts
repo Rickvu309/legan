@@ -16,7 +16,7 @@ export function defaultAgent(settings: unknown, only?: AgentId): { agent: AgentI
   return { agent: chosen, model: modelName.nullable().catch(null).parse(part(part(settings, 'models'), chosen) ?? null) }
 }
 
-const savedFor = (kind: WorkKind, settings: unknown) => route.safeParse(part(part(settings, 'routes'), SET_BY[kind] ?? kind)).data ?? null
+export const savedFor = (kind: WorkKind, settings: unknown) => route.safeParse(part(part(settings, 'routes'), SET_BY[kind] ?? kind)).data ?? null
 
 export const namedIn = (kind: WorkKind, settings: unknown): AgentId => (savedFor(kind, settings) ?? defaultAgent(settings)).agent
 
