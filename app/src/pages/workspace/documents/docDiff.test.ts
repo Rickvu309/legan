@@ -168,3 +168,19 @@ test('a list that only starts at another number is a change, and the same start 
   assert.deepEqual(diffBlocks([step()], [step(2)]).map(e => e.kind), ['changed'])
   assert.equal(changeCount(diffBlocks([step(2)], [step(2)])), 0)
 })
+
+test('one new amount in a table is one change, and the table is not taken out and brought back', () => {
+  const costs = (chairs: string): Block => ({ id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', chairs], ['Đèn', '900.000 đ']] })
+  const now = [h('h1', 'Chi phí'), costs('8.200.000 đ'), p('p1', 'Đã gồm thuế.')], older = [h('h1', 'Chi phí'), costs('7.500.000 đ'), p('p1', 'Đã gồm thuế.')]
+  assert.deepEqual(restoreEffect(now, older), { takesOut: 0, bringsBack: 0, rewrites: 1 })
+})
+
+test('a table replaced by another one is still taken out, and one filled in later is the same table', () => {
+  const table = (id: string, rows: string[][]): Block => ({ id, type: 'table', rows })
+  const costs = [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ']], staff = [['Name', 'Phone'], ['Lan', '0900 000 001']]
+  assert.deepEqual(kinds([table('a', costs)], [table('b', staff)]), ['removed', 'added'])
+  assert.deepEqual(kinds([table('a', [['', ''], ['', '']])], [table('a', costs)]), ['changed'])
+  const [entry] = diffBlocks([table('a', costs)], [table('b', [...costs, ['Ghế', '8.200.000 đ']])])
+  assert.ok(entry?.kind === 'changed')
+  assert.deepEqual(entry.was, table('a', costs))
+})

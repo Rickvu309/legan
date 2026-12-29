@@ -10,7 +10,9 @@ type EditRun = { kind: 'edit'; del: string; ins: string }
 
 type Run = SameRun | EditRun
 
-export type BlockEntry = { kind: 'same' | 'added' | 'removed'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[] }
+type TableBlock = Extract<Block, { type: 'table' }>
+
+export type BlockEntry = { kind: 'same' | 'added' | 'removed'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[]; was?: TableBlock }
 
 type Counted = { kind: string }
 
@@ -19,7 +21,7 @@ const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'cal
 export const blockText = (b: Block): string => b.type === 'table' ? b.rows.map(r => r.join(' | ')).join('\n')
   : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.type === 'picture' ? b.alt : b.text || ''
 const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'ol' && b.start ? '\u0000' + b.start : b.type === 'picture' ? '\u0000' + b.file : b.type === 'table' && b.chartKind ? '\u0000' + b.chartKind : '')
-const cellForm = (b: Extract<Block, { type: 'table' }>) => JSON.stringify(b.cellHtml && tableOf(cellsOf(b)).cellHtml)
+const cellForm = (b: TableBlock) => JSON.stringify(b.cellHtml && tableOf(cellsOf(b)).cellHtml)
 const htmlOf = (b: Block) => 'html' in b ? b.html : undefined
 function sameForm(a: Block, b: Block): boolean {
   if (a.type === 'table' && b.type === 'table') return cellForm(a) === cellForm(b)
@@ -30,7 +32,7 @@ const matched = (old: Block, next: Block): BlockEntry => sameForm(old, next) ? {
   : { kind: 'changed', block: next, parts: diffWords(blockText(next), blockText(next)) }
 const samePicture = (a: Block, b: Block): boolean => a.type === 'picture' && b.type === 'picture' && a.file === b.file
 
-function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolean): [number, number][] {
+export function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolean): [number, number][] {
   const n = a.length, m = b.length
   const table = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1))
   for (let i = n - 1; i >= 0; i--) {
@@ -139,16 +141,23 @@ export function diffWords(before: string, after: string): WordPart[] {
   return merge(parts)
 }
 
-const wordsOf = (b: Block): ReadonlySet<string> => new Set(blockText(b).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+export const wordsIn = (text: string): ReadonlySet<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+
+export function related(p: ReadonlySet<string>, q: ReadonlySet<string>): boolean {
+  const shared = [...p].filter(word => q.has(word)).length
+  return shared > 0 && 4 * shared >= p.size + q.size
+}
+
+const sameTable = (p: Block, q: Block): boolean => p.type === 'table' && q.type === 'table' && p.chartKind === q.chartKind
+const rewritten = (old: Block, next: Block): BlockEntry => ({ kind: 'changed', block: next, parts: diffWords(blockText(old), blockText(next)), ...(old.type === 'table' && { was: old }) })
 
 function rewrites(removed: readonly Block[], added: readonly Block[]): [number, number][] {
   if (removed.length * added.length > 40_000) return []
-  const old = removed.map(block => ({ block, words: wordsOf(block) })), next = added.map(block => ({ block, words: wordsOf(block) }))
+  const old = removed.map(block => ({ block, words: wordsIn(blockText(block)) })), next = added.map(block => ({ block, words: wordsIn(blockText(block)) }))
   return common(old, next, (p, q) => {
     if (samePicture(p.block, q.block)) return true
-    if (p.block.type !== q.block.type || !TEXTUAL.includes(q.block.type)) return false
-    const shared = [...p.words].filter(word => q.words.has(word)).length
-    return shared > 0 && 4 * shared >= p.words.size + q.words.size
+    if (sameTable(p.block, q.block)) return p.block.id === q.block.id || related(p.words, q.words)
+    return p.block.type === q.block.type && TEXTUAL.includes(q.block.type) && related(p.words, q.words)
   })
 }
 
@@ -179,7 +188,7 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
     for (let k = 0; k < Math.max(removed.length, added.length); k++) {
       const old = removed[k], next = added[k]
       if (old && next && (samePicture(old, next) || (old.type === next.type && TEXTUAL.includes(next.type)))) {
-        out.push({ kind: 'changed', block: next, parts: diffWords(blockText(old), blockText(next)) })
+        out.push(rewritten(old, next))
         continue
       }
       if (old) out.push({ kind: 'removed', block: old })
@@ -192,7 +201,7 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
     let from = 0, to = 0
     for (const [r, a] of rewrites(removed, added)) {
       pair(removed.slice(from, r), added.slice(to, a))
-      pair([removed[r]!], [added[a]!])
+      out.push(rewritten(removed[r]!, added[a]!))
       from = r + 1; to = a + 1
     }
     pair(removed.slice(from), added.slice(to))

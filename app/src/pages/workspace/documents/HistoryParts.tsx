@@ -11,6 +11,7 @@ import { StillPicture } from './PictureBlock.tsx'
 import { safeHref, toHtml } from './richText.ts'
 import type { Run } from './richText.ts'
 import { cellRuns } from './tableCells.ts'
+import { diffTables, type CellChange } from './tableChange.ts'
 import './DocHistory.css'
 
 export function RunText({ runs }: { runs: Run[] }) {
@@ -25,10 +26,11 @@ export function RunText({ runs }: { runs: Run[] }) {
 
 type TextProps = { entry: BlockEntry; highlight: boolean }
 
+const markedParts = (parts: CellChange['parts']) => parts.map((part, i) => part.kind === 'ins' ? <ins key={i}>{part.text}</ins>
+  : part.kind === 'del' ? <del key={i}>{part.text}</del> : part.text)
+
 export function Text({ entry, highlight }: TextProps) {
-  if (entry.kind !== 'changed' || !highlight) return blockText(entry.block)
-  return entry.parts.map((part, i) => part.kind === 'ins' ? <ins key={i}>{part.text}</ins>
-    : part.kind === 'del' ? <del key={i}>{part.text}</del> : part.text)
+  return entry.kind !== 'changed' || !highlight ? blockText(entry.block) : markedParts(entry.parts)
 }
 
 const LISTS: readonly string[] = ['li', 'ol', 'check']
@@ -38,14 +40,20 @@ const ROLES: { [kind in BlockEntry['kind']]?: string } = { added: 'insertion', r
 
 const isAmount = (text: string) => numericColumns([['', ''], ['', text]])[1]
 
-function TableText({ block }: { block: Extract<DocBlock, { type: 'table' }> }) {
+type TableBlock = Extract<DocBlock, { type: 'table' }>
+
+function TableText({ block, was }: { block: TableBlock; was?: TableBlock | undefined }) {
   const numeric = numericColumns(block.rows), runs = cellRuns(block)
+  const rows = was ? diffTables(was.rows, block.rows)
+    : block.rows.map((row, r) => row.map((text, column) => ({ kind: 'same' as const, row: r, column, text, parts: [] })))
   return (
     <div className="ws-vh-table-scroll table-fade" role="group" aria-label="Table" tabIndex={0}>
-      <table className="ws-vh-table"><tbody>{block.rows.map((row, r) => (
-        <tr key={r}>{row.map((text, c) => {
+      <table className="ws-vh-table"><tbody>{rows.map((row, r) => (
+        <tr key={r}>{row.map((cell, c) => {
           const Cell = r ? 'td' : 'th'
-          return <Cell key={c} data-number={numeric[c] ? '' : undefined} data-amount={isAmount(text) ? '' : undefined}><RunText runs={runs(r, c)} /></Cell>
+          return <Cell key={c} data-number={cell.kind !== 'removed' && numeric[cell.column] ? '' : undefined} data-amount={cell.kind !== 'changed' && isAmount(cell.text) ? '' : undefined}>
+            {cell.kind === 'same' ? cell.text && <RunText runs={runs(cell.row, cell.column)} /> : markedParts(cell.parts.filter(part => part.text))}
+          </Cell>
         })}</tr>
       ))}</tbody></table>
     </div>
@@ -63,7 +71,7 @@ function Block({ entry, highlight, number, change, active }: BlockProps) {
   const b = entry.block
   const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
   const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change, role: highlight ? ROLES[entry.kind] : undefined }
-  if (b.type === 'table') return <div {...props}><TableText block={b} /></div>
+  if (b.type === 'table') return <div {...props}><TableText block={b} was={highlight && entry.kind === 'changed' ? entry.was : undefined} /></div>
   if (b.type === 'issue' || b.type === 'doc') return <div {...props}><LinkText block={b} /></div>
   if (b.type === 'picture') {
     return <div {...props}><figure className="ed-picture"><StillPicture picture={b} />{(b.alt || entry.kind === 'changed') && <figcaption><Text entry={entry} highlight={highlight} /></figcaption>}</figure></div>
