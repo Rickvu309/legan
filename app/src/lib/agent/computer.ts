@@ -5,7 +5,7 @@ import { remoteMode } from '../mode.ts'
 
 type AgentModel = { value: string; short: string; label: string; description: string }
 
-type AgentSpec = Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; models: AgentModel[] }
+type AgentSpec = Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; folder: string | null; models: AgentModel[] }
 
 type ModelChoice = { value: string; label: string; description: string; short?: string }
 
@@ -37,17 +37,17 @@ export const emptyComputer = (): ThisComputer => ({
 
 const OWN_DEFAULT: AgentModel = { value: 'default', short: 'Codex default', label: 'Codex default', description: 'The model Codex picks for your account' }
 
-const APP: Record<AgentId, Pick<AgentSpec, 'version' | 'install' | 'signIn' | 'installUrl' | 'models'>> = {
+const APP: Record<AgentId, Pick<AgentSpec, 'version' | 'install' | 'signIn' | 'installUrl' | 'folder' | 'models'>> = {
   claude: {
-    version: '2.1.347', install: 'npm install -g @anthropic-ai/claude-code', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
+    version: '2.1.347', install: 'npm install -g @anthropic-ai/claude-code', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup', folder: 'CLAUDE_CONFIG_DIR',
     models: [
       { value: 'opus', short: 'Opus', label: 'Claude Opus', description: 'Best for drafting and review' },
       { value: 'sonnet', short: 'Sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },
       { value: 'haiku', short: 'Haiku', label: 'Claude Haiku', description: 'Quick lookups and summaries' },
     ],
   },
-  codex: { version: '0.177.3', install: 'npm install -g @openai/codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli', models: [OWN_DEFAULT] },
-  grok: { version: '1.0.121', install: 'curl -fsSL https://x.ai/cli/install.sh | bash', signIn: 'grok login', installUrl: '', models: [] },
+  codex: { version: '0.177.3', install: 'npm install -g @openai/codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli', folder: 'CODEX_HOME', models: [OWN_DEFAULT] },
+  grok: { version: '1.0.121', install: 'curl -fsSL https://x.ai/cli/install.sh | bash', signIn: 'grok login', installUrl: '', folder: null, models: [] },
 }
 const shortVersion = (version: string): string => version.replace(/\.0$/, '')
 const specOf = (id: AgentId): AgentSpec => {
@@ -65,7 +65,7 @@ function agentNamed(id: string | null | undefined): string | null {
   return getState()?.computers?.flatMap(computer => computer.agents ?? []).find(agent => agent.id === id && agent.name.trim())?.name ?? null
 }
 const NO_NAME = 'Another agent'
-const unknownAgent = (id: string): AgentSpec => ({ label: agentNamed(id) ?? NO_NAME, maker: '', byChoice: false, needsFingerprint: false, protocol: null, planSignIn: null, reports: false, version: '', min: '0', minOnMac: '0', install: '', update: '', command: '', signIn: '', installUrl: '', models: [] })
+const unknownAgent = (id: string): AgentSpec => ({ label: agentNamed(id) ?? NO_NAME, maker: '', byChoice: false, needsFingerprint: false, protocol: null, planSignIn: null, reports: false, version: '', min: '0', minOnMac: '0', install: '', update: '', command: '', signIn: '', installUrl: '', folder: null, models: [] })
 export const AGENTS: Record<AgentId, AgentSpec> = new Proxy(KNOWN, { get: (known, id) => typeof id === 'symbol' ? undefined : knowsAgent(id) ? known[id] : unknownAgent(id) })
 export const said = (text: string): string => text
   .replace(/\b(?:the |an? |its |your own )?another agent( (?:sign-in|account|settings|default))?/gi, (_, owns: string | undefined) => `another agent${owns ? `’s${owns}` : ''}`)

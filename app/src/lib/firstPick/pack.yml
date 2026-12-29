@@ -1,9 +1,10 @@
 metadata:
-  purpose: The one question a person answers before their work goes through another person's hub for the first time, asked wherever an account is picked.
+  purpose: The one question a person answers before their work goes to somebody new for the first time - another person's hub, or an agent that only a person may choose - asked wherever an account or an agent is picked.
 layer: platform
 public: [firstPick.ts]
 dependencies:
   - app/src/design-system#runtime
   - app/src/lib
+  - app/src/lib/accounts
   - app/src/lib/hubs
 max_public_names: 1

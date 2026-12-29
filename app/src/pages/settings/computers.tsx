@@ -12,6 +12,7 @@ import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
 import { ComputerList, State } from './computerList.tsx'
 import { ComputersPlace, ON_WINDOWS, SAME_COMPUTER, computerLine, computerMark } from './computerFacts.ts'
+import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { givenAgents, givenDefaults } from './givenAgents.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
@@ -33,7 +34,7 @@ export function ComputerRows() {
 }
 
 export function ComputerState({ computer }: { computer: ComputerRecord }) {
-  const { tone, label } = computerMark(computer, useAccounts())
+  const { tone, label } = computerMark(computer, useAccounts(), useStore(s => s.agentAccounts))
   return <State tone={tone}>{label}</State>
 }
 
@@ -97,7 +98,7 @@ function Defaults({ off, list }: { off: boolean; list: ComputerRecord[] }) {
         <SettingsRow data-part="default-agent" label="Default agent" description="Work you start with Legan uses this agent." disabled={off}>
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200} disabled={off}
             options={givenDefaults(c.agent, list)}
-            onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
+            onChange={v => { const agent: AgentId = v as AgentId; beforePick(null, () => { setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }, { agent }) }} />
         </SettingsRow>
         {givenAgents(list).map(id => <ModelRow key={id} c={target} id={id} off={off} list={list} />)}
       </SettingsCard>

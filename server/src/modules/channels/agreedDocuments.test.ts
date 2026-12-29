@@ -49,6 +49,43 @@ async function withDocuments(t: TestContext, made: number | readonly Record<stri
   return { ...c, put: write, propose, agree, again, started }
 }
 
+test('agreed work waits when the document behind the proposal was deleted before the computer asked', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree()
+  await c.put('documents', 'doc-rules1', 'delete')
+  assert.deepEqual(await c.work(), [])
+})
+
+for (const change of ['both were deleted', 'one became private'] as const) test(`agreed work waits for its two source documents when ${change}`, async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule in Rules 1.')
+  await c.agree()
+  if (change === 'both were deleted') {
+    await c.put('documents', 'doc-rules1', 'delete')
+    await c.put('documents', 'doc-rules2', 'delete')
+  } else {
+    await c.put('issues', 'SHUT-1', 'put', { title: 'Draft', importedPrivate: true, project: null })
+    await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
+  }
+  assert.deepEqual(await c.work(), [])
+})
+
+test('running work sends its result and file when an attached document is deleted', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree()
+  const { run, sources } = await c.started()
+  assert.deepEqual(sources, ['doc-rules1'])
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started' }])).status, 200)
+  await c.put('documents', 'doc-rules1', 'delete')
+  const file = await c.computer.upload(run, 'summary.txt', 'Open at nine.')
+  assert.equal((await c.computer.events(run, [{ seq: 2, type: 'done', text: 'Here is the summary.', files: [file] }])).status, 200)
+  await settleAll(c.s)
+  assert.ok(c.s.telegramCalls.some(call => call.method === 'sendMessage' && String(call.body['text']).includes('Here is the summary.')))
+  assert.ok(c.s.telegramCalls.some(call => call.method === 'sendDocument' && call.raw.toString().includes('summary.txt')))
+})
+
 test('work that the person agrees to gets the document the proposal was made from, and so does the work when it is tried again', async t => {
   const c = await withDocuments(t, 2)
   await c.propose(['doc-rules1'], 'I would cut the first rule.')
@@ -996,4 +1033,17 @@ test('the answer to a question of agreed work keeps the right to change the docu
   c.platform.clock.advance(1000)
   await c.again('And close at five')
   assert.deepEqual((await c.started()).run.inputs, [])
+})
+
+test('agreed work takes the remaining document when the other was deleted after queuing', async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule in Rules 1.')
+  await c.agree()
+  await c.put('documents', 'doc-rules2', 'delete')
+  assert.deepEqual(await c.work(), [])
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [1])
+  assert.deepEqual(run.inputs.map(input => input.path), ['documents/Rules 1.md'])
+  assert.match(run.prompt, /Something attached to this work has since been deleted or closed to Legan/)
+  assert.doesNotMatch(run.prompt, /Rules 2|doc-rules2/)
 })

@@ -2,6 +2,7 @@ import { Button, Icon, Menu, ModelLogo, Tooltip, WorkSpinner, useCut, usePopover
 import { type ComponentProps, type ReactNode } from 'react'
 import type { AgentId, AgentSession } from '../../../../../shared/index.ts'
 import { navigate } from '../../../lib/router.ts'
+import { beforePick } from '../../../lib/firstPick/firstPick.ts'
 import { update } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { MODELS } from '../data.ts'
@@ -10,7 +11,7 @@ import { AGENTS, knowsAgent, modelShortName, type modelOf, type modelsOf } from 
 import { AccountLine, usesHeader } from '../AccountLine.tsx'
 import { useWorkTarget, type WillUse } from '../workTarget.ts'
 import { choiceOn, type ModelPick } from '../modelChoice.ts'
-import { startPick } from '../pick.ts'
+import { byHand, startPick, type ByHand } from '../pick.ts'
 import { modelRows, needsSetup } from '../runModel.ts'
 import './ModelChip.css'
 
@@ -45,7 +46,7 @@ type ModelChipProps = {
   offered: boolean
   uses?: WillUse | null
   usual: { chip: string; name: string }
-  onPick: (agent: AgentId, model: string) => void
+  onPick: (agent: AgentId, model: string, mark: ByHand) => void
   onAdd?: () => void
   measureChecking?: ChipRef | undefined
 }
@@ -98,7 +99,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
     { header: AGENTS[id].label },
     ...modelRows(target, id, runsWith, runs).map(m => ({
       id: `${id}-${m.value}`, label: m.label, disabled: !knowsAgent(id), iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: runsWith === id && runs.value === m.value,
-      onSelect: () => onPick(id, m.value),
+      onSelect: () => beforePick(null, () => onPick(id, m.value, byHand(id)), { agent: id }),
     })),
   ]), ...(needsSetup(agentIds) ? [{ id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd }] : [])]
   return (
@@ -109,7 +110,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
 
 type AskedPick = { pick: ModelPick; only?: AgentId; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
 
-const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null } : null)
+const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null, ...(pick.chosen && { chosen: pick.chosen }) } : null)
 
 const useAsked = (asked: AskedPick) => useWorkTarget({ ...asked.about, kind: asked.only ? 'factory_chat' : 'chat', pick: startPick(ownPick(asked)) })
 

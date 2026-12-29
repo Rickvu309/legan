@@ -17,6 +17,7 @@ export type PromptInput = {
   sources: PromptSources
   inFolder?: ReadonlySet<string>
   leftOut?: number
+  omitted?: boolean
   attached: readonly string[]
   held: readonly string[]
   earlier: readonly PromptMessage[]
@@ -177,6 +178,8 @@ function contextParts({ issue, project, sources, inFolder, leftOut = 0, attached
   }
 }
 
+export const OMITTED = 'Something attached to this work has since been deleted or closed to Legan, so it isn’t here. If your answer may depend on it, say so.'
+
 export const EARLIER_CHARS = 24_000
 export const MESSAGE_CHARS = 4_000
 
@@ -246,6 +249,7 @@ export function buildPrompt(input: PromptInput): string {
     !followUp && input.document && `Document: ${input.outside?.has(input.document.id) ? cleaned(input.document.title) : input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
     project,
     sources,
+    input.omitted && OMITTED,
     input.context && !(followUp && input.held.some(prompt => prompt.includes(input.context ?? ''))) && input.context,
     !input.resuming && earlierPart(input.earlier, input.groundless ?? 0),
     messagePart(input),

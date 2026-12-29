@@ -27,7 +27,7 @@ test('only a sign-in that can have a plan has a line', () => {
   const account = { id: 'a', machine: 'm', agent: 'claude', method: 'claude.ai', plan: null, label: '', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null } satisfies AgentAccount
   const custom = { host: 'ai.example.net', custom: true }
   for (const [more, has] of [[{}, true], [{ method: 'chatgpt' }, true], [{ method: 'oauth_token' }, true], [{ address: { ...custom, custom: false } }, true],
-    [{ method: 'api_key' }, false], [{ method: 'api_key_helper' }, false], [{ method: 'third_party' }, false], [{ method: 'other' }, false], [{ method: 'oauth_token', address: custom }, false]] as const) assert.equal(hasPlan({ ...account, ...more }), has, JSON.stringify(more))
+    [{ method: 'api_key' }, false], [{ method: 'api_key_helper' }, false], [{ method: 'third_party' }, false], [{ method: 'other' }, false], [{ agent: 'grok', method: 'grok.com' }, false], [{ method: 'oauth_token', address: custom }, false]] as const) assert.equal(hasPlan({ ...account, ...more }), has, JSON.stringify(more))
 })
 
 test('a sign-in without a report says so, and nothing is said before Legan has answered', () => {
