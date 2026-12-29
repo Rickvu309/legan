@@ -830,22 +830,23 @@ const GROK_THERE = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: 
 const computerWith = (id: string, name: string, ...agents: Computer['agents']): Computer => ({ id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-18T09:40:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents })
 let asked: string[] = []
 
-const withoutCodex = (picked: Computer) => page(PATH, {
+const without = (agent: 'codex' | 'grok', model: string, picked: Computer) => page(PATH, {
   setup: () => {
     const computers = [picked, computerWith('mach_desk', 'Office desktop', CLAUDE_THERE, CODEX_THERE)]
-    update(s => ({ computers, computer: { ...s.computer, machine: 'mach_desk', agent: 'claude', models: {}, routes: {} }, agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-6-luna', machine: picked.id, pickedAgent: true } } }))
+    update(s => ({ computers, computer: { ...s.computer, machine: 'mach_desk', agent: 'claude', models: {}, routes: {} }, agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent, model, machine: picked.id, pickedAgent: true } } }))
     return openWith(PATH, {})()
   },
   beforeEach: () => {
     asked = []
     const pending = () => new Promise<never>(() => {})
-    scriptRuns({ start: ({ agent }) => { asked.push(String(agent)); return pending() }, stop: pending, answer: pending, rerun: pending })
-    scriptWillRun(async ({ pick }) => pick?.agent === 'codex'
+    scriptRuns({ start: ({ agent: given }) => { asked.push(String(given)); return pending() }, stop: pending, answer: pending, rerun: pending })
+    scriptWillRun(async ({ pick }) => pick?.agent === agent
       ? { chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }
       : { chosen: { agent: 'claude', source: null, label: null, model: null, machine: picked.id, account: null, reason: 'picked', because: 'picked' }, waiting: null, refused: null })
     return () => { scriptRuns(null); scriptWillRun(null) }
   },
 })
+const withoutCodex = (picked: Computer) => without('codex', 'gpt-6-luna', picked)
 
 export const AgentPanelAgentNotThere: Story = {
   ...withoutCodex(computerWith('mach_studio', 'Studio Mac', CLAUDE_THERE)),
@@ -902,6 +903,19 @@ export const AgentPanelTwoOtherAgentsAt360: Story = {
       await expect(box.right).toBeLessThanOrEqual(right)
       await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth)
     }
+  },
+}
+
+export const AgentPanelAgentOnlyOnLinux: Story = {
+  ...without('grok', 'model-one', computerWith('mach_studio', 'Studio Mac', CLAUDE_THERE, { ...GROK_THERE, problem: 'not_on_mac' })),
+  name: 'Agent panel says that the picked agent works only on Linux, and offers one that is ready there',
+  play: async () => {
+    const root = within(await panel())
+    await waitFor(() => expect(root.getByText('Legan works with Grok Build only on Linux.')).toBeVisible())
+    await expect(root.queryByText(/isn’t installed on|can’t use this account/)).toBeNull()
+    await expect(root.getAllByRole('button', { name: /^Choose / }).map(button => button.textContent)).toEqual(['Choose Claude Code'])
+    await userEvent.type(await root.findByRole('textbox', { name: 'Ask Legan' }), 'Summarize the client call{Enter}')
+    await expect(asked).toEqual([])
   },
 }
 
