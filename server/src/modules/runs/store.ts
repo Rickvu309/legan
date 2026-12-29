@@ -22,7 +22,7 @@ import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
-import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
+import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { linkRuns, type RunLink } from './runLinks.ts'
@@ -137,6 +137,7 @@ export type StartInput = {
   whenHeld?: Program | null
   machineId?: MachineId | null
   sources?: string[]
+  tooLong?: readonly { id: string; title: string; outside: boolean }[]
   chosen?: Chosen
   addedByHand?: readonly string[]
   inputs?: RunFile[]
@@ -1200,6 +1201,7 @@ export type QueueInput = {
   machineId: MachineId | null
   sources: string[]
   replyToRun?: string
+  tooLong?: StartInput['tooLong']
   chosen?: Chosen
   addedByHand?: readonly string[]
   stillChosen?: readonly string[]
@@ -2346,7 +2348,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return false
   }
 
-  type PrepareInput = About & Pick<QueueInput, 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
+  type PrepareInput = About & Pick<QueueInput, 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
   async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>, limit: () => AbortSignal) {
     const { factory, earlier, chat, read, context, issue } = gathered
@@ -2380,11 +2382,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const leftBehind = omitted ? 'Something attached to this work was deleted or is private now, so Legan worked without it.' : null
     const news = [told, added?.note, leftBehind].filter(text => text && !heard(earlier).includes(text))
     const missing = rewrite ? !!rewrite.row.note?.split('\n\n').includes(MISSING_MENTION) : !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
-    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION].filter(Boolean).join('\n\n') || null
+    const shut = await records.closedDocuments(accountId, (input.tooLong ?? []).map(({ id: long }) => long))
+    const tooLong = (input.tooLong ?? []).filter(({ id: long }) => !shut.has(long) && !read.some(record => record.id === long))
+    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
     const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
-    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
+    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
     const instructions = added?.instructions ?? null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
@@ -2412,6 +2416,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         sources: context.sources,
         inFolder: new Set(asked.flatMap(f => f.document ?? [])),
         leftOut: gathered.leftOut,
+        tooLong,
         omitted,
         attached: input.sources,
         held: session ? (await runsRead(tx, accountId, input.sessionId, session)).map(run => run.prompt) : [],

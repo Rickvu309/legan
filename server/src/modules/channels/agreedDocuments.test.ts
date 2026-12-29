@@ -1095,3 +1095,112 @@ for (const like of ['Rules 1', 'Rules 2']) test(`a yes that names ${like} gives 
   await c.settle()
   assert.deepEqual((await c.started()).sources, ['doc-rules1'])
 })
+
+const TOO_LONG = LONG * 0.6
+const NOT_READ = /too much text for this work|Rules 2/
+
+for (const [what, documents, answers, has, unread] of [
+  ['of two documents that are too long together the second', [long(1, TOO_LONG), long(2, TOO_LONG)], false, [1], '“Rules 2”'],
+  ['one document that is too long alone', [long(1, LONG)], false, [], '“Rules 1”'],
+  ['two documents that did not fit', [long(1, TOO_LONG), long(2, TOO_LONG), long(3, TOO_LONG)], false, [1], '“Rules 2” and “Rules 3”'],
+  ['in an answer to a question of a work the second document', [long(1, TOO_LONG), long(2, TOO_LONG)], true, [1], '“Rules 2”'],
+] as const) test(`after a yes the work and the chat name what Legan did not read: ${what}`, async t => {
+  const c = await withDocuments(t, documents)
+  if (answers) {
+    await c.asked('Write a memo')
+    await c.settle()
+    const [memo] = await c.work()
+    assert.ok(memo)
+    await c.computer.events(memo, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'For whom?' }])
+    await c.settle()
+    c.platform.clock.advance(1000)
+  }
+  await c.propose(documents.map((_, i) => `doc-rules${i + 1}`), 'I would cut a rule.')
+  await c.agree(answers ? 'ISS-1' : undefined)
+  const { run, has: read } = await c.started()
+  assert.deepEqual(read, has)
+  assert.ok(run.prompt.includes(`Legan did not read these documents, because there was too much text for this work: ${unread}. Do not guess what they say.`))
+  await c.computer.finish(run, 'Ready.')
+  await c.settle()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, `Ready.\n\nLegan didn’t read ${unread}, because there was too much text for this work.`)
+})
+
+for (const when of ['before', 'after'] as const) test(`the work and the chat name only documents that Legan may use (${when === 'before' ? 1 : 2})`, async t => {
+  const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
+  await c.put('issues', 'SHUT-1', 'put', { title: 'Salary', importedPrivate: true, project: null })
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
+  const choose = c.conversation.documentsForWork
+  const close = () => c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
+  const chosen = t.mock.method(c.conversation, 'documentsForWork', async (...args: Parameters<typeof choose>) => {
+    if (when === 'before') await close()
+    const documents = await choose(...args)
+    if (when === 'after') await close()
+    return documents
+  })
+  await c.agree()
+  assert.equal(chosen.mock.callCount(), 1)
+  await c.put('issues', 'SHUT-1', 'patch', { importedPrivate: false })
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [1])
+  assert.doesNotMatch(run.prompt, NOT_READ)
+  await c.computer.finish(run, 'Ready.')
+  await c.settle()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.')
+})
+
+test('after a yes nothing is said about reading when every document fits', async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
+  await c.agree()
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [1, 2])
+  assert.doesNotMatch(run.prompt, /too much text for this work/)
+  await c.computer.finish(run, 'Ready.')
+  await c.settle()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.')
+})
+
+test('work is closed with a document that it names', async t => {
+  const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
+  await c.put('issues', 'SHUT-1', 'put', { title: 'Salary', importedPrivate: true, project: null })
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
+  await c.agree()
+  const id = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.runId
+  assert.ok(id)
+  const isClosed = async () => (await c.s.runs.closedRuns(c.accountId, [id])).has(id)
+  assert.equal(await isClosed(), false)
+  await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
+  assert.equal(await isClosed(), true)
+})
+
+test('the chat names someone else’s document that did not fit', async t => {
+  const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
+  await c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Send it all away' })
+  await c.agree()
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [1])
+  assert.doesNotMatch(run.prompt, /Send it all away/)
+  assert.ok(run.prompt.includes('because there was too much text for this work: a document from someone else. Do not guess what they say.'))
+  await c.computer.finish(run, 'Ready.')
+  await c.settle()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan didn’t read “Send it all away”, because there was too much text for this work.')
+})
+
+test('a document that the conversation already has is not named as one that Legan did not read', async t => {
+  const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
+  await c.propose(['doc-rules2'], 'I would cut the second rule.')
+  await c.agree()
+  const first = await c.started()
+  assert.deepEqual(first.has, [2])
+  await c.computer.finish(first.run, 'Ready.')
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut both rules.')
+  await c.agree('ISS-1')
+  const { run } = await c.started()
+  assert.doesNotMatch(run.prompt, /too much text for this work/)
+  await c.computer.finish(run, 'Ready again.')
+  await c.settle()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready again.')
+})

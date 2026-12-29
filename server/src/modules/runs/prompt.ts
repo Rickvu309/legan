@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { MARK, cleaned, newMark, outsideBlock, quoteSpans, withBlocks, type Span } from './outsideText.ts'
+import { inWords } from './reach.ts'
 
 export const QUESTION_PREFIX = 'LEGAN_QUESTION:'
 
@@ -18,6 +19,7 @@ export type PromptInput = {
   inFolder?: ReadonlySet<string>
   leftOut?: number
   omitted?: boolean
+  tooLong?: readonly { title: string; outside: boolean }[]
   attached: readonly string[]
   held: readonly string[]
   earlier: readonly PromptMessage[]
@@ -153,7 +155,7 @@ function room(limit: number) {
   return { fit, keep, missing }
 }
 
-function contextParts({ issue, project, sources, inFolder, leftOut = 0, attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
+function contextParts({ issue, project, sources, inFolder, leftOut = 0, tooLong = [], attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)
   const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
   const work = issue && item(issue)
@@ -179,6 +181,7 @@ function contextParts({ issue, project, sources, inFolder, leftOut = 0, attached
       list('Documents to use. Their text is below; they are not in this folder.', toUse.filter(({ id }) => !inFolder?.has(id))),
       list('Work items to use:', items),
       leftOut > 0 && `${leftOut === 1 ? 'One linked work item is private and was' : 'Some linked work items are private and were'} left out. Say so in your answer if that matters.`,
+      tooLong.length > 0 && `Legan did not read these documents, because there was too much text for this work: ${inWords(tooLong.map(({ title, outside: foreign }) => (foreign ? 'a document from someone else' : `“${cleaned(title)}”`)))}. Do not guess what they say.`,
       missing(),
       again.length > 0 && ['Also use these. They have not changed, and their text is earlier in this conversation:', ...again.map(p => `- ${p.title}`)].join('\n'),
     ].filter(Boolean).join('\n'),

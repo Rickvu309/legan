@@ -89,7 +89,7 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { knows?: Knows; startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen']; addedByHand?: string[] }
+export type AnswerInput = { knows?: Knows; startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; tooLong?: StartInput['tooLong']; chosen?: StartInput['chosen']; addedByHand?: string[] }
 export type RerunInput = { knows?: Knows; startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
@@ -405,6 +405,7 @@ export const runs: Module<RunsHandle> = {
         machineId: input.machineId ?? null,
         sources: input.sources ?? [],
         ...(options.replyToRun && { replyToRun: options.replyToRun }),
+        tooLong: input.tooLong ?? [],
         ...(input.chosen && { chosen: input.chosen }),
         addedByHand: input.addedByHand ?? [],
         inputs,
@@ -450,6 +451,7 @@ export const runs: Module<RunsHandle> = {
         whenHeld: input.whenHeld ?? null,
         machineId: run.requestedMachineId,
         sources: input.sources ?? [],
+        tooLong: input.tooLong ?? [],
         ...(input.chosen && { chosen: input.chosen }),
         addedByHand: input.addedByHand ?? [],
         stillChosen: run.chosen,
