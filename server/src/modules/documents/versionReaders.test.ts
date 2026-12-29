@@ -276,8 +276,7 @@ test('a picture that only an older version holds is named with that version and 
   assert.match((await s.opens(viewer, NOTE_PATHS[1]!)).body, new RegExp(s.picture.id))
   assert.doesNotMatch((await s.opens(viewer, NOTE_PATHS[2]!)).body, new RegExp(s.picture.id))
   await s.isMissing(other, NOTE_PATHS[1]!)
-  await s.opens(s.owner, `/files/${s.picture.id}`)
-  for (const who of [viewer, other]) assert.equal((await s.seen(who, `/files/${s.picture.id}`)).status, 404)
+  for (const who of [s.owner, viewer, other]) assert.equal((await s.seen(who, `/files/${s.picture.id}`)).status, 404)
 
   const asks = (who: TestSignIn, n = 1, file: string = s.picture.id, id = NOTE) => s.hasPicture({ workspace: s.home, person: who.accountId }, id, n, file)
   assert.deepEqual([await asks(viewer), await asks(s.owner), await asks(other)], [true, true, false])
