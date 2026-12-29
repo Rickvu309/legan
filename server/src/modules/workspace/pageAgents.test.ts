@@ -155,10 +155,10 @@ test('a page that newly knows an agent gets a fresh copy', async () => {
 test('an old page keeps its short answer when nothing changed', async () => {
   const { who } = await furnished()
   const old = await snapshot(who)
-  for (const agents of [undefined, 'claude,codex', 'codex,claude']) assert.equal((await load(who, agents, old.tag)).status, 304)
+  for (const agents of [undefined, '', '!!']) assert.equal((await load(who, agents, old.tag)).status, 304)
   for (const [collection, id] of [['agentAccounts', 'other'], ['aiSources', 'elsewhere']] as const) await write(who, collection, id, null)
   const last = await write(who, 'computers', 'desk', { ...COMPUTER, agents: COMPUTER.agents.slice(0, 1) })
-  for (const agents of [undefined, 'claude,codex', 'codex,claude']) {
+  for (const agents of [undefined, '', '!!']) {
     for (const tag of ['*', `W/"${last}"`]) assert.equal((await load(who, agents, tag)).status, 304)
     assert.equal((await load(who, agents, '', `?after=${last}`)).status, 304)
   }
@@ -174,3 +174,33 @@ for (const collection of ['computers', 'agentAccounts', 'aiSources']) {
     assert.equal((await load(who, undefined, tag)).status, 304)
   })
 }
+
+const WAITS = { name: 'Desk', agents: [{ id: 'claude', version: '1.0.0' }, { id: 'codex', version: '', problem: 'missing' }, { id: 'madeup', version: '', problem: 'unchecked' }] }
+
+test('an agent without a version reaches only a page that names it, in its copy and live', async () => {
+  const who = await testSignIn(app, platform)
+  const seq = await write(who, 'computers', 'desk', WAITS)
+  for (const [agents, seen] of [[undefined, ['claude']], ['!!', ['claude']], ['claude,codex', ['claude', 'codex']], ['claude,madeup', ['claude', 'madeup']], [NEW, ['claude', 'codex', 'madeup']]] as const) {
+    assert.deepEqual((await snapshot(who, agents)).records.map(({ data }) => agentIds(data)), [seen], agents)
+    assert.deepEqual((await stream(who, seq - 1, agents)).changes.map(({ data }) => agentIds(data)), [seen], agents)
+  }
+  assert.deepEqual((await snapshot(who, NEW)).records.at(-1)?.data, WAITS)
+})
+
+test('a page that names Claude Code and Codex shares no copy with one that names nothing', async () => {
+  const who = await testSignIn(app, platform)
+  const last = await write(who, 'computers', 'desk', WAITS)
+  const [silent, says] = [await snapshot(who), await snapshot(who, 'claude,codex')]
+  assert.equal((await load(who, 'claude,codex', silent.tag)).status, 200)
+  assert.equal((await load(who, undefined, says.tag)).status, 200)
+  assert.equal((await load(who, 'claude,codex', '', `?after=${last}`)).status, 200)
+  assert.equal((await load(who, 'codex,claude', says.tag)).status, 304)
+  assert.equal((await load(who, undefined, silent.tag)).status, 304)
+})
+
+test('a page that names nothing and kept a copy with an agent without a version gets a fresh one', async () => {
+  const who = await testSignIn(app, platform)
+  const last = await write(who, 'computers', 'desk', { ...WAITS, agents: WAITS.agents.slice(0, 2) })
+  for (const tag of [`W/"${last}"`, '*']) assert.equal((await load(who, undefined, tag)).status, 200)
+  assert.equal((await load(who, undefined, '', `?after=${last}`)).status, 200)
+})

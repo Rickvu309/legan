@@ -33,3 +33,19 @@ test('a computer goes out with the agents the page knows', () => {
   const bare: { name: string; agents?: unknown } = { name: 'Bare' }
   assert.deepEqual(withKnownAgents(bare, page()), { name: 'Bare' })
 })
+
+test('an agent without a version is for a page that names it', () => {
+  const agents = [{ id: 'claude', version: '1.0.0' }, { id: 'codex', version: '' }, { id: 'madeup', version: '' }]
+  const drawn = (header?: string, query?: string) => withKnownAgents({ agents }, page(header, query)).agents.map(({ id }) => id)
+  for (const none of [undefined, '', '!!']) assert.deepEqual(drawn(none, none), ['claude'])
+  assert.deepEqual(drawn('claude,codex'), ['claude', 'codex'])
+  assert.deepEqual(drawn(undefined, 'claude,codex'), ['claude', 'codex'])
+  assert.deepEqual(drawn('claude,madeup'), ['claude', 'madeup'])
+})
+
+test('a page that names Claude Code and Codex has another key than one that names nothing', () => {
+  assert.equal(page().key, null)
+  assert.equal(page('!!').key, null)
+  assert.equal(page('codex,claude').key, page(undefined, 'claude,codex').key)
+  assert.notEqual(page('codex,claude').key, null)
+})

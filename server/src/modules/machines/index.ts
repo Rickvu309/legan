@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, AgentId, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent } from '../../platform/agents/agentList.ts'
-import { pageAgents, withKnownAgents } from '../../platform/pageAgents/pageAgents.ts'
+import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
@@ -21,7 +21,7 @@ import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
-import { COLLECTION, createMirror, forPages, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
+import { COLLECTION, createMirror, forPages, isInstalled, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
@@ -135,7 +135,7 @@ const runIds = (ids: string[]): RunId[] => ids.flatMap(id => parseId('run', id) 
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
-const forPage = ({ owner: _owner, agents, ...shown }: Computer) => ({ ...shown, agents: forPages(agents) })
+const forPage = ({ owner: _owner, missing = [], ...shown }: Computer, page: PageAgents) => withKnownAgents({ ...shown, agents: forPages([...shown.agents, ...missing]) }, page)
 
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
@@ -273,7 +273,7 @@ export const machines: Module<MachinesHandle> = {
     async function poll(c: Context<Env>) {
       const { machineId, accountId, os } = await requireMachine(c)
       const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
-      const body = { ...told, agents: told.agents.map(agent => withMinimum(agent, os)) }
+      const body = { ...told, agents: told.agents.filter(isInstalled).map(agent => withMinimum(agent, os)), missing: told.agents.filter(agent => !isInstalled(agent)) }
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {
@@ -431,7 +431,7 @@ export const machines: Module<MachinesHandle> = {
         app.get('/machines', async c => {
           const accountId = await accounts.requireAccount(c)
           const page = pageAgents(c)
-          return c.json({ computers: (await myComputers(accountId)).map(computer => withKnownAgents(forPage(computer), page)), hubs: hubs.open(accountId) })
+          return c.json({ computers: (await myComputers(accountId)).map(computer => forPage(computer, page)), hubs: hubs.open(accountId) })
         })
         app.get('/machines/targets', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -455,7 +455,7 @@ export const machines: Module<MachinesHandle> = {
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setPaused(accountId, machineId, paused))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer) })
+          return c.json({ computer: forPage(computer, pageAgents(c)) })
         })
         app.post('/machines/:id/same', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -478,7 +478,7 @@ export const machines: Module<MachinesHandle> = {
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer: forPage(computer) })
+          return c.json({ computer: forPage(computer, pageAgents(c)) })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())

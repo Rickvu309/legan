@@ -29,8 +29,9 @@ export type ComputerRow = {
 
 export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, github, last_seen_at, looked_at, runner_version, not_taken, paused_at, at_once'
 
-export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] =>
-  agents.flatMap(({ version, ...agent }) => (version === null ? [] : [{ ...agent, version }]))
+export const isInstalled = ({ version, problem }: ComputerAgent): boolean => version !== null || problem !== 'missing'
+
+export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] => agents.map(({ version, ...agent }) => ({ ...agent, version: version ?? '' }))
 
 export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): Shown {
   const seen = row.last_seen_at
@@ -44,7 +45,7 @@ export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): 
     lookedAt: row.looked_at?.toISOString() ?? null,
     pausedAt: row.paused_at?.toISOString() ?? null,
     atOnce: row.at_once,
-    agents: row.agents,
+    agents: row.agents.filter(isInstalled),
     repos: row.repos,
     commands: row.commands,
     proxy: row.proxy,

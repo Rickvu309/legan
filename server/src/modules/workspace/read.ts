@@ -30,17 +30,17 @@ export async function readLatestSeq(q: Queryable, accountId: AccountId, person?:
   return Number(rows[0]?.seq ?? 0)
 }
 
-export async function readAgentsNamed(q: Queryable, accountId: AccountId, person: AccountId, collections: readonly string[]): Promise<string[]> {
-  const { rows } = await q.query<{ agent: string }>(
-    `select distinct named.agent from workspace_records r cross join lateral (
-       select r.data ->> 'agent' as agent
+export async function readAgentsNamed(q: Queryable, accountId: AccountId, person: AccountId, collections: readonly string[]): Promise<{ id: string; version: string | null }[]> {
+  const { rows } = await q.query<{ id: string; version: string | null }>(
+    `select distinct named.id, named.version from workspace_records r cross join lateral (
+       select r.data ->> 'agent' as id, null as version
        union all
-       select item ->> 'id' from jsonb_array_elements(case when jsonb_typeof(r.data -> 'agents') = 'array' then r.data -> 'agents' else '[]' end) as item
+       select item ->> 'id', item ->> 'version' from jsonb_array_elements(case when jsonb_typeof(r.data -> 'agents') = 'array' then r.data -> 'agents' else '[]' end) as item
      ) as named
-     where r.account_id = $1 and r.collection = any($4::text[]) and not r.deleted and ${personSql(2, 3, 'r')} and named.agent is not null`,
+     where r.account_id = $1 and r.collection = any($4::text[]) and not r.deleted and ${personSql(2, 3, 'r')} and named.id is not null`,
     [accountId, personCollections, person, collections],
   )
-  return rows.map(({ agent }) => agent)
+  return rows
 }
 
 export async function readSnapshot(db: Db, accountId: AccountId, person?: AccountId): Promise<Snapshot> {

@@ -66,7 +66,7 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       const seq = await readLatestSeq(platform.db, accountId, person)
       const etag = etagOf(key, accountId, person, seq, page.key)
       const sameByNumber = byNumber && (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, seq)))
-      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (await readAgentsNamed(platform.db, accountId, person, WITH_AGENTS)).every(page.knows))) {
+      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (await readAgentsNamed(platform.db, accountId, person, WITH_AGENTS)).every(page.shows))) {
         return c.body(null, 304, { etag })
       }
     }
