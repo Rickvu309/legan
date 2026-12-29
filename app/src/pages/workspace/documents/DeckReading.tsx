@@ -3,7 +3,7 @@ import type { PaintedSlide, Slide, SlideColumn, SlideLayout } from '../../../../
 import { Button, Icon, Input, Textarea, Tooltip, useCut } from '../../../design-system/index.ts'
 import { layoutLabel, makeSlide } from './deckModel.ts'
 import { chartWords } from './chartLabel.ts'
-import { chartPoints, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.ts'
+import { chartPoints, isEstimate, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.ts'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.ts'
 import { enterAddsNoLine, oneLine } from './tableActions.ts'
 import { Bullets } from './SlideView.tsx'
@@ -245,7 +245,7 @@ function ChartText({ slide, set, name, quiet, onOpen }: BodyProps) {
                   <th scope="row" role="rowheader">{p.label}</th>
                   <td className="num" role="cell">{values[i]!.number}{values[i]!.unit && <span className="sr-only">{values[i]!.unit}</span>}</td>
                   <td className={'dr-chart-bar' + (split ? ' dr-chart-split' : '')} aria-hidden="true">
-                    <span className={p.label.endsWith('E') ? 'estimate' : undefined} style={bar(p.value)} />
+                    <span className={isEstimate(p.label) ? 'estimate' : undefined} style={bar(p.value)} />
                   </td>
                 </tr>
               ))}

@@ -180,7 +180,7 @@ function tablePages(slide: Slide, slides: Slide[], language: DocumentLanguage): 
   })
 }
 
-const isEstimate = (label: string) => label.endsWith('E')
+const isEstimate = (label: string) => /\d\s?E$/.test(label)
 
 function barColors(series: { label: string; value: number }[]): string[] {
   const key = Math.max(...series.filter(p => !isEstimate(p.label)).map(p => p.value))

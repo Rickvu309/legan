@@ -457,3 +457,10 @@ test('speaker notes keep their lines in the PowerPoint file', async () => {
   assert.deepEqual(spoken.slice(0, 4), ['Greet the guests', 'Price &lt; 5 &amp; more', '', 'Ask for the decision'])
   assertPackage(parts)
 })
+
+test('only a year with an E after it is drawn as an estimate, and a word in capitals is not', async () => {
+  const { parts } = await exported('Coffee shop', [
+    { id: 'c1', layout: 'chart', title: 'Coffee sells most', body: '', notes: '', source: '', chart: revenue([['COFFEE', 150], ['TEA', 90], ['2027E', 60], ['2027 E', 50], ['Plan E', 40]]) },
+  ])
+  assert.deepEqual(barFills(part(parts, chartOf(parts, 1) ?? '')), ['288164', 'BFC3C8', 'A3C9BC', 'A3C9BC', 'BFC3C8'])
+})

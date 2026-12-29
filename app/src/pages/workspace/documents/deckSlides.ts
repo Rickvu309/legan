@@ -44,6 +44,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const placeholder = (slide: Slide, field: Field) => same(slide[field], DEFAULT_FIELDS[slide.layout]?.[field]) || same(slide[field], OLD_DEFAULTS[slide.layout]?.[field])
 
 export const CHART_POINTS = 200
+export const isEstimate = (label: string) => /\d\s?E$/.test(label)
 export const chartPoints = (chart: SlideChart | undefined) => chart?.series ?? []
 
 function columnsFrom(lines: string[]): SlideColumn[] {
