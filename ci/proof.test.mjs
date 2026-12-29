@@ -7,7 +7,7 @@ import { parseArgs } from 'node:util'
 import { faults } from './pr-body.mjs'
 import { encode } from './proof/png.mjs'
 import { markAll } from './proof/shoot.mjs'
-import { assetName, folderOf, markdown, notMarked, onPictures, picturesOf, publish } from './proof.mjs'
+import { assetName, folderOf, markdown, noPicture, notMarked, onPictures, picturesOf, publish } from './proof.mjs'
 
 const repository = 'Rickvu309/legan'
 
@@ -207,4 +207,10 @@ test('pictures you took are refused when they cannot be marked, before anything 
   } finally {
     done()
   }
+})
+
+test('a target with no picture on either side is named, and one that only main or only the branch has is not', () => {
+  const label = 'page docs:/none, light, 1440px'
+  assert.deepEqual(noPicture([{ label, before: null, after: null, afterError: 'the build holds no such page' }]), [`No picture on either side: ${label}: the build holds no such page.`])
+  assert.deepEqual(noPicture([{ label, before: null, after: 'a.png' }, { label, before: 'b.png', after: null }]), [])
 })

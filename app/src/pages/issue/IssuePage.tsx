@@ -19,7 +19,7 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AccountLine, COMPUTER_LINK, OutsidePlace, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useOutsideChoice, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, knowsAgent, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime, useSessionOrPending } from '../assist/SessionView.tsx'
@@ -161,7 +161,11 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const inputs = useMemo(() => buildInputs(getState(), id), [issue, id])
+  const members = useStore(s => s.people)
+  const settings = useStore(s => s.settings)
+  const inputs = useMemo(() => buildInputs({
+    issues: [issue], documents, projects, teams, session: reader, people: members, settings,
+  }, issue.id), [issue, documents, projects, teams, reader, members, settings])
   const runTarget = useRunTarget({ ...inputs, sessionId: session?.id, issueId: id, projectId: issue.project, pick: pickFor({ issue, issueSession: session }) })
   const lastRun = session && latestRun(session)?.id
   const record = useStore(s => lastRun ? s.agentRuns?.find(r => r.id === lastRun) ?? null : null)
@@ -175,8 +179,10 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const work = useIssueWork(id)
   const waiting = useWaiting(session)
   const making = tooled && work.busy
-  const { office, tried, formOpen, startTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
+  const { office, tried, formOpen, startTool: submitTool, cancelTool, toolMenu, openTool, start, stop } = useIssueTool(issue, tooled && !work.busy, making, buildChoice)
   const refused = tried ? work.refused : null
+  const { outside } = useOutsideChoice(refused === null ? null : work.code)
+  const startTool = () => outside ? outside.choose(submitTool) : submitTool()
   const bodyRef = useRef<HTMLDivElement>(null)
   const [narrow, setNarrow] = useState(false)
   const [room, setRoom] = useState(0)
@@ -407,10 +413,12 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
             }}>
               <Text as="h2" variant="section" tone="heading">{office.tool!.name}</Text>
               {refused !== null && <Text as="p" role="alert" tone="error">Legan couldn’t create the file. Your inputs are saved. {refused}</Text>}
+              {outside?.help && <Text as="p">{outside.help} <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a></Text>}
               <OfficeInputs office={office} />
-              <Inline justify="end" gap={2}>
+              <Inline justify="end" gap={2} wrap>
                 <Button kind="ghost" onClick={cancelTool}>Cancel</Button>
-                <Button ref={start} kind="primary" onClick={startTool}>{refused === null ? 'Start' : 'Try again'}</Button>
+                {outside && <OutsidePlace place={outside.place} />}
+                {!outside?.help && <Button ref={start} kind="primary" onClick={startTool}>{outside?.label ?? (refused === null ? 'Start' : 'Try again')}</Button>}
               </Inline>
             </Stack>
           ) : <>
@@ -569,12 +577,12 @@ function useIssueTool(issue: Issue, open: boolean, making: boolean, choice: Retu
     office.close()
     toast('Inputs discarded', { action: 'Undo', onAction: () => save(typed) })
   }
-  const startTool = (): void | Toasted => {
+  const startTool = (pick = touched(choice)): void | Toasted => {
     if (!office.check()) return
     if (office.uploads.uploading) return toast('Wait for the files to finish uploading.')
     if (!canStartWork()) return
     follows.current = true
-    if (!startWork({ issue: issue.id, agent: choice.agent, model: choice.model, touched: touched(choice), ...office.start() })) toast('Legan doesn’t have access here')
+    if (!startWork({ issue: issue.id, agent: pick?.agent ?? choice.agent, model: pick ? pick.model : choice.model, touched: pick, ...office.start() })) toast('Legan doesn’t have access here')
   }
   return { office, tried: !!draft?.tried, formOpen, start, stop, startTool, cancelTool, toolMenu, openTool }
 }

@@ -45,3 +45,10 @@ test('the default agent and the models list Grok Build only when a computer from
   assert.deepEqual(offered('claude', [other, DESK]), [['claude', false], ['codex', false], ['grok', false]])
   assert.deepEqual(offered('grok', [other]), [['claude', false], ['codex', false], ['grok', true]])
 })
+
+test('a saved Grok Build default stays visible and disabled until a computer supports it', () => {
+  const mac = { ...DESK, agents: [{ ...DESK.agents[0]!, problem: 'not_on_mac' }] }
+  const linux = { ...DESK, id: 'linux', os: 'Debian' }
+  assert.deepEqual(givenDefaults('grok', [mac]).at(-1), { value: 'grok', label: 'Grok Build', disabled: true })
+  assert.deepEqual(givenDefaults('grok', [mac, linux]).at(-1), { value: 'grok', label: 'Grok Build' })
+})

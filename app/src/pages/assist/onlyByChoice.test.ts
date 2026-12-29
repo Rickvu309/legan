@@ -3,8 +3,9 @@ import { test } from 'node:test'
 import type { AgentId, Computer, ThisComputer } from '../../../../shared/index.ts'
 import { agentChoice, demoComputer, workTarget } from '../../lib/agent/computer.ts'
 import { choiceOn } from './modelChoice.ts'
-import { onComputer, runModel } from './runModel.ts'
+import { moveWork, onComputer, pickFor, pickWorkModel, runModel, touched, workPick } from './runModel.ts'
 import { toAnswer } from './workTarget.ts'
+import { NEW_WORK, pickUsed, startPick } from './pick.ts'
 
 const AGENTS = {
   claude: { id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' },
@@ -76,4 +77,102 @@ test('work on this computer starts with Grok Build only when it is asked for or 
   assert.equal(agentChoice(only, 'codex'), null)
   assert.equal(agentChoice(only, 'grok')?.agent, 'grok')
   assert.equal(agentChoice({ ...only, agent: 'grok' }, null)?.agent, 'grok')
+})
+
+test('moving from a Mac to Linux uses the default agent when it becomes available', () => {
+  const mac = found('grok', desk('claude'))
+  const fallback = runModel(mac)
+  assert.equal(fallback.agent, 'claude')
+  for (const linux of [desk('grok'), desk('claude', 'grok')]) {
+    const there = found('grok', { ...linux, os: 'Linux' })
+    const move = workPick(moveWork(undefined, linux.id), mac.target.agent, there.agentIds)
+    assert.deepEqual(move, { agent: 'grok', model: null, machine: linux.id })
+    assert.equal(runModel({ ...there, pick: move }).agent, 'grok')
+  }
+  const explicit = { agent: 'claude' as const, model: 'opus' }
+  assert.deepEqual(onComputer(['claude', 'grok'], explicit), explicit)
+})
+
+for (const reload of [false, true]) for (const linux of [desk('claude', 'grok'), desk('grok')]) {
+  test(`a computer pick follows the new default on Linux with ${linux.agents.length === 1 ? 'Grok Build alone' : 'both agents'} ${reload ? 'after reload' : 'on the same page'}`, () => {
+    const mac = found('claude', desk('claude'))
+    const first = moveWork(undefined, 'mac')
+    assert.deepEqual(workPick(first, 'claude', mac.agentIds), { machine: 'mac', agent: 'claude', model: null })
+    if (reload) pickUsed(NEW_WORK)
+    const there = found('grok', { ...linux, os: 'Linux' })
+    for (const saved of [reload ? JSON.parse(JSON.stringify(first)) : first, { machine: 'mac', agent: 'claude', model: 'opus' }]) {
+      assert.equal(workPick(saved, 'grok', mac.agentIds)?.machine, 'mac')
+      const next = moveWork(saved, 'linux')
+      const pick = workPick(next, 'grok', there.agentIds)
+      const expected = { agent: 'grok', model: null, machine: 'linux' }
+      assert.deepEqual(pickFor({ pick }), expected)
+      const sent = startPick(touched(runModel({ ...there, pick }), pick))
+      assert.equal(sent?.agent, 'grok')
+      assert.equal(sent?.machine, 'linux')
+      assert.equal(sent?.chosen, undefined)
+    }
+  })
+}
+
+test('a model choice keeps its agent across computers and reloads without restoring a live click', () => {
+  for (const agent of ['claude', 'grok'] as const) {
+    const model = agent === 'claude' ? 'opus' : 'model-one'
+    const usual = agent === 'claude' ? 'grok' : 'claude'
+    const saved = pickWorkModel(agent, model, 'desk')
+    const there = ['claude', 'grok'] as const
+    assert.equal(pickFor({ pick: workPick(saved, usual, there) })?.chosen, agent === 'grok' ? true : undefined)
+    pickUsed(NEW_WORK)
+    const moved = moveWork(JSON.parse(JSON.stringify(saved)), 'linux')
+    assert.deepEqual(pickFor({ pick: workPick(moved, usual, there) }), { agent, model, machine: 'linux' })
+  }
+})
+
+test('the side panel follows the default on a saved computer and leaves the old model behind', () => {
+  const stored = { machine: 'desk', agent: 'claude', model: 'opus' }
+  const target = found('grok', desk('claude', 'grok'))
+  const pick = workPick(stored, 'grok', target.agentIds)
+  assert.deepEqual(pickFor({ pick }), { agent: 'grok', model: null, machine: 'desk' })
+  assert.equal(runModel({ ...target, pick }).agent, 'grok')
+})
+
+for (const route of [['Mac', 'another Mac', 'Linux'], ['Linux', 'Mac', 'Linux']]) {
+  test(`moving from ${route.join(' to ')} keeps a chosen model and leaves an automatic fallback behind`, () => {
+    for (const explicit of [false, true]) {
+      let stored = explicit ? pickWorkModel('claude', 'opus') : undefined
+      for (const machine of route) {
+        const linux = machine === 'Linux'
+        const computer = { ...(linux ? desk('claude', 'grok') : desk('claude')), id: machine, os: linux ? 'Linux' : 'macOS' }
+        const target = found('grok', computer)
+        stored = moveWork(stored, machine)
+        const pick = workPick(stored, 'grok', target.agentIds)
+        const agent = linux && !explicit ? 'grok' : 'claude'
+        assert.deepEqual(pickFor({ pick }), { agent, machine, model: explicit ? 'opus' : null })
+        const sent = startPick(touched(runModel({ ...target, pick }), pick))
+        assert.equal(sent?.agent, agent)
+        assert.equal(sent?.machine, machine)
+        assert.equal(sent?.chosen, undefined)
+      }
+      pickUsed(NEW_WORK)
+    }
+  })
+}
+
+test('an older model choice saved without a computer survives a move and reload', () => {
+  const choice = { agent: 'codex', model: 'gpt-6.2-sol' }
+  const there = ['claude', 'codex'] as const
+  assert.deepEqual(workPick(choice, 'claude', there), choice)
+  const moved = moveWork(choice, 'desk')
+  assert.deepEqual(moved, { ...choice, machine: 'desk', pickedAgent: true })
+  pickUsed(NEW_WORK)
+  assert.deepEqual(pickFor({ pick: workPick(JSON.parse(JSON.stringify(moved)), 'claude', there) }), { ...choice, machine: 'desk' })
+})
+
+test('an older model saved with a computer follows the default after a move and reload', () => {
+  const choice = { agent: 'codex', model: 'gpt-6.2-sol', machine: 'desk' }
+  const there = ['claude', 'codex'] as const
+  assert.deepEqual(workPick(choice, 'claude', there), { agent: 'claude', model: null, machine: 'desk' })
+  const moved = moveWork(choice, 'other')
+  assert.deepEqual(moved, { machine: 'other', model: null })
+  pickUsed(NEW_WORK)
+  assert.deepEqual(pickFor({ pick: workPick(JSON.parse(JSON.stringify(moved)), 'claude', there) }), { agent: 'claude', model: null, machine: 'other' })
 })

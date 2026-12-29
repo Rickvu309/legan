@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
 import { noAccountView } from '../../lib/accounts/accountStates.ts'
-import { accountsOf } from '../../lib/accounts/accounts.ts'
-import { AGENTS, anyAgent, demoComputer, demoState, emptyComputer } from '../../lib/agent/computer.ts'
+import { accountsOf, namesApart } from '../../lib/accounts/accounts.ts'
+import { AGENTS, anyAgent, demoComputer, demoState, emptyComputer, recordAgents, workTarget } from '../../lib/agent/computer.ts'
 import { getState, update } from '../../lib/store.ts'
 import { agentsShown, computerLine } from './computerFacts.ts'
 import { givenAgents, givenDefaults, givenHere } from './givenAgents.ts'
@@ -41,4 +41,30 @@ test('this computer names no third agent before it is checked, and none takes ov
   update({ computer: { ...demoComputer(), agent: 'claude', enabled: { claude: true, codex: false } } })
   setEnabled('claude', false)
   assert.equal(getState().computer.agent, 'claude')
+})
+
+test('Grok Build choices follow each computer’s report with and without a second computer', () => {
+  const linux = { ...reports('Desk', ['grok']), os: 'Debian' }
+  for (const problem of ['not_on_mac', 'sandbox', 'new_problem']) for (const beside of [false, true]) {
+    const laptop = reports('Laptop', TWO)
+    const mac = { ...laptop, agents: [...laptop.agents, { ...linux.agents[0]!, problem }] }
+    const computers = beside ? [mac, linux] : [mac]
+    update({ computers })
+    const local = problem !== 'not_on_mac'
+    const offered = beside || local
+    const saved = { ...demoComputer(), agent: 'grok' as const }
+    assert.deepEqual(workTarget(saved, computers, { machine: mac.id }).agentIds, TWO)
+    if (beside) assert.deepEqual(workTarget(saved, computers, { machine: linux.id }).agentIds, ['grok'])
+    assert.equal(givenAgents(computers).includes('grok'), offered)
+    assert.equal(givenHere({ agents: recordAgents(mac) }).includes('grok'), local)
+    assert.equal(givenDefaults('claude', computers).some(option => option.value === 'grok'), offered)
+    assert.equal(anyAgent().includes('Grok Build'), offered)
+    assert.equal(agentsShown(mac).includes('grok'), local)
+    const names = namesApart([mac, { ...laptop, id: 'other' }])
+    assert.equal(names.get(mac.id)?.includes('Grok Build'), local)
+    assert.equal(noAccountView(mac, agentsShown(mac)).agents.some(a => a.id === 'grok'), local)
+    const line = computerLine(mac, { seen: 'today', builds: false })
+    assert.equal(line.includes('Grok Build'), local)
+    if (local) assert.ok(line.endsWith(problem === 'sandbox' ? 'Grok Build can’t start' : 'Grok Build not ready'))
+  }
 })

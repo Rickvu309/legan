@@ -570,10 +570,17 @@ jobs:
           name: site-${{ matrix.part }}-failures
 
   docs:
+    name: docs (${{ matrix.part }})
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'docs')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [build, 1/3, 2/3, 3/3, frame]
+    env:
+      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
       - *checkout-default
       - *clean-checkout
@@ -600,7 +607,9 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.docs-cache.outputs.cache-primary-key }}
-      - run: exec node ci/run.mjs docs
+      - run: exec node ci/run.mjs docs --only "$PART"
+        env:
+          PART: ${{ matrix.part }}
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:

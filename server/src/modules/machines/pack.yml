@@ -3,6 +3,7 @@ dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
   - server/src/platform/agents
+  - server/src/platform/pageAgents
   - server/src/modules/identity
   - server/src/modules/workspace
   - shared

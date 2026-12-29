@@ -18,7 +18,7 @@ type AccountView = {
 
 type NoAccountView = { line: string; agents: { id: AgentId; help: Help }[] }
 
-type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'>
+type Seen = Pick<Computer, 'name' | 'status' | 'lastSeenAt' | 'agents' | 'updateAvailable'> & Partial<Pick<Computer, 'os'>>
 
 const SIGN_INS = AGENT_IDS.flatMap(id => AGENTS[id].planSignIn ?? [])
 const PEOPLE: ReadonlySet<string> = new Set(SIGN_INS.map(({ method }) => method))
@@ -35,7 +35,7 @@ const METHODS: Record<string, string> = {
 
 type Situation = keyof typeof STATES
 
-const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'codex_folder', 'missing', 'unnamed', 'unchecked', 'not_found', 'offline']
+const USED_FIRST: readonly Situation[] = ['ready', 'different_sign_in', 'expired', 'signed_out', 'disconnected', 'no_work', 'not_on_mac', 'not_on_windows', 'not_ready', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'codex_folder', 'missing', 'unnamed', 'unchecked', 'not_found', 'offline']
 
 const FIXED_ON_AGENT: readonly Situation[] = FAULTS
 
@@ -46,7 +46,10 @@ const takesNoKey = ({ agent, method }: AgentAccount): boolean => AGENTS[agent].n
 function situationOf(computer: Seen, id: AgentId, account: AgentAccount | null): Situation {
   if (computer.status !== 'online') return 'offline'
   const agent = computer.agents.find(a => a.id === id)
+  const unsupported = AGENTS[id].on(computer).unsupported
+  if (unsupported) return unsupported
   const fault = agentFault(agent)
+  if (fault === 'not_ready') return fault
   if (account && takesNoKey(account)) return fault ?? 'unnamed'
   switch (account?.state) {
     case undefined: return fault ?? (agent?.problem === 'unchecked' ? 'unchecked' : 'not_found')
@@ -80,7 +83,7 @@ const nameOf = (account: AgentAccount): string =>
   account.address?.custom ? `Custom address ${account.address.host}` : namesPerson(account) ? account.label : METHODS[account.method] ?? 'Another sign-in method'
 
 const unusedLine = (account: AgentAccount, where: string): string => takesNoKey(account)
-  ? `Legan uses ${AGENTS[account.agent].label} only with a ${AGENTS[account.agent].planSignIn!.label} for now.`
+  ? `Legan uses ${AGENTS[account.agent].label} only with a ${AGENTS[account.agent].planSignIn!.label}.`
   : `${AGENTS[account.agent].label} on ${where} doesn’t say which account it uses, so Legan can’t use it. Check the sign-in there.`
 
 export function accountView(computer: Seen, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
@@ -208,7 +211,7 @@ export function sourcesOf(computers: readonly Computer[], accounts: readonly Age
   const groups = new Map<string, Held[]>()
   for (const computer of computers) {
     for (const account of accounts) {
-      if (account.machine !== computer.id) continue
+      if (account.machine !== computer.id || AGENTS[account.agent].on(computer).unsupported) continue
       const key = sourceKey(account)
       groups.set(key, [...groups.get(key) ?? [], { computer, account }])
     }
@@ -247,7 +250,7 @@ export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccoun
   const { name } = computer
   if (!computer.lastSeenAt) return { line: `${name} hasn’t connected to Legan yet. Its accounts show here once it does.`, agents: [] }
   if (computer.status !== 'online') return { line: `${name} is offline. Wake it, or start Legan on it again, and its accounts show here.`, agents: [] }
-  const agents = ids.map(id => ({ id, help: accountView(computer, id, null).help }))
+  const agents = ids.filter(id => !AGENTS[id].on(computer).unsupported).map(id => ({ id, help: accountView(computer, id, null).help }))
   if (agents.every(a => a.help === 'fix_agent')) return { line: `Get ${computer.agents.some(({ id }) => AGENTS[id as AgentId].byChoice) ? 'an agent' : 'Claude Code or Codex'} working on ${name}, then sign in there.`, agents }
   if (computer.updateAvailable) return { line: outOfDate(computer), agents: [] }
   return { line: signInThere(computer), agents }

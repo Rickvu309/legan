@@ -13,6 +13,7 @@ const standIns = new Map([
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
   ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
   ['/assist/AccountLine.tsx', 'export const AccountLine = null, usesHeader = () => false'],
+  ['/assist/outsideChoice.tsx', 'export const OutsidePlace = null, useOutsideChoice = () => ({})'],
 ])
 const hooks = registerHooks({
   load(url, context, next) {
@@ -36,7 +37,7 @@ const TOOL = { id: 'client-memo' }
 function oldPage(t: { after(fn: () => void): void }) {
   const shared = new Map<string, string>()
   Object.defineProperty(globalThis, 'localStorage', { value: { getItem: (key: string) => shared.get(key) ?? null, setItem: (key: string, value: string) => shared.set(key, value), removeItem: (key: string) => shared.delete(key) }, configurable: true })
-  const taken: { message?: string | null | undefined }[] = []
+  const taken: { sources?: string[]; files?: unknown[]; message?: string | null | undefined }[] = []
   const server = { refuses: true }
   const answers = async (input: object) => {
     taken.push(input)
@@ -91,5 +92,52 @@ test('Run again refused because this page is out of date says to reload it', asy
   oldPage(t)
   update({ agentSessions: [chatOn(null)] } as unknown as Parameters<typeof update>[0])
   await runAgain('ses-old')
-  assert.equal(getState().refusedRuns?.['ses-old'], RELOAD)
+  assert.equal(getState().refusedRuns?.['ses-old']?.text, RELOAD)
+})
+
+function issueWithInputs(t: Parameters<typeof oldPage>[0]) {
+  const { taken, server } = oldPage(t)
+  server.refuses = false
+  update(s => ({
+    issues: s.issues.map(issue => ({ ...issue, files: [{ fileId: 'data', name: 'data.csv', size: 30, text: 'ok', lineCount: 3, truncated: false }] })),
+    documents: [{ id: 'outline', title: 'Outline', issue: 'ADV-9' }],
+  } as unknown as Partial<typeof s>))
+  return taken
+}
+
+test('starting work from New issue or the assignee menu sends Build inputs to the run', async t => {
+  const taken = issueWithInputs(t)
+  assert.ok(startWork({ issue: 'ADV-9', includeIssueInputs: true }))
+  await settled()
+  assert.equal(taken.length, 1)
+  assert.deepEqual(taken[0]?.sources, ['outline'])
+  assert.deepEqual(taken[0]?.files, [{ fileId: 'data' }])
+})
+
+test('starting an issue task from chat sends only the prompt and issue context', async t => {
+  const taken = issueWithInputs(t)
+  assert.ok(startWork({ issue: 'ADV-9', prompt: ask, parent: 'chat', project: null }))
+  await settled()
+  assert.equal(taken.length, 1)
+  assert.deepEqual(taken[0]?.sources, [])
+  assert.equal(taken[0]?.files, undefined)
+})
+
+test('opening a prompt link with an issue sends no files or documents', async t => {
+  const taken = issueWithInputs(t)
+  assert.ok(startWork({ issue: 'ADV-9', prompt: ask, project: null }))
+  await settled()
+  assert.equal(taken.length, 1)
+  assert.deepEqual(taken[0]?.sources, [])
+  assert.equal(taken[0]?.files, undefined)
+})
+
+test('assigning an issue with an existing chat sends its inputs in that chat', async t => {
+  const taken = issueWithInputs(t)
+  update({ agentSessions: [chatOn('ADV-9')] } as unknown as Parameters<typeof update>[0])
+  assert.equal(startWork({ issue: 'ADV-9', includeIssueInputs: true }), 'ses-old')
+  await settled()
+  assert.equal(taken.length, 1)
+  assert.deepEqual(taken[0]?.sources, ['outline'])
+  assert.deepEqual(taken[0]?.files, [{ fileId: 'data' }])
 })

@@ -14,6 +14,7 @@ const standIns = new Map([
   ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
   ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
   ['/assist/AccountLine.tsx', 'export const AccountLine = null, usesHeader = () => false'],
+  ['/assist/outsideChoice.tsx', 'export const OutsidePlace = null, useOutsideChoice = () => ({})'],
 ])
 const hooks = registerHooks({
   load(url, context, next) {

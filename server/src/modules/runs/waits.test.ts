@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import type { WorkKind } from '../../../../shared/index.ts'
+import type { AgentId, WorkKind } from '../../../../shared/index.ts'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import { newId } from '../../platform/index.ts'
 import type { WaitsFor } from './rule.ts'
 import { waitingFor } from './store.ts'
 import reasons from './testing/waitingReasons.json' with { type: 'json' }
-import { COMPUTERS_PAGES, computersPage, saysWaiting } from './waits.ts'
+import { COMPUTERS_PAGES, computersPage, onlyWith, saysWaiting } from './waits.ts'
 
 const asked = { kind: 'message' as WorkKind, agent: 'codex' as const, source: 'codex/mark/1', computers: [{ state: 'ready' as const }] }
 const NAMED: WaitsFor['state'][] = ['offline', 'paused', 'agent_missing', 'agent_not_ready', 'agent_outdated', 'runner_outdated', 'windows', 'signed_out', 'expired', 'changed', 'disconnected', 'hub_off', 'hub_limit', 'source_removed', 'source_off', 'key_refused', 'no_repository', 'not_shared']
@@ -53,6 +54,23 @@ test('with no place, the wait says whether a computer, the picked account or a p
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }] }).cause, 'all_offline')
   assert.equal(saysWaiting(wait, { ...asked, source: null, computers: [{ state: 'offline' }, { state: 'paused' }] }).cause, 'all_paused')
   for (const kind of ['thread', 'factory_chat'] as const) assert.match(saysWaiting(wait, { ...asked, kind, agent: 'claude', source: null }).text, /^This works with Claude Code only/)
+})
+
+test('a refusal of work for one agent names it, and of work for several says to choose one of them', () => {
+  assert.equal(onlyWith('Claude Code'), 'This works with Claude Code only. Choose Claude Code, then send it again.')
+  assert.equal(onlyWith('Claude Code or Codex'), 'This works only with Claude Code or Codex. Choose one of them, then send it again.')
+  assert.equal(onlyWith('Claude Code or Codex', 'A Factory chat'), 'A Factory chat works only with Claude Code or Codex. Choose one of them, then send it again.')
+})
+
+test('work that several agents can do names only the one it was sent to, and work of one agent says that it takes no other', t => {
+  const wait = { state: 'no_place', computer: null } as const
+  const sent = (kind: WorkKind, agent: AgentId) => saysWaiting(wait, { ...asked, kind, agent, source: null }).text
+  assert.equal(sent('factory_chat', 'claude'), 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.')
+  const { factoryChat } = AGENTS.codex.can
+  t.after(() => Object.assign(AGENTS.codex.can, { factoryChat }))
+  Object.assign(AGENTS.codex.can, { factoryChat: true })
+  assert.equal(sent('factory_chat', 'codex'), 'This was sent to Codex, and none of your computers has it ready. Install it on one and sign in, and the work begins.')
+  assert.equal(sent('thread', 'claude'), 'This works with Claude Code only, and none of your computers has it ready. Install it on one and sign in, and the work begins.')
 })
 
 const HUB = 'claude/hub/hub-1'

@@ -1,5 +1,5 @@
 import { HttpError, type AccountId, type FileId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
-import { firstAble } from '../../platform/agents/agentList.ts'
+import { can, firstAble, isAgent } from '../../platform/agents/agentList.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
@@ -21,13 +21,19 @@ const ENDED = new Set(['canceled', 'duplicate'])
 const KEY = 'channels:'
 const ORIGIN = 'server:channels'
 const ONLY_STARTER = 'Legan didn’t use your answer, because only the person who started this work can answer.'
+const FILE_GONE = 'One of the files is gone. Send your message again with the file.'
+const OF_THE_AGENT: ReadonlyMap<string, string> = new Map([
+  ['agent_not_open', 'The agent chosen for this work isn’t open to you now. Open the issue in Legan and go on there with another agent.'],
+  ['agent_not_chosen', 'The agent of this work starts only for people who have chosen it themselves, and you haven’t yet. Open the issue in Legan and go on there with this agent or another one.'],
+])
 const REASONS: ReadonlyMap<string, string> = new Map([
+  ...OF_THE_AGENT,
   ['starter_answers', ONLY_STARTER],
   ['agent_unknown', 'This version of Legan doesn’t know the agent chosen for this work. Choose another one in Legan, then send your message again.'],
   ['template_gone', 'The document template you chose was deleted. Choose another one.'],
   ['tool_unknown', 'This tool is no longer in Legan. Choose another one.'],
   ['document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.'],
-  ['file_not_found', 'One of the files is gone. Send your message again with the file.'],
+  ['file_not_found', FILE_GONE],
 ])
 
 const START_ATTEMPTS = 5
@@ -49,8 +55,12 @@ const whyStopped = (messages: number): string => {
   return `${saved} saved on ${ITEM}. You stopped this work, so Legan didn’t start it again. To go on, send ${again} again.`
 }
 
-const whyNot = (reason: string, messages: number): string =>
-  reason === ONLY_STARTER ? reason : reason === STOPPED ? whyStopped(messages) : messages === 1 ? `${reason} Your message is kept in the issue.` : `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
+const whyNot = (reason: string, messages: number): string => {
+  if (reason === ONLY_STARTER) return reason
+  if (reason === STOPPED) return whyStopped(messages)
+  if ([...OF_THE_AGENT.values()].includes(reason)) return `${reason} ${messages === 1 ? 'Your message is' : 'Your messages are'} kept in the issue. For new issues, you can also choose another default agent.`
+  return messages === 1 ? `${reason} Your message is kept in the issue.` : `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
+}
 
 const FILES_ONLY = 'See the attached files.'
 
@@ -172,8 +182,10 @@ export function createSteps({ platform, conversation, records, stored, work, kin
   }
 
   async function whenHeld(accountId: AccountId): Promise<StartInput['whenHeld']> {
-    const models = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data?.['models'] as Record<string, unknown> | undefined
-    const agent = firstAble('outsideText')
+    const settings = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data
+    const models = settings?.['models'] as Record<string, unknown> | undefined
+    const usual = settings?.['agent']
+    const agent = isAgent(usual) && can(usual, 'outsideText') ? usual : firstAble('outsideText')
     return { agent, model: modelName.nullable().catch(null).parse(models?.[agent] ?? null) }
   }
 
@@ -294,6 +306,7 @@ export function createSteps({ platform, conversation, records, stored, work, kin
       }
       if (refused) {
         if (refused === ONLY_STARTER) return { ...NOT_STARTED, refused, causes: ids }
+        if (error instanceof HttpError && OF_THE_AGENT.has(error.code)) return { ...NOT_STARTED, refused, causes: ids }
         if (!(error instanceof HttpError) || error.code !== 'file_not_found') return { ...NOT_STARTED, refused }
         const causes = await withoutFile(accountId, members)
         if (causes.length) return { ...NOT_STARTED, refused, causes }
