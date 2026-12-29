@@ -21,7 +21,7 @@
 .fac-home-name { display: flex; align-items: baseline; gap: var(--space-2); flex: 0 1 auto; min-width: 0; }
 .fac-home-title { flex: 0 1 auto; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); color: var(--heading); }
 .fac-home-key { flex: none; color: var(--caption); }
-.fac-home-step { flex: none; margin-inline-start: auto; padding-inline-start: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
+.fac-home-step { flex: none; min-width: 0; max-width: 50%; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; margin-inline-start: auto; padding-inline-start: var(--space-3); font-size: var(--text-sm); color: var(--muted); }
 .fac-home-step.strong { font-weight: var(--weight-medium); color: var(--heading); }
 .fac-home-at { flex: none; min-width: 64px; font: var(--type-caption); color: var(--caption); text-align: end; font-variant-numeric: tabular-nums; }
 .fac-home-name + .fac-home-at { margin-inline-start: auto; }
@@ -39,7 +39,7 @@
 .fac-track-cell .fac-track-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-track-column { display: none; }
 .fac-track-none { display: block; width: 16px; height: 1.5px; border-radius: 1px; background: var(--caption); opacity: .6; }
-.fac-tracks + .btn { margin-top: var(--space-1); }
+:is(.fac-home-rows, .fac-tracks) + .btn { margin-top: var(--space-1); }
 
 @container fac-home (max-width: 600px) {
   .fac-track.fac-track-head { display: none; }
@@ -54,6 +54,6 @@
   .fac-home-name { display: block; line-height: 20px; }
   .fac-home-title { white-space: normal; overflow-wrap: anywhere; }
   .fac-home-key { margin-inline-start: var(--space-2); white-space: nowrap; }
-  .fac-home-step { grid-area: 2 / 2; margin: 0; padding: 0; }
+  .fac-home-step { grid-area: 2 / 2; max-width: none; margin: 0; padding: 0; white-space: normal; overflow-wrap: anywhere; }
   .fac-home-row:has(.fac-home-step) :is(.fac-home-go, .fac-home-at) { grid-column: 3; }
 }

@@ -1,4 +1,5 @@
 import type { Doc, Project } from '../../../../../shared/index.ts'
+import { markTold } from '../../../lib/told/told.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 import { modulePath } from '../frame/paths.ts'
 
@@ -76,14 +77,18 @@ export function canNest(project: Holder, { id, parent }: Nesting, documents: rea
 }
 
 export type SavingClient = {
-  onRefused(fn: (change: { collection: string; id: string }) => void): () => void
+  onRefused(fn: (change: { collection: string; id: string; data?: Record<string, unknown> | null }) => void): () => void
   idle(): Promise<void>
   copy(collection: string, id: string): { data: Record<string, unknown> | null } | null
 }
 
 export async function nestingSaved(client: SavingClient, id: string, parent: string | null): Promise<boolean> {
   let refused = false
-  const off = client.onRefused(change => { if (change.collection === 'documents' && change.id === id) refused = true })
+  const off = client.onRefused(change => {
+    if (change.collection !== 'documents' || change.id !== id) return
+    refused = true
+    if ('parent' in (change.data ?? {})) markTold(change)
+  })
   await client.idle()
   off()
   return !refused || (client.copy('documents', id)?.data?.['parent'] ?? null) === parent

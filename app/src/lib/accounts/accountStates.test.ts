@@ -136,8 +136,8 @@ test('a refusal says what happened, where, and what to do, never a code', () => 
   assert.match(accountRefusal.connect({ code: 'account_moved', message: 'x' }, 'Studio Mac'), /sign-in on Studio Mac changed/)
   assert.match(accountRefusal.connect({ code: 'computer_offline', message: 'x' }, 'Studio Mac'), /Studio Mac is offline\. Wake it/)
   assert.match(accountRefusal.connect({ code: 'network', network: true }, 'Studio Mac'), /can’t be reached/)
-  assert.equal(accountRefusal.connect({ code: 'http_500', message: 'http_500' }, 'Studio Mac'), 'Legan couldn’t connect this account. Try again.')
-  assert.equal(accountRefusal.disconnect({ code: 'http_500', message: 'http_500' }), 'Legan couldn’t disconnect this account. Try again.')
+  assert.equal(accountRefusal.connect({ code: 'http_500', message: 'The shared sentence.', wordless: true }, 'Studio Mac'), 'Legan couldn’t connect this account. Try again.')
+  assert.equal(accountRefusal.disconnect({ code: 'http_500', message: 'The shared sentence.', wordless: true }), 'Legan couldn’t disconnect this account. Try again.')
 })
 
 const LAPTOP: Computer = { id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T03:00:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }

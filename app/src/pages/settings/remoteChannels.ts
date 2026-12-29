@@ -9,7 +9,7 @@ type TelegramState = Unavailable | { available: true; bot: RemoteBot | null }
 export type ChannelsState = { email?: EmailState; telegram?: TelegramState }
 export type HeldMail = { id: string; from: { address?: string | null; name?: string | null } | null; subject?: string | null; at: string; reason: string }
 type Failure = { kind: 'signed_out' | 'unreachable' | 'refused'; code?: string | null; message: string }
-type Failing = { signedOut?: boolean; network?: boolean; code?: string | null; message?: string }
+type Failing = { signedOut?: boolean; network?: boolean; code?: string | null; message?: string; wordless?: boolean }
 type Learned = Record<string, { verifyAddress?: string | null | undefined; verifyExpiresAt?: string | null | undefined }>
 type SenderRow = { address: string; status: 'allowed' | 'pending' | 'expired'; verifyAddress?: string | null; expiresAt?: string | null }
 type Step = { label: string; description: string; href?: string; done: boolean }
@@ -83,7 +83,7 @@ export function failureOf(error: unknown): Failure | null {
   const failing: Failing = error as Failing
   if (failing.signedOut) return { kind: 'signed_out', message: '' }
   if (failing.network) return { kind: 'unreachable', message: UNREACHABLE }
-  return { kind: 'refused', code: failing.code ?? null, message: failing.message || 'Legan couldn’t do that. Try again.' }
+  return { kind: 'refused', code: failing.code ?? null, message: (!failing.wordless && failing.message) || 'Legan couldn’t do that. Try again.' }
 }
 
 export function emailView(state: ChannelsState | null | undefined): EmailState {
