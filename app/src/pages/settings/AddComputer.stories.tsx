@@ -41,6 +41,7 @@ const NO_AGENT: Computer = { ...UBUNTU, agents: [] }
 const CLAUDE_SETUP = 'https://code.claude.com/docs/en/setup'
 const CODEX_SETUP = 'https://learn.chatgpt.com/docs/codex/cli'
 const UPDATES = 'This updates by itself once it’s installed.'
+const EVERY_AGENT = 'Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.'
 const LEAD = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
 
 let codes = 0
@@ -148,7 +149,18 @@ export const AddComputerWithLinux: Story = {
   decorators: [opened(), ...pairing(), onMac],
   play: async () => {
     const { box } = await openDialog()
-    await expect(box).toHaveAccessibleDescription('Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
+    await expect(box).toHaveAccessibleDescription(EVERY_AGENT)
+  },
+}
+
+export const AddComputerEveryAgent: Story = {
+  ...page('/router', { setup: () => { update({ computers: [] }); update(s => ({ session: { ...s.session, openAgents: ['claude', 'codex', 'grok'] } })) } }),
+  name: 'Add computer for an account that may use every agent',
+  decorators: [opened(), ...pairing(onceAsked), onMac],
+  play: async () => {
+    const { box, dialog } = await openDialog()
+    await expect(box).toHaveAccessibleDescription(EVERY_AGENT)
+    await waitFor(() => expect(dialog.getByText(/LEGAN_CODE=ABCD234\d bash/)).toBeVisible())
   },
 }
 

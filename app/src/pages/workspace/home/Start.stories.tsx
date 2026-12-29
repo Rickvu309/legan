@@ -96,6 +96,14 @@ export const HomeStart: Story = {
     await expect(recent.queryByText(/Second kitchen/)).toBeNull()
   },
 }
+export const HomeStartEveryAgent: Story = {
+  ...start('/workspace', { setup: () => update(s => ({ session: { ...s.session, openAgents: ['claude', 'codex', 'grok'] } })) }), name: 'Home, get started for an account that may use every agent',
+  play: async ({ canvasElement }) => {
+    const t = await started(canvasElement)
+    await expect(t.getByText('Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')).toBeVisible()
+    await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
+  },
+}
 export const HomeStartDark: Story = { ...HomeStart, name: 'Home, get started in a new workspace, dark', globals: { theme: 'dark' } }
 
 export const HomeStartConnected: Story = {
