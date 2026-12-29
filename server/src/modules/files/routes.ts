@@ -67,7 +67,7 @@ function receive(c: Context<Env>, { workspace: accountId, person: uploader }: Re
       stream.on('error', fail)
       stream.on('limit', () => fail(tooLarge()))
       upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', uploader, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }, async tx => {
-        const member = await people.membershipIn(tx, { workspace: accountId, person: uploader })
+        const member = await people.membershipIn(tx, { workspace: accountId, person: uploader }, { forUpload: true })
         return !!member && member.role !== 'Guest'
       })
       upload.catch(fail)

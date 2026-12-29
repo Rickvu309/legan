@@ -84,7 +84,7 @@ async function readerFor(q: Queryable, person: AccountId, claim: ReturnType<type
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
   requireReader(c: Context<Env>): Promise<Reader>
-  membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
+  membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
   holdAccount(tx: Tx, person: AccountId): Promise<boolean>
   advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]): Promise<void>
@@ -669,12 +669,12 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     requireAccount,
     requireReader,
-    async membershipIn(tx, { workspace, person }) {
+    async membershipIn(tx, { workspace, person }, options) {
       const { rows } = await tx.query<Membership>(
         `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole
-         from identity_members m
+         from (select account_id, person_id, role from identity_members
+               where account_id = $1 and person_id = $2 ${options?.forUpload ? 'for key share' : ''}) m
          left join identity_reader_revisions r on r.account_id = m.account_id and r.person_id = m.person_id
-         where m.account_id = $1 and m.person_id = $2
          union all
          select 'Owner', '0', true from identity_accounts a
          where a.id = $1 and a.id = $2 and not exists (

@@ -272,7 +272,6 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     const write: typeof one = async (sql, params) => {
       if (!check) return one(sql, params)
       return db.tx(async tx => {
-        await tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [accountId])
         if (!await check(tx)) throw new HttpError(404, 'not_found', 'Nothing is here.')
         return (await tx.query<FileRow & Row>(sql, params)).rows[0] ?? null
       })

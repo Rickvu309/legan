@@ -64,3 +64,39 @@ test('an upload keeps neither the file nor its row when membership ends during t
   assert.deepEqual([response.status, rowCount], [404, 0])
   await assert.rejects(buffer(local.files.open(key)), { code: 'ENOENT' })
 })
+
+test('an upload can finish during a workspace save and holds only its own membership against changes', async t => {
+  const { app: site, platform: local } = await testApp([identity, workspace, files])
+  t.after(() => local.close())
+  const owner = await testSignIn(site, local)
+  const { accountId, headers } = await testSignIn(site, local)
+  const made = await site.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
+  assert.equal(made.status, 201)
+  const members = membersFor(local.db, owner.accountId)
+  await members.allowSeveral()
+  await members.join(accountId, 'Member')
+  const sent = new Headers(headers)
+  sent.delete('content-type')
+  sent.set('x-legan-workspace', owner.accountId)
+  sent.set('idempotency-key', 'plan')
+  const body = new FormData()
+  body.set('file', new Blob(['Plan']), 'plan.txt')
+  const { tx } = local.db
+  const available: boolean[] = []
+  local.db.tx = (run, limits) => tx(inner => run({
+    ...inner,
+    query: async (sql, params) => {
+      if (sql.includes('insert into files_files')) {
+        available.push(await members.availableForChange(accountId), await members.availableForChange(owner.accountId))
+      }
+      return inner.query(sql, params)
+    },
+  }), { ...limits, lockMs: 500 })
+  const response = await tx(async hold => {
+    await hold.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [owner.accountId])
+    return site.request('/api/files', { method: 'POST', headers: sent, body })
+  })
+  assert.equal(response.status, 201)
+  assert.deepEqual(available, [false, true])
+  assert.ok(await members.availableForChange(accountId))
+})
