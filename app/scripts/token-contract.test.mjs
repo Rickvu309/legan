@@ -84,3 +84,42 @@ test('a token nothing uses is named, and one used by another token or by a compu
     '--dead is defined and never used; delete it, or use it outside the docs and stories',
   ])
 })
+
+test('line numbers, carets, step marks and hints are read in both themes, faded or not', () => {
+  const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
+  const { roles, shared } = readThemes(read('design-system/tokens/tokens.css'))
+  const paper = readThemes(read('design-system/tokens/paper.css')).shared
+  const channels = hex => hex.slice(1).match(/../g).map(part => parseInt(part, 16))
+  const over = (front, back, share) => '#' + channels(front).map((c, i) => Math.round(c * share + channels(back)[i] * (1 - share)).toString(16).padStart(2, '0')).join('')
+  const marks = [
+    ['design-system/components/data-display/CodeBlock/CodeBlock.css', '.cblock-num', ['--panel', '--raised'], 4.5],
+    ['pages/workspace/home/HomePage.css', '.home-caret', ['--panel', '--raised'], 3],
+    ['design-system/layout/WorkSession/WorkSession.css', '.wsess-caret-btn', ['--shell', '--panel'], 3],
+    ['design-system/layout/WorkSession/WorkSession.css', '.wsess-done', ['--shell', '--panel'], 3],
+    ['pages/settings/computer.css', '.pc-agent-state.missing, .pc-agent-state.sandbox', ['--panel', '--raised'], 4.5],
+    ['pages/workspace/documents/SlideView.css', '.dk-slide textarea::placeholder, .dk-slide input::placeholder', ['--paper'], 4.5],
+  ]
+  const faint = []
+  for (const [theme, values] of Object.entries(roles)) {
+    const tokens = new Map([...shared, ...paper, ...values])
+    const colorOf = value => {
+      const mixed = value.match(/^color-mix\(in srgb, (.+?) (\d+)%, (.+)\)$/)
+      if (mixed) return over(colorOf(mixed[1]), colorOf(mixed[3]), mixed[2] / 100)
+      const [, name, fallback] = value.match(/^var\((--[\w-]+)(?:, (.+))?\)$/) ?? []
+      return name ? colorOf(tokens.get(name) ?? fallback) : value
+    }
+    for (const [file, selector, surfaces, least] of marks) {
+      const css = read(file)
+      for (const [, name, value] of css.matchAll(/(--wsess-[\w-]+): ([^;]+);/g)) tokens.set(name, value)
+      const rule = css.split('\n').find(line => line.startsWith(selector + ' {'))
+      const color = colorOf(rule.match(/[{;] ?color: ([^;]+);/)[1])
+      const opacity = Number(rule.match(/[{;] ?opacity: ([\d.]+)/)?.[1] ?? 1)
+      for (const surface of surfaces) {
+        const back = colorOf(tokens.get(surface))
+        const ratio = contrastRatio(over(color, back, opacity), back)
+        if (ratio < least) faint.push(`${theme} ${selector} on ${surface} has ${ratio.toFixed(2)}:1, below ${least}:1`)
+      }
+    }
+  }
+  assert.deepEqual(faint, [])
+})
