@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
+import { grokSignInProblem, readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
 import { probeAgents, withModels } from '../agents.mjs'
 import { grokReason, grokSaid, grokState } from '../grok-account.mjs'
 import { legan } from '../home.mjs'
@@ -167,8 +167,38 @@ test('an account of Grok Build is a method and a label, and nothing that names t
   const g = watched(t)
   await g.accounts.check()
   assert.deepEqual(g.accounts.report(), [{ agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', fingerprint: null, mark: null, address: null, expiresAt: null, refused: false }])
-  assert.equal(await g.accounts.problem('grok', { agent: 'grok', method: 'grok.com', fingerprint: null, mark: null }), null)
   assert.equal(await signedInNow('grok', { command: g.command, home: g.home }), null, 'it isn’t lent')
+})
+
+test('work of Grok Build starts only when both sides name the same grok.com account', () => {
+  const [one, two] = ['1', '2'].map(digit => digit.repeat(64))
+  const sent = { agent: 'grok', method: 'grok.com', fingerprint: one }
+  const seen = (more = {}) => ({ state: 'in', account: { method: 'grok.com', fingerprint: one, ...more } })
+  assert.equal(grokSignInProblem(sent, seen()), null)
+  for (const [name, asked, found, reason] of [
+    ['an API key on both sides', { ...sent, method: 'api_key', fingerprint: null }, seen({ method: 'api_key', fingerprint: null }), 'account_unnamed'],
+    ['an API key in place of the account', sent, seen({ method: 'api_key', fingerprint: null }), 'account_changed'],
+    ['a sign-in that couldn’t be read', sent, { state: 'unclear' }, 'account_unnamed'],
+    ['no mark from the server', { ...sent, fingerprint: null }, seen(), 'account_unnamed'],
+    ['a server that sent no sign-in', undefined, seen(), 'account_unnamed'],
+    ['no mark on this computer', sent, seen({ fingerprint: null }), 'account_unnamed'],
+    ['no mark on either side', { ...sent, fingerprint: null }, seen({ fingerprint: null }), 'account_unnamed'],
+    ['another account since the server looked', sent, seen({ fingerprint: two }), 'account_changed'],
+    ['signed out', sent, { state: 'out' }, 'account_signed_out'],
+  ]) {
+    const problem = grokSignInProblem(asked, found)
+    assert.equal(problem?.reason, reason, name)
+    assert.match(problem.error, /did(?:n’t| not) start/, name)
+  }
+})
+
+test('a sign-in that was known before counts for nothing when it can’t be named now', UNIX, async t => {
+  const g = watched(t)
+  await g.accounts.check()
+  const sent = { agent: 'grok', method: 'grok.com', fingerprint: '1'.repeat(64) }
+  assert.equal((await g.accounts.problem('grok', sent)).reason, 'account_unnamed')
+  assert.equal((await g.accounts.problem('grok', null)).reason, 'account_unnamed')
+  assert.equal(await g.accounts.problem('grok', null, undefined, { address: true }), null, 'an own address has no sign-in to compare')
 })
 
 test('signed out, and not known, are reported as neither signed in', UNIX, async t => {
@@ -189,7 +219,7 @@ test('work that ends without a model says the sign-in wasn’t confirmed, only w
   await g.accounts.check()
   for (const error of [raw, said]) assert.equal(g.accounts.ended('grok', error), null)
   g.plant({ models: [listed(OUT)] })
-  assert.equal(await g.accounts.problem('grok', { method: 'grok.com', fingerprint: null }), null, 'a known sign-in still starts its work')
+  await g.accounts.problem('grok', { method: 'grok.com', fingerprint: null })
   for (const error of [raw, said]) assert.equal(g.accounts.ended('grok', error).reason, 'account_unasked')
   assert.equal(g.accounts.report()[0].refused, false)
   g.plant({})
