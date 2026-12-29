@@ -62,7 +62,7 @@ export type Change = {
   mutationId: string
 }
 
-export type Snapshot = { seq: number; records: WorkspaceRecord[]; numbers: Record<string, number> }
+export type Snapshot = { seq: number; marks: number; records: WorkspaceRecord[]; numbers: Record<string, number> }
 
 
 type Marks = Readonly<Record<string, (data: Readonly<Record<string, unknown>>) => boolean>>

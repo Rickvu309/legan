@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import { after, test } from 'node:test'
@@ -7,7 +8,7 @@ import { createApp, migrate, Secret, type AccountId, type Module } from '../../p
 import { testPlatform, TEST_SITE_ORIGIN, TEST_TASK_ORIGIN } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { changeStream } from './stream.ts'
-import { workspace, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
+import { workspace, WORKSPACE_LIMITS, type Change, type MutationResult, type WorkspaceHandle } from './index.ts'
 
 async function boot(database?: string) {
   const platform = await testPlatform(database ? { database } : {})
@@ -371,6 +372,95 @@ test('snapshot sets ETag and answers 304 for matching If-None-Match or ?after= c
   assert.equal(((await refreshedAfter.json()) as { seq: number }).seq, nextBody.seq)
 })
 
+type Copy = { seq: number; marks: number; since?: { seq: number; marks: number }; records: Array<{ collection: string; id: string; data: Record<string, unknown> | null; rev: number; deleted: boolean }>; numbers: Record<string, number> }
+const del = (collection: string, id: string) => ({ mutationId: `h-${++n}-${Date.now()}`, collection, id, op: 'delete' })
+const whole = async (headers: Record<string, string>) => (await (await app.request('/api/sync/snapshot', { headers })).json()) as Copy
+const askSince = (headers: Record<string, string>, copy: { seq: number; marks: number }) => app.request(`/api/sync/snapshot?after=${copy.seq}&marks=${copy.marks}`, { headers: { ...headers, 'if-none-match': `W/"${copy.seq}"` } })
+const shortOf = (copy: Copy) => copy.records.map(r => [r.collection, r.id, r.rev, r.deleted, r.data])
+
+test('a page that says which copy it holds gets only the records changed since, each once and as it is now, and 304 when nothing changed', async t => {
+  platform.config.edgeSecret = new Secret('test-key')
+  t.after(() => { platform.config.edgeSecret = null })
+  const a = await testSignIn(app, platform)
+  await send(a.headers, [put('issues', 'OPS-1', { title: 'One' }), put('issues', 'OPS-2', { title: 'Two' }), put('projects', 'p-1', { name: 'Stays' }), put('notes', 'n-1', { text: 'Goes' })])
+  const held = await whole(a.headers)
+  assert.deepEqual([held.marks, held.since], [0, undefined])
+  assert.equal((await askSince(a.headers, held)).status, 304)
+
+  await send(a.headers, [put('issues', 'OPS-1', { title: 'One again' }), put('issues', 'OPS-1', { title: 'One at last' }), del('notes', 'n-1'), put('issues', 'OPS-7', { title: 'Made and gone' }), del('issues', 'OPS-7'), put('issues', 'OPS-3', { title: 'Three' })])
+  const res = await askSince(a.headers, held)
+  const fresh = await app.request('/api/sync/snapshot', { headers: a.headers })
+  const now = (await fresh.json()) as Copy
+  const got = (await res.json()) as Copy
+  assert.ok(fresh.headers.get('etag'))
+  assert.deepEqual([res.status, res.headers.get('etag'), res.headers.get('cache-control')], [200, fresh.headers.get('etag'), 'no-store'])
+  assert.deepEqual([got.seq, got.marks, got.since], [now.seq, now.marks, { seq: held.seq, marks: held.marks }])
+  assert.deepEqual(shortOf(got), [
+    ['issues', 'OPS-1', 3, false, { title: 'One at last' }],
+    ['issues', 'OPS-3', 1, false, { title: 'Three' }],
+    ['issues', 'OPS-7', 2, true, null],
+    ['notes', 'n-1', 2, true, null],
+  ])
+  assert.deepEqual([got.numbers, now.numbers], [{ OPS: 7 }, { OPS: 7 }])
+  const joined = new Map(held.records.map(r => [`${r.collection} ${r.id}`, r]))
+  for (const r of got.records) joined.set(`${r.collection} ${r.id}`, r)
+  assert.deepEqual([...joined.values()].filter(r => !r.deleted).toSorted((x, y) => `${x.collection} ${x.id}`.localeCompare(`${y.collection} ${y.id}`)), now.records)
+  assert.equal((await askSince(a.headers, got)).status, 304)
+})
+
+test('a record marked or unmarked in place reaches a page that holds an older copy, also when the page heard later changes', async t => {
+  platform.config.edgeSecret = new Secret('test-key')
+  t.after(() => { platform.config.edgeSecret = null })
+  const a = await testSignIn(app, platform)
+  await send(a.headers, [put('notes', 'n-1', { text: 'x' }), put('notes', 'n-2', { text: 'y' })])
+  const held = await whole(a.headers)
+  await platform.db.tx(tx => main.ws.markInPlace(tx, a.accountId, 'notes', ['n-1']))
+  const marked = (await (await askSince(a.headers, held)).json()) as Copy
+  assert.deepEqual([marked.seq, marked.marks > held.marks, shortOf(marked)], [held.seq, true, [['notes', 'n-1', 1, false, { text: 'x', outside: true }]]])
+  assert.equal((await askSince(a.headers, marked)).status, 304)
+
+  const [later] = await send(a.headers, [put('notes', 'n-2', { text: 'z' })])
+  assert.ok(later?.status === 'applied')
+  const heard = (await (await askSince(a.headers, { seq: later.seq, marks: held.marks })).json()) as Copy
+  assert.deepEqual(shortOf(heard), [['notes', 'n-1', 1, false, { text: 'x', outside: true }]])
+
+  await platform.db.tx(tx => main.ws.unmarkInPlace(tx, a.accountId, 'notes', async () => ['n-1']))
+  const unmarked = (await (await askSince(a.headers, heard)).json()) as Copy
+  assert.deepEqual([unmarked.marks > heard.marks, shortOf(unmarked)], [true, [['notes', 'n-1', 1, false, { text: 'x' }]]])
+  assert.equal((await whole(a.headers)).marks, unmarked.marks)
+  assert.equal((await app.request('/api/sync/snapshot', { headers: { ...a.headers, 'if-none-match': `W/"${later.seq}"` } })).status, 304, 'a page that names no marks is answered as before')
+})
+
+test('a copy the server does not know, one ahead of it, or one too far behind gets the whole snapshot', async () => {
+  const [a, b] = [await testSignIn(app, platform), await testSignIn(app, platform)]
+  await send(a.headers, [put('notes', 'n-1', { text: 'x' })])
+  await send(b.headers, [put('notes', 'theirs', { text: 'y' })])
+  const [held, theirs] = [await whole(a.headers), await whole(b.headers)]
+  await send(a.headers, [put('notes', 'n-2', { text: 'z' })])
+  const now = await whole(a.headers)
+  for (const copy of [{ seq: theirs.seq, marks: 0 }, { seq: now.seq + 1000, marks: 0 }, { seq: 0, marks: 0 }, { seq: held.seq, marks: held.marks + 1 }]) {
+    const res = await askSince(a.headers, copy)
+    assert.deepEqual([res.status, await res.json()], [200, now], JSON.stringify(copy))
+  }
+  assert.equal(((await (await askSince(a.headers, held)).json()) as Copy).records.length, 1)
+  assert.equal((await app.request(`/api/sync/snapshot?after=${held.seq}&marks=x`, { headers: a.headers })).status, 400)
+
+  const many = Array.from({ length: WORKSPACE_LIMITS.changesSince }, (_, i) => put('notes', `m-${i % 7}`, { text: `${i}` }))
+  for (let at = 0; at < many.length; at += WORKSPACE_LIMITS.mutationsPerBatch) await send(a.headers, many.slice(at, at + WORKSPACE_LIMITS.mutationsPerBatch))
+  const most = (await (await askSince(a.headers, now)).json()) as Copy
+  assert.deepEqual([most.since, most.records.length], [{ seq: now.seq, marks: now.marks }, 7])
+  await send(a.headers, [put('notes', 'n-3', { text: 'one more' })])
+  const over = (await (await askSince(a.headers, now)).json()) as Copy
+  assert.deepEqual([over.since, over.records.length], [undefined, 10])
+
+  const long = (i: number) => put('notes', `long-${i}`, { text: randomBytes(WORKSPACE_LIMITS.recordBytes / 2 - 100).toString('hex') })
+  for (let i = 0; i < 4; i++) await send(a.headers, [long(i)])
+  const heavy = (await (await askSince(a.headers, over)).json()) as Copy
+  assert.deepEqual([heavy.since, heavy.records.length], [{ seq: over.seq, marks: over.marks }, 4])
+  for (let i = 4; i < 9; i++) await send(a.headers, [long(i)])
+  assert.equal(((await (await askSince(a.headers, over)).json()) as Copy).since, undefined)
+})
+
 async function waitFor(check: () => boolean, ms = 5000) {
   const end = Date.now() + ms
   while (!check()) {
@@ -615,6 +705,31 @@ for (const collection of ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hu
     }
   })
 }
+
+test('what changed since a saved copy never names a record of another person', async t => {
+  const a = await testSignIn(app, platform)
+  const b = await testSignIn(app, platform)
+  main.members.set(b.accountId, a.accountId)
+  platform.config.edgeSecret = new Secret('test-key')
+  t.after(() => { platform.config.edgeSecret = null })
+  const write = async (id: string, person: AccountId, times = 1) => {
+    for (let i = 0; i < times; i++) await main.ws.mutate(a.accountId, 'server:machines', [{ mutationId: `machines:since-${id}-${i}`, collection: 'computers' as string, id, op: 'put', person, data: { name: `${i}` } }])
+  }
+  await send(a.headers, [put('notes', 'n-1', { text: 'x' })])
+  const held = await whole(a.headers)
+  await write('theirs', b.accountId, 2)
+  await platform.db.query("update workspace_records set data = '{\"name\":\"marked\"}' where account_id = $1 and id = 'theirs'", [a.accountId])
+  assert.equal((await askSince(a.headers, held)).status, 304)
+  await write('mine', a.accountId, 2)
+  const got = (await (await askSince(a.headers, held)).json()) as Copy
+  assert.deepEqual(got.records.map(r => r.id), ['mine'])
+  const now = await whole(a.headers)
+  assert.deepEqual([got.seq, got.marks], [now.seq, now.marks])
+  const other = await whole(b.headers)
+  await send(a.headers, [put('notes', 'n-2', { text: 'y' })])
+  const again = (await (await askSince(b.headers, other)).json()) as Copy
+  assert.deepEqual([again.since, again.records.map(r => r.id)], [undefined, ['theirs', 'n-1', 'n-2']], 'a guest gets the whole snapshot')
+})
 
 test('a computer record belongs to the workspace owner by default', async () => {
   const a = await testSignIn(app, platform)

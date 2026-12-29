@@ -795,6 +795,28 @@ function memoryDatabase(rows: Stored) {
   return { open: () => answered(db) } as unknown as IDBFactory
 }
 
+test('the first request names the copy on the device with its marks, and the copy that is saved keeps the marks the server gave', async () => {
+  for (const [last, address] of [[{ seq: 7, marks: 3 }, '/api/sync/snapshot?after=7&marks=3'], [{ seq: 7 }, '/api/sync/snapshot'], [undefined, '/api/sync/snapshot']] as const) {
+    fresh()
+    const server = backend()
+    const rows: Stored = new Map(last ? [['\u0000last', last]] : [])
+    const asked: [string, string | null][] = []
+    const started = await startRemote({
+      fetch: async (url: string, init: RequestInit = {}) => {
+        if (!url.includes('/sync/snapshot')) return server.fetch(url, init)
+        asked.push([url, new Headers(init.headers).get('if-none-match')])
+        return response(200, { seq: 9, marks: 4, records: [], numbers: {} })
+      },
+      EventSource: server.EventSource,
+      indexedDB: memoryDatabase(rows),
+      leave: () => {},
+    })
+    assert.deepEqual(asked, [[address, last ? 'W/"7"' : null]])
+    await becomes(() => [rows.get('\u0000last'), (rows.get('acct_1') as { marks?: number } | undefined)?.marks], [{ seq: 9, marks: 4 }, 4])
+    clientOf(started).stop()
+  }
+})
+
 const DOCS = ['d', 'e'].map(id => ({ collection: 'documents', id, data: { id, title: id, body: ['as saved'] }, rev: 4, deleted: false }))
 
 async function openPage(t: TestContext, answer: (url: string, init: RequestInit) => Promise<SyncResponse>, { entries = {}, over = () => false, cut = () => false, signOut: out }: { entries?: Record<string, string>; over?: () => boolean; cut?: () => boolean; signOut?: () => Promise<SyncResponse> } = {}) {
