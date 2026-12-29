@@ -9,9 +9,9 @@ import { newAccount } from './testing/setup.ts'
 
 const BOTH = [account('claude', MARK), account('codex', null)]
 const ONE_CODEX = [account('claude', MARK), account('codex', OTHER)]
-const kept = (agent: AgentId): SourcePick => ({ agent, kept: true }) as SourcePick
+const clicked = (agent: AgentId): SourcePick => ({ agent, chosen: true }) as SourcePick
 
-const picks = (agent: AgentId, taken = false): Partial<StartInput> => ({ agent, pick: taken ? kept(agent) : { agent } })
+const picks = (agent: AgentId, taken = false): Partial<StartInput> => ({ agent, pick: taken ? { agent } : clicked(agent) })
 
 const asks = (error: unknown): boolean => {
   assert.ok(error instanceof HttpError)
@@ -95,7 +95,7 @@ test('the target of the last build asks a person who never chose its agent: the 
   codexByChoice(t)
   const { s, mine, owner, agents } = await people(true)
   const { id, source } = await s.keyOf(mine, 'codex')
-  const pick = (taken: boolean) => ({ source, machine: mine.machineId, model: null, ...(taken && { kept: true }) }) as SourcePick
+  const pick = (taken: boolean) => ({ source, machine: mine.machineId, model: null, ...(!taken && { chosen: true }) }) as SourcePick
   const build = (n: number, taken: boolean) => s.start({
     startedBy: owner, sessionId: `wo-${n}`, prompt: 'Build it.', machineId: mine.machineId, pick: pick(taken),
     work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec,
@@ -109,4 +109,38 @@ test('the target of the last build asks a person who never chose its agent: the 
   assert.equal((await build(2, false)).agent, 'codex')
   assert.equal((await preview()).chosen?.agent, 'codex')
   assert.equal((await build(3, true)).agent, 'codex')
+})
+
+const fromPage = (s: Awaited<ReturnType<typeof people>>['s'], pick: SourcePick) => s.post('/api/runs', { sessionId: `ses-page-${pick.agent}`, message: 'Do it', pick })
+
+test('a page that marks nothing starts Claude Code and Codex as before', async () => {
+  const { s, agents } = await people(true)
+  for (const agent of ['claude', 'codex'] as const) assert.equal((await fromPage(s, { agent })).status, 200)
+  assert.deepEqual(await agents(), ['claude', 'codex'])
+})
+
+test('a page that marks nothing is asked first for an agent that has to be chosen, until it is the person’s default', async t => {
+  codexByChoice(t)
+  const { s, agents } = await people(true)
+  assert.equal((await fromPage(s, { agent: 'claude' })).status, 200)
+  const { status, body } = await fromPage(s, { agent: 'codex' })
+  assert.deepEqual([status, body.error?.code, await agents()], [409, 'agent_not_chosen', ['claude']])
+  await s.set({ agent: 'codex' })
+  assert.equal((await fromPage(s, { agent: 'codex' })).status, 200)
+  assert.deepEqual(await agents(), ['claude', 'codex'])
+})
+
+test('with ROUTER=off: an agent that a person names in the request counts as chosen now', async t => {
+  codexByChoice(t)
+  const { by, colleague, agents } = await people(false)
+  await by(colleague, { agent: 'codex' })
+  assert.deepEqual(await agents(), ['codex'])
+})
+
+test('a click on the page starts an agent that has to be chosen', async t => {
+  codexByChoice(t)
+  const { s, agents } = await people(true)
+  const { status, body } = await fromPage(s, clicked('codex'))
+  assert.deepEqual([status, body.run?.agent], [200, 'codex'])
+  assert.deepEqual(await agents(), ['codex'])
 })

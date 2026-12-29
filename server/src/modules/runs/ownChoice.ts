@@ -3,7 +3,7 @@ import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import { defaultAgent, settingFor } from './setting.ts'
 
-export type TakenPick = SourcePick & { kept?: true }
+export type MarkedPick = SourcePick & { chosen?: true }
 
 type Person = { accountId: AccountId; person: AccountId; settings: unknown }
 
@@ -22,15 +22,15 @@ async function workedWith(q: Queryable, accountId: AccountId, person: AccountId,
   return rowCount !== 0
 }
 
-export async function asksFirst(q: Queryable, { accountId, person, settings }: Person, agent: AgentId | null, pick: TakenPick | null): Promise<{ reason: typeof NOT_CHOSEN; text: string } | null> {
-  if (!agent || !listed(agent)?.byChoice || (pick && !pick.kept)) return null
+export async function asksFirst(q: Queryable, { accountId, person, settings }: Person, agent: AgentId | null, pick: MarkedPick | null): Promise<{ reason: typeof NOT_CHOSEN; text: string } | null> {
+  if (!agent || !listed(agent)?.byChoice || pick?.chosen) return null
   if (person === accountId && savedFor(settings, agent)) return null
   if (await workedWith(q, accountId, person, agent)) return null
   const name = nameOf(agent)
   return { reason: NOT_CHOSEN, text: `Somebody else chose ${name} for this. Choose ${name} yourself to use it, or choose another agent.` }
 }
 
-export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer, pick: TakenPick | null): Promise<SourceAnswer> {
+export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer, pick: MarkedPick | null): Promise<SourceAnswer> {
   if (!answer.chosen) return answer
   const { agent, machine, account } = answer.chosen
   const first = await asksFirst(q, who, agent, pick)
@@ -53,9 +53,9 @@ async function free(q: Queryable, accountId: AccountId, { id, sessionId }: Again
   return rowCount === 1
 }
 
-export async function pickedSince(q: Queryable, { accountId, person, settings }: Person, run: Again): Promise<TakenPick | null> {
+export async function pickedSince(q: Queryable, { accountId, person, settings }: Person, run: Again): Promise<SourcePick | null> {
   if (person !== accountId) return null
   const { agent, source, model } = settingFor(run.kind, settings, run.outside)
   if (!listed(agent)?.byChoice || defaultAgent(settings).agent !== agent || !(await free(q, accountId, run))) return null
-  return source === null ? { agent, model, kept: true } : { agent, source, model, kept: true }
+  return source === null ? { agent, model } : { agent, source, model }
 }
