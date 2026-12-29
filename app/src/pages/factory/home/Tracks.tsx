@@ -29,7 +29,7 @@ function TrackRow({ track: { requirement, blueprint, orders, pull } }: { track: 
   const stage = orders && stageOf(orders.lead.stage, orders.latest)
   return (
     <div role="row" className="fac-track">
-      <Cell to={recordPath('requirement', requirement.key)} about={requirement.key} first>{requirement.title || 'Untitled'}</Cell>
+      <Cell to={recordPath('requirement', requirement.key)} about={requirement.key} tip={`${requirement.key} ${requirement.title}`} first>{requirement.title || 'Untitled'}</Cell>
       <Cell to={blueprint && recordPath('blueprint', blueprint.record.key)} column="Blueprint" none="No blueprint yet" about={blueprint?.record.title}
         mark={blueprint && <SpecMark state={blueprint.state.state} />}>{blueprint && BLUEPRINT[blueprint.state.state]}</Cell>
       <Cell to={orders && recordPath('workOrder', orders.lead.key)} column="Work orders" none="No work orders yet" about={orders && (orders.all > 1 ? `${orders.lead.title}: ${stage!.words}` : orders.lead.title)}
@@ -40,13 +40,13 @@ function TrackRow({ track: { requirement, blueprint, orders, pull } }: { track: 
   )
 }
 
-type CellProps = { to: string | null; about?: string | null | undefined; none?: string; mark?: ReactNode; column?: string; out?: boolean; first?: boolean; children: ReactNode }
+type CellProps = { to: string | null; about?: string | null | undefined; tip?: string; none?: string; mark?: ReactNode; column?: string; out?: boolean; first?: boolean; children: ReactNode }
 
-function Cell({ to, about, none, mark, column, out = false, first = false, children }: CellProps) {
+function Cell({ to, about, tip, none, mark, column, out = false, first = false, children }: CellProps) {
   return (
     <span role="cell" className={first ? 'fac-track-cell first' : 'fac-track-cell'} data-empty={to === null || undefined}>
       {to === null ? <><i className="fac-track-none" aria-hidden="true" /><span className="sr-only">{none}</span></> : (
-        <a href={out ? to : hrefTo(to)} title={about ?? undefined} {...(out && { target: '_blank', rel: 'noreferrer' })}>
+        <a href={out ? to : hrefTo(to)} title={tip ?? about ?? undefined} {...(out && { target: '_blank', rel: 'noreferrer' })}>
           {mark}{column && <span className="fac-track-column">{column}</span>}<span className="fac-track-text" dir={first ? 'auto' : undefined}>{children}</span>{about && <span className="sr-only">, {about}</span>}
         </a>
       )}

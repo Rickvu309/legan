@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react'
-import { Button, Dialog, Field, Input, SegmentedControl, Select, Tag, Textarea, openDialog, toast } from '../../../design-system/index.ts'
+import { Button, Dialog, Field, Input, SegmentedControl, Select, Tag, Textarea, Tooltip, openDialog, toast, useCut } from '../../../design-system/index.ts'
 import { FileRow } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
 import type { DraftKey } from '../kit/edits.ts'
+import { cutText } from '../../../lib/cutText.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { newRequestId } from '../../../lib/remote/index.ts'
 import { navigate } from '../../../lib/router.ts'
@@ -23,6 +24,7 @@ const MODES = [{ id: 'one', label: 'One' }, { id: 'many', label: 'Many' }]
 const SOURCE_OPTIONS = SOURCES.map(name => ({ value: name, label: name }))
 const TYPE_OPTIONS = TYPES.map(id => ({ value: id, label: TYPE[id].words }))
 const MAX_FILE = 5_000_000
+const MOST_IN_TIP = 400
 const EXAMPLE = 'The export stops at 100 rows\nCan I get an email when a report is ready?'
 
 export function openAddFeedback(project: string, mode: Mode = 'one'): void {
@@ -38,6 +40,11 @@ function useForm(project: string): [FeedbackForm, (change: Partial<FeedbackForm>
   const key = `factory:feedback-form:${project}` as const
   const saved = useStore(s => s.composerDrafts[key] ?? '')
   return [readForm(saved), change => saveDraft(key, writeForm({ ...readForm(getState().composerDrafts[key] ?? ''), ...change }))]
+}
+
+function PreviewText({ text }: { text: string }) {
+  const [words, cut] = useCut<HTMLSpanElement>()
+  return <Tooltip label={cut ? cutText(text, MOST_IN_TIP) : ''} align="start"><span ref={words} className="fb-preview-text">{text}</span></Tooltip>
 }
 
 function AddFeedback({ project, first, close }: { project: string; first: Mode; close: () => void }) {
@@ -155,7 +162,7 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
                   {read.rows.map(({ n, item, problem: wrong }) => (
                     <li key={n} data-wrong={!!wrong || undefined}>
                       <span className="fb-preview-n">{n}</span>
-                      <span className="fb-preview-text">{item.text || 'Empty'}</span>
+                      <PreviewText text={item.text || 'Empty'} />
                       {wrong ? <Tag tone="danger">{wrong}</Tag> : <><span className="fb-preview-from">{[item.from, item.source].filter(Boolean).join(', ')}</span>{item.type !== 'other' && <TypeTag type={item.type} />}</>}
                     </li>
                   ))}
