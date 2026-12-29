@@ -4,6 +4,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, delimiter, extname, join, resolve, sep } from 'node:path'
 import { waitForPreview } from '../../app/scripts/story-probe.mjs'
+import { pageRequest } from '../../app/scripts/page-request.mjs'
 import { openBrowser } from '../verify/core/browser.mjs'
 import { BOX } from '../verify/core/annotate.mjs'
 import { areaText, busyBoxes, compare, decode, describeDifference } from './png.mjs'
@@ -27,10 +28,9 @@ async function must(step, cmd, args, options) {
   if (code !== 0) throw new Error(`${step} failed with exit code ${code}`)
 }
 
-function serve(dir) {
+export function serve(dir) {
   const root = resolve(dir)
-  const server = createServer((req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+  const server = createServer(pageRequest((path, res) => {
     const named = resolve(join(root, path))
     const file = [named, `${named}.html`, join(named, 'index.html')].find(one => statSync(one, { throwIfNoEntry: false })?.isFile()) ?? named
     if (!`${file}${sep}`.startsWith(root + sep)) {
@@ -45,7 +45,7 @@ function serve(dir) {
       res.writeHead(404)
       res.end()
     }
-  })
+  }))
   return new Promise(ok => server.listen(0, '127.0.0.1', () => ok({ origin: `http://127.0.0.1:${server.address().port}`, close: () => server.close() })))
 }
 

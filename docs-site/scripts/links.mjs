@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { decodePart } from '../../app/scripts/page-request.mjs'
 
 const decode = value => value.replaceAll('&quot;', '"').replaceAll('&#x27;', "'").replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&')
 
@@ -27,7 +28,7 @@ export function findBrokenLinks(pages, hasFile = () => false) {
         if (!hasFile(path)) broken.push(`content/${page.file}: ${href} goes to no page`)
         continue
       }
-      if (hash !== undefined && hash !== '' && !idsOf(target).has(decodeURIComponent(hash))) {
+      if (hash !== undefined && hash !== '' && !idsOf(target).has(decodePart(hash) ?? hash)) {
         broken.push(`content/${page.file}: ${href} names no heading on ${target.url}`)
       }
     }

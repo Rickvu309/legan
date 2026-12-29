@@ -3,6 +3,7 @@ import { existsSync, readFileSync, statSync, watch } from 'node:fs'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildSite } from './build.mjs'
+import { pageRequest } from '../../app/scripts/page-request.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist')
@@ -41,8 +42,7 @@ for (const dir of ['content', 'src', 'public', 'scripts', '../app/src/design-sys
   })
 }
 
-createServer((req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
+createServer(pageRequest((path, res, req) => {
   if (path === '/__reload') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' })
     clients.add(res)
@@ -58,4 +58,4 @@ createServer((req, res) => {
   if (type.startsWith('text/html')) body = Buffer.from(body.toString().replace('</body>', reload + '</body>'))
   res.writeHead(found ? 200 : 404, { 'content-type': type, 'cache-control': 'no-store' })
   res.end(body)
-}).listen(port, () => console.log(`Docs on http://localhost:${port}`))
+})).listen(port, () => console.log(`Docs on http://localhost:${port}`))
