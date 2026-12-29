@@ -10,7 +10,7 @@ import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { grokState } from '../grok-account.mjs'
 import { grokNamed, watchGrok } from '../grok-mark.mjs'
-import { eventually } from './harness.mjs'
+import { eventually, withEnv } from './harness.mjs'
 
 const REAL = process.env.LEGAN_REAL_GROK
 const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK', concurrency: 1 }
@@ -19,15 +19,18 @@ const ofTeam = sub => ({ sub, team_id: 'made-up-team', principal_id: sub, princi
 const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
 
 async function signInService(t) {
-  const has = { renewals: 0, refused: 0, asked: 0, askedBy: [], waitMs: 0, down: false, used: new Set(), who: ofTeam('made-up'), life: 1 }
+  const has = { renewals: 0, refused: 0, asked: 0, askedBy: [], calls: [], waitMs: 0, down: false, used: new Set(), who: ofTeam('made-up'), life: 1 }
   const server = createServer((req, res) => {
     let body = ''
     req.on('data', chunk => { body += chunk }).on('end', async () => {
+      has.calls.push(`${has.starts ? readFileSync(has.starts, 'utf8').trim().split('\n').at(-1) : ''} ${req.url}`)
       const me = `http://127.0.0.1:${server.address().port}`
       const say = (value, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
       if (req.url.includes('.well-known')) return say({ issuer: me, authorization_endpoint: `${me}/authorize`, token_endpoint: `${me}/token`, jwks_uri: `${me}/jwks`, response_types_supported: ['code'], subject_types_supported: ['public'], id_token_signing_alg_values_supported: ['RS256'] })
       if (req.url.includes('/device')) return say({ device_code: 'made-up', user_code: 'AAAA-BBBB', verification_uri: `${me}/go`, expires_in: 60, interval: 1 })
       if (req.url.endsWith('/models')) return say(MODELS)
+      if (req.url.endsWith('/settings') && has.settings) return say(has.settings)
+      if (req.url.endsWith('/tools/list')) return say({ tools: [] })
       if (!req.url.includes('/token')) return say({}, 404)
       const given = new URLSearchParams(body)
       const renews = given.get('grant_type') === 'refresh_token'
@@ -52,7 +55,17 @@ async function signInService(t) {
   return Object.assign(has, { address: `http://127.0.0.1:${server.address().port}` })
 }
 
-async function ended(t, { who, life } = {}) {
+const MAKER = 'https://auth.x.ai'
+const CLIENT = 'b1a00492-073a-47ea-816f-4c329264a828'
+
+function makersSignIn(file) {
+  const now = Math.floor(Date.now() / 1000)
+  const [who, end] = [ofTeam('made-up'), now + 86_400]
+  const key = `${part({ alg: 'RS256', kid: 'k' })}.${part({ iss: MAKER, ...who, aud: CLIENT, email: 'a@b.example', iat: now, exp: end })}.c2ln`
+  writeFileSync(file, JSON.stringify({ [`${MAKER}::${CLIENT}`]: { key, auth_mode: 'oidc', create_time: new Date(now * 1000).toISOString(), user_id: 'made-up', email: 'a@b.example', team_id: who.team_id, principal_id: 'made-up', principal_type: 'User', refresh_token: 'made-up', expires_at: new Date(end * 1000).toISOString(), oidc_issuer: MAKER, oidc_client_id: CLIENT } }))
+}
+
+async function ended(t, { who, life, maker } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-renewal-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const service = await signInService(t)
@@ -61,13 +74,14 @@ async function ended(t, { who, life } = {}) {
   mkdirSync(join(dir, 'sign-in'))
   mkdirSync(join(dir, 'home'))
   const closed = 'http://127.0.0.1:9'
-  const own = { GROK_OAUTH2_ISSUER: service.address, GROK_OAUTH2_CLIENT_ID: 'made-up', GROK_CLI_CHAT_PROXY_BASE_URL: `${service.address}/v1`, GROK_XAI_API_BASE_URL: `${service.address}/v1`, GROK_DISABLE_AUTOUPDATER: '1', GROK_AUTH_PATH: signIn, HTTPS_PROXY: closed, HTTP_PROXY: closed, ALL_PROXY: closed, NO_PROXY: '127.0.0.1' }
+  const own = { ...(!maker && { GROK_OAUTH2_ISSUER: service.address, GROK_OAUTH2_CLIENT_ID: 'made-up' }), GROK_CLI_CHAT_PROXY_BASE_URL: `${service.address}/v1`, GROK_XAI_API_BASE_URL: `${service.address}/v1`, GROK_DISABLE_AUTOUPDATER: '1', GROK_AUTH_PATH: signIn, HTTPS_PROXY: closed, HTTP_PROXY: closed, ALL_PROXY: closed, NO_PROXY: '127.0.0.1' }
   const command = join(dir, 'grok')
   writeFileSync(command, `#!/bin/sh\n${Object.entries(own).map(([name, value]) => `export ${name}='${value}'`).join('\n')}\necho "$1" >> '${service.starts}'\nexec '${REAL}' "$@"\n`, { mode: 0o755 })
   const start = (args, more) => spawn(command, args, { cwd: dir, env: { ...more, PATH: process.env.PATH, HOME: join(dir, 'home'), GROK_HOME: join(dir, 'own') }, stdio: 'ignore' })
   const login = async () => assert.equal((await once(start(['login', '--device-auth']), 'close'))[0], 0)
-  await login()
-  if (!life) await sleep(1200)
+  if (maker) makersSignIn(signIn)
+  else await login()
+  if (!life && !maker) await sleep(1200)
   const file = () => Object.values(JSON.parse(readFileSync(signIn, 'utf8')))[0]
   const mark = (more = {}) => { process.env.GROK_AUTH_PATH = signIn; return grokNamed({ command, scratch: join(dir, 'mark'), seal: String, ...more }) }
   return { mark, login, service, start, command, scratch: join(dir, 'one'), signIn, file, state: (scratch, more) => grokState({ command, scratch: join(dir, scratch), ...more }) }
@@ -137,6 +151,16 @@ process.stdin.destroy()`
       assert.equal((await g.state('one', { answerMs: 40_000 })).state, 'signed_out')
     }),
   ])
+})
+
+test('the question for the account asks the service for no settings, models or tools, also where it turns tools on', NEEDS, async t => {
+  const g = await ended(t, { maker: true })
+  withEnv(t, { GROK_AUTH_PATH: g.signIn })
+  g.service.settings = { managed_mcps_enabled: true, managed_mcp_gateway_tools_enabled: true }
+  assert.equal((await g.mark()).state, 'in')
+  const asked = who => g.service.calls.filter(call => call.startsWith(`${who} `)).map(call => call.split('/').at(-1))
+  assert.ok(asked('models').includes('models'))
+  assert.deepEqual(asked('agent'), [])
 })
 
 test('a real Grok Build names its account', NEEDS, async t => {

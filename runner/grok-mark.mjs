@@ -101,7 +101,7 @@ function streamEnv({ address, secret }, scratch) {
   const own = grokCheckEnv(scratch)
   const past = [own.no_proxy || own.NO_PROXY, HERE].filter(Boolean).join(',')
   return {
-    ...own, ...ONLY_ENDED, ...GATES, NO_PROXY: past, no_proxy: past,
+    ...own, ...ONLY_ENDED, ...GATES, GROK_REMOTE_FETCH: '0', NO_PROXY: past, no_proxy: past,
     GROK_EXTERNAL_OTEL: '1', OTEL_LOGS_EXPORTER: 'otlp', OTEL_METRICS_EXPORTER: 'none', OTEL_TRACES_EXPORTER: 'none',
     OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf', OTEL_EXPORTER_OTLP_ENDPOINT: address, OTEL_EXPORTER_OTLP_HEADERS: `${SECRET}=${secret}`, OTEL_BLRP_SCHEDULE_DELAY: '100',
   }
