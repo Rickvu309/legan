@@ -1,6 +1,7 @@
 import type { DataOf } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
+import { fileHoldersIn, type FileHolder } from './fileHolders.ts'
 import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
@@ -117,6 +118,7 @@ export type WorkspaceHandle = {
   changedByOthers(accountId: AccountId, origin: ServerOrigin, collection: string, id: string, fields: readonly string[], options?: Options): Promise<ReadonlySet<string>>
   madeFor(tx: Tx, asker: Reader, place: Readonly<Record<string, unknown>>, sources: () => Promise<Sources | null>): Promise<{ owner: string; keepsPlace: boolean } | 'erased' | null>
   openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
+  fileHolders(tx: Tx, reader: Reader, fileIds: readonly string[]): Promise<ReadonlyMap<string, FileHolder[]>>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
@@ -232,6 +234,7 @@ export const workspace: Module<WorkspaceHandle> = {
         return { owner, keepsPlace: !!given && await sourcesOpenIn(tx, accountId, signedIn, { ...place, owner }, given) }
       },
       openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
+      fileHolders: (tx, reader, fileIds) => fileHoldersIn(tx, reader, signedIn, fileIds),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,
