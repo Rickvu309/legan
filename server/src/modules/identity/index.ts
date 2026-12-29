@@ -198,6 +198,7 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
 
 function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
+  const { memberships, invitations, openInvitations } = invitationService(platform, address => email.safeParse(address).data)
   const rules = createSignInRule(platform)
   type CachedSession = SignInMade & { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
   const sessionCache = new Map<string, CachedSession>()
@@ -625,7 +626,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     holdAccount,
     advanceReaders,
-    ...invitationService(platform, address => email.safeParse(address).data),
+    memberships,
+    invitations,
     connection: rules.connection,
     testSignIn,
     account: accountById,
@@ -646,6 +648,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       app.delete('/auth/sessions/:id', c => endSession(c))
       app.post('/auth/workspace', c => createWorkspace(c))
       app.patch('/auth/workspace', c => changeWorkspace(c))
+      app.get('/members/invitations', async c => {
+        const reader = await this.requireReader(c)
+        return c.json({ invitations: await openInvitations(reader) }, 200, { 'cache-control': 'no-store' })
+      })
       handover.routes(app)
     },
   }

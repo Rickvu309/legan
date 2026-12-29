@@ -1,4 +1,4 @@
-import { newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import { tryEraseLock } from './eraseLock.ts'
 import { membershipWork, type Effects, type Reader } from './memberships.ts'
 
@@ -26,21 +26,42 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
     return rows
   })
 
-
   const expire = async () => (await db.query(
     `with due as (select id from identity_invitations where ended_at is null and expires_at <= $1
      order by expires_at, id limit 100 for update skip locked)
      update identity_invitations set state = 'expired', ended_at = expires_at where id in (select id from due)`, [clock.now()],
   )).rowCount
 
+  let inviterName: Name = async () => null
+  const openInvitations = ({ workspace, person }: Reader) => db.tx(async tx => {
+    const [member] = (await tx.query<Person>('select role from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])).rows
+    if (!member || member.role === 'Guest') throw new HttpError(404, 'not_found', 'Nothing is here.')
+    if (!manager(member.role)) throw new HttpError(403, 'forbidden', 'Only the Owner and Admins can see invitations.')
+    const { rows } = await tx.query<Invitation & { sent_at: Date }>(
+      `select id, email, role, inviter, sent_at, expires_at from identity_invitations
+       where account_id = $1 and ended_at is null and expires_at > $2 order by sent_at, id`, [workspace, clock.now()],
+    )
+    const names = new Map<AccountId, string | null>()
+    const open = []
+    for (const one of rows) {
+      if (one.inviter && !names.has(one.inviter)) names.set(one.inviter, await inviterName(tx, { workspace, person: one.inviter }))
+      open.push({
+        id: one.id, address: one.email, role: one.role, inviter: one.inviter ? names.get(one.inviter) ?? null : null,
+        sent: one.sent_at.toISOString(), ends: one.expires_at.toISOString(),
+      })
+    }
+    return open
+  })
+
   function invitations(effects: Effects, name: Name) {
+    inviterName = name
     const { locked } = membershipWork(effects, revoke)
     const mayInvite = (actor: Reader, people: Person[], role: Role) => {
       const by = people.find(one => one.person === actor.person)
       return by && manager(by.role) && effects.membershipWrite({ ...actor, role: by.role, sole: false }, null, role).kind === 'allowed'
     }
 
-    const send = (actor: Reader, address: string, role: Role) => db.tx(async tx => {
+    const send = (actor: Reader, address: string, role: Person['role']) => db.tx(async tx => {
       const { workspace, person } = actor
       if (!await tryEraseLock(tx, workspace, person)) return 'missing'
       const { people } = await locked(tx, workspace)
@@ -78,6 +99,7 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
       )).rows
       if (!one) return 'missing'
       if (one.state !== 'open') return one.state
+      if (request === 'accepted' && one.role !== 'Admin' && one.role !== 'Member') return 'forbidden'
       const now = clock.now()
       let state: End = request
       if (one.expires_at <= now) state = 'expired'
@@ -98,18 +120,20 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
          join identity_members m on m.account_id = i.account_id and m.person_id = i.inviter
          where a.id = $1 and i.ended_at is null and i.expires_at > $2 and m.role in ('Admin','Owner') order by i.id`, [person, clock.now()],
       )
-      return Promise.all(rows.map(async one => ({
-        id: one.id, workspace: one.name, role: one.role,
-        inviter: one.inviter ? await name(tx, { workspace: one.account_id, person: one.inviter }) : null,
-      })))
+      const invitations = []
+      for (const one of rows) {
+        const inviter = one.inviter ? await name(tx, { workspace: one.account_id, person: one.inviter }) : null
+        invitations.push({ id: one.id, workspace: one.name, role: one.role, inviter })
+      }
+      return invitations
     })
 
     return {
-      send, forPerson, exportFor, expire,
+      send, forPerson, exportFor, expire, openInvitations,
       answer: (actor: Reader, id: string, yes: boolean) => end(actor, id, yes ? 'accepted' : 'declined'),
       withdraw: (actor: Reader, id: string) => end(actor, id, 'withdrawn'),
     }
   }
 
-  return { memberships: (effects: Effects) => membershipWork(effects, revoke).changes, invitations }
+  return { openInvitations, memberships: (effects: Effects) => membershipWork(effects, revoke).changes, invitations }
 }
