@@ -226,6 +226,38 @@ export const AddressNamesItsModel: Story = {
   },
 }
 
+const PLAIN_CHAT: AgentSession = {
+  id: 'ses-address', issue: null, document: null, project: null, title: 'Count the cups', createdAt: SEEN, seenAt: SEEN, agent: 'claude', model: 'default', sessionId: null, plan: null,
+  runs: [{ id: 'run-address', state: 'running', startedAt: SEEN, agent: 'claude' }],
+  activities: [{ id: 'ask', runId: 'run-address', at: SEEN, type: 'prompt', body: 'Count the cups sold last week.' }],
+}
+const withoutModel = (path: string) => ({
+  ...page(path, { setup: () => setup([], { agentSessions: [PLAIN_CHAT] }) }),
+  decorators: ruled(async () => ({ chosen: { agent: 'claude', source: 'asrc_gateway/1', label: 'Team gateway', model: null, machine: STUDIO.id, account: 'asrc_gateway', reason: 'your_setting', because: 'your_default' }, waiting: null, refused: null })),
+})
+
+export const AddressBuildButton: Story = {
+  ...withoutModel('/issue/ADV-1'),
+  name: 'An address without a model, the build button names the default of Claude Code after it is picked',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: /^Build model: / }))
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    await userEvent.click(await menu.findByRole('menuitemradio', { name: 'Claude Code default' }))
+    await expect(await screen.findByRole('button', { name: 'Build model: Claude Code default' })).toHaveTextContent('Claude Code default')
+  },
+}
+
+export const AddressChatDetails: Story = {
+  ...withoutModel('/workbench/ses-address'),
+  name: 'An address without a model, the chat details name the default of Claude Code',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Chat details' }))
+    const row = (await canvas.findByText('Model:', { selector: '.proplist-sr' })).closest<HTMLElement>('.proplist-row')!
+    await waitFor(() => expect(within(row).getByText('Claude Code default')).toBeVisible())
+  },
+}
+
 const DOCUMENT = 'cong-van-gia-han'
 const asks: Parameters<Resolve>[0][] = []
 

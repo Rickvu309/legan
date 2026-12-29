@@ -41,6 +41,7 @@ test('a save answer and a refusal say what happened', () => {
   assert.match(refusalText({ code: 'network' }, 'save'), /can’t be reached.*save again/)
   assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'restore'), 'The document changed just now. Try the restore again.')
   assert.equal(refusalText({ code: 'too_large', message: 'Too large.' }, 'save'), 'Too large.')
+  assert.equal(refusalText({ code: 'unavailable', message: 'That didn’t work.', wordless: true }, 'save'), 'Could not save. Try again.')
   assert.equal(refusalText(new TypeError(), 'save'), 'Could not save. Try again.')
 })
 

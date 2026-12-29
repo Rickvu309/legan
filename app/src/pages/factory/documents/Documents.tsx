@@ -19,7 +19,7 @@ function OpenDocument({ project, id }: { project: Project; id: string }) {
   const documentId = useMemo(() => id === 'new' ? uid('doc') : id, [id])
   const hidden = useStore(s => {
     const doc = s.documents.find(one => one.id === id)
-    return !!doc && !documentRole(doc, s.session.me)
+    return !!doc && !documentRole(doc, s.session)
   })
   const list = documentsPath(project.id)
   const inside = id === 'new' && getState().documents.some(one => one.id === query['inside']) ? query['inside'] : null

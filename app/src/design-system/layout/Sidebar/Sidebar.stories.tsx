@@ -8,6 +8,7 @@ import { Panel } from '../Panel/Panel.tsx'
 import { Sidebar } from './Sidebar.tsx'
 import type { SidebarProps } from './Sidebar.tsx'
 import { SidebarItem } from './SidebarItem.tsx'
+import { SidebarSection } from './SidebarSection.tsx'
 
 const meta = {
   title: 'Organisms/Layout/Sidebar',
@@ -145,6 +146,38 @@ export const ItemsWithLongText: Story = {
     const nav = within(canvasElement).getByRole('navigation')
     await expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth)
     await expect(within(nav).getByText('1204')).toBeVisible()
+  },
+}
+
+const LONG_SECTIONS = ['Yêu cầu dành cho khách hàng và đối tác thanh toán ở khu vực phía Nam', 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', 'Q']
+
+export const SectionsWithLongText: Story = {
+  name: 'A section with a long name keeps one line, and its arrow stays in view',
+  parameters: { layout: 'padded' },
+  render: () => <ItemRows>
+    {LONG_SECTIONS.map(name => <div key={name}>
+      <SidebarSection open onToggle={() => {}}>{name}</SidebarSection>
+      <SidebarItem icon="documents" onClick={() => {}}>Documents</SidebarItem>
+    </div>)}
+  </ItemRows>,
+  play: async ({ canvasElement }) => {
+    const nav = within(canvasElement).getByRole('navigation')
+    const frame = nav.getBoundingClientRect()
+    const arrowOf = (name: string) => within(nav).getByRole('button', { name }).lastElementChild!.getBoundingClientRect()
+    for (const name of LONG_SECTIONS) {
+      const section = within(nav).getByRole('button', { name })
+      const row = section.getBoundingClientRect()
+      const text = document.createRange()
+      text.selectNodeContents(section)
+      const words = text.getBoundingClientRect()
+      await expect(words.top, `${name}: the words start inside their row`).toBeGreaterThanOrEqual(row.top)
+      await expect(words.bottom, `${name}: the words end inside their row`).toBeLessThanOrEqual(row.bottom)
+      const arrow = arrowOf(name)
+      await expect(arrow.width, `${name}: the arrow keeps its size`).toBeCloseTo(arrowOf('Q').width, 1)
+      await expect(arrow.right, `${name}: the arrow stays in the sidebar`).toBeLessThanOrEqual(frame.right)
+      await expect(within(section).queryByTitle(name), `${name}: the whole name shows on hover`).not.toBeNull()
+    }
+    await expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth)
   },
 }
 

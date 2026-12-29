@@ -1,4 +1,4 @@
-import type { Doc, DocumentVersion, Issue, Label, LabelMeta, Project, ProjectFile, Slide, Synced } from '../../../shared/index.ts'
+import type { Doc, DocumentVersion, Issue, Label, LabelMeta, Project, ProjectFile, Synced } from '../../../shared/index.ts'
 import { data as seeded } from './demoSeed.ts'
 
 type Rows = Pick<Synced, 'issues' | 'labels' | 'labelMeta' | 'projects' | 'documents' | 'agentSessions'> & Pick<Partial<Synced>, 'documentVersions'>
@@ -72,13 +72,7 @@ const SOURCES = [
   { id: 'cit-checklist', title: 'CIT finalisation checklist 2026', project: 'cit-2026', owner: 'hp', updated: 'Jan 8', group: 'earlier' },
 ].map((d): Doc => ({ ...d, visibility: 'Restricted', revision: 1, body: body(d.id), revisions: [{ n: 1, who: d.owner, date: d.updated + ', 2027', body: body(d.id) }] }))
 
-const slide = (id: string, layout: Slide['layout'], title: string, text: string, extra?: Partial<Slide>): Slide => ({ id, layout, title, body: text, notes: '', source: '', ...extra })
-const SLIDES = [
-  slide('plan-1', 'title', 'Tax alert plan', 'Kestrel Co, January 2027'),
-  slide('plan-2', 'action', 'Send one clear alert on Jan 15, then answer questions at the Jan 19 briefing', 'One email to 248 active clients\nEnglish and Vietnamese versions\nBriefing slides reuse the alert’s three changes'),
-  slide('plan-3', 'chart', 'Last year’s alert turned one in five opens into a follow-up call', '', { chart: { label: 'Clients', unit: '', series: [{ label: 'Sent', value: 236 }, { label: 'Opened', value: 97 }, { label: 'Booked a call', value: 18 }] }, source: '2025 alert results' }),
-  slide('plan-4', 'action', 'The decision we need today', 'Approve revision 2 so the alert goes out at 9:00 AM ICT on Jan 15'),
-]
+const prebuilt = (id: string): Pick<Doc, 'design'> => ({ design: { format: 'airdesign-1', fold: { prebuilt: id } } })
 
 const MADE = { team: 'mkt', project: 'q1-launch', owner: null, pinned: false, createdBy: 'legan', updatedBy: 'legan', updated: 'Jan 13', group: 'week', visibility: 'Advisory' }
 
@@ -86,8 +80,8 @@ const EMAIL = 'tax-alert-email'
 const DELIVERABLES: Doc[] = [
   { ...MADE, id: EMAIL, title: 'Tax alert email', revision: 2, updatedAt: '2027-01-13T08:54:00+07:00', body: body(EMAIL) },
   { ...MADE, id: 'launch-readiness', title: 'Tax alert readiness report', revision: 1, updatedAt: '2027-01-13T08:40:00+07:00', body: body('launch-readiness') },
-  { ...MADE, id: 'q1-launch-plan', kind: 'deck', title: 'Tax alert plan', autoTitle: false, template: 'storyline', body: [], slides: SLIDES, updatedAt: '2027-01-13T08:45:00+07:00' },
-  { ...MADE, id: 'mekong-dd-view', kind: 'deck', title: 'Lúa Nắng Foods: preliminary view on the Long An factory', autoTitle: false, team: 'cl', project: 'mekong-dd', visibility: 'Restricted', body: [], design: { format: 'airdesign-1', fold: {} }, updatedAt: '2027-01-13T08:30:00+07:00' },
+  { ...MADE, id: 'q1-launch-plan', kind: 'deck', title: 'Tax alert plan', autoTitle: false, template: 'storyline', body: [], ...prebuilt('q1-launch-plan'), updatedAt: '2027-01-13T08:45:00+07:00' },
+  { ...MADE, id: 'mekong-dd-view', kind: 'deck', title: 'Lúa Nắng Foods: preliminary view on the Long An factory', autoTitle: false, team: 'cl', project: 'mekong-dd', visibility: 'Restricted', body: [], ...prebuilt('mekong-dd-view'), updatedAt: '2027-01-13T08:30:00+07:00' },
 ]
 
 const emailVersion = (n: number, run: string | null, at: string): DocumentVersion => ({

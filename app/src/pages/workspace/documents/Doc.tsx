@@ -124,12 +124,12 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const parent = useStore(s => (doc?.parent ? s.documents.find(d => d.id === doc.parent) : undefined))
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams).filter(availableTeam)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const workspace = useStore(s => s.workspace)
   const preferences = useStore(s => s.settings.features?.documents)
   const scope = home?.place ?? documentScope(query, teams, preferences?.access)
   const initialTeam = isNew ? teams.find(t => t.id === scope.team) : null
-  const role = doc && documentRole(doc, me)
+  const role = doc && documentRole(doc, session)
   const surface = useRef<SurfaceHandle>(null)
   const more = useRef<HTMLElement>(null)
   const share = usePopover()
@@ -212,14 +212,14 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   if (doc && !role) return <NoAccess docId={doc.id} docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
 
   const readOnly = role === 'Can view'
-  const shownParent = parent && documentRole(parent, me) ? parent : null
+  const shownParent = parent && documentRole(parent, session) ? parent : null
   const docIcon = documentMark(doc)
   const name = doc?.title?.trim() || 'New document'
   const place: Shown = doc ? documentPlace(doc, { projects, teams, workspace })
     : team ? { kind: 'team', label: team.name, icon: team.id === 'fin' ? 'finance' : team.icon || 'teamClient', to: '/team/' + team.id } : { kind: 'workspace' }
   const placeCrumb = place.kind === 'project' || place.kind === 'team'
-    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name">{place.label}</span></span>, to: place.to }
-    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name">{workspace.name}</span></span>, to: '/workspace' }
+    ? { label: <span className="ws-crumb"><Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} /><span className="ws-crumb-name" title={place.label}>{place.label}</span></span>, to: place.to }
+    : { label: <span className="ws-crumb"><WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /><span className="ws-crumb-name" title={workspace.name}>{workspace.name}</span></span>, to: '/workspace' }
   const docLabel = <span className="ws-crumb"><Icon name={docIcon} size={16} /><span className="ws-crumb-title" title={name}>{name}</span></span>
   const oneBar = !!home && !deck
   const crumbs: Crumb[] = oneBar ? [

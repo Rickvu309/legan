@@ -8,7 +8,7 @@ type SourceOption = [string, string]
 type SourceState = {
   projects: readonly Pick<Project, 'id' | 'name' | 'team'>[]
   documents: readonly (Pick<Doc, 'id' | 'title'> & Partial<Pick<Doc, 'owner' | 'visibility' | 'revision' | 'project' | 'team' | 'access' | 'draft'>>)[]
-  session: { me: string }
+  session: Parameters<typeof documentRole>[1]
   labels: readonly Pick<Label, 'id' | 'name'>[]
 }
 
@@ -43,7 +43,7 @@ export function automationSources(state: SourceState, team: string | undefined):
   return [
     ['issues', 'Team issues'], ['updates', 'Project updates'],
     ...projects.filter(p => p.team === team).map((p): SourceOption => ['project:' + p.id, p.name + ' issues and updates']),
-    ...documents.filter(d => documentRole(d, session.me) && (documentTeam(d, projects) === team || d.visibility === 'Workspace'))
+    ...documents.filter(d => documentRole(d, session) && (documentTeam(d, projects) === team || d.visibility === 'Workspace'))
       .map((d): SourceOption => ['doc:' + d.id, d.title]),
     ...state.labels.map((l): SourceOption => ['label:' + l.id, 'Issues labeled ' + l.name]),
   ]

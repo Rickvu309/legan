@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
+import { can, mayPick, nameOf, namesOf } from '../../platform/agents/agentList.ts'
 import { HttpError, parseId, type AccountId, type MachineId, type Tx } from '../../platform/index.ts'
-import type { TestAgentRun, TestCase, TestedText, TestResult, TestRun, WorkAttempt, WorkOrderStage, WorkSpec, WorkTarget } from '../../../../shared/index.ts'
+import type { AgentId, TestAgentRun, TestCase, TestedText, TestResult, TestRun, WorkAttempt, WorkOrderStage, WorkSpec, WorkTarget } from '../../../../shared/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { proofOf } from './caseLinks.ts'
 import { requestId } from './content.ts'
@@ -9,6 +10,7 @@ import type { Factory, Lane } from './context.ts'
 import { factIn } from './feedback.ts'
 import type { AgentRan } from './results.ts'
 import { requireOn } from './switch.ts'
+import { BUILD_REMOVED } from './press.ts'
 import { testPrompt } from './testPrompt.ts'
 
 const MAX_CASES = 20
@@ -73,17 +75,18 @@ async function lastTurns(tx: Tx, accountId: AccountId, testRun: string): Promise
 }
 
 export function createAgentTests({ requireAccount, platform, records, machines, runs, store, results, buildGate }: Factory): Lane {
-  const targetFor = async (tx: Tx, accountId: AccountId, person: AccountId, { target, repository }: Pick<WorkAttempt, 'target' | 'repository'>): Promise<{ target: WorkTarget; source: string; note: string | undefined }> => {
-    const machine = target.machine as MachineId
-    if (!await machines.ownComputer(tx, accountId, person, machine)) throw new HttpError(409, machines.removed.reason, machines.removed.text)
-    const [signIn] = (await machines.signIns(tx, accountId, machine)).filter(one => one.agent === 'claude' && one.machine === machine)
+  const targetFor = async (tx: Tx, accountId: AccountId, person: AccountId, { target, repository }: Pick<WorkAttempt, 'target' | 'repository'>): Promise<{ target: WorkTarget; agent: AgentId; source: string; note: string | undefined }> => {
+    const current = await machines.followed(tx, accountId, person, target)
+    const machine = await machines.ownComputer(tx, accountId, person, current.machine)
+    if (!machine) throw new HttpError(409, machines.removed.reason, BUILD_REMOVED)
+    const [signIn] = (await machines.signIns(tx, accountId, machine)).filter(one => mayPick(one.agent, 'agentTests') && one.machine === machine)
     if (!signIn) throw new HttpError(409, 'account_missing', `The agent needs a Claude Code account on ${target.machineName}. Sign in to Claude Code there and connect it.`)
     const usual = (await runs.resolve(accountId, { kind: 'test', repository, machine, pick: null }, { tx, person })).chosen
-    const model = usual?.agent === 'claude' ? usual.model : null
+    const model = usual?.agent === signIn.agent ? usual.model : null
     const answer = await machines.target(tx, accountId, person, { machine, account: signIn.id, repository, model })
-    if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.text)
+    if (!answer.target) throw new HttpError(409, answer.block.reason, answer.block.reason === machines.removed.reason ? BUILD_REMOVED : answer.block.text)
     const builds = (await runs.resolve(accountId, { kind: 'build', repository, pick: null }, { tx, person })).chosen
-    return { target: answer.target, source: `${signIn.id}/${signIn.version}`, note: builds?.agent === 'codex' ? 'Your setting for builds says Codex, but only Claude Code can test for now.' : undefined }
+    return { target: answer.target, agent: signIn.agent, source: `${signIn.id}/${signIn.version}`, note: builds?.agent && !can(builds.agent, 'agentTests') ? `Your setting for builds says ${nameOf(builds.agent)}, but only ${namesOf('agentTests')} can test for now.` : undefined }
   }
 
   const openRun = async (tx: Tx, accountId: AccountId, id: string): Promise<TestRun> => {
@@ -111,7 +114,7 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     }
     const { asked, left } = chosenFrom(found)
     if (!asked.length) throw new HttpError(422, 'nothing_to_test', 'The agent only runs test cases whose proof is a command, and none is left for it here.')
-    const { target, source, note } = await targetFor(tx, accountId, person, attempt)
+    const { target, agent, source, note } = await targetFor(tx, accountId, person, attempt)
     const computer = (await records.get(accountId, 'computers', target.machine, { tx }))?.data
     const cases = asked.map(one => one.id)
     const work: WorkSpec = { action: 'test', order: attempt.order, key: order.key, attempt: attempt.n, testRun: id, repository: attempt.repository, commit: head, cases, account: target.account, proxy: null }
@@ -122,7 +125,7 @@ export function createAgentTests({ requireAccount, platform, records, machines, 
     const run = await runs.start(accountId, {
       startedBy: person,
       sessionId: `test-${id}`, requestId: `test:${id}:${request}`, projectId: testRun.project, message: `Test attempt ${attempt.n}`, prompt: testPrompt(texts.map((text, i) => ({ ...text, key: asked[i]!.data.key })), checks),
-      agent: 'claude', model: target.model, machineId: target.machine as MachineId, pick: { source, machine: target.machine, model: target.model },
+      agent, model: target.model, machineId: target.machine as MachineId, pick: { source, machine: target.machine, model: target.model },
       work,
     }, { tx })
     await tx.query('insert into factory_test_jobs (account_id, run_id, cases) values ($1, $2, $3)', [accountId, run.id, JSON.stringify(Object.fromEntries(cases.map((one, i) => [one, texts[i]])))])

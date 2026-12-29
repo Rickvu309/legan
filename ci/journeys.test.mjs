@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { GROUPS, LANE, runLane } from './journeys.mjs'
-import { journeysOf, runnable } from './journeys-lane.mjs'
+import { groupsFor, journeysOf, runnable } from './journeys-lane.mjs'
+import { changes } from './changes.mjs'
 import { journeyNames, journeysDir, readSteps } from './verify/core/steps.mjs'
 
 const capture = () => {
@@ -51,7 +52,9 @@ test('the lane gives each journey that moves its own stack, stops every stack ev
 })
 
 test('a stack that does not come up is a setup problem, and an unknown journey is refused', async () => {
-  assert.equal(await runLane({ io: capture().io, up: async () => { throw new Error('no build') } }), 2)
+  const { lines, io } = capture()
+  assert.equal(await runLane({ io, journeys: ['move-split'], up: async () => { throw new Error('no build') } }), 2)
+  assert.match(lines.join('\n'), /^no stack for move-split after \d+ s: no build$/)
   assert.equal(await runLane({ io: capture().io, journeys: ['nope'] }), 2)
 })
 
@@ -75,6 +78,27 @@ test('the lane is 7 to 11 groups that hold each journey once, and no group takes
   }
   assert.deepEqual(journeysOf(['group-2', 'inbox']), [...GROUPS['group-2'], 'inbox'])
   assert.ok(runnable('group-1') && runnable('inbox') && !runnable('nope') && !runnable('constructor'))
+})
+
+test('a steps file runs only the groups whose journeys start with those steps', () => {
+  const reaches = path => changes([path]).lanes.includes('journeys')
+  const groups = paths => groupsFor(paths, reaches)
+  const all = Object.keys(GROUPS)
+  assert.deepEqual(groups(['ci/verify/journeys/inbox.steps']), ['group-6'])
+  assert.deepEqual(groups(['ci/verify/journeys/sign-in.steps']), ['group-2'])
+  assert.deepEqual(groups(['ci/verify/journeys/acceptance.steps']), ['group-1'])
+  assert.deepEqual(groups(['ci/verify/journeys/connect-computer.steps']), ['group-4'])
+  assert.deepEqual(groups(['ci/verify/journeys/start-work.steps']), ['group-4'])
+  assert.deepEqual(groups(['ci/verify/journeys/inbox.steps', 'ci/verify/journeys/sign-in.steps']), ['group-2', 'group-6'])
+  assert.deepEqual(groups(['ci/verify/journeys/inbox.steps', 'docs/README.md']), ['group-6'])
+  assert.deepEqual(groups(['ci/verify/journeys/inbox.steps', 'app/src/pages/org/Views.tsx']), all)
+  assert.deepEqual(groups(['ci/verify/journeys/inbox.steps', 'server/src/main.ts']), all)
+  assert.deepEqual(groups(['ci/verify/journeys/inbox.steps', 'ci/verify/core/steps.mjs']), all)
+  assert.deepEqual(groups(['ci/journeys-lane.mjs']), all)
+  assert.deepEqual(groups(['server/src/main.ts']), all)
+  assert.deepEqual(groups(null), all)
+  assert.deepEqual(groups(['ci/verify/journeys/no-such.steps']), all)
+  for (const name of LANE) assert.deepEqual(groups([`ci/verify/journeys/${name}.steps`]), [Object.keys(GROUPS).find(group => GROUPS[group].includes(name))], name)
 })
 
 test('a group runs its journeys on one stack and writes each journey name into its drive folder', async () => {

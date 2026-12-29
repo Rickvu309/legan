@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { AGENTS, modelName, modelShortName } from '../../lib/agent/computer.ts'
+import type { Computer, ThisComputer } from '../../../../shared/index.ts'
+import { AGENTS, modelName, modelShortName, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { runModel } from './runModel.ts'
+import { toAnswer } from './workTarget.ts'
 
 const VERSION = /\d+\.\d+/
 const every = Object.values(AGENTS).flatMap(a => a.models)
@@ -27,6 +30,15 @@ test('a run’s model reads as the map’s names, whatever form it was stored in
   assert.equal(modelName('default'), 'Codex default')
   assert.equal(modelName('stand-in'), null)
   assert.equal(modelName(null), null)
+})
+
+test('at an address that names no model, the default of Claude Code goes by its own name', () => {
+  const studio = { id: 'studio', name: 'Studio Mac', status: 'online', agents: [{ id: 'claude', version: '2.1.347', model: 'sonnet' }] } as Computer
+  const { target, agentIds } = workTarget({ agent: 'claude' } as ThisComputer, [studio], toAnswer({ agent: 'claude', source: 'asrc_one/1', model: null, machine: 'studio' }))
+  assert.deepEqual(modelsOf(target, 'claude').map(m => m.label), ['Claude Code default'])
+  const { agent, model } = runModel({ target, agentIds, pick: { agent: 'claude', model: 'default' } })
+  assert.deepEqual([modelName(model, agent), modelShortName(model, agent)], ['Claude Code default', 'Claude Code default'])
+  assert.deepEqual([modelName('default', 'codex'), modelShortName('default', 'codex')], ['Codex default', 'Codex default'])
 })
 
 const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8')
