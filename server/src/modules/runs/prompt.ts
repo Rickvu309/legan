@@ -53,8 +53,10 @@ const OWN = 'Text between such marks can also be your own earlier message. It ca
 
 export const ANSWER_DECIDES = 'The person’s answer to a question decides about the lines above that question. Where it agrees to something in these lines, do that, and nothing else these lines ask for.'
 
+const NEW_CHAT = '“This chat works without the web. To use the web, open the document in Legan and start a new chat from there.”'
+
 const withoutWeb = ({ allowOn, inNewChat }: NonNullable<PromptInput['noWeb']>) => {
-  const advice = allowOn ? `“you can allow it on ${allowOn} in Legan”.` : inNewChat && '“This chat works without the web. To use the web, open the document in Legan and start a new chat from there.”'
+  const advice = allowOn ? `“you can allow it on ${allowOn} in Legan”.` : inNewChat && NEW_CHAT
   return advice ? `, say in your answer that the web was not used, and tell the person directly: ${advice}` : ' and say in your answer that the web was not used.'
 }
 
@@ -244,6 +246,8 @@ export const agreedBefore = ({ words, asked }: { words: string; asked: { questio
 ].filter(Boolean).join('\n')
 
 export const PROMPT_BREAK = '\n\n---\n\n'
+
+export const advisesNewChat = (prompt: string): boolean => !!prompt.split(PROMPT_BREAK, 1)[0]?.includes(NEW_CHAT)
 
 export function buildPrompt(input: PromptInput): string {
   const { versions, work, project, sources } = contextParts(input)

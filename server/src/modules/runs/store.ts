@@ -17,7 +17,7 @@ import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
+import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
@@ -1694,6 +1694,9 @@ function webFor(now: Place, earlier: readonly Place[], record: WorkspaceRecord |
   return isOnlyAbout && !data['issue'] && isOutside(data) ? data['web'] : null
 }
 
+const isAllowedInNewChat = (record: WorkspaceRecord | null | undefined, isOutside: WorkspaceHandle['isOutside']): boolean =>
+  !!webFor({ issue_id: null, document_id: record?.id ?? null, project_id: null }, [], record, isOutside)
+
 async function retryRun(once: () => Promise<RunView | null>): Promise<RunView> {
   for (let tries = 0; tries < QUEUE_TRIES; tries++) {
     const run = await once()
@@ -2260,7 +2263,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const issue = read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data
     const answerOf = (record: WorkspaceRecord | null | undefined) => webFor({ issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record, records.isOutside)
     const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
-    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && !!webFor({ issue_id: null, document_id: input.documentId, project_id: null }, [], holder, records.isOutside) }
+    return { refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && isAllowedInNewChat(holder, records.isOutside) }
   }
 
   async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
@@ -3854,7 +3857,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const isAllowed = async () => row.issue_id ? now.web.has(row.issue_id)
       : !!row.document_id && !!webFor(row, rows.slice(0, -1), await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
     const web = row.web && (!outside || await isAllowed())
-    if (!removed.size && without === row.without && !marked && web === row.web) {
+    const isOutdated = !web && !!row.document_id && advisesNewChat(row.prompt) && !isAllowedInNewChat(await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
+    if (!removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
       preparations.delete(row.id)
       return false
     }
