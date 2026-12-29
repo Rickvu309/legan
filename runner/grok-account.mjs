@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { keep, resolveCommand } from './launch.mjs'
@@ -11,6 +12,7 @@ export const OLDEST_GROK = '1.0.121'
 const VERSION_MS = 10_000
 const ANSWER_MS = 40_000
 const SOON_MS = 3000
+export const RENEWS_EARLY = { GROK_AUTH_EARLY_INVALIDATION_SECS: '600' }
 const LAST_MS = 5 * 60_000
 const WAIT_MS = 5000
 const SETTLE_MS = 10_000
@@ -66,6 +68,8 @@ export async function grokSettled(ms = SETTLE_MS) {
 
 const programOf = file => file.includes('/') ? existsSync(file) && file : (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, file)).find(path => existsSync(path))
 
+export const grokThere = command => { try { return !!programOf(resolveCommand(command).file) } catch { return false } }
+
 function stampOf(path) {
   const { dev, ino, size, mtimeNs } = statSync(path, { bigint: true })
   return [path, dev, ino, size, mtimeNs].join('|')
@@ -83,14 +87,14 @@ export function grokStamp(command) {
   try { return look && JSON.stringify([asked, stampOf(programOf(resolveCommand(command).file)), look]) } catch { return null }
 }
 
-async function saidBy(command, args, scratch, { use, ...alone }) {
+async function saidBy(command, args, scratch, { use, renewsEarly = false, ...alone }) {
   if (leaving) return null
-  const key = JSON.stringify([command, args, scratch, grokSignIn()])
+  const key = JSON.stringify([command, args, scratch, grokSignIn(), renewsEarly])
   const known = running.get(key)
   if (known) return known
   const found = resolveCommand(command)
   if (!found || !programOf(found.file)) return null
-  const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: grokCheckEnv(scratch), use, alone })
+  const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: { ...grokCheckEnv(scratch), ...(renewsEarly && RENEWS_EARLY) }, use, alone })
   const said = ended.finally(() => { running.delete(key); checks.delete(said) })
   running.set(key, said)
   if (use) checks.set(said, leave)
@@ -124,8 +128,8 @@ const unknown = busy => ({ state: 'unknown', models: [], ...(busy && { busy }) }
 async function look(command, scratch, alone) {
   const place = JSON.stringify([command, grokSignIn()])
   let found
-  for (let tries = 0; tries < 2; tries++) {
-    const { said, busy } = await saidBy(command, ['models'], scratch, alone) ?? {}
+  for (const renewsEarly of [true, true, false]) {
+    const { said, busy } = await saidBy(command, ['models'], scratch, { ...alone, renewsEarly }) ?? {}
     if (busy) return { ...unknown(busy), models: lists.get(place) ?? [] }
     found = grokSaid(said)
     if (found.state !== 'signed_out') {

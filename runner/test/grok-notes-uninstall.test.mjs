@@ -15,7 +15,7 @@ import { eventually } from './harness.mjs'
 const script = readFileSync(new URL('../install/install.sh', import.meta.url), 'utf8')
 const [notes, use] = [join(homedir(), '.legan', 'grok', 'in-use'), grokUse('ask', 1000)]
 const NEEDS = { skip: (process.platform === 'win32' || !script.includes('legan_drop_notes()')) && 'The uninstall that knows these notes isn’t part of this version' }
-const uninstalls = (what = 'legan_drop_notes', home = join(homedir(), 'elsewhere')) => execFileSync('bash', ['-c', `${script.slice(0, script.indexOf('legan_uninstall()')).replace('@@NODE_CASES@@', '')}\n${what}`], { env: { PATH: process.env.PATH, HOME: homedir(), LEGAN_HOME: home }, stdio: 'inherit' })
+const uninstalls = (what = 'legan_drop_notes', home = join(homedir(), 'elsewhere')) => execFileSync('bash', ['-c', `${script.slice(0, script.indexOf('legan_uninstall()')).replace('@@NODE_CASES@@', '')}\nLEGAN_OS=${process.platform}\n${what}`], { env: { PATH: process.env.PATH, HOME: homedir(), LEGAN_HOME: home }, stdio: 'inherit' })
 
 test('uninstall removes the note of a use that has ended, never one that lives, and the next use copes', NEEDS, async t => {
   const holder = spawn(process.execPath, ['--input-type=module', '-e', `import { takeUse } from ${JSON.stringify(new URL('../in-use.mjs', import.meta.url).href)}

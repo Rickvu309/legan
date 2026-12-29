@@ -25,7 +25,7 @@ function place(t, planned) {
   const grok = fakeGrok(dir, planned)
   const calls = () => existsSync(grok.calls) ? readFileSync(grok.calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   const scratch = join(dir, 'scratch')
-  return { dir, ...grok, asked: () => calls().filter(({ ended }) => !ended).map(({ args }) => args.join(' ')), calls, scratch, state: (more = {}) => grokState({ command: grok.command, scratch, ...more }), probe: async () => (await probeAgents({ grok: grok.command }, scratch))[0] ?? null }
+  return { dir, ...grok, asked: () => calls().filter(({ ended }) => !ended).map(({ args }) => args.join(' ')), calls, scratch, state: (more = {}) => grokState({ command: grok.command, scratch, ...more }), tasks: join(dir, 'probed', 'tasks'), probe: async () => (await probeAgents({ grok: grok.command }, join(dir, 'probed', 'tasks')))[0] ?? null }
 }
 
 function held(t) {
@@ -56,7 +56,7 @@ test('not installed, too old, signed out, not known and ready are told apart', U
   assert.deepEqual(g.asked().slice(before), ['--version'], 'a program that is too old is asked nothing more')
   g.plant({ version: 'another grok, 9.9.9' })
   assert.equal(await g.probe(), null)
-  assert.deepEqual(await probeAgents({ grok: join(g.dir, 'nowhere') }, g.scratch), [])
+  assert.deepEqual(await probeAgents({ grok: join(g.dir, 'nowhere') }, g.tasks), [])
   const out = place(t, { models: [listed(OUT)], greeting: ['grok.com'] })
   assert.deepEqual(await out.probe(), { ...ready, problem: 'signed_out' })
   const unclear = place(t, { models: ['Something new.'] })
@@ -65,17 +65,19 @@ test('not installed, too old, signed out, not known and ready are told apart', U
 
 test('the list of models stays with the probe', UNIX, async t => {
   const g = place(t, { models: [listed(IN, ['grok-4.6', '../odd', 'own/model'])] })
-  const found = await probeAgents({ grok: g.command }, g.scratch)
-  assert.deepEqual((await withModels({ grok: g.command }, found, g.scratch))[0].models, ['grok-4.6', 'own/model'])
+  const found = await probeAgents({ grok: g.command }, g.tasks)
+  assert.deepEqual((await withModels({ grok: g.command }, found, g.tasks))[0].models, ['grok-4.6', 'own/model'])
 })
 
-test('one “not authenticated” is asked again, and twice is signed out only when the program holds no sign-in', UNIX, async t => {
+test('one “not authenticated” is asked again, and three times is signed out only when the program holds no sign-in', UNIX, async t => {
   const renewed = place(t, { models: [listed(OUT), listed(IN)] })
   assert.equal((await renewed.state()).state, 'signed_in')
   assert.deepEqual(renewed.asked(), ['models', 'models'])
   const holds = place(t, { models: [listed(OUT)] })
   assert.equal((await holds.state()).state, 'unknown')
-  assert.deepEqual(holds.asked(), ['models', 'models', 'agent stdio'])
+  assert.deepEqual(holds.asked(), ['models', 'models', 'models', 'agent stdio'])
+  assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ early }) => early), ['600', '600', undefined, undefined], 'the last word is asked for without an early renewal')
+  assert.equal((await place(t, { models: [listed(OUT), listed(OUT), listed(IN)] }).state()).state, 'signed_in')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: null }).state()).state, 'unknown')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: ['grok.com'] }).state()).state, 'signed_out')
 })
@@ -101,7 +103,7 @@ test('a stop lets go of the check at once, and the program still ends by itself'
 test('a program that is installed later is found by the next check', UNIX, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-grok-later-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const probe = () => probeAgents({ grok: join(dir, 'grok') }, join(dir, 'scratch'))
+  const probe = () => probeAgents({ grok: join(dir, 'grok') }, join(dir, 'probed', 'tasks'))
   assert.deepEqual(await probe(), [])
   fakeGrok(dir)
   assert.equal((await probe())[0]?.version, '1.0.121')
@@ -178,7 +180,7 @@ test('the check starts from an empty environment, and names the sign-in without 
   for (const { names, signIn: named, home } of g.calls()) {
     assert.deepEqual(['XAI_API_KEY', 'GROK_CODE_XAI_API_KEY', 'GROK_MODELS_BASE_URL', 'OWN_THING'].filter(name => names.includes(name)), [])
     assert.equal(named, signIn)
-    assert.ok(home.startsWith(join(g.dir, 'grok')))
+    assert.ok(home.startsWith(join(g.dir, 'probed', 'grok')))
   }
   assert.equal(existsSync(signIn), false)
   assert.equal(grokSignIn({ GROK_HOME: '/made-up' }), join('/made-up', 'auth.json'))
@@ -275,7 +277,7 @@ test('errors of the program become reasons that Legan has, and an unknown one st
     [unauthorized, 'account_expired', 'source_refused'],
     ['Not signed in. To authenticate without a browser, run:\n  grok login', 'account_expired', 'source_refused'],
     [status(402, 'Payment Required'), 'plan_limit', 'plan_limit'],
-    [status(403, 'Forbidden'), null, 'source_refused'],
+    [status(403, 'Forbidden'), 'sentence', 'source_refused'],
     [status(404, 'Not Found'), 'model', 'model'],
     [status(429, 'Too Many Requests'), 'plan_limit', 'plan_limit'],
     ['Internal error: "compact failed: API error (status 400 Bad Request): This model\'s maximum context length is 100 tokens."', 'conversation_too_long', 'conversation_too_long'],
