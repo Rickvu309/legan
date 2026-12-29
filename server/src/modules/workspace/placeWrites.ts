@@ -1,0 +1,110 @@
+import { newId, type Clock, type Tx } from '../../platform/index.ts'
+import { entersTeam, profileWrite, projectWrite, teamFeedWrite, teamWrite, viewWrite } from './changeRights.ts'
+import type { Rule } from './documentWrites.ts'
+import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
+import { applyBatch } from './mutate.ts'
+import { PEOPLE_COLLECTION } from './members.ts'
+import { readsFor } from './policy.ts'
+import { projectFilesIn } from './projectWrites.ts'
+import { readOne } from './read.ts'
+import { placesOf } from './reading.ts'
+import type { Rights } from './rights.ts'
+import { gateIn } from './visible.ts'
+import { ISSUES_COLLECTION } from './work.ts'
+
+type Data = Readonly<Record<string, unknown>>
+type Membership = NonNullable<Awaited<ReturnType<Parameters<typeof gateIn>[2]>>>
+type Change = Parameters<typeof profileWrite>[3]
+type Decision = ReturnType<typeof profileWrite>
+type Asked = { m: Mutation; change: Change; stored: Data | null; rev: number }
+
+export const TEAMS = 'teams'
+export const PROJECTS = 'projects'
+export const VIEWS: readonly string[] = ['savedViews', 'orgViews']
+export const FEED = 'teamActivity'
+const RULED: readonly string[] = [PEOPLE_COLLECTION, TEAMS, PROJECTS, ...VIEWS, FEED]
+const FEED_RULES: ReadonlyMap<string, Policy> = new Map([[FEED, { owner: 'workspace', reads: readsFor(FEED) }]])
+const REMOVES: Change = { op: 'delete' }
+const HOLDS_NOTHING = { issues: false, projects: false }
+
+export const isRuled = (collection: string) => RULED.includes(collection)
+
+const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
+
+export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
+  const { workspace } = reader
+  const actor = { ...reader, role: membership.role, sole: membership.sole }
+  let opened: ReturnType<typeof gateIn> | undefined
+  const gate = () => (opened ??= gateIn(tx, reader, async () => membership))
+  const files = projectFilesIn(tx, reader, gate)
+  const changedTeams = new Map<string, { id: string; before: Data }>()
+
+  let teams: ReturnType<typeof readTeams> | undefined
+  const teamsNow = () => (teams ??= readTeams())
+
+  async function readTeams() {
+    const { rows } = await tx.query<{ id: string; data: unknown }>('select id, data from workspace_records where account_id = $1 and collection = $2 and not deleted', [workspace, TEAMS])
+    const placeOf = placesOf(workspace).teams
+    return new Map(rows.flatMap(({ id, data }) => {
+      const place = placeOf(data)
+      return place ? [[id, place] as const] : []
+    }))
+  }
+
+  async function heldIn(field: 'team' | 'project', id: string) {
+    const { rows } = await tx.query<{ collection: string }>(
+      'select distinct collection from workspace_records where account_id = $1 and collection = any($2::text[]) and not deleted and data ->> $3::text = $4',
+      [workspace, [ISSUES_COLLECTION, PROJECTS], field, id],
+    )
+    return { issues: rows.some(row => row.collection === ISSUES_COLLECTION), projects: rows.some(row => row.collection === PROJECTS) }
+  }
+
+  async function mayRead({ m, stored, rev }: Asked) {
+    return !!stored && !!(await (await gate())?.filter([{ collection: m.collection, id: m.id, data: stored, rev, deleted: false }]))?.length
+  }
+
+  async function decisionOn(asked: Asked, isGone = false): Promise<Decision> {
+    const { m: { collection, id }, change, stored, rev } = asked
+    const holds = (field: 'team' | 'project') => (change.op === 'delete' && stored && !isGone ? heldIn(field, id) : HOLDS_NOTHING)
+    if (collection === PEOPLE_COLLECTION) return profileWrite(actor, id, stored, change)
+    if (collection === TEAMS) return teamWrite(actor, id, stored, change, await holds('team'))
+    if (collection === PROJECTS) return projectWrite(actor, stored && await files.seen(id, stored, rev), change, await teamsNow(), await holds('project'))
+    if (collection === FEED) return teamFeedWrite(actor, change, await mayRead(asked))
+    return viewWrite(actor, stored, change, await mayRead(asked))
+  }
+
+  const rule: Rule = async (m, { row, last, pending }) => {
+    if (!isRuled(m.collection)) return { m }
+    if (!row && (m.op !== 'put' || m.baseRev)) return { refused: 'not_found' }
+    const stored = row?.deleted ? await last() : row?.data ?? null
+    if (row && !stored) return { refused: 'not_found' }
+    const data = isData(m.data) ? m.data : null
+    const asked: Asked = { m, change: m.op === 'delete' ? REMOVES : { op: m.op, data: data ?? {} }, stored, rev: row?.rev ?? 0 }
+    if (row?.deleted) {
+      const removed = await decisionOn({ ...asked, change: REMOVES }, true)
+      if (removed.kind === 'refused') return { refused: removed.as === 'missing' ? 'not_found' : m.op === 'put' ? 'forbidden' : 'deleted' }
+      if (m.op !== 'put') return { refused: 'deleted' }
+    }
+    const decision = await decisionOn(asked)
+    if (decision.kind === 'refused') return { refused: decision.as === 'missing' ? 'not_found' : 'forbidden' }
+    if (m.op === 'delete' || !data) return { m }
+    if (m.collection === TEAMS && stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
+    if (m.collection === PROJECTS && stored && row) return files.kept(m, decision.fields, stored, row, pending)
+    return { m: { ...m, data: decision.fields } as Mutation }
+  }
+
+  async function writeEntries(clock: Clock, rights: Rights, results: readonly MutationResult[]) {
+    for (const result of results) {
+      const team = result.status === 'applied' ? changedTeams.get(result.mutationId) : undefined
+      const next = result.status === 'applied' ? result.record.data : null
+      if (!team || !next || !entersTeam(actor, team.before, next)) continue
+      const lines = (await readOne(tx, workspace, FEED, team.id))?.data?.['value']
+      const now = clock.now().getTime()
+      const line = { id: newId('ta', now), who: reader.person, text: 'joined the team', sub: next['name'], time: 'Now' }
+      const [written] = await applyBatch(tx, clock, FEED_RULES, rights, workspace, 'server:workspace', [{ mutationId: `workspace:joined:${newId('mut', now)}`, op: 'put', collection: FEED, id: team.id, data: { value: [line, ...(Array.isArray(lines) ? lines : [])] } }], 'workspace')
+      if (written?.status !== 'applied') throw new Error('The line of the Owner who joined a team was not written.')
+    }
+  }
+
+  return { rule, writeEntries }
+}

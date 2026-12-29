@@ -173,5 +173,8 @@
   "workspace/mutate.ts": {
     "`workspace:left:${newId('mut', clock.now().getTime())}`": [],
     "by.keyOf(m.mutationId)": ["mutationId"]
+  },
+  "workspace/placeWrites.ts": {
+    "`workspace:joined:${newId('mut', now)}`": []
   }
 }

@@ -138,7 +138,7 @@ type RememberedRow = {
   changed: string | null
 }
 
-type By = { keyOf: (mutationId: string) => string; rule: Rule }
+type By = { keyOf: (mutationId: string) => string; rule: Rule; afterMembers?: Rule }
 
 type PendingMutationRow = {
   mutationId: string
@@ -403,11 +403,12 @@ export async function applyBatch(
       return [...await stored, ...earlier()]
     }
     const lastData = async () => earlier().at(-1) ?? (await readLastData(tx, accountId, m.collection, [m.id])).get(m.id) ?? null
-    const ruled = by ? await by.rule(m, {
+    const known = (): Parameters<Rule>[1] => ({
       row: current && { data: current.data, rev: Number(current.rev), deleted: current.deleted },
       last: lastData,
       pending: pendingChanges.flatMap(({ appliedResult: { record } }) => (record.collection === m.collection && record.id === m.id ? [record] : [])),
-    }) : { m }
+    })
+    const ruled = by ? await by.rule(m, known()) : { m }
     const asked = 'm' in ruled ? ruled.m : m
     const again = origin === 'browser' && m.op === 'put' && current?.deleted && !closed ? await madeAgain(tx, accountId, asked, policy) : { m: asked, erased: null }
     const listed = origin === 'browser' && !closed && asksForMembers(again.m) ? await withMembers(again.m, {
@@ -420,8 +421,9 @@ export async function applyBatch(
         return people.filter(id => recordMap.get(recordKey(PEOPLE_COLLECTION, id))?.deleted ?? left.has(id))
       },
     }) : { m: again.m, staysOut: false }
-    const turnedAway = 'refused' in ruled ? { outcome: refused(ruled.refused) } : 'conflict' in ruled ? { outcome: currentConflict(m.collection, m.id) } : null
-    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide(listed.m, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut'))
+    const settled = by?.afterMembers && 'm' in ruled && !closed ? await by.afterMembers(listed.m, known()) : 'm' in ruled ? { m: listed.m } : ruled
+    const turnedAway = 'refused' in settled ? { outcome: refused(settled.refused) } : 'conflict' in settled ? { outcome: currentConflict(m.collection, m.id) } : null
+    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide('m' in settled ? settled.m : listed.m, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut'))
     const decision = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if ('outcome' in decision) {
       const outcome = decision.outcome
