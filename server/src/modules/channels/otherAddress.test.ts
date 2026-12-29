@@ -7,7 +7,7 @@ import { arrives, DAY, mailing, MINUTE } from './testing/mailing.ts'
 import { runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const OTHER = 'an@example.com'
-const told = (address: string) => `A reply from ${address} wasn’t taken, because Legan doesn’t know this address. Nothing has started. Send it again from an@khachhang.vn, or allow the address in Settings → Email.`
+const told = (address: string) => `A reply from ${address} wasn’t taken, because Legan doesn’t know this address. Nothing has started. Send it again from an@khachhang.vn, or allow the address in Legan under Bot settings, Email.`
 
 async function afterResult(t: TestContext) {
   const c = await mailing(t)
@@ -43,7 +43,7 @@ test('without a linked chat it is told by mail at the sign-in address', async t 
   s.platform.mail.sent.length = 0
   await arrives(s, 'm2', 'Thêm mục tiền cọc.', { from: OTHER, subject: 'Bí mật', to: address })
   await settleAll(s)
-  assert.deepEqual(s.platform.mail.sent.map((mail: MailMessage) => [mail.to, mail.text]), [['an@khachhang.vn', told(OTHER)]])
+  assert.deepEqual(s.platform.mail.sent.map((mail: MailMessage) => [mail.to, mail.text]), [['an@khachhang.vn', `${told(OTHER)}\n\nOpen Email: ${s.platform.config.taskOrigin}/app/bot/email`]])
   assert.doesNotMatch(JSON.stringify(s.platform.mail.sent), /Bí mật|tiền cọc/)
 })
 

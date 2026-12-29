@@ -1,6 +1,7 @@
 import type { AccountId, InboundId, Platform } from '../../platform/index.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { Channels } from './channel.ts'
+import { EMAIL_SETTINGS_PAGE } from './email/stranger.ts'
 import { tellKey } from './keys.ts'
 import { createSender } from './send.ts'
 import { recordOnce } from './store.ts'
@@ -26,8 +27,8 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
     const known = ways.map(way => (way.address === null ? null : way.adapter.columns(way.address).emailTo)).find(Boolean)
     const way = ways.toSorted((a, b) => Number(b.adapter.chats) - Number(a.adapter.chats)).find(one => one.address !== null)
     if (!way) return
-    const again = known ? `Send it again from ${known}, or allow the address in Settings → Email.` : 'Allow the address in Settings → Email, then send it again.'
-    const text = `A reply from ${from} wasn’t taken, because Legan doesn’t know this address. Nothing has started. ${again}`
+    const again = known ? `Send it again from ${known}, or allow the address in Legan under Bot settings, Email.` : 'Allow the address in Legan under Bot settings, Email, then send it again.'
+    const text = `A reply from ${from} wasn’t taken, because Legan doesn’t know this address. Nothing has started. ${again}${way.adapter.chats ? '' : `\n\nOpen Email: ${platform.config.taskOrigin}${EMAIL_SETTINGS_PAGE}`}`
     const result = await sender.send(tellKey(inboundId, 'not_taken'), { accountId, workItemId: null, channel: way.channel, address: way.address }, { text, files: [] }, 'outside', inboundId)
     log.info('channels.told', { inboundId, what: 'not_taken', result, accountId })
   })
