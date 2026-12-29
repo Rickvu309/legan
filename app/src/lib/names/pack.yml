@@ -1,0 +1,6 @@
+metadata:
+  purpose: A person's name where nobody typed one, from their mail address, and the first name that goes with a changed full name.
+layer: platform
+public: [index.ts]
+dependencies: []
+max_public_names: 2
