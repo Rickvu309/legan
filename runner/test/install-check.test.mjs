@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { faultOf } from '../install/check.mjs'
+import { faultOf, skippedOrFailed } from '../install/check.mjs'
 
 test('a check that ends well without its closing line did not run', t => {
   const dir = mkdtempSync(join(tmpdir(), 'legan-install-check-test-'))
@@ -24,4 +24,16 @@ test('both checks of a build end with the line the installer check waits for', (
   const asked = [...readFileSync(join(import.meta.dirname, '../install/check.mjs'), 'utf8').matchAll(/faultOf\(join\(import\.meta\.dirname, '(.+?)'\), '(.+?)'/g)]
   assert.deepEqual(asked.map(([, file]) => file), ['build-check.mjs', 'escape-check.mjs'])
   for (const [, file, closing] of asked) assert.ok(readFileSync(join(import.meta.dirname, '../install', file), 'utf8').includes(closing), file)
+})
+
+test('a sandbox test that was skipped, failed or never ran fails the check, and only a full count passes', () => {
+  const source = "import test from 'node:test'\ntest('one', async () => {})\ntest('two', WALL, async () => {})\n"
+  const ended = (...lines) => skippedOrFailed({ status: 0, signal: null, stdout: ['TAP version 13', ...lines, '1..2'].join('\n') }, source)
+  assert.deepEqual(ended('ok 1 - one', 'ok 2 - two'), { problems: [], passed: 2 })
+  assert.deepEqual(ended('ok 1 - one', 'ok 2 - two # SKIP needs a sandbox').problems, ['ok 2 - two # SKIP needs a sandbox', '1 of 2 tests passed'])
+  assert.deepEqual(ended('ok 1 - one').problems, ['1 of 2 tests passed'])
+  assert.deepEqual(skippedOrFailed({ status: 1, signal: null, stdout: 'ok 1 - one\nnot ok 2 - two' }, source).problems, ['not ok 2 - two', 'it ended with 1', '1 of 2 tests passed'])
+  assert.deepEqual(skippedOrFailed({ status: null, signal: 'SIGKILL', stdout: '' }, source).problems, ['it ended with SIGKILL', '0 of 2 tests passed'])
+  assert.deepEqual(skippedOrFailed({ status: 0, signal: null, stdout: '' }, '').problems, ['the file holds 0 tests, and this check expects 1'])
+  assert.deepEqual(skippedOrFailed({ status: 0, signal: null, stdout: 'ok 1 - one\nok 2 - two' }, source, 3).problems, ['the file holds 2 tests, and this check expects 3'])
 })
