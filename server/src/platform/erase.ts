@@ -151,7 +151,8 @@ export async function emptyRows(tx: Tx, { empties }: Pick<Plan, 'empties'>, who:
   return true
 }
 
-async function deleteRows(db: Db, plan: Plan, who: readonly unknown[]): Promise<Array<{ rule: FileRule; key: string }>> {
+async function deleteRows(db: Db, plan: Plan, who: readonly unknown[]): Promise<Array<{ rule: FileRule; key: string }> | null> {
+  let gaveUp = false
   return db.tx(async tx => {
     for (const lock of plan.locks) await tx.query(`${WHO} ${lock}`, who)
     const files: Array<{ rule: FileRule; key: string }> = []
@@ -160,7 +161,12 @@ async function deleteRows(db: Db, plan: Plan, who: readonly unknown[]): Promise<
       const { rows } = await tx.query<{ key: string | null }>(`${WHO} delete from ${table} where ${where}${rule ? ` returning ${rule.column} as key` : ''}`, who)
       if (rule) for (const key of new Set(rows.map(row => row.key))) if (key !== null) files.push({ rule, key })
     }
-    return files
+    if (await emptyRows(tx, plan, who)) return files
+    gaveUp = true
+    throw new Error('A row to empty is held by another writer.')
+  }).catch((error: unknown) => {
+    if (gaveUp) return null
+    throw error
   })
 }
 
@@ -220,9 +226,10 @@ export async function eraseAccount(platform: Pick<Platform, 'db' | 'files' | 'lo
     await closeAgain(platform.log, handles, accountId, tell, closing)
     const who = [accountId, [...new Set([...addresses, ...await addressesOf(db, plan, accountId)])]]
     step('deleting the rows')
-    for (const { rule, key } of await deleteRows(db, plan, who)) await removeFile(db, files, rule, key, who)
+    const removed = await deleteRows(db, plan, who)
+    for (const { rule, key } of removed ?? []) await removeFile(db, files, rule, key, who)
     step('deleting the files and looking for late writes')
-    await files.removeFolder(accountId)
+    if (removed) await files.removeFolder(accountId)
     await sleep(settleMs)
     if (!totalOf(await countAccount(platform, handles, accountId))) break
     if (pass === MAX_PASSES) throw new Error(`Something still writes for this account after ${MAX_PASSES} passes. Run the erase again.`)
