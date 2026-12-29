@@ -32,7 +32,7 @@ export const InboxUnreadOrder: Story = {
       notice('first', { line: 'First update', issue: 'ADV-79' }),
       notice('second', { line: 'Second update', issue: 'ADV-81' }),
       notice('waiting', { line: 'Needs a reply', issue: 'FIN-32', outcome: 'waiting_input' }),
-    ],
+    ].map((n, i) => ({ ...n, at: new Date(Date.now() - i * 60e3).toISOString() })),
   })) }),
   name: 'Unread first keeps the reading order until you return to the list',
   play: async ({ canvasElement }) => {
