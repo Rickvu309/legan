@@ -16,9 +16,9 @@ const SOON_MS = 3000
 export const RENEWS = [{}, { GROK_AUTH_EARLY_INVALIDATION_SECS: '0' }]
 export const [, ONLY_ENDED] = RENEWS
 const RULES = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
-const LAST_MS = 5 * 60_000
-const SLOW_MS = 4000
-const REST_MS = 16_000
+export const LAST_MS = 5 * 60_000
+export const SLOW_MS = 4000
+export const REST_MS = 16_000
 const WAIT_MS = 5000
 const SETTLE_MS = 10_000
 const CLOSED = 'http://127.0.0.1:9'
@@ -39,7 +39,7 @@ export function grokCheckEnv(scratch) {
   mkdirSync(home, { recursive: true, mode: 0o700 })
   return {
     ...openEnv(PROXIES), HOME: home, GROK_HOME: own, GROK_AUTH_PATH: grokSignIn(),
-    GROK_DISABLE_AUTOUPDATER: '1', GROK_WORKFLOWS: '0', GROK_TELEMETRY_ENABLED: '0', GROK_TELEMETRY_TRACE_UPLOAD: '0', GROK_FEEDBACK_ENABLED: '0', GROK_STORAGE_MODE: 'local', GROK_SESSION_REGISTRY: '0',
+    GROK_DISABLE_AUTOUPDATER: '1', GROK_FOLDER_TRUST: '1', GROK_WORKFLOWS: '0', GROK_TELEMETRY_ENABLED: '0', GROK_TELEMETRY_TRACE_UPLOAD: '0', GROK_FEEDBACK_ENABLED: '0', GROK_STORAGE_MODE: 'local', GROK_SESSION_REGISTRY: '0',
   }
 }
 

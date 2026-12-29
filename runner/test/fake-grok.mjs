@@ -38,6 +38,7 @@ if (first === 'models') {
 if (first === 'agent' && second === 'stdio') {
   note()
   let asked = 0
+  let renewing = null
   require('node:readline').createInterface({ input: process.stdin }).on('line', async line => {
     const { id, method, params } = JSON.parse(line)
     if (method === 'authenticate') {
@@ -55,8 +56,14 @@ if (first === 'agent' && second === 'stdio') {
     console.log(JSON.stringify({ jsonrpc: '2.0', method: 'made/up', params: {} }))
     while (plan.greets && fs.existsSync(plan.greets)) await new Promise(ok => setTimeout(ok, 25))
     if (plan.greets) note({ greeted: true })
+    if (plan.slowly) {
+      const { answerMs, renewMs, file } = plan.slowly
+      await new Promise(ok => setTimeout(ok, answerMs))
+      renewing = setTimeout(() => { fs.writeFileSync(file, 'whole'); note({ renewed: true }) }, renewMs)
+    }
     console.log(JSON.stringify(plan.greeting ? { jsonrpc: '2.0', id, result: { protocolVersion: 1, authMethods: plan.greeting.map(id => ({ id })) } } : { jsonrpc: '2.0', id, error: { code: -1, message: 'no' } }))
   }).on('close', () => setTimeout(() => {
+    clearTimeout(renewing)
     note({ ended: true })
     if (plan.leavesOpen) require('node:child_process').spawn('/bin/sleep', [String(plan.leavesOpen / 1000)], { detached: true, env: {}, stdio: ['ignore', 'inherit', 'inherit'] }).unref()
   }, plan.closesLate ?? 30))

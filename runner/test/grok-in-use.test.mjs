@@ -189,9 +189,51 @@ test('a question that is given up before the program has greeted lets it finish,
   rmSync(greets)
   await eventually(() => g.asks().some(({ greeted }) => greeted) && !alive(pid), 'its own end')
   writeFileSync(greets, '')
-  assert.equal((await g.known({ working: true, limitMs: 500, lateMs: 800 })).state, 'unclear')
+  assert.equal((await g.known({ working: true, limitMs: 500, lastMs: 800 })).state, 'unclear')
   const next = g.asks().at(-1).pid
   await eventually(() => !alive(next), 'the limit')
+})
+
+test('a question that was answered slowly keeps its input open until a renewal is over, whoever gives it up', UNIX, async t => {
+  const g = place(t)
+  g.release()
+  const file = join(g.dir, 'renewed')
+  const slowly = { answerMs: 500, renewMs: 900, file }
+  const times = { working: true, slowMs: 300, restMs: 1500 }
+  const renewed = async () => {
+    await eventually(() => g.asks().some(({ ended }) => ended) && !g.notes().length, 'its own end')
+    assert.equal(existsSync(file) && readFileSync(file, 'utf8'), 'whole')
+    rmSync(file)
+    rmSync(join(g.dir, 'grok.calls'))
+  }
+  g.plant({ slowly })
+  assert.equal((await g.known(times)).state, 'in')
+  await renewed()
+  assert.equal((await g.known({ ...times, limitMs: 800, closesMs: 200 })).state, 'unclear')
+  await renewed()
+  const stop = new AbortController()
+  const asked = g.known({ ...times, signal: stop.signal })
+  await eventually(() => g.asks().length, 'the program to start')
+  stop.abort()
+  assert.equal((await asked).state, 'unclear')
+  await renewed()
+  g.plant({})
+  const began = performance.now()
+  assert.equal((await g.known({ ...times, slowMs: 5000, restMs: 60_000 })).state, 'in')
+  assert.ok(performance.now() - began < 20_000, 'a quick answer waits for nothing')
+})
+
+test('a program that doesn’t end after its question is ended at the limit, and the next question waits for it', UNIX, async t => {
+  const g = place(t, { closesLate: 60_000 })
+  g.release()
+  const asks = more => g.known({ working: true, closesMs: 200, ...more })
+  assert.equal((await asks({ lastMs: 2500 })).state, 'unclear')
+  const [{ pid }] = g.asks()
+  assert.ok(alive(pid), 'it may still renew the sign-in')
+  g.plant({})
+  assert.deepEqual([(await asks({ limitMs: 500 })).state, g.asks().filter(({ authenticate, ended }) => !authenticate && !ended).length], ['busy', 1])
+  await eventually(() => !alive(pid) && !g.notes().length, 'the limit')
+  assert.equal((await asks({ closesMs: 20_000 })).state, 'in')
 })
 
 test('beside a run the list is asked first, one check at a time, and it ends by itself also when its runner is killed', UNIX, async t => {

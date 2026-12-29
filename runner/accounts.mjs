@@ -659,7 +659,7 @@ async function login(home, agent, options, commands, print) {
   const { name } = AGENTS[agent]
   const resolved = resolveCommand(commands[agent])
   mkdirSync(home.tasks, { recursive: true })
-  const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { cwd: home.tasks, stdio: 'inherit', shell: false })
+  const child = resolved && spawn(resolved.file, [...resolved.prefix, ...SIGN_IN[agent], ...options], { cwd: home.tasks, stdio: 'inherit', shell: false, ...(agent === 'grok' && { env: { ...process.env, GROK_FOLDER_TRUST: '1' } }) })
   const code = child ? await once(child, 'close').then(([exit]) => exit, () => null) : null
   if (code === null) {
     print(`${name} couldn't be started. Check that it is installed on this computer.`)

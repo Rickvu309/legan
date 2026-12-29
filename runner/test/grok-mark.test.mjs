@@ -34,9 +34,9 @@ function place(t, planned, times = {}) {
   const home = legan(join(dir, 'home'))
   home.writeConfig({ server: 'https://legan.test', machineId: 'mach_1', name: 'Desk', token: 'made-up-device-token' })
   const logged = []
-  const accounts = watchAccounts({ commands: { grok: grok.command }, home, log: line => logged.push(line), grokMs: { limitMs: 2500, againMs: 100, lookMs: 50, laterMs: 200, ...times } })
+  const accounts = watchAccounts({ commands: { grok: grok.command }, home, log: line => logged.push(line), grokMs: { limitMs: 2500, againMs: 100, restMs: 500, lookMs: 50, laterMs: 200, ...times } })
   const seal = value => `sealed ${value}`
-  return { ...grok, dir, home, accounts, logged, signIn, replace, calls, marks: (more = {}) => grokNamed({ command: grok.command, scratch: join(dir, 'scratch'), seal, limitMs: 2500, againMs: 100, ...more }) }
+  return { ...grok, dir, home, accounts, logged, signIn, replace, calls, marks: (more = {}) => grokNamed({ command: grok.command, scratch: join(dir, 'scratch'), seal, limitMs: 2500, againMs: 100, restMs: 500, ...more }) }
 }
 
 const filesIn = folder => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => readFileSync(join(entry.parentPath, entry.name), 'utf8')).join('\n')
@@ -399,7 +399,7 @@ test('rules of a company that arrive with the check are seen before they are cle
 
 test('a check whose end isn’t seen gives no mark, with or without rules of a company', UNIX, async t => {
   const g = place(t, { closesLate: 500 })
-  const asks = closesMs => g.marks({ working: true, closesMs })
+  const asks = closesMs => g.marks({ working: true, closesMs, lastMs: 500 })
   assert.equal((await asks(20_000)).mark, 'sealed ["grok","made-up-user","made-up-team"]')
   g.plant({ closesLate: 30_000 })
   assert.deepEqual(await asks(300), { state: 'unclear' })
