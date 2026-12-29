@@ -34,6 +34,10 @@ function caretAt(el: HTMLElement, offset: number) {
   getSelection()!.collapse(el.firstChild ?? el, offset)
 }
 
+const insertText = (text: string) => document.execCommand('insertText', false, text)
+
+const drawn = () => new Promise(resolve => requestAnimationFrame(resolve))
+
 const caret = () => {
   const s = getSelection()!
   return [s.anchorNode?.parentElement?.closest('[data-block]')?.getAttribute('data-block'), s.anchorOffset]
@@ -305,6 +309,7 @@ export const IndentSelectedCode: Story = {
   play: async ({ canvasElement }) => {
     const code = at(canvasElement, 'code')
     const plain = 'one\ntwo\n\nthree\nfour', moved = 'one\n  two\n\n  three\nfour'
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Bold' })).toBeEnabled())
     caretAt(code, 5)
     getSelection()!.extend(code.firstChild!, 15)
     await within(canvasElement).findByRole('button', { name: 'Ask Legan' })
@@ -337,7 +342,7 @@ export const UndoWithoutABar: Story = {
     await userEvent.keyboard('Notes{Enter}')
     await userEvent.keyboard('```')
     await waitFor(() => expect(shape()).toEqual([['p', 'Notes'], ['code', '']]))
-    await userEvent.keyboard('total')
+    insertText('total')
     await expect(shape()).toEqual([['p', 'Notes'], ['code', 'total']])
     const back = [
       [['p', 'Notes'], ['code', '']],
@@ -361,26 +366,27 @@ export const ComposingNothing: Story = {
   name: 'Document editor, a composition that is given up leaves no step to undo and keeps the redo',
   args: { initial: [{ id: 'a', type: 'p', text: '' }, { id: 'code', type: 'code', text: 'only' }] },
   play: async ({ canvasElement }) => {
-    const write = (el: HTMLElement, ...texts: string[]) => {
-      fireEvent.compositionStart(el)
+    const write = async (el: HTMLElement, ...texts: string[]) => {
+      await fireEvent.compositionStart(el)
       for (const text of texts) {
         el.textContent = text
         getSelection()!.collapse(el.firstChild ?? el, text.length)
-        fireEvent.input(el, { inputType: 'insertCompositionText', data: text, isComposing: true })
+        await fireEvent.input(el, { inputType: 'insertCompositionText', data: text, isComposing: true })
+        await drawn()
       }
-      fireEvent.compositionEnd(el)
+      await fireEvent.compositionEnd(el)
     }
     const text = at(canvasElement, 'a'), code = at(canvasElement, 'code')
     caretAt(text, 0)
     await userEvent.keyboard('x')
     await userEvent.keyboard('{Control>}z{/Control}')
     await waitFor(() => expect(text.textContent).toBe(''))
-    write(text, 'n', 'ni', '')
+    await write(text, 'n', 'ni', '')
     caretAt(code, 4)
-    write(code, 'only', 'onlyn', 'only')
+    await write(code, 'only', 'onlyn', 'only')
     await userEvent.keyboard('{Control>}y{/Control}')
     await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only']]))
-    write(code, 'onlyn', 'only你')
+    await write(code, 'onlyn', 'only你')
     await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only你']]))
     await userEvent.keyboard('{Control>}z{/Control}')
     await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only']]))

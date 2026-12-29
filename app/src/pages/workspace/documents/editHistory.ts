@@ -1,6 +1,6 @@
 type Typed = { id: string; text?: string; alt?: string; rows?: string[][] }
 
-type Step<B> = { blocks: B[]; place: string | null; at: number; composition: number | null; redo: B[][] }
+type Step<B> = { blocks: B[]; was: object | null; place: string | null; at: number; composition: number | null; redo: B[][] }
 
 export const TYPING_PAUSE_MS = 900
 const MOST_STEPS = 200
@@ -65,11 +65,11 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
       const goesOn = last && (at - last.at < TYPING_PAUSE_MS || (composition !== null && last.composition === composition))
       if (goesOn && place && last.place === place) {
         future = []
-        if (sameBlocks(last.blocks, after)) future = past.pop()!.redo
+        if (last.was && is && sameBlock(last.was, is)) future = past.pop()!.redo
         else Object.assign(last, { at, composition })
         return
       }
-      past.push({ blocks: before, place, at, composition, redo: future })
+      past.push({ blocks: before, was: place && was ? { ...was } : null, place, at, composition, redo: future })
       future = []
       if (past.length > MOST_STEPS) past.shift()
     },
@@ -80,7 +80,7 @@ export function createEditHistory<B extends Typed>(now: () => number = Date.now)
     },
     redo(current: B[]) {
       const forward = step(future, current)
-      if (forward) past.push({ blocks: current, place: null, at: now(), composition: null, redo: [] })
+      if (forward) past.push({ blocks: current, was: null, place: null, at: now(), composition: null, redo: [] })
       return forward
     },
   }

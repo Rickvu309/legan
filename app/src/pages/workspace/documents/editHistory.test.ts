@@ -117,3 +117,13 @@ test('one composition is one step, and the next one after a pause is another', (
   assert.equal(history.undo(steps[0]!)!.blocks, start)
   assert.equal(history.canUndo, false)
 })
+
+test('a key in a line reads the text from before the typing only once, at the start', () => {
+  let reads = 0
+  const history = createEditHistory<B>(() => 0)
+  const start: B[] = [{ id: 'a', type: 'p', get text() { reads++; return 'x' } }]
+  const first = typed(history, start, 'xy')
+  reads = 0
+  typed(history, first, 'xyz', 'xyzz')
+  assert.equal(reads, 0)
+})
