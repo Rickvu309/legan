@@ -29,7 +29,7 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   assert.deepEqual(given.map(run => [run.sessionId, run.agent]), [['turn_1', 'claude'], ['turn_2', 'claude']])
 })
 
-for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} a turn goes to the agent the person chose, and one that already waits or runs keeps the agent it was sent to`, async t => {
+for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} a waiting turn follows the person’s new choice and a running one stays with its agent`, async t => {
   t.after(() => Object.assign(AGENTS.codex.can, { botConversation: false }))
   Object.assign(AGENTS.codex.can, { botConversation: true })
   const s = await bench({ router })
@@ -45,20 +45,20 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   assert.deepEqual(await turns.choice(accountId), { agent: 'codex', routed: false })
   await turns.queue(accountId, 'turn_1')
   await turns.queue(accountId, 'turn_2')
-  assert.deepEqual([await row('turn_1'), await row('turn_2')], [all('claude', 'none'), all('codex', 'gpt-5.5')])
+  assert.deepEqual([await row('turn_1'), await row('turn_2')], [all('codex', 'gpt-5.5'), all('codex', 'gpt-5.5')])
   const given = await s.claim(desk)
   if (router) {
     assert.equal(given.length, 1)
     await s.finish(desk, given[0]!.id, given[0]!.leaseToken)
     given.push(...await s.claim(desk))
   }
-  assert.deepEqual(given.map(run => [run.sessionId, run.agent, run.prompt]), [['turn_1', 'claude', 'Answer this'], ['turn_2', 'codex', 'Answer this']])
+  assert.deepEqual(given.map(run => [run.sessionId, run.agent, run.prompt]), [['turn_1', 'codex', 'Answer this'], ['turn_2', 'codex', 'Answer this']])
   await s.set({ routes: { thread: { agent: 'claude', source: null, model: null } }, agent: 'codex' })
   await turns.queue(accountId, 'turn_2')
   assert.deepEqual(await row('turn_2'), all('codex', 'gpt-5.5'))
   for (const run of given.slice(router ? 1 : 0)) await s.finish(desk, run.id, run.leaseToken)
   await turns.queue(accountId, 'turn_3')
-  assert.deepEqual([heard, await row('turn_3')], [['turn_1 done claude', 'turn_2 done codex'], all('claude', 'none')])
+  assert.deepEqual([heard, await row('turn_3')], [['turn_1 done codex', 'turn_2 done codex'], all('claude', 'none')])
 })
 
 for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} a turn waits for the chosen agent and names it, while another one is ready`, async t => {
@@ -98,3 +98,63 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   assert.equal(await turns.queue(accountId, 'turn_1'), null)
   assert.deepEqual((await s.claim(desk)).map(run => run.agent), ['codex'])
 })
+
+for (const router of [true, false]) {
+  const how = router ? 'the rule on' : 'ROUTER=off'
+
+  test(`with ${how} only the person’s choice moves a waiting turn, and they can choose the first agent again`, async t => {
+    t.after(() => Object.assign(AGENTS.codex.can, { botConversation: false }))
+    Object.assign(AGENTS.codex.can, { botConversation: true })
+    const s = await bench({ router })
+    const { accountId } = s.person
+    const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+    const desk = await s.computer('Desk')
+    const queue = () => turns.queue(accountId, 'turn_1')
+    const agents = async () => (await s.platform.db.query<{ agent: string }>('select agent from runs_runs')).rows.map(row => row.agent)
+    await queue()
+    await s.poll(desk, [account('codex', MARK)], [], [CODEX])
+    assert.equal((await queue())?.agent, 'claude')
+    assert.deepEqual(await agents(), ['claude'])
+    await s.set({ agent: 'codex' })
+    assert.equal(await queue(), null)
+    assert.deepEqual(await agents(), ['codex'])
+    await s.set({ agent: 'claude' })
+    const laptop = await s.pair(accountId, 'Laptop')
+    assert.deepEqual(await s.poll(laptop, [account('claude', MARK)], [], [CLAUDE]), [])
+    assert.equal(await queue(), null)
+    assert.deepEqual(await agents(), ['claude'])
+  })
+
+  test(`with ${how} a choice changed before the claim is looked up again and answered once`, async t => {
+    t.after(() => Object.assign(AGENTS.codex.can, { botConversation: false }))
+    Object.assign(AGENTS.codex.can, { botConversation: true })
+    const s = await bench({ router })
+    const { accountId } = s.person
+    const heard: string[] = []
+    const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async (_tx, _id, _turn, _outcome, agent) => heard.push(agent) > 0 })
+    const desk = await s.computer('Desk', [account('claude', MARK), account('codex', 'e'.repeat(64))])
+    await turns.queue(accountId, 'turn_1')
+    await s.set({ agent: 'codex' })
+    const db = s.platform.db
+    const tx = db.tx.bind(db)
+    let moved = false
+    db.tx = fn => tx(inner => fn({
+      ...inner,
+      query: async (sql, params) => {
+        const result = await inner.query<never>(sql, params)
+        if (!moved && sql.includes('order by turn is null, work->')) {
+          moved = true
+          await turns.queue(accountId, 'turn_1')
+        }
+        return result
+      },
+    }))
+    assert.deepEqual((await s.claim(desk)).map(run => run.agent), [])
+    assert.ok(moved)
+    const given = await s.claim(desk)
+    assert.deepEqual(given.map(run => run.agent), ['codex'])
+    await s.finish(desk, given[0]!.id, given[0]!.leaseToken)
+    assert.deepEqual(heard, ['codex'])
+    assert.deepEqual(await s.claim(desk), [])
+  })
+}

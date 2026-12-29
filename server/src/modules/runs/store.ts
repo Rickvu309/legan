@@ -2818,8 +2818,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       )
       const placed = inserted ?? await one(
         tx,
-        `update runs_runs set model = $3, source = $4, source_label = $5, source_reason = $6, computer_reason = $7, bound = $8
-         where account_id = $1 and request_id = $2 and turn is not null and state = 'queued' and agent = $9 and (model, bound) is distinct from ($3::text, $8::jsonb) returning ${COLUMNS}`,
+        `update runs_runs set agent = $9, model = $3, source = $4, source_label = $5, source_reason = $6, computer_reason = $7, bound = $8
+         where account_id = $1 and request_id = $2 and turn is not null and state = 'queued'
+           and claimed_at is null and claimed_by is null and agent_session_id is null
+           and (agent, model, bound) is distinct from ($9::text, $3::text, $8::jsonb) returning ${COLUMNS}`,
         [accountId, turn, chosen?.model ?? null, ...choiceColumns(chosen), agent],
       )
       if (!placed) return
@@ -3201,8 +3203,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       if (mayClaim) {
         const { rows: queuedHere, known, looks, refused, closed, placed } = early && !unsent.rows.length && !held.rows.length ? early : await takeable(early?.known)
-        const looked = new Map(queuedHere.map(row => [row.id, JSON.stringify(row.bound)]))
-        const asLooked = (row: RunRow) => JSON.stringify(row.bound) === looked.get(row.id)
+        const looked = new Map(queuedHere.map(row => [row.id, { agent: row.agent, bound: JSON.stringify(row.bound) }]))
+        const asLooked = (row: RunRow) => {
+          const before = looked.get(row.id)
+          return before && (!row.turn || row.agent === before.agent) && JSON.stringify(row.bound) === before.bound
+        }
         const endings = await tx.query<RunRow>(`select ${COLUMNS} from runs_runs where id = any($1) and state = 'queued' order by n for update skip locked`, [refused.map(row => row.id)])
         for (const row of endings.rows) if (asLooked(row)) await endWithoutRunner(tx, row, hubRefusal(row.bound?.source) ?? (row.work ? removed : { reason: 'not_your_source', error: NOT_YOUR_SOURCE }))
         const limited = platform.config.router && placed.length > 0 ? known : null

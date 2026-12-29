@@ -21,7 +21,7 @@ for (const router of [true, false]) {
   test(`${name}: the Bot’s conversation is refused for Grok Build when it is sent, and Claude Code doesn’t get it`, async () => {
     const { s, beat } = await withGrok(router)
     await beat()
-    const choice = router ? { pick: { agent: 'grok' as const, chosen: true } } : { agent: 'grok' as const }
+    const choice = router ? { pick: { agent: 'grok' as const, chosen: true as const } } : { agent: 'grok' as const }
     await assert.rejects(s.start({ mode: 'chat', ...choice }), error => error instanceof HttpError && error.status === 422 && error.message === SAYS)
     assert.equal((await s.platform.db.query('select 1 from runs_runs')).rowCount, 0)
     assert.deepEqual((await beat()).map(given => given.agent), [])
