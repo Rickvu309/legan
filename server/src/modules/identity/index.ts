@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
-import { advanceReaders, memberships } from './memberships.ts'
+import { advanceReaders, holdAccount, memberships } from './memberships.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
@@ -621,9 +621,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     async membersIn(tx, workspace) {
       return (await tx.query<{ person: AccountId; role: Membership['role']; sole: boolean }>(`select m.person_id as person, m.role, ${IS_SOLE} as sole from identity_members m where m.account_id = $1 order by m.person_id`, [workspace])).rows
     },
-    async holdAccount(tx, person) {
-      return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0
-    },
+    holdAccount,
     advanceReaders,
     memberships,
     connection: rules.connection,

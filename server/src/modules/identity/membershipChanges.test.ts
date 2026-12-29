@@ -9,7 +9,6 @@ import { membersFor } from './testing/members.ts'
 
 async function studio(t: TestContext) {
   const { app, platform } = await testApp([identity])
-  t.after(() => platform.close())
   const { db } = platform
   const service = identity.start(platform, () => { throw new Error('Unexpected dependency') })
   const { accountId: owner, headers } = await testSignIn(app, platform)
@@ -21,7 +20,19 @@ async function studio(t: TestContext) {
   await members.allowSeveral()
   const read = (id: AccountId) => db.tx(tx => service.membershipIn(tx, { workspace: owner, person: id }))
   const actor = { workspace: owner, person: owner }
-  const woke: AccountId[] = []
+  const heard: string[] = []
+  let flushed = Promise.withResolvers<void>()
+  const stop = await db.listen('membership_test', value => {
+    if (value === 'flush') flushed.resolve()
+    else if (value) heard.push(value)
+  })
+  t.after(async () => { await stop(); await platform.close() })
+  const wakes = async () => {
+    flushed = Promise.withResolvers<void>()
+    await db.query("select pg_notify('membership_test', 'flush')")
+    await flushed.promise
+    return heard.splice(0)
+  }
   const seen: string[] = []
   const lockWorkspace = async (tx: Tx) => {
     await tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [owner])
@@ -35,7 +46,7 @@ async function studio(t: TestContext) {
     },
     async joined(_tx, reader, role) { seen.push(reader.person, role) },
     async leaving(_tx, reader, self) { seen.push(reader.person, self ? 'left' : 'removed') },
-    wake(workspace) { woke.push(workspace) },
+    async wake(tx, workspace) { await tx.query("select pg_notify('membership_test', $1)", [workspace]) },
   })
   const apply = (work: (tx: Tx) => Promise<{ kind: string }>, tx?: Tx) => {
     const run = async (q: Tx) => assert.equal((await work(q)).kind, 'allowed')
@@ -53,7 +64,7 @@ async function studio(t: TestContext) {
       assert.notEqual(after.get(id), before.get(id))
     }
   }
-  return { changes, actor, lockWorkspace, woke, seen, db, platform, members, owner, person, other, read, join, promote, leave, changed }
+  return { changes, actor, lockWorkspace, wakes, seen, db, platform, members, owner, person, other, read, join, promote, leave, changed }
 }
 
 test('joining gives the newcomer and every current member a fresh revision', async t => {
@@ -119,7 +130,7 @@ test('all three membership changes lock people in order before the workspace and
 })
 
 test('each change runs its effects for the right person and wakes the workspace only on commit', async t => {
-  const { owner, person, join, promote, leave, db, woke, seen, read } = await studio(t)
+  const { owner, person, join, promote, leave, db, wakes, seen, read } = await studio(t)
   for (const work of [join, promote, leave]) {
     const before = await read(person)
     await assert.rejects(db.tx(async tx => {
@@ -127,19 +138,19 @@ test('each change runs its effects for the right person and wakes the workspace 
       throw new Error('Roll back')
     }), /Roll back/)
     assert.deepEqual(await read(person), before)
-    assert.deepEqual(woke, [])
+    assert.deepEqual(await wakes(), [])
     seen.length = 0
     await db.tx(async tx => {
       await work(tx)
-      assert.deepEqual(woke, [])
+      assert.deepEqual(await wakes(), [])
     })
-    assert.deepEqual(woke.splice(0), [owner])
+    assert.deepEqual(await wakes(), [owner])
     assert.deepEqual(seen, work === join ? [person, 'Member'] : work === leave ? [person, 'removed'] : [])
   }
 })
 
 test('the Owner stays and a Member may leave but cannot grant a role', async t => {
-  const { owner, person, other, actor, changes, members, join, db, seen, woke } = await studio(t)
+  const { owner, person, other, actor, changes, members, join, db, seen, wakes } = await studio(t)
   await join()
   const reader = { workspace: owner, person }
   const before = await members.revisions()
@@ -155,7 +166,7 @@ test('the Owner stays and a Member may leave but cannot grant a role', async t =
     ]) assert.equal(decision.kind, 'refused')
   })
   assert.deepEqual(await members.revisions(), before)
-  assert.deepEqual(woke, [owner])
+  assert.deepEqual(await wakes(), [owner])
   assert.equal((await db.tx(tx => changes.leave(tx, reader, person))).kind, 'allowed')
   assert.deepEqual(seen, [person, 'Member', person, 'left'])
 })
@@ -201,4 +212,35 @@ test('only workspace creation and the membership functions write members in prod
     'modules/identity/memberships.ts insert into',
     'modules/identity/memberships.ts update',
   ])
+})
+
+test('keeping the same role succeeds without raising a revision or waking a reader', async t => {
+  const { db, actor, changes, members, join, person, owner, wakes } = await studio(t)
+  await join()
+  assert.deepEqual(await wakes(), [owner])
+  const before = await members.revisions()
+  assert.equal((await db.tx(tx => changes.setRole(tx, actor, person, 'Member'))).kind, 'allowed')
+  assert.deepEqual(await members.revisions(), before)
+  assert.deepEqual(await wakes(), [])
+})
+
+test('a joining account and its erasure finish in either order', async t => {
+  const { db, platform, person, other, actor, changes, join, read } = await studio(t)
+  const erase = 'delete from identity_accounts where id = $1'
+  let erased: Promise<unknown> | undefined
+  await db.tx(async tx => {
+    await join(tx)
+    erased = db.query(erase, [person])
+    await untilWaiting(platform, 1)
+  })
+  await erased
+  assert.equal(await read(person), null)
+  let joined: Promise<unknown> | undefined
+  await db.tx(async tx => {
+    await tx.query(erase, [other])
+    joined = db.tx(q => changes.join(q, actor, other, 'Member'))
+    await untilWaiting(platform, 1)
+  })
+  assert.deepEqual(await joined, { kind: 'refused', as: 'missing' })
+  assert.equal(await read(other), null)
 })

@@ -9,7 +9,7 @@ type Effects = {
   membershipWrite(actor: Reader & { role: Role | null; sole: boolean }, target: Member | null, role: Role | null): Decision
   joined(tx: Tx, reader: Reader, role: 'Admin' | 'Member'): Promise<void>
   leaving(tx: Tx, reader: Reader, self: boolean): Promise<void>
-  wake(workspace: AccountId): void
+  wake(tx: Tx, workspace: AccountId): Promise<void>
 }
 
 export async function advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]) {
@@ -20,6 +20,10 @@ export async function advanceReaders(tx: Tx, workspace: AccountId, people: reado
      on conflict (account_id, person_id) do update set revision = excluded.revision`,
     [workspace, people],
   )
+}
+
+export async function holdAccount(tx: Tx, person: AccountId) {
+  return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0
 }
 
 export function memberships(effects: Effects) {
@@ -43,6 +47,7 @@ export function memberships(effects: Effects) {
       await effects.leaving(tx, { workspace, person }, actor.person === person)
       await tx.query("delete from identity_members where account_id = $1 and person_id = $2 and role <> 'Owner'", [workspace, person])
     } else if (joining) {
+      if (!await holdAccount(tx, person)) return { kind: 'refused', as: 'missing' }
       await tx.query('insert into identity_members (account_id, person_id, role) values ($1,$2,$3)', [workspace, person, role])
       readers.push(person)
       await effects.joined(tx, { workspace, person }, role)
@@ -51,7 +56,7 @@ export function memberships(effects: Effects) {
       await tx.query('update identity_members set role = $3 where account_id = $1 and person_id = $2', [workspace, person, role])
     }
     await advanceReaders(tx, workspace, readers)
-    tx.afterCommit(() => effects.wake(workspace))
+    await effects.wake(tx, workspace)
     return decision
   }
 
