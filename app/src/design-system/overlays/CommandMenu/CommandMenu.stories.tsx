@@ -397,3 +397,39 @@ export const LongRowsWithLines: Story = {
     }
   },
 }
+
+const rest = () => new Promise(resolve => setTimeout(resolve, 900))
+
+export const KeysShowWhole: Story = {
+  name: 'The row chosen with the arrow keys shows its whole name, one hint at a time, and typing takes it away',
+  render: atPhoneWidth(LEASES.map(label => ({ id: label, label, icon: 'file' }))),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const tops = () => canvas.getAllByRole('option').map(row => row.getBoundingClientRect().top)
+    const hint = (label: string) => waitFor(() => {
+      const hints = screen.getAllByRole('tooltip')
+      expect(hints).toHaveLength(1)
+      expect(hints[0]).toHaveTextContent(label)
+    }, { timeout: 2000 })
+    const before = tops()
+    await userEvent.click(canvas.getByRole('combobox'))
+    await rest()
+    await expect(screen.queryByRole('tooltip'), 'no hint before a key is pressed').toBeNull()
+    await userEvent.keyboard('{ArrowDown}')
+    await hint(LEASES[1]!)
+    await expect(tops(), 'no row moves').toEqual(before)
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(screen.queryByRole('tooltip'), 'the next key takes the hint away').toBeNull()
+    await hint(LEASES[0]!)
+    await userEvent.keyboard('Open')
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    await rest()
+    await expect(screen.queryByRole('tooltip'), 'no hint after typing').toBeNull()
+    await userEvent.hover(canvas.getByText(LEASES[0]!))
+    await hint(LEASES[0]!)
+    await userEvent.keyboard('{ArrowDown}')
+    await hint(LEASES[1]!)
+    await rest()
+    await hint(LEASES[1]!)
+  },
+}
