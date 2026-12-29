@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
-import { agentIssue, sandboxStopped } from '../../lib/agent/fixes.ts'
+import { agentIssue } from '../../lib/agent/fixes.ts'
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
@@ -57,7 +57,7 @@ export function CopyChip({ text }: { text: string }) {
   )
 }
 
-const oldestFor = (id: AgentId, os: string | undefined) => agentIssue({ os: os ?? null, agents: { [id]: { version: null, state: 'outdated' } } }, id)!.needs
+const issueThere = (id: AgentId, os: string | undefined, state: 'outdated' | 'sandbox') => agentIssue({ os: os ?? null, agents: { [id]: { version: null, state } } }, id)!
 const run = (command: string) => <span className="pc-run"><CopyChip text={command} /></span>
 
 export function readiness(computer: Partial<Pick<Computer, 'agents' | 'os' | 'status'>>, id: AgentId, through?: Account, unused?: ReturnType<typeof unusedSignIn>): Readiness {
@@ -69,9 +69,9 @@ export function readiness(computer: Partial<Pick<Computer, 'agents' | 'os' | 'st
   if (!agent || agent.problem === 'missing') return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
   if (agent.problem === 'signed_out' && through?.own) return { ok: true, text: `${label} can use ${through.own.name}, and needs no sign-in for it.` }
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
-  if (agent.problem === 'outdated') return { ok: false, text: <>{installUrl ? `${label} needs an update.` : `${label} ${agent.version} is too old. Legan needs ${oldestFor(id, computer.os)} or newer.`} On that computer, run: {run(update)}</> }
+  if (agent.problem === 'outdated') return { ok: false, text: <>{installUrl ? `${label} needs an update.` : `${label} ${agent.version} is too old. Legan needs ${issueThere(id, computer.os, 'outdated').needs} or newer.`} On that computer, run: {run(update)}</> }
   if (agent.problem === 'unchecked') return { ok: false, text: `Legan couldn’t check the sign-in of ${label}.${computer.status === 'offline' ? '' : ' It will look again.'}` }
-  if (agent.problem === 'sandbox') return { ok: false, text: sandboxStopped(id, computer.os) }
+  if (agent.problem === 'sandbox') return { ok: false, text: issueThere(id, computer.os, 'sandbox').there! }
   const folder = agent.problem && folderWords(id, agent.problem)
   if (folder) return { ok: false, text: folder }
   if (agent.problem) return { ok: false, text: `${label} isn’t ready on that computer.` }

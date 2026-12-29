@@ -4,7 +4,7 @@ import { olderThan, oldestOf } from './minimum.ts'
 
 type AgentStep = { title: string; text: string; command?: string }
 
-type AgentProblem = { title: string; text: string; needs?: string; steps: AgentStep[] }
+type AgentProblem = { title: string; text: string; needs?: string; there?: string; steps: AgentStep[] }
 
 export const AGENT_STATE: Record<string, { label: string; tone: string }> = {
   ready: { label: 'Ready', tone: 'review' },
@@ -73,7 +73,7 @@ function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
 
 const needsCommands = (id: string) => can(id, 'builds') && !can(id, 'buildsWithoutCommands')
 
-export const sandboxStopped = (id: AgentId, os?: Os): string =>
+const sandboxStopped = (id: AgentId, os: Os): string =>
   `${AGENTS[id].label} can’t start its safety sandbox on that computer.${needsCommands(id) ? '' : ` To see what is missing, run ${leganCommand('status', os ?? '')} there.`}`
 
 export const sandboxRepair = (computer: Computer, agent?: AgentId): boolean =>
@@ -113,6 +113,7 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
   if (st.state === 'sandbox') return {
     title: a.sandboxTitle,
     text: sandboxText(c.os, a.label),
+    there: sandboxStopped(id, c.os),
     steps: [...agentSandboxSteps(c.os, id), check],
   }
   return null

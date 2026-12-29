@@ -8,6 +8,7 @@ type Help = 'sign_in' | 'fix_agent' | null
 type AccountView = {
   situation: Situation
   why: string | null
+  byItself: string | null
   tone: Tone
   state: string
   plan: string | null
@@ -66,7 +67,6 @@ function planName(plan: string | null | undefined): string | null {
   return plan?.split(/[\s_-]+/).filter(Boolean).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') || null
 }
 
-export const checksByItself = ({ name }: Pick<Computer, 'name'>): string => `Legan checks the sign-in on ${name} by itself.`
 const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. It updates by itself when it isn’t working, then its accounts show here.`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 
@@ -98,6 +98,7 @@ function unusedLine(account: AgentAccount, where: string, inList = false): strin
 export function accountView(computer: Seen & { inList?: boolean }, id: AgentId, account: AgentAccount | null, worksWith: string | null = null): AccountView {
   const situation = situationOf(computer, id, account)
   const why = account && situation === 'unnamed' ? unusedLine(account, computer.name, computer.inList) : null
+  const byItself = situation === 'unchecked' ? `Legan checks the sign-in on ${computer.name} by itself.` : null
   const lines: string[] = []
   let help: Help = FIXED_ON_AGENT.includes(situation) ? 'fix_agent' : null
   if (account) {
@@ -124,7 +125,7 @@ export function accountView(computer: Seen & { inList?: boolean }, id: AgentId, 
   }
   const connects = situation === 'different_sign_in' || situation === 'disconnected'
   const connected = !!account?.connectedAt && account.state !== 'disconnected'
-  return { situation, why, ...STATES[situation], plan: planName(account?.plan), lines, help, action: connects ? 'connect' : connected ? 'disconnect' : null }
+  return { situation, why, byItself, ...STATES[situation], plan: planName(account?.plan), lines, help, action: connects ? 'connect' : connected ? 'disconnect' : null }
 }
 
 type Held = { computer: Computer; account: AgentAccount }

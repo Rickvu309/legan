@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentIssue, sandboxSteps, sandboxStopped } from './fixes.ts'
+import { agentIssue, sandboxSteps } from './fixes.ts'
 
 const buildSteps = (os: string | null) => sandboxSteps({ os })
 const codexSteps = (os: string | null, commands?: boolean | null) => sandboxSteps({ os, commands }, true)
@@ -63,6 +63,7 @@ test('a Mac is told nothing about bubblewrap', () => {
 })
 
 test('an agent that its sandbox stops, and that has no steps in the app, names the command that says what is missing', () => {
-  assert.equal(sandboxStopped('grok', 'Ubuntu 24.04'), 'Grok Build can’t start its safety sandbox on that computer. To see what is missing, run ~/.legan/bin/legan status there.')
-  assert.equal(sandboxStopped('codex', 'Ubuntu 24.04'), 'Codex can’t start its safety sandbox on that computer.')
+  const there = (id: 'grok' | 'codex') => agentIssue({ os: 'Ubuntu 24.04', agents: { [id]: { version: null, state: 'sandbox' } } }, id)!.there
+  assert.equal(there('grok'), 'Grok Build can’t start its safety sandbox on that computer. To see what is missing, run ~/.legan/bin/legan status there.')
+  assert.equal(there('codex'), 'Codex can’t start its safety sandbox on that computer.')
 })
