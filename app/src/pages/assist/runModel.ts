@@ -1,4 +1,4 @@
-import { AGENT_IDS, knowsAgent, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
+import { firstAble, knowsAgent, mayPick, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
@@ -23,6 +23,9 @@ type RunModelInput = {
 
 type RunModelChoice = { agent: AgentId; model: string | null; from: 'session' | 'issue' | 'build' | 'work' | 'computer' }
 
+export const agentThere = (there: readonly AgentId[], agent: AgentId | undefined): AgentId =>
+  there.find(id => id === agent) ?? there.find(id => mayPick(id, 'documents')) ?? agent ?? firstAble('documents')
+
 const newerBuild = (issue: RunModelInput['issue'], last: Pick<SessionRun, 'startedAt'> | null | undefined) => (issue?.build && (!last || (issue.build.at ?? '') > (last.startedAt ?? '')) ? issue.build : null)
 
 export function pickFor({ issue = null, issueSession = null, pick = null }: Pick<RunModelInput, 'issue' | 'issueSession'> & { pick?: Touched | null }): SourcePick | null {
@@ -34,20 +37,20 @@ export function pickFor({ issue = null, issueSession = null, pick = null }: Pick
 
 const hubPicked = (record: RunRecord): boolean => !record?.requestedModel && isHubSource(record?.choice?.source)
 
-export function modelRan(run: Partial<Pick<SessionRun, 'model' | 'reason'>> | null | undefined, record: RunRecord): string | null {
+export function modelRan(run: Partial<Pick<SessionRun, 'agent' | 'model' | 'reason'>> | null | undefined, record: RunRecord): string | null {
   if (!run?.model || (hubPicked(record) && run.reason === 'hub_no_account')) return null
   const source = record?.choice?.source
-  return modelName(run.model) ?? (isHubSource(source) || isAddress(source) ? run.model : null)
+  return modelName(run.model, run.agent) ?? (isHubSource(source) || isAddress(source) ? run.model : null)
 }
 
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
   const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id) || (!!id && !knowsAgent(id))
-  const fallback = [target.agent].find(listed) ?? agentIds[0] ?? target.agent ?? AGENT_IDS[0]!
+  const fallback = [target.agent].find(listed) ?? agentThere(agentIds, target.agent)
   const known = (agent: AgentId, value: string | null | undefined): string | null => {
     if (!value) return null
     if (!knowsAgent(agent)) return value === 'default' ? null : value
     const models = modelsOf(target, agent)
-    const short = modelShortName(value)
+    const short = modelShortName(value, agent)
     return (models.find(m => m.value === value) ?? models.find(m => m.short === short))?.value ?? null
   }
   const usual = (agent: AgentId): string | null => known(agent, modelOf(target, agent).value)
@@ -86,8 +89,10 @@ export function sentModel({ target, agentIds }: { target: Target; agentIds: read
   return agentIds.includes(agent) && modelsOf(target, agent).some(m => m.value === runs.value) ? runs.value : null
 }
 
-export const onComputer = (there: readonly AgentId[], choice: { agent: AgentId; model: string | null }): { agent: AgentId; model: string | null } =>
-  !there.length || there.includes(choice.agent) || !knowsAgent(choice.agent) ? choice : { agent: there[0]!, model: null }
+export function onComputer(there: readonly AgentId[], choice: { agent: AgentId; model: string | null }): { agent: AgentId; model: string | null } {
+  const agent = knowsAgent(choice.agent) ? agentThere(there, choice.agent) : choice.agent
+  return agent === choice.agent ? choice : { agent, model: null }
+}
 
 export const picksModel = (agentIds: readonly AgentId[], agent: AgentId): boolean => knowsAgent(agent) && agentIds.includes(agent)
 export const needsSetup = (agentIds: readonly AgentId[]): boolean => !agentIds.some(knowsAgent)

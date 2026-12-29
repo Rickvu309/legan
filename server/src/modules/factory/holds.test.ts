@@ -10,6 +10,7 @@ import { giveDeskTo, somebodyElse } from './testing/twoPeople.ts'
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
 const GO_ON = 'The account’s limit was reached. Select Go on to start.'
+const NO_TIME = 'The account’s limit was reached, and Legan doesn’t know when it ends. Select Go on to start.'
 const TRIAL = 'One build goes first, to see if the account has room again.'
 
 const ordersOf = (specs: readonly RunSpec[]) => specs.map(orderIn)
@@ -107,14 +108,22 @@ test('when the build that tries meets the limit again, the rest wait for Go on, 
   assert.deepEqual([await s.claim(), await s.openHolds(), await s.waits(rest.slice(2))], [[], 1, ['reset']], 'the ended hold releases nothing more')
 })
 
-for (const [why, resetsIn] of [['has no reset time', null], ['resets in more than six hours', 6 * HOUR + 1]] as const) test(`a limit that ${why} waits for Go on from the start`, async () => {
+for (const [why, resetsIn, words] of [['has no reset time', null, NO_TIME], ['resets in more than six hours', 6 * HOUR + 1, GO_ON]] as const) test(`a limit that ${why} waits for Go on from the start, and says ${resetsIn === null ? 'that Legan doesn’t know when it ends' : 'only that it was reached'}`, async () => {
   const s = await holding()
   const { rest } = await s.limited(3, resetsIn === null ? undefined : s.inMs(resetsIn))
-  assert.deepEqual([await s.said(rest), await s.waits(rest)], [[GO_ON, GO_ON], ['go_on', 'go_on']])
+  assert.deepEqual([await s.said(rest), await s.waits(rest)], [[words, words], ['go_on', 'go_on']])
   await s.pass(8 * HOUR)
   assert.deepEqual(await s.claim(), [])
   await s.goOn((await s.holdOf(rest[0]!))!.id)
   assert.deepEqual(ordersOf(await s.claim()), rest.slice(0, 1))
+})
+
+test('when the build that tries meets a limit without a time, the rest say that Legan doesn’t know when it ends', async () => {
+  const s = await holding()
+  const { rest } = await s.limited(4, s.inMs(HOUR))
+  await s.pass(HOUR + 2 * MINUTE)
+  await s.stops(await s.first())
+  assert.deepEqual([await s.claim(), await s.said(rest.slice(1)), await s.waits(rest)], [[], [NO_TIME, NO_TIME], [null, 'go_on', 'go_on']])
 })
 
 test('a build that a person stops while it tries, or whose computer goes away, frees the next one and not all', async () => {

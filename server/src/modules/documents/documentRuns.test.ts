@@ -4,7 +4,7 @@ import JSZip from 'jszip'
 import { holdBack } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, type RunnerCommand } from '../machines/index.ts'
-import { type Agent, type RunView, type StartInput } from '../runs/index.ts'
+import { type RunView, type StartInput } from '../runs/index.ts'
 import type { VersionSummary } from './versions.ts'
 import { BODY, CLAUDE, DECK_JSON, liveDocuments, p, sessionOf, setup, startWork, TAB_A } from './testing/documents.ts'
 
@@ -57,7 +57,7 @@ test('Codex compares a report with its files by the rules Claude Code has, witho
     return ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
   }
   await poll()
-  const promptFor = async (agent: Agent, more: Sourced) => {
+  const promptFor = async (agent: keyof typeof marks, more: Sourced) => {
     const run = await s.runs.start(browser.accountId, { sessionId: `ses-${++asked}`, pick: { source: `${agent}/mark/${marks[agent]}`, model: null, machine: null }, message: 'Viết báo cáo', ...more })
     const spec = (await poll()).find(({ id }) => id === run.id)
     assert.equal(spec?.agent, agent)
