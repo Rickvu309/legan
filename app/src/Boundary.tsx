@@ -39,7 +39,7 @@ const PageSays = () => <CantShow title="This page can’t be shown" text="Open a
 
 export const PageCantShow = () => <Panel title=""><PageSays /></Panel>
 
-actions.PageBoundary = ({ at, children }) => <Boundary at={at} instead={<PageSays />}>{children}</Boundary>
+actions.PageBoundary = ({ at, panel, children }) => <Boundary at={at} instead={panel ? <PageCantShow /> : <PageSays />}>{children}</Boundary>
 
 function AppCantShow() {
   const theme = useTheme()
