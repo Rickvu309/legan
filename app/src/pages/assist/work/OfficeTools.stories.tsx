@@ -850,13 +850,16 @@ const outsideFile = (paid: boolean) => story(paid ? 'Issue, the cost is shown be
   await fill(form, 'Reader', VI_READER)
   await attach(form, 'Costs.xlsx')
   await userEvent.click(form.getByRole('button', { name: 'Start' }))
-  const retry = await within(canvasElement).findByRole('button', { name: `Run with ${name}` })
+  const refusedForm = () => within(within(canvasElement).getByRole('group', { name: MEMO }))
+  const button = { name: `Run with ${name}` }
+  const retry = await waitFor(() => refusedForm().getByRole('button', button))
   if (paid) {
-    const cost = within(canvasElement).getByText('Charged per use')
+    const cost = refusedForm().getByText('Charged per use')
     await expect(cost).toBeVisible()
     await expect(cost.parentElement).toHaveTextContent(`${name}, API key`)
     return
   }
+  await waitFor(() => expect(within(canvasElement.querySelector<HTMLElement>('.iss-activity .ses-card')!).getByRole('button', button)).toBeVisible())
   server.answer = accepts
   await userEvent.click(retry)
   await waitFor(() => expect(server.starts).toHaveLength(2))
