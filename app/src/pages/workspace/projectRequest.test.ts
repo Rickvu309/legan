@@ -22,14 +22,14 @@ test('Create with Legan asks before sending the whole project and closes only wh
     return true
   }, () => calls.push('closed'))
   assert.deepEqual(calls, [
-    'Send this project to Legan?', 'danger',
+    'Send this project to Legan?', 'neutral',
     [
       'Draft a project brief for Khởi động', 'Summary: Bàn giao', 'Description: Một\nHai', 'Team: Design',
       'Initiative: Growth', 'Status: In Progress', 'Priority: High', 'Lead: An', 'Members: An, Bình',
       'Start: 2026-03-01', 'Target: 2026-04-01', 'Labels: Mobile', 'Color: Teal', 'Sources: Plan',
       'Milestone: Sketch (2026-03-02)', 'Milestone: Review',
     ].join('\n'),
-    { type: 'team', team: 'team-a', sources: ['doc-a'] }, 'closed',
+    { type: 'new-project', team: 'team-a', sources: ['doc-a'] }, 'closed',
   ])
 })
 
