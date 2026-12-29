@@ -6,6 +6,8 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type MutationResult, type WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
+import { isOwn } from './own.ts'
+import { applyInParts } from './parts.ts'
 import { syncRead } from './read.ts'
 
 const VALUES = 'storeValues'
@@ -202,21 +204,23 @@ test('a change of one person is checked against their own record, not another’
 })
 
 test('an owner alone again gets the same bytes, and a person who returns finds their lists', async t => {
-  const { records, owner, member, members, join, storeLists, sync, ask } = await setup(t)
+  const { records, owner, member, members, join, store, storeLists, sync, ask } = await setup(t)
   await storeLists(owner)
   const answers = async () => {
     const page = await records.changesSince(owner.id, 0, { person: owner.id })
     assert.ok(!page.resync)
-    return { snapshot: await ask(owner, '/sync/snapshot'), changes: page.changes }
+    return { snapshot: await ask(owner, '/sync/snapshot'), changes: page.changes, pages: await sync(owner).changes() }
   }
   const before = await answers()
   assert.deepEqual(inOrder(before.changes), inOrder(listsOf(owner)))
   await join(member, 'Member')
   await storeLists(member)
+  const desk = { collection: 'computers', id: 'desk', data: { name: 'Desk' } }
+  await store(desk.collection, desk.id, desk.data, member)
   await members.leave(member.id)
   assert.deepEqual(await answers(), before)
   await join(member, 'Member')
-  assert.deepEqual(inOrder(await sync(member).snapshot()), inOrder(listsOf(member)))
+  assert.deepEqual(inOrder(await sync(member).snapshot()), inOrder([...listsOf(member), desk]))
 })
 
 test('one person alone gets the recorded answers, and each saved change adds one row', async t => {
@@ -418,4 +422,55 @@ test('a long batch of a person’s own lists is saved whole, and its repeat is k
   assert.deepEqual(new Set(statuses((await send(member, ...batch)).results)), new Set(['duplicate']))
   assert.equal((await sync(member).snapshot())[0]?.data?.['more'], 39)
   assert.deepEqual(await plainRows(), before)
+})
+
+test('a read for one person gives the plain ids, and an id with a person in it finds nothing', async t => {
+  const { records, owner, admin, member, everybodyJoins, storeLists, readerOf } = await setup(t)
+  await everybodyJoins()
+  await storeLists(owner, admin, member)
+  const page = await records.changesSince(owner.id, 0, { person: member.id })
+  assert.ok(!page.resync)
+  assert.deepEqual([inOrder((await records.snapshot(owner.id, member.id)).records), inOrder(page.changes)], [inOrder(listsOf(member)), inOrder(listsOf(member))])
+  for (const who of [owner, member]) {
+    const id = storedId('favorites', member)
+    assert.deepEqual(await records.list(readerOf(who), VALUES, { ids: [id] }), [], who.name)
+    assert.deepEqual(await records.past(readerOf(who), VALUES, id, ['value']), [], who.name)
+    assert.equal(isOwn({ collection: VALUES, id }, who.id), who === member)
+  }
+})
+
+test('a later state of an old list without a person does not stand before a person’s own', async t => {
+  const { records, member, everybodyJoins, store, readerOf } = await setup(t)
+  await everybodyJoins()
+  await store(VALUES, storedId('favorites', member), { value: 'own' }, member)
+  await store(...FAVORITES, { value: 'old' }, null, 2)
+  for (const options of [{}, { lastOnly: true }]) assert.deepEqual(await records.past(readerOf(member), ...FAVORITES, ['value'], options), [{ value: 'own' }])
+})
+
+test('a request is remembered under the id that was sent', async t => {
+  const { db, member, everybodyJoins, send } = await setup(t)
+  await everybodyJoins()
+  const marked = storedId('favorites', member)
+  const { results } = await send(member, put(member, FAVORITES), put(member, FAVORITES, { baseRev: 9 }), put(member, ['drafts', marked]))
+  assert.deepEqual(statuses(results), ['applied', 'conflict', 'refused:invalid_id'])
+  const { rows } = await db.query<{ status: string; id: string }>('select status, id from workspace_mutations order by status')
+  assert.deepEqual(rows, [{ status: 'applied', id: 'favorites' }, { status: 'conflict', id: 'favorites' }, { status: 'refused', id: marked }])
+})
+
+test('a long batch is cut by the size of a person’s own record, also when it is sent again', async t => {
+  const usual = { ...LIMITS }
+  t.after(() => void Object.assign(LIMITS, usual))
+  const { db, records, member, everybodyJoins, store, readerOf } = await setup(t)
+  await everybodyJoins()
+  await store(VALUES, storedId('favorites', member), { value: 'x'.repeat(15_000) }, member)
+  Object.assign(LIMITS, { recordBytes: 20_000, partBytes: 500_000, answerBytes: 2_000_000 })
+  const batch = Array.from({ length: 40 }, () => put(member, FAVORITES, { op: 'patch', data: {}, baseRev: 9 }))
+  const parts = async () => {
+    let count = 0
+    await applyInParts(db, new Map(), readerOf(member), batch, async () => (count++, []))
+    return count
+  }
+  assert.ok(await parts() > 1)
+  assert.deepEqual(new Set(statuses((await records.mutateInParts(readerOf(member), batch))!)), new Set(['conflict']))
+  assert.ok(await parts() > 1)
 })
