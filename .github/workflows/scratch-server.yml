@@ -1,0 +1,61 @@
+name: scratch-server
+on:
+  push:
+    branches: [remote/server-parts-try]
+permissions:
+  contents: read
+jobs:
+  part:
+    name: at once ${{ matrix.at }} (${{ matrix.turn }})
+    strategy:
+      fail-fast: false
+      matrix:
+        at: [3, 4, 5, 6]
+        turn: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile --cwd server
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo; nproc; free -m | sed -n 2p
+          head -1 /proc/stat > before; s=$(date +%s)
+          set +e; TRY_AT_ONCE=${{ matrix.at }} node server/scripts/test.mjs --shard 2/8 > out.txt 2>&1; code=$?
+          e=$(date +%s); head -1 /proc/stat > after
+          paste -d' ' before after | awk '{for(i=2;i<=9;i++){d[i]=$(i+11)-$i;t+=d[i]} printf "RESULT at ${{ matrix.at }} wall %d user %.0f%% sys %.0f%% idle %.0f%% iowait %.0f%% steal %.0f%%\n", '$((e-s))', d[2]*100/t, d[4]*100/t, d[5]*100/t, d[6]*100/t, d[9]*100/t}'
+          echo "RESULT code $code"; grep -E "^ℹ (tests|pass|fail|skipped)" out.txt; grep -E "^(✖|  ✖)" out.txt | head
+          grep -E "^ran " out.txt | sort -k2 -rn | head -5
+          exit $code
+  profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .node-version
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile --cwd server
+      - run: |
+          TRY_PROF=/tmp/prof node server/scripts/test.mjs src/modules/channels/pdf.test.ts src/modules/channels/namedDocuments.test.ts src/modules/documents/tools.test.ts > out.txt 2>&1 || true
+          grep -E "✔|✖" out.txt | sed -E 's/^ *//' | sed 's/^/TEST /' | cut -c1-160
+          cat > top.mjs <<'EOF'
+          import { readdirSync, readFileSync } from 'node:fs'
+          for (const name of readdirSync('/tmp/prof')) {
+            const p = JSON.parse(readFileSync('/tmp/prof/' + name, 'utf8'))
+            const by = new Map(p.nodes.map(n => [n.id, n])); const self = {}, file = {}; let all = 0
+            p.samples.forEach((id, i) => { const n = by.get(id), d = p.timeDeltas[i] / 1000; const f = n.callFrame; const w = f.url.replace(/.*\/(server|node_modules)\//, '$1/').replace(/\?.*/, ''); all += d; const k = `${f.functionName || '-'} ${w}:${f.lineNumber + 1}`; self[k] = (self[k] ?? 0) + d; file[w || f.functionName] = (file[w || f.functionName] ?? 0) + d })
+            if (all < 5000) continue
+            console.log('PROF', name, Math.round(all), 'ms')
+            for (const o of [file, self]) { for (const [k, v] of Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 22)) console.log('PROF  ', Math.round(v), k); console.log('PROF --') }
+          }
+          EOF
+          node top.mjs

@@ -9,7 +9,7 @@ const serverDir = join(import.meta.dirname, '..')
 const userArgs = process.argv.slice(2)
 const reporters = ['spec', join(import.meta.dirname, 'ran.mjs')].flatMap(name => [`--test-reporter=${name}`, '--test-reporter-destination=stdout'])
 const inPart = userArgs[0] === '--shard'
-const testArgs = ['--test', ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
+const testArgs = ['--test', ...(process.env.TRY_AT_ONCE ? ['--test-concurrency=' + process.env.TRY_AT_ONCE] : []), ...(process.env.TRY_PROF ? ['--cpu-prof', '--cpu-prof-dir=' + process.env.TRY_PROF] : []), ...reporters, ...(inPart ? filesOf(...userArgs.slice(1)) : userArgs.length > 0 ? userArgs : ['src/**/*.test.ts'])]
 const heavySlotScript = join(import.meta.dirname, '../../app/scripts/heavy-slot.mjs')
 const postgresWatcher = join(import.meta.dirname, '../src/platform/testing/postgres-watcher.ts')
 
