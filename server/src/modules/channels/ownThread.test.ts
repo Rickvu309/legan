@@ -78,3 +78,25 @@ test('a mail that answers a mail whose issue was deleted is a new issue, like an
   await c.post('m2', 'Xem kỹ khoản 4 giúp tôi.', { answers: idOf('m1') })
   assert.deepEqual((await c.s.records.list(c.accountId, 'issues')).filter(item => !item.deleted).map(item => item.id), ['ISS-2'])
 })
+
+const read = async (c: Awaited<ReturnType<typeof mailing>>) => (await c.s.platform.db.query<{ status: string }>("select status from channels_inbound where channel = 'email' order by seq")).rows.map(row => row.status)
+
+test('a mail that names itself as the one it answers is a new issue', async t => {
+  const c = await mailing(t)
+  assert.equal(await arrives(c.s, 'm1', 'Rà soát hợp đồng thuê.', { subject: SUBJECT, answers: idOf('m1') }), 202)
+  await settleAll(c.s)
+  assert.deepEqual([await read(c), await c.items()], [['processed'], ['ISS-1']])
+})
+
+test('two mails that each answer the other are both read, and the later one joins the first', async t => {
+  const c = await mailing(t)
+  assert.equal(await arrives(c.s, 'm1', 'Rà soát hợp đồng thuê.', { subject: SUBJECT, answers: idOf('m2') }), 202)
+  assert.equal(await arrives(c.s, 'm2', 'Xem kỹ khoản 4 giúp tôi.', { answers: idOf('m1') }), 202)
+  const later = "update channels_inbound set claimed_until = $1, attempts = 1 where source_id = $2"
+  await c.s.platform.db.query(later, [new Date(c.clock.now().getTime() + MINUTE), idOf('m2')])
+  await settleAll(c.s)
+  assert.deepEqual(await read(c), ['processed', 'accepted'])
+  c.clock.advance(2 * MINUTE)
+  await settleAll(c.s)
+  assert.deepEqual([await read(c), await c.items()], [['processed', 'processed'], ['ISS-1']])
+})

@@ -153,7 +153,7 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
 
       async continues(claim, _message, tx) {
         const { parsed } = claim.payload
-        return claim.kind === 'new' && parsed ? { continues: await issueOfOwnMail(tx ?? db, claim.accountId, parsed, clock.now()), instead: null } : NEW_REQUEST
+        return claim.kind === 'new' && parsed ? { continues: await issueOfOwnMail(tx ?? db, claim, parsed, clock.now()), instead: null } : NEW_REQUEST
       },
 
       columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
