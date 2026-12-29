@@ -77,6 +77,8 @@ const email = z
   .transform(value => nfc(value.trim()).toLowerCase())
   .pipe(z.email().max(254))
 
+const sendBody = z.object({ address: email, role: z.enum(['Admin', 'Member']) }).strict()
+const answerBody = z.object({ accept: z.boolean() }).strict()
 const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
 const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
 const workspaceName = z
@@ -196,9 +198,25 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
   return { accountId: account.id, cookie, headers: { ...headers, cookie } }
 }
 
+const invitationResult = (c: Context<Env>, status: string) => {
+  if (status === 'missing') return c.notFound()
+  if (status === 'forbidden') throw new HttpError(403, 'forbidden', 'Only the Owner and Admins can manage invitations.')
+  return c.json({ status }, 200, { 'cache-control': 'no-store' })
+}
+
 function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
   const { memberships, invitations, openInvitations } = invitationService(platform, address => email.safeParse(address).data)
+  let connected: ReturnType<typeof invitations> | undefined
+  const invitationLimit = async (tx: Tx, person: AccountId) => {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended('identity:inviter:' || $1, 0))", [person])
+    const now = clock.now().getTime()
+    const { rows } = await tx.query<{ sent_at: Date }>(
+      'select sent_at from identity_invitations where inviter = $1 and sent_at > $2 order by sent_at desc limit 30',
+      [person, new Date(now - HOUR)],
+    )
+    return retryAfter(rows.map(row => row.sent_at), [{ window: HOUR, max: 30 }], now)
+  }
   const rules = createSignInRule(platform)
   type CachedSession = SignInMade & { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
   const sessionCache = new Map<string, CachedSession>()
@@ -627,7 +645,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     holdAccount,
     advanceReaders,
     memberships,
-    invitations,
+    invitations(effects, name) {
+      connected = invitations(effects, name)
+      return connected
+    },
     connection: rules.connection,
     testSignIn,
     account: accountById,
@@ -651,6 +672,28 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       app.get('/members/invitations', async c => {
         const reader = await this.requireReader(c)
         return c.json({ invitations: await openInvitations(reader) }, 200, { 'cache-control': 'no-store' })
+      })
+      app.post('/members/invitations', async c => {
+        if (!connected) return c.notFound()
+        const { address, role } = sendBody.parse(await c.req.json())
+        const result = await connected.send(await this.requireReader(c), address, role, invitationLimit)
+        if (typeof result === 'string') return invitationResult(c, result)
+        const wait = result.retryAfter
+        return c.json({ error: { code: 'auth_rate_limited', message: `Too many invitations. Try again in ${wait} seconds.`, retryAfter: wait } }, 429, { 'retry-after': String(wait) })
+      })
+      app.delete('/members/invitations/:id', async c => {
+        if (!connected) return c.notFound()
+        return invitationResult(c, await connected.withdraw(await this.requireReader(c), c.req.param('id')))
+      })
+      app.get('/auth/invitations', async c => {
+        if (!connected) return c.notFound()
+        return c.json({ invitations: await connected.forPerson(await requireAccount(c)) }, 200, { 'cache-control': 'no-store' })
+      })
+      app.post('/auth/invitations/:id', async c => {
+        if (!connected) return c.notFound()
+        const person = await requireAccount(c)
+        const { accept } = answerBody.parse(await c.req.json())
+        return invitationResult(c, await connected.respond(person, c.req.param('id'), accept))
       })
       handover.routes(app)
     },
