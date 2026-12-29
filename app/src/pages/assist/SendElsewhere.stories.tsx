@@ -474,9 +474,9 @@ export const SendOutsideWorkPaid: Story = {
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
     await expect(await thread.findByRole('button', { name: outsideLabel() })).toBeVisible()
-    const cost = thread.getByText('Charged per use')
+    const cost = thread.getByText('Charged per use.')
     await expect(cost).toBeVisible()
-    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key`)
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, API key. Charged per use.`)
   },
 }
 
@@ -490,9 +490,9 @@ export const SendOutsideWorkGuest: Story = {
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
     const button = await thread.findByRole('button', { name: outsideLabel() })
-    const cost = thread.getByText('Its owner pays')
+    const cost = thread.getByText('Its owner pays.')
     await expect(cost).toBeVisible()
-    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, through Mira’s hub`)
+    await expect(cost.parentElement).toHaveTextContent(`${anyAgent('outsideText')}, through Mira’s hub. Its owner pays.`)
     await userEvent.click(button)
     const dialog = await screen.findByRole('dialog', { name: 'Use Mira’s hub?' })
     await expect(sent).toEqual([])

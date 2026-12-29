@@ -1,0 +1,7 @@
+metadata:
+  purpose: The one sentence about something an agent can't do yet and the agents that can, written once for every page that offers a choice of agents.
+layer: platform
+public: [notYet.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 3

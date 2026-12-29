@@ -43,10 +43,10 @@ export const firstShowing = <C extends Partial<Pick<Computer, 'agents' | 'os'>>>
 
 type SignedIn = Pick<Computer, 'id' | 'name' | 'status'> & { agents?: Computer['agents'] | undefined }
 
-export function unusedSignIn({ id: machine, name, status, agents = [] }: SignedIn, id: AgentId, accounts: readonly AgentAccount[]): { state: string; why: string } | null {
+export function unusedSignIn({ id: machine, name, status, agents = [] }: SignedIn, id: AgentId, accounts: readonly AgentAccount[]): { state: string; why: string; namesComputer: boolean } | null {
   const own = accounts.find(one => one.machine === machine && one.agent === id)
-  const { state, why } = accountView({ name, status, agents, lastSeenAt: null, updateAvailable: false }, id, own ?? null)
-  return why ? { state, why } : null
+  const { state, why } = accountView({ name, status, agents, inList: true, lastSeenAt: null, updateAvailable: false }, id, own ?? null)
+  return why ? { state, why, namesComputer: own?.method !== 'api_key' } : null
 }
 
 export function unreadyState(computer: Partial<Pick<Computer, 'agents' | 'os'>>, id: AgentId, unused: { state: string } | null): { tone: 'pending' | 'neutral'; state: string } {

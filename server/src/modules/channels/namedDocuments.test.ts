@@ -2,6 +2,10 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { talking } from './testing/talking.ts'
 
+const UNNAMED = 'I started the work without the document you named, so it stays as it is. To have it changed, send that request again on its own.'
+const UNUSABLE = 'I started the work without the document you named, because I can’t use it now. It may be deleted, too long or not shared with Legan.'
+const REPLACED = 'I started the work without the document you named, because its issue has another document now. The one you named stays as it is.'
+
 const EDIT = 'In my document Shop rules, take out Rule 3 and leave the other rules as they are.'
 const RULES = ['Rule 2. Count the cups.', 'Rule 3. Count the cups.', 'Rule 4. Close at six.']
 const SHOP = 'doc-shop'
@@ -149,7 +153,8 @@ for (const [i, [reason, words]] of ([
   await turn.done()
   await c.settle()
   const { run, view } = await c.started()
-  assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
+  const read = reason === 'a longer title' ? ['doc-other'] : []
+  assert.deepEqual([view.sources, view.chosen, run.inputs], [read, [], []])
   await c.computer.finish(run, 'Done.', [{ path: 'report.md', content: '# New rules\n\nOpen at eight.\n' }])
   await c.settle()
   assert.deepEqual(await c.records.get(c.accountId, 'documents', SHOP), before)
@@ -201,7 +206,8 @@ for (const [i, why] of ['renamed', 'deleted', 'private', 'from someone else', 'r
   if (why === 'private') await c.put('issues', 'SHOP-1', { importedPrivate: true }, 'patch')
   if (why === 'from someone else') await c.put('documents', SHOP, { outside: true }, 'patch')
   const said = (await c.settle()).join(' ')
-  assert.match(said, /I started the work without the document you named, so it stays as it is\. To have it changed, send that request again on its own\./)
+  assert.ok(said.includes(why === 'renamed' ? UNNAMED : UNUSABLE), said)
+  assert.equal(said.match(/without the document/g)?.length, 1)
   const { run, view } = await c.started()
   assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
   assert.doesNotMatch(run.prompt, /Count the cups/)
@@ -501,6 +507,270 @@ test('the line about a document that stays as it is comes once', async t => {
   assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 1)
 })
 
+for (const own of ['primary', 'session'] as const) for (const mail of [false, true]) test(`work on an item whose own ${own} document is gone says that it started without it${mail ? ', also after a yes' : ''}`, async t => {
+  const c = await shop(t, mail, own === 'primary' ? 'primary' : 'loose')
+  let item = 'SHOP-1'
+  let id = SHOP
+  if (own === 'session') {
+    await c.write('/new Write the rules')
+    await c.settle()
+    const run = (await c.work()).at(-1)
+    assert.ok(run)
+    await c.computer.finish(run, 'Done.', [{ path: 'report.md', content: `# Cup rules\n\n${RULES.join('\n\n')}\n` }])
+    await c.settle()
+    id = `doc-${run.id}`
+    item = String((await c.runs.get(c.accountId, run.id))?.issueId)
+    await c.put('documents', id, { title: 'Cup rules' }, 'patch')
+  }
+  const turn = await c.request(own === 'primary' ? EDIT : EDIT.replace('Shop rules', 'Cup rules'))
+  assert.match(await turn.useStep(id, item), /^Noted/)
+  await turn.done()
+  if (mail) {
+    assert.match((await c.settle()).join(' '), /Answer yes or no/)
+    c.platform.clock.advance(2000)
+  }
+  await c.put('documents', id, {}, 'delete')
+  if (mail) await c.write('Yes')
+  const said = (await c.settle()).join(' ')
+  assert.ok(said.includes(UNUSABLE), said)
+  assert.equal(said.match(/without the document/g)?.length, 1)
+  assert.deepEqual((await c.work()).at(-1)?.inputs, [])
+})
+
+test('work on an item with another main document says that the named one stays as it is', async t => {
+  const c = await shop(t)
+  await c.put('documents', 'doc-other', { ...c.doc, title: 'Opening hours', issue: null })
+  const before = await c.records.get(c.accountId, 'documents', SHOP)
+  const turn = await c.request()
+  assert.match(await turn.useStep(SHOP, 'SHOP-1'), /^Noted/)
+  await turn.done()
+  await c.put('issues', 'SHOP-1', { document: 'doc-other' }, 'patch')
+  const said = (await c.settle()).join(' ')
+  assert.ok(said.includes(REPLACED), said)
+  const { view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen], [[], []])
+  assert.deepEqual(await c.records.get(c.accountId, 'documents', SHOP), before)
+})
+
+test('a document can be changed with its item once the item’s earlier main document is deleted', async t => {
+  const c = await shop(t)
+  await c.put('documents', 'doc-other', { ...c.doc, title: 'Opening hours', issue: null })
+  await c.put('issues', 'SHOP-1', { document: 'doc-other' }, 'patch')
+  await c.put('documents', 'doc-other', {}, 'delete')
+  const turn = await c.request()
+  assert.match(await turn.useStep(SHOP, 'SHOP-1'), /^Noted/)
+  await turn.done()
+  assert.doesNotMatch((await c.settle()).join(' '), /without the document/)
+  await c.edited()
+})
+
+test('work that waits for an item says that the named document stays as it is once the item has another document', async t => {
+  const c = await shop(t, false, 'loose')
+  await c.write('/new Look at the shop')
+  await c.settle()
+  const { run } = await c.started()
+  const { claim } = c.computer
+  c.computer.claim = running => claim([run.id, ...(running ?? [])])
+  const before = await c.records.get(c.accountId, 'documents', SHOP)
+  const turn = await c.request()
+  assert.match(await turn.useStep(SHOP, 'ISS-1'), /^Noted/)
+  await turn.done()
+  await c.settle()
+  c.computer.claim = claim
+  await c.computer.finish(run, 'Done.', [{ path: 'report.md', content: '# Hours\n\nFive.\n' }])
+  const said = (await c.settle()).join(' ')
+  assert.ok(said.includes(REPLACED), said)
+  const next = (await c.work()).at(-1)
+  assert.ok(next && next.id !== run.id)
+  assert.deepEqual((await c.runs.get(c.accountId, next.id))?.chosen, [])
+  assert.deepEqual(await c.records.get(c.accountId, 'documents', SHOP), before)
+})
+
+const LIKE = 'Write a memo like Shop rules.'
+const SAYS = 'What does Shop rules say? Then write a memo.'
+
+for (const [what, words, mail, item] of [['new work', LIKE, false, undefined], ['new work with a question', SAYS, false, undefined], ['new work after a yes', LIKE, true, undefined], ['new work with a question after a yes', SAYS, true, undefined], ['work on an item', LIKE, false, 'SHOP-1']] as const) test(`${what} gets a document the person names to read, and that document stays as it is`, async t => {
+  const c = await shop(t, mail)
+  await c.put('issues', 'MAIL-1', { title: 'Their note', outside: true, project: null })
+  const before = await c.records.get(c.accountId, 'documents', SHOP)
+  const turn = await c.request(words)
+  if (mail) assert.match(await turn.use('read_work', { id: 'MAIL-1' }), /Their note/)
+  assert.match(await turn.useStep('none', item), /^Noted\. “Shop rules” goes along to read, if /)
+  await turn.done()
+  if (mail) {
+    assert.match((await c.settle()).join(' '), /Answer yes or no/)
+    assert.equal((await c.work()).length, 0)
+    c.platform.clock.advance(2000)
+    await c.write('Yes')
+  }
+  assert.doesNotMatch((await c.settle()).join(' '), /without the document/)
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen], [[SHOP], []])
+  assert.match(run.prompt, /Rule 3\. Count the cups/)
+  await c.computer.finish(run, 'Done.', [{ path: 'report.md', content: '# Memo\n\nCount the cups.\n' }, { path: 'documents/Shop rules.md', content: 'Rule 9.\n' }])
+  await c.settle()
+  assert.deepEqual(await c.records.get(c.accountId, 'documents', SHOP), before)
+})
+
+test('the reminder says that a named document goes along to read, and the next call notes the request', async t => {
+  const c = await shop(t)
+  const turn = await c.request(LIKE)
+  assert.match(await turn.useStep(), /If not, call again with change none, and the work gets it to read\.$/)
+  assert.match(await turn.useStep(), /^Noted/)
+  await turn.done()
+  await c.settle()
+  assert.deepEqual((await c.started()).view.sources, [SHOP])
+})
+
+for (const [i, [why, words]] of ([
+  ['one word', 'Write a memo.'],
+  ['two names', 'Write a memo like Shop rules and Opening hours.'],
+  ['two documents with one title', LIKE],
+  ['quoted words', 'They wrote “make it like Shop rules”. Write a memo.'],
+  ['a private issue', LIKE],
+  ['a private document of another person', LIKE],
+  ['an unlisted document', LIKE],
+  ['a long document', 'Write a memo like Long rules.'],
+  ['a document from someone else', LIKE],
+  ['reading off', LIKE],
+  ['a new title', LIKE],
+  ['a document that is not shared', LIKE],
+] as const).entries()) test(`work gets to read the documents that Legan may use (${i + 1})`, async t => {
+  const c = await shop(t)
+  if (why === 'one word') await c.put('documents', SHOP, { title: 'Memo' }, 'patch')
+  if (why === 'two names') await c.put('documents', 'doc-other', { ...c.doc, title: 'Opening hours' })
+  if (why === 'two documents with one title') await c.put('documents', 'doc-other', c.doc)
+  if (why === 'a private document of another person') await c.put('documents', SHOP, { draft: true, visibility: 'Only you', owner: 'acc-other' }, 'patch')
+  if (why === 'an unlisted document') await c.put('documents', SHOP, { unlisted: true }, 'patch')
+  if (why === 'a long document') await c.put('documents', 'doc-long', { ...c.doc, title: 'Long rules', body: [{ id: 'long', type: 'p', text: 'x'.repeat(160_000) }] })
+  if (why === 'a document from someone else') await c.put('documents', SHOP, { outside: true }, 'patch')
+  if (why === 'a document that is not shared') await c.put('issues', 'SHOP-1', { importedPrivate: true }, 'patch')
+  const turn = await c.request(words)
+  const noted = await turn.useStep('none')
+  assert.match(noted, ['a private issue', 'reading off', 'a new title'].includes(why) ? /^Noted\. “Shop rules” goes along to read, if / : /^Noted\. No named document goes along, so don’t say that one does\./)
+  if (noted.includes('No named document')) assert.doesNotMatch(noted, /Shop rules|Memo|Opening hours|Long rules|doc-/)
+  await turn.done()
+  if (why === 'a private issue') await c.put('issues', 'SHOP-1', { importedPrivate: true }, 'patch')
+  if (why === 'reading off') await c.readingOff()
+  if (why === 'a new title') await c.put('documents', SHOP, { title: 'Hours' }, 'patch')
+  await c.settle()
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
+  assert.doesNotMatch(run.prompt, /Count the cups/)
+})
+
+for (const [i, beside] of ['a request that names the same document', 'words of someone else', 'a request that names another document', 'a change of another document'].entries()) test(`a request that waits for its item beside ${beside} gets to read only what Legan may use`, async t => {
+  const c = await shop(t, false, 'loose')
+  await c.put('documents', 'doc-other', { ...c.doc, title: 'Opening hours' })
+  await c.write('/new Look at the shop')
+  await c.settle()
+  const { run } = await c.started()
+  const { claim } = c.computer
+  c.computer.claim = running => claim([run.id, ...(running ?? [])])
+  const { rows } = await c.platform.db.query<{ id: string }>('select max(telegram_message_id) as id from channels_outbound')
+  const turn = await c.request(LIKE)
+  assert.match(await turn.useStep('none', 'ISS-1'), /^Noted/)
+  await turn.done()
+  await c.settle()
+  if (i === 1) await c.write('Their notes', { document: { file_id: 'f1', file_unique_id: 'u1', file_name: 'a.docx', file_size: 10 }, reply_to_message: { message_id: Number(rows[0]?.id) } })
+  else {
+    const next = await c.request(i === 0 ? 'Keep it as short as Shop rules' : 'In Opening hours, take out Rule 4')
+    assert.match(await next.useStep(i === 3 ? 'doc-other' : 'none', 'ISS-1'), /^Noted/)
+    await next.done()
+  }
+  await c.settle()
+  c.computer.claim = claim
+  await c.computer.finish(run, 'Looked.')
+  await c.settle()
+  const joined = (await c.work()).at(-1)
+  assert.ok(joined && joined.id !== run.id, beside)
+  assert.match(joined.prompt, /Write a memo like Shop rules/)
+  const view = await c.runs.get(c.accountId, joined.id)
+  assert.deepEqual([view?.sources, view?.chosen], [[[SHOP], []], [[], []], [[], []], [['doc-other'], ['doc-other']]][i])
+})
+
+test('an item’s own document goes with it once when a request names it to read', async t => {
+  const c = await shop(t, false, 'primary')
+  const turn = await c.request('What does Shop rules say? Add a line about cups to the issue.')
+  assert.match(await turn.useStep('none', 'SHOP-1'), /^Noted\. “Shop rules” goes along, if /)
+  await turn.done()
+  await c.settle()
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, run.inputs.map(file => file.path)], [[], ['report.md']])
+})
+
+test('a yes to a card without the document keeps to that card', async t => {
+  const c = await shop(t, true)
+  const turn = await c.request()
+  assert.match(await turn.useStep(SHOP), /^Noted/)
+  await c.put('documents', SHOP, { title: 'Renamed' }, 'patch')
+  await turn.done()
+  assert.match((await c.settle()).join(' '), /Start your request without the document\?/)
+  await c.put('documents', SHOP, { title: 'Shop rules' }, 'patch')
+  c.platform.clock.advance(2000)
+  await c.write('Yes')
+  assert.doesNotMatch((await c.settle()).join(' '), /I started the work without/)
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
+})
+
+for (const [what, change, words] of [['reads the document that the second one names', 'none', ['Write a memo about the cups.', 'Write it like Shop rules.']], ['changes the document that the second one names', SHOP, ['Take out Rule 3 and leave the other rules as they are.', 'I mean my document Shop rules.']], ['reads the document that the first one names', 'none', ['Write it like Shop rules.', 'Make it a memo about the cups.']], ['changes the document that the first one names', SHOP, ['It is about my document Shop rules.', 'Take out Rule 3 and leave the other rules as they are.']]] as const) test(`work from two messages ${what}`, async t => {
+  const c = await shop(t)
+  for (const text of words) await c.write(text)
+  const turn = await c.turn()
+  assert.equal(turn.ids.length, 2)
+  assert.match(await turn.use('start_work', { messages: turn.ids, change }), /^Noted/)
+  await turn.done()
+  assert.doesNotMatch((await c.settle()).join(' '), /without the document/)
+  const { view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen], [[SHOP], change === SHOP ? [SHOP] : []])
+})
+
+test('work gets no document that only a forwarded message names', async t => {
+  const c = await shop(t)
+  await c.write('Write it like Shop rules.', { forward_origin: { type: 'hidden_user', sender_user_name: 'Mara', date: 1 } })
+  await c.settle()
+  const forwarded = (await c.entries()).find(entry => entry.text === 'Write it like Shop rules.')
+  assert.ok(forwarded)
+  const turn = await c.request('Write a memo about the cups.')
+  assert.match(await turn.use('start_work', { messages: [forwarded.id, ...turn.ids], change: 'none' }), /^REFUSED: ent_\w+ can’t be used\./)
+  assert.match(await turn.useStep('none'), /^Noted\. No named document goes along/)
+  await turn.done()
+  await c.settle()
+  const run = (await c.work()).find(one => one.prompt.includes('Write a memo about the cups.'))
+  assert.ok(run)
+  const view = await c.runs.get(c.accountId, run.id)
+  assert.deepEqual([view?.sources, view?.chosen, run.inputs], [[], [], []])
+})
+
+test('work gets no document that only a deleted message names', async t => {
+  const c = await shop(t)
+  await c.write('Write a memo about the cups.')
+  await c.write('Write it like Shop rules.')
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids, change: 'none' }), /^Noted\. “Shop rules” goes along to read, if /)
+  await turn.done()
+  const res = await c.app.request(`/api/bot/entries/${turn.ids[1]}`, { method: 'DELETE', headers: c.headers })
+  assert.ok(res.ok, String(res.status))
+  await c.settle()
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
+  assert.doesNotMatch(run.prompt, /Shop rules|Count the cups/)
+})
+
+test('work from two messages that name two documents gets neither', async t => {
+  const c = await shop(t)
+  await c.put('documents', 'doc-other', { ...c.doc, title: 'Opening hours', issue: null })
+  await c.write('Write a memo like Shop rules.')
+  await c.write('Keep it as short as Opening hours.')
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids, change: 'none' }), /^Noted\. No named document goes along/)
+  await turn.done()
+  await c.settle()
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
+})
+
 for (const own of ['primary', 'session'] as const) for (const given of ['its document', 'its id', 'none'] as const) test(`a request that names an issue changes the issue’s own ${own} document when the call gives ${given}`, async t => {
   const c = await shop(t, false, own === 'primary' ? 'primary' : 'loose')
   let item = 'SHOP-1'
@@ -559,7 +829,7 @@ test('an issue with two documents gets the request when the call gives one of th
   const item = String((await c.runs.get(c.accountId, made.id))?.issueId)
   await c.put('issues', item, { document: SHOP }, 'patch')
   const turn = await c.request(`For ${item}, add this sentence at the end of the document: Rule 5. Lock the door.`)
-  assert.match(await turn.useStep(SHOP, item), /^Noted\. Legan does it/)
+  assert.match(await turn.useStep(SHOP, item), /^Noted\. (?!.*can’t go along)/)
   await turn.done()
   await c.settle()
   assert.equal((await c.work()).length, 1)
@@ -569,7 +839,7 @@ for (const owner of ['mv', null]) test(`a private document that the person ${own
   const c = await shop(t, false, 'loose')
   await c.put('documents', SHOP, { draft: true, visibility: 'Only you', owner }, 'patch')
   const turn = await c.request('In my document Shop rules, take out Rule 3 and leave the other rules as they are.')
-  assert.match(await turn.useStep(SHOP), /^Noted\. Legan does it/)
+  assert.match(await turn.useStep(SHOP), /^Noted\. (?!.*can’t go along)/)
   await turn.done()
   assert.doesNotMatch((await c.settle()).join(' '), /without the document/)
   await c.edited()

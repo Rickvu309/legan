@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -73,6 +74,36 @@ test('the rerun state names only leaf tests that passed on the second attempt', 
   assert.deepEqual(passedOnRetry(state), [{ name: 'inner goes once', file: 'sub/b.test.mjs' }])
 })
 
+test('a test that passed in the first run is not shaky, whatever attempt its pass was saved with', () => {
+  const refusal = ['src/runnerRefusal.test.ts:143:5', { name: 'the runner reads the refusal of poll just over its limit, whether or not it says the length', children: [], passed_on_attempt: 1 }]
+  const news = ['src/modules/bot/live.test.ts:64:1', { name: 'a change to many entries at once tells the page one time to read again', children: [], passed_on_attempt: 1 }]
+  assert.deepEqual(passedOnRetry([Object.fromEntries([refusal]), Object.fromEntries([refusal, news])]).map(test => test.name), [news[1].name])
+})
+
+test('a test that starts a test run of its own makes no later file shaky, and the one that failed is still named', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'shaky-nested-'))
+  const write = (name, body) => writeFileSync(join(dir, name), `import test from 'node:test'\n${body}`)
+  write('a.test.mjs', `import { existsSync, writeFileSync } from 'node:fs'
+    test('goes once', () => { if (!existsSync('ran')) { writeFileSync('ran', ''); throw new Error('first') } })`)
+  write('b.test.mjs', `import { spawnSync } from 'node:child_process'
+    test('starts a run', () => { const { NODE_TEST_CONTEXT, ...env } = process.env; spawnSync(process.execPath, ['--test', 'inner.mjs'], { env }) })`)
+  write('inner.mjs', `test('inner', () => {})`)
+  write('c.test.mjs', `for (const n of [1, 2]) test('steady ' + n, () => {})`)
+  const noted = []
+  const attempt = async env => {
+    const { NODE_TEST_CONTEXT, ...clean } = env
+    const { status, stdout } = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=spec', 'a.test.mjs', 'b.test.mjs', 'c.test.mjs'], { cwd: dir, env: clean, encoding: 'utf8' })
+    return { ok: status === 0, ms: 1, output: stdout }
+  }
+  try {
+    const result = await rerunFailures({ lane: 'server', step: { name: 'nested', tests: 'server' }, env: { ...process.env, NODE_OPTIONS: '' }, attempt, note: record => noted.push(record) })
+    assert.equal(result.ok, true)
+    assert.deepEqual(noted, [{ lane: 'server', name: 'goes once', files: ['server/a.test.mjs'], error: 'Error: first' }])
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('shaky files from every lane are read once each, the last line winning', () => {
   const dir = mkdtempSync(join(tmpdir(), 'shaky-read-'))
   for (const [lane, records] of [['shaky-a11y-0', [story]], ['shaky-ui-0', [film, film]]]) {
@@ -105,6 +136,19 @@ test('the issue counts each name across runs, skips a run it has seen and drops 
   assert.deepEqual(dataOf('no data here'), { entries: {}, seen: {} })
 })
 
+test('an entry that names a test which never failed leaves the list, and a run that still sends one adds none', () => {
+  const now = new Date('2026-12-29T09:00:00Z')
+  const at = '2026-12-28T20:42:00.000Z'
+  const url = 'https://github.com/o/r/actions/runs/7'
+  const real = { lane: 'server', name: 'main records stop_failed once when closing raises an error', error: 'AssertionError: not equal' }
+  const never = { lane: 'server', name: 'the runner reads the refusal of poll just over its limit, whether or not it says the length', error: 'the first run\'s log names it' }
+  const listed = Object.fromEntries([real, never].map(({ lane, name, error }) => [`${lane} ${name}`, { lane, name, times: [{ at, url, pr: 5, own: false, error }] }]))
+  const list = dataOf(render({ entries: listed, seen: {} }))
+  assert.deepEqual(Object.values(list.entries).map(entry => entry.name), [real.name])
+  const again = merge(list, [{ artifact: 9, at, run: { url, pr: 6, at, records: [never, real].map(record => ({ ...record, own: false })) } }], now)
+  assert.deepEqual(Object.values(again.entries).map(({ name, times }) => [name, times.length]), [[real.name, 2]])
+})
+
 test('a merge group is judged by the pull request its queue ref names, like that pull request', () => {
   assert.equal(prOf({ GITHUB_EVENT_NAME: 'merge_group', GITHUB_REF: 'refs/heads/gh-readonly-queue/main/pr-634-445bb1cb0f6e2d1a' }), 634)
   assert.equal(prOf({ GITHUB_EVENT_NAME: 'pull_request', PR: '12' }), 12)
@@ -116,7 +160,7 @@ test('a merge group is judged by the pull request its queue ref names, like that
 test('the first failure of a test is read from the failing tests list, not the summary', () => {
   const output = ['✔ steady (1ms)', '✖ goes once (0.6ms)', 'ℹ tests 2', '', '✖ failing tests:', '', 'test at a.test.mjs:4:1', '✖ goes once (0.6ms)', '  Error: first', '      at TestContext'].join('\n')
   assert.equal(firstFailureOf(output, 'goes once'), 'Error: first')
-  assert.equal(firstFailureOf(output, 'missing'), 'the first run\'s log names it')
+  assert.match(firstFailureOf(output, 'missing'), /^it did not run the first time/)
   const colored = '\u001b[31m✖ goes once \u001b[90m(0.4ms)\u001b[39m\u001b[39m\r\n  Error: first in a terminal\r\n'
   assert.equal(firstFailureOf(colored, 'goes once'), 'Error: first in a terminal', 'Nx runs a task in a terminal, so its log is colored')
 })
