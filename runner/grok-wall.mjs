@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
@@ -7,8 +7,8 @@ import * as sandbox from './sandbox.mjs'
 
 const SHOWN_ON_MAC = false
 const MAC = process.platform === 'darwin'
-const KEPT = ['config.toml', 'limits.json', 'hooks']
-const EMPTY = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
+const MADE = ['config.toml', 'limits.json', 'hooks']
+const WRITABLE = ['home', 'tmp', 'sessions', 'logs']
 const INNER = 18080
 const TRIES = 200
 const PROXIES = /^(?:https?|all|no)_proxy$/i
@@ -50,13 +50,12 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   const ports = standIn === undefined ? own : [standIn]
   const program = whole(file)
   if (!program) throw new Error('Couldn’t start Grok Build: it isn’t installed on this computer in a way Legan can start.')
-  const kept = KEPT.map(name => join(home, name))
-  if (!kept.every(path => existsSync(path))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
+  if (!MADE.every(name => existsSync(join(home, name)))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
   if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')
-  for (const path of EMPTY.map(name => join(home, name))) {
-    rmSync(path, { recursive: true, force: true })
-    writeFileSync(path, '', { mode: 0o400, flag: 'wx' })
-    kept.push(path)
+  const writes = WRITABLE.map(name => join(landing(home), name))
+  for (const path of writes) {
+    mkdirSync(path, { recursive: true, mode: 0o700 })
+    if (landing(path) !== path) throw problem(`${NOT_STARTED} ${path} is a link. Remove it and start the work again.`, 'computer_folder')
   }
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
   const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
@@ -65,8 +64,8 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
     const ways = MAC ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
     const start = contained(`${ways}exec "$@"`, {
       words: [program, ...args],
-      folder, temp, ownHome: join(home, 'home'), writes: [home], kept, online: false, ports: [at, ...ports],
-      reads: [program, dirname(process.execPath), import.meta.dirname, others.GROK_AUTH_PATH, ...reads.map(path => landing(path))].filter(Boolean),
+      folder, temp, ownHome: join(home, 'home'), writes, online: false, ports: [at, ...ports],
+      reads: [landing(home), program, dirname(process.execPath), import.meta.dirname, others.GROK_AUTH_PATH, ...reads.map(path => landing(path))].filter(Boolean),
     })
     const address = `http://127.0.0.1:${at}`
     return {

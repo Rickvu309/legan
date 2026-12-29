@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { hash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { connect, createServer as plain } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -174,11 +174,12 @@ test('Grok Build doesn’t start on a Mac yet, nor where no sandbox starts, and 
   await assert.rejects(openGrokWall({}, { state, contained: () => assert.fail('nothing starts') }), { reason: 'sandbox_unavailable' })
 })
 
-test('on a Mac a run may reach only the ports it was given, and the places it keeps are read-only', () => {
-  const place = { folder: '/work', temp: '/t', ownHome: '/h', reads: [], writes: ['/home'], hidden: [], online: false }
-  const lines = macProfile({ ...place, kept: ['/home/config.toml'], ports: [4001, 4002] }).split('\n')
+test('on a Mac a run may reach only the ports it was given, and writes only where it may', () => {
+  const place = { folder: '/work', temp: '/t', ownHome: '/h', reads: ['/home'], writes: ['/home/sessions'], hidden: [], online: false }
+  const lines = macProfile({ ...place, ports: [4001, 4002] }).split('\n')
   assert.deepEqual(lines.filter(line => line.includes('localhost')), ['(allow network-outbound (remote ip "localhost:4001"))', '(allow network-outbound (remote ip "localhost:4002"))'])
-  assert.ok(lines.indexOf('(deny file-write* (subpath "/home/config.toml"))') > lines.findIndex(line => line.startsWith('(allow file-write*')))
+  const [writes] = lines.filter(line => line.startsWith('(allow file-write*'))
+  assert.ok(writes.includes('(subpath "/home/sessions")') && !writes.includes('(subpath "/home")') && lines.includes('(deny file-write*)'))
   assert.match(macProfile(place), /remote ip "localhost:\*"/)
 })
 
@@ -222,7 +223,7 @@ test('inside the wall Grok Build has its folder and its home, and can’t change
     const replace = path => tried(() => { fs.writeFileSync(path + '.new', 'changed'); fs.renameSync(path + '.new', path) })
     const kept = ${JSON.stringify(paths)}
     return { cwd: process.cwd(), args: process.argv.slice(2), own, closed, kept: [...kept.map(write), ...kept.slice(0, 2).map(replace), ...kept.map(path => tried(() => { fs.rmSync(path) })), tried(() => { fs.renameSync(${JSON.stringify(join(home, 'hooks'))}, ${JSON.stringify(join(home, 'old'))}) })],
-      sign: [write(${JSON.stringify(at('me/.grok/auth.json'))}), replace(${JSON.stringify(at('me/.grok/auth.json'))})], made: [write('b.txt'), write(${JSON.stringify(join(home, 'sessions.txt'))}), write(process.env.TMPDIR + '/c')] }`)
+      sign: [write(${JSON.stringify(at('me/.grok/auth.json'))}), replace(${JSON.stringify(at('me/.grok/auth.json'))})], made: [write('b.txt'), write(${JSON.stringify(join(home, 'sessions/a.txt'))}), write(process.env.TMPDIR + '/c')] }`)
   assert.deepEqual({ ...result, kept: [...new Set(result.kept)] }, { cwd: at('work'), args: ['--deny', "Read(it's * $HOME)"], own: ['yes', 'yes', 'yes'], closed: ['no', 'no', 'no'], kept: ['no'], sign: ['no', 'no'], made: ['yes', 'yes', 'yes'] })
   assert.equal(readFileSync(at('work/b.txt'), 'utf8'), 'changed')
   assert.equal(await run(`return fs.readFileSync(process.env.GROK_AUTH_PATH, 'utf8')`), 'me/.grok/auth.json')
@@ -230,23 +231,18 @@ test('inside the wall Grok Build has its folder and its home, and can’t change
   assert.ok(!existsSync(at('me/.grok/auth.json.new')))
 })
 
-test('a team’s policy can’t get into the home of a run while it runs', WALL, async t => {
+test('nothing can be added to the home of a run while it runs, whatever its name, and its records stay for the next', WALL, async t => {
   const { at, home, run } = await walled(t)
-  const names = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
-  writeFileSync(join(home, names[0]), 'left over')
-  const result = await run(`return ${JSON.stringify(names)}.map(name => process.env.GROK_HOME + '/' + name).map(path => [fs.readFileSync(path, 'utf8'), ...[
-    () => { fs.writeFileSync(path, 'x') }, () => { fs.appendFileSync(path, 'x') }, () => { fs.chmodSync(path, 0o600) }, () => { fs.writeFileSync(path + '.new', 'x'); fs.renameSync(path + '.new', path) }, () => { fs.renameSync(path, path + '.old') }, () => { fs.rmSync(path) }].map(tried)])`)
-  assert.deepEqual(result, names.map(() => ['', ...Array(6).fill('no')]))
-  for (const name of names) assert.equal(readFileSync(join(home, name), 'utf8'), '')
-  rmSync(join(home, names[0]))
-  symlinkSync(at('me/secret.txt'), join(home, names[0]))
-  rmSync(join(home, names[1]))
-  mkdirSync(join(home, names[1], 'deep'), { recursive: true })
-  writeFileSync(join(home, names[1], 'deep/one'), 'left over')
-  writeFileSync(join(home, 'sessions.txt'), 'a conversation that goes on')
-  assert.deepEqual(await run(`return [...${JSON.stringify(names)}, 'sessions.txt'].map(name => fs.readFileSync(process.env.GROK_HOME + '/' + name, 'utf8'))`), ['', '', '', 'a conversation that goes on'])
-  for (const name of names) assert.ok(lstatSync(join(home, name)).isFile())
-  assert.equal(readFileSync(at('me/secret.txt'), 'utf8'), 'me/secret.txt')
+  const names = ['requirements.toml', 'managed_config.toml', 'team_hooks.json', 'made-up-name', 'made-up-folder/one', 'staged/managed_config_refresh.json']
+  writeFileSync(join(home, names[0]), 'from before')
+  const result = await run(`fs.writeFileSync('new', 'x'); fs.writeFileSync(process.env.GROK_HOME + '/sessions/one', 'a conversation'); return ${JSON.stringify(names)}.map(name => process.env.GROK_HOME + '/' + name).map(path => [
+    () => { fs.writeFileSync(path, 'x') }, () => { fs.mkdirSync(path) }, () => { fs.symlinkSync('/tmp', path) }, () => { fs.renameSync('new', path) }, () => { fs.linkSync(process.env.TMPDIR, path) }, () => { fs.renameSync(path, path + '.old') }, () => { fs.rmSync(path) }].map(tried))`)
+  assert.deepEqual(result, names.map(() => Array(7).fill('no')))
+  assert.deepEqual(names.map(name => existsSync(join(home, name))), names.map((_, turn) => turn === 0))
+  assert.equal(await run(`return fs.readFileSync(process.env.GROK_HOME + '/sessions/one', 'utf8')`), 'a conversation')
+  rmSync(join(home, 'sessions'), { recursive: true })
+  symlinkSync(at('me'), join(home, 'sessions'))
+  await assert.rejects(run('return 1'), { reason: 'computer_folder' })
 })
 
 test('a start with a key of the person’s own is refused', WALL, async t => {
