@@ -39,11 +39,11 @@ test('“Stop” stops an answer that is being written', async t => {
   assert.deepEqual(await c.settle(), ['Stopped:\n• My answer to “What is due this week?”'])
 })
 
-test('“Stop” is a message like any other when there is nothing to stop', async t => {
+test('“Stop” when there is nothing to stop says so and starts nothing', async t => {
   const c = await talking(t)
   await c.write('Stop')
-  assert.deepEqual(await c.settle(), [])
-  assert.ok((await c.turn()).run.prompt.endsWith('Stop'))
+  assert.deepEqual(await c.settle(), ['Nothing I can stop from here was running. Send /now to see all your work.'])
+  assert.deepEqual([await c.items(), await c.computer.claim()], [[], []])
 })
 
 test('“Stop” as a reply to one message leaves the work going and is answered with what /stop does', async t => {

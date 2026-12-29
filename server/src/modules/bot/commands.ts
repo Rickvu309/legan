@@ -1,4 +1,4 @@
-import type { AccountId, Platform, Queryable, Tx } from '../../platform/index.ts'
+import type { AccountId, Platform, Tx } from '../../platform/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Pause } from './controls.ts'
 import { isClosedNow } from './hidden.ts'
@@ -39,12 +39,6 @@ const POINTS_AT_ONE = new Set(['it', 'this', 'that'])
 export const stopsOne = ({ name, rest }: Command): boolean => name === 'stop' && wordsIn(rest).some(word => POINTS_AT_ONE.has(word))
 
 export const WHAT_STOP_DOES = 'I haven’t stopped anything. Send /stop to stop my answer, the work you started here and your waiting messages. To stop one piece of work, open it in Legan.'
-
-export const isAnswering = async (db: Queryable, accountId: AccountId, now: Date): Promise<boolean> => (await db.query(
-  `select 1 from bot_turns where account_id = $1 and state in ('waiting', 'running')
-   union all select 1 from bot_entries where account_id = $1 and kind = 'question' and reason = 'step' and answered_at is null and expires_at > $2 limit 1`,
-  [accountId, now],
-)).rowCount > 0
 
 const HELP_LINES = (isOn: boolean, hasNotices: boolean): string[] => [
   isOn ? 'Ask me a question, or write what you need and I start work on it.' : 'Write what you need and I start work on it.',

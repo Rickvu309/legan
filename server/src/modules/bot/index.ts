@@ -9,7 +9,7 @@ import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import type { AgreedTitle } from './agreed.ts'
-import { commandIn, createCommands, isAnswering, stopsOne, WHAT_STOP_DOES, type StopWork } from './commands.ts'
+import { commandIn, createCommands, stopsOne, WHAT_STOP_DOES, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness, toTalk } from './computers.ts'
 import { conversationFiles } from './held.ts'
@@ -190,7 +190,7 @@ export const bot: Module<BotHandle> = {
       async route(accountId, typed, repliesTo = [], heard = null) {
         const command = commandIn(typed)
         if (command) return repliesTo.length && stopsOne(command) ? 'stop_told' : 'command'
-        if (isStopAlone(typed) && ((await isAnswering(db, accountId, clock.now())) || (await parts.canStop?.(accountId))) && !(await isAnswer({ db, work }, accountId, repliesTo, heard, clock.now()))) return repliesTo.length ? 'stop_told' : 'command'
+        if (isStopAlone(typed) && !(await isAnswer({ db, work }, accountId, repliesTo, heard, clock.now()))) return repliesTo.length ? 'stop_told' : 'command'
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
         const choice = await readyToTalk(accountId)
