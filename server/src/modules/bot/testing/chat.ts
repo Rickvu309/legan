@@ -93,7 +93,7 @@ export async function chat(t: TestContext, { ownRuns = false, ...options }: Test
     return { machineId, token, commands, beat: async () => void (await poll()), poll, report }
   }
   const take = (turnId: string) => db.tx(tx => handle.begin(tx, accountId, turnId))
-  const end = (turnId: string, outcome: Outcome) => db.tx(tx => handle.ended(tx, accountId, turnId, outcome))
+  const end = (turnId: string, outcome: Outcome) => db.tx(tx => handle.ended(tx, accountId, turnId, outcome, 'claude'))
   async function next(): Promise<{ id: string; prompt: string } | null> {
     queued.length = 0
     await handle.look()

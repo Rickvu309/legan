@@ -150,7 +150,7 @@ test('a turn of the conversation runs on the address its setting names, and says
   assert.deepEqual([job?.sessionId, job?.prompt, job?.agent, job?.source, job?.model], ['turn_1', 'Answer this', 'claude', 'src-one', 'big-model'])
   await s.finish(desk, job!.id, job!.leaseToken, GONE)
   assert.deepEqual([(await s.only()).state, ended.length], ['key_refused', 1])
-  assert.deepEqual(await turns.queue(accountId, 'turn_2'), { state: 'key_refused', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(accountId, 'turn_2'), { agent: 'claude', state: 'key_refused', computer: 'Desk' })
   assert.deepEqual(await s.jobs(desk, [KEY]), [])
   assert.equal(await turns.waits(accountId).then(waits => waits?.state), 'key_refused')
   await s.report(desk, [{ ...KEY, rev: 2 }])
@@ -754,7 +754,7 @@ test('with ROUTER=off the Bot’s conversation waits for the address its setting
   const s = await benchUsing('a saved setting')
   const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
   s.platform.config.router = false
-  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { state: 'sources_off', computer: 'Desk' })
+  assert.deepEqual(await turns.queue(s.person.accountId, 'turn_1'), { agent: 'claude', state: 'sources_off', computer: 'Desk' })
   assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
   s.platform.config.router = true
   assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)

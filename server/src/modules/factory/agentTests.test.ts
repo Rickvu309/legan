@@ -294,6 +294,17 @@ test('the agent tests for nobody else, and only where building is open', async (
   assert.equal(await t.now(), undefined)
 })
 
+test('a test keeps the model of Claude Code when the default agent, which can’t test, is closed to the person', async t => {
+  const b = await bench(1)
+  t.after(() => Object.assign(AGENTS.codex, { byChoice: false }))
+  Object.assign(AGENTS.codex, { byChoice: true })
+  await b.records.mutate(b.person.accountId, 'browser', [{ mutationId: 'default', op: 'put', collection: 'settings', id: 'computer', data: { agent: 'codex', models: { claude: 'opus' } } }])
+  b.platform.config.openAgents = async () => agent => agent !== 'codex'
+  assert.equal((await b.act('p1')).status, 200)
+  const run = await b.claimed()
+  assert.deepEqual([run.agent, run.model], ['claude', 'opus'])
+})
+
 test('it never tests with an agent that a person has to choose', async t => {
   const b = await bench(1)
   t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))

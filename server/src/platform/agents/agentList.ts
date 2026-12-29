@@ -31,12 +31,14 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     oldestOnMac: '2.1.319',
     oldestBuilder: '2.1.341',
     runsFrom: '0.2.30',
+    modesFrom: '0.2.40',
     buildsFrom: null,
     updateCommand: 'npm install -g @anthropic-ai/claude-code@latest',
     planSignIn: { method: 'claude.ai', label: 'Claude account' },
     models: 'any',
     tokens: 'by_model',
     toolPrefix: 'mcp__legan__',
+    searchesTools: false,
     picturesAtOnce: null,
     addressTells: true,
     needsFingerprint: false,
@@ -68,12 +70,14 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     oldestOnMac: '0.156.0',
     oldestBuilder: null,
     runsFrom: '0.2.34',
+    modesFrom: '0.2.40',
     buildsFrom: null,
     updateCommand: 'npm install -g @openai/codex@latest',
     planSignIn: { method: 'chatgpt', label: 'ChatGPT account' },
     models: 'reported',
     tokens: 'in_one_sum',
     toolPrefix: null,
+    searchesTools: false,
     picturesAtOnce: null,
     addressTells: false,
     needsFingerprint: false,
@@ -105,12 +109,14 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     oldestOnMac: '1.0.121',
     oldestBuilder: null,
     runsFrom: GROK_FROM,
+    modesFrom: GROK_FROM,
     buildsFrom: GROK_FROM,
     updateCommand: 'grok update',
     planSignIn: { method: 'grok.com', label: 'grok.com account' },
     models: 'reported',
     tokens: 'of_one_run',
     toolPrefix: 'legan__',
+    searchesTools: true,
     picturesAtOnce: 5,
     addressTells: false,
     needsFingerprint: true,
@@ -126,8 +132,8 @@ export const can = (agent: string | null | undefined, ability: AgentAbility): bo
 
 export const nameOf = (agent: string): string => listed(agent)?.name ?? agent
 
-export function namesOf(ability: AgentAbility): string {
-  const names = AGENT_IDS.filter(id => can(id, ability)).map(nameOf)
+export function namesOf(ability: AgentAbility, except: AgentId | null = null): string {
+  const names = AGENT_IDS.filter(id => id !== except && can(id, ability)).map(nameOf)
   return [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' or ')
 }
 
