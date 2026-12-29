@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
 import { ApiError } from './api.ts'
 import { ASIDE, LEFT_PREFIX, createSaver } from './documents.ts'
 import type { SaveEvent, SaveInput, SaverClient } from './documents.ts'
@@ -119,9 +120,14 @@ test('words typed beside a picture that the server refuses stay on the device wi
   assert.deepEqual(next.events.map(e => [e.status, e.title, (e.error as Error)?.message]), [['error', 'Plan', sentence]])
   await next.saver.hide(true)
   assert.equal(next.calls.length, 0)
+  const notice = next.events[0]!
+  assert.deepEqual([notice.signal?.aborted, next.timers.size], [false, 0])
   next.edit({ body: typed.slice(0, 1) })
-  await next.saver.flush('d')
+  assert.equal(notice.signal?.aborted, true)
+  Array.from(next.timers, fire => (fire as () => void)())
+  await setImmediate()
   assert.deepEqual(next.calls.map(call => call.body), [typed.slice(0, 1)])
+  assert.equal(next.saver.state('d').state, 'saved')
 })
 
 test('another tab and the other address keep refused text without sending it', async () => {
