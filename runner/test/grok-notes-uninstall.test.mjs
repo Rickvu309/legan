@@ -8,7 +8,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { grokState, grokUse } from '../grok-account.mjs'
-import { takeUse } from '../in-use.mjs'
+import { dropUse, takeUse } from '../in-use.mjs'
 import { fakeGrok } from './fake-grok.mjs'
 import { eventually } from './harness.mjs'
 
@@ -29,8 +29,10 @@ setInterval(() => {}, 1000)`], { stdio: ['ignore', 'pipe', 'inherit'] })
   holder.kill('SIGKILL')
   await once(holder, 'close')
   await eventually(() => { uninstalls(); return !existsSync(notes) }, 'the note and its folders to go')
-  assert.equal(await takeUse(use, randomUUID()), null)
-  assert.equal(readdirSync(use.folder).length, 1)
+  const next = randomUUID()
+  assert.equal(await takeUse(use, next), null)
+  assert.deepEqual(readdirSync(use.folder), [next])
+  dropUse(use, next)
 })
 
 test('uninstall removes the folder of a check that has ended', NEEDS, async () => {
