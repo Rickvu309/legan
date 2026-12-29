@@ -4,7 +4,7 @@ import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
 import { documentWritesIn } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
 import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceRecord } from './index.ts'
-import { isItem, itemWritesIn } from './itemWrites.ts'
+import { isItem, itemWritesIn, webAfterEdit } from './itemWrites.ts'
 import { applyMutations, lockAccount } from './mutate.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
@@ -68,13 +68,16 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const { workspace } = reader
   await lockAccount(tx, workspace)
   const membership = await people.membershipIn(tx, reader)
+  const policies = new Map(rules)
   const apply = async (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => {
-    const results = await applyMutations(tx, clock, rules, people, workspace, 'browser', mutations, onDeleted, by)
+    const results = await applyMutations(tx, clock, policies, people, workspace, 'browser', mutations, onDeleted, by)
     await noteLinked(tx, workspace, files, results)
     return results
   }
   if (membership && soleOwner(membership)) return apply(sent)
 
+  const issues = rules.get(ISSUES_COLLECTION)
+  if (issues) policies.set(ISSUES_COLLECTION, { ...issues, rewrite: webAfterEdit(reader) })
   const role = membership?.role
   const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
   const allowed = sent.filter(mayWrite)

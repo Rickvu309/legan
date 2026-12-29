@@ -101,8 +101,8 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
   )
 
   app.post('/issues/:id/web', async c => {
-    const accountId = await requireAccount(c)
-    return c.json({ issue: await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())) })
+    const reader = await requireReader(c)
+    return c.json({ issue: await ws.allowWeb(reader, c.req.param('id'), WebBody.parse(await c.req.json())) })
   })
 
   app.get('/sync/stream', async c => {

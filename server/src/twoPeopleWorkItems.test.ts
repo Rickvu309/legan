@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { MutationResult } from './modules/workspace/index.ts'
 import type { Person } from './testing/addresses.ts'
-import { waitsFor } from './testing/twoPeople.ts'
 import { names, workItems, type Data } from './testing/workItems.ts'
 
 const s = await workItems()
@@ -267,7 +266,7 @@ for (const way of s.ways) {
   })
 }
 
-test('W3a the switch of a work item for the web is set by who may read it, and answers like one that is not there', async t => {
+test('W3a the switch of a work item for the web is set by who may read it, and answers like one that is not there', async () => {
   const found: string[] = []
   for (const who of everyone) if ((await who.ask('POST', web(await holds({ team: 'quiet', outside: true })))).status === 200) found.push(who.name)
   const closed = await holds({ team: 'quiet', outside: true })
@@ -276,7 +275,7 @@ test('W3a the switch of a work item for the web is set by who may read it, and a
     const { status, text } = await who.ask('POST', web(id))
     answers.push(`${status} ${text.includes('not_found')}`)
   }
-  await waitsFor(t, 'W3 and the door', async () => assert.deepEqual([found, [...new Set(answers)]], [names(team), ['404 true']]))
+  assert.deepEqual([found, [...new Set(answers)]], [names(team), ['404 true']])
 })
 
 test('the writer creates the item and the creator stays the same', async () => {
@@ -340,3 +339,62 @@ test('a deleted team and a missing team give the same answer to a change', async
   const [gone, missing] = answers.map(answer => ({ ...answer, mutationId: '' }))
   assert.deepEqual(gone, missing)
 })
+
+test('the web switch names the reader who set it and guests can neither set nor clear it', async () => {
+  const id = await holds({ team: 'studio', project: 'launch', outside: true })
+  const gone = await store('issues', await holds({ team: 'studio', outside: true }), null)
+  const ask = (who: Person, allowed: boolean, target = id, requestId = next('web')) => who.ask('POST', { path: web(target).path, body: { requestId, allowed } })
+  for (const allowed of [true, false]) {
+    const missing = await ask(member, allowed, 'nowhere')
+    assert.equal(missing.status, 404)
+    assert.equal((await ask(member, allowed, gone)).text, missing.text)
+    assert.equal((await ask(guest, allowed)).status, 404)
+  }
+  const requestId = next('same')
+  for (const who of [member, owner]) {
+    const answer = await ask(who, true, id, requestId)
+    assert.equal(answer.status, 200)
+    const value = (await stored('issues', id))?.data['web']
+    assert.equal((value as { by: string }).by, who === owner ? 'mv' : who.accountId)
+    assert.deepEqual(JSON.parse(answer.text).issue.data, (await reads(who, id))?.data)
+    assert.equal((await ask(guest, false)).status, 404)
+    assert.deepEqual((await stored('issues', id))?.data['web'], value)
+  }
+  assert.equal((await ask(colleague, false)).status, 200)
+  assert.equal((await stored('issues', id))?.data['web'], null)
+})
+
+test('web access stays with the person who allowed it until another person changes the work', async () => {
+  const document = await store('documents', next('plan'), { owner: member.accountId, visibility: 'Workspace', body: [] })
+  for (const edit of [{ title: 'Changed' }, { description: 'New words' }, { project: 'launch' }, { document }, { files: [] }]) {
+    const id = await holds({ team: 'studio', outside: true })
+    const request = web(id)
+    assert.equal((await member.ask('POST', request)).status, 200)
+    const send = s.ways[1]!.send
+    const first = change('patch', 'issues', id, { title: 'By the giver' })
+    assert.equal((await send(member, [first]))[0]?.status, 'applied')
+    assert.ok((await stored('issues', id))?.data['web'])
+    const other = change('patch', 'issues', id, edit)
+    assert.equal((await send(colleague, [other]))[0]?.status, 'applied')
+    assert.equal((await stored('issues', id))?.data['web'], null)
+    await member.ask('POST', request)
+    await send(member, [first])
+    assert.equal((await stored('issues', id))?.data['web'], null)
+  }
+})
+
+test('a whole item and the next edit in a batch keep web access cleared', async () => {
+  const id = await holds({ team: 'studio', outside: true })
+  await owner.ask('POST', web(id))
+  const before = (await stored('issues', id))!.data
+  const edits = [
+    change('put', 'issues', id, { ...before, title: 'New title' }),
+    change('patch', 'issues', id, { priority: 'high' }),
+  ]
+  const results = await s.ways[1]!.send(member, edits)
+  assert.deepEqual(results.map(one => one.status === 'applied' && one.record.data?.['web']), [null, null])
+  await s.ways[1]!.send(owner, [change('patch', 'issues', id, { title: 'By the giver' })])
+  assert.equal((await stored('issues', id))?.data['web'], null)
+})
+
+test.todo('web access applies only to work started by the person who allowed it')

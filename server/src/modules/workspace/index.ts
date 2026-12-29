@@ -12,7 +12,8 @@ import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readC
 import { soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { openBeside, sourcesOpenIn, type Sources } from './visible.ts'
+import { PERSON_KEYS, replayKey } from './replay.ts'
+import { gateIn, openBeside, sourcesOpenIn, type Sources } from './visible.ts'
 import { openTo } from './openTo.ts'
 import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -126,7 +127,7 @@ export type WorkspaceHandle = {
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
   unmarkInPlace(tx: Tx, accountId: AccountId, collection: string, clean: () => Promise<readonly string[]>): Promise<void>
-  allowWeb(accountId: AccountId, id: string, input: { requestId: string; allowed: boolean }): Promise<WorkspaceRecord<'issues'>>
+  allowWeb(writer: AccountId | Reader, id: string, input: { requestId: string; allowed: boolean }): Promise<WorkspaceRecord<'issues'>>
   notify(accountId: AccountId, origin: ServerOrigin, write: Write<{ notice: RunNotice }>, options?: Options): Promise<MutationResult | null>
   listenerCount(): number
 }
@@ -256,17 +257,20 @@ export const workspace: Module<WorkspaceHandle> = {
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
       markInPlace,
       unmarkInPlace,
-      allowWeb: (accountId, id, { requestId, allowed }) => platform.db.tx(async tx => {
-        let mark = false
-        if (allowed) {
-          await lockForWrite(tx, accountId)
-          const current = (await readOne(tx, accountId, ISSUES_COLLECTION, id))?.data
-          if (current && !isOutside(current)) mark = await hasOutsideAttachment(current, async (collection, key) => (await readOne(tx, accountId, collection, key))?.data)
-        }
-        const web = allowed ? { by: accountId, at: platform.clock.now().toISOString() } : null
-        const result = await own(accountId, 'server:workspace', issueWebSet({ mutationId: `workspace:web:${requestId}`, id, web, mark }), { tx })
+      allowWeb: (writer, id, { requestId, allowed }) => platform.db.tx(async tx => {
+        const reader = typeof writer === 'string' ? { workspace: writer, person: writer } : writer
+        const { workspace: accountId, person } = reader
+        await lockForWrite(tx, accountId)
+        const gate = await gateIn(tx, reader, signedIn.membershipIn)
+        const current = await readOne(tx, accountId, ISSUES_COLLECTION, id)
+        if (!gate || gate.membership.role === 'Guest' || !current?.data || !(await gate.filter([current])).length) throw new HttpError(404, 'not_found', 'Nothing is here.')
+        const mark = allowed && !isOutside(current.data) && await hasOutsideAttachment(current.data, async (collection, key) => (await readOne(tx, accountId, collection, key))?.data)
+        const by = soleOwner(gate.membership) ? accountId : storedPerson(accountId, person)
+        const web = allowed ? { by, at: platform.clock.now().toISOString() } : null
+        const mutationId = person === accountId ? `workspace:web:${requestId}` : `workspace:web-person:${replayKey(reader, requestId).key.slice(PERSON_KEYS.length)}`
+        const result = await own(accountId, 'server:workspace', issueWebSet({ mutationId, id, web, mark }), { tx })
         const issue = result.status === 'refused' ? null : await readOne(tx, accountId, ISSUES_COLLECTION, id)
-        if (!issue?.data) throw new HttpError(404, 'not_found', 'Nothing is here.')
+        if (!issue?.data || !(await gate.filter([issue])).length) throw new HttpError(404, 'not_found', 'Nothing is here.')
         if (!isOutside(issue.data)) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this issue.')
         return issue
       }),

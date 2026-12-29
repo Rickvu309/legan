@@ -3,7 +3,7 @@ import type { IssueStatusLabel } from '../../../../shared/index.ts'
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Rule } from './documentWrites.ts'
-import type { Mutation, Reader } from './index.ts'
+import type { Mutation, Policy, Reader } from './index.ts'
 import { isRecordId } from './mutate.ts'
 import { readOne } from './read.ts'
 import { personIn, placeRolesIn, storedPerson } from './reading.ts'
@@ -176,4 +176,14 @@ export function itemWritesIn(tx: Tx, reader: Reader, members: Members, messages:
     return issue ? item(m, before, after) : activity(m, before, after)
   }
   return rule
+}
+
+const workFields = ['title', 'description', 'files', 'document', 'project']
+
+export function webAfterEdit({ workspace, person }: Reader): NonNullable<Policy['rewrite']> {
+  return async ({ before, next }) => {
+    const web = before?.['web']
+    if (!before || !isData(web) || personIn(workspace, web['by']) === person) return next
+    return workFields.some(key => !same(before[key], next[key])) ? { ...next, web: null } : next
+  }
 }

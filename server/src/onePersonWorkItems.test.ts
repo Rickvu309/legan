@@ -50,3 +50,14 @@ test('W3 the writes of a person alone in a workspace are answered and stored as 
   assert.equal(await told(ruled, sent => records.mutate({ workspace: ruled.accountId, person: ruled.accountId }, 'browser', sent)), wanted)
   assert.equal(await told(asked, async sent => (await asked.ok<{ results: MutationResult[] }>('POST', '/sync/mutations', { mutations: sent })).results), wanted)
 })
+
+test('a person alone keeps web access under their account through edits', async () => {
+  const who = await person('writer')
+  await who.put('issues', 'one', issue({ outside: true }))
+  await who.ok('POST', '/issues/one/web', { requestId: 'allow', allowed: true })
+  await who.patch('issues', 'one', { description: 'Next' })
+  const saved = await records.get(who.accountId, 'issues', 'one')
+  assert.equal(saved?.data?.web?.by, who.accountId)
+  await who.ok('POST', '/issues/one/web', { requestId: 'stop', allowed: false })
+  assert.equal((await records.get(who.accountId, 'issues', 'one'))?.data?.web, null)
+})
