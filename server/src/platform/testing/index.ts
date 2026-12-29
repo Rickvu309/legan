@@ -350,7 +350,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     router: options.router ?? true,
     runnerHost: options.runnerHost ?? null,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
-    openAgents: loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN, ...(options.grokBuild && { GROK_BUILD: 'on', GROK_BUILD_OPENS: new Date(0).toISOString() }) }).openAgents,
+    openAgents: options.grokBuild === 'open' ? async () => () => true : loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).openAgents,
     ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
     decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
