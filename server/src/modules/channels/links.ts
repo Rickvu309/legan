@@ -1,7 +1,7 @@
 import type { AccountId } from '../../platform/index.ts'
 import type { AccountLookup } from './accounts.ts'
 
-export const COMPUTERS_PAGE = '/settings/agents/computer'
+export const COMPUTERS_PAGE = '/router'
 
 export type Links = { page(accountId: AccountId, path: string): Promise<string | null> }
 

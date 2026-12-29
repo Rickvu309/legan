@@ -52,7 +52,7 @@ for (const [code, line] of [['document_too_large', 'is too large to send'], ['do
     const c = await answering(t, refuses(code))
     await c.computer.finish(c.spec, 'Done.', [{ path: 'report.md', content: REPORT }])
     await c.passes(10)
-    assert.deepEqual(c.mails(), [[`Done.\n\nThe Word or PowerPoint file ${line}. Open the work item in Legan for the document.\n\nAttached: report.md.`, ['report.md']]])
+    assert.deepEqual(c.mails(), [[`Done.\n\nThe Word or PowerPoint file ${line}. Open the issue in Legan for the document.\n\nAttached: report.md.`, ['report.md']]])
     assert.equal(c.asked.length, 1)
   })
 }
@@ -86,7 +86,7 @@ for (const [code, tries, seconds] of [['files_busy', 20, 30], ['file_not_made', 
     const c = await answering(t, refuses(code))
     await c.computer.finish(c.spec, 'Done.', [{ path: 'report.md', content: REPORT }])
     await c.passes(seconds, 25)
-    assert.deepEqual(c.mails(), [['Done.\n\nThe Word or PowerPoint file could not be made just now. Open the work item in Legan for the document.\n\nAttached: report.md.', ['report.md']]])
+    assert.deepEqual(c.mails(), [['Done.\n\nThe Word or PowerPoint file could not be made just now. Open the issue in Legan for the document.\n\nAttached: report.md.', ['report.md']]])
     assert.equal(c.asked.length, tries)
   })
 }
@@ -183,7 +183,7 @@ test('of two results the one that can be made comes as a file, and the line is a
   c.deadlines.length = 0
   await c.computer.finish(second, 'Second.', [{ path: 'report.md', content: `${REPORT}\nOne more.\n` }, { path: 'deck.json', content: DECK }])
   await c.passes(10)
-  assert.deepEqual(c.mails(), [['Second.\n\nThe Word or PowerPoint file is too large to send. Open the work item in Legan for the document.\n\nAttached: report.md, Lease plan.pptx.', ['report.md', 'Lease plan.pptx']]])
+  assert.deepEqual(c.mails(), [['Second.\n\nThe Word or PowerPoint file is too large to send. Open the issue in Legan for the document.\n\nAttached: report.md, Lease plan.pptx.', ['report.md', 'Lease plan.pptx']]])
   assert.equal(c.deadlines.length, 2)
   assert.ok(c.deadlines[0] !== undefined && c.deadlines[0] === c.deadlines[1], 'both files wait until the same time')
 })
@@ -213,7 +213,7 @@ for (const [status, code, looks, line] of [
   })
 }
 
-const NOT_JUST_NOW = 'Done.\n\nThe Word or PowerPoint file could not be made just now. Open the work item in Legan for the document.\n\nAttached: deck.json.'
+const NOT_JUST_NOW = 'Done.\n\nThe Word or PowerPoint file could not be made just now. Open the issue in Legan for the document.\n\nAttached: deck.json.'
 const TOO_LARGE = NOT_JUST_NOW.replace('could not be made just now', 'is too large to send')
 const FILES = [{ path: 'deck.json', content: DECK }]
 
