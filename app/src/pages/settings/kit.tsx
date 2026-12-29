@@ -18,7 +18,7 @@ export { logAudit } from '../../lib/audit.ts'
 export const initialsOf = (n: string) => {
   const w = n.split(/\s+/).filter(Boolean)
   if (!w.length) return 'ME'
-  return (w.length === 1 ? w[0]!.slice(0, 2) : w[0]![0]! + w[w.length - 1]![0]!).toUpperCase()
+  return (w.length === 1 ? [...w[0]!].slice(0, 2).join('') : [...w[0]!][0]! + [...w[w.length - 1]!][0]!).toUpperCase()
 }
 export const me = () => getState().people.find(p => p.id === getState().session.me) || getState().people[0]!
 export const nameOf = (id: string, people = getState().people) => id === 'legan' ? 'Legan' : id === 'gmail' ? 'Gmail' : people.find(p => p.id === id)?.name ?? id
@@ -66,6 +66,8 @@ export const MetaGap = () => <span className="s-meta-gap" aria-hidden="true"> </
 
 export const Go = () => <Icon name="sChev" />
 export const Val = ({ children, strong }: { children?: ReactNode; strong?: boolean }) => <span className={'s-val' + (strong ? ' strong' : '')}>{children}</span>
+
+export const FieldError = ({ id, children }: { id: string; children: string }) => <div id={id} role="alert" className="s-err" style={{ padding: '6px 0 0' }}>{children}</div>
 
 type MenuProps = ComponentProps<typeof Menu>
 
