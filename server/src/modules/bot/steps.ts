@@ -405,6 +405,12 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     return [...(primary ? [primary] : []), ...(session?.documentIds ?? [])]
   }
 
+  async function isItself(tx: Tx, accountId: AccountId, item: string, id: string): Promise<boolean> {
+    if (id === item) return true
+    const own = await ownDocuments(tx, accountId, item)
+    return own.length > 0 && own.every(one => one === id)
+  }
+
   async function goesAlong(tx: Tx, accountId: AccountId, item: string | null, entries: string[], id: string): Promise<{ isNamed: boolean; isOwn: boolean; title: string | null } | null> {
     const own = await ownDocuments(tx, accountId, item)
     const doc = await documentNamed(tx, accountId, entries)
@@ -486,7 +492,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       return { message: last.answer, question: last.id }
     },
 
-    async propose(tx, accountId, turnId, item, messages, change) {
+    async propose(tx, accountId, turnId, item, messages, given) {
       const wanted = [...new Set(messages)]
       const hand = await atHand(tx, turnId)
       const strange = wanted.find(id => !hand.includes(id))
@@ -503,6 +509,8 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       }
       const place = isTied && !(await isAbout(tx, accountId, { text: last.text ?? '', opened: last.opened }, item)) ? null : item
       const isAllSaid = !!last?.why && !elsewhere.length && await askedForAll(tx, accountId, last.turn)
+      const isPlain = !!given && !!place && await isItself(tx, accountId, place, given) && (await documentNamed(tx, accountId, wanted))?.id !== given
+      const change = isPlain ? 'none' : given
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
       const used = steps.find(step => step.entries.some(id => wanted.includes(id)))
       if (used) {
@@ -524,7 +532,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         } else {
           const doc = await documentNamed(tx, accountId, wanted)
           if (change) {
-            if (!doc || doc.id !== change) throw new ToolRefused('Give one available document named in the person’s own messages, or use "none".')
+            if (!doc || doc.id !== change) throw new ToolRefused('Give one available document named in the person’s own messages. For the item’s own document or other work, call again with change "none".')
             if ((await ownDocuments(tx, accountId, place)).some(other => other !== change)) throw new ToolRefused('That item has another document. Start it as new work with start_work.')
             changes = doc.id
           } else if (doc) {

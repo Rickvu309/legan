@@ -489,3 +489,62 @@ test('the line about a document that stays as it is comes once', async t => {
   assert.equal(said.match(/without the document/g)?.length, 1)
   assert.equal((await c.records.list(c.accountId, 'agentRuns')).length, 1)
 })
+
+for (const own of ['primary', 'session'] as const) for (const given of ['its document', 'its id', 'none'] as const) test(`a request that names an issue changes the issue’s own ${own} document when the call gives ${given}`, async t => {
+  const c = await shop(t, false, own === 'primary' ? 'primary' : 'loose')
+  let item = 'SHOP-1'
+  let id = SHOP
+  if (own === 'session') {
+    await c.write('/new Write the rules')
+    await c.settle()
+    const made = (await c.work()).at(-1)
+    assert.ok(made)
+    await c.computer.finish(made, 'Done.', [{ path: 'report.md', content: `# Cup rules\n\n${RULES.join('\n\n')}\n` }])
+    await c.settle()
+    id = `doc-${made.id}`
+    item = String((await c.runs.get(c.accountId, made.id))?.issueId)
+  }
+  const turn = await c.request(`For ${item}, add this sentence at the end of the document: Rule 5. Lock the door.`)
+  const change = given === 'its document' ? id : given === 'its id' ? item : given
+  assert.match(await turn.useStep(change, item), /^Noted\. /)
+  assert.match(await turn.useStep(change, item), /^Noted already\./)
+  assert.match(await turn.useStep('none', item), /^Noted already\./)
+  await turn.done()
+  assert.doesNotMatch((await c.settle()).join(' '), /without the document/)
+  const run = (await c.work()).at(-1)
+  assert.ok(run)
+  assert.deepEqual(run.inputs.map(file => file.path), ['report.md'])
+  const text = await (await c.app.request(`/api/runner/runs/${run.id}/inputs/${run.inputs[0]!.fileId}`, { headers: { authorization: `Bearer ${c.computer.token}` } })).text()
+  await c.computer.finish(run, 'Done.', [{ path: 'report.md', content: `${text}\n\nRule 5. Lock the door.\n` }])
+  await c.settle()
+  const saved = JSON.stringify((await c.records.get(c.accountId, 'documents', id))?.data?.body)
+  assert.ok(RULES.every(rule => saved.includes(rule)) && saved.includes('Rule 5. Lock the door.'))
+})
+
+for (const why of ['the issue has two documents', 'the document is on another issue', 'the work is new']) test(`a document that the message doesn’t name is refused when ${why}`, async t => {
+  const c = await shop(t, false, 'primary')
+  let item = 'SHOP-1'
+  let given = SHOP
+  if (why === 'the issue has two documents') {
+    await c.write('/new Write the opening hours')
+    await c.settle()
+    const made = (await c.work()).at(-1)
+    assert.ok(made)
+    await c.computer.finish(made, 'Done.', [{ path: 'report.md', content: '# Opening hours\n\nOpen at eight.\n' }])
+    await c.settle()
+    item = String((await c.runs.get(c.accountId, made.id))?.issueId)
+    await c.put('issues', item, { document: SHOP }, 'patch')
+  }
+  if (why === 'the document is on another issue') {
+    await c.put('issues', 'SHOP-2', { title: 'The other shop', project: null })
+    given = 'doc-other'
+    await c.put('documents', given, { ...c.doc, title: 'Delivery terms', issue: 'SHOP-2' })
+  }
+  const before = await c.records.get(c.accountId, 'documents', given)
+  const turn = await c.request(`For ${item}, add this sentence at the end of the document: Rule 5. Lock the door.`)
+  assert.match(await turn.useStep(given, why === 'the work is new' ? undefined : item), /^REFUSED: Give one available document.*call again with change "none"/)
+  await turn.done()
+  await c.settle()
+  assert.equal((await c.work()).length, 0)
+  assert.deepEqual(await c.records.get(c.accountId, 'documents', given), before)
+})
