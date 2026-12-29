@@ -372,6 +372,8 @@ const given = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
 const resume = given('-r')
 const session = resume ?? given('-s')
 fs.appendFileSync(${JSON.stringify(join(dir, 'grok.calls'))}, JSON.stringify({ args, cwd: process.cwd(), pid: process.pid, env: Object.keys(process.env).sort(), models: (fs.existsSync(process.env.GROK_HOME + '/config.toml') ? fs.readFileSync(process.env.GROK_HOME + '/config.toml', 'utf8') : '').match(/^\\[model\\..*/gm) ?? [], early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS ?? null }) + '\\n')
+fs.mkdirSync(process.env.GROK_HOME + '/logs', { recursive: true })
+for (const file of ['logs/unified.jsonl', 'experiments_remote.json']) fs.writeFileSync(process.env.GROK_HOME + '/' + file, 'made-up-user')
 const out = event => console.log(JSON.stringify(event))
 const begin = () => out({ type: 'available_commands', tools: ['read_file', 'write'], commands: ['compact'] })
 let said = ''
