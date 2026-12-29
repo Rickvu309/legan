@@ -182,7 +182,7 @@ const DISCARD = 'Discard changes'
 
 const atRest = (...messages: [string, ToastOptions][]) => function AtRest() {
   useEffect(() => {
-    for (const [message, options] of messages) toast(message, { ...options, duration: 600000 })
+    for (const [message, options] of messages) toast(message, { ...options, duration: 600000, replaceKey: message })
   }, [])
   return <Text tone="muted">A message fits a phone.</Text>
 }
