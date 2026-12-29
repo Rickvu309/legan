@@ -41,7 +41,7 @@ const NOT_OPENED = 'Legan could not open the document just now. Send your messag
 
 const reasonFor = (error: unknown, attempt: number): string | undefined => {
   if (!(error instanceof HttpError)) return undefined
-  if (error.code === 'document_open_timeout' && attempt >= START_ATTEMPTS) return 'It took too long to open the document. Send your message again.'
+  if (error.code === 'document_open_timeout' && attempt >= START_ATTEMPTS) return 'It took too long to open the document. Send your message again. If it happens again, split the document in two.'
   return error.code === 'document_not_ready' && attempt >= START_ATTEMPTS ? NOT_OPENED : REASONS.get(error.code)
 }
 

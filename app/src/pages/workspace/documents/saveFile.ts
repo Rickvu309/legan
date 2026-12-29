@@ -13,7 +13,7 @@ export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again
   if (error?.network || error?.code === 'not_saved') return { message: error.message }
   if (error?.code === 'document_too_large') return { message: word ? 'Too large for a PDF' : 'Too large to download', ...instead }
   if (error?.code === 'deck_too_large') return other ? { message: 'Too large for PowerPoint', action: 'Download PDF', onAction: other } : { message: 'Too large to download', ...split }
-  if (error?.code === 'document_too_slow') return { message: 'Took too long to make', action: 'Try again', onAction: again }
+  if (error?.code === 'document_too_slow') return { message: 'Took too long to make', ...(word ? instead : { action: 'Try again', onAction: again }) }
   if (error?.code === 'pdf_letters') return { message: error.message, ...instead }
   if (error?.code === 'files_busy') return { message: 'Busy. Try again in a minute.' }
   if (error?.code === 'file_not_made') return { message: 'Couldn’t make the file', action: 'Try again', onAction: again }

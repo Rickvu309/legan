@@ -214,7 +214,7 @@ test('an answer refused because its issue is private keeps its text and says to 
 })
 
 test('a reply keeps its text and says when opening the document took too long', async () => {
-  const why = 'It took too long to open this document. Try again.'
+  const why = 'It took too long to open this document. Try again. If it happens again, split it into two documents.'
   reset('Use the plan')
   await sendReply(ID, { requestId: 'req_slow', text: 'Use the plan' }, failing(Object.assign(new Error(why), { status: 503, code: 'document_open_timeout' })))
   assert.deepEqual([reply()!.state, reply()!.text, reply()!.note], ['failed', 'Use the plan', why])

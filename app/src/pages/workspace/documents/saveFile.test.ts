@@ -31,14 +31,14 @@ test('a deck too large for PowerPoint offers the PDF, and one too large for both
   assert.deepEqual(downloadRefusal({ code: 'file_not_made' }, 'deck', again, pdf), downloadRefusal({ code: 'file_not_made' }, 'deck', again))
 })
 
-test('a PDF that took too long offers another try and one over the limit offers Word', () => {
+test('a PDF that took too long or went over the limit offers Word', () => {
   const word = () => 'word'
   const said = (code: string, message = 'internal words') => {
     const refusal = downloadRefusal({ code, message }, 'document', again, word)
     return [refusal.message, refusal.action, refusal.onAction]
   }
   assert.deepEqual(said('document_too_large'), ['Too large for a PDF', 'Download Word', word])
-  assert.deepEqual(said('document_too_slow'), ['Took too long to make', 'Try again', again])
+  assert.deepEqual(said('document_too_slow'), ['Took too long to make', 'Download Word', word])
   assert.deepEqual(said('pdf_letters', 'No PDF for Chinese'), ['No PDF for Chinese', 'Download Word', word])
   for (const code of ['files_busy', 'file_not_made', 'internal']) assert.deepEqual(downloadRefusal({ code }, 'document', again, word), downloadRefusal({ code }, 'document', again))
 })
