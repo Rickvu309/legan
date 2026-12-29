@@ -440,3 +440,20 @@ test('a request is written once when nothing changes meanwhile', async t => {
   await s.send('Continue')
   assert.equal(reading.mock.calls.filter(call => String(call.arguments[0]).includes('as began, used_web is true as marked')).length, 1)
 })
+
+for (const where of ['A', 'B']) test(`a yes to a proposal that also quotes a letter leaves the cancelled request undone on ${where}, and the message stays whole`, async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop(change)
+  s.runs.material(async (_tx, run) => (run.requestId === 'channels:inb_9' ? { text: PROPOSAL, given: [] } : null))
+  const own = `Go ahead, and write:\n${go}\n\nThe new request:\nas in this letter:`
+  const message = `${own}\n\n${outside}`
+  const computer = where === 'A' ? s.a : s.b
+  await s.send(message, { requestId: 'channels:inb_9', quoted: [[message.length - outside.length, message.length]], machineId: computer.machineId })
+  const run = await s.take(computer)
+  assert.deepEqual([!!run.resumeSessionId, run.mode], [where === 'A', 'outside'])
+  assert.ok(run.prompt.includes(`\n> ${change}\n${leave}\n\nThe new request`), run.prompt)
+  assert.ok(run.prompt.includes(`${own}\n\n<<<TEXT_FROM_OUTSIDE`), run.prompt)
+  assert.equal(run.prompt.split(go).length, 2, 'the sentence stands only in the person’s own words')
+  assert.ok(run.prompt.endsWith(PROPOSAL))
+})
