@@ -101,11 +101,13 @@ for (const router of [true, false]) {
   const how = router ? 'with the rule on' : 'with ROUTER=off'
 
   test(`${how}: work that waits when its agent closes stays in line with that agent, says why, lets other work go first, and begins when the agent opens`, async t => {
-    const { start, claim, mine, named, shut, open, run, settled } = await door(t, router)
+    const { start, claim, finish, mine, named, shut, open, run, settled } = await door(t, router)
     const { id } = await start(named('codex'))
     shut()
     const other = await start(named('claude'))
-    assert.deepEqual((await claim(mine)).map(spec => spec.id), [other.id])
+    const [first, ...more] = await claim(mine)
+    assert.deepEqual([first?.id, more], [other.id, []])
+    await finish(mine, other.id, first!.leaseToken)
     await settled()
     assert.deepEqual(await claim(mine), [])
     const { state, agent, queuedCause, queuedReason } = await run(id)
@@ -163,15 +165,26 @@ test('work that waits does not move to an agent that is closed', async t => {
   assert.equal((await run(id)).agent, 'claude')
 })
 
+test('work that waits for a closed agent and is sent again with another agent is the same work, so nothing is left to begin later', async t => {
+  const { start, claim, mine, named, shut, open, runs, owner, agents, settled } = await door(t, true)
+  const { id } = await start(named('codex'))
+  shut()
+  await settled()
+  assert.equal((await runs.rerun(owner, id, { pick: clicked('claude'), ifWaiting: true })).id, id)
+  open(() => true)
+  assert.deepEqual((await claim(mine)).map(spec => [spec.id, spec.agent]), [[id, 'claude']])
+  assert.deepEqual(await agents(), ['claude'])
+})
+
 test('the page hears that an agent is closed before anything is sent, also for a computer that no longer shows it', async t => {
   const { request, person, mine, poll, set, shut } = await door(t, true)
   const resolve = async (body: object) => (await (await request('POST', '/api/runs/resolve', { headers: person.headers, body })).json()) as SourceAnswer
+  await set({ agent: 'codex' })
   shut()
   const refused = { reason: 'agent_not_open', text: SAYS, machine: null, account: null }
   for (const kind of ['chat', 'build']) assert.deepEqual(await resolve({ kind, repository: REPO, pick: clicked('codex') }), { chosen: null, waiting: null, refused }, kind)
   await poll(mine, [account('claude', MARK)], [], [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }])
   for (const kind of ['chat', 'build']) assert.deepEqual(await resolve({ kind, repository: REPO, pick: clicked('codex') }), { chosen: null, waiting: null, refused }, kind)
-  await set({ agent: 'codex' })
   for (const kind of ['chat', 'document', 'factory_chat', 'build']) assert.deepEqual(await resolve({ kind, repository: REPO }), { chosen: null, waiting: null, refused }, kind)
   assert.equal((await resolve({ kind: 'chat', pick: { agent: 'claude' } })).chosen?.agent, 'claude')
 })
