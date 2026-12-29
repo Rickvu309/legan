@@ -53,7 +53,7 @@ export function inputPath(name: string, taken: Set<string>): string {
 function listNumbers(blocks: Data[]): Array<number | null> {
   let n = 0
   return blocks.map(b => {
-    if (b['type'] === 'ol') return ++n
+    if (b['type'] === 'ol') return (n = n ? n + 1 : typeof b['start'] === 'number' ? b['start'] : 1)
     n = 0
     return null
   })

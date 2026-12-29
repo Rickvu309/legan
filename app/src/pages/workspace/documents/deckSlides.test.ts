@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Slide, SlideLayout } from '../../../../../shared/index.ts'
 import { deckTemplates } from './deckTemplates.ts'
-import { LAYOUTS, changeLayout, chartValues, chartValuesShown, slideFrom, isDirty, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.ts'
+import { LAYOUTS, changeLayout, chartValues, chartValuesShown, slideFrom, isDirty, isEstimate, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.ts'
 
 let n = 0
 const newId = () => 'slide-' + ++n
@@ -201,4 +201,8 @@ test('a chart value below zero shows a true minus, and the plain text keeps the 
   assert.equal(chartValuesShown(slide)(-0), '0\u00a0M VND')
   assert.equal(chartValuesShown(slide)(12), '12\u00a0M VND')
   assert.equal(chartValues(slide)(-4), '-4\u00a0M VND')
+})
+
+test('only a digit with an E after it marks an estimate', () => {
+  assert.deepEqual(['2027E', '2027 E', 'FY27E', 'Q5 E', '2027  E', 'Plan E', 'COFFEE', 'CAKE', 'E', '2027', ''].filter(isEstimate), ['2027E', '2027 E', 'FY27E', 'Q5 E'])
 })

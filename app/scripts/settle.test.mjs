@@ -1,6 +1,6 @@
 import test, { beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
+import { iconsDrawn, settleVisuals, steadyRead, takeChanges, watchChanges } from './settle.mjs'
 
 let animations, observers
 const wait = ms => new Promise(ok => setTimeout(ok, ms))
@@ -201,4 +201,30 @@ test('a DOM change with no animation during the read does not cause a reread', a
   })
   assert.equal(reads, 1)
   assert.deepEqual(steady, { result: [], rereads: 0, changed: '' })
+})
+
+const icon = (innerHTML, seen = true) => ({ innerHTML, checkVisibility: () => seen })
+
+test('an icon whose drawing arrives late is waited for', async () => {
+  const late = icon('')
+  document.querySelectorAll = () => [icon('<svg/>'), late]
+  setTimeout(() => { late.innerHTML = '<svg/>' }, 700)
+  const start = Date.now()
+  await iconsDrawn()
+  assert.equal(late.innerHTML, '<svg/>')
+  assert.ok(Date.now() - start < 800)
+})
+
+test('an icon that never arrives is waited for up to the limit, and stays for the check to name', async () => {
+  document.querySelectorAll = () => [icon('')]
+  const start = Date.now()
+  await iconsDrawn(300)
+  assert.ok(Date.now() - start >= 300 && Date.now() - start < 400)
+})
+
+test('an empty icon that nobody sees is not waited for', async () => {
+  document.querySelectorAll = () => [icon('', false)]
+  const start = Date.now()
+  await iconsDrawn()
+  assert.equal(Date.now(), start)
 })

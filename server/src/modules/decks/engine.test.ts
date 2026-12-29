@@ -882,3 +882,29 @@ test('an answer without the picture that was asked for is noticed, in the engine
   assert.equal(missedPicture(new TextEncoder().encode('{"result":{"content":[{"type":"image","data":"x"}]}}')), null)
   assert.equal(missedPicture(new TextEncoder().encode('No screenshot of m1x2:3: it is no longer on the deck.')), null)
 })
+
+test('a missing picture at the end of a large slide answer needs only a short piece of text', t => {
+  const reason = 'the server is painting other slides'
+  const body = encode({ content: [{ type: 'image', data: 'A'.repeat(4 * 1024 * 1024) }, { type: 'text', text: 'No screenshot of s:3: ' + reason }] })
+  const decode = t.mock.method(TextDecoder.prototype, 'decode')
+  assert.deepEqual(missedPicture(body), { why: 'busy', length: reason.length })
+  const bytes = decode.mock.calls.reduce((total, call) => total + (call.arguments[0]?.byteLength ?? 0), 0)
+  assert.ok(bytes <= 1280, `decoded ${bytes} bytes`)
+})
+
+test('a missing picture keeps the full Vietnamese reason after a long slide name', () => {
+  const name = 'Ảnh'.repeat(66) + 'Đỏ'
+  const reason = 'Ảnh ở Đà Nẵng chưa vẽ được. '.repeat(8).slice(0, 200)
+  const body = new TextEncoder().encode(`No screenshot of s:1: it is no longer on the deck.\nNo screenshot of ${name}: ${reason}`)
+  assert.deepEqual(missedPicture(body), { why: 'other', length: reason.length })
+})
+
+test('the missing picture check reads at most twenty short pieces of an answer', t => {
+  const skipped = 'No screenshot of x: it is no longer on the deck.\n' + 'A'.repeat(2048)
+  const last = 'No screenshot of x: the server could not paint it'
+  const encodeText = new TextEncoder()
+  assert.equal(missedPicture(encodeText.encode(skipped.repeat(19) + last))?.why, 'not_painted')
+  const decode = t.mock.method(TextDecoder.prototype, 'decode')
+  assert.equal(missedPicture(encodeText.encode(skipped.repeat(20) + last)), null)
+  assert.ok(decode.mock.callCount() <= 20)
+})

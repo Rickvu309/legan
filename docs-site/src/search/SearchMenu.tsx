@@ -1,32 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { CommandMenu, type CommandItem } from '../../../app/src/design-system/commandMenu.ts'
-import { filtersFor, TABS, toHit, type PagefindData, type SearchHit, type Segment, type TabFilter } from './results.ts'
+import { createSearch, FILTERS, stepFilter } from './ask.ts'
+import type { SearchHit, Segment, TabFilter } from './results.ts'
 
-interface PagefindResult {
-  id: string
-  data: () => Promise<PagefindData>
-}
-
-interface Pagefind {
-  options: (options: Record<string, unknown>) => Promise<void>
-  init: () => Promise<void>
-  search: (query: string, options?: { filters?: Record<string, string> }) => Promise<{ results: PagefindResult[] } | null>
-}
-
-const LIMIT = 8
-const PAGEFIND_URL = '/pagefind/pagefind.js'
-let loading: Promise<Pagefind> | undefined
-
-export function loadPagefind() {
-  loading ??= (async () => {
-    const pagefind: Pagefind = await import(PAGEFIND_URL)
-    await pagefind.options({ excerptLength: 22 })
-    await pagefind.init()
-    return pagefind
-  })()
-  loading.catch(() => { loading = undefined })
-  return loading
-}
+const { load: loadPagefind, ask } = createSearch()
+export { loadPagefind }
 
 function Excerpt({ parts }: { parts: Segment[] }) {
   if (!parts.length) return null
@@ -68,6 +46,7 @@ type State = { status: 'idle' } | { status: 'searching' } | { status: 'done'; qu
 export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<TabFilter>('All')
+  const [attempt, retry] = useState(0)
   const [state, setState] = useState<State>({ status: 'idle' })
   const run = useRef(0)
 
@@ -84,17 +63,14 @@ export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => vo
     setState(current => current.status === 'done' ? current : { status: 'searching' })
     const timer = setTimeout(async () => {
       try {
-        const pagefind = await loadPagefind()
-        const found = await pagefind.search(term, { filters: filtersFor(tab) })
-        if (!found || id !== run.current) return
-        const data = await Promise.all(found.results.slice(0, LIMIT).map(result => result.data()))
-        if (id === run.current) setState({ status: 'done', query: term, hits: data.map(entry => toHit(entry)) })
+        const hits = await ask(term, tab)
+        if (id === run.current) setState({ status: 'done', query: term, hits })
       } catch {
         if (id === run.current) setState({ status: 'failed' })
       }
     }, 120)
     return () => clearTimeout(timer)
-  }, [query, tab])
+  }, [query, tab, attempt])
 
   const hits = state.status === 'done' ? state.hits : []
   const empty = state.status === 'failed' ? 'Search could not load. Check your connection and try again.'
@@ -103,11 +79,29 @@ export function SearchMenu({ open, onClose }: { open: boolean; onClose: () => vo
     : 'Type to search the docs'
 
   const toolbar = (
-    <div className="docs-search-filters" role="radiogroup" aria-label="Search in">
-      {(['All', ...TABS] as TabFilter[]).map(choice => (
-        <button key={choice} type="button" role="radio" aria-checked={choice === tab} className="docs-search-filter" onClick={() => setTab(choice)}>{choice}</button>
-      ))}
-    </div>
+    <>
+      <div className="docs-search-filters" role="radiogroup" aria-label="Search in" onKeyDown={event => {
+        if (event.key === 'Enter') event.stopPropagation()
+        if (event.altKey || event.ctrlKey || event.metaKey) return
+        const next = stepFilter(tab, event.key, getComputedStyle(event.currentTarget).direction === 'rtl')
+        if (!next) return
+        event.preventDefault()
+        event.stopPropagation()
+        setTab(next)
+        event.currentTarget.querySelectorAll('button')[FILTERS.indexOf(next)]?.focus()
+      }}>
+        {FILTERS.map(choice => (
+          <button key={choice} type="button" role="radio" aria-checked={choice === tab} tabIndex={choice === tab ? 0 : -1}
+            className="docs-search-filter" onClick={() => setTab(choice)}>{choice}</button>
+        ))}
+      </div>
+      {state.status === 'failed' && <button type="button" className="btn secondary docs-search-retry" onKeyDown={event => {
+        if (event.key === 'Enter') event.stopPropagation()
+      }} onClick={event => {
+        event.currentTarget.closest('[role=dialog]')?.querySelector<HTMLInputElement>('[role=combobox]')?.focus()
+        retry(n => n + 1)
+      }}>Try again</button>}
+    </>
   )
 
   return (

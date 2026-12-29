@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { decode, segments, toHit } from '../src/search/results.ts'
 import { searchAttributes } from '../src/search/attributes.ts'
+import { createSearch, stepFilter } from '../src/search/ask.ts'
 
 test('segments split an excerpt into plain and highlighted parts', () => {
   assert.deepEqual(segments('Send <mark>work</mark> by email &amp; <mark>Telegram</mark>.'), [
@@ -36,6 +37,41 @@ const data = {
     { title: 'Sort', url: '/product/work/#sort', excerpt: 'Sort <mark>work</mark>.', anchor: { element: 'h2', id: 'sort' } },
   ],
 }
+
+test('retry loads search again and finds the same words in the same tab', async () => {
+  const loads = []
+  const guide = createSearch(async url => {
+    loads.push(url)
+    if (loads.length === 1) throw new Error('offline')
+    return {
+      options: async () => {},
+      init: async () => {},
+      search: async (words, options) => {
+        assert.equal(words, 'open work')
+        assert.deepEqual(options.filters, { tab: 'Docs' })
+        return { results: [{ data: async () => data }] }
+      },
+    }
+  })
+  const ask = () => guide.ask('open work', 'Docs')
+  await assert.rejects(ask(), /offline/)
+  assert.deepEqual(await ask(), [toHit(data)])
+  await guide.load()
+  assert.equal(loads.length, 2)
+  assert.notEqual(loads[0], loads[1])
+})
+
+test('arrows wrap through the search filters and Home and End choose the ends', () => {
+  assert.equal(stepFilter('All', 'ArrowLeft'), 'Use Cases')
+  assert.equal(stepFilter('Use Cases', 'ArrowRight'), 'All')
+  assert.equal(stepFilter('Docs', 'ArrowDown'), 'Learn')
+  assert.equal(stepFilter('Learn', 'ArrowUp'), 'Docs')
+  assert.equal(stepFilter('Docs', 'Home'), 'All')
+  assert.equal(stepFilter('Docs', 'End'), 'Use Cases')
+  assert.equal(stepFilter('Docs', 'ArrowLeft', true), 'Learn')
+  assert.equal(stepFilter('Docs', 'ArrowRight', true), 'All')
+  assert.equal(stepFilter('Docs', 'Tab'), undefined)
+})
 
 test('a result maps to a breadcrumb, a title and heading sections', () => {
   assert.deepEqual(toHit(data), {

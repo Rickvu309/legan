@@ -7,7 +7,7 @@ import { CHROME_ARGS, chromeForCheck, chromeStopper } from './chrome.mjs'
 import { waitForPreview } from './story-probe.mjs'
 import { narrow, readSelection, report } from './story-selection.mjs'
 import { readFactorySpec, readTable, resolveLooks } from './linear-roles.mjs'
-import { settleVisuals } from './settle.mjs'
+import { iconsDrawn, settleVisuals } from './settle.mjs'
 import { noteShaky, onceMore } from './retry-once.mjs'
 import { checkInTabs, keepBuilt, openStory, storyTabs } from './story-tabs.mjs'
 
@@ -358,6 +358,7 @@ async function probeStory(tab, s) {
   if (res.error || res.play || res.timeout) return { ...r, owned: true }
   if (r.section === 'Pages') {
     try {
+      await tab.evaluate(`(${iconsDrawn})()`)
       const unsettled = await tab.evaluate(`(${settleVisuals})()`)
       if (unsettled) throw new Error(unsettled)
       const p = await tab.evaluate(`${parity}(${JSON.stringify(s.id)})`)

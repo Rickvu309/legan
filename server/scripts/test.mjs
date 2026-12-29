@@ -3,9 +3,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
+import { checkDeckEngine } from './deck-engine.mjs'
 import { filesOf } from './parts.mjs'
 
 const serverDir = join(import.meta.dirname, '..')
+checkDeckEngine(serverDir)
+
 const userArgs = process.argv.slice(2)
 const reporters = ['spec', join(import.meta.dirname, 'ran.mjs')].flatMap(name => [`--test-reporter=${name}`, '--test-reporter-destination=stdout'])
 const inPart = userArgs[0] === '--shard'

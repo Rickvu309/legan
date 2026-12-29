@@ -7,6 +7,7 @@ import { page, pageParameters } from '../../StoryPage.tsx'
 import { DeckReading } from './DeckReading.tsx'
 import { getDeck, setSlides } from './deckModel.ts'
 import { slideFrom } from './deckSlides.ts'
+import { SlideView } from './SlideView.tsx'
 import { addDeck } from './storySetups.ts'
 
 const meta = {
@@ -243,5 +244,25 @@ export const ContinuedTablePresented: Story = {
     await within(show).findByText('2 / 3')
     await waitFor(() => near(typeIn(stage()), next, 'both tables in Present'))
     await userEvent.keyboard('{Escape}')
+  },
+}
+
+const SHELVES = [['COFFEE', 420], ['TEA', 260], ['CAKE', 310], ['2027E', 480]] as const
+const shelfSlide = slideFrom({ layout: 'chart', title: 'COFFEE sells most on every shelf', chart: { label: 'Cups and plates sold', unit: '', series: SHELVES.map(([label, value]) => ({ label, value })) } }, 'name-ends-in-e')
+
+export const NameThatEndsInE: Story = {
+  name: 'Deck, a name that ends in E has a full bar, and only a year with an E is drawn as an estimate',
+  render: () => <div style={column}><SlideView slide={shelfSlide} number={1} label="Shelves" /><DeckReading slides={[shelfSlide]} /></div>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const slide = c.getByRole('img', { name: 'Shelves' }), table = c.getByRole('table', { name: 'Cups and plates sold' })
+    const names = SHELVES.map(([name]) => name)
+    await expect([...slide.querySelectorAll('.dk-chart-axis span')].map(el => el.textContent), 'the names on the slide').toEqual(names)
+    await expect(within(table).getAllByRole('rowheader').map(el => el.textContent), 'the names in the text').toEqual(names)
+    for (const [where, bars] of [['slide', slide.querySelectorAll('.dk-chart-bar')], ['text', table.querySelectorAll('.dr-chart-bar > span')]] as const) {
+      const [coffee, tea, cake, year] = [...bars].map(bar => getComputedStyle(bar).backgroundColor)
+      await expect([coffee, cake], `${where}: COFFEE and CAKE have the full bar of TEA`).toEqual([tea, tea])
+      await expect(year, `${where}: 2027E is drawn as an estimate`).not.toBe(tea)
+    }
   },
 }

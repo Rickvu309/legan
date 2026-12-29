@@ -29,6 +29,15 @@ const chartOf = (parts: Parts, slide: number) => {
   return target ? `ppt/charts/${target}` : null
 }
 
+test('the title of every slide and of its layout stands on the left', async () => {
+  const { parts } = await exported('Báo cáo', SAMPLE.slides)
+  const aligned = (folder: string) => [...parts].filter(([path]) => new RegExp(`^ppt/${folder}/[^/]+\\.xml$`).test(path))
+    .flatMap(([, xml]) => (xml.match(/<p:sp>.*?<\/p:sp>/gs) ?? []).filter(shape => /<p:ph [^>]*type="title"/.test(shape)))
+    .map(shape => [...shape.matchAll(/<a:pPr\b[^>]*>/g)].map(([properties]) => /algn="(\w+)"/.exec(properties)?.[1]))
+  assert.deepEqual(aligned('slides'), SAMPLE.slides.map(() => ['l']))
+  assert.deepEqual(aligned('slideLayouts'), Array.from({ length: 6 }, () => ['l']))
+})
+
 test('every layout exports as editable PowerPoint objects', async () => {
   const { file, parts } = await exported('Báo cáo: thẩm định / Phúc An', SAMPLE.slides)
   assert.equal(file.fileName, 'Báo cáo- thẩm định - Phúc An.pptx')
@@ -439,4 +448,19 @@ test('a deck exported twice is the same file, and every chart keeps its own numb
   `, JSON.stringify({ title, slides }), AT.toISOString()])
   assertPackage(await unzip(fresh))
   assert.ok(fresh.equals(file.bytes))
+})
+
+test('speaker notes keep their lines in the PowerPoint file', async () => {
+  const { parts } = await exported('Coffee shop', [{ id: 'a', layout: 'action', title: 'The idea', body: 'A small shop', notes: 'Greet the guests\nPrice < 5 & more\n\nAsk for the decision', source: '' }])
+  const xml = part(parts, 'ppt/notesSlides/notesSlide1.xml')
+  const spoken = [...xml.matchAll(/<a:p>[\s\S]*?<\/a:p>/g)].map(([paragraph]) => texts(paragraph).join(''))
+  assert.deepEqual(spoken.slice(0, 4), ['Greet the guests', 'Price &lt; 5 &amp; more', '', 'Ask for the decision'])
+  assertPackage(parts)
+})
+
+test('only a year with an E after it is drawn as an estimate, and a word in capitals is not', async () => {
+  const { parts } = await exported('Coffee shop', [
+    { id: 'c1', layout: 'chart', title: 'Coffee sells most', body: '', notes: '', source: '', chart: revenue([['COFFEE', 150], ['TEA', 90], ['2027E', 60], ['2027 E', 50], ['Plan E', 40]]) },
+  ])
+  assert.deepEqual(barFills(part(parts, chartOf(parts, 1) ?? '')), ['288164', 'BFC3C8', 'A3C9BC', 'A3C9BC', 'BFC3C8'])
 })

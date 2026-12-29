@@ -11,7 +11,7 @@ import {
 } from './richText.ts'
 import { indentLines, replaceText } from './codeEdit.ts'
 import type { CodeEdit } from './codeEdit.ts'
-import { numericColumns } from './docxText.ts'
+import { nextNumber, numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
 import { canOpen, documentRole, linkedName } from './documentState.ts'
@@ -30,7 +30,7 @@ import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
 
-type EdBlock = { id: string; type: BlockType | 'cell'; chartKind?: ChartBlock['chartKind']; text?: string; html?: string; level?: number; done?: boolean; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
+type EdBlock = { id: string; type: BlockType | 'cell'; chartKind?: ChartBlock['chartKind']; text?: string; html?: string; level?: number; done?: boolean; start?: number; rows?: string[][]; cellHtml?: (string | null)[][]; ref?: string; by?: string; file?: string; alt?: string; width?: number; height?: number }
 type Kind = { type: BlockType | 'cell'; level?: number; done?: boolean }
 type Pos = 'start' | 'end' | number
 type Sel = { start: number; end: number; collapsed: boolean }
@@ -88,7 +88,7 @@ function blockShortcut(e: KeyboardEvent): Kind | null | undefined {
 }
 
 function retype<B extends EdBlock>(b: B, { type, level, done }: Kind): B {
-  const { level: _level, done: _done, ...rest } = b
+  const { level: _level, done: _done, start: _start, ...rest } = b
   const next: EdBlock = { ...rest, type }
   if (type === 'h' && level && level !== 2) next.level = level
   if (type === 'check') next.done = !!done
@@ -750,7 +750,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       const nextType = b.type === 'h' ? 'p' : b.type
       const fresh = newBlock(nextType, '', nextType === 'check' ? { done: false } : undefined)
       if (sel.collapsed && sel.start === 0 && b.text) {
-        commit([...blocks.slice(0, i), b.type === 'h' ? newBlock() : fresh, ...blocks.slice(i)])
+        commit([...blocks.slice(0, i), b.type === 'h' ? newBlock() : b.start === undefined ? fresh : { ...fresh, start: b.start }, ...blocks.slice(i)])
         focus(b.id, 'start')
         return
       }
@@ -902,7 +902,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   let count = 0
-  const numbers = blocks.map(b => (b.type === 'ol' ? ++count : (count = 0)))
+  const numbers = blocks.map(b => (count = nextNumber(count, b)))
   const firstEmpty = blocks.length === 1 && blocks[0]!.type === 'p' && !blocks[0]!.text
   const latest = useRef<Handlers & PictureHandlers & { arrived: () => void }>(null!)
   useLayoutEffect(() => {
