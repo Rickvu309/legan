@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AiKind, SourceComputer, SourcePlace, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentId, AiKind, SourceComputer, SourcePlace, SourceSetting } from '../../../../shared/index.ts'
 import { decide, placeFor, type Bound, type Decision, type RuleAsk, type RuleFacts } from './rule.ts'
 
 const ME = 'acct_me'
@@ -111,6 +111,60 @@ for (const kind of KINDS) {
     })
   }
 }
+
+const GROK_CHECKED = { agent: 'grok' as const, source: null, model: null }
+const checkedOn = (checking: Partial<Record<string, Partial<SourceComputer>>>, ...places: SourcePlace[]): RuleFacts => {
+  const given = facts(...places)
+  return { ...given, computers: given.computers.map(c => ({ ...c, ...checking[c.id] })) }
+}
+const everywhere = (given: RuleFacts, checking: AgentId[]): RuleFacts => ({ ...given, computers: given.computers.map(c => ({ ...c, checking })) })
+
+test('the check of an agent changes only what work waits for, never what starts, where it runs or what is refused', () => {
+  for (const kind of KINDS) for (const repository of [null, REPO]) for (const row of CASES) {
+    const [plain, other, checked] = [row.facts, everywhere(row.facts, ['grok']), everywhere(row.facts, ['claude', 'codex', 'grok'])].map(given => decide(ask(kind, { ...row.ask, repository }), given))
+    const name = `${kind}, ${repository ?? 'no repository'}: ${row.name}`
+    assert.deepEqual(other, plain, name)
+    if (NEVER_WAITS.includes(kind)) assert.deepEqual(checked, plain, name)
+    else {
+      assert.deepEqual({ ...checked, waits: null }, { ...plain, waits: null }, name)
+      assert.equal(!checked!.waits, !plain!.waits, name)
+    }
+  }
+})
+
+test('a build and a test are refused in the same words while an agent is checked', () => {
+  for (const kind of NEVER_WAITS) for (const agent of ['claude', 'codex', 'grok'] as const) for (const repository of [null, REPO]) {
+    const asked = ask(kind, { setting: { agent, source: null, model: null }, repository })
+    const refused = decide(asked, facts())
+    assert.ok('refused' in refused)
+    assert.deepEqual(decide(asked, everywhere(facts(), [agent])), refused, `${kind}, ${agent}, ${repository ?? 'no repository'}`)
+  }
+})
+
+const waitsOf = (given: RuleFacts, over: Partial<RuleAsk> = {}) => {
+  const decision = decide(ask('chat', { setting: GROK_CHECKED, ...over }), given)
+  assert.ok(!('refused' in decision))
+  return [decision.machine, decision.waits]
+}
+const checkedThere = (name: string) => [null, { state: 'agent_not_ready', computer: name, unchecked: true }]
+
+test('work names the computer that checks its agent, the one it ran on before the default one, and never one that can’t check', () => {
+  const checking = ['grok' as const]
+  const both = { desktop: { checking }, laptop: { checking } }
+  const nowhere = [null, { state: 'no_place', computer: null }]
+  assert.deepEqual(waitsOf(checkedOn(both)), checkedThere('Laptop'))
+  assert.deepEqual(waitsOf({ ...checkedOn(both), home: null }), checkedThere('Desktop'))
+  assert.deepEqual(waitsOf(checkedOn(both), { earlier: { source: null, agent: 'grok', model: null, machine: 'desktop' } }), checkedThere('Desktop'))
+  assert.deepEqual(waitsOf(checkedOn({ desktop: { checking } })), checkedThere('Desktop'))
+  for (const state of ['offline', 'paused'] as const) {
+    assert.deepEqual(waitsOf(checkedOn({ desktop: { checking }, laptop: { checking, state } })), checkedThere('Desktop'), state)
+    assert.deepEqual(waitsOf(checkedOn({ laptop: { checking, state } })), nowhere, state)
+  }
+  assert.deepEqual(waitsOf(checkedOn({ desktop: { checking }, laptop: { checking, owner: 'acct_other' } })), checkedThere('Desktop'))
+  assert.deepEqual(waitsOf(checkedOn({ laptop: { checking, owner: 'acct_other' } })), nowhere)
+  const signedOut = place({ agent: 'grok', source: 'grok/mark/one', state: 'signed_out' })
+  assert.deepEqual(waitsOf(checkedOn({ desktop: { checking } }, signedOut)), [null, { state: 'signed_out', computer: 'Laptop' }])
+})
 
 test('a delivery and a run of the checks use no AI and go to the computer that built it', () => {
   for (const kind of ['delivery', 'checks'] as const) {

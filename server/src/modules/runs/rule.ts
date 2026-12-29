@@ -38,7 +38,7 @@ const holds = (place: SourcePlace, key: string): boolean => place.source === key
 export const mayUse = ({ owner }: { owner: string }, starter: string): boolean => owner === starter
 
 export const visibleFor = <T extends Pick<RuleFacts, 'computers' | 'places'>>(kind: WorkKind, starter: string, facts: T): T =>
-  NEVER_WAITS.has(kind) ? { ...facts, computers: facts.computers.filter(c => mayUse(c, starter)), places: facts.places.filter(p => mayUse(p, starter)) } : facts
+  NEVER_WAITS.has(kind) ? { ...facts, computers: facts.computers.filter(c => mayUse(c, starter)).map(c => ({ ...c, checking: [] })), places: facts.places.filter(p => mayUse(p, starter)) } : facts
 
 const mine = (facts: RuleFacts): RuleFacts => ({ ...facts, places: facts.places.filter(place => mayUse(place, facts.starter)) })
 
