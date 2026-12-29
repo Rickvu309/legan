@@ -142,6 +142,15 @@ test('a template is not named by a name that stands only inside the longer name 
   assert.deepEqual(await given('Soạn hợp đồng lao động, rồi một hợp đồng thuê kho'), ['contract', 'labour'])
 })
 
+test('of more templates than the list holds, the ones that the request names are always in it', async () => {
+  const handle = listing(Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`t${String(i + 1).padStart(2, '0')}`, { name: i === 24 ? 'Biên bản họp' : `Mẫu ${i + 1}`, blocks: outlineOf(`Mục ${i + 1}`, 10) }])))
+  const listed = async (request: string) => [...((await templateChoices(handle, ACCOUNT, {}, request)) ?? '').matchAll(/^- "(t\d+)"/gm)].map(match => match[1])
+  const first = Array.from({ length: 20 }, (_, i) => `t${String(i + 1).padStart(2, '0')}`)
+  assert.deepEqual(await listed('Viết báo cáo'), first)
+  assert.deepEqual(await listed('Viết biên bản họp hôm nay'), ['t25', ...first.slice(0, 19)])
+  assert.deepEqual(await listed('Dùng Mẫu 2'), ['t02', ...first.filter(id => id !== 't02')])
+})
+
 test('a work item that names a template in its title gives the outline of that template first', async () => {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)

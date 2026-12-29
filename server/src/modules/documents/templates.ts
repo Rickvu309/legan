@@ -214,13 +214,15 @@ const TEMPLATE_FILE_BYTES = 64_000
 const LISTED_TEMPLATES = 20
 
 export async function templateChoices(records: WorkspaceHandle, accountId: AccountId, known: KnownValues = {}, request = ''): Promise<string | null> {
-  const templates = (await records.list(accountId, TEMPLATES_COLLECTION)).flatMap(r => {
+  const stored = (await records.list(accountId, TEMPLATES_COLLECTION)).flatMap(r => {
     const data = live(r)
     const name = oneLine(str(data?.['name']), 200)
     return data && name ? [{ id: r.id, name, summary: oneLine(str(data['summary']), 300), fields: fieldsOf(data), blocks: data['blocks'] }] : []
-  }).slice(0, LISTED_TEMPLATES)
-  if (!templates.length) return null
-  const outlines = listedOutlines(templates, namedIn(request, templates))
+  })
+  if (!stored.length) return null
+  const named = namedIn(request, stored)
+  const templates = stored.toSorted((a, b) => Number(named.has(b.id)) - Number(named.has(a.id))).slice(0, LISTED_TEMPLATES)
+  const outlines = listedOutlines(templates, named)
   const outlineLines = (id: string) => {
     const outline = outlines.get(id)
     return outline === null ? `\n${NOT_GIVEN}` : outline ? `\nIts outline:\n~~~\n${outline}\n~~~` : ''
