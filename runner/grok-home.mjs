@@ -198,7 +198,7 @@ export async function openGrokHome({ command, cwd, conversation, web = false, cl
     refuseOld(version)
     if (!version || !guardInForce(inspected, home)) throw problem(`${NOT_CLOSED} The settings of Grok Build here, or of your company, leave out the check that Legan adds. Choose another agent, or ask whoever looks after this computer.`, 'sandbox_unavailable')
     await allowVersion(version, { command, record: join(grokHome(), 'checked.json'), checking, prove, signal })
-    return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, close }
+    return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close }
   } catch (error) {
     close()
     throw error

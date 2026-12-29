@@ -17,7 +17,7 @@ export function versionProblem(version) {
 }
 
 export function refuseOld(version) {
-  if (versionProblem(version) === 'outdated') throw problem(`Grok Build ${version} is too old to be kept inside the folder of its work. Update it on this computer to ${PROVEN.at(-1)}.`, 'agent_outdated')
+  if (versionProblem(version) === 'outdated') throw problem(`Grok Build ${version} is too old for Legan to keep it in the folder of its work. Update it on this computer to ${PROVEN[0]} or newer, then start the work again.`, 'agent_outdated')
 }
 
 function programOf(command, version) {
@@ -75,7 +75,7 @@ async function untilStopped(work, signal) {
 export async function allowVersion(version, { command, record, checking = false, prove = proveGrok, signal }) {
   if (!versionProblem(version)) return
   const program = PLAIN.test(version) ? programOf(command, version) : null
-  if (!program) throw problem(`Legan hasn’t checked Grok Build ${version} yet, so it didn’t start it. Update Legan on this computer, or choose another agent.`)
+  if (!program) throw problem(`Legan hasn’t checked Grok Build ${version} yet, so the work didn’t start. Update Legan on this computer, or choose another agent.`)
   if (checking || isKept(record, program)) return
   const check = checkOnce({ program, command, record, prove })
   check.waiting++
@@ -83,7 +83,7 @@ export async function allowVersion(version, { command, record, checking = false,
     await untilStopped(check.done, signal)
   } catch {
     if (signal?.aborted) throw signal.reason
-    throw problem(`Legan couldn’t finish its check of Grok Build ${version} on this computer, so it didn’t start it. Start the work again, or choose another agent.`)
+    throw problem(`Legan couldn’t finish its check of Grok Build ${version} on this computer, so the work didn’t start. Start it again, or choose another agent.`)
   } finally {
     check.waiting--
     if (!check.waiting && !check.open) {
@@ -91,5 +91,5 @@ export async function allowVersion(version, { command, record, checking = false,
       if (checks.get(program) === check) checks.delete(program)
     }
   }
-  if (check.open.length) throw problem(`Grok Build ${version} didn’t keep to the folder of its work when Legan checked it on this computer, so Legan didn’t start it. Choose another agent, or update Legan.`)
+  if (check.open.length) throw problem(`Legan couldn’t confirm on this computer that Grok Build ${version} stays in the folder of its work, so the work didn’t start. Choose another agent, or update Legan.`)
 }
