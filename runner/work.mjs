@@ -12,7 +12,7 @@ import { createEnding, limitFields } from './limits.mjs'
 import { newestOnRemote } from './newest.mjs'
 import { AGENT_HOME, claimFolder, isFolder, isHeld, keepPackages, keptFor, packageLists, removeTree } from './place.mjs'
 import { mayOpen, real, toolFolders } from './reach.mjs'
-import { redact } from './redact.mjs'
+import { redact, shownError } from './redact.mjs'
 import { allowOnline, defaultBranchOf, placeProblem, unsupported } from './repos.mjs'
 import { readSaid, splitReport, withPlaces } from './said.mjs'
 import { NotArranged, uncontained } from './sandbox.mjs'
@@ -303,8 +303,9 @@ function onlineNote(repo, command) {
 const reportOf = text => splitReport(text).report
 
 export async function talk({ agent, model, prompt, place, base, reads, names, packages, signal, secrets, runAgent, agentEnded, limited, onLimits, emit, onSpent, limitMs, log }) {
-  const { name, parser } = AGENTS[agent]
+  const { name, parser, saidAtLast } = AGENTS[agent]
   const parse = parser({ cwd: place.code, streams: [], model, secrets })
+  const shownWords = words => shownError(words, { secrets })
   const limit = AbortSignal.timeout(limitMs)
   const ending = createEnding(onLimits)
   const onLine = line => {
@@ -335,13 +336,13 @@ export async function talk({ agent, model, prompt, place, base, reads, names, pa
     return { ...outcome, ...cost }
   }
   if (limit.aborted) throw tooLong()
-  if (/sandbox (?:is )?required|sandbox required but unavailable/i.test(ended.stderr)) throw new WorkError('sandbox_unavailable', `${name}'s safety sandbox can't start on this computer, so it did not run. ${lastLine(ended.stderr)}`)
+  if (/sandbox (?:is )?required|sandbox required but unavailable/i.test(ended.stderr)) throw new WorkError('sandbox_unavailable', `${name}'s safety sandbox can't start on this computer, so it did not run. ${shownWords(lastLine(ended.stderr))}`)
   const error = outcome?.error ?? (lastLine(ended.stderr) || `${name} exited with code ${ended.code} before it finished.`)
   const refused = agentEnded(error)
   const reason = refused?.reason ?? outcome?.reason ?? null
   const { reason: atLimit = null, ...more } = reason ? {} : limitFields(ending.limit ?? await limited(ended))
   signal.throwIfAborted()
-  throw new WorkError(reason ?? atLimit, refused?.error ?? error, { ...cost, ...more, ...(refused?.limit && { limit: refused.limit }) })
+  throw new WorkError(reason ?? atLimit, refused?.error ?? (saidAtLast && outcome ? error : shownWords(error)), { ...cost, ...more, ...(refused?.limit && { limit: refused.limit }) })
 }
 
 export async function mayBuild(job, { repo, repos, codex, secrets }, withCodex = false) {

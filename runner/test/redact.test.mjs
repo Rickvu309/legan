@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { errorLine, hiding, redact } from '../redact.mjs'
+import { errorLine, hiding, redact, shownError } from '../redact.mjs'
 import { secretsOf } from '../source.mjs'
 
 const MARK = '[redacted]'
@@ -400,4 +400,79 @@ test('a stored value that begins with another one is hidden whole, in either ord
     assert.equal(push(text.slice(0, at)) + push(text.slice(at)) + end(), '[redacted], [redacted], [redacted]')
     assert.equal(redact(text, secrets), '[redacted], [redacted], [redacted]')
   }
+})
+
+const OWN = 'made-up/9f3a+Zq7'
+for (const [form, words, shown] of [
+  ['an address', `cannot reach https://host.example/v1?key=${OWN} now`, 'cannot reach [address] now'],
+  ['an address with a name before it', `cannot reach https://${OWN.replace('/', '')}@host.example/v1 now`, 'cannot reach [address] now'],
+  ['an address without its scheme', `cannot reach host.example/v1?key=${OWN} now`, `cannot reach host.example/v1?key=${MARK} now`],
+  ['a mail address', 'signed in as lan@mail.example here', 'signed in as [address] here'],
+  ['a path', 'could not read /srv/lan/config.toml here', 'could not read [path] here'],
+  ['a path with spaces', "could not read '/srv/My Work/config.toml' here", "could not read '[path]' here"],
+  ['a path whose quote never ends', "could not read '/srv/My Work/config.toml", "could not read '[path]"],
+  ['a header in quotes', `sent {"x-api-key": "${OWN}", "n": 1}`, `sent {"x-api-key": "${MARK}", "n": 1}`],
+  ['a header in quotes inside quotes', `sent "{\\"x-api-key\\":\\"${OWN}\\",\\"n\\":1}"`, `sent "{\\"x-api-key\\":\\"${MARK}\\",\\"n\\":1}"`],
+  ['a header', `sent x-api-key: ${OWN}, then stopped`, `sent x-api-key: ${MARK}, then stopped`],
+  ['a variable', `MY_GATEWAY_KEY=${OWN} is not valid`, `MY_GATEWAY_KEY=${MARK} is not valid`],
+  ['a name in one word', `apiKey=${OWN}; accessToken=${OWN}`, `apiKey=${MARK}; accessToken=${MARK}`],
+  ['a key that is said', `Incorrect API key: ${OWN}.`, `Incorrect API key: ${MARK}`],
+  ['a token', `token: ${OWN} refused`, `token: ${MARK} refused`],
+  ['a secret', `secret = ${OWN} refused`, `secret = ${MARK} refused`],
+  ['a password of plain words', 'password: "open the door" refused', `password: "${MARK}" refused`],
+  ['an authorization', `authorization: ${OWN} refused`, `authorization: ${MARK} refused`],
+  ['a short bearer', 'authorization: Bearer abc12 refused', `authorization: Bearer ${MARK} refused`],
+  ['a short bearer by itself', 'sent Bearer abc12 and stopped', `sent Bearer ${MARK} and stopped`],
+  ['an authorization of the kind Token', `authorization: Token ${OWN} refused`, `authorization: Token ${MARK} refused`],
+  ['an authorization of the kind ApiKey', `Authorization: ApiKey ${OWN}, refused`, `Authorization: ApiKey ${MARK}, refused`],
+  ['an authorization in quotes', `sent {"authorization": "Token ${OWN}"} now`, `sent {"authorization": "Token ${MARK}"} now`],
+  ['a key that was provided', `Incorrect API key provided: ${OWN}. Open the settings.`, `Incorrect API key provided: ${MARK} Open the settings.`],
+  ['a password of one word that was provided', 'Wrong password provided: opensesame here', `Wrong password provided: ${MARK} here`],
+  ['a list', `sent { 'x-api-key': [ '${OWN}', 'a]b' ], n: 1 }`, `sent { 'x-api-key': ${MARK}, n: 1 }`],
+  ['a list in quotes inside quotes', `sent "{\\"x-api-key\\":[\\"${OWN}\\"],\\"n\\":1}"`, `sent "{\\"x-api-key\\":${MARK},\\"n\\":1}"`],
+  ['a list after an ordinary name', `the token: [ ${OWN} ] refused`, `the token: ${MARK} refused`],
+  ['a list that never ends', `sent x-api-key: ['${OWN}`, `sent x-api-key: ${MARK}`],
+  ['an arrow', `sent key => ${OWN} now`, `sent key => ${MARK} now`],
+  ['an arrow and quotes', `sent 'x-api-key' => '${OWN}', n => 1`, `sent 'x-api-key' => '${MARK}', n => 1`],
+]) test(`an error that a person sees holds no value of ${form}, and keeps the words around it`, () => assert.equal(shownError(words), shown))
+
+test('an error that a person sees keeps ordinary words, also about keys and tokens', () => {
+  for (const words of [
+    'boom: the agent fell over',
+    'Invalid API key · Please run /login',
+    'Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"Invalid bearer token"}}',
+    'The key and the token of this account have ended. Check the key: open the settings.',
+    'Failed to refresh token: 400 Bad Request: {"error":{"code":"refresh_token_reused"}}',
+    'Failed to refresh token: {"error":"made up"}',
+    'This request has 210000 tokens. The most is 200000 tokens: shorten it.',
+    `unexpected token '<', "<!DOCTYPE "... is not valid JSON`,
+    "The 'gpt-made-up' model is not supported when using Codex with a ChatGPT account.",
+    'Incorrect API key provided. You can find your API key in the settings.',
+    'Incorrect API key provided: open the settings.',
+    'No token provided: 401 Unauthorized',
+    'Unexpected token: [ in JSON at position 5',
+    'Unexpected token: [] at the end',
+    'authorization: Bearer [redacted] refused',
+    '{"authorization": "Token [redacted]"}',
+    'The key: [redacted] is hidden, and so is x-api-key => [redacted] here',
+    'monkey: banana, and/or 3/4 of it at 10:30:00',
+    'Error: thread/resume: thread/resume failed: no rollout found for thread id b5a0c2d4-0000-4000-8000-000000000009 (code -32600)',
+    'one\ntwo',
+  ]) assert.equal(shownError(words), words)
+})
+
+test('an error that a person sees holds no value and keeps its words, whatever length a quoted value before them has', () => {
+  for (let length = 1; length <= 30; length++) {
+    const quoted = `password: "${'p'.repeat(length)}"`
+    assert.equal(shownError(`${quoted} x-api-key: opensesame now`), `password: "${MARK}" x-api-key: ${MARK} now`, `${length}`)
+    assert.equal(shownError(`${quoted} and x-y the key: open the settings`), `password: "${MARK}" and x-y the key: open the settings`, `${length}`)
+  }
+})
+
+test('an error that a person sees hides the keys that Legan knows, and a very long one is cut within a moment', () => {
+  assert.equal(shownError('it is device-secret here', { secrets: ['device-secret'] }), `it is ${MARK} here`)
+  const started = performance.now()
+  for (const piece of ['a', 'key', 'key=', 'a@', '1:', "'/a ", ' ', 'x-api-key:"', 'Bearer ', 'key: [ ', "key: ['", 'key provided ', 'authorization: Token ']) assert.ok(shownError(piece.repeat(200_000 / piece.length)).length <= 4000)
+  assert.ok(performance.now() - started < MOMENT_MS)
+  for (let into = 0; into <= OWN.length + 6; into++) assert.doesNotMatch(shownError(`${'y '.repeat(2000 - 3)}${'z'.repeat(into)} key=${OWN} ${'y '.repeat(900)}`), /made|9f3a|Zq7/)
 })

@@ -21,7 +21,7 @@ import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mj
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
-import { hiding, redact } from './redact.mjs'
+import { hiding, redact, shownError } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
 import { newer } from './update.mjs'
 
@@ -339,7 +339,7 @@ export function localAgent({ commands, sandboxed, killGraceMs, source, onKept, r
     const { code, signal: killedBy, error, left } = await drained(kept)
     signal.removeEventListener('abort', kept.stop)
     if (refused) throw Object.assign(new Error(refused.error), { reason: refused.reason })
-    if (error) throw new Error(`Couldn't start ${name}: ${error}`)
+    if (error) throw new Error(`Couldn't start ${name}: ${shownError(error, { secrets })}`)
     return { code, signal: killedBy, stderr, left }
   }
 }

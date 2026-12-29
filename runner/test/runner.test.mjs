@@ -741,6 +741,39 @@ test('a saved conversation that is gone is reported as its own reason, wherever 
   }
 })
 
+const ENDED = 'could not read /srv/lan/config.toml for lan@mail.example at https://host.example/v1?key=made-up-9f3a, x-api-key: made-up-7c1b'
+const ENDED_SHOWN = 'could not read [path] for [address] at [address] x-api-key: [redacted]'
+
+test('the last words of a program are shown without a path, an address or a key, wherever it says them', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  for (const agent of ['claude', 'codex']) for (const inside of [false, true]) {
+    const run = backend.queueRun({ prompt: `[ends]${JSON.stringify({ words: ENDED, inside })}`, agent, folder: `ends-${agent}-${inside}` })
+    await backend.settled(run.id)
+    const { type, error, reason } = backend.events(run.id).at(-1)
+    assert.deepEqual([type, error, reason], ['failed', ENDED_SHOWN, undefined], `${agent}, ${inside ? 'in its answer' : 'beside its answer'}`)
+  }
+})
+
+test('the reason why a run ended is found in the whole words of the program', async t => {
+  const { backend, start } = await setup(t)
+  start()
+  const id = 'b5a0c2d4-0000-4000-8000-000000000009'
+  for (const [spec, ends, reason] of [
+    [{ resumeSessionId: id }, { words: `'/srv/lan No conversation found with session ID: ${id}'` }, 'conversation_gone'],
+    [{ resumeSessionId: id, agent: 'codex' }, { words: `'/srv/lan no rollout found for thread id ${id}'`, inside: true }, 'conversation_gone'],
+    [{}, { words: "'/srv/lan Failed to authenticate. API Error: 401 made up'", inside: true }, 'account_expired'],
+    [{ agent: 'codex' }, { words: "'/srv/lan unexpected status 401 Unauthorized: made up'", inside: true }, 'account_expired'],
+    [{}, { words: ENDED, limited: true }, 'plan_limit'],
+  ]) {
+    const run = backend.queueRun({ ...spec, prompt: `[ends]${JSON.stringify(ends)}`, folder: `why-${reason}-${spec.agent ?? 'claude'}` })
+    await backend.settled(run.id)
+    const last = backend.events(run.id).at(-1)
+    assert.deepEqual([last.type, last.reason], ['failed', reason], ends.words)
+    assert.doesNotMatch(last.error, /srv|made-up|host\.example/)
+  }
+})
+
 test('a run whose saved conversation is gone is off the list of running ones at once, so the server can give it out again', async t => {
   const { backend, start } = await setup(t, { backend: { holdMs: 60_000 } })
   start()

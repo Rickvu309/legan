@@ -236,6 +236,13 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     init(); out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"OAuth token has expired. Please obtain a new token or refresh your existing token."}}' }); process.exitCode = 1; return
   }
   if (prompt.includes('[fail]')) { init(); console.error('boom: the agent fell over'); process.exit(1) }
+  if (prompt.includes('[ends]')) {
+    const { words, inside, limited } = JSON.parse(prompt.split('[ends]')[1].split('\\n')[0])
+    init()
+    if (limited) out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: 4102444800 } })
+    if (inside) out({ type: 'result', subtype: 'success', is_error: true, result: words }); else console.error(words)
+    process.exitCode = 1; return
+  }
   if (prompt.includes('[summarize]')) {
     const brief = fs.readFileSync('inputs/brief.md', 'utf8')
     fs.writeFileSync('summary.md', 'Summary: ' + brief.trim().toUpperCase() + '\\n')
@@ -349,6 +356,11 @@ async function askSource(provider) {
 process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   if (given('model_provider')) return askSource(given('model_provider'))
   ${SAY}
+  if (prompt.includes('[ends]')) {
+    const { words, inside } = JSON.parse(prompt.split('[ends]')[1].split('\\n')[0])
+    if (inside) console.log(JSON.stringify({ type: 'turn.failed', error: { message: words } })); else console.error(words)
+    process.exitCode = 1; return
+  }
   if (resume && prompt.includes('[gone]')) { process.stderr.write(${goneWords('codex-missing-session', 'stderr.txt')}); process.exitCode = 1; return }
   if (prompt.includes('[linger]')) {
     fs.writeFileSync('late-1.md', '# Late\\n')

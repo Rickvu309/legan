@@ -23,7 +23,7 @@ import { WINDOWS, killTree, startKept } from './launch.mjs'
 import { closeCodex, openCodex } from './codex-app.mjs'
 import { createEnding, limitFields } from './limits.mjs'
 import { createProxyHost, proxiedAgent } from './proxy.mjs'
-import { errorLine, hiding, redact, redactAll } from './redact.mjs'
+import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { createConnections } from './connection.mjs'
@@ -115,6 +115,7 @@ export function createRunner({
   let repos
   let { blocked } = state
   const secrets = home.secrets()
+  const shownWords = words => shownError(words, { secrets, home: home.home })
   const hide = found => { for (const secret of found) if (!secrets.includes(secret)) secrets.push(secret) }
   const hideKeys = (say = () => {}) => { try { home.readSources() } catch (error) { say(error.message) } hide(home.secrets()) }
   hideKeys(log)
@@ -755,7 +756,7 @@ export function createRunner({
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
       reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
     } catch (error) {
-      return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
+      return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }
     const { temp } = reach
     let source = null
@@ -802,7 +803,7 @@ export function createRunner({
       launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
     } catch (error) {
       void drop()
-      return dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
+      return dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }
     if (!launched) void drop()
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
@@ -944,7 +945,7 @@ export function createRunner({
       }
       if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
-      if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${error}` })
+      if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${shownWords(error)}` })
       if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
       if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
       return closedInCheck(code)
@@ -983,7 +984,7 @@ export function createRunner({
       run.gone = conversationGone(run.resumeSessionId, `${raw ?? outcome?.error ?? ''}\n${stderr}`)
       const known = run.gone || run.overdue || refused || outcome?.reason || shown?.reason
       if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', ...(shown?.reason && { reason: shown.reason, ...(shown.limit && { limit: shown.limit }) }), error: run.overdue ? checkWords(run).notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', ...(shown?.reason && { reason: shown.reason, ...(shown.limit && { limit: shown.limit }) }), error: run.overdue ? checkWords(run).notSent : saidAtLast ? error : shownWords(error), ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 
