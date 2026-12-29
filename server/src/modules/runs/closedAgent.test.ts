@@ -113,9 +113,8 @@ for (const router of [true, false]) {
     const { state, agent, queuedCause, queuedReason } = await run(id)
     assert.deepEqual({ state, agent, queuedCause, queuedReason }, waitsClosed('send this again with another agent'))
     open(() => true)
-    await settled()
-    assert.equal((await run(id)).queuedReason, null)
     assert.deepEqual((await claim(mine)).map(spec => [spec.id, spec.agent]), [[id, 'codex']])
+    assert.equal((await run(id)).queuedReason, null)
   })
 
   test(`${how}: a build that waits when its agent closes is not handed out, says why, and begins when the agent opens`, async t => {
