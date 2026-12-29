@@ -33,6 +33,7 @@ import { defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
+import { buildsSlides, picturesRule, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, saysChoose, saysLine, saysWaiting, waitsForClosed, waitsForUnknown, waitsUnnamed } from './waits.ts'
 import type { Wake } from './wake.ts'
@@ -862,10 +863,18 @@ const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, t
   isAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null))))
 
 export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read' | 'tool'>, version: string | null, tools: RunTools | null): string {
-  const withDrafts = () => (keepsDrafts(version) ? [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)].filter(Boolean).join('\n') : null)
-  const rules = can(row.agent, 'slideTools') ? withDrafts() : can(row.agent, 'documents') && row.check_rules && reportCheckRules(row.tool ? 'list' : 'reply')
-  if (!rules) return row.prompt
-  return row.prompt.replace(PROMPT_BREAK, () => `\n${rules}${PROMPT_BREAK}`)
+  const agent = listedAgent(row.agent)
+  const end = row.prompt.indexOf(PROMPT_BREAK)
+  if (end < 0) return row.prompt
+  const slides = agent?.can.slideTools ? agent : null
+  const checks = slides
+    ? keepsDrafts(version) ? [row.check_rules, tools && row.slides_check, row.read && readRules(row.read)] : []
+    : agent?.can.documents && row.check_rules ? [reportCheckRules(row.tool ? 'list' : 'reply')] : []
+  const forSlides = slides && buildsSlides(tools) ? [picturesRule(slides.picturesAtOnce)] : []
+  const rules = [...checks, ...forSlides].filter(Boolean).map(rule => `\n${rule}`)
+  const written = row.prompt.slice(0, end)
+  const own = slides ? toolsNamedFor(written, slides.toolPrefix) : written
+  return own + rules.join('') + row.prompt.slice(end)
 }
 
 function spec(row: RunRow, leaseToken: string, moved: readonly RunFile[], agents: readonly ComputerAgent[], version: string | null, { tools, proxy, signIn, hub, own, material }: { tools: RunTools | null; proxy: WorkProxy | null; signIn: RunSpec['signIn']; hub: Omit<NonNullable<RunSpec['hub']>, 'kind'> | null; own: string | null; material: string | null }): RunSpec {

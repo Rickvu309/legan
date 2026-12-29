@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
-import { can } from '../../platform/agents/agentList.ts'
+import { listed } from '../../platform/agents/agentList.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
@@ -35,7 +35,6 @@ const nameIn = (names: readonly string[], name: unknown): string | undefined => 
 
 const TOOLS_PATH = '/api/decks/tools'
 const DECK_RUNNER = [0, 2, 21]
-const DECK_CLAUDE = [2, 1, 168]
 const MAX_REQUEST_BYTES = 4_000_000
 const MAX_DECK_BYTES = 800_000
 const PAINTED_KEPT = 20
@@ -123,7 +122,8 @@ export const decks: Module<DecksHandle> = {
     }
 
     agentRuns.tools(async (tx, run) => {
-      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || !can(run.agent, 'slideTools') || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
+      const agent = listed(run.agent)
+      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || !agent?.can.slideTools || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, agent.oldest.split('.').map(Number))) return null
       const wanted = await target?.(run.accountId, run, { tx })
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`

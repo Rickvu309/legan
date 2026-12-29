@@ -1,3 +1,4 @@
+import { namesOf } from '../../platform/agents/agentList.ts'
 import { DECK_FONT } from '../decks/index.ts'
 
 const HAVE = 'the tools whose names start with mcp__legan__airdesign'
@@ -53,5 +54,5 @@ export const openDeckRules = (title: string): string => [
   `The deck “${title}” is open in ${HAVE}. If the person asks for a change to it, make it there: Legan turns it into the next version of “${title}”. Make only the change they ask for, and leave every other slide as it is. If they ask for something else, leave the deck alone.`,
   ...deckToolRules('reply'),
   '- In your reply, call it the slides or the deck, and never name the tools.',
-  'If you do not have those tools, change nothing. Tell the person that these slides can be changed with Claude Code or Grok Build on a computer where Legan is up to date, that Claude Code’s safe mode must be off, and that the computer’s page in Legan shows how to update Legan. Do not look for the tools.',
+  `If you do not have those tools, change nothing. Tell the person that these slides can be changed with ${namesOf('slideTools')} on a computer where Legan is up to date and Claude Code’s safe mode is off, and that the computer’s page in Legan shows how to update Legan. Do not look for the tools.`,
 ].join('\n')

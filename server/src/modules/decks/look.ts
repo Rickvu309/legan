@@ -23,6 +23,3 @@ export const LOOK: DeckLook = {
     total: '#0e4a2e',
   },
 }
-
-export const picturesRule = (atOnce: number | null): string | null =>
-  atOnce === null ? null : `When you look at slides, take pictures of at most ${atOnce} slides in one call. You see only the first ${atOnce} pictures of an answer; take the others in the next call.`
