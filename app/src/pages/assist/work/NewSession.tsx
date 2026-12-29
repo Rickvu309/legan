@@ -179,6 +179,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const [mode, setMode] = useState('chat')
   const [issueRound, setIssueRound] = useState(0)
   const [text, setText] = useDraft('work')
+  const defaultAgent = useStore(s => s.computer?.agent)
   const picked = useStore(s => s.workView?.runWith) ?? NO_PICK
   const { agent = null, model = null } = picked
   const [selected, setSelected] = useState<Touched | null>(null)
@@ -276,7 +277,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     runWith(id, value)
   }
   const runOn = (machine: string) => {
-    const { agent, model } = onComputer(agentsOn(machine), { agent: runsWith, model: sends })
+    const { agent, model } = onComputer(agentsOn(machine), { agent: runsWith, model: sends }, own || agentIds.includes(defaultAgent) ? undefined : defaultAgent)
     runWith(agent, model, machine)
   }
   const addComputer = () => {
