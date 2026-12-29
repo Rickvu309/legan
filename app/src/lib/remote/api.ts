@@ -29,7 +29,7 @@ const WORDS: Partial<Record<number, string>> = {
 
 const wordsFor = (status: number): string => WORDS[status] ?? (status >= 500 ? 'Something went wrong on our side. Try again.' : 'That didn’t work.')
 
-const cameWithoutWords = (code: unknown): boolean => typeof code === 'string' && (code.startsWith('http_') || code === 'invalid_request' || code === 'invalid_json')
+export const cameWithoutWords = (code: unknown): boolean => typeof code === 'string' && (code.startsWith('http_') || code === 'invalid_request' || code === 'invalid_json')
 
 export interface ApiErrorFields {
   code: string
