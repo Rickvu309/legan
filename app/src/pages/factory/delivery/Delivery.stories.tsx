@@ -200,6 +200,18 @@ export const CutOff: Story = {
   },
 }
 
+export const NotListedYet: Story = {
+  ...failed('pull_request_refused', 'GitHub took the pull request but doesn\'t list it yet. Try again, and Legan will link it.'),
+  name: 'Delivery failed: GitHub doesn’t list the pull request yet, so the page doesn’t claim that GitHub refused it',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Legan couldn’t confirm the pull request')).toBeVisible()
+    await expect(canvas.queryByText('GitHub refused the pull request')).toBeNull()
+    await expect(within(await section(canvasElement)).getByText('Not known')).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Deliver again' })).toBeEnabled()
+  },
+}
+
 export const Refused: Story = { ...failed('push_refused', 'GitHub refused the push. Changes must be made through a pull request with signed commits'), name: 'Delivery failed: GitHub refused the branch' }
 
 export const Moved: Story = {
