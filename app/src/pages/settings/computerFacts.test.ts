@@ -382,6 +382,7 @@ test('a computer that left the list was connected again only when one new entry 
   assert.equal(again(entry('other')), null)
   assert.equal(again(entry('new', 'Laptop')), null)
   assert.equal(again(entry('new'), entry('newer')), null)
+  for (const form of ['NFC', 'NFD']) assert.equal(again(entry('new', 'Máy của Ánh'.normalize(form))), 'new', form)
 })
 
 test('a computer named as the same one while both were listed is the one that goes on', () => {

@@ -205,6 +205,6 @@ export function installAdvice(): string {
 export function connectedAgain({ name, ids, next = null }: { name: string; ids: ReadonlySet<string>; next?: string | null }, list: readonly Computer[]): Computer | null {
   const named = list.find(one => one.id === next)
   if (named) return named
-  const [found, ...more] = list.filter(one => one.name === name && !ids.has(one.id))
+  const [found, ...more] = list.filter(one => one.name.normalize() === name.normalize() && !ids.has(one.id))
   return found && !more.length ? found : null
 }
