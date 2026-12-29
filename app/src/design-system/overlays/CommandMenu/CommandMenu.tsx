@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
 import { Keys, type ShortcutKeys } from '../../components/data-display/Kbd/Kbd.tsx'
 import { VirtualList, type VirtualListPosition } from '../../layout/VirtualList/VirtualList.tsx'
+import { composing } from '../../hooks/composing.ts'
 import { useCutTip } from '../../hooks/useCut.ts'
 import { CutText, Tooltip } from '../Tooltip/Tooltip.tsx'
 import { useLayer } from '../layers.ts'
@@ -153,7 +154,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
     onClose?.()
   }
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.nativeEvent.isComposing) return
+    if (composing(e)) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
       if (!flat.length) return setChosen(null)

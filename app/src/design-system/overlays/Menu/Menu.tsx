@@ -3,6 +3,7 @@ import { Input } from '../../components/forms/Input/Input.tsx'
 import { Keys, shortcutSteps } from '../../components/data-display/Kbd/Kbd.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import { ToggleMark } from '../../components/forms/Toggle/Toggle.tsx'
+import { composing } from '../../hooks/composing.ts'
 import { Popover, type PopoverAnchor } from '../Popover/Popover.tsx'
 import { findItems, firstMatch, isNamed, startingWith } from './menu/search.ts'
 import { CutText } from '../Tooltip/Tooltip.tsx'
@@ -256,7 +257,7 @@ export function Menu({
     choose(i)
   }
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest('.menu-around button')) return
+    if (composing(e) || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest('.menu-around button')) return
     const at = active == null ? -1 : enabled.indexOf(active)
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
