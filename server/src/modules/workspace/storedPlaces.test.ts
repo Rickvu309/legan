@@ -40,6 +40,44 @@ async function setup(t: TestContext) {
   return { db, records, owner, member, together, write, beside, keepsPlace }
 }
 
+test('beside a work item a colleague in its team reads, only the documents they read are open', async t => {
+  const { together, write, beside, member } = await setup(t)
+  await together()
+  assert.deepEqual(await beside('call', 'shared', 'closed'), ['shared'])
+  await write(['put', 'documents', 'theirs', { owner: member, visibility: 'Restricted' }])
+  assert.deepEqual(await beside('call', 'shared', 'theirs'), ['shared'])
+  await write(['patch', 'documents', 'closed', { visibility: 'Studio', team: 'open' }], ['patch', 'issues', 'call', { title: 'Second call' }])
+  assert.deepEqual(await beside('call', 'shared', 'closed'), ['closed', 'shared'])
+})
+
+test('beside a work item of a private team its members decide, and others do not', async t => {
+  const { together, write, beside, member } = await setup(t)
+  await together()
+  await write(
+    ['put', 'teams', 'quiet', { access: 'invite', members: ['mv'] }],
+    ['put', 'issues', 'inside', { title: 'Inside', team: 'quiet', project: null }],
+    ['put', 'documents', 'within', { owner: 'mv', visibility: 'Studio', team: 'quiet' }],
+  )
+  assert.deepEqual(await beside('inside', 'within', 'closed'), ['closed', 'within'])
+  await write(['patch', 'teams', 'quiet', { members: ['mv', member] }])
+  assert.deepEqual(await beside('inside', 'within', 'closed'), ['within'])
+})
+
+test('a document made from a work item its readers may read keeps its place', async t => {
+  const { together, write, member, keepsPlace } = await setup(t)
+  await together()
+  await write(['put', 'teams', 'quiet', { access: 'invite', members: ['mv'] }], ['put', 'issues', 'inside', { title: 'Inside', team: 'quiet', project: null }])
+  const place = { visibility: 'Studio', team: 'open' }
+  assert.equal(await keepsPlace(place, ['call', 'shared']), true)
+  await write(['patch', 'issues', 'call', { title: 'Second call' }])
+  assert.equal(await keepsPlace(place, ['call', 'shared']), true)
+  assert.equal(await keepsPlace(place, ['call', 'closed']), false)
+  assert.equal(await keepsPlace({ visibility: 'Studio', team: 'quiet' }, ['inside']), false)
+  await write(['patch', 'teams', 'quiet', { members: ['mv', member] }])
+  assert.equal(await keepsPlace({ visibility: 'Studio', team: 'quiet' }, ['inside']), true)
+  assert.equal(await keepsPlace(place, ['inside']), false)
+})
+
 test('a document made from a project everybody reads keeps its place, also when a file of the project has text', async t => {
   const { together, write, keepsPlace } = await setup(t)
   await together()
