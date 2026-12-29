@@ -86,7 +86,7 @@ export function placeAgain(kind: WorkKind, before: Bound, starter: string, given
 }
 
 function refusal(asked: Asked, { refused, waits, source = null, agent: named }: Extract<Decision, { refused: Refusal }>, known: Known) {
-  if (refused === 'agent_not_for_builds') return { reason: refused, text: `Legan can’t build with ${nameOf(named ?? '')} yet. Choose another account.`, machine: null, account: null }
+  if (refused === 'agent_not_for_builds') return { reason: refused, text: `Legan can’t build with ${nameOf(named ?? '')} yet. Choose an account of another agent.`, machine: null, account: null }
   const hub = hubRefusal(asked.pick?.source)
   if (hub) return { reason: hub.reason, text: hub.error, machine: null, account: asked.pick?.source ?? null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)

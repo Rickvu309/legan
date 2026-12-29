@@ -332,6 +332,7 @@ export type WorkFailure =
   | 'machine_paused'
   | 'machine_unsupported'
   | 'runner_outdated'
+  | 'runner_outdated_for_agent'
   | 'agent_missing'
   | 'agent_outdated'
   | 'agent_signed_out'

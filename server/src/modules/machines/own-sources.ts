@@ -95,7 +95,7 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
     if (!computer) return []
     const state = placeState(row, computer, inUse)
     const blocked = state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer))?.reason : null
-    const buildState = blocked === 'agent_outdated' || blocked === 'runner_outdated' ? blocked : blocked === 'sandbox_unavailable' || blocked === 'agent_not_for_builds' ? 'agent_not_ready' : state
+    const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'runner_outdated_for_agent' ? 'runner_outdated' : blocked === 'sandbox_unavailable' || blocked === 'agent_not_for_builds' ? 'agent_not_ready' : state
     const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
     return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), shares: false, custom: { kind: row.kind, model: row.model } }]
   })
@@ -117,6 +117,8 @@ function addressBlock(row: OwnSource, computer: Computer, inUse: boolean): WorkB
   const unable = notForBuilds(row.agent)
   if (unable) return unable
   const place = ownPlaces([computer], [row], inUse)[0]
+  const program = place?.state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer)) : null
+  if (program?.reason === 'runner_outdated_for_agent') return program
   const at = place?.buildState ?? place?.state ?? 'source_removed'
   if (at === 'ready') return null
   const says = SAYS[at]?.(row.name, computer.name, nameOf(row.agent)) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }

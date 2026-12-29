@@ -30,7 +30,7 @@ test('a build starts with a listed agent only, and each one has its own needs', 
   assert.deepEqual(refused(), [null, null, 'agent_not_for_builds', 'agent_not_for_builds'])
   assert.deepEqual(refused({ agents: ['claude', 'codex', 'third'].map(id => program(id, '2.1.340')) }), ['agent_outdated', null, 'agent_not_for_builds', 'agent_not_for_builds'])
   assert.deepEqual(refused({ commands: false }), [null, 'sandbox_unavailable', 'agent_not_for_builds', 'agent_not_for_builds'])
-  assert.equal(agentBlock('third' as AgentId, computer())?.text, 'Legan can’t build with third yet. Choose another account.')
+  assert.equal(agentBlock('third' as AgentId, computer())?.text, 'Legan can’t build with third yet. Choose an account of another agent.')
 })
 
 test('an agent that is still being checked is not ready yet, and nobody reads that the sandbox can’t start', () => {
@@ -52,7 +52,7 @@ const accountOn = (machine: string, more: Partial<AgentAccount> = {}): AgentAcco
 
 test('an agent that can’t build is refused with its own reason, before anybody is told to install it or to sign in', t => {
   changesCodex(t, { builds: false })
-  const expected = { reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Codex yet. Choose another account.' }
+  const expected = { reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Codex yet. Choose an account of another agent.' }
   for (const over of [{}, { agents: [] }, { agents: [program('codex', NEW, 'signed_out')] }]) for (const state of ['ready', 'signed_out', 'expired'] as const) {
     const one = computer({ repos: REPOS, ...over })
     const account = accountOn(one.id, { state })
@@ -69,11 +69,11 @@ test('Grok Build doesn’t build yet, and once it can, it needs a working sandbo
   const { buildsFrom } = grok
   assert.ok(buildsFrom)
   const asked = (over: Partial<Computer> = {}) => agentBlock('grok', computer({ agents: [program('grok')], runnerVersion: buildsFrom, ...over }))
-  assert.deepEqual(asked(), { reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Grok Build yet. Choose another account.' })
+  assert.deepEqual(asked(), { reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Grok Build yet. Choose an account of another agent.' })
   t.mock.property(grok.can, 'builds', true)
   assert.equal(asked(), null)
   assert.deepEqual(asked({ commands: false }), { reason: 'sandbox_unavailable', about: 'account', text: 'Studio can’t start its sandbox, so builds can’t use its Grok Build account.' })
-  assert.deepEqual(asked({ runnerVersion: oneBefore(buildsFrom) }), { reason: 'runner_outdated', about: 'account', text: 'Legan on Studio is too old to build with Grok Build. It updates itself when it is idle, or you can update it there.' })
+  assert.deepEqual(asked({ runnerVersion: oneBefore(buildsFrom) }), { reason: 'runner_outdated_for_agent', about: 'account', text: 'Legan on Studio is too old to build with Grok Build. It updates itself when it is idle, or you can update it there.' })
 })
 
 test('without a working sandbox no agent builds that needs one, and the refusal has its name', () => {
@@ -90,7 +90,7 @@ test('a Legan that knows an agent but can’t build with it yet gets no build wi
   const held = (account: string, runnerVersion: string | null = before) => tooOldFor({ ...desk, runnerVersion }, { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'x', repository: REPOSITORY, from: null, account, proxy: null } satisfies WorkSpec, [desk], signIns)
   assert.deepEqual([block(), held('codex')], [null, null])
   changesCodex(t, {}, { buildsFrom: LATEST_RUNNER_VERSION })
-  assert.deepEqual(block(), { reason: 'runner_outdated', about: 'account', text: 'Legan on Desk is too old to build with Codex. It updates itself when it is idle, or you can update it there.' })
+  assert.deepEqual(block(), { reason: 'runner_outdated_for_agent', about: 'account', text: 'Legan on Desk is too old to build with Codex. It updates itself when it is idle, or you can update it there.' })
   assert.deepEqual([held('codex'), held('codex', null)], [{ name: 'Desk', lends: null }, { name: 'Desk', lends: null }])
   assert.deepEqual([held('codex', LATEST_RUNNER_VERSION), held('claude'), agentBlock('claude', desk)], [null, null, null])
 })
@@ -102,7 +102,7 @@ test('an own AI address builds with the same agents, and says the same when its 
   const place = () => ownPlaces([one], [row], true)[0]?.buildState
   assert.deepEqual([answer(), place()], [null, 'ready'])
   changesCodex(t, {}, { buildsFrom: LATEST_RUNNER_VERSION })
-  assert.deepEqual([answer()?.reason, place()], ['runner_outdated', 'runner_outdated'])
+  assert.deepEqual([answer()?.reason, place()], ['runner_outdated_for_agent', 'runner_outdated'])
   changesCodex(t, { builds: false })
-  assert.deepEqual([answer(), place()], [{ reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Codex yet. Choose another account.' }, 'agent_not_ready'])
+  assert.deepEqual([answer(), place()], [{ reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Codex yet. Choose an account of another agent.' }, 'agent_not_ready'])
 })

@@ -32,7 +32,7 @@ function changesCodex(t: TestContext, can: Partial<ListedAgent['can']>, more: Pa
   Object.assign(before, can)
 }
 
-const NOT_FOR_BUILDS = { code: 'agent_not_for_builds', message: 'Legan can’t build with Codex yet. Choose another account.' }
+const NOT_FOR_BUILDS = { code: 'agent_not_for_builds', message: 'Legan can’t build with Codex yet. Choose an account of another agent.' }
 
 async function setupAgents() {
   const s = await setupPresses()
@@ -111,8 +111,8 @@ test('a build that failed without a sentence says what to do for a reason Legan 
   for (const reason of ['model', 'conversation_too_long', 'source_unreachable']) said.push((await s.fails({ reason })).error)
   assert.deepEqual(said, [
     'The chosen model can’t be used with this account. Choose another model, then build again.',
-    'This work is too long for the model. Split the work order into smaller ones, then build again.',
-    'The AI address didn’t answer. Check it on the computer that uses it, then build again.',
+    'This work is too long for the model. Split the work order into smaller ones, then build those.',
+    'The computer couldn’t reach the AI service. Check that it’s connected to the internet, then build again. If it is, wait a few minutes first.',
   ])
 })
 
@@ -196,7 +196,7 @@ test('a build waits at the claim for a Legan that can build with its agent, and 
   assert.deepEqual(await s.beat(), [])
   assert.equal((await s.attemptOf(id))?.state, 'queued')
   const refused = await s.build(s.chosen('codex'))
-  assert.deepEqual(refused.body.error, { code: 'runner_outdated', message: 'Legan on Desk is too old to build with Codex. It updates itself when it is idle, or you can update it there.' })
+  assert.deepEqual(refused.body.error, { code: 'runner_outdated_for_agent', message: 'Legan on Desk is too old to build with Codex. It updates itself when it is idle, or you can update it there.' })
   assert.equal((await s.build(s.chosen('claude'))).status, 200)
   assert.deepEqual((await s.beat()).map(run => run.agent), ['claude'])
   assert.deepEqual((await s.beat({ version: '9.0.1' })).map(run => run.agent), ['codex'])

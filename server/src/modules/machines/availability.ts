@@ -84,7 +84,7 @@ function accountStateBlock({ agent, state, method }: AgentAccount, computer: Com
   }
 }
 
-export const notForBuilds = (id: AgentId): WorkBlock | null => (can(id, 'builds') ? null : onAccount('agent_not_for_builds', `Legan can’t build with ${nameOf(id)} yet. Choose another account.`))
+export const notForBuilds = (id: AgentId): WorkBlock | null => (can(id, 'builds') ? null : onAccount('agent_not_for_builds', `Legan can’t build with ${nameOf(id)} yet. Choose an account of another agent.`))
 
 export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const unable = notForBuilds(id)
@@ -96,7 +96,7 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const oldest = listed(id)?.oldestBuilder ?? null
   const tooOld = oldest !== null && !agent.problem && isBehind(agent.version, oldest)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
-  if (holdsBuildWith(id, computer.runnerVersion)) return onAccount('runner_outdated', `Legan on ${computer.name} is too old to build with ${label}. It updates itself when it is idle, or you can update it there.`)
+  if (holdsBuildWith(id, computer.runnerVersion)) return onAccount('runner_outdated_for_agent', `Legan on ${computer.name} is too old to build with ${label}. It updates itself when it is idle, or you can update it there.`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
   if (agent.problem === 'own_folder') return onAccount('account_folder', `${label} on ${computer.name} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there. Settings, Computers says which folder to change.`)
   if (agent.problem === 'codex_folder') return onAccount('computer_folder', `Legan’s own folder on ${computer.name} is in a system folder that Codex can always read, so Legan starts no work with Codex there. Use Claude Code, or give Legan another folder. Settings, Computers says how.`)
