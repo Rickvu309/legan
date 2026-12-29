@@ -85,11 +85,30 @@ test('a person’s own edits lead back to the version Legan made', () => {
   assert.equal(editedFrom([v(1, 'saved')], 'deck-a'), null)
 })
 
-test('an edited deck names the version it shows', () => {
-  assert.deepEqual(resultLine({ ...doc, kind: 'deck', n: 1, created: true, applied: true }, { ...said, edited: 2 }), ['Deck', 'Created', 'Version 1', 'Edited to version 2'])
+test('an edited result names the version it shows in place of the version Legan made', () => {
+  const deck = { ...doc, kind: 'deck' as const, n: 1, created: true, applied: true }
+  const updated = { ...doc, n: 11, applied: true }
+  assert.deepEqual(resultLine(deck, { ...said, edited: 2 }), ['Deck', 'Edited to version 2'])
+  assert.deepEqual(resultLine({ ...deck, unchecked: true }, { ...said, edited: 2 }), ['Deck', 'Edited to version 2', 'Check not finished'])
+  assert.deepEqual(resultLine(updated, { ...said, edited: 12 }), ['Document', 'Edited to version 12'])
+  assert.deepEqual(resultLine(updated, { ...said, changes: 2, edited: 12 }), ['Document', 'Edited to version 12'])
+  assert.deepEqual(resultLine({ ...doc, n: 2, applied: false, used: { by: 'p1' } }, { ...said, restorer: 'Ana', edited: 4 }), ['Document', 'Edited to version 4'])
 })
 
 test('a point to check names its place in the file and its source, whichever are known', () => {
   assert.equal(placeOf({ says: 'x', where: 'Costs', source: 'Page 3', quote: '' }), 'Costs: Page 3')
   assert.equal(placeOf({ says: 'x', where: '', source: 'Page 3', quote: '' }), 'Page 3')
+})
+
+test('a saved document follows only a known chain of edits to the run', () => {
+  const v = (n: number, reason = 'agent', applied = true, by = reason === 'saved' ? 'me' : 'legan') => ({ document: doc.id, n, reason, applied, by })
+  const saved = v(3, 'saved')
+  assert.equal(editedFrom([saved, v(1)], doc.id), null)
+  assert.equal(editedFrom([saved, v(2, 'agent_not_applied', false), v(1)], doc.id), 1)
+  assert.equal(editedFrom([saved, v(2), v(1)], doc.id), 2)
+  assert.equal(editedFrom([v(4, 'saved'), v(2, 'agent_not_applied', false), v(1)], doc.id), null)
+  assert.equal(editedFrom([v(4, 'saved'), v(3, 'conflict', false), v(1)], doc.id), null)
+  assert.equal(editedFrom([v(4, 'saved'), { ...v(3, 'restore'), restoredFrom: 1 }, v(2), v(1)], doc.id), 1)
+  assert.equal(editedFrom([v(6, 'saved'), v(5)], doc.id), 5)
+  assert.equal(editedFrom([v(3, 'saved', true, 'another-person'), v(2, 'saved'), v(1)], doc.id), 1)
 })

@@ -47,9 +47,16 @@ const ENDING_TRIES_MS = 60 * 60 * 1000
 const OUT_OF_ORDER = new Set(['events_gap', 'events_out_of_order', 'events_after_end'])
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
 const CHECKS = {
-  [CHECK_FILE]: { shown: 'Checking the report against your files', unchecked: 'The report is ready, but its check against your files did not finish.', notSent: 'The check of the report took too long, and the report could not be sent.' },
-  [DECK_CHECK_FILE]: { shown: 'Checking the slides against your files', unchecked: 'The slides are ready, but their check against your files did not finish.', notSent: 'The check of the slides took too long, and the slides could not be sent.' },
+  [CHECK_FILE]: { shown: 'Checking the report against your files', en: { unchecked: 'The report is ready, but its check against your files did not finish.', notSent: 'The check of the report took too long, and the report could not be sent.' }, vi: { unchecked: 'Báo cáo đã xong, nhưng việc đối chiếu với các tệp của bạn không hoàn tất.', notSent: 'Việc kiểm tra báo cáo mất quá nhiều thời gian nên không gửi được báo cáo.' } },
+  [DECK_CHECK_FILE]: { shown: 'Checking the slides against your files', en: { unchecked: 'The slides are ready, but their check against your files did not finish.', notSent: 'The check of the slides took too long, and the slides could not be sent.' }, vi: { unchecked: 'Bộ slide đã xong, nhưng việc đối chiếu với các tệp của bạn không hoàn tất.', notSent: 'Việc kiểm tra bộ slide mất quá nhiều thời gian nên không gửi được bộ slide.' } },
 }
+const VIETNAMESE = /[ăâđêôơưạ-ỹ]/i
+const wordsIn = text => text.normalize('NFC').match(/\p{L}+/gu) ?? []
+const asksInVietnamese = prompt => {
+  const words = prompt.split(/\n\s*\n/).map(wordsIn).findLast(({ length }) => length) ?? []
+  return words.filter(word => VIETNAMESE.test(word)).length * 4 > words.length
+}
+const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ? 'vi' : 'en']
 const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
@@ -791,7 +798,7 @@ export function createRunner({
       run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
       const known = run.gone || run.overdue || refused || outcome?.reason
       if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? checkWords(run).notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 
@@ -876,7 +883,7 @@ export function createRunner({
 
   const deliverDraft = run => {
     run.names = [run.draft.path]
-    return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
+    return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || checkWords(run).unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
   }
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
@@ -1248,8 +1255,9 @@ export function createRunner({
 
   return {
     async run() {
-      const holder = home.lock()
-      if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
+      const holder = home.takeLock()
+      if (holder?.unknown) throw new Error(`Legan couldn’t tell if another runner (process ${holder.pid}) is already working on this computer. Try again.`)
+      if (holder) throw new Error(`Another runner (process ${holder.pid}) is already working from ${home.home}.`)
       openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()

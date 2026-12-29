@@ -8,6 +8,6 @@
   "asks": ["changed", "taken", "gone", "refused", "old"],
   "what": ["comment", "edit"],
   "why": ["long", "deleted", "edited", "other"],
-  "document": ["requestId", "baseRev", "content", "base", "conflict", "at"],
+  "document": ["requestId", "baseRev", "content", "base", "conflict", "at", "refused"],
   "content": ["body", "slides", "title"]
 }

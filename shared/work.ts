@@ -131,6 +131,7 @@ export type InboxItem = {
   run?: string
   outcome?: RunOutcome
   detail?: string | null
+  comment?: string
 }
 
 export type ListFilter = {

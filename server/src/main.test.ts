@@ -70,6 +70,12 @@ test('SIGINT leaves one clean stop line', async t => {
   await ended('SIGINT', 0)
 })
 
+test('a stop signal that comes with the listening line leaves one clean stop line', async t => {
+  const preload = `const write = process.stdout.write; process.stdout.write = function (text, ...rest) { const done = write.call(this, text, ...rest); if (String(text).includes('server.listening')) process.kill(process.pid, 'SIGINT'); return done }`
+  const { ended } = await main(t, { preload })
+  await ended('SIGINT', 0)
+})
+
 for (const [reason, action, code] of [
   ['uncaught', "throw new TypeError('an@khachhang.vn')", 1],
   ['rejection', "Promise.reject(new Error('private-value'))", 1],

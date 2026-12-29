@@ -12,7 +12,7 @@ import { withVersion } from './deckSlides.ts'
 import { addCongVan, addDeck } from './storySetups.ts'
 import { requestReview } from './runReview.ts'
 import { HOUSE_LOOK, TEMPLATE_FORMATS } from './pageFormats.ts'
-import type { AgentSession, Block, SessionRun, DocRevision, DocumentVersion, Slide, SlideTable } from '../../../../../shared/index.ts'
+import type { AgentSession, Block, Doc, SessionRun, DocRevision, DocumentVersion, Slide, SlideTable } from '../../../../../shared/index.ts'
 
 type TextBlock = Extract<Block, { text: string }>
 type Canvas = ReturnType<typeof within>
@@ -1479,6 +1479,9 @@ export const ReviewKeepsPlace: Story = {
 }
 
 const CHART_DECK = 'deck-chart-narrow'
+const CHART_NAME = 'Doanh thu (million VND)'
+const UNIT_CHART_NAME = 'Doanh thu tháng hai (million VND)'
+const spoken = (text: string) => new RegExp('^' + text.replaceAll('.', '\\.').replace('\u00a0', '\\s+') + '$')
 const LONG_VALUES: [string, number, string][] = [['Quý 1 năm 2026, đã kiểm toán', 128.05, '128,05\u00a0million VND'], ['Quý 2', 1234.5, '1.234,5\u00a0million VND'], ['Quý 3', 96.4, '96,4\u00a0million VND']]
 
 function addChartDeck() {
@@ -1508,7 +1511,7 @@ const breaksInsideWord = (cell: Element) => {
 }
 
 async function chartFits(canvasElement: HTMLElement) {
-  const table = await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+  const table = await within(canvasElement).findByRole('table', { name: CHART_NAME })
   const scroll = table.parentElement!
   const column = canvasElement.querySelector('.dr')!.getBoundingClientRect()
   await expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth)
@@ -1530,13 +1533,16 @@ async function chartFits(canvasElement: HTMLElement) {
     const row = within(rows[i]!)
     await expect(rows[i]).toHaveAttribute('role', 'row')
     await expect(row.getByRole('rowheader', { name: label })).toHaveAttribute('role', 'rowheader')
-    await expect(row.getByRole('cell', { name: text })).toHaveAttribute('role', 'cell')
+    await expect(row.getByRole('cell', { name: spoken(text) })).toHaveAttribute('role', 'cell')
   }
   for (const [label, , text] of LONG_VALUES) {
     await expect(t.getByRole('rowheader', { name: label })).toBeVisible()
     await expect(breaksInsideWord(t.getByRole('rowheader', { name: label }))).toBe(false)
-    await expect(t.getByRole('cell', { name: text })).toBeVisible()
-    await expect(breaksInsideWord(t.getByRole('cell', { name: text }))).toBe(false)
+    const cell = t.getByRole('cell', { name: spoken(text) })
+    await expect(cell).toBeVisible()
+    await expect(cell.textContent, 'the value keeps its unit for a copy').toBe(text)
+    await expect(cell.firstChild!.textContent, 'the value shows its number alone').toBe(text.split('\u00a0')[0])
+    await expect(linesOf(cell.firstChild!), 'the number stays on one line').toBe(1)
   }
 }
 
@@ -1544,7 +1550,7 @@ export const DeckReadingChartAt320: Story = {
   name: 'Deck reading, a chart with long values fits at 320px',
   render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    await within(canvasElement).findByRole('table', { name: CHART_NAME })
     await atWidth(canvasElement, 320, () => chartFits(canvasElement))
   },
 }
@@ -1553,7 +1559,7 @@ export const DeckReadingChartAt390: Story = {
   name: 'Deck reading, a chart with long values fits at 390px',
   render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    await within(canvasElement).findByRole('table', { name: CHART_NAME })
     await atWidth(canvasElement, 390, () => chartFits(canvasElement))
   },
 }
@@ -1562,7 +1568,7 @@ export const DeckReadingChartWide: Story = {
   name: 'Deck reading, a chart keeps its bars on a wide page',
   render: () => <OnPage id={CHART_DECK} setup={addChartDeck} />,
   play: async ({ canvasElement }) => {
-    const table = await within(canvasElement).findByRole('table', { name: 'Doanh thu' })
+    const table = await within(canvasElement).findByRole('table', { name: CHART_NAME })
     const bars = [...table.querySelectorAll('.dr-chart-bar')]
     await expect(bars).toHaveLength(3)
     for (const bar of bars) await expect(bar.getBoundingClientRect().width).toBeGreaterThan(0)
@@ -1602,12 +1608,12 @@ const wideSlides: Partial<Slide>[] = [{ layout: 'table', title: 'Kết quả the
 const addWideDeck = () => addTableDeck(WIDE_DECK, wideSlides)
 const viewWideDeck = () => addTableDeck(WIDE_DECK, wideSlides, true)
 
-const textOf = (cell: Element) => cell.querySelector<HTMLTextAreaElement>('textarea, input')
+const textOf = (cell: Node) => cell instanceof Element ? cell.querySelector<HTMLTextAreaElement>('textarea, input') : null
 const rangeOver = (node: Node, from = 0, to = node.textContent!.length) => {
   const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
   const range = document.createRange()
   let seen = 0, started = false
-  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+  for (let t = node instanceof Text ? node : walker.nextNode(); t; t = walker.nextNode()) {
     const end = seen + (t as Text).length
     if (!started && from <= end) { range.setStart(t, from - seen); started = true }
     if (started && to <= end) { range.setEnd(t, to - seen); return range }
@@ -1615,7 +1621,7 @@ const rangeOver = (node: Node, from = 0, to = node.textContent!.length) => {
   }
   return range
 }
-const linesOf = (cell: Element) => {
+const linesOf = (cell: Node) => {
   const field = textOf(cell)
   if (field) {
     const css = getComputedStyle(field)
@@ -1623,7 +1629,7 @@ const linesOf = (cell: Element) => {
   }
   return new Set([...rangeOver(cell).getClientRects()].filter(r => r.width).map(r => Math.round(r.top))).size
 }
-const textRight = (cell: Element) => {
+const textRight = (cell: Node) => {
   const field = textOf(cell)
   if (field) return field.getBoundingClientRect().left + field.scrollWidth
   return Math.max(...[...rangeOver(cell).getClientRects()].map(r => r.right))
@@ -1662,14 +1668,16 @@ async function unitFits(canvasElement: HTMLElement) {
     const table = cell.closest('table')!
     const box = table.parentElement!
     const kind = table.classList.contains('dr-chart') ? 'chart' : 'table'
+    const shown = kind === 'chart' ? cell.firstChild! : cell
     const value = valueOf(cell).replace(/\u00a0/g, ' ')
     await expect(box.scrollWidth, `the ${kind} card fits its column`).toBeLessThanOrEqual(box.clientWidth)
     await expect(box, `a fitting ${kind} is not a tab stop`).not.toHaveAttribute('tabindex')
     await expect(box, `a fitting ${kind} is not a region`).not.toHaveAttribute('role')
     const inner = table.getBoundingClientRect().right - parseFloat(getComputedStyle(table).borderRightWidth)
-    await expect(textRight(cell), `the ${kind} value ${value} ends inside the card (${Math.round(inner)})`).toBeLessThanOrEqual(inner + 0.5)
-    await expect(textRight(cell), `the ${kind} value ${value} ends inside its cell (${Math.round(cell.getBoundingClientRect().right)})`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
-    await keepsTogether(cell, value.replace(/ VND$/, ''))
+    await expect(textRight(shown), `the ${kind} value ${value} ends inside the card (${Math.round(inner)})`).toBeLessThanOrEqual(inner + 0.5)
+    await expect(textRight(shown), `the ${kind} value ${value} ends inside its cell (${Math.round(cell.getBoundingClientRect().right)})`).toBeLessThanOrEqual(cell.getBoundingClientRect().right + 0.5)
+    if (kind === 'chart') await expect(linesOf(shown), `the number of ${value} stays on one line`).toBe(1)
+    else await keepsTogether(cell, value.replace(/ VND$/, ''))
   }
 }
 
@@ -1677,7 +1685,7 @@ export const DeckReadingUnitValueAt320: Story = {
   name: 'Deck reading, a value with a unit stays inside its card at 320px',
   render: () => <OnPage id={UNIT_DECK} setup={addUnitDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await within(canvasElement).findByRole('table', { name: UNIT_CHART_NAME })
     await atWidth(canvasElement, 320, () => unitFits(canvasElement))
   },
 }
@@ -1686,7 +1694,7 @@ export const DeckReadingUnitValueAt390: Story = {
   name: 'Deck reading, a value with a unit stays inside its card at 390px',
   render: () => <OnPage id={UNIT_DECK} setup={addUnitDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await within(canvasElement).findByRole('table', { name: UNIT_CHART_NAME })
     await atWidth(canvasElement, 390, () => unitFits(canvasElement))
   },
 }
@@ -1695,7 +1703,7 @@ export const DeckReadingUnitValueViewingAt320: Story = {
   name: 'Deck reading, a viewer sees a value with a unit inside its card at 320px',
   render: () => <OnPage id={UNIT_DECK} setup={viewUnitDeck} />,
   play: async ({ canvasElement }) => {
-    await within(canvasElement).findByRole('table', { name: 'Doanh thu tháng hai' })
+    await within(canvasElement).findByRole('table', { name: UNIT_CHART_NAME })
     await expect(canvasElement.querySelector('.dr-table textarea'), 'a viewer reads plain cells').toBeNull()
     await atWidth(canvasElement, 320, () => unitFits(canvasElement))
   },
@@ -2393,6 +2401,40 @@ export const DocLayoutBarOneRow: Story = {
   },
 }
 
+const LINKING = 'notes-linking', LINKED = 'notes-linked'
+const saveDoc = (id: string, fields: Partial<Doc>) => update(s => ({ documents: s.documents.map(d => (d.id === id ? { ...d, ...fields } : d)) }))
+export const LayoutKeepsPagesOnSave: Story = {
+  name: 'A save of another document keeps the pages of the open one',
+  render: () => <OnPage id={LINKING} query={{ view: 'layout' }} setup={() => {
+    addFieldNotes(LINKED)
+    addFieldNotes(LINKING)
+    saveDoc(LINKING, { body: [...getState().documents.find(d => d.id === LINKING)!.body!, { id: 'notes-link', type: 'doc', ref: LINKED }] })
+  }} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const pages = await c.findByRole('region', { name: 'Pages' })
+    await waitFor(() => expect(pages.querySelector('[data-block=notes-link]')).toHaveTextContent('Riverside kiosk field notes'))
+    await document.fonts.ready
+    await settle()
+    let measured = 0
+    const watch = new MutationObserver(() => { measured += 1 })
+    watch.observe(canvasElement.querySelector('.dl-probe')!, { childList: true, subtree: true, characterData: true })
+    try {
+      saveDoc(LINKED, { touched: 1, updated: 'Jan 16' })
+      await settle()
+      await expect(measured, 'the pages are not measured again after a save of the linked document').toBe(0)
+      saveDoc(LINKING, { touched: 2, updated: 'Jan 16' })
+      await settle()
+      await expect(measured, 'the pages are not measured again after a save that keeps the text').toBe(0)
+      saveDoc(LINKED, { title: 'Harbour kiosk field notes' })
+      await waitFor(() => expect(pages.querySelector('[data-block=notes-link]')).toHaveTextContent('Harbour kiosk field notes'))
+      await expect(measured, 'the pages are measured again after a new title').toBeGreaterThan(0)
+    } finally {
+      watch.disconnect()
+    }
+  },
+}
+
 export const DocReviewOneExit: Story = {
   name: 'Review has one exit: the pressed toggle or Done',
   beforeEach: forget('notes-one-exit'),
@@ -2653,47 +2695,56 @@ const cueBox = (canvasElement: HTMLElement, selector: string) => waitFor(() => {
   return found
 })
 
+const fadesOf = (box: Element) => {
+  const style = getComputedStyle(box)
+  const [slid = '0'] = style.maskPosition.split(', ')
+  const [, spare = '0'] = /calc\(100% \+ ([\d.]+)px\)/.exec(style.maskSize.split(', ')[1] ?? '') ?? []
+  const drawn = style.maskImage !== 'none'
+  return { drawn, left: drawn ? Math.round(32 + parseFloat(slid)) : 0, right: drawn ? Math.round(32 - parseFloat(spare)) : 0 }
+}
+const NO_FADE = { drawn: false, left: 0, right: 0 }
+const START = { drawn: true, left: 0, right: 32 }
+
 async function cueWhileMore(box: HTMLElement) {
   await expect(box.scrollWidth, 'the table box scrolls sideways').toBeGreaterThan(box.clientWidth + 1)
   box.scrollIntoView({ block: 'center' })
   box.scrollLeft = 0
   await settle()
-  await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
-  await expect(getComputedStyle(box).maskImage, 'the right edge fades').not.toBe('none')
+  await waitFor(() => expect(fadesOf(box), 'at the start only the right edge fades').toEqual(START))
   const table = box.firstElementChild!
   const cell = table.querySelector('tbody td, tr:last-child td')!
   const at = (el: Element) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(n => Math.round(n * 10) / 10) }
   const shown = { table: at(table), cell: at(cell) }
-  box.classList.remove('scrolls')
+  box.classList.remove('table-fade')
   const plain = { table: at(table), cell: at(cell) }
-  box.classList.add('scrolls')
+  box.classList.add('table-fade')
   await expect(shown, 'the cue moves neither the table nor its cells').toEqual(plain)
   const edge = box.getBoundingClientRect()
   const row = cell.getBoundingClientRect()
   const hit = box.ownerDocument.elementFromPoint(edge.right - 6, row.top + row.height / 2)
   await expect(!!hit && box.contains(hit), 'a press under the fade still lands in the table').toBe(true)
+  box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2
+  await waitFor(() => expect(fadesOf(box), 'in the middle both edges fade').toEqual({ drawn: true, left: 32, right: 32 }))
   box.scrollLeft = box.scrollWidth
-  await waitFor(() => expect(box, 'at the right end the cue is gone').not.toHaveClass('scrolls'))
-  await expect(getComputedStyle(box).maskImage).toBe('none')
+  await waitFor(() => expect(fadesOf(box), 'at the end only the left edge fades').toEqual({ drawn: true, left: 32, right: 0 }))
   box.scrollLeft = 0
-  await waitFor(() => expect(box, 'scrolled back, the cue returns').toHaveClass('scrolls'))
+  await waitFor(() => expect(fadesOf(box), 'scrolled back, only the right edge fades').toEqual(START))
 }
 
 async function noCueWhenFits(box: Element) {
   await expect(box.scrollWidth, 'the table fits its box').toBeLessThanOrEqual(box.clientWidth + 1)
   await settle()
-  await expect(box).not.toHaveClass('scrolls')
-  await expect(getComputedStyle(box).maskImage).toBe('none')
+  await expect(fadesOf(box), 'a table that fits has no fade').toEqual(NO_FADE)
 }
 
 export const DeckReadingWideTableCueAt320: Story = {
-  name: 'Deck reading, a twelve-column table fades its right edge while there is more to see at 320px',
+  name: 'Deck reading, a twelve-column table fades each edge that hides columns at 320px',
   render: () => <OnPage id={WIDE_DECK} setup={viewWideDeck} />,
   play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
 }
 
 export const DeckReadingWideTableEditingCueAt320: Story = {
-  name: 'Deck reading, an editor\'s twelve-column table fades its right edge while there is more to see at 320px',
+  name: 'Deck reading, an editor\'s twelve-column table fades each edge that hides columns at 320px',
   render: () => <OnPage id={WIDE_DECK} setup={addWideDeck} />,
   play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.dr-table-scroll'))),
 }
@@ -2705,7 +2756,7 @@ export const DeckReadingTableFitsNoCue: Story = {
 }
 
 export const ReportTableFiveColumnsCueAt320: Story = {
-  name: 'Report, a five-column table fades its right edge while there is more to see at 320px',
+  name: 'Report, a five-column table fades each edge that hides columns at 320px',
   render: () => <OnPage id={REPORT_TABLE} setup={addReportTable(FIVE_ROWS)} />,
   play: async ({ canvasElement }) => atWidth(canvasElement, 320, async () => cueWhileMore(await cueBox(canvasElement, '.ed-table-scroll'))),
 }
@@ -2715,8 +2766,6 @@ export const ReportTableFitsNoCue: Story = {
   render: () => <OnPage id={REPORT_TABLE} setup={addReportTable()} />,
   play: async ({ canvasElement }) => noCueWhenFits(await cueBox(canvasElement, '.ed-table-scroll')),
 }
-
-const fadeOf = (box: Element) => getComputedStyle(box).maskImage
 
 async function tabOnto(box: Element) {
   const tabbable = [...box.ownerDocument.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), [contenteditable="true"], [tabindex]:not([tabindex="-1"])')]
@@ -2733,24 +2782,23 @@ export const DeckReadingTableFocusShowsRingAt320: Story = {
     const box = await cueBox(canvasElement, '.dr-table-scroll')
     box.scrollIntoView({ block: 'center' })
     box.scrollLeft = 0
-    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await waitFor(() => expect(fadesOf(box), 'more to the right fades the right edge').toEqual(START))
     await expect(box).toHaveAttribute('role', 'region')
     await tabOnto(box)
     await settle()
-    const focused = { fade: fadeOf(box), ring: box.matches(':focus-visible') && getComputedStyle(box).outlineStyle }
+    const focused = { fade: fadesOf(box), ring: box.matches(':focus-visible') && getComputedStyle(box).outlineStyle }
     await userEvent.tab()
     await settle()
-    const away = { inside: box.contains(document.activeElement), cue: box.classList.contains('scrolls'), fade: fadeOf(box) }
+    const away = { inside: box.contains(document.activeElement), fade: fadesOf(box) }
     await userEvent.tab({ shift: true })
     box.scrollIntoView({ block: 'center' })
     await settle()
-    const back = { active: document.activeElement === box, fade: fadeOf(box) }
+    const back = { active: document.activeElement === box, fade: fadesOf(box) }
     await expect(focused.ring, 'the table shows its keyboard ring').toBe('solid')
-    await expect(focused.fade, 'in focus, the table drops its fade so the whole ring shows').toBe('none')
+    await expect(focused.fade, 'in focus, the table drops its fade so the whole ring shows').toEqual(NO_FADE)
     await expect(away.inside, 'Tab moves off the table').toBe(false)
-    await expect(away.cue, 'off the table, more to the right still shows the cue').toBe(true)
-    await expect(away.fade, 'off the table, the fade comes back').not.toBe('none')
-    await expect(back, 'Shift+Tab back onto the table drops the fade again').toEqual({ active: true, fade: 'none' })
+    await expect(away.fade.drawn, 'off the table, the fade comes back').toBe(true)
+    await expect(back, 'Shift+Tab back onto the table drops the fade again').toEqual({ active: true, fade: NO_FADE })
   }),
 }
 
@@ -2763,16 +2811,13 @@ export const ReportTableCellTypingNoFadeAt320: Story = {
     const cell = within(box).getByRole('textbox', { name: 'Row 2, column 3' })
     cell.focus({ preventScroll: true })
     box.scrollLeft = 0
-    await waitFor(() => expect(box, 'more to the right shows the cue').toHaveClass('scrolls'))
+    await expect(box.scrollWidth, 'the table box scrolls sideways').toBeGreaterThan(box.clientWidth + 1)
     await settle()
-    const editing = { active: document.activeElement === cell, fade: fadeOf(box) }
+    const editing = { active: document.activeElement === cell, fade: fadesOf(box) }
     cell.blur()
     box.scrollLeft = 0
-    await waitFor(() => expect(box).toHaveClass('scrolls'))
-    await settle()
-    const left = fadeOf(box)
-    await expect(editing, 'while a cell is edited, the table has no fade').toEqual({ active: true, fade: 'none' })
-    await expect(left, 'once the cell loses focus, the fade comes back').not.toBe('none')
+    await expect(editing, 'while a cell is edited, the table has no fade').toEqual({ active: true, fade: NO_FADE })
+    await waitFor(() => expect(fadesOf(box), 'once the cell loses focus, the fade comes back').toEqual(START))
   }),
 }
 
@@ -2974,3 +3019,39 @@ const headingsInOutline = async (p: Typing) => {
 }
 
 export const TypedHeadingsInOutlineAt390 = typing(390, 'two typed headings show in Outline under Document options', headingsInOutline)
+
+const KEPT_HEADING = 'Staffing from January'
+function addKeptNotes(id: string) {
+  addFieldNotes(id)
+  update(s => ({
+    documents: s.documents.map(d => {
+      if (d.id !== id) return d
+      const kept = (d.body as TextBlock[]).map(b => (b.text === 'Staffing' ? { ...b, id: 'notes-kept', text: KEPT_HEADING } : b))
+      return { ...d, revisions: [{ n: 2, who: 'legan', date: 'Jan 16, 2027', applied: false, body: kept }, ...d.revisions!] }
+    }),
+    documentVersions: [summary(id, 1), summary(id, 2, { reason: 'agent_not_applied', run: 'run-kept-1', by: 'legan', applied: false })],
+  }))
+}
+
+export const KeptVersionOutline: Story = {
+  name: 'Legan’s kept version, the outline lists the headings of the text that shows',
+  beforeEach: forget('notes-kept-outline'),
+  render: () => <OnPage id="notes-kept-outline" setup={() => { addKeptNotes('notes-kept-outline'); requestReview('notes-kept-outline', 2) }} />,
+  play: async ({ canvasElement }) => {
+    const shown = await waitFor(() => {
+      const found = canvasElement.querySelector<HTMLElement>('.ws-editor [data-block="notes-kept"]')
+      expect(found, 'the kept version shows').not.toBeNull()
+      return found!
+    })
+    await userEvent.hover(outline(canvasElement)!)
+    const listed = await waitFor(() => {
+      const found = [...outline(canvasElement)!.querySelectorAll<HTMLElement>('.dr-list button')]
+      expect(found.map(button => button.textContent)).toEqual(NOTES.map(([heading]) => (heading === 'Staffing' ? KEPT_HEADING : heading)))
+      return found
+    })
+    await userEvent.click(listed.find(button => button.textContent === KEPT_HEADING)!)
+    const pane = shown.closest('.panel-body')!.getBoundingClientRect()
+    await expect(shown.getBoundingClientRect().top, 'the heading is in view').toBeGreaterThanOrEqual(pane.top)
+    await expect(shown.getBoundingClientRect().bottom).toBeLessThanOrEqual(pane.bottom)
+  },
+}
