@@ -104,6 +104,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
   let trouble = null
   let shutOut = before.shutOut ?? false
   let wrote = before.wrote ?? false
+  let stepped = false
 
   const thoughtOver = () => {
     const text = clean(thinking)
@@ -140,6 +141,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     if (WEB.has(toolName)) web = true
     else if (tool === toolName && toolName !== 'todo_write') unclear = true
     if (toolName === 'todo_write' || open.has(id)) return []
+    stepped = true
     open.set(id, WRITES.has(toolName) ? words(input.file_path) : null)
     const [label, detail] = describe(tool, given)
     return [{ type: 'step', id, tool, label, detail }]
@@ -200,7 +202,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     }
   }
 
-  const soFar = () => ({ texts: live ? texts - 1 : texts, web, unclear, shutOut, wrote, counts: sum(earlier, counts) })
+  const soFar = () => ({ texts: live ? texts - 1 : texts, web, unclear, shutOut, wrote, stepped, counts: sum(earlier, counts) })
 
   return Object.assign(parse, { soFar, working: () => open.size > 0, refused: () => refused, trouble: () => trouble, shutOut: () => shutOut && !wrote, rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined), whole })
 
