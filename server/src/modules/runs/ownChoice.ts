@@ -27,7 +27,7 @@ export async function asksFirst(q: Queryable, { accountId, person, settings }: P
   if (person === accountId && savedFor(settings, agent)) return null
   if (await workedWith(q, accountId, person, agent)) return null
   const name = nameOf(agent)
-  return { reason: NOT_CHOSEN, text: `Somebody else chose ${name} for this. Choose ${name} yourself to use it, or choose another agent.` }
+  return { reason: NOT_CHOSEN, text: `${name} works only for people who chose it themselves. Choose ${name} to use it here, or choose another agent.` }
 }
 
 export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer, pick: MarkedPick | null): Promise<SourceAnswer> {

@@ -33,7 +33,7 @@ test('what the person chooses now counts at once, and nothing is read', async t 
 test('a value nobody marks as chosen now, and an agent that comes without a pick, ask a person who never chose it', async t => {
   codexByChoice(t)
   for (const pick of [TAKEN, null]) assert.equal(await reasonOf(nothing, me, { agent: 'claude', routes: { chat: { agent: 'claude' } } }, pick), 'agent_not_chosen')
-  assert.match((await asksFirst(nothing, { accountId: me, person: me, settings: null }, 'codex', TAKEN))?.text ?? '', /^Somebody else chose Codex for this\. .*\.$/)
+  assert.equal((await asksFirst(nothing, { accountId: me, person: me, settings: null }, 'codex', TAKEN))?.text, 'Codex works only for people who chose it themselves. Choose Codex to use it here, or choose another agent.')
 })
 
 test('the default agent and a saved setting count for the person they belong to, and for no colleague', async t => {
