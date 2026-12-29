@@ -2,12 +2,15 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { MachineId, Module } from '../../platform/index.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
-async function connected(t: TestContext) {
+const OTHERS = AGENT_IDS.filter(id => id !== 'grok')
+const account = (agent: string) => ({ agent, method: agent === 'claude' ? 'claude.ai' : 'xai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null })
+
+async function connected(t: TestContext, options: TestPlatformOptions = {}) {
   let handle: MachinesHandle | undefined
   const probe: Module = {
     name: 'probe',
@@ -17,7 +20,7 @@ async function connected(t: TestContext) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe])
+  const { app, platform } = await testApp([identity, workspace, machines, probe], options)
   t.after(() => platform.close())
   if (!handle) throw new Error('machines did not start')
   const computers = handle
@@ -34,35 +37,90 @@ async function connected(t: TestContext) {
   }
   const shown = async () => (await computers.get(accountId, machineId))?.agents.map(({ id }) => id)
   const signedIn = async () => (await computers.signIns(platform.db, accountId)).map(({ agent }) => agent)
-  return { platform, poll, shown, signedIn }
+  const stored = async () => {
+    const { rows: [computer] } = await platform.db.query<{ agents: { id: string }[] }>('select agents from machines_computers where id = $1', [machineId])
+    const { rows: accounts } = await platform.db.query<{ agent: string }>('select agent from machines_accounts where machine_id = $1 order by agent', [machineId])
+    return [computer?.agents.map(({ id }) => id), accounts.map(({ agent }) => agent)]
+  }
+  return { platform, poll, shown, signedIn, stored }
 }
 
 test('a computer that holds back an agent Legan knows hears the list at once, and that agent is not shown yet', async t => {
   const s = await connected(t)
-  setPollHold(s.platform, 1500, 300)
+  setPollHold(s.platform, 600, 200)
   for (const agentsHeld of [['codex'], ['somebody', 'codex']]) {
     const { answer, held } = await s.poll({ agentsHeld })
-    assert.deepEqual(answer, { commands: [], agents: AGENT_IDS })
+    assert.deepEqual(answer, { commands: [], agents: OTHERS })
     assert.equal(held, false)
+    assert.deepEqual(await s.shown(), ['claude'])
+    assert.equal((await s.poll({})).held, true)
   }
-  assert.deepEqual(await s.shown(), ['claude'])
 })
 
-test('a computer that holds back Grok Build hears at once that Legan knows it, and neither the computer nor its accounts show it yet', async t => {
+test('a computer that goes on holding an agent back is told at once only the first time, until it holds nothing back', async t => {
   const s = await connected(t)
+  setPollHold(s.platform, 600, 200)
+  const asked = async (more: object) => {
+    const { answer, held } = await s.poll(more)
+    return [held, answer.agents]
+  }
+  assert.deepEqual(await asked({ agentsHeld: ['codex'] }), [false, OTHERS])
+  for (const agentsHeld of [['codex'], ['codex', 'somebody']]) assert.deepEqual(await asked({ agentsHeld }), [true, OTHERS])
+  assert.deepEqual(await asked({}), [true, undefined])
+  assert.deepEqual(await asked({ agentsHeld: ['codex'] }), [false, OTHERS])
+})
+
+test('a computer that holds back Grok Build hears at once that it is open to its owner, and neither the computer nor its accounts show it yet', async t => {
+  const s = await connected(t, { grokBuild: 'open' })
   setPollHold(s.platform, 1500, 300)
-  const account = { agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null }
-  const { answer, held } = await s.poll({ accounts: [account], agentsHeld: ['grok'] })
-  assert.ok(answer.agents?.includes('grok'))
+  const { answer, held } = await s.poll({ accounts: [account('claude')], agentsHeld: ['grok'] })
+  assert.deepEqual(answer.agents, AGENT_IDS)
   assert.equal(held, false)
   assert.deepEqual([await s.shown(), await s.signedIn()], [['claude'], ['claude']])
+})
+
+test('a computer that holds back an agent that is not open to its owner waits as usual and is not told of it', async t => {
+  const s = await connected(t)
+  setPollHold(s.platform, 600, 200)
+  for (let poll = 0; poll < 2; poll++) {
+    const { answer, held } = await s.poll({ agentsHeld: ['grok'] })
+    assert.deepEqual([held, answer], [true, { commands: [], agents: OTHERS }])
+  }
+  assert.equal((await s.poll({ agentsHeld: ['grok', 'codex'] })).held, false)
+})
+
+for (const grokBuild of [undefined, 'open'] as const) test(`a computer that names Grok Build shows it ${grokBuild ? 'to an owner it is open to' : 'to no owner it is closed to'}`, async t => {
+  const s = await connected(t, grokBuild && { grokBuild })
+  const agents = [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'grok', name: 'Grok Build', version: '0.2.300' }]
+  await s.poll({ agents, accounts: [account('claude'), account('grok')] })
+  assert.deepEqual(await s.shown(), grokBuild ? ['claude', 'grok'] : ['claude'])
+  assert.deepEqual(await s.stored(), grokBuild ? [['claude', 'grok'], ['claude', 'grok']] : [['claude'], ['claude']])
+  await s.poll({ agents: [agents[0], { id: 'grok', name: 'Grok Build', problem: 'missing' }] })
+  assert.deepEqual((await s.stored())[0], grokBuild ? ['claude', 'grok'] : ['claude'])
+})
+
+test('the server looks up what is open to an owner only for a poll that names an agent a person has to choose', async t => {
+  const s = await connected(t, { grokBuild: 'open' })
+  const { openAgents } = s.platform.config
+  let asked = 0
+  s.platform.config.openAgents = (...about) => (asked++, openAgents(...about))
+  const grok = { id: 'grok', name: 'Grok Build', version: '0.2.300' }
+  const source = { id: 'a'.repeat(12), agent: 'codex', name: 'Mine', kind: 'local', host: '127.0.0.1', model: null, rev: 1 }
+  for (const [more, times] of [
+    [{}, 0], [{ accounts: [account('claude')], sources: [source], agentsHeld: ['codex', 'somebody'] }, 0],
+    [{ agents: [grok] }, 1], [{ agentsHeld: ['grok'] }, 1], [{ accounts: [account('grok')] }, 1], [{ left: [{ agent: 'grok', window: 'week', used: 5, resetsAt: null, agoMs: 0 }] }, 1],
+  ] as const) {
+    asked = 0
+    await s.poll(more)
+    assert.equal(asked, times, JSON.stringify(more))
+  }
 })
 
 test('a computer that holds back only agents Legan doesn’t know hears the list when its usual poll ends', async t => {
   const s = await connected(t)
   setPollHold(s.platform, 1500, 300)
   const { answer, held } = await s.poll({ agentsHeld: ['somebody', 'constructor'] })
-  assert.deepEqual(answer, { commands: [], agents: AGENT_IDS })
+  assert.deepEqual(answer, { commands: [], agents: OTHERS })
   assert.equal(held, true)
 })
 
