@@ -59,3 +59,12 @@ find menuitemradio Claude Sonnet
 find menuitemradio Grok Build default
 workspace-copy site has Grok Build
 copy-number same
+note Start once more with the same agents and the same workspace number
+open /version.json
+go /workbench
+drawn
+click button ~Model:
+find menuitemradio Claude Sonnet
+find menuitemradio Grok Build default
+copy-number same
+snapshot-unchanged

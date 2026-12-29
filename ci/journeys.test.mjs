@@ -27,13 +27,25 @@ test('the stored copy keeps the same workspace number across starts', async () =
   const page = { peek: async (site, expression, use) => use(async () => JSON.stringify(['legan-sync', 'snapshots', [{ seq: 7 }, { seq, records: [] }]])) }
   const driver = createDriver({ page })
   const steps = readSteps(join(journeysDir, 'stored-copy.steps')).filter(line => line.startsWith('copy-number')).map(parseStep)
-  assert.deepEqual(steps.map(step => step.action), ['keep', 'same', 'same', 'same'])
+  assert.deepEqual(steps.map(step => step.action), ['keep', 'same', 'same', 'same', 'same'])
   await assert.rejects(driver.run(steps[1]), /copy-number keep/)
   for (const step of steps) assert.equal((await driver.run(step)).seq, 7)
   seq++
   await assert.rejects(driver.run(steps[3]), /from 7 to 8/)
   seq = null
   await assert.rejects(driver.run(steps[1]), /positive number/)
+})
+
+test('an unchanged start needs a single 304 answer for the workspace snapshot', async () => {
+  const log = { snapshots: [304] }
+  const driver = createDriver({ page: { log } })
+  const step = parseStep('snapshot-unchanged')
+  assert.ok(LOCAL_ONLY.includes(step.verb))
+  assert.ok(await driver.run(step))
+  for (const statuses of [[200], [304, 200], [200, 304]]) {
+    log.snapshots = statuses
+    await assert.rejects(driver.run(step), /expected one snapshot response with status 304/)
+  }
 })
 
 test('every journey runs in the lane, or is the start of one that does', () => {
@@ -51,8 +63,8 @@ test('the lane gives each journey that moves its own stack, stops every stack ev
   const downs = []
   const ups = []
   const ran = {}
-  const moves = LANE.filter(name => name.startsWith('move-')).map(name => [name])
-  assert.ok(moves.length)
+  const isolated = LANE.filter(name => name.startsWith('move-') || name === 'stored-copy').map(name => [name])
+  assert.ok(LANE.includes('stored-copy'))
   const code = await runLane({
     io,
     up: async ({ build, twoAddresses }) => {
@@ -68,9 +80,9 @@ test('the lane gives each journey that moves its own stack, stops every stack ev
     },
   })
   assert.equal(code, 1)
-  assert.deepEqual(ups, [[true, false], ...moves.map(() => [false, true])])
+  assert.deepEqual(ups, [[true, false], ...isolated.map(() => [false, true])])
   assert.deepEqual(downs, Object.keys(ran))
-  assert.deepEqual(Object.values(ran).slice(1), moves)
+  assert.deepEqual(Object.values(ran).slice(1), isolated)
   assert.match(lines.join('\n'), new RegExp(`the main region is blank\\n\\s*FAIL pages-draw in \\d+ s[\\s\\S]*1 of ${LANE.length} journeys failed: pages-draw`))
 })
 

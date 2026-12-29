@@ -432,6 +432,12 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         const note = `legan.askFirst.${new URL(address(step.at)).host}`
         return waitFor(() => page.js(`localStorage.getItem(${JSON.stringify(note)}) !== null`), `the app to note that its next start asks ${step.at} first`)
       }
+      case 'snapshot-unchanged': {
+        const { snapshots } = page.log
+        await waitFor(() => snapshots.length, 'the workspace snapshot response')
+        if (snapshots.length !== 1 || snapshots[0] !== 304) throw new Error(`expected one snapshot response with status 304, got ${snapshots.join(', ')}`)
+        return { picked: 'workspace snapshot 304' }
+      }
       case 'copy-number': {
         if (step.action === 'same' && copyNumber === null) throw new Error('run copy-number keep first')
         let stored

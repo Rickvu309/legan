@@ -57,6 +57,7 @@ const EXAMPLES = {
   'upload <file>[, <file>] [to <label>]': ['upload a.csv, b.csv to Attach files to the description', { verb: 'upload', files: ['a.csv', 'b.csv'], label: 'Attach files to the description' }],
   'find <role> <name>': ['find dialog Add computer', { verb: 'find', role: 'dialog', name: 'Add computer' }],
   'find-later <role> <name>': ['find-later button Done', { verb: 'find-later', role: 'button', name: 'Done' }],
+  'snapshot-unchanged': ['snapshot-unchanged', { verb: 'snapshot-unchanged' }],
   'copy-number keep|same': ['copy-number same', { verb: 'copy-number', action: 'same' }],
   'find-no <role> <name>': ['find-no button ~change role for', { verb: 'find-no', role: 'button', name: '~change role for' }],
   'in <role> <name>: <step>': ['in dialog Create team: click button Create team', { verb: 'click', role: 'button', name: 'Create team', scope: { role: 'dialog', name: 'Create team' } }],

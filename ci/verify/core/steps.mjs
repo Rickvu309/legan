@@ -34,6 +34,7 @@ export const GRAMMAR = [
   [`asks-for-sign-in ${AT}`, 'the server answers 401 to that address, when this browser asks and with the last session it held there; a dead session cookie may still be in the browser, which signed-out does not allow'],
   [`asks-first ${AT}`, 'wait until the app at the address in use has noted that its next start asks that address for text first, which it does a second after a start that found text to come along later'],
   [`unsent ${AT} has [no] <words>`, 'the unsent text that this browser stores for that address, of any account, holds the words or does not'],
+  ['snapshot-unchanged', 'check that this page start got a single 304 answer for the workspace snapshot on its own stack with two addresses'],
   ['copy-number keep|same', 'keep the workspace number of the stored copy at the current address, or check that it is unchanged'],
   [`workspace-copy ${AT} has [no] <words>`, 'the same for the copy of the workspace that this browser stores for that address'],
   ['copy-link', 'copy the address of the page into {link}, as a person who sends it to someone'],
@@ -47,7 +48,7 @@ export const GRAMMAR = [
   ['slow <ms>', "hold back every answer to the page by that many milliseconds, until online"],
   ['server-down', 'stop the local server, as when Legan is being updated or is down; requests through the site fail until server-up'],
   ['server-up grok on|off', 'start the local server again on the same database with Grok Build open or closed'],
-  ['server-up', 'start the local server again on the same database'],
+  ['server-up', 'start the local server again on the same database, keeping the last grok on or grok off setting'],
   ['feature <name> on|off', 'turn a feature on or off in the signed-in account, as its settings page does, then reload'],
   ['edit-elsewhere <collection> <words> : <field> = <text>', 'change that text field of the one live record holding the words, as the same person does on another device'],
   ['clock +<n>m|h|d', "move the page's clock forward by that much from now on, then reload; the server keeps its own time"],
@@ -115,7 +116,7 @@ export const GRAMMAR = [
   ['note <line>', 'add a line to proof.md'],
 ]
 
-export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
+export const LOCAL_ONLY = ['sign-in', 'move', 'sign-in-here', 'mail-later', 'mail-link', 'telegram-link', 'same-computer', 'agent-finish', 'asks-first', 'unsent', 'workspace-copy', 'copy-number', 'snapshot-unchanged', 'session-expires', 'kept-page', 'connect-grok-computer', 'connect-second-computer', 'second-computer', 'hub-asked', 'hub-key-hidden', 'agents-ran', 'jobs-started', 'pull-requests', 'stand-in', 'remote', 'repository', 'server-down', 'server-up', 'telegram-start', 'telegram', 'telegram-reply', 'email', 'email-forward', 'email-automatic', 'email-reply', 'mail-sent', 'telegram-sent']
 
 const STAND_IN_SLOT = /\{stand-in:([a-z-]+(?::[a-z]+(?:,[a-z]+)*)?)\} ?/g
 const ONLY = /^(?:\{(?:real|stand-in|live|local)\} )+/
@@ -243,6 +244,7 @@ const PARSERS = {
   'asks-for-sign-in': rest => ({ at: oneOf('asks-for-sign-in', PLACES)(rest) }),
   'asks-first': rest => ({ at: oneOf('asks-first', PLACES)(rest) }),
   unsent: storedAt('unsent'),
+  'snapshot-unchanged': bare('snapshot-unchanged'),
   'copy-number': rest => ({ action: oneOf('copy-number', ['keep', 'same'])(rest) }),
   'workspace-copy': storedAt('workspace-copy'),
   'copy-link': bare('copy-link'),
@@ -471,7 +473,7 @@ export function parseSteps(texts) {
   return steps
 }
 
-export const needsTwoAddresses = steps => steps.some(step => step.verb === 'move')
+export const needsTwoAddresses = steps => steps.some(step => step.verb === 'move' || step.verb === 'snapshot-unchanged')
 
 export const readSteps = file => readFileSync(file, 'utf8').split('\n').map(l => l.trim()).filter(Boolean)
 
