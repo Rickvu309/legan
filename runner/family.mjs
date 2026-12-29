@@ -58,6 +58,8 @@ async function everyProcess(marks = false, timeout = LONGEST_MS) {
 
 const carries = (one, mark) => (LINUX ? `\0${read(`/proc/${one.pid}/environ`)}`.includes(`\0${MARK}=${mark}\0`) : ` ${one.said ?? ''} `.includes(` ${MARK}=${mark} `))
 
+export const marked = async mark => (await everyProcess(true).catch(() => null))?.some(one => !one.dead && carries(one, mark)) ?? true
+
 export const markOf = mark => ({ [MARK]: mark })
 
 export function startOf(pid) {
