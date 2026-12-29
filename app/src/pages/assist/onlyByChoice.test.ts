@@ -77,3 +77,17 @@ test('work on this computer starts with Grok Build only when it is asked for or 
   assert.equal(agentChoice(only, 'grok')?.agent, 'grok')
   assert.equal(agentChoice({ ...only, agent: 'grok' }, null)?.agent, 'grok')
 })
+
+test('moving from a Mac to Linux uses the default agent when it becomes available', () => {
+  const mac = found('grok', desk('claude'))
+  const fallback = runModel(mac)
+  assert.equal(fallback.agent, 'claude')
+  for (const linux of [desk('grok'), desk('claude', 'grok')]) {
+    const there = found('grok', { ...linux, os: 'Linux' })
+    const move = onComputer(there.agentIds, { agent: fallback.agent, model: fallback.model }, mac.target.agent)
+    assert.deepEqual(move, { agent: 'grok', model: null })
+    assert.equal(runModel({ ...there, pick: move }).agent, 'grok')
+  }
+  const explicit = { agent: 'claude' as const, model: 'opus' }
+  assert.deepEqual(onComputer(['claude', 'grok'], explicit), explicit)
+})
