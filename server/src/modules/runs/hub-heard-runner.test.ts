@@ -13,7 +13,7 @@ import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { machines } from '../machines/index.ts'
+import { machines, setPollHold } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { runs, type RunsHandle, type RunView } from './index.ts'
 
@@ -75,6 +75,7 @@ test('a hub that hears nothing from Legan for 60 minutes lets a teammate’s wor
     },
   }
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], { loopbackProxies: true, hub: { mode: 'on' }, start: new Date() })
+  setPollHold(platform, 1000)
   let silentFor: string | null = null
   let turnedAway = 0
   const server = serve({
