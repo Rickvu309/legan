@@ -190,7 +190,7 @@ test('stop by mail ends work that was asked for in Telegram, and Telegram hears 
 
 const remove = (c: Mailing) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'gone', collection: 'issues', id: 'ISS-1', op: 'delete' }])
 const live = async (c: Mailing) => (await c.s.records.list(c.accountId, 'issues')).filter(item => !item.deleted).map(item => item.id)
-const GONE = 'The issue was deleted. Legan stops any work you started there.'
+const GONE = 'The issue was deleted. Legan stops any work you started there before your message.'
 
 for (const [what, mail] of [
   ['Legan’s mail', async (c: Mailing) => ({ to: await replyTo(c) })],
@@ -311,12 +311,14 @@ test('a stop that is read late leaves the work that a newer mail started, and sa
   assert.deepEqual(told(c).slice(before), ['Legan is still working on ISS-1 (Hợp đồng thuê).'])
 })
 
-test('a stop that is read late about an issue deleted meanwhile leaves the work that a newer mail started', async t => {
+test('a stop that is read late about an issue deleted meanwhile leaves the work that a newer mail started, and names only the work before it', async t => {
   const c = await mailing(t)
   const run = await stopHeldUp(c)
   await remove(c)
+  const before = c.mails.length
   await twoMinutesLater(c, run)
   assert.equal(await stateOf(c, run), 'running')
+  assert.deepEqual(told(c).slice(before), [GONE])
   assert.deepEqual(await live(c), [])
 })
 

@@ -47,7 +47,7 @@ export function tellPeople(platform: Platform, channels: Channels, conversation:
       failed: `I could not read your message${about ? ` about “${about}”` : ''}. Please send it again.`,
       limit: `That is a lot of requests for one hour. Legan keeps the ones above ${work} and starts them by itself, oldest first. You do not need to send them again.`,
       answers_notice: `This mail only tells you what is waiting, so I started nothing. To start work, send a new mail to task@${taskEmailDomain}, or write to me in Legan.`,
-      issue_deleted: 'The issue was deleted. Legan stops any work you started there.',
+      issue_deleted: 'The issue was deleted. Legan stops any work you started there before your message.',
     }[what]
     const key = tellKey(inboundId, what)
     const recorded = await recordOnce(platform, conversation, accountId, { ...adapter.told(first.payload, text), key, channel: first.channel, author: 'legan', origin: about ? 'outside' : 'legan', ownOnly: !about, at: clock.now() }, inboundId)
