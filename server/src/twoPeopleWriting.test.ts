@@ -158,14 +158,15 @@ const send = async (who: Person, words: string) => {
   return who.ok<{ id: string; name: string }>('POST', '/files', form, { 'idempotency-key': 'key-of-a-file' })
 }
 
-test('D6 a file sent under the key of another person’s file is a file of its own', async t => {
+test('D6 a file sent under the key of another person’s file is a file of its own', async () => {
   const theirs = await send(member, 'Whitby')
   assert.deepEqual(await send(member, 'Whitby'), theirs)
   const own = await send(colleague, 'Other')
-  await waitsFor(t, '5a', async () => {
-    assert.notEqual(own.id, theirs.id)
-    assert.equal(own.name, 'Other.txt')
-  })
+  assert.notEqual(own.id, theirs.id)
+  assert.equal(own.name, 'Other.txt')
+  assert.deepEqual(await send(colleague, 'Other'), own)
+  const { rows } = await place.platform.db.query<{ id: string; uploader: string }>('select id, uploader from files_files where id = any($1)', [[theirs.id, own.id]])
+  assert.deepEqual(new Map(rows.map(row => [row.id, row.uploader])), new Map([[theirs.id, member.accountId], [own.id, colleague.accountId]]))
 })
 
 test('D12 a write is answered without the record of a closed document', async t => {

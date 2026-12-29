@@ -4,8 +4,12 @@ import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context, Hono } from 'hono'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import { MAX_FILE_BYTES, STORE_LIMITS, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
 import { asciiName } from './text.ts'
+
+type Readers = Pick<IdentityHandle, 'requireAccount' | 'requireReader'>
+type Reader = Awaited<ReturnType<Readers['requireReader']>>
 
 const MULTIPART_OVERHEAD = 64 * 1024
 
@@ -20,12 +24,12 @@ function disposition(name: string): string {
   return `attachment; filename="${asciiName(name)}"; filename*=UTF-8''${encoded}`
 }
 
-function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): Promise<FileRef> {
+function receive(c: Context<Env>, { workspace: accountId, person: uploader }: Reader, store: FileFunctions): Promise<FileRef> {
   const type = c.req.header('content-type') ?? ''
   if (!/^multipart\/form-data\s*;/i.test(type)) throw new HttpError(415, 'multipart_required', 'Send the file as multipart/form-data.')
   const given = c.req.header('idempotency-key')
   if (given !== undefined && (given.length === 0 || given.length > 200)) throw keyInvalid()
-  const idempotencyKey = given === undefined ? undefined : `upload:${createHash('sha256').update(given).digest('hex')}`
+  const idempotencyKey = given === undefined ? undefined : `upload:${createHash('sha256').update(uploader === accountId ? given : `${uploader}\0${given}`).digest('hex')}`
   const body = c.req.raw.body
   if (!body) throw new HttpError(400, 'file_missing', 'Attach one file.')
 
@@ -62,7 +66,7 @@ function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): P
       file = stream
       stream.on('error', fail)
       stream.on('limit', () => fail(tooLarge()))
-      upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', ...(idempotencyKey === undefined ? {} : { idempotencyKey }) })
+      upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', uploader, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) })
       upload.catch(fail)
     })
     parser.on('filesLimit', () => {
@@ -81,14 +85,14 @@ function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): P
 export function fileRoutes(
   app: Hono<Env>,
   store: FileFunctions,
-  requireAccount: (c: Context<Env>) => Promise<AccountId>,
+  people: Readers,
 ): void {
   app.post('/files', takesUpTo(MAX_FILE_BYTES + MULTIPART_OVERHEAD, TOO_LARGE, 'file_too_large'), async c => {
-    const accountId = await requireAccount(c)
-    return c.json(await receive(c, accountId, store), 201)
+    const reader = await people.requireReader(c)
+    return c.json(await receive(c, reader, store), 201)
   })
 
-  readingRoutes(app, store, requireAccount, '/files/:id')
+  readingRoutes(app, store, c => people.requireAccount(c), '/files/:id')
 }
 
 export function readingRoutes(app: Hono<Env>, store: FileFunctions, requireAccount: (c: Context<Env>) => Promise<AccountId>, path: string, allows?: (account: AccountId, entry: string, file: string) => Promise<boolean>) {

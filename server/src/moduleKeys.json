@@ -134,7 +134,7 @@
     "`${action}:${id}:${request}`": ["request"]
   },
   "files/routes.ts": {
-    "given === undefined ? undefined : `upload:${createHash('sha256').update(given).digest('hex')}`": ["given"]
+    "given === undefined ? undefined : `upload:${createHash('sha256').update(uploader === accountId ? given : `${uploader}\\0${given}`).digest('hex')}`": ["given"]
   },
   "machines/accounts.ts": {
     "`machines:account:${row.id}:${randomUUID()}`": []

@@ -54,7 +54,7 @@ export const files: Module<FilesHandle> = {
       text: store.text,
       remove: store.remove,
       readingRoutes: (app, path, allows) => readingRoutes(app, store, c => accounts.requireAccount(c), path, allows),
-      routes: app => fileRoutes(app, store, c => accounts.requireAccount(c)),
+      routes: app => fileRoutes(app, store, accounts),
     }
   },
 }

@@ -29,7 +29,7 @@ export type FileMeta = FileRef & { contentType: string; source: FileSource; outs
 
 export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean; damaged?: true; reading?: true }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; uploader?: AccountId; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
 
 type FileRow = {
   id: FileId
@@ -310,10 +310,10 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     const { kind, contentType } = detect(head, name)
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
     const row = await one(
-      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at, uploader, ever_held)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, false)
        on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
-      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now()],
+      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now(), input.uploader ?? null],
     )
     if (!row) {
       await files.remove(target)
