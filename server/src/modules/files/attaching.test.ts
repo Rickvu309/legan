@@ -43,7 +43,7 @@ test('a document takes a file only from a person who may open it, and a closed f
 })
 
 for (const [what, change] of RECORDS) {
-  test(`${what} takes a file from the workspace owner only when they may open it`, what === 'a reply' ? { todo: 'W3' } : {}, async t => {
+  test(`${what} takes a file from the workspace owner only when they may open it`, async t => {
     const { owner, member, write, writes, store, readers } = await setup(t)
     await write(...PLACES)
     const [closed, open] = [await store('closed'), await store('open')]
@@ -53,7 +53,7 @@ for (const [what, change] of RECORDS) {
     assert.deepEqual(await writes(owner, change(open, owner)), ['applied'])
   })
 
-  test(`${what} takes a file from a member only when they may open it`, what === 'a reply' ? { todo: 'W3' } : {}, async t => {
+  test(`${what} takes a file from a member only when they may open it`, async t => {
     const { owner, member, colleague, write, writes, store } = await setup(t)
     await write(...PLACES)
     const [closed, open] = [await store('closed', { uploader: owner }), await store('open')]

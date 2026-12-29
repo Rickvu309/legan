@@ -13,7 +13,7 @@ import { FEED, isRuled, placeWritesIn, PROJECTS, TEAMS, VIEWS } from './placeWri
 import { readLastData } from './read.ts'
 import { soleOwner } from './reading.ts'
 import { replayKey } from './replay.ts'
-import { gateIn } from './visible.ts'
+import { activitySources, gateIn } from './visible.ts'
 import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from './work.ts'
 
 type People = Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'advanceReaders'>
@@ -153,7 +153,7 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
     return outcome.status === 'refused' && row ? { ...outcome, record: { collection: m.collection, id: m.id, ...row } } : outcome
   })
 
-  const gate = await gateIn(tx, reader, async () => membership)
+  const gate = await gateIn(tx, reader, async () => membership, activitySources)
   const held = answered.flatMap((outcome, at) => {
     const { record } = outcome
     const isJustDeleted = record?.deleted && outcome.status === 'applied' && results[at]!.status === 'applied'

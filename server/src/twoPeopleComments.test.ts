@@ -307,3 +307,53 @@ for (const { name, send } of s.ways) test(`events and session lines carry neithe
     assert.deepEqual((await stored('activity', id))?.data, entry)
   }
 })
+
+for (const { name, send } of s.ways) {
+  test(`comment edits, replies and reactions return the saved record even on a repeat, ${name}`, async () => {
+    const issue = await holds({ team: 'studio' })
+    const id = next('comment')
+    let rev = 0
+    for (const write of [
+      change('put', 'activity', id, line(member.accountId, issue)),
+      change('patch', 'activity', id, { text: 'Edited' }),
+      change('patch', 'activity', id, { replies: [reply('first', member)] }),
+      change('patch', 'activity', id, { reactions: { ok: [member.accountId] } }),
+      change('delete', 'activity', id),
+    ]) {
+      const [answer] = await send(member, [write])
+      const row = await stored('activity', id)
+      rev++
+      if (write.op !== 'delete') assert.equal(row?.rev, rev)
+      const record = { collection: 'activity', id, data: row?.data ?? null, rev, deleted: write.op === 'delete' }
+      const first = { status: 'applied', seq: 0, record }
+      assert.deepEqual(answer, { mutationId: write.mutationId, ...first })
+      assert.deepEqual(await send(member, [write]), [{ mutationId: write.mutationId, status: 'duplicate', first }])
+    }
+  })
+
+  test(`a reader sees the current comment after a conflict or a forbidden edit, ${name}`, async () => {
+    const id = await said({ team: 'studio' }, member.accountId)
+    await send(member, [change('patch', 'activity', id, { text: 'Edited' })])
+    const record = { collection: 'activity', id, ...await stored('activity', id), deleted: false }
+    const late = change('patch', 'activity', id, { text: 'Late' }, { baseRev: 1 })
+    assert.deepEqual(await send(member, [late]), [{ mutationId: late.mutationId, status: 'conflict', record }])
+    const [other] = await send(colleague, [change('patch', 'activity', id, { text: 'Changed' })])
+    assert.ok(other?.status === 'refused')
+    assert.equal(other.reason, 'forbidden')
+    assert.deepEqual(other.record, record)
+  })
+
+  test(`a repeated comment follows its item when the item moves or disappears, ${name}`, async () => {
+    const issues = await Promise.all(['open', 'moved', 'deleted'].map(() => holds({ team: 'studio' })))
+    const writes = issues.map(issue => change('put', 'activity', next('comment'), line(admin.accountId, issue)))
+    const first = await send(admin, writes)
+    assert.deepEqual(first.map(answer => answer.status), ['applied', 'applied', 'applied'])
+    await store('issues', issues[1]!, s.item({ team: 'quiet' }))
+    await store('issues', issues[2]!, null)
+    const edits = [writes[1]!.id, next('missing')].map(id => change('patch', 'activity', id, { text: 'Edited' }))
+    const [open, ...hidden] = await send(admin, [...writes, ...edits])
+    assert.ok(open?.status === 'duplicate' && open.first.status === 'applied')
+    assert.deepEqual(open.first.record.data, writes[0]!.data)
+    for (const answer of hidden) assert.deepEqual(answer, { mutationId: answer.mutationId, status: 'refused', reason: 'not_found', message: 'No record has this id.' })
+  })
+}
