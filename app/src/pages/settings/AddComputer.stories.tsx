@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import type { Computer, ComputerAgent } from '../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { getState, update } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import { openAddComputer } from './addComputer.tsx'
@@ -112,6 +112,17 @@ const openDialog = async () => {
 }
 
 const COPY = /^Copy command: /
+const readToTheEnd = async (row: HTMLElement) => {
+  const text = row.querySelector('code')!
+  const last = row.ownerDocument.createRange()
+  last.selectNodeContents(text)
+  last.setStart(text.firstChild!, text.textContent.length - 1)
+  const [end, box, mark] = [last, row, row.querySelector('[aria-hidden]')!].map(part => part.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
+  await expect(end.width).toBeGreaterThan(0)
+  await expect(end.right, 'the last character ends before the copy mark').toBeLessThanOrEqual(mark.left)
+  await expect(end.bottom).toBeLessThanOrEqual(box.bottom)
+  await expect(row.ownerDocument.defaultView!.getComputedStyle(text).maskImage, 'nothing fades').toBe('none')
+}
 const join = (computer: Computer) => update(state => ({ computers: [...state.computers!, computer] }))
 
 export const AddComputerWithLinux: Story = {
@@ -140,6 +151,18 @@ export const AddComputerWaiting: Story = {
     const group = dialog.getByRole('radiogroup', { name: 'System' })
     const row = dialog.getByRole('button', { name: COPY })
     await expect(group.getBoundingClientRect().width).toBe(row.getBoundingClientRect().width)
+    await readToTheEnd(row)
+  },
+}
+
+export const AddComputerWaitingAt360: Story = {
+  ...inFrame('pages--add-computer-waiting', 360, 'Add computer on a phone'),
+  name: 'Add computer at 360 px shows the command to its last character',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--add-computer-waiting', found => found.querySelector('.ac-cmd-text'))
+    await readToTheEnd(within(doc.body).getByRole('button', { name: COPY }))
+    const body = doc.querySelector('.dialog-body')!
+    await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
   },
 }
 
@@ -342,6 +365,7 @@ export const AddComputerWindows: Story = {
     const { dialog } = await openDialog()
     await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
     await waitFor(() => expect(dialog.getByText(/\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/)).toBeVisible())
+    await readToTheEnd(dialog.getByRole('button', { name: COPY }))
     await waitFor(() => expect(dialog.getByText('Paste into PowerShell and press Enter. Open it normally, not as administrator. Legan doesn’t start work on Windows yet.')).toBeVisible())
     await userEvent.click(dialog.getByRole('radio', { name: 'macOS / Linux' }))
     await waitFor(() => expect(dialog.getByText('Paste into Terminal and press Enter.')).toBeVisible())
