@@ -12,14 +12,23 @@ type Hit = { collection: string; id: string; seq: string | null; isOwn: boolean;
 
 const keyOf = ({ collection, id }: Pick<Hit, 'collection' | 'id'>) => `${collection}\0${id}`
 
-const isFeed = (id: string) => `(collection = $4 and id = ${id})`
+const isAsked = (name: string) => `${name} = any($2::text[])`
+const inList = (list: string) => `
+      union all select one #>> '{}' from jsonb_array_elements(case jsonb_typeof(${list}) when 'array' then ${list} when 'string' then jsonb_build_array(${list}) else '[]' end) as entries(one) where jsonb_typeof(one) = 'string'
+      union all select one from jsonb_object_keys(case jsonb_typeof(${list}) when 'object' then ${list} else '{}' end) as keys(one)`
 
 function hitsSql({ fields, lists }: (typeof NAMED_IN)[keyof typeof NAMED_IN], seq: string): string {
-  const any = [...fields.map(field => `data ->> '${field}' = any($2::text[])`), ...lists.map(list => `data -> '${list}' ?| $2::text[]`)]
-  const one = [...fields.map(field => `data ->> '${field}' = one`), ...lists.map(list => `data -> '${list}' ? one`)]
-  return `select collection, id, ${seq} as seq, coalesce(collection = any($5::text[]) and data ->> 'owner' = $3, false) as "isOwn",
-      array(select one from unnest($2::text[]) as asked(one) where ${[...one, isFeed('one')].join(' or ')}) as named
-    from rows where ${[...any, isFeed('any($2::text[])')].join(' or ')}`
+  const plain = [...fields, 'feed']
+  return `select collection, id, seq, "isOwn", named from (
+      select collection, id, seq, coalesce(collection = any($5::text[]) and data ->> 'owner' = $3, false) as "isOwn", array(select distinct name from (
+        select unnest(array[${plain.join(', ')}]) as name${lists.map(inList).join('')}
+      ) as names where ${isAsked('name')}) as named
+      from (
+        select collection, id, data, ${seq} as seq, case when collection = $4 then id end as feed, ${[...fields.map(field => `data ->> '${field}' as ${field}`), ...lists.map(list => `data -> '${list}' as ${list}`)].join(', ')} from rows
+        offset 0
+      ) as opened where ${[...plain.map(isAsked), ...lists.map(list => `${list} is not null`)].join(' or ')}
+      offset 0
+    ) as hits where named <> '{}'`
 }
 
 async function madeBy(tx: Tx, { workspace, person }: Reader, hits: readonly Hit[]) {

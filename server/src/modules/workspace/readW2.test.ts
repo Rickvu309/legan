@@ -4,8 +4,10 @@ import { migrate, newId, type AccountId, type Tx } from '../../platform/index.ts
 import { testPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { fingerprint } from './fingerprint.ts'
+import { namedElsewhere } from './namedPlaces.ts'
 import { applyInParts } from './parts.ts'
 import { LIMITS } from './limits.ts'
+import { PERSON_KEYS } from './replay.ts'
 import { workspace, type Mutation, type MutationResult, type Reader } from './index.ts'
 
 type Data = Record<string, unknown>
@@ -223,7 +225,7 @@ test('a run looks once for the records that name its new ids, and a refused chan
   const asks = async (by: Reader, changes: readonly Mutation[]) => {
     let count = 0
     const answers = await db.tx(tx => send(by, changes, { tx: { ...tx, query: ((text: string, values?: unknown[]) => {
-      if (/workspace_(records|changes)/.test(text) && /as asked\(one\)|as ends|ends as/.test(text)) count++
+      if (/workspace_(records|changes)/.test(text) && /as hits|as ends|ends as/.test(text)) count++
       return tx.query(text, values)
     }) as Tx['query'] } }))
     return { count, answers: answers.map(refusedAs) }
@@ -234,6 +236,23 @@ test('a run looks once for the records that name its new ids, and a refused chan
   assert.deepEqual(await asks(member, makes(['named'])), { count: 3, answers: ['applied'] })
   assert.deepEqual(await asks(guest, makes(['b', 'c'], guest.person)), { count: 0, answers: ['not_found', 'not_found'] })
   assert.deepEqual(await asks(member, [change('put', 'teams', 'd', {}), change('put', 'projects', 'e', {})]), { count: 0, answers: ['forbidden', 'forbidden'] })
+})
+
+test('a new team or project may not have an id that a record names in any of its shapes', async () => {
+  const { account, member, add } = await place()
+  const lists: readonly unknown[] = ['text', { key: null }, ['one', 'two', 'two'], [71, null, ['deep'], { id: 'inner' }], {}, [], 72, null]
+  await add(...lists.map((list, n) => ['issues', `list-${n}`, { teams: list, projects: list }] as const))
+  await add(['issues', 'number', { team: 73, project: 73 }], ['issues', 'object', { team: { a: 1 }, project: { a: 1 } }], ['teamActivity', 'fed', { value: [] }], ['issues', 'fed-not', { title: 'Agenda' }])
+  for (const [collection, id] of [['issues', 'kept'], ['savedViews', 'mine']] as const) {
+    const data = { owner: member.person, team: id, project: id }
+    await add([collection, id, data])
+    await db.query(`insert into workspace_changes (account_id, collection, id, op, data, rev, origin, mutation_id, created_at) values ($1, $2, $3, 'put', $4, 1, 'browser', $5, now())`, [account, collection, id, JSON.stringify(data), `${PERSON_KEYS}${newId('mut')}`])
+  }
+  const ids = ['kept', 'mine', 'text', 'key', 'one', 'two', '71', 'deep', 'inner', '72', '73', 'fed', 'fed-not', 'null', 'a']
+  const named = async (collection: 'teams' | 'projects') => [...await db.tx(tx => namedElsewhere(tx, member, collection, [...ids, '{"a": 1}']))].toSorted()
+  const both = ['kept', 'text', 'key', 'one', 'two', '73', '{"a": 1}']
+  assert.deepEqual(await named('teams'), [...both, 'fed'].toSorted())
+  assert.deepEqual(await named('projects'), both.toSorted())
 })
 
 test('a deleted record names what it held last, and an id that is not allowed stops only its own change', async () => {
