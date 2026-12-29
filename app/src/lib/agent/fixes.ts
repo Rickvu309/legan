@@ -73,6 +73,9 @@ function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
 
 const needsCommands = (id: string) => can(id, 'builds') && !can(id, 'buildsWithoutCommands')
 
+export const sandboxStopped = (id: AgentId, os?: Os): string =>
+  `${AGENTS[id].label} can’t start its safety sandbox on that computer.${needsCommands(id) ? '' : ` To see what is missing, run ${leganCommand('status', os ?? '')} there.`}`
+
 export const sandboxRepair = (computer: Computer, agent?: AgentId): boolean =>
   !!computer.lastSeenAt && !isWindows(computer) && (computer.commands !== false || !!computer.repos) &&
   computer.agents.some(({ id, problem }) => (!agent || id === agent) && problem === 'sandbox' && needsCommands(id))

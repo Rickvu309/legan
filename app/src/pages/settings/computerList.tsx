@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
-import { agentIssue } from '../../lib/agent/fixes.ts'
+import { agentIssue, sandboxStopped } from '../../lib/agent/fixes.ts'
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
@@ -71,7 +71,7 @@ export function readiness(computer: Partial<Pick<Computer, 'agents' | 'os' | 'st
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
   if (agent.problem === 'outdated') return { ok: false, text: <>{installUrl ? `${label} needs an update.` : `${label} ${agent.version} is too old. Legan needs ${oldestFor(id, computer.os)} or newer.`} On that computer, run: {run(update)}</> }
   if (agent.problem === 'unchecked') return { ok: false, text: `Legan couldn’t check the sign-in of ${label}.${computer.status === 'offline' ? '' : ' It will look again.'}` }
-  if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
+  if (agent.problem === 'sandbox') return { ok: false, text: sandboxStopped(id, computer.os) }
   const folder = agent.problem && folderWords(id, agent.problem)
   if (folder) return { ok: false, text: folder }
   if (agent.problem) return { ok: false, text: `${label} isn’t ready on that computer.` }

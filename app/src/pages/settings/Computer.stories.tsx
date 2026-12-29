@@ -878,10 +878,20 @@ export const ComputerGrokSandbox: Story = {
   play: async ({ canvasElement }) => {
     const row = await grokRow(canvasElement)
     await expect(row).toHaveTextContent('Can’t start')
-    await expect(row).toHaveTextContent('Grok Build can’t start its safety sandbox on that computer.')
+    await expect(row).toHaveTextContent('Grok Build can’t start its safety sandbox on that computer. To see what is missing, run ~/.legan/bin/legan status there.')
     await expect(row.querySelector('button, a')).toBeNull()
     await expect(row).not.toHaveTextContent(/Codex|Ready/)
     await expect(canvasElement.querySelector('.pc-fix')).toBeNull()
+  },
+}
+
+export const ComputerOnlyGrokSandbox: Story = {
+  ...showsGrok(null, { agents: [{ ...GROK, problem: 'sandbox' }] }),
+  name: 'Grok Build as the only agent, stopped by its sandbox, names the command that says what is missing',
+  play: async ({ canvasElement }) => {
+    const row = await grokRow(canvasElement)
+    await expect(row).toHaveTextContent('Grok Build can’t start its safety sandbox on that computer. To see what is missing, run ~/.legan/bin/legan status there.')
+    await expect(row.querySelector('button, a')).toBeNull()
   },
 }
 

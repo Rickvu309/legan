@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { agentIssue, sandboxSteps } from './fixes.ts'
+import { agentIssue, sandboxSteps, sandboxStopped } from './fixes.ts'
 
 const buildSteps = (os: string | null) => sandboxSteps({ os })
 const codexSteps = (os: string | null, commands?: boolean | null) => sandboxSteps({ os, commands }, true)
@@ -60,4 +60,9 @@ test('Debian gets the command that installs the tools, and a system Legan doesn�
 test('a Mac is told nothing about bubblewrap', () => {
   const { text, steps } = issueOn('macOS 26.1')
   assert.deepEqual([/bubblewrap/.test(text), steps.map(({ title }) => title)], [false, ['Check again']])
+})
+
+test('an agent that its sandbox stops, and that has no steps in the app, names the command that says what is missing', () => {
+  assert.equal(sandboxStopped('grok', 'Ubuntu 24.04'), 'Grok Build can’t start its safety sandbox on that computer. To see what is missing, run ~/.legan/bin/legan status there.')
+  assert.equal(sandboxStopped('codex', 'Ubuntu 24.04'), 'Codex can’t start its safety sandbox on that computer.')
 })
