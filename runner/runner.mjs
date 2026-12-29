@@ -12,7 +12,7 @@ import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatF
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
-import { clearLeft, removeUnused } from './grok-home.mjs'
+import { clearLeft, clearOwnRuns, removeUnused } from './grok-home.mjs'
 import { isBusy } from './in-use.mjs'
 import { openGrokWall } from './grok-wall.mjs'
 import { createVisit } from './hub-guest.mjs'
@@ -1543,6 +1543,7 @@ export function createRunner({
       await Promise.all(copies.values())
       if (saveTimer) saveAll()
       journals.closeAll()
+      clearOwnRuns()
     },
     runs,
     busy,
