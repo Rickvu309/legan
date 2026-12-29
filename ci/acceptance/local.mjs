@@ -148,7 +148,11 @@ export function serverProcess({ root: codeRoot = root, work, databaseUrl, port, 
   return {
     url,
     mailLog,
-    async start() {
+    async start({ grokBuild } = {}) {
+      if (grokBuild) {
+        env.GROK_BUILD = grokBuild
+        env.GROK_BUILD_OPENS = new Date(0).toISOString()
+      }
       const watching = watch ? ['--watch', '--watch-preserve-output'] : []
       child = spawn(process.execPath, [...watching, '--import', join(import.meta.dirname, 'capture.mjs'), 'src/main.ts'], { cwd: join(codeRoot, 'server'), env, stdio: ['ignore', 'pipe', 'pipe'] })
       child.stdout.pipe(log, { end: false })
