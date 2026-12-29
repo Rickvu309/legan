@@ -1,4 +1,3 @@
-import type { Workspace } from '../../../../shared/index.ts'
 import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
@@ -42,6 +41,7 @@ interface Where {
 }
 
 interface SessionAnswer {
+  alone?: boolean
   signIn?: string
   account: { id: string, email: string }
   workspace: { slug: string, name: string } | null
@@ -154,7 +154,7 @@ const held = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: 
 
 let signOutNow = async (_step: 'press' | 'stay' | 'lose'): Promise<boolean> => false
 const OLD_DEFAULT_COLOR = '#E0785A'
-let workspace: Workspace | null = null
+let workspace: AppState['workspace'] | null = null
 let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> => ({ ok: false, code: 'signed_out', message: '' })
 
 let pageAccount: string | null = null
@@ -262,7 +262,7 @@ export async function startRemote({
   const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email }
   const session = getState().session
   const start = freshState(info)
-  workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }
+  workspace = { ...start.workspace, isShared: answer.alone !== true, name: answer.workspace.name, slug: answer.workspace.slug }
   update({ ...start, workspace, session: { ...session, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
@@ -276,12 +276,12 @@ export async function startRemote({
     return !!on && !!client?.gone(...on)
   }
   keepDrafts({ store: drafts, storage: kept, account: account.id, locks, useless, onFull: onStorageFull })
-  subscribe(() => {
+  const stopWorkspace = subscribe(() => {
     const shown = getState().workspace
-    if (!shown || (shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR)) return
+    if (shown && shown.isShared === workspace!.isShared && shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR) return
     update(s => {
-      const { color, ...kept } = s.workspace
-      return { workspace: { ...kept, ...(color && color !== OLD_DEFAULT_COLOR && { color }), name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }
+      const { color, ...kept } = s.workspace ?? workspace!
+      return { workspace: { ...kept, isShared: workspace!.isShared === true, ...(color && color !== OLD_DEFAULT_COLOR && { color }), name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }
     })
   })
   saveNow = async changes => {
@@ -325,6 +325,12 @@ export async function startRemote({
     defaults: () => freshState(info),
     snapshot,
     cache: copy,
+    shared: workspace.isShared,
+    onShared: () => {
+      if (started.status === 'stopped' || workspace!.isShared) return
+      workspace = { ...workspace!, isShared: true }
+      update(s => ({ workspace: { ...s.workspace, isShared: true } }))
+    },
     before: hasKept(storage, account.id) ? () => Promise.race([keep(), pause(KEPT_WITHIN_MS).then(() => { throw stillChecking() })]) : null,
     log: (event, fields) => console.warn(event, fields),
   })
@@ -376,7 +382,7 @@ export async function startRemote({
   const goToLogin = () => goTo(loginAddress(here()))
   started.onStatus(status => {
     if (status === 'signed-out') goToLogin()
-    if (status === 'stopped') tabs?.stop()
+    if (status === 'stopped') { stopWorkspace(); tabs?.stop() }
   })
 
   let counted: import('./onDevice.ts').Kept[] = []

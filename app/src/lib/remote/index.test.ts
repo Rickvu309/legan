@@ -1078,3 +1078,69 @@ test('the page keeps the draft and offers to reload when a new sign-in is active
     clientOf(result).stop()
   }
 })
+
+async function sharingPage(t: TestContext, alone?: boolean, rows: Stored = new Map()) {
+  fresh()
+  const server = backend()
+  let joined = rows.size > 0
+  let resync = () => {}
+  let written = false
+  const result = await startRemote({
+    indexedDB: memoryDatabase(rows),
+    EventSource: class extends server.EventSource {
+      override addEventListener(type: string, listener: (event: { data: string }) => void) {
+        if (type === 'resync') resync = () => listener({ data: '{}' })
+      }
+    },
+    fetch: async (url, init) => {
+      if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, alone })
+      if (url.endsWith('/sync/snapshot')) return response(200, { seq: joined ? 'opaque' : 1, records: [], ...(joined && { isShared: true }) })
+      if (String(init.body).includes('isShared')) written = true
+      return server.fetch(url, init)
+    },
+  })
+  t.after(async () => { await endPage(); clientOf(result).stop() })
+  return {
+    change: (shared: boolean) => { joined = shared; resync() },
+    streams: () => server.sources.length,
+    written: () => written,
+  }
+}
+
+test('a join switches an open page to shared and later snapshots cannot undo it', async t => {
+  const page = await sharingPage(t, true)
+  assert.equal(getState().workspace.isShared, false)
+  page.change(true)
+  await becomes(page.streams, 2)
+  assert.equal(getState().workspace.isShared, true)
+  page.change(false)
+  await becomes(page.streams, 3)
+  assert.equal(getState().workspace.isShared, true)
+  assert.equal(page.written(), false)
+})
+
+test('without either sharing field a page assumes shared and keeps that in the device copy only', async t => {
+  const rows: Stored = new Map()
+  const page = await sharingPage(t, undefined, rows)
+  assert.equal(getState().workspace.isShared, true)
+  await becomes(() => rows.get('acct_1') && Reflect.get(Object(rows.get('acct_1')), 'isShared'), true)
+  assert.equal(page.written(), false)
+})
+
+test('the first snapshot after joining replaces a solo copy and clears it from the device', async t => {
+  const rows: Stored = new Map([['acct_1', { seq: 1, records: [], numbers: {} }]])
+  const page = await sharingPage(t, true, rows)
+  await becomes(page.streams, 1)
+  assert.equal(getState().workspace.isShared, true)
+  assert.equal(rows.has('acct_1'), false)
+})
+
+test('a signed-out page cannot restore its workspace name after the page ends', async () => {
+  fresh()
+  const server = backend()
+  const result = await startRemote({ EventSource: server.EventSource, fetch: server.fetch, leave: () => {} })
+  await endPage()
+  assert.equal(clientOf(result).status, 'stopped')
+  update(s => ({ workspace: { ...s.workspace, name: 'New page', slug: 'new-page' } }))
+  assert.equal(getState().workspace.name, 'New page')
+})

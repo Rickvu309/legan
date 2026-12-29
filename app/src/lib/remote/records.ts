@@ -114,7 +114,11 @@ export function project(key: SyncedKey, value: unknown): Map<string, Entry> {
       if (own.length || !folded) add(key, id, { value: own.length === entry.length ? entry : own })
     }
   } else if (kind === 'value' && value !== undefined) {
-    add(VALUES, key, { value })
+    if (key === 'workspace' && isData(value) && 'isShared' in value) {
+      const record = { ...value }
+      delete record['isShared']
+      add(VALUES, key, { value: record })
+    } else add(VALUES, key, { value })
     const mirror = (MIRRORS as Partial<Record<SyncedKey, { collection: string; id: string; fields: readonly string[] }>>)[key]
     if (mirror && isData(value)) add(mirror.collection, mirror.id, Object.fromEntries(mirror.fields.filter(f => value[f] !== undefined).map(f => [f, value[f]])))
   }

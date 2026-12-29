@@ -410,3 +410,15 @@ test('the pages after a snapshot start behind every change before it, hidden one
   assert.ok(!page.resync)
   assert.deepEqual(page.changes.map(change => change.id), ['after'])
 })
+
+test('only a shared page adds isShared and a sole owner keeps the same snapshot bytes', async t => {
+  const { db, sync, put } = await fixture(t)
+  await put('projects', 'p', { name: 'First' })
+  const solo = reads.syncRead(db, { membershipIn: async () => ({ ...membership, sole: true, role: 'Owner' }) }, owner)
+  const page = await solo.page()
+  assert.ok(page && !page.unchanged)
+  assert.equal(JSON.stringify(page.body), JSON.stringify(await reads.readSnapshot(db, account, account)))
+  const joined = await sync.page()
+  assert.ok(joined && !joined.unchanged)
+  assert.equal(Reflect.get(joined.body, 'isShared'), true)
+})

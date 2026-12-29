@@ -285,7 +285,7 @@ export function syncRead(db: Db, identity: Membership, reader: Reader, sourcesIn
           return { unchanged: false as const, body: await snapshotFor(view) }
         }
         const body = await snapshotFor(view)
-        return { unchanged: false as const, body: { ...body, seq: cursors(secret, reader, membership).seal(body.seq) } }
+        return { unchanged: false as const, body: { ...body, isShared: true as const, seq: cursors(secret, reader, membership).seal(body.seq) } }
       })
     },
     async invalidNumber(value: string) {

@@ -122,7 +122,7 @@ type LaterState = {
   conversation?: boolean
 }
 
-export type AppState = Synced & AreaState & LaterState
+export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean } }
 
 type WorkspaceSnapshot = Omit<AppState, 'session' | 'workspaces' | 'workspaceSnapshots'>
 

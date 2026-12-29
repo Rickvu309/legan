@@ -38,7 +38,7 @@ export type StreamSourceClass = new (url: string, init: { withCredentials: boole
 
 type Cursor = number | string
 
-export type Snapshot<T extends Cursor = number> = { seq: T; records: ServerRecord[]; numbers?: Record<string, number> }
+export type Snapshot<T extends Cursor = number> = { seq: T; isShared?: true; records: ServerRecord[]; numbers?: Record<string, number> }
 
 export type SnapshotStore = {
   read(): Promise<unknown>
@@ -59,6 +59,8 @@ export type ClientOptions = {
   log?: (event: string, fields: Data) => void
   snapshot?: PrefetchedSnapshot | null
   cache?: SnapshotStore | null
+  shared?: boolean | undefined
+  onShared?: () => void
   before?: (() => Promise<unknown>) | null
   now?: () => number
   every?: (fn: () => void, ms: number) => () => void
@@ -184,7 +186,7 @@ export function retryWait(online = onOnline) {
   }
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -408,13 +410,19 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cursor = seq
   }
 
+  function observeSharing(snapshot: { isShared?: true }) {
+    if (shared || snapshot.isShared !== true) return
+    shared = true
+    onShared?.()
+  }
+
   function saveCache() {
     if (!cache || stopped || typeof cursor === 'string') return
     if (cacheTimer) clearTimeout(cacheTimer)
     cacheTimer = setTimeout(() => {
       cacheTimer = null
       if (stopped || echoed.size || typeof cursor === 'string') return
-      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
+      void Promise.resolve(cache.write({ seq: cursor, ...(shared && { isShared: true as const }), records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
     }, CACHE_DELAY)
   }
 
@@ -1459,6 +1467,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     }
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot<Cursor>
+    observeSharing(snap)
     fill(snap.records, snap.seq, true)
     counted = !!snap.numbers
     raiseNumbers(snap.numbers)
@@ -1607,6 +1616,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     store.update({ remote: { status } })
     const cached = await readCache()
     if (cached) {
+      observeSharing(cached)
       fill(cached.records, cached.seq)
       counted = !!cached.numbers
       raiseNumbers(cached.numbers)
