@@ -197,6 +197,17 @@ export const BlockedAccount: Story = {
   },
 }
 
+export const GrokBuildCantBuild: Story = {
+  name: 'A Grok Build account can’t build work orders yet, and the page says which agents can',
+  args: { scene: { computers: [computer('box', 'Build box', { os: 'Ubuntu 24.04', agents: [...STUDIO.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] })], accounts: [account('a-claude', 'box'), account('a-grok', 'box', { agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account' })], order: order({ machine: 'box', account: 'a-grok', model: null }) } },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Grok Build can’t build work orders yet. Choose Claude Code or Codex.')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
+    await expect(c.getByRole('button', { name: 'Choose account' })).toBeVisible()
+  },
+}
+
 export const CommandOfTwoLines: Story = {
   ...BlockedAccount,
   name: 'A command of two lines keeps clear of the edge of its box',
