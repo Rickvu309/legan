@@ -1220,7 +1220,7 @@ export type HeldBuilds = {
   queue(input: WorkInput): Promise<RunView>
 }
 export type Resolve = {
-  (accountId: AccountId, ask: ResolveAsk): Promise<SourceAnswer>
+  (accountId: AccountId, ask: ResolveAsk, options?: { person: AccountId }): Promise<SourceAnswer>
   (accountId: AccountId, ask: ResolveAsk & { kind: 'build' | 'test' }, options: { tx: Tx; person: AccountId }): Promise<SourceAnswer>
 }
 

@@ -699,10 +699,10 @@ export const runs: Module<RunsHandle> = {
           return c.json({ run })
         })
         app.post('/runs/resolve', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const { files: listed, ...ask } = resolveBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json(await store.resolve(accountId, { ...ask, inputs }))
+          return c.json(await store.resolve(accountId, { ...ask, inputs }, { person }))
         })
         app.get('/runs/tokens', async c => c.json(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query())))
         app.get('/runs/:id', async c => {
