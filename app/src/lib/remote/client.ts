@@ -76,7 +76,9 @@ export type Mutation = Change & { mutationId: string; baseRev?: number; from?: D
 export type Outcome =
   | { status: 'applied'; record: ServerRecord; seq?: number }
   | { status: 'conflict'; record?: ServerRecord | null }
-  | { status: 'refused'; record?: ServerRecord | null; reason?: string }
+  | { status: 'refused'; record?: ServerRecord | null; reason?: string; message?: string }
+
+export type RefusedInfo = { message?: string | undefined; quiet?: boolean; told?: boolean }
 
 export type MutationResult = ({ mutationId: string } & Outcome) | { mutationId: string; status: 'duplicate'; first: Outcome }
 
@@ -204,7 +206,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const idleWaiters = new Set<() => void>()
   const revWaiters = new Set<RevWaiter>()
   const unsaved = new Map<string, { collection: string; id: string }>()
-  const refusedListeners = new Set<(m: Mutation, reason?: string) => void>()
+  const refusedListeners = new Set<(m: Mutation, reason: string | undefined, info: RefusedInfo) => void>()
   const landings = new Map<PendingEntry, Set<(applied: boolean) => void>>()
   const held = new Map<string, HeldEntry>()
   const undone = new Map<string, UndoneEntry>()
@@ -1089,6 +1091,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       return askAnew(entry, entry.back ? outcome.record.rev : undefined)
     }
     if ((outcome.status === 'conflict' && (entry.m.from || (isNewIssue(entry) && !(outcome.record?.deleted && deletedHere.has(entry.rk))))) || (outcome.status === 'refused' && isTold(entry))) {
+      if (outcome.status === 'refused') refusedNow(entry, outcome.reason, { message: outcome.message, told: true })
       if (keeper) return keeper.turnedAway(entry, outcome)
       turnedAway.set(entry, outcome)
       entry.parked = true
@@ -1122,7 +1125,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const benign = entry.m.op === 'delete' && GONE.includes(outcome.reason ?? '')
     if (benign) return
     log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
-    for (const fn of [...refusedListeners]) fn(entry.m, outcome.reason)
+    refusedNow(entry, outcome.reason, { message: outcome.message })
+  }
+
+  function refusedNow({ m, quiet }: PendingEntry, reason: string | undefined, info: RefusedInfo) {
+    if (quiet) info.quiet = true
+    for (const fn of [...refusedListeners]) fn(m, reason, info)
   }
 
   function readByRuns({ m, rebuild }: PendingEntry): boolean {
@@ -1248,7 +1256,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (e.again || isTold(e)) heard(made => made.turnedDown(e))
         dropPending(e)
         markDirty(e.key)
-        if (!e.again) for (const fn of [...refusedListeners]) fn(e.m)
+        if (!e.again) refusedNow(e, undefined, isTold(e) ? { told: true } : {})
       }
     } else {
       atOnce = Math.min(BATCH, atOnce * 2)
@@ -1772,7 +1780,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       heldListeners.add(fn)
       return () => heldListeners.delete(fn)
     },
-    onRefused(fn: (m: Mutation, reason?: string) => void) {
+    onRefused(fn: (m: Mutation, reason: string | undefined, info: RefusedInfo) => void) {
       refusedListeners.add(fn)
       return () => void refusedListeners.delete(fn)
     },

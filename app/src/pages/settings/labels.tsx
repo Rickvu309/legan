@@ -4,6 +4,7 @@ import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts
 import { Chip, Input, Select, Button, EmptyState, ColorField, Field, FormDialog, isHexColor, LABEL_COLORS, openDialog, toast } from '../../design-system/index.ts'
 import { Page, FilterSearch, RowMenu, SettingsTable, confirmDialog } from './kit.tsx'
 import { stamped, whenText } from '../../lib/when.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
 import { newLabelId } from './labelIds.ts'
 
 function usageOf(label: Label, meta: Record<string, LabelMeta>, issues: readonly Issue[]) {
@@ -33,15 +34,17 @@ function LabelDialog({ close, label }: { close: () => void; label?: Label }) {
     if (!isHexColor(color)) errors.color = 'Enter a color like ' + LABEL_COLORS[0]
     if (errors.name || errors.color) return setError(errors)
     if (label) {
-      patch('labels', label.id, { name: nm, color, group: group || undefined })
-      update(s => ({ labelMeta: { ...s.labelMeta, [label.id]: { ...s.labelMeta[label.id], description: desc.trim() } } }))
-      toast('Label updated')
+      whenSaved(() => {
+        patch('labels', label.id, { name: nm, color, group: group || undefined })
+        update(s => ({ labelMeta: { ...s.labelMeta, [label.id]: { ...s.labelMeta[label.id], description: desc.trim() } } }))
+      }, () => toast('Label updated'))
     } else {
       const id = newLabelId(nm, labels)
-      insert('labels', { id, name: nm, color, group: group || undefined })
       const order = Math.max(0, ...Object.values(meta).map(m => m.order || 0)) + 1
-      update(s => ({ labelMeta: { ...s.labelMeta, [id]: { description: desc.trim(), issues: 0, seedCount: 0, applied: 'Never', created: stamped('Jan 15'), order } } }))
-      toast(`${nm} created`)
+      whenSaved(() => {
+        insert('labels', { id, name: nm, color, group: group || undefined })
+        update(s => ({ labelMeta: { ...s.labelMeta, [id]: { description: desc.trim(), issues: 0, seedCount: 0, applied: 'Never', created: stamped('Jan 15'), order } } }))
+      }, () => toast(`${nm} created`))
     }
     close()
   }
@@ -76,9 +79,10 @@ function GroupDialog({ close, group }: { close: () => void; group?: LabelGroup }
   const submit = () => {
     const nm = name.trim()
     if (!nm) return
-    if (group) update(s => ({ labelGroups: s.labelGroups.map(g => g.id === group.id ? { ...g, name: nm } : g) }))
-    else insert('labelGroups', { id: uid('group'), name: nm })
-    toast(group ? 'Group renamed' : `${nm} group created`)
+    whenSaved(() => {
+      if (group) update(s => ({ labelGroups: s.labelGroups.map(g => g.id === group.id ? { ...g, name: nm } : g) }))
+      else insert('labelGroups', { id: uid('group'), name: nm })
+    }, () => toast(group ? 'Group renamed' : `${nm} group created`))
     close()
   }
   return (
@@ -113,12 +117,13 @@ export function Labels() {
       title: `Delete “${l.name}”?`, confirm: 'Delete label', tone: 'danger',
       body: n ? `This removes the label from ${n} issue${n === 1 ? '' : 's'}. This can’t be undone.` : 'No issues use this label. This can’t be undone.',
       onConfirm: () => {
-        remove('labels', l.id)
-        update(s => {
-          const { [l.id]: _drop, ...rest } = s.labelMeta
-          return { labelMeta: rest, issues: s.issues.map(i => i.labels?.includes(l.id) ? { ...i, labels: i.labels.filter(x => x !== l.id) } : i) }
-        })
-        toast(`${l.name} deleted`)
+        whenSaved(() => {
+          remove('labels', l.id)
+          update(s => {
+            const { [l.id]: _drop, ...rest } = s.labelMeta
+            return { labelMeta: rest, issues: s.issues.map(i => i.labels?.includes(l.id) ? { ...i, labels: i.labels.filter(x => x !== l.id) } : i) }
+          })
+        }, () => toast(`${l.name} deleted`))
       },
     })
   }

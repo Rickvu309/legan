@@ -10,6 +10,7 @@ import { slug, sortBy } from './kit/lists.ts'
 import { keptView } from './kit/listView.ts'
 import { personNamesById } from './personNames.ts'
 import { stamped } from '../../lib/when.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof MenuButton>['items']>, unknown[]>[number]
@@ -30,13 +31,14 @@ function NewInitiative({ close }: { close: () => void }) {
     if (!name.trim()) { setError(true); return }
     const s = getState()
     const id = slug(name, s.initiatives.map(i => i.id))
-    insert('initiatives', { id, name: name.trim(), health: 'On track', owner, creator: me, target: '', progress: 0, status: 'active', projects: picked, summary: '', description: '', activity: [{ id: 'ia0', who: me, text: `${people.find(p => p.id === me)?.first} created the initiative`, time: stamped('Today') }] })
-    update(st => ({
-      projects: st.projects.map(p => (picked.includes(p.id) ? { ...p, initiative: id } : p)),
-      initiatives: st.initiatives.map(i => (i.id === id ? i : { ...i, projects: i.projects.filter(x => !picked.includes(x)) })),
-    }))
+    whenSaved(() => {
+      insert('initiatives', { id, name: name.trim(), health: 'On track', owner, creator: me, target: '', progress: 0, status: 'active', projects: picked, summary: '', description: '', activity: [{ id: 'ia0', who: me, text: `${people.find(p => p.id === me)?.first} created the initiative`, time: stamped('Today') }] })
+      update(st => ({
+        projects: st.projects.map(p => (picked.includes(p.id) ? { ...p, initiative: id } : p)),
+        initiatives: st.initiatives.map(i => (i.id === id ? i : { ...i, projects: i.projects.filter(x => !picked.includes(x)) })),
+      }))
+    }, () => toast('Initiative created'))
     close()
-    toast('Initiative created')
     navigate('/initiative/' + id)
   }
   return (

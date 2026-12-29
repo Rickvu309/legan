@@ -618,9 +618,9 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     titleRef.current = doc.title
     setTitle(doc.title)
   }, [doc?.title]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => remote()?.onRefused((change, reason) => {
+  useEffect(() => remote()?.onRefused((change, reason, info) => {
     if (change.op !== 'patch' || change.collection !== 'documents' || change.id !== idRef.current || change.data?.['title'] !== storedTitle(titleRef.current)) return
-    refused.current = true
+    refused.current = info.told = true
     setRefusal(reason === 'too_large' ? 'This title isn’t saved, because the document has reached its size limit.' : 'Couldn’t save this title. Try again in a moment.')
   }), [])
   const takeSavedTitle = () => {

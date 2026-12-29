@@ -11,6 +11,7 @@ import { PickButton } from './kit/pick.tsx'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
@@ -226,11 +227,12 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
   const post = () => {
     const lines = u.lines.map(l => l.text.trim()).filter(Boolean)
     if (!lines.length) { toast('Write something first'); return }
-    update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health: u.health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
-    patch(coll, target, { health: u.health as HealthLabel })
-    addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
-    discard()
-    toast('Update posted')
+    whenSaved(() => {
+      update(s => ({ updates: [{ id: uid('u'), kind, target, who: author, ...(available('demoCalendar') ? { date: TODAY_SHORT, time: nowTime() } : { date: stamped('') }), health: u.health, style: 'bullets', lines, summary: lines[0]!, links: u.links, ...(pct != null ? { pct } : {}) }, ...s.updates] }))
+      patch(coll, target, { health: u.health as HealthLabel })
+      addActivity(coll, target, `${people.find(p => p.id === author)?.first || 'Someone'} posted ${kind === 'project' ? 'a project' : 'an initiative'} update`, author)
+      discard()
+    }, () => toast('Update posted'))
   }
   const send = () => {
     const text = comment.trim()

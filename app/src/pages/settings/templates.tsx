@@ -4,6 +4,7 @@ import { useStore, update, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { navigate, hrefTo, useRoute } from '../../lib/router.ts'
 import { stamped, whenText } from '../../lib/when.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
 import { Input, Button, Icon, Avatar, EmptyState, Menu, SegmentedControl, usePopover, toast } from '../../design-system/index.ts'
 import { Page, SettingsTable, confirmDialog, me, nameOf, MetaGap } from './kit.tsx'
 import { DocumentTemplateTable, EditDocumentTemplate } from './documentTemplates.tsx'
@@ -101,8 +102,8 @@ export function Templates() {
   const teamName = (id: string | undefined) => teams.find(t => t.id === id)?.name ?? 'No team'
   const current = KINDS.find(k => k.id === kind)!
 
-  const dup = (t: IssueTemplate) => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }); toast('Template duplicated') }
-  const del = (t: IssueTemplate) => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger', body: t.type === 'draft' ? 'Drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
+  const dup = (t: IssueTemplate) => whenSaved(() => insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }), () => toast('Template duplicated'))
+  const del = (t: IssueTemplate) => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger', body: t.type === 'draft' ? 'Drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => whenSaved(() => remove('templates', t.id), () => toast('Template deleted')) })
   const menu: RowActions = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
     { id: 'dup', label: 'Duplicate', icon: 'copy', onSelect: () => dup(t) },
@@ -177,9 +178,10 @@ function EditWorkTemplate({ id, type }: EditTemplateProps) {
   const save = () => {
     if (!name.trim()) { setErr('Enter a template name'); return }
     const rec = { name: name.trim(), subject, body, team, updated: stamped('Jan 15') }
-    if (isNew) insert('templates', { id: uid('tpl'), type: tType, owner: ownerId, ...rec })
-    else update(s => ({ templates: s.templates.map(t => t.id === id ? { ...t, ...rec } : t) }))
-    toast(isNew ? 'Template created' : 'Template saved')
+    whenSaved(() => {
+      if (isNew) insert('templates', { id: uid('tpl'), type: tType, owner: ownerId, ...rec })
+      else update(s => ({ templates: s.templates.map(t => t.id === id ? { ...t, ...rec } : t) }))
+    }, () => toast(isNew ? 'Template created' : 'Template saved'))
     back()
   }
   const isDraft = tType === 'draft'

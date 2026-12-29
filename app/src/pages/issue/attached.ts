@@ -12,7 +12,7 @@ const holdsFile = ({ collection, id, data }: Change, issue: string, fileId: stri
 export function whenAttached(client: Pick<Client, 'onQueue' | 'onRefused'>, issue: string, fileId: string): Promise<'taken' | 'refused' | 'gone'> {
   return new Promise(resolve => {
     let refused = false
-    const offRefused = client.onRefused(change => { if (holdsFile(change, issue, fileId)) refused = true })
+    const offRefused = client.onRefused((change, _reason, info) => { if (holdsFile(change, issue, fileId)) refused = info.told = true })
     const offQueue = client.onQueue(change => {
       const dropped = change?.dropped
       if (!dropped || !holdsFile(dropped.m, issue, fileId)) return

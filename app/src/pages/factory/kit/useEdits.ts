@@ -21,7 +21,10 @@ const edits = createEdits({
   },
   write: (collection, id, fields) => {
     if (!remote() && standIn.refusesEdits) return
+    const client = remote()
+    const off = client?.onRefused((change, _reason, info) => { if (change.op === 'patch' && change.collection === collection && change.id === id) info.told = true })
     patch(collection, id, { ...fields, updatedAt: nowISO() })
+    if (off) void client!.idle().finally(off)
   },
   settled: () => remote()?.idle() ?? new Promise(resolve => setTimeout(resolve, standIn.waitMs)),
   reachable: () => currentSaveState().online && !CANNOT_SAVE.has(remote()?.status ?? 'live') && standIn.reachable,

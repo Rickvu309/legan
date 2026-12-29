@@ -2,6 +2,7 @@ import { useState, type ComponentProps } from 'react'
 import type { Block, BlockType, DocumentTemplate, PageMargins } from '../../../../shared/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { update, uid, useStore } from '../../lib/store.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
 import { Button, Checkbox, EmptyState, Icon, IconButton, Input, Textarea, Tooltip, toast } from '../../design-system/index.ts'
 import { Page, SettingsTable, confirmDialog } from './kit.tsx'
 import { NO_CHANGES, editField, removeField, templateNow, templateSaved, type FieldsDraft, type TemplateDraft } from './formDrafts.ts'
@@ -17,13 +18,12 @@ export function DocumentTemplateTable() {
   const templates = useStore(s => s.documentTemplates)
   const dup = (t: DocumentTemplate) => {
     const id = uid('dt')
-    update(s => ({ documentTemplates: [...s.documentTemplates, { ...t, id, layout: t.layout || t.id, name: t.name + ' copy', blocks: t.blocks }] }))
-    toast('Template duplicated')
+    whenSaved(() => update(s => ({ documentTemplates: [...s.documentTemplates, { ...t, id, layout: t.layout || t.id, name: t.name + ' copy', blocks: t.blocks }] })), () => toast('Template duplicated'))
   }
   const del = (t: DocumentTemplate) => confirmDialog({
     title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger',
     body: 'Documents already made from it keep their text, and export to Word as plain documents.',
-    onConfirm: () => { update(s => ({ documentTemplates: s.documentTemplates.filter(x => x.id !== t.id) })); toast('Template deleted') },
+    onConfirm: () => whenSaved(() => update(s => ({ documentTemplates: s.documentTemplates.filter(x => x.id !== t.id) })), () => toast('Template deleted')),
   })
   const menu: RowActions = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
@@ -82,9 +82,10 @@ export function EditDocumentTemplate({ id }: { id: string }) {
       const text = typedOutline ?? outlineText(now.blocks)
       return isNew || text !== outlineText(now.blocks) ? { ...next, blocks: outlineBlocks(text) } : next
     }
-    if (isNew) update(s => ({ documentTemplates: [...s.documentTemplates, saved({ ...BLANK, id: uid('dt') })] }))
-    else update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === id ? saved(t) : t) }))
-    toast(isNew ? 'Template created' : 'Template saved')
+    whenSaved(() => {
+      if (isNew) update(s => ({ documentTemplates: [...s.documentTemplates, saved({ ...BLANK, id: uid('dt') })] }))
+      else update(s => ({ documentTemplates: s.documentTemplates.map(t => t.id === id ? saved(t) : t) }))
+    }, () => toast(isNew ? 'Template created' : 'Template saved'))
     back()
   }
   return (

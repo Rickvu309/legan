@@ -13,6 +13,7 @@ const hooks = registerHooks({
     return next(url, context)
   },
 })
+globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
 const { getState, startStore, update } = await import('../../lib/store.ts')
 const { setAssignee, toggleLabel, createProject, isSubscribed, personName } = await import('./lib.ts')
 const { issueDefaults } = await import('./creation.ts')
