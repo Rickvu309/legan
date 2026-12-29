@@ -17,7 +17,7 @@ import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, type PromptMessage } from './prompt.ts'
+import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
@@ -1389,14 +1389,14 @@ function isPassageOf(quote: string, own: string | null): boolean {
   return [label, lines.join('\n')].every(part => wordsIn(own).includes(wordsIn(part)))
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean, notes, run }: { without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null; notes: ReadonlyMap<string, string | null>; run?: RunRow | undefined }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
+async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean, notes, run, include }: { include: (activity: Activity) => boolean; without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null; notes: ReadonlyMap<string, string | null>; run?: RunRow | undefined }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
   const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && (run ? a.runId === (run.repeats ?? run.id) : a.body === input.message))
   let dropped = 0
   const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
-    if (!a.body?.trim() || a.signal || a.about === 'result') return []
+    if (!a.body?.trim() || a.signal || a.about === 'result' || !include(a)) return []
     const isLeftOut = !!a.runId && without.includes(a.runId)
     if (a.type === 'prompt') {
       const { text, quoted } = isLeftOut ? withoutQuotes(a.body, a.quoted) : { text: a.body, quoted: a.quoted }
@@ -2038,7 +2038,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at'> & Based & { inputs: RunFile[] | null; marked: boolean }>(`select id, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at'> & Based & { began: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2404,9 +2404,35 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return stillThere(tx, accountId, files.filter(file => file.textFrom && !deleted?.has(file.textFrom)))
   }
 
+  async function deletedBefore(tx: Tx, account: AccountId, runs: readonly Pick<RunRow, 'id'>[]): Promise<ReadonlySet<string>> {
+    const messages = runs.map(run => run.id)
+    return messages.length && rules.deletedMessages ? rules.deletedMessages(tx, account, messages) : new Set()
+  }
+
+  async function stoppedWords(tx: Tx, row: RunRow): Promise<PromptMessage[]> {
+    const { rows } = await tx.query<{ id: RunId; began: boolean }>(
+      `select id, ${BEGAN} as began from runs_runs
+       where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n`,
+      [row.account_id, row.session_id, row.repeats ?? row.id],
+    )
+    const stopped = rows.slice(rows.findLastIndex(run => run.began) + 1)
+    if (!stopped.length) return []
+    const deleted = await deletedBefore(tx, row.account_id, stopped)
+    const keep = new Set<string>(stopped.filter(run => !deleted.has(run.id)).map(run => run.id))
+    const { earlier } = await saidBefore(tx, row.account_id, { sessionId: row.session_id, ask: true, message: row.message, quoted: null }, {
+      without: row.without, groundless: new Set(), clean: null, notes: new Map(),
+      include: activity => activity.type === 'prompt' && !!activity.runId && keep.has(activity.runId),
+    })
+    return earlier
+  }
+
   async function handOver(tx: Tx, row: RunRow): Promise<RunFile[]> {
     const { files, missing } = await movedFiles(tx, row)
-    if (row.resume_session_id && files.length) row.prompt = withEarlierFiles(row.prompt, files.map(file => file.path))
+    if (row.resume_session_id) {
+      if (files.length) row.prompt = withEarlierFiles(row.prompt, files.map(file => file.path))
+      const words = await stoppedWords(tx, row)
+      if (words.length) row.prompt = withEarlierMessages(row.prompt, words)
+    }
     if (!missing) return files
     if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)
     const { rowCount: heard } = await tx.query("select 1 from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) and state = 'done' and position($4 in note) > 0 limit 1", [row.account_id, row.session_id, row.id, LEFT_BEHIND])
@@ -2521,7 +2547,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       const plain = single && !pages.outside && (wrote ? await isOwn(wrote) : pages.ids.length > 0)
       const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
-      const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null, notes, run: rewrite?.row })
+      const skip = await deletedBefore(tx, accountId, earlier.filter(run => !run.began))
+      const said = await saidBefore(tx, accountId, asking, {
+        without, groundless, clean: outsideRules.on ? clean : null, notes, run: rewrite?.row,
+        include: activity => !activity.runId || !skip.has(activity.runId),
+      })
       const message = omitQuote ? withoutQuotes(input.message, said.quoted) : { text: input.message, quoted: said.quoted }
       const shown = { documents: new Set<string>(), issues: new Set<string>() }
       const used = await earlierFiles(tx, { accountId, sessionId: input.sessionId, before: rewrite?.row.id ?? null, inputs, without })

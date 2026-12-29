@@ -66,11 +66,15 @@ const withoutWeb = ({ allowOn, inNewChat }: NonNullable<PromptInput['noWeb']>) =
   return advice ? `, say in your answer that the web was not used, and tell the person directly: ${advice}` : ' and say in your answer that the web was not used.'
 }
 
-const rules = ({ noWeb, outside, earlier, message, quoted }: PromptInput) => [
-  'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
-  'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
+const textRules = ({ outside, earlier, message, quoted }: Pick<PromptInput, 'outside' | 'earlier' | 'message' | 'quoted'>) => [
   (outside || quoted?.length || marked(earlier).length > 0) && OUTSIDE,
   (marked(earlier).some(said => said.from === 'legan' || quotesMarked(said)) || quotesMarked({ text: message, ...(quoted && { quoted }) })) && OWN + (askedMarked(earlier) ? ` ${ANSWER_DECIDES} If it is not clear which lines the answer agrees to, ask.` : ''),
+].filter((line): line is string => !!line)
+
+const rules = ({ noWeb, ...input }: PromptInput) => [
+  'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
+  'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
+  ...textRules(input),
   noWeb && `You cannot use the web in this work, because part of it comes from someone else. If the request needs the web, do what the files allow${withoutWeb(noWeb)}`,
   `If you need information you cannot find in these files${noWeb ? '' : ' or on the web'}, do not guess. End your turn with one line that starts with ${QUESTION_PREFIX} followed by your question, and stop. Write that line only when you have a question. The person’s answer comes back in this conversation.`,
 ]
@@ -237,6 +241,13 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number): st
     groundless > 0 && groundlessLine(groundless),
     ...kept,
   ].filter(Boolean).join('\n')
+}
+
+export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[]): string {
+  const head = prompt.split(PROMPT_BREAK, 1)[0] ?? ''
+  const extra = textRules({ earlier: messages, message: '' }).filter(line => !head.includes(line)).map(line => '\n' + line).join('')
+  const start = prompt.startsWith(PROMPT_BREAK + OMITTED + '\n\n', head.length) ? PROMPT_BREAK + OMITTED + '\n\n' : PROMPT_BREAK
+  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, 0)}\n\n`)
 }
 
 const within = (spans: readonly Span[], from: number, to: number): Span[] =>
