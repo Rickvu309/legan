@@ -232,6 +232,8 @@ export const CompareAt360: Story = {
   },
 }
 
+const KIOSK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"><rect width="320" height="120" fill="#8a94a6"/></svg>')
+
 function addTakenOut() {
   const me = getState().session.me
   const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }
@@ -240,6 +242,7 @@ function addTakenOut() {
     { id: 'c-1', type: 'p', text: LEGAN_LINE },
     { id: 'c-2', type: 'table', text: '', rows: [['Site', 'Source'], ['Riverside', 'Field notes']], cellHtml: [[null, null], [null, '<a href="https://example.com/notes">Field notes</a>']] },
     { id: 'c-3', type: 'issue', ref: getState().issues[0]!.id },
+    { id: 'c-4', type: 'picture', file: KIOSK, alt: 'The kiosk beside the river', width: 320, height: 120 },
   ]
   update(s => ({
     documents: [{
@@ -255,15 +258,15 @@ function addTakenOut() {
 
 export const TakenOut: Story = {
   ...page(`/document/${ID}?v=history`, { setup: addTakenOut }),
-  name: 'A paragraph, a table and a link that were taken out',
+  name: 'A paragraph, a table, a link and a picture that were taken out',
   play: async () => {
     const d = within(await dialog())
     await waitFor(() => expect(d.getByText('What version 2 changed from version 1.')).toBeVisible())
     const look = (el: Element) => { const { color, textDecorationLine } = getComputedStyle(el); return { color, textDecorationLine } }
     const words = look(document.querySelector('.ws-vh-b.is-removed p')!)
     await expect(words.textDecorationLine).toBe('line-through')
-    const others = [...document.querySelectorAll('.ws-vh-b.is-removed :is(th, td, td a, .ws-vh-link)')]
-    await expect(others, 'four cells, the link in one of them, and the linked issue').toHaveLength(6)
+    const others = [...document.querySelectorAll('.ws-vh-b.is-removed :is(th, td, td a, .ws-vh-link, figcaption)')]
+    await expect(others, 'four cells, the link in one of them, the linked issue, and the words under the picture').toHaveLength(7)
     for (const el of others) await expect(look(el), el.textContent).toEqual(words)
   },
 }
