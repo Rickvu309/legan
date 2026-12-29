@@ -231,3 +231,22 @@ export const LongViewName: Story = {
     await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(VIEW))
   },
 }
+
+export const TenthChild: Story = {
+  ...order(() => update(s => {
+    const from = s.workOrders!.find(one => one.id === 'wor-11')!
+    const extra = Array.from({ length: 8 }, (_, i) => ({
+      ...from, id: `child-${i}`, key: `WO-${100 + i}`, title: `Work ${100 + i}`, parent: i === 7 ? null : 'wor-9', blockedBy: [],
+    }))
+    return { workOrders: [...s.workOrders!, ...extra] }
+  })),
+  name: 'A tenth child stays visible after linking',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const link = await canvas.findByRole('button', { name: 'Link existing' })
+    await expect(canvasElement.querySelectorAll('.wo-children > li')).toHaveLength(9)
+    await userEvent.click(link)
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: /Work 107/ }))
+    await waitFor(() => expect(canvasElement.querySelector('.wo-children a[href*="WO-107"]')).toBeVisible())
+  },
+}
