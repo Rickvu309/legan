@@ -31,6 +31,18 @@ function refuses(run, picks, { status = 413, code } = {}) {
 const kept = (home, run) => join(home.home, 'unsent', `${run.id}.txt`)
 const unsent = home => { try { return readdirSync(join(home.home, 'unsent')) } catch { return [] } }
 
+test('a step keeps its full text while the database is busy', async t => {
+  const { backend, start } = await setup(t)
+  const run = backend.queueRun({ prompt: work(WHOLE), folder: 'step' })
+  let attempts = 0
+  run.onPost.push(events => events.some(e => e.type === 'step') && ++attempts <= 10 && { status: 503, code: 'database_busy' })
+  start({ retryMs: [10] })
+  await backend.settled(run.id)
+  assert.equal(attempts, 11)
+  assert.match(backend.events(run.id)[1].label, /refused words/)
+  assert.equal(backend.events(run.id).at(-1).text, WHOLE)
+})
+
 for (const [status, code] of [[500], [400, 'invalid_request'], [413, 'event_too_large'], [422, 'too_odd']]) test(`a step that is refused with ${status} again and again holds back nothing: it goes out in its smallest form and the rest arrives whole`, async t => {
   const { backend, home, start } = await setup(t)
   const run = backend.queueRun({ prompt: work('All fine.'), folder: 'step' })

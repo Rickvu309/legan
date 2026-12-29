@@ -86,6 +86,8 @@ Open a test case marked **To confirm**, read what the command printed and select
 </Step>
 </Steps>
 
+Legan sends what each test command printed, a very long output without its middle part, and keeps no log file of it on your computer. If sending stops, the results Legan already has stay.
+
 A failed command is recorded as **Failed**. A command that couldn't start or took too long is **Blocked**, with the reason. The commands run without the internet. When Legan can tell that a test failed because of that, it is **Blocked** too. Otherwise it is **Failed**, so read what it printed.
 
 The agent takes at most 20 test cases at a time. One that has to wait keeps the result it has, or is **Blocked** if it has none. When you run the agent again, it starts with the test cases it hasn't taken yet, then the ones it took longest ago. So it reaches all of them if you run it often enough.

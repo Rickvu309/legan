@@ -64,7 +64,7 @@ const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
-const refusesEvents = ({ status, code }) => (status >= 500 || REFUSALS.has(status)) && !OUT_OF_ORDER.has(code)
+const refusesEvents = ({ status, code }) => (status >= 500 || REFUSALS.has(status)) && !OUT_OF_ORDER.has(code) && code !== 'database_busy'
 const GAP_STATUSES = new Set([502, 503, 504])
 
 async function commandLineOf(pid) {
@@ -84,6 +84,7 @@ export function createRunner({
   state.folders ??= {}
   const runs = new Map()
   const jobs = new Set()
+  const saving = new Set()
   const lifetime = new AbortController()
   let woke = new AbortController()
   const journals = home.journals
@@ -176,12 +177,13 @@ export function createRunner({
       if (effect === 'kill') kill(run)
       else if (effect === 'abort') run.work.abort()
       else if (effect === 'drop') run.pending = []
-      else if (effect === 'start') void start(run)
+      else if (effect === 'start') run.starting = start(run)
       else if (effect === 'upload') void upload(run)
       else if (effect.send) queue(run, effect.send)
     }
     if (run.state === 'ended') Object.assign(known(run.folder), run.sent)
-    if (run.copying && !READS_COPY.has(run.state)) removeCopy(run)
+    if (run.state === 'lost' && exited(run.child)) saving.add(run)
+    if (run.copying && !saving.has(run) && !READS_COPY.has(run.state)) removeCopy(run)
     if (run.state === 'ended' || run.state === 'lost') {
       clearInterval(run.beat)
       runs.delete(run.id)
@@ -310,7 +312,7 @@ export function createRunner({
             tries.refused = 0
           }
         } else if (tries.refused >= TRIES) Object.assign(tries, { oneTo: run.pending[Math.min(BATCH, run.pending.length) - 1]?.seq ?? 0, refused: 0 })
-        if (run.state === 'settling' && !run.pending.length) dispatch(run, { type: 'acked' })
+        if (run.state === 'settling' && !run.pending.length && !saving.has(run)) dispatch(run, { type: 'acked' })
       }
     } finally {
       run.flushing = false
@@ -404,6 +406,8 @@ export function createRunner({
     const problem = hubProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
+    const waiting = [...saving].filter(r => r.folder === run.folder || (run.resumeSessionId && [r.sessionId, r.resumeSessionId].includes(run.resumeSessionId)))
+    if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
     const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     if (probing && needsAgentHere(run)) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })
@@ -592,7 +596,7 @@ export function createRunner({
   function busy() {
     const working = [...runs.values()].filter(run => run.state !== 'settling')
     const lent = host.working()
-    return [...new Set([...working, ...jobs])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(lent ? `${lent} using an account here from another computer` : [])
+    return [...new Set([...working, ...jobs, ...saving])].map(run => `${run.id} (${runs.has(run.id) ? run.state : 'ending'})`).concat(lent ? `${lent} using an account here from another computer` : [])
   }
 
   function jobEnded(run, event) {
@@ -606,15 +610,18 @@ export function createRunner({
     jobEnded(run, { ...error.extra, type: 'failed', error: error.message, ...(error.reason && { reason: error.reason }) })
   }
 
+  const preparing = run => run.state === 'preparing' && !lifetime.signal.aborted
+
   async function start(run) {
     if (run.job) return startJob(run)
     try {
       await run.after
-      if (run.state !== 'preparing') return
+      if (!preparing(run)) return
       run.checked = accounts.problem(run.agent, run.signIn, run.work.signal)
       run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
       if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
+      if (!preparing(run)) return
       const targets = new Map()
       for (const input of run.inputs) {
         const target = inside(run.cwd, input?.path)
@@ -630,21 +637,21 @@ export function createRunner({
           return { name, size: expected.size, kept: true }
         }
         const saved = await retrying(run, async () => writeInput(await api.input(run.id, input.fileId, run.work.signal), target, expected))
-        if (run.state !== 'preparing') return null
+        if (!preparing(run)) return null
         known(run.folder)[name] = saved.sha
         return { name, size: saved.size }
       }, run.work.signal)
-      if (run.state !== 'preparing') return
+      if (!preparing(run)) return
       for (const { name, size, kept } of got) log(`run ${run.id}: ${kept ? 'already has' : 'got'} ${name} (${size} bytes)`)
     } catch (error) {
       if (error instanceof Revoked || error instanceof LeaseLost) return handleError(run, error)
-      if (run.state === 'preparing') dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
+      if (preparing(run)) dispatch(run, { type: 'fail', error: `Couldn't get the input files: ${error.message}` })
       return
     }
     if (run.closed) await readRepository(run)
-    if (run.state !== 'preparing') return
+    if (!preparing(run)) return
     await forgetCheck(run.cwd).catch(error => log(`run ${run.id}: ${error.message}`))
-    if (run.state === 'preparing') await spawnAgent(run)
+    if (preparing(run)) await spawnAgent(run)
   }
 
   function markCopy(folder, copy) {
@@ -665,20 +672,20 @@ export function createRunner({
 
   async function readRepository(run) {
     await copies.get(run.folder)
-    if (run.state !== 'preparing') return
+    if (!preparing(run)) return
     const repo = run.read && home.readRepos().find(({ key }) => key === run.read)
     try {
       await dropCopy(run.cwd)
       if (!run.read) return
       if (!repo) return void (run.seen = { repository: run.read, reason: 'not_ready' })
-      if (run.state !== 'preparing') return
+      if (!preparing(run)) return
       markCopy(run.folder, true)
       run.copying = copyRepository(repo, run.cwd, {
         signal: run.work.signal, log, fetched, onIndex: index => { run.fileIndex = index },
       })
       run.seen = { repository: run.read, ...await run.copying }
     } catch (error) {
-      if (run.state !== 'preparing') return
+      if (!preparing(run)) return
       log(`run ${run.id}: no copy of ${run.read ?? 'a repository'}: ${error.message}`)
       if (run.read) run.seen = { repository: run.read, reason: error.reason ?? 'failed' }
     }
@@ -691,10 +698,10 @@ export function createRunner({
     try {
       const problem = await run.checked
       if (lifetime.signal.aborted) return
-      if (problem) return run.state === 'preparing' && dispatch(run, { type: 'fail', ...problem })
+      if (problem) return preparing(run) && dispatch(run, { type: 'fail', ...problem })
       reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
     } catch (error) {
-      return run.state === 'preparing' && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
+      return preparing(run) && dispatch(run, { type: 'fail', error: `Couldn't start ${name}: ${error.message}` })
     }
     const { temp } = reach
     let source = null
@@ -702,21 +709,21 @@ export function createRunner({
       source?.close()
       return temp && rm(temp, { recursive: true, force: true }).catch(error => log(`run ${run.id}: ${error.message}`))
     }
-    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (!preparing(run)) return drop()
     const refusal = runProblem({ agent: run.agent, version, cwd: run.cwd, chat: run.chat, ...reach })
     if (refusal) {
       void drop()
       return dispatch(run, { type: 'fail', error: refusal })
     }
     await run.heard.promise
-    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (!preparing(run)) return drop()
     try {
       source = await sourceOf(run)
     } catch (error) {
       void drop()
-      return dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
+      return preparing(run) && dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
-    if (run.state !== 'preparing' || lifetime.signal.aborted) return drop()
+    if (!preparing(run)) return drop()
     const model = modelOf(run) ?? defaultModel
     const tools = toolsOf(run, api.origin)
     let launched
@@ -747,11 +754,19 @@ export function createRunner({
       for (const event of parse(line)) {
         if (ending.take(event)) {
           const { outcome } = ending
-          if (event === outcome) run.spent = spentAt(event)
+          if (event === outcome) {
+            run.spent = spentAt(event)
+            if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
+              saving.add(run)
+              run.work.abort()
+              dispatch(run, { type: 'closed' })
+            }
+          }
           if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
           if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
         }
         else {
+          if (event.type === 'started') run.sessionId = event.sessionId
           const shown = watchCheck(run, named(event))
           if (shown) emit(run, shown)
         }
@@ -762,6 +777,10 @@ export function createRunner({
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
       void drop()
+      if (saving.delete(run)) {
+        if (run.copying) removeCopy(run)
+        if (!run.pending.length) dispatch(run, { type: 'acked' })
+      }
       if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
       if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${error}` })
@@ -836,7 +855,8 @@ export function createRunner({
     run.checks ??= new Set()
     if (run.checks.has(marker)) return
     run.checks.add(marker)
-    run.check = (run.check ?? Promise.resolve()).then(() => showCheck(run, event, marker))
+    run.checking = (run.checking ?? 0) + 1
+    run.check = (run.check ?? Promise.resolve()).then(() => showCheck(run, event, marker)).finally(() => { run.checking-- })
   }
 
   async function showCheck(run, { id, tool }, marker) {
@@ -989,6 +1009,7 @@ export function createRunner({
     for (const run of [...runs.values()]) {
       watch(run)
       if (run.state === 'settling') {
+        if (run.kept && run.pending.at(-1)?.type === 'stopped') await endLeft(run.kept, killGraceMs)
         log(`run ${run.id}: sending what the last runner left unsent.`)
         void flush(run)
         continue
@@ -1290,9 +1311,10 @@ export function createRunner({
     },
     async close() {
       stop('closed')
-      for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run) }
+      for (const run of runs.values()) { sendRest(run); save(run); clearInterval(run.beat); kill(run); if (run.state === 'preparing') run.work.abort() }
       if (saveTimer) saveAll()
-      await Promise.all([...[...runs.values(), ...jobs].flatMap(r => [r.over, r.working]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all([...[...runs.values(), ...jobs, ...saving].flatMap(r => [r.over, r.working, r.starting]), ...copies.values(), host.close(), closeCodex(commands.codex, codexEndsMs)])
+      await Promise.all(copies.values())
       if (saveTimer) saveAll()
       journals.closeAll()
     },
