@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
@@ -454,4 +454,128 @@ export const NewIssueClearFormAsks: Story = {
   ...page('/team/mkt/issues'),
   name: 'New issue, the question before the form is cleared',
   play: async ({ canvasElement }) => { await writtenIssue(canvasElement) },
+}
+
+type Dialog = Awaited<ReturnType<typeof compose>>
+type Written = 'Chat' | 'Code'
+const ASKED = 'Compare the three offers for the kitchen'
+const FIELD: Record<Written, string> = { Chat: 'Ask about your work…', Code: 'What should Legan do?' }
+const issueWindow = async () => within(await screen.findByRole('dialog', { name: 'New issue' }))
+const windowClosed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).toBeNull())
+const fieldOf = async (dialog: Dialog, tab: Written) => {
+  await userEvent.click(dialog.getByRole('tab', { name: tab }))
+  return dialog.findByRole('textbox', { name: FIELD[tab] })
+}
+const write = async (dialog: Dialog, tab: Written) => {
+  const field = await fieldOf(dialog, tab)
+  await userEvent.click(field)
+  await userEvent.paste(ASKED)
+  await expect(field).toHaveValue(ASKED)
+}
+const closeBeside = async () => {
+  await userEvent.click(screen.getByRole('dialog', { name: 'New issue' }).closest('.scrim')!)
+  await windowClosed()
+  await expect(screen.queryByRole('alertdialog'), 'closing never asks').toBeNull()
+}
+const openAt = (mode: 'chat' | 'action') => {
+  actions.newIssue!({ team: 'mkt', mode })
+  return issueWindow()
+}
+const reloaded = () => {
+  const { composerDrafts } = JSON.parse(JSON.stringify(getState())) as ReturnType<typeof getState>
+  reset()
+  update(s => ({ session: { ...s.session, signedIn: true }, composerDrafts }))
+}
+const keptIn = (tab: Written, mode: 'chat' | 'action'): Story => ({
+  ...page('/team/mkt/issues'),
+  name: `New issue, text in ${tab} is kept when the window closes and after a reload`,
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), tab)
+    await closeBeside()
+    await expect(await fieldOf(await compose(canvasElement), tab)).toHaveValue(ASKED)
+    await closeBeside()
+    reloaded()
+    const dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+  },
+})
+export const NewIssueChatKept = keptIn('Chat', 'chat')
+export const NewIssueCodeKept = keptIn('Code', 'action')
+
+const sentFrom = (tab: Written, mode: 'chat' | 'action'): Story => ({
+  ...page('/team/mkt/issues'),
+  name: `New issue, text kept in ${tab} is gone once it was sent`,
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), tab)
+    await closeBeside()
+    let dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+    await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    await windowClosed()
+    dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue('')
+  },
+})
+export const NewIssueChatSent = sentFrom('Chat', 'chat')
+export const NewIssueCodeSent = sentFrom('Code', 'action')
+
+const refusing = () => {
+  const { askLegan, startWork } = actions
+  Object.assign(actions, { askLegan: () => undefined, startWork: () => null })
+  return () => { Object.assign(actions, { askLegan, startWork }) }
+}
+const refusedIn = (tab: Written, mode: 'chat' | 'action'): Story => ({
+  ...page('/team/mkt/issues', { beforeEach: refusing }),
+  name: `New issue, text in ${tab} stays when sending is refused`,
+  play: async ({ canvasElement }) => {
+    let dialog = await compose(canvasElement)
+    await write(dialog, tab)
+    await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    await expect(dialog.getByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+    await closeBeside()
+    dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+  },
+})
+export const NewIssueChatRefused = refusedIn('Chat', 'chat')
+export const NewIssueCodeRefused = refusedIn('Code', 'action')
+
+export const NewIssueChatCleared: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Clear form asks for kept text in Chat and removes it',
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), 'Chat')
+    await closeBeside()
+    await clearForm(await compose(canvasElement))
+    const question = within(await screen.findByRole('alertdialog', { name: 'Clear this form?' }))
+    await userEvent.click(question.getByRole('button', { name: 'Clear form' }))
+    await noClearQuestion()
+    await closeBeside()
+    const dialog = await openAt('chat')
+    await expect(await dialog.findByRole('textbox', { name: FIELD.Chat })).toHaveValue('')
+  },
+}
+
+export const NewIssueGivenTextBesideChat: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, opened with a given text shows it and keeps the text in Chat',
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), 'Chat')
+    await closeBeside()
+    actions.newIssue!({ team: 'mkt', description: 'Ask the venue about parking' })
+    const dialog = await issueWindow()
+    await expect(dialog.getByRole('tab', { name: 'Issue' })).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByRole('textbox', { name: 'Description' })).toHaveValue('Ask the venue about parking')
+    await expect(await fieldOf(dialog, 'Chat')).toHaveValue(ASKED)
+  },
+}
+
+export const NewIssueChatReopened: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, opened again with the kept text in Chat',
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), 'Chat')
+    await closeBeside()
+    await expect(await fieldOf(await compose(canvasElement), 'Chat')).toHaveValue(ASKED)
+  },
 }
