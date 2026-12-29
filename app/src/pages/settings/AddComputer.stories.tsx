@@ -112,6 +112,23 @@ const openDialog = async () => {
 }
 
 const COPY = /^Copy command: /
+let arrive: () => void = () => {}
+const onceAsked: PairingCode = () => new Promise(resolve => { arrive = () => resolve(code()) })
+const keepsHeight = async () => {
+  const wait = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>('.dialog .ac-cmd-box.is-wait')
+    if (!found) throw new Error('The dialog isn’t waiting for a command')
+    return found
+  })
+  await document.fonts.ready
+  const { offsetHeight: height, offsetWidth: width } = wait
+  arrive()
+  const { box, dialog } = await openDialog()
+  const row = dialog.getByRole('button', { name: COPY })
+  await expect([row.offsetHeight, row.offsetWidth], 'the box has the size of the command before the command is there').toEqual([height, width])
+  document.body.dataset['waited'] = String(height)
+  return { box, dialog }
+}
 const readToTheEnd = async (row: HTMLElement) => {
   const text = row.querySelector('code')!
   const last = row.ownerDocument.createRange()
@@ -138,9 +155,9 @@ export const AddComputerWithLinux: Story = {
 export const AddComputerWaiting: Story = {
   ...computersPage([]),
   name: 'Add computer, waiting for a computer',
-  decorators: [opened(), ...pairing(), onMac],
+  decorators: [opened(), ...pairing(onceAsked), onMac],
   play: async () => {
-    const { box, dialog } = await openDialog()
+    const { box, dialog } = await keepsHeight()
     await expect(box).toHaveAccessibleDescription(LEAD)
     await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).toBeChecked()
     await waitFor(() => expect(dialog.getByText(/LEGAN_CODE=ABCD234\d bash/)).toBeVisible())
@@ -159,8 +176,10 @@ export const AddComputerWaitingAt360: Story = {
   ...inFrame('pages--add-computer-waiting', 360, 'Add computer on a phone'),
   name: 'Add computer at 360 px shows the command to its last character',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages--add-computer-waiting', found => found.querySelector('.ac-cmd-text'))
-    await readToTheEnd(within(doc.body).getByRole('button', { name: COPY }))
+    const { doc } = await frameReady(canvasElement, 'pages--add-computer-waiting', found => found.body.dataset['waited'] && found.querySelector('.btn.ac-cmd'))
+    const row = within(doc.body).getByRole('button', { name: COPY })
+    await expect(doc.body.dataset['waited'], 'the height before the command was there').toBe(String(row.offsetHeight))
+    await readToTheEnd(row)
     const body = doc.querySelector('.dialog-body')!
     await expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth)
   },
@@ -360,9 +379,9 @@ export const AddComputerOthers: Story = {
 export const AddComputerWindows: Story = {
   ...computersPage([]),
   name: 'Add computer on Windows',
-  decorators: [opened(), ...pairing(), Story => <OnWindows Story={Story} />],
+  decorators: [opened(), ...pairing(onceAsked), Story => <OnWindows Story={Story} />],
   play: async () => {
-    const { dialog } = await openDialog()
+    const { dialog } = await keepsHeight()
     await expect(dialog.getByRole('radio', { name: 'Windows' })).toBeChecked()
     await waitFor(() => expect(dialog.getByText(/\$env:LEGAN_CODE='ABCD234\d'; irm https:\/\/legan\.app\/install\.ps1 \| iex/)).toBeVisible())
     await readToTheEnd(dialog.getByRole('button', { name: COPY }))

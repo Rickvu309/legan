@@ -16,6 +16,10 @@ const SYSTEMS = [
   { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
   { id: 'windows', label: 'Windows', caption: `Paste into PowerShell and press Enter. Open it normally, not as administrator. ${ON_WINDOWS}.` },
 ]
+const LIKE_COMMAND: Record<string, string> = {
+  unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=XXXXXXXX bash',
+  windows: "$env:LEGAN_CODE='XXXXXXXX'; irm https://legan.app/install.ps1 | iex",
+}
 type PairingState = { pairing: Pairing | null; error: ApiError | null; retry: () => void }
 
 const BY_ID = Object.fromEntries(SYSTEMS.map(s => [s.id, s]))
@@ -58,7 +62,7 @@ function Command({ system, pairing, error, retry }: PairingState & { system: str
             <span className="ac-cmd-error">Couldn’t get a command. {error.message && !error.wordless ? error.message : 'Legan couldn’t make one right now.'}</span>
             <Button kind="ghost" size="sm" onClick={retry}>Try again</Button>
           </div>
-        ) : <div className="ac-cmd-box is-wait"><Spinner size="sm" label="Getting a command" /></div>}
+        ) : <div className="ac-cmd-box is-wait"><code className="ac-cmd-text" aria-hidden="true">{LIKE_COMMAND[system]}</code><Spinner size="sm" label="Getting a command" /></div>}
       <Text as="p" variant="caption" tone="muted" className={failed ? 'ac-hold' : undefined} aria-hidden={failed || undefined}>{BY_ID[system]!.caption}</Text>
     </Stack>
   )
