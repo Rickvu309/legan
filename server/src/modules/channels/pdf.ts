@@ -14,6 +14,9 @@ export const PDF_LINES = {
   notMade: (why: string, beside: Beside, canDownload: boolean): string => `The PDF ${why}.${beside === 'unchanged' && canDownload ? ' You can try to download it in Legan.' : FILE_ATTACHED[beside]}`,
   letters: (beside: Beside): string => `A PDF can’t show all letters in this document.${FILE_ATTACHED[beside] || ' You can download it as a Word file in Legan.'}`,
   olderDeck: (beside: Beside): string => `This deck can’t be made into a PDF.${FILE_ATTACHED[beside] || ' You can download it as a PowerPoint file in Legan.'}`,
+  cantOpen: (names: string, rest: string): string => `Legan can’t open ${names}${rest}.`,
+  notAttached: (isOne: boolean, onIssue: boolean): string => `, so ${isOne ? 'it isn’t' : 'they aren’t'} attached${onIssue ? `. You can find ${isOne ? 'it' : 'them'} on the issue` : ''}`,
+  instead: { word: ', so the Word file is attached instead', deck: ', so the PowerPoint file is attached instead' },
   notSearched: 'If you asked for a PDF, write PDF again in your next message. Legan did not look at all your messages.',
 }
 
