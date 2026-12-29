@@ -114,6 +114,16 @@ const openDialog = async () => {
 const COPY = /^Copy command: /
 const join = (computer: Computer) => update(state => ({ computers: [...state.computers!, computer] }))
 
+export const AddComputerWithLinux: Story = {
+  ...computersPage([STUDIO, { ...UBUNTU, name: 'Linux desktop', runnerVersion: '0.3.0', agents: [...ready, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }]),
+  name: 'Add computer says where Grok Build runs',
+  decorators: [opened(), ...pairing(), onMac],
+  play: async () => {
+    const { box } = await openDialog()
+    await expect(box).toHaveAccessibleDescription('Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
+  },
+}
+
 export const AddComputerWaiting: Story = {
   ...computersPage([]),
   name: 'Add computer, waiting for a computer',
