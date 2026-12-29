@@ -4,6 +4,7 @@ import { stripVTControlCharacters } from 'node:util'
 
 const ROOT = join(import.meta.dirname, '../..')
 const INSTALL = 'install (programs)'
+export const SERVER = 'server (sandbox)'
 const STARTED_BY = { [INSTALL]: ', which a change to the runner starts' }
 
 export const SANDBOX_TESTS = [
@@ -16,9 +17,11 @@ export const SANDBOX_TESTS = [
   },
   { file: 'runner/test/grok-stop.test.mjs', job: INSTALL, names: ['a runner that is stopped goes only after the first step of the check has ended'] },
   { file: 'runner/test/hub-sandbox.test.mjs', job: INSTALL, ownStep: true, names: ['a build’s commands don’t see the hub’s door'] },
+  { file: 'server/src/modules/runs/grokHeld-runner.test.ts', job: SERVER, names: ['finished work that waits for the account of Grok Build stays running on the server past its lease, and its document arrives'] },
+  { file: 'server/src/modules/runs/grokUnanswered-runner.test.ts', job: SERVER, names: ['work sent while the account of Grok Build gives no answer waits, and begins by itself once the next check has one'] },
 ]
 
-export const NEEDS_SANDBOX = /needs a sandbox: |^const .*await sandboxProblem\(\)|skip[^\n]*(?:sandbox|bubblewrap|bwrap|grokWallProblem)/im
+export const NEEDS_SANDBOX = /needs a sandbox: |^const .*await sandboxProblem\(\)|skip[^\n]*(?:sandbox|bubblewrap|bwrap|grokWallProblem)|\bgrokDesk\(t\)/im
 
 export const only = names => names.map(name => `--test-name-pattern=^${RegExp.escape(name)}$`)
 
@@ -78,5 +81,5 @@ export function sandboxSkips(output, list = SANDBOX_TESTS) {
     if (found) told.push(`skipped here, because it needs a sandbox, and run in the job ${found.job}${STARTED_BY[found.job] ?? ''}: ${name}`)
     else nowhere.push(`skipped here, because it needs a sandbox, and run nowhere: ${name}. Add it to runner/install/sandbox-tests.mjs.`)
   }
-  return { told, nowhere }
+  return { told: [...new Set(told)], nowhere: [...new Set(nowhere)] }
 }

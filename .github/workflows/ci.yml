@@ -448,8 +448,12 @@ jobs:
         with:
           path: ~/.bun/install/cache
           key: ${{ steps.bun-cache.outputs.cache-primary-key }}
-      - if: matrix.part != 'static'
+      - if: matrix.part != 'static' && matrix.part != 'sandbox'
         run: exec node ci/run.mjs server --shard "${{ matrix.part }}"
+      - if: matrix.part == 'sandbox'
+        run: exec node ci/run.mjs server:sandbox
+        env:
+          LEGAN_CHECK_SUDO: '1'
       - run: exec node ci/run.mjs server:static
         if: matrix.part == 'static'
         env:
