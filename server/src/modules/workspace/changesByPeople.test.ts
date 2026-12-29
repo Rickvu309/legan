@@ -370,7 +370,7 @@ test('a person hears that their own view was deleted', readsWithR1, async () => 
   }
 })
 
-test('a view with a team is stored with the id of the team, and only its owner shares it', readsWithR1, async () => {
+test('a view with a team is stored with the id of the team, and only its owner shares it', async () => {
   const { account, member, admin, stored, add } = await place()
   await add(['teams', 'studio', team([account, member.person, admin.person], 'open')])
   const view = { name: 'Due soon', kind: 'projects', owner: member.person, shared: 'studio' }

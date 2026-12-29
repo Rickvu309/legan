@@ -50,7 +50,7 @@ async function setup() {
     start(_platform, use) {
       h = { records: use(workspace), files: use(files), documents: use(documents) }
       const auth = use(identity)
-      const { requireReader, membershipIn } = auth
+      const { requireReader, membershipIn, membersIn } = auth
       auth.requireReader = async c => {
         const who = await requireReader(c)
         return home && (members.has(who.person) || visitors.has(who.person)) ? { ...who, workspace: home } : who
@@ -62,6 +62,7 @@ async function setup() {
         const role = who.person === home ? 'Owner' : members.get(who.person)
         return role ? { role, sole: false, rightsRevision: '0' } : null
       }
+      auth.membersIn = async (tx, asked) => [...await membersIn(tx, asked), ...(asked === home ? [...members].map(([person, role]) => ({ person, role })) : [])]
       const engine: DecksHandle = use(decks)
       const { paint } = engine
       const made = new WeakSet<object>()
@@ -106,7 +107,7 @@ async function setup() {
     const res = await call(owner, 'POST', '/sync/mutations', { mutations: [{ mutationId: `write-${++n}`, collection: 'documents', ...mutation }] })
     assert.equal(((await res.json()) as { results: MutationResult[] }).results[0]?.status, 'applied')
   }
-  const patch = (id: string, data: object) => write({ op: 'patch', id, data })
+  const patch = async (id: string, data: object) => write({ op: 'patch', id, data, baseRev: (await records.get(owner.accountId, 'documents', id))?.rev })
   const remove = (id: string) => write({ op: 'delete', id })
   const dataOf = async (id: string) => (await records.get<string>(owner.accountId, 'documents', id))?.data
   const save = async (id: string, change: object) => {
@@ -170,7 +171,7 @@ test('versions and slides open for the people of the document and for nobody els
   }
   for (const mark of MARKS) assert.ok(shown.includes(mark), mark)
 
-  for (const id of [NOTE, DECK]) await s.patch(id, { owner: editor.accountId, access: [] })
+  for (const id of [NOTE, DECK]) await s.patch(id, { owner: editor.accountId, access: [{ person: editor.accountId, role: 'Owner' }] })
   for (const path of PATHS) {
     await s.opens(editor, path)
     await s.isMissing(s.owner, path)
