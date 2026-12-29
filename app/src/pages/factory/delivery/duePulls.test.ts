@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { duePulls } from './duePulls.ts'
+import { canRefresh, duePulls } from './duePulls.ts'
+
+test('a missing entry leaves the refresh to Legan while an offline or paused computer waits', () => {
+  assert.equal(canRefresh(undefined), true)
+  assert.equal(canRefresh({ status: 'online', pausedAt: null }), true)
+  assert.equal(canRefresh({ status: 'offline', pausedAt: null }), false)
+  assert.equal(canRefresh({ status: 'online', pausedAt: '2027-01-13T10:00:00.000Z' }), false)
+})
 
 const NOW = Date.parse('2027-01-13T10:00:00.000Z')
 const pull = (id: string, minutes: number) => ({ id, seenAt: new Date(NOW - minutes * 60_000).toISOString() })
