@@ -1,4 +1,4 @@
-import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
@@ -8,6 +8,7 @@ import * as sandbox from './sandbox.mjs'
 const SHOWN_ON_MAC = false
 const MAC = process.platform === 'darwin'
 const KEPT = ['config.toml', 'limits.json', 'hooks']
+const EMPTY = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
 const INNER = 18080
 const TRIES = 200
 const PROXIES = /^(?:https?|all|no)_proxy$/i
@@ -43,14 +44,20 @@ n=0; until socat -u OPEN:/dev/null TCP:127.0.0.1:${port} 2>/dev/null; do n=$((n+
 export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, onAsked, reach }, { contained = sandbox.contained, state, company = COMPANY } = {}) {
   const missing = await grokWallProblem(state)
   if (missing) throw problem(missing.error, missing.reason)
-  if (outOfReach(company)) throw problem('The settings that a company made for Grok Build on this computer lead to a place that Legan keeps closed to it, so Legan didn’t start it. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
+  if (outOfReach(company)) throw problem('The company settings for Grok Build on this computer are in a place that Legan keeps closed during its work, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
   if (standIn !== undefined && (own.length || !env.GROK_AUTH_PATH || !madeUp(env.GROK_AUTH_PATH))) throw new Error('A stand-in is only for a check with a made-up sign-in in a temporary home.')
+  if (standIn === undefined && env.XAI_API_KEY) throw problem('Legan uses Grok Build only with a grok.com account for now, so the work didn’t start. Choose an account that is signed in with grok.com, or another agent.', 'sandbox_unavailable')
   const ports = standIn === undefined ? own : [standIn]
   const program = whole(file)
   if (!program) throw new Error('Couldn’t start Grok Build: it isn’t installed on this computer in a way Legan can start.')
   const kept = KEPT.map(name => join(home, name))
   if (!kept.every(path => existsSync(path))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
   if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')
+  for (const path of EMPTY.map(name => join(home, name))) {
+    rmSync(path, { recursive: true, force: true })
+    writeFileSync(path, '', { mode: 0o400, flag: 'wx' })
+    kept.push(path)
+  }
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
   const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
   try {
