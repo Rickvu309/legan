@@ -8,6 +8,7 @@ import { dayText, KINDS, recordPath, type DraftCollection, type DraftOf, type Re
 import { specState } from '../kit/spec.ts'
 import { stageIs } from '../kit/stages.ts'
 import type { FactoryModule } from './modules.ts'
+import { moduleOrder } from './moduleOrder.ts'
 import { visits } from './recent.ts'
 import { createIn, isOpen, modulePath, resultsPath, spoken, type ModuleId } from './paths.ts'
 
@@ -67,7 +68,7 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
       to: recordPath(kind, one.key),
       icon: module.icon,
       words: () => wordsOf(one, state, stageWords),
-      lines: () => 'body' in one && Array.isArray(one.body) ? one.body.flatMap(block => 'text' in block && typeof block.text === 'string' ? [block.text] : []) : [],
+      lines: () => 'body' in one && Array.isArray(one.body) ? one.body.flatMap(block => block.type === 'picture' ? [block.alt] : 'text' in block && typeof block.text === 'string' ? [block.text] : []) : [],
       when: () => dayText(one.updatedAt ?? one.createdAt),
       project: one.project,
       place: places.get(one.project)!,
@@ -79,12 +80,12 @@ function recordsOf(state: AppState, modules: readonly Listed[], stageWords: Stag
   })
 }
 
-function commandsOf(state: AppState, modules: readonly Listed[], { project, module, section }: Place): Finding['commands'] {
+function commandsOf(state: AppState, modules: readonly Listed[], { project, module, section }: Place, off: ReadonlySet<string>): Finding['commands'] {
   if (!module) return [{ id: 'factory-open', group: 'Projects', label: `Open ${project.name} in the Factory`, icon: 'project', onSelect: () => navigate(modulePath(project.id)) }]
   const made = createIn(modules, module, section)
   const others = state.projects.filter(one => one.id !== project.id && isOpen(one))
   return [
-    ...modules.map(one => ({ id: `factory-${one.id}`, label: `Go to ${one.label}`, icon: one.icon, shortcut: spoken(one.key), onSelect: () => navigate(modulePath(project.id, one.id)) })),
+    ...modules.map(one => ({ id: `factory-${one.id}`, label: `Go to ${one.label}`, icon: one.icon, ...(!off.has(one.id) && { shortcut: spoken(one.key) }), onSelect: () => navigate(modulePath(project.id, one.id)) })),
     ...modules.flatMap(({ id, icon, create }) => create ? [{ id: `factory-new-${id}`, label: create.label, icon, shortcut: create === made ? 'C' : spoken(create.shortcut), onSelect: () => create.run(project.id) }] : []),
     ...modules.flatMap(({ id, icon, sections = {} }) => Object.entries(sections).map(([name, create]) => ({ id: `factory-new-${id}-${name}`, label: create.label, icon, ...(create === made && { shortcut: 'C' }), onSelect: () => create.run(project.id) }))),
     ...(others.length ? [{
@@ -97,6 +98,7 @@ function commandsOf(state: AppState, modules: readonly Listed[], { project, modu
 export const finding = (modules: readonly Listed[], stageWords: StageWords): Finder => (state, path) => {
   if (!factoryOn(state)) return null
   const place = placeOf(state, path)
+  const { ordered, visible, off } = moduleOrder(modules, place?.project.factoryModules)
   const [, area] = path.split('/')
   const inside = area === 'factory' || KIND_IDS.some(kind => KINDS[kind].path === area)
   return {
@@ -105,9 +107,9 @@ export const finding = (modules: readonly Listed[], stageWords: StageWords): Fin
     project: place?.module ? place.project.id : null,
     recent: place?.module ? visits(place.project.id).map(one => one.id) : [],
     records: recordsOf(state, modules, stageWords),
-    commands: place ? commandsOf(state, modules, place) : inside ? state.projects.filter(isOpen).map(one => ({ id: `factory-to-${one.id}`, group: 'Projects', label: `Open ${one.name}`, icon: 'project', onSelect: () => navigate(modulePath(one.id)) })) : [],
+    commands: place ? commandsOf(state, ordered, place, off) : inside ? state.projects.filter(isOpen).map(one => ({ id: `factory-to-${one.id}`, group: 'Projects', label: `Open ${one.name}`, icon: 'project', onSelect: () => navigate(modulePath(one.id)) })) : [],
     shortcuts: [
-      ...modules.map(one => ({ label: `Go to ${one.label.toLowerCase()}`, keys: spoken(one.key) })),
+      ...visible.map(one => ({ label: `Go to ${one.label.toLowerCase()}`, keys: spoken(one.key) })),
       ...modules.flatMap(({ create }) => create ? [{ label: create.label, keys: spoken(create.shortcut) }] : []),
       ...LIST_KEYS,
     ],

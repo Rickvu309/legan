@@ -1,4 +1,4 @@
-import { getDocumentProxy } from 'unpdf'
+import { extractImages, getDocumentProxy } from 'unpdf'
 import type { ExportableDocument } from './docx.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
 import type { Block, Deck } from './model.ts'
@@ -26,9 +26,9 @@ export const ALPHABET = LETTERS + LETTERS.toUpperCase()
 
 export const LETTER: ExportableDocument = {
   title: 'Về việc gia hạn hợp đồng thuê kho',
-  template: template('cong-van', 'Times New Roman', { parentOrg: 'Tổng công ty Mây Trắng', org: 'Công ty Kho vận Bến Sông', number: '12/CV-BS', subject: 'gia hạn hợp đồng thuê kho', place: 'Hà Nội', date: '16/12/2026', recipient: 'Công ty Bao bì Lá Xanh', cc: 'Như trên\nLưu: VT', signerTitle: 'Giám đốc', signer: 'Người Ký Mẫu' }, { size: 14, line: 1.15, indent: 10, margins: { top: 20, bottom: 20, left: 30, right: 15 } }),
+  template: template('cong-van', 'Times New Roman', { parentOrg: 'Tổng công ty Sếu Đồng', org: 'Công ty Kho vận Mây Đồng', number: '12/CV-MĐ', subject: 'gia hạn hợp đồng thuê kho', place: 'Hà Nội', date: '16/12/2026', recipient: 'Công ty Bao bì Sếu Giấy', cc: 'Như trên\nLưu: VT', signerTitle: 'Giám đốc', signer: 'Người Ký Mẫu' }, { size: 14, line: 1.15, indent: 10, margins: { top: 20, bottom: 20, left: 30, right: 15 } }),
   body: [
-    para('1', 'Căn cứ hợp đồng thuê kho đã ký, Công ty Kho vận Bến Sông đề nghị quý công ty xem xét gia hạn thêm mười hai tháng kể từ ngày hết hạn, với các điều kiện giữ nguyên như sau.'),
+    para('1', 'Căn cứ hợp đồng thuê kho đã ký, Công ty Kho vận Mây Đồng đề nghị quý công ty xem xét gia hạn thêm mười hai tháng kể từ ngày hết hạn, với các điều kiện giữ nguyên như sau.'),
     { type: 'ol', id: '2', text: 'Diện tích thuê: 1.200 m², tại kho số 3.' },
     { type: 'ol', id: '3', text: 'Giá thuê: 85.000 đồng mỗi mét vuông một tháng, chưa gồm thuế giá trị gia tăng.' },
     para('4', 'Rất mong nhận được phản hồi của quý công ty trước ngày 30 tháng 12 năm 2026.'),
@@ -69,6 +69,16 @@ type Item = { str: string; hasEOL: boolean; transform: number[]; fontName: strin
 export type ReadPdf = { pages: string[]; text: string; links: string[]; items: Item[][]; info: Record<string, unknown>; outline: string[] }
 
 export const flat = (text: string) => text.normalize('NFC').replace(/\s+/g, ' ').trim()
+
+type PdfPicture = { page: number; width: number; height: number; left: number; bottom: number; wide: number; tall: number; at(x: number, y: number): number[] }
+
+export async function pdfPictures(bytes: Uint8Array): Promise<PdfPicture[]> {
+  const pdf = await getDocumentProxy(bytes.slice(), { verbosity: 0, isOffscreenCanvasSupported: false, isImageDecoderSupported: false })
+  const pages = await Promise.all(Array.from({ length: pdf.numPages }, async (_, i) => (await extractImages(pdf, i + 1)).map(image => ({ ...image, page: i + 1 }))))
+  return pages.flat().map(({ page, width, height, data, bounds }) => ({
+    page, width, height, left: bounds.x, bottom: bounds.y, wide: bounds.width, tall: bounds.height, at: (x, y) => [...data.subarray((y * width + x) * 4, (y * width + x) * 4 + 3)],
+  }))
+}
 
 export async function readPdf(bytes: Uint8Array): Promise<ReadPdf> {
   const pdf = await getDocumentProxy(bytes.slice(), { verbosity: 0, disableFontFace: true, useSystemFonts: false })

@@ -1,6 +1,6 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type SetStateAction } from 'react'
-import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, Project, Team } from '../../../../shared/index.ts'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, NewActivityItem, NewActivityReply, NewIssueInput, Project, Team } from '../../../../shared/index.ts'
 import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import {
@@ -39,7 +39,9 @@ import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, Proje
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
-import { dueFields, stamp, personName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
+import { showsActivity } from './feed.ts'
+import { commentPath, commentSeeker } from './commentPlace.ts'
+import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import { useWaiting, waitingText } from '../../lib/waiting/waiting.ts'
 
@@ -55,15 +57,17 @@ type ChipFile = string | { name?: string; path?: string; fileId?: string; key?: 
 
 type Toasted = ReturnType<typeof toast>
 
-type IssuePageProps = { params: { id: string | null }; actions?: ReactNode; as?: ElementType }
+type IssuePageProps = Seek & { params: { id: string | null }; actions?: ReactNode; as?: ElementType }
 
-type IssueViewProps = { issue: Issue; headerActions?: ReactNode; as?: ElementType }
+type IssueViewProps = Seek & { issue: Issue; headerActions?: ReactNode; as?: ElementType }
 
 type BuildModelProps = { runTarget: RunTarget; agent: AgentId; value: string | null; onPick: (agent: AgentId, model: string) => void; iconOnly?: boolean }
 
-type ActivityProps = { issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub: () => void }
+type Seek = { comment?: string | undefined; stepping?: boolean | undefined }
 
-type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined }
+type ActivityProps = Seek & { page: RefObject<HTMLElement | null>; issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub: () => void }
+
+type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
 
 type ReactionProps = { reactions: Record<string, string[]> | undefined; onToggle: (emoji: string) => void }
 
@@ -71,11 +75,13 @@ const FOLLOW = available('members')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
   : { on: 'Follow', off: 'Unfollow', done: 'Following', undone: 'Unfollowed' }
 
-export function IssuePage({ params, actions: headerActions, as }: IssuePageProps) {
+export { commentPath }
+
+export function IssuePage({ params, actions: headerActions, as, comment, stepping }: IssuePageProps) {
   const issue = useStore(s => s.issues.find(i => i.id === params.id))
   const wait = useWait(params.id, !!issue, as)
   if (!issue) return wait ?? <IssueNotFound id={params.id as string} as={as} />
-  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} />
+  return <IssueView key={issue.id} issue={issue} headerActions={headerActions} as={as} comment={comment} stepping={stepping} />
 }
 
 function IssueNotFound({ id, as }: { id: string; as?: ElementType | undefined }) {
@@ -88,7 +94,7 @@ function IssueNotFound({ id, as }: { id: string; as?: ElementType | undefined })
   )
 }
 
-function IssueView({ issue, headerActions, as }: IssueViewProps) {
+function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewProps) {
   const id = issue.id
   const time = useTime()
   const canUseAgent = useStore(s => canAssign(s, issue.team))
@@ -251,8 +257,8 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
   const dupIssue = () => {
     const nid = nextIssueId(issue.team)
     const { due, ...copied } = copyOf(issue)
-    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, subscribed: true, links: [] }, true)
-    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() }] } }))
+    insert('issues', { ...copied, ...dueFields(due), id: nid, title: cutTitle(issue.title, ' (copy)'), status: 'backlog', creator: meId, subscribed: true, links: [] } satisfies NewIssueInput, true)
+    update(s => ({ activity: { ...s.activity, [nid]: [{ id: uid('act'), kind: 'event', who: meId, text: `duplicated ${id}`, ...stamp() } satisfies NewActivityItem] } }))
     toast(`${nid} created`, { action: 'View', onAction: () => navigate('/issue/' + nid) })
     navigate('/issue/' + nid)
   }
@@ -457,7 +463,7 @@ function IssueView({ issue, headerActions, as }: IssueViewProps) {
           )}
           <div className="iss-rule" />
 
-          <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} />
+          <Activity issue={issue} feed={feed || []} subscribed={subscribed} onSub={toggleSub} page={bodyRef} comment={comment ?? (route.path === '/issue/' + id ? route.query['comment'] : undefined)} stepping={stepping} />
         </div>
 
         {(!inline || drafts.length > 0 || reviewers.length > 0) && <aside className="iss-side">
@@ -597,7 +603,7 @@ const pickNames = (e: ChangeEvent<HTMLInputElement>, set: Dispatch<SetStateActio
 }
 
 const withCreated = (issue: Issue, feed: FeedItem[]): FeedItem[] => !issue.creator || feed.some(a => a.kind === 'event' && /^(created|duplicated)\b/.test(a.text ?? '')) ? feed
-  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', time: issue.created }, ...feed]
+  : [{ id: 'created', kind: 'event', who: issue.creator, text: 'created the issue', at: issue.createdAt, time: issue.created }, ...feed]
 
 function withSessions(feed: FeedItem[], sessions: AgentSession[]): FeedItem[] {
   const known = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
@@ -642,7 +648,18 @@ const TOOL_FOLDS = 3
 
 const NO_SESSIONS: AgentSession[] = []
 
-function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
+function useCommentShown(page: RefObject<HTMLElement | null>, feed: FeedItem[], comment: string | undefined, focus: boolean) {
+  const [seeker] = useState(commentSeeker)
+  const answered = useStore(s => !s.remote || s.remote.status === 'live')
+  useEffect(() => {
+    if (seeker.look(page.current, comment, { focus, answered }) === 'settled') return
+    const begun = ['pointerdown', 'keydown', 'wheel'] as const
+    for (const type of begun) addEventListener(type, seeker.giveUp)
+    return () => { for (const type of begun) removeEventListener(type, seeker.giveUp) }
+  }, [seeker, page, feed, comment, focus, answered])
+}
+
+function Activity({ issue, feed: saved, subscribed, onSub, page, comment, stepping = false }: ActivityProps) {
   const id = issue.id
   const allSessions = useStore(s => s.agentSessions) ?? NO_SESSIONS
   useEffect(() => { for (const one of allSessions) if (one.issue === id && isUnread(one)) markSeen(one.id) }, [allSessions, id])
@@ -655,7 +672,7 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
     const t = (body ?? text).trim()
     if (files.busy) return toast('Wait for the files to finish uploading.', { tone: 'error' })
     if (!t && !files.value.length) return
-    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value }])
+    saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
     setText(''); files.clear()
     if (!/@legan\b/i.test(t)) return
     const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
@@ -664,8 +681,10 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
     if (canStartWork() && !startWork({ issue: id, prompt: ask, files: filesOf(files.value), sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
-  const threads = threadSessions(feed)
-  const reply = (cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names }] } : a))
+  const threads = useMemo(() => threadSessions(feed), [feed])
+  const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names } satisfies NewActivityReply] } : a)), [id, meId])
+  useCommentShown(page, feed, comment, !stepping)
+  const day = new Date().toDateString()
   const watchers = available('members') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
 
   return (
@@ -683,10 +702,10 @@ function Activity({ issue, feed: saved, subscribed, onSub }: ActivityProps) {
           footerRight={files.button} />
         {files.input}
       </>}>
-      {feed.filter(a => !(a.kind === 'comment' && a.session && sessions.has(a.session)) && !(a.kind === 'session' && threads.started.has(a.session))).map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} />
+      {feed.filter(a => showsActivity(a, sessions, threads.started)).map(a => a.kind === 'comment'
+        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} day={day} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
-          : <Event key={a.id} a={a} />)}
+          : <Event key={a.id} a={a} day={day} />)}
     </ActivityTimeline>
   )
 }
@@ -793,19 +812,20 @@ const statusOfEvent = (text: string) => {
   return label && STATUSES.find(s => s.label === label)?.id
 }
 
-function Event({ a }: { a: FeedItem }) {
+const Event = memo(function Event({ a }: { a: FeedItem; day: string }) {
   const time = useTime()
+  const nameOf = usePersonName()
   const gmail = a.who === 'gmail'
   const sent = sentBy(a)
   const status = statusOfEvent(a.text ?? '')
   const delivery = a.delivery && <Icon name={deliveryIcon(a.delivery)} className={'ev-delivery is-' + a.delivery.outcome} />
   return (
-    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : personName(a.who)}
+    <ActivityItem actor={gmail || sent || delivery ? undefined : a.who as string | undefined} actorName={gmail ? 'Gmail' : sent ? sent.sender : delivery ? undefined : nameOf(a.who)}
       icon={gmail ? 'isGoogleG' : sent ? sent.icon : delivery || (status ? <StatusIcon status={status} size={14} /> : undefined)} time={time(feedTime(a))}
       action={<>{breakable(a.text)}{a.link && !hiddenPath(a.link.to) && <a className="ev-link" href={hrefTo(a.link.to)}>{a.link.label}</a>}
         {!!a.attach?.length && <span className="ev-files">{a.attach.map(f => <FileChip key={fileKey(f)} f={f} />)}</span>}</>} />
   )
-}
+})
 
 const deliveryIcon = (d: Delivery) => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : d.outcome === 'part' ? 'info' : 'help'
 
@@ -820,8 +840,9 @@ function sentBy(c: FeedItem) {
   return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: src.via }
 }
 
-function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
+const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const time = useTime()
+  const nameOf = usePersonName()
   const meId = useStore(s => s.session.me)
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
   const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
@@ -844,6 +865,7 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
         mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text ?? null) },
         { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text, ...(outside && { outside: true }), ...(isPrivate && { importedPrivate: true }) }) },
         { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
+        { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(commentPath(issueId, c.id)), 'Link copied') },
         mine && { separator: true },
         mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },
       ] satisfies (MenuItem | false)[]).filter(item => !!item)} />}
@@ -867,13 +889,13 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
     </>
   )
   return (
-    <ActivityItem actor={c.who as string | undefined} actorName={sent ? sent.sender : personName(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
+    <ActivityItem actor={c.who as string | undefined} actorName={sent ? sent.sender : nameOf(c.who)} icon={sent?.icon} action={sent?.action} time={time(feedTime(c))} className="iss-cm" actions={tools}
       reactions={Object.values(c.reactions || {}).some(w => w.length) && <ReactionChips reactions={c.reactions} onToggle={react} />}
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
         ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
             onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
-        : c.who === 'legan' ? <div className="cm-body legan"><Markdown text={c.text as string} breaks /></div> : <div className="cm-body">{c.text}</div>}
+        : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}>{c.text}</div>}
       {!!c.attach?.length && <Files names={c.attach} />}
       {c.unsent === true && (
         <Callout tone="pending" size="sm" icon="agent" title="Not sent to Legan yet" className="cm-unsent">
@@ -884,9 +906,9 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
       {(replies.length > 0 || session) && (
         <div className="cm-replies">
           {replies.map(r => (
-            <div key={r.id} className="rp">
-              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={personName(r.who)} /><span>{time(feedTime(r))}</span></div>
-              <div className="cm-body">{r.text}</div>
+            <div key={r.id} className="rp" role="group" aria-label={'Reply by ' + nameOf(r.who)}>
+              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
+              <div className="cm-body" data-comment={r.id}>{r.text}</div>
               {!!r.attach?.length && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
                 <div className="rp-draft">
@@ -907,4 +929,4 @@ function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
       )}
     </ActivityItem>
   )
-}
+})

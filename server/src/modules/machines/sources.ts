@@ -11,7 +11,7 @@ export const OWN_PROVIDER = 'own_provider'
 export const CUSTOM_ADDRESS = 'Custom address'
 
 export const markSchema: z.ZodType<string | null> = z.string().regex(/^[0-9a-f]{64}$/).nullish().catch(null).transform(value => value ?? null)
-export const addressSchema: z.ZodType<DetectedAccount['address']> = z.object({ host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u), custom: z.boolean() }).nullish().catch(null)
+export const addressSchema: z.ZodType<DetectedAccount['address']> = z.object({ host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u), custom: z.boolean() }).nullish().catch(undefined)
 
 export function sharedBy<A extends Pick<DetectedAccount, 'method' | 'fingerprint' | 'mark' | 'address'>>(account: A): A {
   const custom = account.address?.custom === true && WITH_A_TOKEN.has(account.method)

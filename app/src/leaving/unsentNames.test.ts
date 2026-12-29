@@ -35,7 +35,7 @@ test('records, messages and tabs keep their names, and the rest has none', () =>
 test('what lies in the other app says where, and a record nobody knows any more is left out', () => {
   const where = (id: string, app: string, collection = 'unsent') => unsentName({ collection, id, stuck: true, app, where: { factory: 'the Factory', task: 'Office' }[app] ?? app }, state)
   assert.deepEqual([where('factory:comment:requirement:r-1', 'factory'), where('factory:edit:blueprints:b-9', 'factory'), where('work', 'task'), where('comment:ENG-1', 'task'), where('d', 'task', 'documents'), where('eng', 'task', 'started'), where('x', 'task', 'other-address')],
-    ['An unfinished comment on REQ-1 in the Factory', 'An unfinished edit in the Factory', 'A message to Legan in Office', 'An unfinished comment on ENG-1 in Office', '“Lease” in Office', 'A new item in Office', null])
+    ['An unfinished comment on REQ-1 in the Factory', 'An unfinished edit in the Factory', 'A message to Legan in Office', 'An unfinished comment on ENG-1 in Office', '“Lease” in Office', 'A new issue in Office', null])
 })
 
 test('a key both apps use is named by the app it was typed in', () => {
@@ -71,4 +71,27 @@ test('a posted comment is named, and only history lines of a listed issue and th
   assert.equal(named('ENG-1', 'deletedComments'), 'A deleted comment on ENG-1')
   assert.equal(named('ENG-1', 'reactions'), 'A reaction on ENG-1')
   assert.deepEqual(told('activity ENG-1 history', 'deletedComments ENG-1', 'comments ENG-1'), ['deletedComments ENG-1', 'comments ENG-1'])
+})
+
+const begun = (id: string, title?: string, more: object = {}) => ({ collection: 'started', id, stuck: true, ...(title && { title }), ...more })
+
+test('a started record is named by its kind and its title, and one of an unknown kind is a new item', () => {
+  const kinds = { eng: 'issue', 'eng:2': 'issue', 'factory:new:requirement:p': 'requirement', 'factory:new:blueprint:any': 'blueprint', 'factory:new:workOrder:p': 'work order', 'factory:new:workOrder-from:wor-1:2:0': 'work order', 'factory:new:testCase:p': 'test case', 'factory:new:testRun:p': 'test run', 'factory:new:theme:p': 'theme', 'factory:new:sheet:p': 'item', 'factory:new:constructor:p': 'item', 'factory:new:': 'item' }
+  for (const [id, kind] of Object.entries(kinds)) assert.deepEqual([unsentName(begun(id), state), unsentName(begun(id, 'Order cups'), state)], [`A new ${kind}`, `New ${kind} “Order cups”`], id)
+  assert.deepEqual(['factory:new:feedback:p', 'factory:new:feedback-many:p'].map(id => unsentName(begun(id), state)), ['New feedback', 'New feedback'])
+  assert.equal(unsentName(begun('factory:new:blueprint:p', 'Cups', { app: 'factory', where: 'the Factory' }), state), 'New blueprint “Cups” in the Factory')
+})
+
+test('a title of several lines, or one that reads from right to left, stays one line in its quotes', () => {
+  assert.deepEqual([unsentName(begun('eng', 'Order\n\tcups\u2029today'), state), unsentName(begun('eng', 'חוזה!'), state)], ['New issue “Order cups today”', 'New issue “\u2068חוזה!\u2069”'])
+})
+
+test('the files and the fields of a started form are the same line as the form, and only at the same product', () => {
+  const unsent = (id: string, more: object = {}) => ({ collection: 'unsent', id, stuck: true, ...more })
+  const told = (...left: Parameters<typeof toTell>[0]) => toTell(left).map(({ collection, id }) => `${collection} ${id}`)
+  assert.deepEqual(told(begun('eng'), unsent('issue:eng')), ['started eng'])
+  assert.deepEqual(told(begun('eng'), unsent('issue:eng', { app: 'task' }), unsent('issue:mkt')), ['started eng', 'unsent issue:eng', 'unsent issue:mkt'])
+  assert.deepEqual(told(begun('factory:new:feedback:how-many'), unsent('factory:feedback-form:how-many')), ['started factory:new:feedback:how-many'])
+  assert.deepEqual(told(begun('factory:new:feedback-many:p'), unsent('factory:feedback-form:p'), unsent('factory:feedback-form:q')), ['started factory:new:feedback-many:p', 'unsent factory:feedback-form:q'])
+  assert.equal(named('factory:feedback-form:q'), 'New feedback')
 })

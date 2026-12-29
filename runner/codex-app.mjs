@@ -71,11 +71,14 @@ async function ask(command, args, cwd, { turnMs = TURN_MS, answerMs = ANSWER_MS,
 
 export const codexAsker = times => async (command, cwd, ...questions) => {
   const answers = []
+  const { needed = questions.length, besideMs } = times
   const asked = await ask(command, ['-c', 'features.plugins=false', 'app-server'], cwd, times, child => new Promise(ok => {
     const say = message => child.stdin.write(`${JSON.stringify(message)}\n`)
-    let waiting = questions.length
-    child.once('error', ok)
-    child.once('close', ok)
+    const waiting = new Set(questions.keys())
+    let last
+    const enough = () => { clearTimeout(last); ok(true) }
+    child.once('error', enough)
+    child.once('close', enough)
     createInterface({ input: child.stdout }).on('line', line => {
       const message = read(line)
       if (message?.id === 1) {
@@ -83,7 +86,9 @@ export const codexAsker = times => async (command, cwd, ...questions) => {
         questions.forEach(([method, params], i) => say({ id: i + 2, method, params }))
       } else if (message?.id >= 2) {
         answers[message.id - 2] = message.result
-        if (--waiting === 0) ok(true)
+        waiting.delete(message.id - 2)
+        if (!waiting.size) enough()
+        else if (![...waiting].some(i => i < needed)) last ??= setTimeout(enough, besideMs)
       }
     })
     say({ id: 1, method: 'initialize', params: { clientInfo: { name: 'legan', version: '1' } } })

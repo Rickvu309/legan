@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect } from 'react'
 import type { ChannelMessage, Issue as IssueRecord, IssueListPrefs, SavedIssueView } from '../../../../shared/index.ts'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { insert, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { triageTeam } from '../../lib/triage.ts'
@@ -13,6 +13,7 @@ import { listedView, setFilters } from './model.ts'
 import { assemble } from '../../lib/remote/testing/records.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { narrowToolbar } from '../../design-system/testing/toolbar.ts'
+import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 
 const meta = {
   title: 'Pages/Issues',
@@ -178,6 +179,92 @@ export const BoardCardProperties: Story = {
     await userEvent.click(within(display.getByRole('group', { name: 'Display properties' })).getByRole('button', { name: 'Created' }))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(cards().filter(card => /Created /.test(card.textContent!)).length).toBeGreaterThan(0))
+  },
+}
+const syncedDates = () => {
+  const issue = (id: string, title: string, dates: Pick<IssueRecord, 'createdAt'>): IssueRecord => ({
+    id, title, team: 'mkt', status: 'todo', parent: null, priority: 'none', assignee: 'mv', creator: 'mv', labels: [], ...dates,
+  })
+  update(s => ({
+    issues: [
+      issue('ADV-301', 'Check the new tax rates', { createdAt: '2026-12-16T03:00:00.000Z' }),
+      issue('ADV-302', 'Write the letter to clients', { createdAt: '2026-12-08T03:00:00.000Z' }),
+      issue('ADV-303', 'Call the printer', {}),
+    ],
+    activity: { 'ADV-302': [{ id: 'act-302', kind: 'comment', who: 'ln', text: 'The first page is ready.', at: '2026-12-17T03:00:00.000Z' }] },
+    issuesList: { ...s.issuesList, prefs: { ...s.issuesList.prefs, 'team:mkt': { ...s.issuesList.prefs['team:mkt'], props: { ...s.issuesList.prefs['team:mkt']?.props, id: true, created: true } } as IssueListPrefs } },
+  }))
+}
+
+export const BoardCardCreated: Story = {
+  ...page('/team/mkt/issues?view=board', { now: atClock(STORY_NOW), setup: syncedDates }),
+  name: 'Board cards, Created shows the day an issue was created',
+  play: async ({ canvasElement }) => {
+    const card = (id: string) => canvasElement.querySelector(`.il-drag[data-id="${id}"]`)
+    await waitFor(() => expect(card('ADV-301')).toHaveTextContent('Created Dec 16'))
+    await expect(card('ADV-302')).toHaveTextContent('Created Dec 8')
+    await expect(card('ADV-303')).not.toHaveTextContent('Created')
+  },
+}
+
+export const MyActivityDates: Story = {
+  ...page('/issues?tab=activity', { now: atClock(STORY_NOW), setup: syncedDates }),
+  name: 'My issues, Activity puts an issue without a date last',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.issue-row[data-id="ADV-303"]')).not.toBeNull())
+    const rows = [...canvasElement.querySelectorAll<HTMLElement>('.issue-row[data-id]')].map(row => row.dataset['id'])
+    await expect(rows).toEqual(['ADV-302', 'ADV-301', 'ADV-303'])
+    await expect(within(canvasElement).getByText('No date')).toBeVisible()
+  },
+}
+const longTodo = () => update(s => ({ issues: [...s.issues, ...Array.from({ length: 1200 }, (_, n): IssueRecord => ({
+  id: 'ADV-' + (5000 + n), title: 'Call client ' + (n + 1), team: 'mkt', status: 'todo', parent: null, priority: n % 3 ? 'none' : 'high', assignee: null, creator: 'mv',
+  labels: n % 4 ? [] : ['report', 'brief'],
+}))] }))
+
+export const BoardLongColumn: Story = {
+  ...page('/team/mkt/issues?view=board&tab=all', { setup: longTodo }),
+  name: 'Board, a long column draws the cards near its viewport',
+  play: async ({ canvasElement }) => {
+    const todo = await within(canvasElement).findByRole('region', { name: 'Todo' })
+    const next = within(canvasElement).getByRole('region', { name: 'In Progress' })
+    const scroller = todo.querySelector<HTMLElement>('.board-col-cards')!
+    const cards = () => within(todo).getAllByRole('article')
+    const total = getState().issues.filter(i => i.team === 'mkt' && i.status === 'todo').length
+    const inView = (card: HTMLElement) => {
+      const box = scroller.getBoundingClientRect(), rect = card.getBoundingClientRect()
+      expect(rect.top).toBeGreaterThanOrEqual(box.top - 1)
+      expect(rect.bottom).toBeLessThanOrEqual(box.bottom + 1)
+    }
+    await waitFor(() => expect(cards().length).toBeGreaterThan(0))
+    await expect(cards().length).toBeLessThan(80)
+    await expect(todo.querySelector('.board-col-count')).toHaveTextContent(total.toLocaleString('en'))
+    await expect(cards()[0]).toHaveAttribute('aria-setsize', String(total))
+    await expect(cards()[0]).toHaveAttribute('aria-posinset', '1')
+    await userEvent.hover(within(next).getAllByRole('article')[0]!)
+    await userEvent.keyboard('k')
+    const last = await waitFor(() => {
+      const card = todo.querySelector<HTMLElement>('.il-focused')
+      expect(card).not.toBeNull()
+      return card!
+    })
+    await expect(last).toHaveAttribute('aria-posinset', String(total))
+    await waitFor(() => inView(last))
+    await expect(cards().length).toBeLessThan(80)
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(next.querySelector('.il-focused')).toHaveAttribute('aria-posinset', '1'))
+    await userEvent.keyboard('{Escape}')
+    const moving = cards().at(-1)!.closest<HTMLElement>('.il-drag')!
+    const data = new DataTransfer()
+    await fireEvent.dragStart(moving, { dataTransfer: data })
+    scroller.scrollTop = 0
+    await waitFor(() => expect(cards()[0]).toHaveAttribute('aria-posinset', '1'))
+    await expect(moving.isConnected).toBe(true)
+    await fireEvent.dragOver(next, { dataTransfer: data })
+    await fireEvent.drop(next, { dataTransfer: data })
+    await waitFor(() => expect(todo.querySelector('.board-col-count')).toHaveTextContent((total - 1).toLocaleString('en')))
+    await expect(getState().issues.find(i => i.id === moving.dataset['id'])!.status).toBe('in-progress')
+    await expect(scroller.scrollTop).toBe(0)
   },
 }
 const LONG_CHIP = 'Kế hoạch mở rộng thị trường Đông Nam Á cho khách hàng doanh nghiệp'

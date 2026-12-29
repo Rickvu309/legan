@@ -3,7 +3,7 @@ import { homedir } from 'node:os'
 import { basename, delimiter, dirname, join } from 'node:path'
 import { quiet } from './agents.mjs'
 import { ownEnv } from './git.mjs'
-import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, openEnv, real, settingOf, toolHomes } from './reach.mjs'
+import { HIDDEN_ON_MAC, SYSTEM, closedWithin, folderProblem, holds, linkAt, openEnv, real, settingOf, toolHomes } from './reach.mjs'
 import { ANYWHERE } from './command.mjs'
 
 const RESTRICTED = '/proc/sys/kernel/apparmor_restrict_unprivileged_userns'
@@ -85,7 +85,7 @@ async function linuxState() {
 
 export function arrangedState() {
   if (!real(homedir())) return null
-  const { problem } = aroundMissing(closedWithin(), MOST_ARGS)
+  const { problem } = aroundMissing(closedWithin(), MOST_ARGS - MOST_FOR_A_JOB)
   return problem ? { problem, fix: [] } : null
 }
 
@@ -126,11 +126,15 @@ const cover = path => lstatSync(path).isDirectory() ? ['--tmpfs', path] : ['--ro
 const link = path => { try { return readlinkSync(path) } catch { return null } }
 const namesIn = folder => { try { return readdirSync(folder).toSorted() } catch { return null } }
 const MOST_ARGS = 8000
+const MOST_FOR_A_JOB = 1000
 
 export class NotArranged extends Error {}
 
 function notArranged(path) {
   const name = settingOf(path)
+  const link = name ? null : linkAt(path)
+  if (link?.isFolder) return `${link.place} on this computer is a link to a folder that Legan can’t find, so Legan can’t keep it closed to commands. Create that folder if it doesn’t exist, or remove the link.`
+  if (link) return `${link.place} on this computer leads through a link to a place that Legan can’t find, so Legan can’t keep it closed to commands. Remove that link, or point it to a place in your home folder.`
   const [place, other] = name ? [`${name} on this computer names a folder that`, `, or set ${name} to another folder`] : ['A folder for sign-ins', '']
   return `${place} can’t be found, and the system folder around it can’t be read or has too many files. Legan can’t start commands safely like this. Make that folder and let your user read it${other}, then restart Legan on this computer.`
 }

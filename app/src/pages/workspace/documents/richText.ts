@@ -1,4 +1,4 @@
-import type { BulletBlock, CalloutBlock, CheckBlock, HeadingBlock, NumberedBlock, ParagraphBlock, QuoteBlock } from '../../../../../shared/index.ts'
+import type { BulletBlock, CalloutBlock, CheckBlock, HeadingBlock, NumberedBlock, ParagraphBlock, PictureBlock, QuoteBlock } from '../../../../../shared/index.ts'
 
 export type MarkKey = 'href' | 'code' | 'b' | 'i' | 'u' | 's'
 type Flag = number | boolean
@@ -9,7 +9,8 @@ type TagToken = { text?: undefined; tag: string; close: boolean; attrs: Attrs; s
 type Token = TagToken | { text: string }
 type Kind = { type: 'code' } | Pick<HeadingBlock, 'type' | 'level'> | Pick<CheckBlock, 'type' | 'done'> | { type: (BulletBlock | NumberedBlock | QuoteBlock | CalloutBlock | ParagraphBlock)['type'] }
 export type Table = { rows: string[][]; cellHtml?: (string | null)[][] }
-export type PastedBlock = { type: 'code'; text: string } | ({ type: 'table' } & Table) | (Exclude<Kind, { type: 'code' }> & { runs: Run[] })
+type PastedPicture = Omit<PictureBlock, 'id' | 'by'>
+export type PastedBlock = { type: 'code'; text: string } | ({ type: 'table' } & Table) | PastedPicture | (Exclude<Kind, { type: 'code' }> & { runs: Run[] })
 
 export const ZWSP = '​'
 const ORDER: MarkKey[] = ['href', 'code', 'b', 'i', 'u', 's']
@@ -29,6 +30,12 @@ export function decode(s: string) {
 }
 export const escapeText = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+export const pictureHtml = ({ file, alt, width, height }: PastedPicture) => `<img data-picture="${escapeAttr(file)}" alt="${escapeAttr(alt)}" width="${width}" height="${height}">`
+function pictureIn({ tag, attrs }: TagToken): PastedPicture | null {
+  const file = tag === 'img' && attrs['data-picture']
+  return file ? { type: 'picture', file, alt: attrs['alt'] ?? '', width: Number(attrs['width']) || 1, height: Number(attrs['height']) || 1 } : null
+}
 
 const ATTR = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g
 const NAME_END = /[\s/>]/
@@ -374,7 +381,7 @@ function classStyles(html: string) {
   return (names: string | undefined) => (names ?? '').split(/\s+/).map(name => styles.get(name) ?? '').join(';')
 }
 export function htmlToBlocks(html: string) {
-  const out: PastedBlock[] = [], open = openTags<{ tag: string; marks: Marks; near: Near }>()
+  const out: PastedBlock[] = [], beside: PastedPicture[] = [], open = openTags<{ tag: string; marks: Marks; near: Near }>()
   let cur: (Kind & { runs: Run[] }) | null = null, skip = 0, table: { rows: Run[][][]; until: number[] } | null = null, cell: number | null = null, ended = ''
   const near = (): Near => open.stack.at(-1)?.near ?? {}
   const enter = ({ tag, attrs }: TagToken, marks: Marks) => {
@@ -434,6 +441,12 @@ export function htmlToBlocks(html: string) {
       if (li) li.check = 'checked' in t.attrs
       continue
     }
+    const picture = t.close ? null : pictureIn(t)
+    if (picture) {
+      if (table) beside.push(picture)
+      else { flush(); out.push(picture) }
+      continue
+    }
     if (t.tag === 'table' && !table && !t.close) { flush(); table = { rows: [], until: [] }; enter(t, {}); continue }
     if (table) {
       const marks = t.close ? {} : tagMarks({ ...t, attrs: { ...t.attrs, style: [classed(t.attrs['class']), t.attrs['style']].join(';') } })
@@ -457,6 +470,7 @@ export function htmlToBlocks(html: string) {
         const rows = table.rows.filter(r => r.length).map(r => r.map(runs => sliceRuns(runs, 0, textOf(runs).trimEnd().length)))
         const width = Math.max(0, ...rows.map(r => r.length))
         if (width) out.push(pastedTable(rows, width))
+        out.push(...beside.splice(0))
         table = cell = null
         open.cutTo(Math.max(0, open.lastOf('table')))
       } else if (t.close) {

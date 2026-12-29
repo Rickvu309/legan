@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { waitFor } from '../../platform/testing/index.ts'
 import type { RunId } from '../../platform/index.ts'
 import { LATEST_RUNNER_VERSION, setPollHold, type RunnerCommand } from '../machines/index.ts'
 import type { StartInput } from './index.ts'
@@ -88,15 +89,18 @@ test('a run whose claim is still being written when the newer poll looks reaches
   const { promise: claiming, resolve: began } = Promise.withResolvers<void>()
   s.runs.tools(async () => {
     began()
-    await gate
+    await waitFor('the test to allow the claim to finish', gate)
     return null
   })
   const { older, newer } = await s.hold(1000, [CLAUDE], NOTHING)
   const run = await s.start()
-  await claiming
-  await pause(300)
-  open()
-  const [[dead], [live]] = await Promise.all([older, newer])
+  try {
+    await waitFor('the older poll to begin writing its claim', claiming, { during: older })
+    await pause(300)
+  } finally {
+    open()
+  }
+  const [[dead], [live]] = await waitFor('both polls to finish after the claim', Promise.all([older, newer]))
   assert.deepEqual([dead?.id, live?.id], [run.id, run.id])
   assert.equal(await s.confirm(run.id, live?.leaseToken), 200)
   assert.equal(await s.confirm(run.id, dead?.leaseToken), 409)

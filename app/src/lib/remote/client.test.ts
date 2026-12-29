@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test'
 import type { SyncedKey } from '../../../../shared/index.ts'
 import type { Client, ClientOptions, Conflict, Outcome, SyncResponse, SyncStatus } from './client.ts'
 import { createClient } from './client.ts'
+import { ApiError } from './api.ts'
 import type { SaveEvent } from './documents.ts'
 import { createSaver } from './documents.ts'
 import type { Data } from './records.ts'
@@ -1831,6 +1832,122 @@ const deferred = () => {
 
 type Deferred = ReturnType<typeof deferred>
 
+test('online retries the waiting batch once and the next network failure still gets a longer wait', async t => {
+  const server = fakeServer()
+  const reports = new EventTarget()
+  const report = () => reports.dispatchEvent(new Event('online'))
+  const answer = deferred()
+  const waits: number[] = []
+  const sent: number[] = []
+  let elapsed = 0
+  let retry = deferred()
+  const { client, store } = open(server, undefined, {
+    defaults: () => ({}),
+    online(fn) {
+      reports.addEventListener('online', fn)
+      return () => reports.removeEventListener('online', fn)
+    },
+    sleep(ms) {
+      waits.push(ms)
+      retry = deferred()
+      return retry.promise
+    },
+    async fetch(url, init) {
+      if (url.endsWith('/sync/mutations')) {
+        sent.push(elapsed)
+        if (sent.length === 2) await answer.promise
+      }
+      return server.fetch(url, init)
+    },
+  })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  server.calls.failNext = 2
+  store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+  await tick()
+  assert.equal(client.unreachable, true)
+  assert.deepEqual(waits, [500])
+  report()
+  report()
+  report()
+  await tick()
+  elapsed += waits[0]!
+  retry.resolve()
+  await tick()
+  assert.deepEqual(sent, [0, 0])
+  report()
+  await tick()
+  assert.equal(sent.length, 2)
+  answer.resolve()
+  await tick()
+  assert.equal(client.unreachable, true)
+  assert.deepEqual(waits, [500, 1000])
+  assert.equal(sent.length, 2)
+  elapsed += waits[1]!
+  retry.resolve()
+  await tick()
+  assert.deepEqual(sent, [0, 0, 1500])
+  assert.equal(client.unreachable, false)
+  assert.equal(server.records.get('projects/p').rev, 1)
+  assert.deepEqual(server.calls.mutations[2], server.calls.mutations[0])
+})
+
+test('stopping the queue during a retry wait or a send leaves no online listener', async () => {
+  for (const waiting of [true, false]) {
+    const server = fakeServer()
+    const post = Promise.withResolvers<SyncResponse>()
+    const timer = deferred()
+    let listeners = 0
+    let sent = false
+    const { client, store } = open(server, undefined, {
+      defaults: () => ({}),
+      fetch(url, init) {
+        if (!url.endsWith('/sync/mutations')) return server.fetch(url, init)
+        sent = true
+        return post.promise
+      },
+      sleep: () => timer.promise,
+      online() {
+        listeners++
+        return () => { listeners-- }
+      },
+    })
+    await client.start()
+    await settled(client)
+    store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+    await tick()
+    assert.ok(sent)
+    if (!waiting) client.stop()
+    post.reject(new TypeError('offline'))
+    await tick()
+    if (waiting) {
+      assert.equal(listeners, 1)
+      client.stop()
+    }
+    assert.equal(listeners, 0)
+    timer.resolve()
+  }
+})
+
+test('without an online event the queue retries when its timer expires', async t => {
+  const server = fakeServer()
+  const timer = deferred()
+  const { client, store } = open(server, undefined, { sleep: () => timer.promise })
+  t.after(() => client.stop())
+  await client.start()
+  await settled(client)
+  server.calls.mutations.length = 0
+  server.calls.failNext = 1
+  store.update({ projects: [{ id: 'p', name: 'Plan' }] })
+  await tick()
+  assert.equal(server.calls.mutations.length, 1)
+  timer.resolve()
+  await tick()
+  assert.equal(server.calls.mutations.length, 2)
+  assert.equal(server.records.get('projects/p').rev, 1)
+})
+
 type SyncGate = {
   before: ((mutations: SentMutation[]) => unknown) | null
   hold: Deferred | null
@@ -2523,7 +2640,7 @@ test('a save that comes back as a conflict for the text it sent keeps that text 
 
 const heardNothingNew = (server: FakeServer) => { for (const source of server.sources) for (let i = 0; i < 2; i++) source.emit('ping', {}) }
 
-const tooLarge = () => Object.assign(new Error('This document is too large to save.'), { code: 'too_large', status: 413 })
+const tooLarge = () => new ApiError({ message: 'This document is too large to save.', code: 'too_large', status: 413 })
 
 type Plan = { wait?: Deferred; refuse?: () => unknown; after?: Deferred }
 
@@ -3625,7 +3742,7 @@ test('text typed while a version save is refused for good is still sent and save
   page.tab.client.stop()
 })
 
-test('an edit the server refused for good is not sent again on hiding, stays on the device, and is offered again after a restart', async () => {
+test('a refused edit survives hiding and restarting with its reason and waits for Save version', async () => {
   const server = strictDocs()
   const page = await scriptedPage(server)
   page.plans.push({ refuse: tooLarge })
@@ -3639,7 +3756,12 @@ test('an edit the server refused for good is not sent again on hiding, stays on 
   const again = await scriptedPage(server, { storage: page.storage })
   await again.saver.restore()
   await again.drain()
-  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd'), state: again.saver.state('d').state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: ['C'], held: null, state: 'saved', sent: 1 })
+  const { state, error } = again.saver.state('d')
+  assert.deepEqual({ before, sends: page.calls.length, kept, held: again.tab.client.held('documents', 'd')?.fields['body'], state, sent: again.sent.length }, { before: 'refused', sends: 1, kept: ['C'], held: ['C'], state: 'refused', sent: 0 })
+  assert.equal((error as Error).message, tooLarge().message)
+  await again.saver.save('d', { newVersion: true })
+  assert.deepEqual(again.calls, [{ body: ['C'], newVersion: true }])
+  assert.deepEqual(bodyOf(server), ['C'])
   again.tab.client.stop()
 })
 
@@ -4093,7 +4215,7 @@ test('a copy kept on hiding the page while its save is still out stays on the de
   page.tab.client.stop()
 })
 
-test('an unrelated draft refused for good as a conflict version stays on the device through a refused edit, hiding, undoing, hiding again and a restart, and is offered again', async () => {
+test('a separate refused draft keeps its words and reason through a refused edit, hiding, undoing and restarting until the person uses the words', async () => {
   const server = strictDocs()
   const storage = memoryStorage()
   storage.setItem(DRAFTS, JSON.stringify({ d: { requestId: 'left-1', baseRev: 1, content: { body: ['E'] }, base: 'old-hash', at: 1 } }))
@@ -4116,7 +4238,17 @@ test('an unrelated draft refused for good as a conflict version stays on the dev
   const again = await scriptedPage(server, { storage })
   await again.saver.restore()
   await again.drain()
-  assert.deepEqual({ first: page.sent.map(c => [c.body, c.baseRev]), left, offered: again.sent.map(c => [c.body, c.baseRev]), body: bodyOf(server) }, { first: [[['E'], 0], [['C'], 1]], left: ['E'], offered: [[['E'], 0]], body: ['A'] })
+  assert.deepEqual({ first: page.sent.map(c => [c.body, c.baseRev]), left, offered: again.sent.length, body: bodyOf(server) }, { first: [[['E'], 0], [['C'], 1]], left: ['E'], offered: 0, body: ['A'] })
+  const { state, error } = again.saver.state('d')
+  assert.equal(state, 'refused')
+  assert.equal((error as Error).message, tooLarge().message)
+  const words = draftsOf(storage)
+  assert.deepEqual(words, ['E'])
+  again.edit(words!)
+  await settled(again.tab.client)
+  await again.saver.save('d', { newVersion: true })
+  assert.deepEqual(again.calls, [{ body: ['E'], newVersion: true }])
+  assert.deepEqual(bodyOf(server), ['E'])
   again.tab.client.stop()
 })
 
@@ -4213,24 +4345,34 @@ async function refusedThenVersionHidden(server: FakeServer) {
   return page
 }
 
-test('an edit refused for good, kept on hiding the page while a version save ran, is tried once more after a restart on the newer base another writer made, and saves', async () => {
+test('an edit refused while saving a version reopens with its reason and Save version uses the newer base', async () => {
   const server = strictDocs()
   const page = await refusedThenVersionHidden(server)
   server.mutate([{ mutationId: 'agent-1', op: 'patch', collection: 'documents', id: 'd', baseRev: 1, data: { project: 'q' } }])
   const again = await scriptedPage(server, { storage: page.storage })
   await again.saver.restore()
   await again.drain()
+  assert.equal(again.sent.length, 0)
+  assert.deepEqual(again.tab.client.held('documents', 'd')?.fields['body'], ['C'])
+  assert.equal(again.saver.state('d').state, 'refused')
+  assert.equal((again.saver.state('d').error as Error).message, tooLarge().message)
+  await again.saver.save('d', { newVersion: true })
+  await again.drain()
   assert.deepEqual({ sent: again.sent.map(c => [c.body, c.baseRev]), body: bodyOf(server), state: again.saver.state('d').state }, { sent: [[['C'], 2]], body: ['C'], state: 'saved' })
   again.tab.client.stop()
 })
 
-test('an edit refused for good, kept on hiding the page while a version save ran, is tried once more after a restart on the same base, is not sent again once refused, and is kept again when retyped and hidden before its save', async () => {
+test('a refused version keeps its reason across restarts on the same base and waits for Save version even after the words are retyped and hidden', async () => {
   const server = strictDocs()
   const page = await refusedThenVersionHidden(server)
   const again = await scriptedPage(server, { storage: page.storage })
   again.plans.push({ refuse: tooLarge })
   await again.saver.restore()
   await again.drain()
+  assert.equal(again.sent.length, 0)
+  assert.deepEqual(again.tab.client.held('documents', 'd')?.fields['body'], ['C'])
+  assert.equal((again.saver.state('d').error as Error).message, tooLarge().message)
+  await assert.rejects(again.saver.save('d', { newVersion: true }), /too large/)
   await again.saver.flush('d').catch(() => null)
   await again.drain()
   const second = { sent: again.sent.map(c => [c.body, c.baseRev]), state: again.saver.state('d').state }
@@ -4244,7 +4386,12 @@ test('an edit refused for good, kept on hiding the page while a version save ran
   const third = await scriptedPage(server, { storage: again.storage })
   await third.saver.restore()
   await third.drain()
-  assert.deepEqual({ second, offered: third.sent.map(c => [c.body, c.baseRev]), body: bodyOf(server) }, { second: { sent: [[['C'], 1]], state: 'refused' }, offered: [[['C'], 1]], body: ['C'] })
+  assert.deepEqual({ second, offered: third.sent.length, body: bodyOf(server) }, { second: { sent: [[['C'], 1]], state: 'refused' }, offered: 0, body: ['A'] })
+  assert.equal((third.saver.state('d').error as Error).message, tooLarge().message)
+  assert.deepEqual(third.tab.client.held('documents', 'd')?.fields['body'], ['C'])
+  await third.saver.save('d', { newVersion: true })
+  assert.deepEqual(third.sent.map(c => [c.body, c.baseRev]), [[['C'], 1]])
+  assert.deepEqual(bodyOf(server), ['C'])
   third.tab.client.stop()
 })
 

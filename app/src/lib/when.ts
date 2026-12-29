@@ -51,3 +51,28 @@ export function recentText(value: string | null | undefined, now: Date = new Dat
   const hours = Math.floor(minutes / 60)
   return hours === 1 ? '1 hour ago' : `${hours} hours ago`
 }
+
+const LABELS: Record<string, string> = {
+  'Ho Chi Minh City': 'Asia/Ho_Chi_Minh',
+  Bangkok: 'Asia/Bangkok',
+  Singapore: 'Asia/Singapore',
+  Tokyo: 'Asia/Tokyo',
+  Sydney: 'Australia/Sydney',
+  London: 'Europe/London',
+  Berlin: 'Europe/Berlin',
+  'New York': 'America/New_York',
+  'Los Angeles': 'America/Los_Angeles',
+}
+
+export function knownZone(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim()) return null
+  const offset = value.indexOf('(GMT')
+  const label = offset >= 0 && value.indexOf(')', offset) === value.length - 1 ? value.slice(0, offset).trimEnd() : value
+  const name = LABELS[label] ?? value
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: name }).resolvedOptions()
+    return name
+  } catch {
+    return null
+  }
+}

@@ -50,7 +50,7 @@ function openZip(bytes: Uint8Array): Promise<Zip> {
   })
 }
 
-type Token = { tag: string; close: boolean; selfClose: boolean; attrs: string } | { text: string }
+type Token = { tag: string; close: boolean; selfClose: boolean; attrs: string; bindings: Map<string, string> } | { text: string }
 
 const PIECE = 1_000_000
 const ATTR_CHARS = 65_536
@@ -112,11 +112,40 @@ const SECTIONS = [{ start: '<![CDATA[', end: ']]>', text: true }, { start: '<!--
 
 const runsOver = (attrs: string): boolean => /[<"']|;\S/.test(attrs.replace(/"[^"]*"|'[^']*'/g, ';'))
 
-function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> {
+const PREFIX_LIMIT = 256
+const DECLARATION_LIMIT = 512
+const namespaces = new Map([['http://schemas.openxmlformats.org/package/2006/relationships', 'pkg:']])
+for (const [part, prefix] of Object.entries({ spreadsheetml: '', wordprocessingml: 'w:', drawingml: 'a:', presentationml: 'p:' })) {
+  namespaces.set(`http://schemas.openxmlformats.org/${part}/2006/main`, prefix)
+  namespaces.set(`http://purl.oclc.org/ooxml/${part}/main`, prefix)
+}
+for (const uri of ['http://schemas.openxmlformats.org/officeDocument/2006/relationships', 'http://purl.oclc.org/ooxml/officeDocument/relationships']) namespaces.set(uri, 'r:')
+
+const changesTag = (key: string, prefix?: string) => prefix !== undefined && prefix !== (key ? key + ':' : '') &&
+  (key === '' || key === 'w' || key === 'a' || key === 'p' || (prefix !== '#' && prefix !== 'r:'))
+
+function qualified(name: string, bindings: Map<string, string>, fallback = ''): string {
+  const colon = name.indexOf(':')
+  if (colon > PREFIX_LIMIT) return ''
+  const prefix = bindings.get(colon < 0 ? '' : name.slice(0, colon))
+  if (prefix === undefined) return colon < 0 ? fallback + name : name
+  if (prefix === '#' || name.indexOf(':', colon + 1) >= 0) return ''
+  return prefix + name.slice(colon + 1)
+}
+
+function* tokens(xml: string, damaged: () => void = () => {}, fallback = ''): Generator<Token> {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('xml_dtd_refused')
   const endOf = tagEnds(xml)
   const open = new Set(SECTIONS)
   const name = /<(\/?)([\p{L}_][\p{L}\p{M}\p{N}_.:·-]*)/uy
+  const bindings = new Map<string, string>()
+  const scopes: { depth: number; key: string; previous: string | undefined }[] = []
+  let resolutionCount = fallback ? 1 : 0
+  function bind(key: string, prefix?: string) {
+    resolutionCount += Number(changesTag(key, prefix)) - Number(changesTag(key, bindings.get(key)))
+    if (prefix === undefined) bindings.delete(key)
+    else bindings.set(key, prefix)
+  }
   let seen = false
   let depth = 0
   for (let at = 0; at < xml.length;) {
@@ -137,11 +166,29 @@ function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> 
       if (end >= 0) {
         const selfClose = end > from && xml[end - 1] === '/'
         const close = tag[1] === '/'
-        const attrs = xml.slice(from, selfClose ? end - 1 : end)
+        const attrs = from === end ? '' : xml.slice(from, selfClose ? end - 1 : end)
         seen = true
-        if (!selfClose) depth += close ? -1 : 1
-        if (attrs.includes('<') && runsOver(attrs)) damaged()
-        yield { tag: tag[2] ?? '', close, selfClose, attrs }
+        if (!close) depth++
+        if (attrs.length >= 8 && !close && attrs.includes('xmlns')) {
+          for (const m of attrs.matchAll(attributePattern())) {
+            if (m[1] !== 'xmlns' && !m[1]?.startsWith('xmlns:')) continue
+            const key = m[1].slice(6)
+            if (key.length > PREFIX_LIMIT || scopes.length >= DECLARATION_LIMIT) throw new Error('xml_namespace_limit')
+            scopes.push({ depth, key, previous: bindings.get(key) })
+            const uri = attributeValue(m)
+            bind(key, uri ? namespaces.get(uri) ?? (depth === 1 ? undefined : '#') : undefined)
+          }
+        }
+        if (attrs && attrs.includes('<') && runsOver(attrs)) damaged()
+        const raw = tag[2] ?? ''
+        yield { tag: resolutionCount ? qualified(raw, bindings, fallback) : raw, close, selfClose, attrs, bindings }
+        if (close || selfClose) {
+          while (scopes.length && scopes[scopes.length - 1]?.depth === depth) {
+            const scope = scopes.pop()
+            if (scope) bind(scope.key, scope.previous)
+          }
+          if (!close || !selfClose) depth--
+        }
         at = end + 1
         continue
       }
@@ -163,8 +210,12 @@ function* tokens(xml: string, damaged: () => void = () => {}): Generator<Token> 
   if (!seen || depth) damaged()
 }
 
+const attributePattern = () => /(?<![\p{L}\p{M}\p{N}_.:·-])([\p{L}\p{M}\p{N}_.:·-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/gu
+const attributeValue = (match: RegExpExecArray) => decode((match[2] ?? match[3] ?? '').slice(0, ATTR_CHARS))
+
 function attr(attrs: string, name: string): string | undefined {
-  for (const m of attrs.matchAll(/(?<![\w:.-])([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (m[1] === name) return decode((m[2] ?? m[3] ?? '').slice(0, ATTR_CHARS))
+  const pattern = attributePattern()
+  for (let m = pattern.exec(attrs); m; m = pattern.exec(attrs)) if (m[1] === name) return attributeValue(m)
   return undefined
 }
 
@@ -245,8 +296,8 @@ const PART_REFERENCES = 100_000
 
 function relationships(xml: string, from: string, damaged?: () => void): Map<string, string | null> {
   const map = new Map<string, string | null>()
-  for (const token of tokens(xml, damaged)) {
-    if ('text' in token || token.tag !== 'Relationship' || token.close) continue
+  for (const token of tokens(xml, damaged, 'pkg:')) {
+    if ('text' in token || token.tag !== 'pkg:Relationship' || token.close) continue
     const id = attr(token.attrs, 'Id')
     const target = attr(token.attrs, 'Target')
     if (!id || !target) continue
@@ -264,31 +315,43 @@ const byNumber = (a: string, b: string) => Number(/(\d+)\.xml$/.exec(a)?.[1] ?? 
 
 const SHEET_NAME = 200
 
-async function orderedParts(zip: Zip, main: string, listTag: string, itemTag: string, fallback: RegExp): Promise<{ parts: Array<{ part: string; name?: string }>; lost: boolean }> {
+function* listedParts(xml: string, listTag: string, itemTag: string, damaged: () => void) {
+  let inList = false
+  for (const token of tokens(xml, damaged)) {
+    if ('text' in token) continue
+    if (token.tag === listTag) inList = !token.close && !token.selfClose
+    else if (inList && token.tag === itemTag && !token.close) {
+      let id: string | undefined
+      for (const match of token.attrs.matchAll(attributePattern())) {
+        if (match[1]?.endsWith(':id') && qualified(match[1], token.bindings) === 'r:id') {
+          id = attributeValue(match)
+          break
+        }
+      }
+      yield { id, name: attr(token.attrs, 'name') }
+    }
+  }
+}
+
+async function orderedParts(zip: Zip, main: string, listTag: string, itemTag: string, fallback: RegExp, workbook?: string): Promise<{ parts: Array<{ part: string; name?: string }>; lost: boolean }> {
   let missing = false
   let unnamed = false
   let damaged = false
   const mark = () => { damaged = true }
-  if (zip.has(main) && zip.has(relsPath(main))) {
-    const rels = relationships(await zip.read(relsPath(main)), main, mark)
+  const links = relsPath(main)
+  if (workbook !== undefined || zip.has(links)) {
+    const rels = zip.has(links) ? relationships(await zip.read(links), main, mark) : new Map<string, string | null>()
     const parts: Array<{ part: string; name?: string }> = []
-    let inList = false
-    for (const token of tokens(await zip.read(main), mark)) {
-      if ('text' in token) continue
-      if (token.tag === listTag) inList = !token.close && !token.selfClose
-      else if (inList && token.tag === itemTag && !token.close) {
-        const id = attr(token.attrs, 'r:id')
-        const part = rels.get(id ?? '')
-        if (!id) unnamed = true
-        else if (part !== null && !(part && zip.has(part))) missing = true
-        const name = attr(token.attrs, 'name')
-        if (part && zip.has(part)) parts.push(name === undefined ? { part } : { part, name: name.slice(0, SHEET_NAME).toWellFormed() })
-        if (parts.length >= ZIP_LIMITS.entries) return { parts, lost: missing || unnamed || damaged }
-      }
+    for (const { id, name } of listedParts(workbook ?? await zip.read(main), listTag, itemTag, mark)) {
+      const part = rels.get(id ?? '')
+      if (!id) unnamed = true
+      else if (part !== null && !(part && zip.has(part))) missing = true
+      if (part && zip.has(part)) parts.push(name === undefined ? { part } : { part, name: name.slice(0, SHEET_NAME).toWellFormed() })
+      if (parts.length >= ZIP_LIMITS.entries) break
     }
     if (parts.length) return { parts, lost: missing || unnamed || damaged }
   }
-  return { parts: zip.names().filter(name => fallback.test(name)).toSorted(byNumber).map(part => ({ part })), lost: missing }
+  return { parts: zip.names().filter(name => fallback.test(name)).toSorted(byNumber).map(part => ({ part })), lost: missing || (workbook !== undefined && (unnamed || damaged)) }
 }
 
 export async function* docxLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
@@ -309,12 +372,12 @@ const SHARED_STRINGS = 4_000_000
 const CELL_FORMATS = 100_000
 const room = (text: string, more: string) => (text.length > HELD_CHARS ? text : text + more)
 
-function sharedStrings(xml: string): string[] {
+function sharedStrings(xml: string, damaged: () => void): string[] {
   const out: string[] = []
   let current: string | null = null
   let inText = false
   let phonetic = false
-  for (const token of tokens(xml)) {
+  for (const token of tokens(xml, damaged)) {
     if ('text' in token) {
       if (current !== null && inText && !phonetic) current = room(current, token.text)
       continue
@@ -334,7 +397,7 @@ function sharedStrings(xml: string): string[] {
 }
 
 type Shown = { date: boolean; clock: boolean }
-type Workbook = { shared: string[]; formats: (Shown | null)[]; from1904: boolean }
+type Workbook = { shared: string[]; formats: (Shown | null)[]; from1904: boolean; damaged: () => void }
 type SheetRow = { row: number; cells: Map<number, string>; last: number }
 
 const LAST_COLUMN = 16_384
@@ -357,11 +420,11 @@ function shownBy(formatCode: string): Shown | null {
   return date || clock ? { date, clock } : null
 }
 
-function cellFormats(xml: string): (Shown | null)[] {
+function cellFormats(xml: string, damaged: () => void): (Shown | null)[] {
   const custom = new Map<number, Shown | null>()
   const formats: (Shown | null)[] = []
   let inCells = false
-  for (const token of tokens(xml)) {
+  for (const token of tokens(xml, damaged)) {
     if ('text' in token) continue
     if (token.tag === 'cellXfs') inCells = !token.close && !token.selfClose
     else if (token.close) continue
@@ -374,8 +437,8 @@ function cellFormats(xml: string): (Shown | null)[] {
   return formats
 }
 
-function startsIn1904(xml: string): boolean {
-  for (const token of tokens(xml)) if (!('text' in token) && token.tag === 'workbookPr' && !token.close) return ['1', 'true'].includes(attr(token.attrs, 'date1904') ?? '')
+function startsIn1904(xml: string, damaged: () => void): boolean {
+  for (const token of tokens(xml, damaged)) if (!('text' in token) && token.tag === 'workbookPr' && !token.close) return ['1', 'true'].includes(attr(token.attrs, 'date1904') ?? '')
   return false
 }
 
@@ -396,12 +459,17 @@ function moment(value: string, shown: Shown, from1904: boolean): string {
   return [hasDay && calendarDay(day, from1904), shown.clock && time].filter(Boolean).join(' ')
 }
 
-function cellText(value: string, type: string, style: number, { shared, formats, from1904 }: Workbook): string {
+function cellText(value: string, type: string, style: number, { shared, formats, from1904, damaged }: Workbook): string {
   if (!value.trim()) return ''
-  if (type === 's') return shared[Number(value)] ?? ''
+  if (type === 's') {
+    const text = shared[Number(value)]
+    if (text === undefined) damaged()
+    return text ?? ''
+  }
   if (type === 'b') return value === '1' ? 'TRUE' : 'FALSE'
   if (type === 'd') return value.replace(/T00:00(?::00(?:\.0+)?)?Z?$/, '').replace('T', ' ')
   const shown = type === 'n' ? formats[style] : null
+  if (shown === undefined && style !== 0 && style < CELL_FORMATS) damaged()
   return shown ? moment(value, shown, from1904) : value
 }
 
@@ -423,7 +491,7 @@ function sheetRows(xml: string, book: Workbook, left: { chars: number; lines: nu
   let rowCount = 0
   let chars = 0
   let tooWide = false
-  for (const token of tokens(xml)) {
+  for (const token of tokens(xml, book.damaged)) {
     if ('text' in token) {
       if (capture && value !== null) value = room(value, token.text)
       continue
@@ -466,18 +534,25 @@ function sheetRows(xml: string, book: Workbook, left: { chars: number; lines: nu
 export async function* xlsxLines(bytes: Uint8Array): AsyncGenerator<Iterable<ReadLine>> {
   const zip = await openZip(bytes)
   if (!zip.has('xl/workbook.xml')) throw new Error('xlsx_missing_workbook')
+  let damaged = false
+  const mark = () => { damaged = true }
+  const workbook = await zip.read('xl/workbook.xml')
   const book: Workbook = {
-    shared: zip.has('xl/sharedStrings.xml') ? sharedStrings(await zip.read('xl/sharedStrings.xml')) : [],
-    formats: zip.has('xl/styles.xml') ? cellFormats(await zip.read('xl/styles.xml')) : [],
-    from1904: startsIn1904(await zip.read('xl/workbook.xml')),
+    shared: zip.has('xl/sharedStrings.xml') ? sharedStrings(await zip.read('xl/sharedStrings.xml'), mark) : [],
+    formats: zip.has('xl/styles.xml') ? cellFormats(await zip.read('xl/styles.xml'), mark) : [],
+    from1904: startsIn1904(workbook, mark),
+    damaged: mark,
   }
-  const { parts: sheets } = await orderedParts(zip, 'xl/workbook.xml', 'sheets', 'sheet', /^xl\/worksheets\/sheet\d+\.xml$/)
+  const { parts: sheets, lost } = await orderedParts(zip, 'xl/workbook.xml', 'sheets', 'sheet', /^xl\/worksheets\/sheet\d+\.xml$/, workbook)
+  if (lost || damaged) yield [DAMAGED]
   let chars = 0
   let count = 0
   let cut = false
   for (const [index, { part, name }] of sheets.entries()) {
     const sheet = name ?? `Sheet${index + 1}`
+    damaged = false
     const { rows, tooWide } = sheetRows(await zip.read(part), book, { chars: TEXT_LIMITS.chars - chars, lines: TEXT_LIMITS.lines - count })
+    if (damaged) yield [DAMAGED]
     cut ||= tooWide
     const filled = new Set<number>()
     for (const { cells } of rows) for (const column of cells.keys()) filled.add(column)

@@ -4,7 +4,8 @@ import type { TestAgentRun, TestResult, TestRun } from '../../../../../shared/in
 import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { access, standIn } from '../api.ts'
+import { access, factoryApi, standIn } from '../api.ts'
+import { refusal } from '../demoStore.ts'
 import { Criteria } from '../kit/Criteria.tsx'
 import { CriterionTests, useCoverage } from './Coverage.tsx'
 import { FoundBy } from './FoundBy.tsx'
@@ -763,12 +764,22 @@ export const NobodyMayYet: Story = {
 
 export const AgentCantRunHere: Story = {
   ...agentPage(null, () => update(s => ({ workAttempts: s.workAttempts!.map(one => ({ ...one, target: { ...one.target, machine: 'gone', machineName: 'Studio Mac' } })) }))),
-  name: 'No computer that can do it: the button says why',
+  name: 'Run with agent can be tried again after Legan reports a removed computer',
   play: async ({ canvasElement }) => {
-    const button = await within(canvasElement).findByRole('button', { name: 'Run with agent 3 of 5' })
-    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
-    await userEvent.hover(button)
-    await waitFor(() => expect(screen.getAllByText(/^Studio Mac isn’t in Legan anymore\./)[0]).toBeVisible())
+    const found = within(canvasElement)
+    const button = await found.findByRole('button', { name: 'Run with agent 3 of 5' })
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
+    const calls = factoryApi()
+    const before = calls.agentRun
+    const message = 'The computer this build ran on was removed from Legan. Build again on another computer, or try again once that computer is connected to your account.'
+    calls.agentRun = async () => { throw refusal(409, 'machine_revoked', message) }
+    try {
+      await userEvent.click(button)
+      await expect(await found.findByText(message)).toBeVisible()
+      await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+    } finally {
+      calls.agentRun = before
+    }
   },
 }
 

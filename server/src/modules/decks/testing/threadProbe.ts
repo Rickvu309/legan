@@ -25,7 +25,13 @@ const reads = (serverFile: string) => ({
 if (isMainThread) {
   const serverFile = process.argv[2] ?? ''
   const thread = new Worker(new URL(import.meta.url), { workerData: serverFile })
-  const [found] = (await once(thread, 'message')) as [ReturnType<typeof reads>]
+  const result = Promise.race([
+    once(thread, 'message', { signal: AbortSignal.timeout(10_000) }).catch(error => {
+      throw new Error('Failed while waiting for the probe thread to report its file reads', { cause: error })
+    }),
+    once(thread, 'exit').then(([code]) => { throw new Error(`The probe thread exited with ${code} before reporting its file reads`) }),
+  ]).finally(() => { void thread.terminate() })
+  const [found] = await result
   hear(() => {})
   send({ folder: process.cwd(), process: reads(serverFile), thread: found })
 } else parentPort?.postMessage(reads(workerData as string), [])

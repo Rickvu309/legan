@@ -21,7 +21,7 @@ export function DocumentTemplateTable() {
     toast('Template duplicated')
   }
   const del = (t: DocumentTemplate) => confirmDialog({
-    title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true,
+    title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger',
     body: 'Documents already made from it keep their text, and export to Word as plain documents.',
     onConfirm: () => { update(s => ({ documentTemplates: s.documentTemplates.filter(x => x.id !== t.id) })); toast('Template deleted') },
   })
@@ -49,7 +49,7 @@ export function DocumentTemplateTable() {
 const Clip = ({ text }: { text: string }) => <Tooltip label={text}><span className="s-clip" tabIndex={0}>{text}</span></Tooltip>
 
 const PREFIX: Partial<Record<BlockType, string>> = { h: '# ', li: '- ', ol: '1. ' }
-const outlineText = (blocks: readonly Block[] | undefined) => (blocks || []).filter(b => b.type !== 'table').map(b => (PREFIX[b.type] || '') + (('text' in b && b.text) || '')).join('\n')
+const outlineText = (blocks: readonly Block[] | undefined) => (blocks || []).filter(b => b.type !== 'table' && b.type !== 'picture').map(b => (PREFIX[b.type] || '') + (('text' in b && b.text) || '')).join('\n')
 const outlineBlocks = (text: string): Block[] => text.split('\n').map(line => {
   const m = /^(# |- |1[.)] )/.exec(line)
   const type = !m ? 'p' : m[1] === '# ' ? 'h' : m[1] === '- ' ? 'li' : 'ol'

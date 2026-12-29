@@ -77,13 +77,13 @@ For each Claude Code or Codex sign-in, the runner sends the tool's name, how you
 
 Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
 
-If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address you set with its own key.
+If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address with its own key that you or your company set.
 
-If Claude Code on the computer sends its requests to an address you set, the runner sends the name of that server, such as `ai.example.net`, and a mark of the address. It never sends the rest of the address, because that can hold a key.
+If Claude Code or Codex on the computer sends its requests to another address, set by you or your company, and the runner can tell which one, the runner sends the name of that server, such as `ai.example.net` or `localhost:11434`. For Claude Code, it can also send a mark of the address. It never sends the rest of the address, because that can hold a key.
 
 What the runner sends about your accounts never includes your password, tokens, keys or full email address. A file the agent hands in as a result is sent as it is.
 
-The runner checks about every ten minutes, when you select **Check again** in the Factory, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`.
+The runner checks about every ten minutes, when you select **Check again** in the Factory, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`. It also asks Codex again soon after one of its settings files changes. To see that, it compares only the time and size of these files, and sends neither.
 
 ## What goes to Anthropic or OpenAI
 
@@ -102,7 +102,7 @@ The runner starts the agent inside the task's folder.
 - **Claude Code** gets only tools to read, write and search files, to search the web and open pages, and to keep a to-do list. It has no shell, so it cannot run commands, and it gets none of your own MCP servers. For a deck, it also gets Legan's own slide tools.
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read installed programs, but no other files of yours. It gets no connected services or MCP servers. It follows the instructions in your own Codex settings and rules, `~/.codex/config.toml` and `~/.codex/AGENTS.md`, and it sees your own skills.
 
-When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one arrives by email or Telegram, Legan gives it to Claude Code; in the app, choose Claude Code for it.
+When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one uses your default agent, Legan gives it to Claude Code, also when it arrives by email or Telegram. If you chose Codex for it, set a Codex account for that kind of work under **What goes where**, or the conversation runs with Codex, the work doesn't start. Choose Claude Code for it then.
 
 The runner runs as your own user, never as administrator, so it can only reach what your own account can. See [Claude Code and Codex](/your-computer/claude-code-and-codex) for more.
 
@@ -116,7 +116,7 @@ The runner runs as your own user, never as administrator, so it can only reach w
 When Legan has a new version, the runner gets it within minutes and installs it as soon as it is not working. The download is checked against what Legan expects before it runs. If a computer is back on an earlier version, or a new version didn't start on it, its page says so and names that version.
 
 <Callout tone="neutral" title="Remove everything at any time">
-Remove a computer in **Settings**, **Router**, then run `legan uninstall` on it. If `LEGAN_HOME` on it is set to your home folder or a system folder, remove the computer in **Router** only, and don't run `legan uninstall`. Your task folders, answers that Legan couldn't store in `~/.legan/unsent`, and build folders in `~/.legan/work` stay on your computer until you delete them. See [Install the runner](/your-computer/install#remove-a-computer).
+Remove a computer in **Settings**, **Router**, then run `~/.legan/bin/legan uninstall` on it, or on Windows the command under [Remove a computer](/your-computer/install#remove-a-computer). If `LEGAN_HOME` on it is set to your home folder or a system folder, remove the computer in **Router** only, and don't run `legan uninstall`. Your task folders, answers that Legan couldn't store in `~/.legan/unsent`, and build folders in `~/.legan/work` stay on your computer until you delete them.
 </Callout>
 
 ## See also

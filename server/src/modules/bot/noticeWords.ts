@@ -57,7 +57,10 @@ export function dueText(need: Need, now: Date, zone: string): string {
   return `${nameOf(need)} ${said === 'today' ? 'is due today and' : `was due ${said ?? `on ${dateText(day)}`} and is`} still open.`
 }
 
-export const replyHint = (state: RunView['state']): string => (state === 'waiting_input' ? ' Reply here with your answer.' : state === 'failed' || state === 'lost' || state === 'stopped' ? ' Reply to try again.' : '')
+export function replyHint(state: RunView['state'], starter: boolean): string {
+  if (state === 'waiting_input') return starter ? ' Reply here with your answer.' : ' This waits for an answer from the person who started the work.'
+  return starter && (state === 'failed' || state === 'lost' || state === 'stopped') ? ' Reply to try again.' : ''
+}
 
 export const ZONE_TEXT = 'I don’t know your time zone, so quiet hours and your daily messages go by UTC. You can choose yours in the Bot settings in Legan.'
 

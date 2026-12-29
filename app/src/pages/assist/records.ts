@@ -1,3 +1,4 @@
+import { cutText } from '../../lib/cutText.ts'
 import type { actions } from '../../shell/actions.ts'
 import { norm } from './snippet.ts'
 
@@ -50,10 +51,20 @@ export const hitWords = ({ record, line }: ProjectHit): string[] => [record.key,
 const TEXT_FROM = 2
 const TEXT_UNDER = 100
 const AROUND = 28
+const characters = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
 
-function around(line: string, at: number, length: number): string {
+function placeIn(line: string, at: number): number {
+  let seen = 0
+  for (const { index, segment } of characters.segment(line)) if ((seen += norm(segment).length) > at) return index
+  return line.length
+}
+
+function around(line: string, words: string): string {
+  const found = folded(line).indexOf(words)
+  const [at, end] = [placeIn(line, found), placeIn(line, found + words.length)]
   const from = Math.max(0, at - AROUND)
-  return (from ? '…' : '') + line.slice(from, at + length + 2 * AROUND).trim() + (at + length + 2 * AROUND < line.length ? '…' : '')
+  const start = characters.segment(line).containing(from)?.index ?? 0
+  return (start ? '…' : '') + cutText(line.slice(start), end + 2 * AROUND - from + 1).trim()
 }
 
 const closeness = (title: string, words: string): number => title === words ? 3 : title.startsWith(words) ? 2 : title.includes(words) ? 1 : 0
@@ -71,7 +82,7 @@ export function searchProject(found: Finding, q: string, kind: string | null = n
   for (const record of found.records) {
     if (shown.has(record.id) || !fits({ record })) continue
     const line = record.lines().find(one => folded(one).includes(words))
-    if (line) hits.push({ record, line: around(line, folded(line).indexOf(words), words.length) })
+    if (line) hits.push({ record, line: around(line, words) })
     if (hits.length >= most) break
   }
   return hits

@@ -24,7 +24,7 @@ function useRestorer(item: ResultItem) {
   return useStore(s => {
     const by = item.restored ?? item.used
     if (!by) return null
-    const { person, name } = personOf(by.by, s.people, s.session.me)
+    const { person, name } = personOf(by.by, s.people, s.session.me, s.workspace)
     if (person && person.id === s.session.me) return 'You'
     return person ? name : 'A former member'
   })
@@ -82,12 +82,12 @@ function Check({ check }: { check: VersionCheck }) {
   )
 }
 
-function Checks({ checks }: { checks: VersionChecks }) {
+function Checks({ checks, version }: { checks: VersionChecks; version: number | null | undefined }) {
   const [all, setAll] = useState(false)
   const entries = checks.ran ? checks.entries : []
   return (
     <Stack className="ses-checks" gap={2}>
-      <Text as="h3" size="sm" weight="medium" tone="heading">Check before sending</Text>
+      <Text as="h3" size="sm" weight="medium" tone="heading">{version == null ? 'Check before sending' : `Check of version ${version}`}</Text>
       {!checks.ran && <Text>The check didn’t run. Compare the file with your sources before sending.</Text>}
       {checks.ran && !entries.length && <Text>The check found nothing to flag.</Text>}
       {entries.length > 0 && <Stack as="ul" gap={2}>{entries.slice(0, all ? undefined : FEW).map((check, i) => <Check key={i} check={check} />)}</Stack>}
@@ -104,7 +104,7 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
   const doc = useStore(s => s.documents.find(d => d.id === item.id))
   const now = useStore(s => textVersion(s.documentVersions, item.id))
   const made = useStore(s => editedFrom(s.documentVersions, item.id))
-  const edited = doc?.design && item.n != null && item.n !== now && item.n === made ? now : null
+  const edited = item.n != null && item.n !== now && item.n === made ? now : null
   const current = item.n == null || item.n === now || edited != null
   const exportable = useStore(s => s.settings.features?.documents?.export !== false) && current && !!doc && exportsOf(doc).length > 0
   const changes = useRunChangeCount(item.id, OUTCOME[outcome].countsChanges ? item.n : null)
@@ -139,7 +139,7 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
         </CardHead>
         {refused && <p className="ses-end-refused" role="alert">{refused}</p>}
         {current && doc && <Preview doc={doc} />}
-        {item.checks && <Checks checks={item.checks} />}
+        {item.checks && <Checks checks={item.checks} version={edited == null ? null : item.n} />}
         {item.proposals && item.n != null && <ProposedIssues document={item.id} n={item.n} proposals={item.proposals} />}
       </article>
       {why && <Button size="sm" kind="ghost" className="ses-doc-act" onClick={compare}>Compare with the current text</Button>}

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import type { SourcePlace } from '../../../../shared/index.ts'
-import { choose, placeAgain, type Known } from './choose.ts'
+import { answerFor, choose, placeAgain, type Known } from './choose.ts'
 import type { StartInput } from './index.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, repositoryOf } from './read.ts'
 import { FACTORY_CHARS } from './store.ts'
@@ -15,8 +15,10 @@ const account = (over: object = {}) => ({ agent: 'claude', method: 'claude.ai', 
 const place = (machine: string, state: SourcePlace['state']): SourcePlace => ({ source: 'mine', own: `${machine}/claude`, agent: 'claude', label: 'm', machine, machineName: machine, owner: 'me', state, on: true, shares: false })
 const WITH = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }]
 
+const noHubs = { left: new Map<string, string>(), guests: () => false, ended: () => false }
+
 const known = (desk: SourcePlace['state'], laptop: SourcePlace['state']): Known => ({
-  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), left: new Map(), guests: () => false, ended: () => false, held: () => null,
+  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), ...noHubs, forComputers: () => noHubs, held: () => null,
   computers: [{ id: 'Desk', name: 'Desk', owner: 'me', state: desk === 'offline' ? 'offline' : 'ready', repositories: [] }, { id: 'Laptop', name: 'Laptop', owner: 'me', state: 'ready', repositories: [REPO] }],
 })
 
@@ -45,7 +47,7 @@ async function bench(router = true) {
   const project = (repository: string | null = REPO) => put('projects', 'portal', { name: 'Portal', repository })
   const usual = (on: Paired) => put('settings', 'computer', { agent: 'claude', models: {}, machine: on.machineId })
   let n = 0
-  const ask = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { sessionId: 'talk', requestId: `req-${++n}`, message: `Question ${n}`, factory: { record: null }, projectId: 'portal', ...more })
+  const ask = (more: Partial<StartInput> = {}) => s.runs.start(person.accountId, { startedBy: person.accountId, sessionId: 'talk', requestId: `req-${++n}`, message: `Question ${n}`, factory: { record: null }, projectId: 'portal', ...more })
   const end = async (on: Paired, spec: { id: string; leaseToken: string }, read: object | null = { repository: REPO, commit: COMMIT }) =>
     assert.equal((await s.report(on.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: `agent-session-${on.machineId.slice(-6).toLowerCase()}`, ...(read && { read }) }, { seq: 2, type: 'done', text: `Answer ${n}` }])).status, 200)
   const readOf = async (id: Parameters<typeof s.runs.get>[1]) => (await s.runs.get(person.accountId, id))?.read
@@ -339,4 +341,73 @@ test('only a Factory chat has a limit: a long prompt anywhere else keeps every w
   const [inside] = await s.claim(laptop)
   assert.match(inside!.prompt, /Cut here, because it is too long for one message/)
   assert.ok(inside!.prompt.length < FACTORY_CHARS + 10_000)
+})
+
+test('waiting builds and conversations use the starter’s hub names', () => {
+  const source = 'claude/hub/guest_anna'
+  const facts = known('ready', 'ready')
+  const all = { ...facts, left: new Map([[source, 'Mira’s hub']]), computers: facts.computers.map(c => c.id === 'Desk' ? { ...c, owner: 'other' } : c) }
+  const bound = { agent: 'claude' as const, source, only: 'Laptop', prefer: null, repository: REPO, lent: false }
+  for (const kind of ['build', 'test', 'chat', 'thread', 'message', 'document', 'factory_chat'] as const) {
+    const waiting = placeAgain(kind, bound, 'me', all).waiting
+    assert.ok(waiting)
+    assert.equal(waiting.cause, 'source_gone')
+    assert.doesNotMatch(waiting.text, /Mira|guest_anna/)
+  }
+})
+
+test('a chat preview uses the starter’s computers for both the setting and the waiting message', () => {
+  const source = 'claude/hub/guest_anna'
+  const earlier = { source, agent: 'claude' as const, machine: null, model: null }
+  const facts = known('ready', 'ready')
+  const computers = facts.computers.map(c => ({ ...c, owner: c.id }))
+  const places = facts.places.map(p => ({ ...p, owner: p.machine }))
+  for (const starter of ['Desk', 'Laptop']) {
+    const all = {
+      ...facts, computers, places, settings: { routes: { chat: earlier } },
+      left: new Map([[source, 'Mira’s hub']]),
+      forComputers(ids: ReadonlySet<string>) {
+        assert.deepEqual([...ids], [starter])
+        return { ...noHubs, ended: (key: string | null) => key === source }
+      },
+    }
+    const ask = { kind: 'chat' as const, starter }
+    assert.equal(answerFor(ask, all).chosen?.source, 'mine')
+    const { waiting } = answerFor({ ...ask, earlier }, all)
+    assert.equal(waiting?.cause, 'source_gone')
+    assert.doesNotMatch(waiting!.text, /Mira/)
+  }
+})
+
+const waitingComputer = (owner: string, status: 'ready' | 'offline' | 'paused') => ({ id: owner, owner, name: owner, state: status, repositories: [] })
+
+for (const [state, cause, text] of [
+  [null, 'no_computer', 'No computer is connected yet. Connect one in Router, and the work begins.'],
+  ['offline', 'all_offline', 'None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.'],
+  ['paused', 'all_paused', 'Your online computers are paused. Resume one in Router, and the work begins.'],
+] as const) for (const colleague of [false, true]) test(`a waiting message goes by the starter’s own computers (${state ?? 'none'}, ${colleague ? 'with a colleague' : 'alone'})`, () => {
+  const computers = state ? [waitingComputer('me', state)] : []
+  if (colleague) computers.push(waitingComputer('other', state === 'offline' ? 'paused' : 'ready'))
+  const facts = { ...known('offline', 'ready'), computers, places: [], settings: null }
+  const ask = { kind: 'chat' as const, starter: 'me' }
+  const bound = { agent: 'claude' as const, source: null, only: null, prefer: null, repository: null, lent: false }
+  const preview = answerFor(ask, facts)
+  if (!state && colleague) {
+    assert.equal(preview.refused?.reason, 'not_your_source')
+    assert.throws(() => choose(ask, facts), { code: 'not_your_source' })
+  } else {
+    assert.deepEqual(choose(ask, facts).waiting, { cause, text })
+    assert.deepEqual(preview.waiting, { cause, text })
+  }
+  if (state) {
+    const hand = { ...ask, byHand: true, pick: { agent: 'claude' as const } }
+    assert.deepEqual(choose(hand, facts).waiting, { cause, text })
+    assert.deepEqual(answerFor(hand, facts).waiting, { cause, text })
+    const build = { ...hand, kind: 'build' as const }
+    const message = text.replace('Router', 'Settings, Computers')
+    assert.throws(() => choose(build, facts), { code: 'cannot_start', message })
+    const refusal = answerFor(build, facts).refused
+    assert.deepEqual([refusal?.reason, refusal?.text], ['cannot_start', message])
+  }
+  assert.deepEqual(placeAgain('chat', bound, 'me', facts).waiting, { cause, text })
 })

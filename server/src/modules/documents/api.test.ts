@@ -311,7 +311,7 @@ test('a result is applied when only the record changed while Legan worked: a fie
   await s.newDocument(browser, 'doc-1', { title: 'Bản ghi nhớ', body: BODY, template: 'legal-memo', fields: { to: '' } })
   await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch', body: [], slides: SLIDES })
   for (const [id, data] of [
-    ['doc-1', { fields: { to: 'Công ty Bình Minh' } }],
+    ['doc-1', { fields: { to: 'Công ty Mây Đồng' } }],
     ['doc-1', { issue: 'MKT-9' }],
     ['doc-1', { viewed: { [browser.accountId]: '2026-12-18T08:00:00.000Z' } }],
     ['doc-1', { title: 'Bản ghi nhớ pháp lý' }],
@@ -932,6 +932,18 @@ test('a document and an older version of it export as PDF, with their own words,
   const refused = await s.call(browser, 'GET', '/api/documents/doc-2/export?format=pdf')
   assert.deepEqual([refused.status, await refused.json()], [422, { error: { code: 'pdf_letters', message: 'No PDF for Chinese' } }])
   assert.equal((await s.call(browser, 'GET', '/api/documents/doc-2/export')).status, 200)
+})
+
+test('an older version with too many table cells is refused as a PDF even after the table is removed', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const rows = Array.from({ length: 401 }, () => Array.from({ length: 50 }, () => '1'))
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: [{ type: 'table', id: 't', rows }] })
+  await s.save(browser, 'doc-1', { requestId: 'save-1', baseRev: 1, body: TAB_A, newVersion: true })
+  assert.equal((await s.call(browser, 'GET', '/api/documents/doc-1/export?format=pdf')).status, 200)
+  await assert.rejects(s.documents.exportFor(browser.accountId, 'doc-1', 1, undefined, 'pdf'), {
+    status: 422, code: 'document_too_large', message: 'This document is too large to download. Split it into two documents.',
+  })
 })
 
 test('a document with an unusual page or title gives a PDF, and one that is too large is refused in words', { timeout: 60_000 }, async () => {

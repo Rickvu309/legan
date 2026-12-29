@@ -86,12 +86,15 @@ const TIDY = `chmod -R u+rwX . ; rm -rf .git/${AGENT_HOME} && git clean -ffdqX`
 
 async function tidy(dir, contained, saved) {
   const [code, own, temp, ownHome] = ['code', 'git', 'tmp', 'home'].map(name => join(dir, name))
-  if (!saved && [code, own, temp, ownHome].every(isFolder)) {
-    const env = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_DIR: own, GIT_WORK_TREE: code }
-    await capture(contained(TIDY, { folder: code, temp, ownHome, writes: [own], env }), { timeout: TIDY_MS, signal: new AbortController().signal })
+  try {
+    if (!saved && [code, own, temp, ownHome].every(isFolder)) {
+      const env = { GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_DIR: own, GIT_WORK_TREE: code }
+      await capture(contained(TIDY, { folder: code, temp, ownHome, writes: [own], env }), { timeout: TIDY_MS, signal: new AbortController().signal })
+    }
+  } finally {
+    const copies = readdirSync(dir).filter(name => /^(?:aside-.*|keeping|kept|tmp|home)$/.test(name) || (saved && name === 'code'))
+    for (const name of copies) await removeTree(join(dir, name))
   }
-  const copies = readdirSync(dir).filter(name => /^(?:aside-.*|keeping|kept|tmp|home)$/.test(name) || (saved && name === 'code'))
-  for (const name of copies) await removeTree(join(dir, name))
 }
 
 export function keptFor(kept, dir) {

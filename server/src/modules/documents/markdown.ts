@@ -8,7 +8,8 @@ import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
 import { nfc } from '../../platform/whole.ts'
 import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
-import { LIMITS, problem, problemsOf, type Block, type DocumentBody, type Result } from './model.ts'
+import { itemLimit, LIMITS, MAX_PROBLEMS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
+import { readReportChart, REPORT_CHART, reportChartIn, reportChartTable, writeReportChart } from './reportChart.ts'
 import { DocumentBodySchema } from './schemas.ts'
 import { underlinedHeadings } from './underline.ts'
 
@@ -26,6 +27,7 @@ type Draft = Block extends infer B ? (B extends Block ? Omit<B, 'id' | 'by'> : n
 export type MarkdownToBlocksOptions = {
   previous?: DocumentBody
   newBlockId?: () => string
+  reportCharts?: boolean
   by?: string
 }
 
@@ -120,16 +122,33 @@ export function pastLimit(lines: readonly string[], first = 0): Refusal | null {
   return found
 }
 
-function guard(markdown: string): string | null {
-  if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`
+function certainBlocks(lines: readonly string[]): number {
+  let count = 0
+  let boundary = true
+  let inList = false
+  for (const line of lines) {
+    if (/<|`{3}|~{3}/.test(line)) break
+    const root: boolean = (boundary || inList) && /^[-+*] \p{L}/u.test(line)
+    const child: boolean = inList && /^  [-+*] \p{L}/u.test(line)
+    inList = root || child
+    if (inList || (boundary && /^\p{L}/u.test(line))) count++
+    boundary = line === ''
+  }
+  return count
+}
+
+function guard(markdown: string): Problem | null {
+  if (Buffer.byteLength(markdown, 'utf8') > LIMITS.markdownBytes) return problem('report.md', `is larger than ${LIMITS.markdownBytes / 1_000_000} MB`)
   const lines = markdown.split('\n')
   const nested = nestedTooDeep(lines)
   const readable = nested ? lines.slice(0, nested.line) : lines
   const found = pastLimit(readable) ?? nested
-  return found && `line ${found.line + 1} ${found.says}`
+  if (found) return problem('report.md', `line ${found.line + 1} ${found.says}`)
+  if (certainBlocks(lines) > LIMITS.blocks) return { path: [], where: 'document', message: `document ${itemLimit(LIMITS.blocks)}` }
+  return null
 }
 
-type Walk = { src: string; defs: Map<string, string>; out: Draft[] }
+type Walk = { src: string; defs: Map<string, string>; out: Draft[]; misplaced?: string }
 
 function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
   const runs: Run[] = []
@@ -157,7 +176,7 @@ function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
         for (const c of node.children) visit(c, href ? { ...marks, href } : marks)
         return
       }
-      case 'image': case 'imageReference': pushRun(runs, node.alt ?? '', withHtml()); return
+      case 'image': case 'imageReference': if (node.type === 'image' && pictureOf(node)) walk.misplaced ??= node.url; pushRun(runs, node.alt ?? '', withHtml()); return
       case 'html': {
         const m = /^<(\/?)([a-zA-Z][a-zA-Z0-9]*)(?![a-zA-Z0-9])([^>]*)>$/.exec(node.value.trim())
         if (!m) return
@@ -181,6 +200,15 @@ const CALLOUT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i
 function startsUnescaped(node: Nodes, walk: Walk, char: string): boolean {
   const at = node.position?.start.offset
   return at !== undefined && walk.src[at] === char
+}
+
+const PICTURE = /^picture:(.+)$/
+
+const oneLine = (alt: string) => nfc(withoutControls(alt)).replace(/\s+/g, ' ').trim()
+
+function pictureOf(node: PhrasingContent): Extract<Draft, { type: 'picture' }> | null {
+  const file = node.type === 'image' ? PICTURE.exec(node.url)?.[1] : undefined
+  return file && node.type === 'image' ? { type: 'picture', file, alt: oneLine(node.alt ?? ''), width: 0, height: 0 } : null
 }
 
 function legan(node: Paragraph): Draft | null {
@@ -214,7 +242,22 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
     case 'paragraph': {
       const link = as ? null : legan(node)
       if (link) { push(link); return }
-      push({ type: as?.type ?? 'p', ...inlineFields(phrasing(node.children, walk)) })
+      let words: PhrasingContent[] = []
+      const flush = () => {
+        const runs = phrasing(words, walk)
+        if (words.length === node.children.length || textOf(runs).trim()) push({ type: as?.type ?? 'p', ...inlineFields(runs) })
+        words = []
+      }
+      for (const child of node.children) {
+        const picture = pictureOf(child)
+        if (!picture) {
+          words.push(child)
+          continue
+        }
+        flush()
+        push(picture)
+      }
+      if (words.length) flush()
       return
     }
     case 'html': {
@@ -286,14 +329,31 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   if (typeof markdown !== 'string') return { ok: false, problems: [problem('report.md', 'must be text')] }
   const source = nfc(withoutControls(markdown.replace(/\r\n?/g, '\n')))
   const refused = guard(source)
-  if (refused) return { ok: false, problems: [problem('report.md', refused)] }
+  if (refused) return { ok: false, problems: [refused] }
   const tree = parseTree(source)
   const defs = new Map<string, string>()
   for (const node of tree.children) if (node.type === 'definition') defs.set((node as Definition).identifier.toLowerCase(), (node as Definition).url)
   const walk: Walk = { src: source, defs, out: [] }
-  for (const node of tree.children) flow(node, walk, null)
+  const misread: Problem[] = []
+  for (const node of tree.children) {
+    if (!options.reportCharts || node.type !== 'code' || node.lang !== REPORT_CHART) { flow(node, walk, null); continue }
+    const chart = readReportChart(node.value)
+    if (!chart.success) misread.push(...problemsOf(chart.error, 'block', [walk.out.length]))
+    walk.out.push(chart.success ? { type: 'table', ...reportChartTable(chart.data) } : { type: 'code', text: node.value })
+  }
+  if (misread.length) return { ok: false, problems: misread.slice(0, MAX_PROBLEMS) }
+
+  if (walk.misplaced) return { ok: false, problems: [problem(walk.misplaced, 'stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it')] }
 
   const previous = options.previous ?? []
+  const pictures = previous.filter(b => b.type === 'picture')
+  for (const [at, draft] of walk.out.entries()) {
+    if (draft.type !== 'picture') continue
+    const known = pictures.findIndex(b => b.file === draft.file)
+    const [kept] = known < 0 ? [] : pictures.splice(known, 1)
+    if (!kept) return { ok: false, problems: [problem(`picture:${draft.file}`, 'is not in the text you were given, or is there fewer times. You can keep, move or remove a picture that is there, but only a person can add one')] }
+    walk.out[at] = { ...draft, width: kept.width, height: kept.height }
+  }
   const pool = new Map<string, Block[]>()
   for (const b of previous) {
     const key = contentKey(b)
@@ -320,7 +380,8 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
 function canonical(b: Draft): Draft {
   switch (b.type) {
     case 'code': return { type: 'code', text: b.text }
-    case 'table': return { type: 'table', ...tableFields(tableRuns(b)) }
+    case 'table': return { type: 'table', ...(reportChartIn(b) && { chartKind: b.chartKind }), ...tableFields(tableRuns(b)) }
+    case 'picture': return { type: 'picture', file: b.file, alt: oneLine(b.alt), width: 0, height: 0 }
     case 'issue': case 'doc': return { type: b.type, ref: b.ref }
     case 'h': return { type: 'h', ...(b.level === 1 || b.level === 3 ? { level: b.level } : {}), ...inlineFields(blockRuns(b)) }
     case 'check': return { type: 'check', done: b.done, ...inlineFields(blockRuns(b)) }
@@ -434,10 +495,13 @@ function serialize(b: Draft, number: number, inline: (runs: Run[]) => string): s
       return `${fence}\n${text}${text ? '\n' : ''}${fence}`
     }
     case 'table': {
+      const chart = reportChartIn(b)
+      if (chart) return writeReportChart(chart)
       const [head = [], ...body] = tableRuns(b)
       const line = (row: Run[][]) => `| ${row.map(runs => tableCell(inline(runs))).join(' | ')} |`
       return [line(head), `|${head.map(() => ' --- ').join('|')}|`, ...body.map(line)].join('\n')
     }
+    case 'picture': return `![${escapeText(b.alt, { start: true, end: true })}](picture:${destination(b.file)})`
     case 'issue': case 'doc':
       return `[${escapeText(b.ref, { start: true, end: true })}](legan:${b.type}/${encodeURIComponent(b.ref)})`
   }
@@ -462,8 +526,8 @@ function cleanText<T extends { text: string; html?: string | undefined }>(b: T):
 }
 
 function cleanDraft(b: Draft): Draft {
-  if (b.type === 'table') return { type: 'table', ...tableFields(tableRuns(b).map(row => row.map(cleanRuns))) }
-  if (b.type === 'issue' || b.type === 'doc' || b.type === 'code') return b
+  if (b.type === 'table') return { type: 'table', ...(b.chartKind && { chartKind: b.chartKind }), ...tableFields(tableRuns(b).map(row => row.map(cleanRuns))) }
+  if (b.type === 'issue' || b.type === 'doc' || b.type === 'picture' || b.type === 'code') return b
   return cleanText(b)
 }
 
@@ -477,7 +541,7 @@ export function blocksToMarkdown(body: DocumentBody): string {
     number = block.type === 'ol' ? number + 1 : 0
     const want = canonical(cleanDraft(block as Draft))
     let md = serialize(want, number, inlineMarkdown)
-    if (!roundTrips(md, want)) md = serialize(want, number, inlineHtml)
+    if (!(want.type === 'table' && want.chartKind) && !roundTrips(md, want)) md = serialize(want, number, inlineHtml)
     const sameList = prev && ((bullet(prev.type) && bullet(block.type)) || (prev.type === 'ol' && block.type === 'ol'))
     out.push(i === 0 ? md : (sameList ? '\n' : '\n\n') + md)
   })

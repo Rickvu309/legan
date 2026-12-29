@@ -1,6 +1,6 @@
 import { AlignmentType, BorderStyle, LineRuleType, Paragraph, Table, TableBorders, TableCell, TableLayoutType, TableRow, TextRun, WidthType } from 'docx'
 import type { HouseLook, LayoutNumbering, PageNumbering, TemplateFormats } from '../../../../shared/index.ts'
-import { nfc } from '../../platform/whole.ts'
+import { cut, nfc } from '../../platform/whole.ts'
 import { MEMO_WORDS, type DocumentLanguage } from './documentLanguage.ts'
 import { withoutControls } from './inline.ts'
 
@@ -58,7 +58,7 @@ const num = (value: unknown, fallback: number, min: number, max: number) =>
 export function pageFormat(value: unknown): PageFormat {
   const f = value && typeof value === 'object' ? (value as Record<string, unknown>) : {}
   const m = f['margins'] && typeof f['margins'] === 'object' ? (f['margins'] as Record<string, unknown>) : {}
-  const font = typeof f['font'] === 'string' ? clean(f['font']).trim().slice(0, 64) : ''
+  const font = typeof f['font'] === 'string' ? cut(clean(f['font']).trim(), 64) : ''
   const margin = (k: keyof PageFormat['margins']) => num(m[k], BLANK_FORMAT.margins[k], 0, 100)
   const format: PageFormat = {
     width: num(f['width'], BLANK_FORMAT.width, 50, 1000),

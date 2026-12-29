@@ -104,6 +104,11 @@ export function usedView({ machine, name, state, limited }: HubUse, computers: r
   return { ...about, state, tone: 'review', label: 'Online', line: `${computer} uses it.` }
 }
 
+export function usedRows(uses: readonly HubUse[], computers: readonly Known[], now = new Date()): (UsedView & { machine: string; by: string | null })[] {
+  const views = uses.map(use => ({ machine: use.machine, ...usedView(use, computers, now) }))
+  return views.map(view => ({ ...view, by: views.some(other => other !== view && other.title === view.title) ? view.computer : null }))
+}
+
 export function offersOf(forms: readonly HubServes[]): string | null {
   const kinds = new Set(forms.filter(({ form }) => form === 'anthropic').map(({ kind }) => kind))
   return !kinds.size ? null : kinds.size > 1 ? 'API key and local model' : kinds.has('key') ? 'API key' : 'Local model'
@@ -161,6 +166,8 @@ const KEY_ENDS = 'ends as soon as the hub next hears from Legan. The hub finishe
 export const STOPPING = `Its key ${KEY_ENDS}`
 
 export const REMOVING = `Their key ${KEY_ENDS} To let them in again, send a new code.`
+
+export const UNNAMING = 'The name leaves Legan’s counts for the access that has ended. Earlier versions of the hub’s entry in your account still hold it, and the hub’s own files on its computer can hold it too. The counts stay. This can’t be undone. If this person joins the hub again, the counts can show their name again.'
 
 export function removalText(id: string, hubs: readonly Hub[], uses: readonly HubUse[] = []): string | null {
   const guest = uses.find(({ machine, state }) => machine === id && state !== 'refused')

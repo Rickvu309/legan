@@ -6,40 +6,19 @@ import { getState, uid, update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { projectStatus } from './common.tsx'
+import { excerpt, quoted } from './excerpt.ts'
 import { ownerNotice } from './ownerNotice.ts'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
 
 const NONE: Ask[] = []
 
-const RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFC]/
-const inItsOwnDirection = (text: string) => (RIGHT_TO_LEFT.test(text) ? `\u2068${text}\u2069` : text)
-const quoted = (text: unknown) => `“${inItsOwnDirection(String(text ?? '').trim()) || 'Untitled'}”`
 const nameOf = ({ mine, theirs, record }: Ask) => {
   const name = theirs?.['title'] ?? theirs?.['name'] ?? mine['title'] ?? mine['name']
   return name ? quoted(name) : record
 }
 const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee' }
 const fieldsOf = (ask: Ask) => Object.keys(ask.mine).filter(field => field in FIELDS)
-
-const SHOWN = 140
-const BEFORE = 40
-
-const whole = (text: string, at: number) => (/[\uDC00-\uDFFF]/.test(text[at] ?? '') ? at - 1 : at)
-
-function excerpt(value: unknown, other: unknown): string {
-  const [text, against] = [value, other].map(one => String(one ?? '').replace(/\s+/g, ' ').trim()) as [string, string]
-  if (!text) return 'empty'
-  if (text.length <= SHOWN) return quoted(text)
-  let differs = 0
-  while (differs < text.length && text[differs] === against[differs]) differs++
-  const from = Math.max(0, Math.min(differs - BEFORE, text.length - SHOWN))
-  const word = text.indexOf(' ', from) + 1
-  const start = !from ? 0 : word && word <= differs ? word : whole(text, from)
-  const space = text.lastIndexOf(' ', start + SHOWN)
-  const end = start + SHOWN >= text.length ? text.length : space > Math.max(differs, start + BEFORE) ? space : whole(text, start + SHOWN)
-  return quoted(`${start ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`)
-}
 
 function valueOf(ask: Ask, field: string, value: unknown, other: unknown): string {
   if (field === 'description') return excerpt(value, other)

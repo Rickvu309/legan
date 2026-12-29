@@ -23,9 +23,9 @@ const runLook = async (jobs: Jobs, every = LOOK_EVERY_MS) => {
 
 export const orderIn = ({ work }: RunSpec): string | null => (work && 'order' in work ? work.order : null)
 
-export async function setupPresses() {
+export async function setupPresses(platformOptions: Pick<TestPlatformOptions, 'limitHold' | 'hub'> = {}) {
   const jobs: Jobs = []
-  const s = await setupDeliveries({ platform: collect(jobs) })
+  const s = await setupDeliveries({ platform: { ...collect(jobs), ...platformOptions } })
   let asked = 0
   const next = (what: string) => `${what}-${++asked}`
   const post = <T>(path: string, body: Record<string, unknown> = {}, who: TestSignIn = s.person) => s.settle(s.call<T>(who, 'POST', path, { requestId: next('ask'), ...body }))
@@ -70,9 +70,9 @@ export async function setupPresses() {
     s.platform.clock.advance(60_000)
     await s.desk.claim()
   }
-  const secondServer = async () => {
+  const secondServer = async (options: Pick<TestPlatformOptions, 'limitHold'> = {}) => {
     const others: Jobs = []
-    const other = await setup(undefined, { ...collect(others), database: s.platform.database })
+    const other = await setup(undefined, { ...collect(others), ...options, database: s.platform.database })
     other.mayBuild(s.person, true)
     return { ...other, look: () => runLook(others) }
   }

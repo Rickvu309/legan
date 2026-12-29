@@ -36,7 +36,7 @@ async function world({ signedIn = true, lends = false } = {}) {
   }
   let n = 0
   const start = (pick: SourcePick | null, used: string, sessionId = `test-run-${++n}`) => s.runs.start(s.person.accountId, {
-    sessionId, requestId: `test-${++n}`, message: 'Test attempt 1', prompt: 'Choose commands.', pick, machineId: builder.machineId,
+    startedBy: s.person.accountId, sessionId, requestId: `test-${++n}`, message: 'Test attempt 1', prompt: 'Choose commands.', pick, machineId: builder.machineId,
     work: { action: 'test', order: 'wo-1', key: 'WO-1', attempt: 1, testRun: `run-${n}`, repository: REPO, commit: 'b'.repeat(40), cases: ['case-1'], account: used, proxy: null },
   })
   const placedOn = async (id: string) => (await s.platform.db.query<{ machine_id: string }>('select machine_id from runs_runs where id = $1', [id])).rows[0]?.machine_id

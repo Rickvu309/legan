@@ -35,6 +35,31 @@ export const TEST_CONNECT_MS = 30_000
 
 export const NO_MIGRATIONS: URL = new URL('../fixtures/no-migrations/', import.meta.url)
 
+type WaitOptions = { during?: Promise<unknown>; seen?: () => string; intervalMs?: number; timeoutMs?: number }
+
+export function waitFor<T>(what: string, work: Promise<T>, options?: WaitOptions): Promise<T>
+export function waitFor(what: string, check: () => boolean | Promise<boolean>, options?: WaitOptions): Promise<void>
+export async function waitFor<T>(what: string, work: Promise<T> | (() => boolean | Promise<boolean>), { during, seen, intervalMs = 10, timeoutMs = 30_000 }: WaitOptions = {}): Promise<T | void> {
+  const stop = Promise.withResolvers<never>()
+  const failure = (why: string, cause?: unknown) => new Error(`${why} waiting for ${what}${seen ? `. Saw: ${seen()}` : ''}`, { cause })
+  const timer = setTimeout(() => stop.reject(failure('Timed out')), timeoutMs)
+  during?.then(() => stop.reject(failure('Work ended while')), error => stop.reject(failure('Work failed while', error)))
+  let done = false
+  const look = async (check: () => boolean | Promise<boolean>) => {
+    for (;;) {
+      if (done) return
+      if (await check() || done) return
+      await new Promise<void>(resolve => setTimeout(resolve, intervalMs))
+    }
+  }
+  try {
+    return await Promise.race([typeof work === 'function' ? look(work) : work, stop.promise])
+  } finally {
+    done = true
+    clearTimeout(timer)
+  }
+}
+
 export type TestPlatform = Platform & {
   clock: FixedClock
   mail: MemoryMail
@@ -262,7 +287,9 @@ function release() {
 
 const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']> }
+const checkKey = (topic: string, key: string) => assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
+
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; limitHold?: ReadonlySet<string> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -301,6 +328,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     ownOrigins: [TEST_SITE_ORIGIN, ...Object.values(apps)],
     ...options.addresses,
     factoryBuilders: builders,
+    factoryLimitHold: options.limitHold ?? new Set(),
     windowsTries,
     filesDir: mkdtempSync(join(tmpdir(), 'legan-files-')),
     logLevel: 'debug',
@@ -337,8 +365,12 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
   const outbox: typeof real = {
     ...real,
     add(tx, topic, key, payload) {
-      assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
+      checkKey(topic, key)
       return real.add(tx, topic, key, payload)
+    },
+    addAll(tx, topic, messages) {
+      for (const { key } of messages) checkKey(topic, key)
+      return real.addAll(tx, topic, messages)
     },
   }
   const shutdown = new AbortController()
@@ -420,6 +452,7 @@ export async function testApp(modules: readonly Module[], options: TestPlatformO
     throw error
   }
 }
+export { s3FileStore } from '../files.ts'
 export { cutOff, holdBack, isOutboxClaim, outboxMessages, outboxTries } from './outbox.ts'
 export { outboxState } from './pipeline-state.ts'
 export { secondIn } from './secondIn.ts'

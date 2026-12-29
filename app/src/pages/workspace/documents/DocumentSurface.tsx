@@ -16,6 +16,7 @@ import { available } from '../../../lib/available.ts'
 import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.ts'
 import { Editor, newBlock } from './Editor.tsx'
+import { createLiveHeadings } from './liveHeadings.ts'
 import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
 import { DocHistory } from './DocHistory.tsx'
 import { EditNotice } from './EditNotice.tsx'
@@ -268,8 +269,10 @@ function useOneRow(anchor: RefObject<HTMLElement | null>, shown: string, steps: 
     resize.observe(bar)
     const change = new MutationObserver(later)
     change.observe(bar, { childList: true, subtree: true, characterData: true })
+    document.fonts.addEventListener('loadingdone', later)
     return () => {
       cancelAnimationFrame(frame)
+      document.fonts.removeEventListener('loadingdone', later)
       resize.disconnect()
       change.disconnect()
       delete bar.dataset['fit']
@@ -380,11 +383,12 @@ function DocMeta({ doc, readOnly, onHistory, onOpenPage }: { doc: Doc; readOnly:
   const pop = usePopover<HTMLButtonElement>()
   const open = (path: string) => (e: ReactMouseEvent) => { pop.close(); openLink(path, onOpenPage)(e) }
   const people = useStore(s => s.people)
+  const workspace = useStore(s => s.workspace)
   const me = useStore(s => s.session.me)
   useMinuteClock()
   const last = doc.revisions?.[0]
-  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me)
-  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me)
+  const { person: owner, name: ownerName } = personOf(ownerIdOf(doc), people, me, workspace)
+  const { person: editor, name: editorName } = personOf(editorIdOf(doc), people, me, workspace)
   const editedAt = doc.touched ? `${updatedDay(doc)}, ${doc.saved || timeNow()}` : last ? last.date.replace(/, \d{4}$/, '') + (last.time ? ', ' + last.time : '') : editedWhen(doc)
   const when = updatedAgo(doc)
   return (
@@ -531,6 +535,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const timer = useRef<ReturnType<typeof setTimeout> | number>(0)
   const since = useRef(0)
   const shown = useRef<Block[] | null | undefined>(doc ? doc.body : null)
+  const [headings] = useState(() => createLiveHeadings(doc?.body))
 
   const ensure = (t: string, body: Block[]) => {
     if (idRef.current) return idRef.current
@@ -564,6 +569,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     if (!pending.current) since.current = Date.now()
     pending.current = body
     shown.current = body
+    headings.show(body)
     clearTimeout(timer.current)
     timer.current = setTimeout(flush, Math.min(HAND_OVER_AFTER_PAUSE, Math.max(0, since.current + HAND_OVER_WITHIN - Date.now())))
   }
@@ -598,6 +604,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   const [incoming, setIncoming] = useState<Block[] | null | undefined>(null)
   useLayoutEffect(() => {
     if (!doc || pending.current) return
+    headings.show(doc.body)
     if (shown.current === null || same(shown.current, doc.body)) { shown.current = doc.body; return }
     setIncoming(doc.body)
   }, [doc?.body]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -633,7 +640,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   latest.current = flush
   useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, addPage }
+  return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, headings, addPage }
 }
 
 function useRunMarks(doc: ShownDoc | undefined, busy: boolean) {
@@ -858,7 +865,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 {titleNotice}
-                <div className="ws-doc-metarow"><DocMeta doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
+                <div className={'ws-doc-metarow' + (review.lead ? ' is-led' : '')}><DocMeta doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
                 {painting && painting.status !== 'ready' ? <PaintedReading painting={painting} /> : <DeckReading slides={(review.shows as AnySlide[] | null) ?? slides!} title={doc!.title} onChange={readOnly || painting || review.shows ? undefined : slides => { touched(); setSlides(doc!.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />}
                 {review.layer}
@@ -929,7 +936,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
     bodyClassName: review.active ? 'scroll-fade ws-report-review' : '',
     body: (
       <>
-        {doc && <DocRail key={doc.id} ref={outlineRail} blocks={doc.body || []} root={docRoot} />}
+        {doc && <DocRail key={doc.id} ref={outlineRail} live={editing.headings} shown={review.shows as Block[] | null | undefined} root={docRoot} />}
         <div className={'ws-doc ws-report' + (review.active ? ' ws-reviewing' : '')} ref={docRoot} onKeyDown={leaveField}>
           <div className="ws-doc-col" ref={reviewCol}>
             <div className="ws-doc-titlerow">
@@ -937,7 +944,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); first.current?.querySelector<HTMLElement>('[contenteditable]')?.focus() } }} />
             </div>
             {titleNotice}
-            <div className="ws-doc-metarow">
+            <div className={'ws-doc-metarow' + (review.lead ? ' is-led' : '')}>
               {doc ? <DocByline doc={doc} home={home} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
               {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}

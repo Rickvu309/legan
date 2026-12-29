@@ -150,7 +150,7 @@ export async function outsideSetup() {
   const issue = async (id: string, more: Record<string, unknown> = {}) =>
     assert.equal((await s.sync(browser, [{ mutationId: `m-${id}-${randomUUID()}`, collection: 'issues', id, op: 'put', data: { title: `Work ${id}`, description: 'x', ...more } }]))[0]?.status, 'applied')
   const work = async (extra: Partial<Parameters<RunsHandle['start']>[1]>, result: Record<string, string> = REPORT) => {
-    const run = await s.runs.start(accountId, { sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Write a memo', ...extra })
+    const run = await s.runs.start(accountId, { startedBy: accountId, sessionId: `ses-${randomUUID()}`, agent: 'claude', message: 'Write a memo', ...extra })
     const spec = await runner.claim()
     await runner.finish(spec, result)
     return { run, spec }

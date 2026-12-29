@@ -23,12 +23,12 @@ export const APP_HEADERS = {
 
 export const appHeadersFraming = other => ({ ...APP_HEADERS, 'content-security-policy': `${APP_CSP}; frame-src 'self' ${other}` })
 
-export const keptHeaders = others => ({
+export const keptHeaders = (others, isNamed = false) => ({
   'content-security-policy': `default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${others}`,
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-robots-tag': 'noindex',
-  'cache-control': 'no-store',
+  'cache-control': isNamed ? 'private, max-age=3600' : 'no-store',
 })
 
 export const LOGIN_HEADERS = {
@@ -50,3 +50,5 @@ export const APP_HEADER_RULES = [
 ]
 
 export const EVERY_FILE = ['/*', Object.fromEntries(['x-content-type-options', 'referrer-policy', 'permissions-policy'].map(name => [name, APP_HEADERS[name]]))]
+
+export const KEPT_HEADER_NAMES = [...new Set(['content-type', ...Object.keys(keptHeaders('')), ...[EVERY_FILE, ...APP_HEADER_RULES].flatMap(([, rule]) => Object.keys(rule))])].sort()

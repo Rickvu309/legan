@@ -23,10 +23,9 @@ const except = (list: readonly unknown[], others: readonly unknown[]): unknown[]
 
 const named = (list: readonly unknown[]) => list.filter(one => typeof one === 'string')
 
-export const asksForMembers = ({ collection, op, data }: Mutation): boolean => op !== 'delete' && WITH_MEMBERS.includes(collection) && Array.isArray((data as Data | undefined)?.['members'])
+export const asksForMembers = ({ collection, op, data }: Mutation): boolean => op !== 'delete' && WITH_MEMBERS.includes(collection) && (Array.isArray(data?.['members']) || typeof data?.['lead'] === 'string')
 
-export async function withMembers(m: Mutation, { isLive, stored, past, left }: Known): Promise<{ m: Mutation; staysOut: boolean }> {
-  const now = membersIn(await stored())
+async function memberChanges(m: Mutation, now: readonly unknown[], { isLive, past }: Known) {
   const sent = membersIn(m.data)
   const saysChange = !!m.from && 'members' in m.from
   const before = membersIn(m.from)
@@ -34,9 +33,24 @@ export async function withMembers(m: Mutation, { isLive, stored, past, left }: K
   const added = named(except(wanted, now))
   const entering = isLive ? added : named(wanted)
   const returning = saysChange || !added.length ? [] : except(added, except(added, (await past()).flatMap(membersIn)))
-  const out = entering.length ? [...returning, ...await left(entering)] : []
+  return { wanted, entering, returning }
+}
+
+export async function withMembers(m: Mutation, known: Known): Promise<{ m: Mutation; staysOut: boolean }> {
+  const hasList = Array.isArray(m.data?.['members'])
+  const stored = known.isLive || hasList ? await known.stored() : null
+  const current = known.isLive ? stored?.['lead'] ?? null : null
+  const lead = m.data?.['lead']
+  const requested = typeof lead === 'string' && lead !== current ? lead : undefined
+  const list = hasList ? await memberChanges(m, membersIn(stored), known) : null
+  const entering = list?.entering ?? []
+  const people = requested === undefined ? entering : [...entering, requested]
+  const left = new Set(people.length ? await known.left(people) : [])
+  const corrected = requested !== undefined && left.has(requested) ? { ...m, data: { ...m.data, lead: current } } : m
+  if (!list) return { m: corrected, staysOut: false }
+  const out = [...list.returning, ...entering.filter(person => left.has(person))]
   const { members: _, ...from } = m.from ?? {}
-  return { m: { ...m, data: { ...m.data, members: except(wanted, out) }, ...(m.from && { from }) } as Mutation, staysOut: out.length > 0 }
+  return { m: { ...corrected, data: { ...corrected.data, members: except(list.wanted, out) }, ...(m.from && { from }) } as Mutation, staysOut: out.length > 0 }
 }
 
 export async function readLeft(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<ReadonlySet<string>> {
@@ -44,11 +58,15 @@ export async function readLeft(q: Queryable, accountId: AccountId, people: reado
   return new Set(rows.map(row => row.id))
 }
 
-export async function readWithout(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<{ collection: string; id: string; members: unknown[] }[]> {
-  const { rows } = await q.query<{ collection: string; id: string; members: unknown[] }>(
-    `select collection, id, data -> 'members' as members from workspace_records
-     where account_id = $1 and collection = any($2::text[]) and not deleted and jsonb_typeof(data -> 'members') = 'array' and data -> 'members' ?| $3::text[] order by collection, id`,
+export async function readWithout(q: Queryable, accountId: AccountId, people: readonly string[]): Promise<{ collection: string; id: string; data: { members?: unknown[]; lead?: null } }[]> {
+  const { rows } = await q.query<{ collection: string; id: string; members: unknown[] | null; led: boolean | null }>(
+    `select collection, id, members, led from (
+       select collection, id,
+         case when jsonb_typeof(data -> 'members') = 'array' and data -> 'members' ?| $3::text[] then data -> 'members' end as members,
+         jsonb_typeof(data -> 'lead') = 'string' and data ->> 'lead' = any($3::text[]) as led
+       from workspace_records where account_id = $1 and collection = any($2::text[]) and not deleted
+     ) as live where members is not null or led order by collection, id`,
     [accountId, WITH_MEMBERS, people],
   )
-  return rows.map(row => ({ ...row, members: except(row.members, people) }))
+  return rows.map(({ collection, id, members, led }) => ({ collection, id, data: { ...(members && { members: except(members, people) }), ...(led && { lead: null }) } }))
 }

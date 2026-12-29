@@ -55,7 +55,7 @@ interface PeekProps {
   width: number
   label?: string
   className: string
-  compact: boolean
+  size: 'compact' | 'wide'
   hasRail?: boolean
   onClose: () => void
   children?: ReactNode
@@ -154,7 +154,7 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
   }
 
   const drawer = hidden && peek && (
-    <Peek width={compact && navigation ? Math.max(width, 330) : width} label={label} className={className} compact={compact} hasRail={hasRail}
+    <Peek width={compact && navigation ? Math.max(width, 330) : width} label={label} className={className} size={compact ? 'compact' : 'wide'} hasRail={hasRail}
       onClose={() => setPeek(false)}>{children}</Peek>
   )
   if (compact) return drawer
@@ -179,7 +179,8 @@ function ResizableSidebar({ id, label, children, initial = SIDEBAR_SIZE.initial,
 
 const place = () => location.pathname + location.hash.split('?')[0]
 
-function Peek({ width, label, className, compact, hasRail, onClose, children }: PeekProps) {
+function Peek({ width, label, className, size, hasRail, onClose, children }: PeekProps) {
+  const compact = size === 'compact'
   const exit = useExit([[null, [{ opacity: 1 }, { opacity: 0 }]], ['.side-peek', [{ transform: 'translateX(0)' }, { transform: 'translateX(-12px)' }]]], DURATION.base) satisfies RefObject<HTMLDivElement | null>
   const ref = useRef<HTMLElement>(null)
   useLayer(ref, { modal: compact, onDismiss: onClose })

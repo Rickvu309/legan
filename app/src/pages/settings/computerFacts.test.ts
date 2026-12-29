@@ -23,6 +23,11 @@ test('with builds on, the line says what a work order needs', () => {
   assert.equal(line({ repos: null }), 'macOS 16.2, needs a Legan update before it can build')
 })
 
+test('a computer that may be an earlier one asks first, whatever else holds', () => {
+  const sameAs = { id: 'mach_b', lastSeenAt: '2027-01-14T09:12:00.000Z', holds: true, hub: false }
+  for (const more of [{}, { status: 'offline' as const }, { pausedAt: '2027-01-15T09:12:00.000Z' }]) assert.equal(line({ sameAs, ...more }), 'Is this the same computer?')
+})
+
 test('with builds off, the line never mentions repositories or work orders', () => {
   assert.equal(line({}, false, [account]), 'macOS 16.2, Claude Code and Codex ready')
   assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, { ...codex, problem: 'signed_out' }] }, false), 'Ubuntu 24.04, Claude Code ready, Codex not signed in')

@@ -74,6 +74,14 @@ export function leaveLine(order: WorkOrder): WorkOrder {
   return { ...order, line: null }
 }
 
+export function goOn(hold: string): void {
+  for (const { id, run, hold: own } of getState().workAttempts ?? []) {
+    if (own?.id !== hold) continue
+    patch('workAttempts', id, { hold: undefined })
+    patch('agentRuns', run, { queuedCause: null, queuedReason: null })
+  }
+}
+
 export function stopAll(project: string): StoppedAll {
   const own = ordersOf().filter(one => one.project === project)
   const inLine = own.filter(one => one.line)

@@ -7,6 +7,7 @@ export const SECRET_PATHS = [
   '.ssh', '.aws', '.azure', '.gnupg', '.kube', '.docker', '.okta', '.claude', '.claude.json', '.codex', '.netrc', '.npmrc', '.pypirc', '.pgpass',
   '.git-credentials', '.vault-token', '.terraformrc', '.terraform.d', '.config', '.cargo/credentials.toml', '.gem/credentials', '.local/share/keyrings', 'Library',
 ]
+const SECRET_FILES = new Set(['.claude.json', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.git-credentials', '.vault-token', '.terraformrc', '.cargo/credentials.toml', '.gem/credentials'])
 const TOOLS = [
   '.nvm', '.volta', '.fnm', '.local/share/fnm', '.asdf', '.local/share/mise/installs', '.local/share/mise/shims', '.pyenv', '.rbenv', '.rustup', '.cargo/bin', '.bun', '.deno',
   '.local/bin', '.local/share/uv/python', '.local/share/uv/tools', '.local/share/pipx/venvs', '.local/share/pnpm',
@@ -162,6 +163,11 @@ export function folderProblem(asked = null) {
 export function settingOf(path) {
   const setTo = name => process.env[name] && holds(landing(resolve(process.env[name])), landing(path))
   return KEEPS.map(([name]) => name).find(setTo) ?? null
+}
+
+export function linkAt(path) {
+  const place = [...SECRET_PATHS, '.legan'].find(name => both([join(homedir(), name)]).includes(path))
+  return place ? { place: `~/${place}`, isFolder: !SECRET_FILES.has(place) && Boolean(linkOf(join(homedir(), place))) } : null
 }
 
 const OWN_FILES = ['runner.json', 'hub', 'hub-use.json', 'hub-sessions', 'sources', 'unsent', 'runner-state.json', 'runner-runs', 'accounts.json', 'repos.json', OWN_KEY, SHARED_KEY]

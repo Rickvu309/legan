@@ -1,4 +1,5 @@
 import type { z } from 'zod'
+import type { PaintedChart } from '../../../../shared/index.ts'
 import { DeckSchema, DocumentBodySchema } from './schemas.ts'
 
 export { LIMITS } from './limits.ts'
@@ -18,7 +19,8 @@ export type Block =
   | { type: 'quote'; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'callout'; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'code'; id: string; text: string; by?: string | undefined }
-  | { type: 'table'; id: string; rows: string[][]; cellHtml?: (string | null)[][] | undefined; text?: '' | undefined; by?: string | undefined }
+  | { type: 'table'; id: string; chartKind?: PaintedChart['kind'] | undefined; rows: string[][]; cellHtml?: (string | null)[][] | undefined; text?: '' | undefined; by?: string | undefined }
+  | { type: 'picture'; id: string; file: string; alt: string; width: number; height: number; by?: string | undefined }
   | { type: 'issue'; id: string; ref: string; by?: string | undefined }
   | { type: 'doc'; id: string; ref: string; by?: string | undefined }
 export type BlockType = Block['type']
@@ -55,7 +57,9 @@ export type DeckFile = {
   }[]
 }
 
-const MAX_PROBLEMS = 20
+export const MAX_PROBLEMS = 20
+
+const CHART_PARTS: Readonly<Record<string, string>> = { categories: 'category', series: 'series', values: 'value' }
 
 function placeOf(path: (string | number)[], subject: 'block' | 'slide'): string {
   const parts: string[] = []
@@ -67,7 +71,8 @@ function placeOf(path: (string | number)[], subject: 'block' | 'slide'): string 
   for (; i < path.length; i++) {
     const key = path[i]
     const next = path[i + 1]
-    if (key === 'series' && typeof next === 'number') { field.push(`point ${next + 1}`); i++ }
+    const chartPart = subject === 'block' ? CHART_PARTS[String(key)] : key === 'series' ? 'point' : undefined
+    if (chartPart && typeof next === 'number') { field.push(`${chartPart} ${next + 1}`); i++ }
     else if (key === 'columns' && typeof next === 'number') { field.push(path[i - 1] === 'table' ? `heading ${next + 1}` : `column ${next + 1}`); i++ }
     else if (key === 'rows' && typeof next === 'number') {
       const cell = path[i + 2]
@@ -81,21 +86,23 @@ function placeOf(path: (string | number)[], subject: 'block' | 'slide'): string 
   return head && tail ? `${head}: ${tail}` : head || tail || (subject === 'slide' ? 'deck' : 'document')
 }
 
+export const itemLimit = (maximum: number | bigint) => `is too long: at most ${String(maximum)} items`
+
 function messageOf(issue: z.core.$ZodIssue): string {
   switch (issue.code) {
     case 'invalid_type': return `must be ${issue.expected === 'array' ? 'a list' : issue.expected === 'object' ? 'an object' : `a ${issue.expected}`}`
     case 'unrecognized_keys': return `has unknown field${issue.keys.length > 1 ? 's' : ''} ${issue.keys.map(k => `"${k}"`).join(', ')}`
     case 'too_small': return issue.origin === 'string' ? 'must not be empty' : `needs at least ${String(issue.minimum)} ${issue.origin === 'array' ? 'items' : ''}`.trim()
-    case 'too_big': return `is too long: at most ${String(issue.maximum)} ${issue.origin === 'string' ? 'characters' : issue.origin === 'array' ? 'items' : ''}`.trim()
+    case 'too_big': return issue.origin === 'array' ? itemLimit(issue.maximum) : `is too long: at most ${String(issue.maximum)} ${issue.origin === 'string' ? 'characters' : ''}`.trim()
     case 'invalid_value': return `must be one of ${issue.values.map(v => JSON.stringify(v)).join(', ')}`
     case 'invalid_union': return 'note' in issue && issue.note === 'No matching discriminator' ? 'has an unknown type' : 'is not valid'
     default: return issue.message
   }
 }
 
-export function problemsOf(error: z.ZodError, subject: 'block' | 'slide'): Problem[] {
+export function problemsOf(error: z.ZodError, subject: 'block' | 'slide', within: readonly number[] = []): Problem[] {
   return error.issues.slice(0, MAX_PROBLEMS).map(issue => {
-    const path = issue.path.map(p => (typeof p === 'symbol' ? String(p) : p))
+    const path = [...within, ...issue.path.map(p => (typeof p === 'symbol' ? String(p) : p))]
     const where = placeOf(path, subject)
     return { path, where, message: `${where} ${messageOf(issue)}`.replace(/^(slide \d+|block \d+) /, '$1: ') }
   })

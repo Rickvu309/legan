@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
-import { test } from 'node:test'
+import { after, test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { buildSite, KIT_URL } from '../scripts/build.mjs'
@@ -10,7 +10,30 @@ import { addressRows, productRows } from '../src/mdx/product-rows.mjs'
 import { readContent } from '../src/tree/tree.mjs'
 
 const dist = join(import.meta.dirname, '../dist')
+const savedDist = join(import.meta.dirname, '../.dist-build-test-saved')
 const waiting = readContent(join(import.meta.dirname, '../content')).filter(({ frontmatter }) => frontmatter?.waits)
+let reusedProductionDist = false
+
+after(() => {
+  if (existsSync(savedDist)) {
+    rmSync(dist, { recursive: true, force: true })
+    renameSync(savedDist, dist)
+  }
+})
+
+function currentHead() {
+  return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim()
+}
+
+function hasFreshProductionDist() {
+  if (!existsSync(join(dist, 'index.html')) || !existsSync(join(dist, 'version.json')) || existsSync(join(dist, KIT_URL))) return false
+  try {
+    const { commit } = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8'))
+    return commit === currentHead()
+  } catch {
+    return false
+  }
+}
 
 function filesNaming(words) {
   const files = readdirSync(dist, { recursive: true }).filter(name => statSync(join(dist, name)).isFile())
@@ -22,6 +45,11 @@ function filesNaming(words) {
 }
 
 test('the build renders every page as a full document', async () => {
+  rmSync(savedDist, { recursive: true, force: true })
+  if (hasFreshProductionDist()) {
+    renameSync(dist, savedDist)
+    reusedProductionDist = true
+  }
   const { tree } = await buildSite({ quiet: true, kit: true, open: EVERYTHING })
   for (const url of ['/', '/learn', '/use-cases', '/resources/support']) assert.ok(tree.pages.some(page => page.url === url), url)
   for (const page of tree.pages) {
@@ -46,7 +74,7 @@ test('the build renders every page as a full document', async () => {
   assert.deepEqual(addresses.slice(1), addressRows().map(({ host, name, line }) => `${host}${name}: ${line}`))
   assert.equal(addresses[0], 'legan.appSign-in, and a page to choose a product.')
   const { commit, dirty, ...rest } = JSON.parse(readFileSync(join(dist, 'version.json'), 'utf8'))
-  assert.deepEqual([commit, typeof dirty, rest], [execFileSync('git', ['rev-parse', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim(), 'boolean', {}])
+  assert.deepEqual([commit, typeof dirty, rest], [currentHead(), 'boolean', {}])
   for (const page of tree.pages) {
     const levels = [...readFileSync(join(dist, page.url, 'index.html'), 'utf8').matchAll(/<h([1-6])\b/g)].map(([, level]) => Number(level))
     assert.ok(levels.every((level, i) => level <= (levels[i - 1] ?? 0) + 1), `${page.url} skips a heading level: ${levels}`)
@@ -104,7 +132,12 @@ test('the kitchen sink renders every content kit part', () => {
 })
 
 test('a production build has no kitchen sink and nothing that waits', async () => {
-  await buildSite({ quiet: true })
+  if (reusedProductionDist && existsSync(savedDist)) {
+    rmSync(dist, { recursive: true, force: true })
+    renameSync(savedDist, dist)
+  } else {
+    await buildSite({ quiet: true })
+  }
   assert.ok(!existsSync(join(dist, KIT_URL)))
   assert.ok(!existsSync(join(dist, 'shots/kit--sample-window-light.webp')))
   for (const { path, frontmatter } of waiting.filter(({ frontmatter }) => !OPEN[frontmatter.waits])) {

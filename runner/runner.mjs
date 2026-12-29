@@ -30,7 +30,7 @@ import { reportRepos, savedRepos } from './repos.mjs'
 import { folderProblem } from './reach.mjs'
 import { UNSETTLED, transition } from './run-machine.mjs'
 import { conversationGone, isHiddenPiece } from './stream-json.mjs'
-import { codexProblem, contained, sandboxProblem } from './sandbox.mjs'
+import { arrangedState, codexProblem, contained, sandboxProblem } from './sandbox.mjs'
 import { answerText, holdsAnswer, smaller, shortened } from './smallest.mjs'
 import { tailnetOf } from './tailscale.mjs'
 import { hiddenNames, spentAt } from './tokens.mjs'
@@ -47,9 +47,16 @@ const ENDING_TRIES_MS = 60 * 60 * 1000
 const OUT_OF_ORDER = new Set(['events_gap', 'events_out_of_order', 'events_after_end'])
 const WRITES = new Set(['Write', 'Edit', 'MultiEdit'])
 const CHECKS = {
-  [CHECK_FILE]: { shown: 'Checking the report against your files', unchecked: 'The report is ready, but its check against your files did not finish.', notSent: 'The check of the report took too long, and the report could not be sent.' },
-  [DECK_CHECK_FILE]: { shown: 'Checking the slides against your files', unchecked: 'The slides are ready, but their check against your files did not finish.', notSent: 'The check of the slides took too long, and the slides could not be sent.' },
+  [CHECK_FILE]: { shown: 'Checking the report against your files', en: { unchecked: 'The report is ready, but its check against your files did not finish.', notSent: 'The check of the report took too long, and the report could not be sent.' }, vi: { unchecked: 'Báo cáo đã xong, nhưng việc đối chiếu với các tệp của bạn không hoàn tất.', notSent: 'Việc kiểm tra báo cáo mất quá nhiều thời gian nên không gửi được báo cáo.' } },
+  [DECK_CHECK_FILE]: { shown: 'Checking the slides against your files', en: { unchecked: 'The slides are ready, but their check against your files did not finish.', notSent: 'The check of the slides took too long, and the slides could not be sent.' }, vi: { unchecked: 'Bộ slide đã xong, nhưng việc đối chiếu với các tệp của bạn không hoàn tất.', notSent: 'Việc kiểm tra bộ slide mất quá nhiều thời gian nên không gửi được bộ slide.' } },
 }
+const VIETNAMESE = /[ăâđêôơưạ-ỹ]/i
+const wordsIn = text => text.normalize('NFC').match(/\p{L}+/gu) ?? []
+const asksInVietnamese = prompt => {
+  const words = prompt.split(/\n\s*\n/).map(wordsIn).findLast(({ length }) => length) ?? []
+  return words.filter(word => VIETNAMESE.test(word)).length * 4 > words.length
+}
+const checkWords = run => CHECKS[run.checkMarker][asksInVietnamese(run.prompt) ? 'vi' : 'en']
 const FACTS_MS = 500
 const FIRST_FACTS_MS = 3000
 const GATHER_MS = 3000
@@ -70,7 +77,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -545,7 +552,7 @@ export function createRunner({
       return (run.job.order ? checkAttempt : tryChecks)(run.job, buildContext(run))
     }
     const { agent, prompt, job } = run
-    const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked }) ?? await signInProblem(run))
+    const refusal = needsAgentHere(run) && (buildProblem({ agent, version: agents.find(a => a.id === agent)?.version, commands: !blocked, notArranged: blocked && sandbox.arrangedState?.()?.problem === blocked ? blocked : null }) ?? await signInProblem(run))
     if (refusal) throw Object.assign(new Error(refusal.error), { reason: refusal.reason })
     const source = await sourceOf(run)
     const does = job.action === 'test' ? testAttempt : build
@@ -791,7 +798,7 @@ export function createRunner({
       run.gone = conversationGone(run.resumeSessionId, `${outcome?.error ?? ''}\n${stderr}`)
       const known = run.gone || run.overdue || refused || outcome?.reason
       if (!known && limit === undefined) return closed(code, ending.limit ?? (source ? null : await limitNow(run.agent, { command: commands[run.agent], home, signal: (run.asking = new AbortController()).signal })))
-      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? CHECKS[run.checkMarker].notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
+      dispatch(run, { type: 'ended', event: { ...outcome, type: 'failed', error: run.overdue ? checkWords(run).notSent : error, ...limitFields(limit), ...refused, ...(run.gone && { reason: 'conversation_gone' }) } })
     }
   }
 
@@ -876,7 +883,7 @@ export function createRunner({
 
   const deliverDraft = run => {
     run.names = [run.draft.path]
-    return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || CHECKS[run.checkMarker].unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
+    return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || checkWords(run).unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
   }
 
   const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
@@ -1206,6 +1213,7 @@ export function createRunner({
       }
       const began = performance.now()
       const cut = new AbortController()
+      let asked = null
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
         const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
@@ -1214,7 +1222,9 @@ export function createRunner({
         const left = accounts.left().map(({ at, ...said }) => ({ ...said, agoMs: Math.max(0, clock() - at) }))
         const near = around.report()
         const checking = [...(near.checking ?? []), ...connections.checking()]
-        answer = await api.poll(facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) }), AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
+        const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
+        asked = hub.asking(report)
+        answer = await api.poll(report, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
         if (lifetime.signal.aborted) break
         if (error instanceof Revoked) return revoke()
@@ -1237,7 +1247,7 @@ export function createRunner({
           if (command.type === 'run') giveUp(command.run)
         }
       }
-      hub.heard(answer?.hub)
+      hub.heard(answer?.hub, asked)
       sourcesOpen = answer?.sources === true
       if (answer?.newestRunner) onNewest(answer.newestRunner)
     }
@@ -1245,8 +1255,9 @@ export function createRunner({
 
   return {
     async run() {
-      const holder = home.lock()
-      if (holder) throw new Error(`Another runner (process ${holder}) is already working from ${home.home}.`)
+      const holder = home.takeLock()
+      if (holder?.unknown) throw new Error(`Legan couldn’t tell if another runner (process ${holder.pid}) is already working on this computer. Try again.`)
+      if (holder) throw new Error(`Another runner (process ${holder.pid}) is already working from ${home.home}.`)
       openCodex(commands.codex)
       lifetime.signal.addEventListener('abort', () => home.unlock(), { once: true })
       adopt()

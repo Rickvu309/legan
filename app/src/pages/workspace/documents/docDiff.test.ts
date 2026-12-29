@@ -98,3 +98,23 @@ test('restoring a version takes out the blocks only the current text has and bri
   assert.deepEqual(restoreEffect([h('a', 'Goal')], [h('x', 'Goal'), p('y', 'Back.')]), { takesOut: 0, bringsBack: 1, rewrites: 0 })
   assert.deepEqual(restoreEffect(current, current), { takesOut: 0, bringsBack: 0, rewrites: 0 })
 })
+
+test('a large document with edits at both ends still keeps every unchanged block in between', () => {
+  const before = Array.from({ length: 2500 }, (_, i) => p(`a${i}`, `Paragraph ${i}.`))
+  const after = before.map((block, i) => i === 0 ? p('b0', 'Changed opening.') : i === 2499 ? p('b2499', 'Changed ending.') : { ...block, id: `b${i}` })
+  const entries = diffBlocks(before, after)
+  assert.equal(entries.length, 2500)
+  assert.equal(entries[0]!.kind, 'changed')
+  assert.equal(entries[2499]!.kind, 'changed')
+  assert.equal(changeCount(entries), 2)
+})
+
+test('a large duplicate-heavy document still aligns unique anchors without quadratic blowup', () => {
+  const make = (prefix: string, first: string, last: string) => [
+    h(`${prefix}0`, first),
+    ...Array.from({ length: 2100 }, (_, i) => i === 1050 ? h(`${prefix}mid`, 'Middle anchor') : p(`${prefix}${i + 1}`, 'Repeated line.')),
+    h(`${prefix}end`, last),
+  ]
+  const entries = diffBlocks(make('a', 'Old start', 'Old end'), make('b', 'New start', 'New end'))
+  assert.ok(entries.some(e => e.kind === 'same' && e.block.type === 'h' && e.block.text === 'Middle anchor'))
+})

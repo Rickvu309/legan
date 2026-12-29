@@ -20,7 +20,7 @@ test('a step starts work once, when the answer ends, from the person’s own wor
   await c.write('Write a memo on VAT. One page.')
   const turn = await c.turn()
   assert.match(await turn.use('start_work', { messages: turn.ids }), /^Noted\./)
-  assert.equal(await turn.use('start_work', { messages: turn.ids }), 'Noted already.')
+  assert.equal(await turn.use('start_work', { messages: turn.ids }), 'Noted already. If your answer ends with a question, nothing starts. So ask nothing more in this answer.')
   await c.settle()
   assert.deepEqual(await c.items(), [], 'nothing before the answer ends')
   assert.deepEqual([await turn.done('I’ll write it.'), await turn.done('I’ll write it.')], [200, 200])
@@ -420,9 +420,17 @@ for (const own of [true, false]) test(`work that failed and is tried again gets 
   await c.settle()
   c.platform.clock.advance(1000)
   const { turn, told } = await agree(c)
-  assert.match(told, own ? /goes with it/ : /can’t go with it/)
+  assert.match(told, own ? /goes with it/ : /^REFUSED: The person’s short answer/)
   await turn.done('All right.')
   await c.settle()
+  if (!own) {
+    assert.deepEqual(await c.work(), [])
+    await c.write('Cut the memo to half a page.')
+    const whole = await c.turn()
+    assert.match(await whole.use('start_work', { messages: whole.ids.slice(-1) }), /^Noted/)
+    await whole.done()
+    await c.settle()
+  }
   let [run] = await c.work()
   for (let tries = 0; tries < 3; tries++) {
     assert.ok(run)
@@ -942,12 +950,12 @@ test('a forward gets its question also when another server still holds it while 
   await c.settle()
   await c.write('Their words', { ...THEIRS, date: Math.floor(c.platform.clock.now().getTime() / 1000) - 2 })
   const { db } = c.platform
-  const { query } = db
+  const { query, tx: transact } = db
   let holding: Promise<void> | null = null
   let waited = false
-  db.query = (async (text: string, values?: unknown[]) => {
-    const result = await query(text, values)
-    if (holding || !text.startsWith('update channels_inbound set step = null where')) return result
+  const givenBack = /^update channels_inbound set step = null(, wordless = wordless or \$3)? where/
+  const hold = async () => {
+    if (holding) return
     await c.remove('Make it follow these')
     await new Promise<void>(marked => {
       holding = db.tx(async tx => {
@@ -959,10 +967,28 @@ test('a forward gets its question also when another server still holds it while 
         }
       })
     })
+  }
+  db.query = (async (text: string, values?: unknown[]) => {
+    const result = await query(text, values)
+    if (givenBack.test(text)) await hold()
     return result
   }) as typeof query
+  db.tx = async fn => {
+    let released = false
+    const result = await transact.call(db, inside => fn({
+      ...inside,
+      async query<R extends Record<string, unknown>>(sql: string, params?: readonly unknown[]) {
+        const done = await inside.query<R>(sql, params)
+        released ||= givenBack.test(sql)
+        return done
+      },
+    })) as Awaited<ReturnType<typeof fn>>
+    if (released) await hold()
+    return result
+  }
   const said = await c.settle()
   db.query = query
+  db.tx = transact
   await holding
   assert.ok(waited)
   assert.equal(said.filter(text => ASKS.test(text)).length, 1, said.join('\n'))

@@ -45,7 +45,8 @@ async function setup(t: TestContext) {
     return spec
   }
   const start = async (more: Partial<Parameters<RunsHandle['start']>[1]> = {}) => {
-    const run = await h.runs.start(accountId, { sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources: ['doc-rules'], ...more })
+    const { sources = ['doc-rules'] } = more
+    const run = await h.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-1', agent: 'claude', message: 'Open at nine', sources, chosen: sources, ...more })
     return { run, spec: await claim() }
   }
   const read = async (spec: RunSpec, path: string) => {
@@ -88,6 +89,32 @@ async function setup(t: TestContext) {
 
 const nine = (text: string) => text.replace('eight', 'nine')
 const MEMO = '# Memo for staff\n\nWe open at eight.\n'
+
+const documentPdf = [
+  'If the person wants one of these documents as a PDF, make no PDF of it yourself, and do not write that a PDF is attached or missing: Legan makes PDFs from its documents.',
+  'If they want that PDF and you leave the document as it is, tell them that they can download it as a PDF in Legan.',
+  'If they want that PDF and Legan keeps your change as a version, tell them that they can download the document as a PDF in Legan after they choose to use that version.',
+]
+const slidesPdf = 'Make no PDF of the slides, and do not promise one.'
+
+for (const [what, sources, expected] of [
+  ['one document', ['doc-rules'], documentPdf],
+  ['slides alone', ['deck-1'], [slidesPdf]],
+  ['a document and slides', ['doc-rules', 'deck-1'], [...documentPdf, slidesPdf]],
+  ['no documents', [], []],
+] as const) {
+  test(`the PDF rules for files that came with the request cover ${what}`, async t => {
+    const s = await setup(t)
+    const slides = [{ id: 's1', layout: 'title', title: 'Open at eight', body: '', notes: '', source: '' }]
+    await s.write('documents', 'deck-1', 'put', { title: 'Opening', kind: 'deck', body: [], slides })
+    const { spec } = await s.start({ sources: [...sources] })
+    const lines = spec.prompt.split('\n')
+    const kept = lines.findIndex(line => line.startsWith('If these rules say that part of this work comes from someone else,'))
+    assert.equal(kept >= 0, sources.length > 0)
+    assert.deepEqual(lines.filter(line => documentPdf.includes(line) || line === slidesPdf), expected)
+    if (sources.length) assert.deepEqual(lines.slice(kept + 1, kept + 1 + expected.length), expected)
+  })
+}
 
 test('work on a document that came with it saves the change as the next version of that document, and makes no second one', async t => {
   const s = await setup(t)
@@ -202,7 +229,10 @@ test('a document that is closed to Legan is neither given nor changed, also when
   await s.write('documents', 'doc-rules', 'patch', { issue: 'SHUT-1' })
   await s.finish(spec, { [RULES]: nine(await s.read(spec, RULES)), 'documents/Pay list.md': 'Ann earns nine.\n' })
   assert.deepEqual([await s.textOf('doc-rules'), await s.textOf('doc-pay')], ['Be kind.|Open at eight.', 'Be kind.|Ann earns eight.'])
-  assert.deepEqual((await s.versions('doc-rules')).map(v => v.reason), ['agent_not_applied'])
+  assert.deepEqual((await s.versions('doc-rules')).map(v => [v.reason, v.why]), [['agent_not_applied', 'A document became private while Legan worked, so this version was not applied.']])
+  const told = (await s.told()).join('\n')
+  assert.match(told, /^A document became private while Legan worked, so Legan’s version was not applied and nothing was overwritten\. It is saved as version 1 in that document’s history\. To find it, open the document that became private and select Version history\. There you can compare it with the current text and restore it if you want it\./)
+  assert.doesNotMatch(told, /Shop rules/)
 })
 
 test('work that holds text from someone else changes no document that came with it, and keeps its text as a version', async t => {
@@ -259,20 +289,25 @@ test('a changed file that can’t be read, or whose document was deleted, is han
   assert.deepEqual((await s.doc('deck-1'))['slides'], slides)
 })
 
-test('a later message in the same conversation can change the document again, and a memo asked for there still makes a new one', async t => {
+test('a later message in the same conversation can change the document only when it brings it again, and otherwise reads it as it is then', async t => {
   const s = await setup(t)
   const first = await s.start()
   await s.finish(first.spec, { [RULES]: nine(await s.read(first.spec, RULES)) })
   const second = await s.start({ message: 'And close at five', sources: [] })
-  assert.deepEqual(second.spec.inputs.map(input => input.path), [RULES])
-  await s.finish(second.spec, { [RULES]: `${await s.read(second.spec, RULES)}\nClose at five.\n` })
+  assert.deepEqual(second.spec.inputs, [])
+  assert.match(second.spec.prompt, /Open at nine\./)
+  assert.match(second.spec.prompt, /Legan can’t change the documents that came with this request in this work\./)
+  await s.finish(second.spec, { [RULES]: 'Be kind.\n\nOpen at nine.\n\nClose at five.\n' })
+  assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.')
+  const third = await s.start({ message: 'Close at five' })
+  await s.finish(third.spec, { [RULES]: `${await s.read(third.spec, RULES)}\nClose at five.\n` })
   assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.|Close at five.')
-  const third = await s.start({ message: 'Write a memo from it', sources: [] })
-  await s.finish(third.spec, { 'report.md': MEMO })
-  assert.deepEqual([await s.live(), (await s.versions('doc-rules')).length], [[`doc-${third.run.id}`, 'doc-rules'].toSorted(), 3])
-  const fourth = await s.start({ message: 'Open at eight again', sources: [] })
-  assert.deepEqual(fourth.spec.inputs.map(input => input.path), ['report.md', RULES])
-  assert.match(fourth.spec.prompt, /This conversation already has the document “Memo for staff”/)
+  const fourth = await s.start({ message: 'Write a memo from it', sources: [] })
+  await s.finish(fourth.spec, { 'report.md': MEMO })
+  assert.deepEqual([await s.live(), (await s.versions('doc-rules')).length], [[`doc-${fourth.run.id}`, 'doc-rules'].toSorted(), 3])
+  const fifth = await s.start({ message: 'Open at eight again' })
+  assert.deepEqual(fifth.spec.inputs.map(input => input.path), ['report.md', RULES])
+  assert.match(fifth.spec.prompt, /This conversation already has the document “Memo for staff”/)
 })
 
 test('work that fails changes nothing, and trying it again gives the document as it is then', async t => {

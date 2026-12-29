@@ -294,7 +294,12 @@ rule('css/shadow-token', 'error', 'A soft shadow is a --shadow-* token, and the 
 
 const CLAMPS = /^(?:-webkit-)?line-clamp$/
 const HIDES = /^hidden\b/
-rule('css/shorten-keeps-accents', 'error', 'overflow: hidden cuts the top accent off a capital such as Ế. Text that ends in an ellipsis is cut at its sides only, with overflow: var(--shorten) and a min-width in the same rule; code that measures the text keeps overflow: hidden with padding-block.', report => {
+const CLAMP_BOX = /^-webkit-(?:inline-)?box\b/
+const OPEN_CLAMP = /^(?:none|initial|unset|revert)\b/
+const FIRST_LINE = 'var(--first-line)'
+const TAKES_BACK = /-\s*(?:1\s*\*\s*)?var\(--first-line\)/
+const lastOf = (declarations, props) => declarations.findLast(d => props.test(d.prop))?.value ?? ''
+rule('css/shorten-keeps-accents', 'error', 'overflow: hidden cuts the top accent off a capital such as Ế. Text that ends in an ellipsis is cut at its sides only, with overflow: var(--shorten) and a min-width in the same rule; code that measures the text keeps overflow: hidden with padding-block. A line clamp keeps overflow: hidden, takes padding-top: var(--first-line) for the accents of its first line and gives it back with its top margin.', report => {
   for (const f of all.filter(f => f.endsWith('.css'))) for (const r of cssRules(read(f))) {
     const style = new Map(r.declarations.map(d => [d.prop, d.value]))
     const at = r.selector.replace(/\s+/g, ' '), overflow = style.get('overflow') ?? style.get('overflow-x') ?? ''
@@ -303,9 +308,18 @@ rule('css/shorten-keeps-accents', 'error', 'overflow: hidden cuts the top accent
     } else if (/^ellipsis\b/.test(style.get('text-overflow') ?? '') && HIDES.test(overflow) && !style.has('padding-block') && ![...style.keys()].some(prop => CLAMPS.test(prop))) {
       report(f, r.line, `${at} shortens text with overflow: ${overflow}; use overflow: var(--shorten) with a min-width`)
     }
+    const clamps = r.declarations.some(d => CLAMPS.test(d.prop) && !OPEN_CLAMP.test(d.value))
+    if (clamps && (CLAMP_BOX.test(style.get('display') ?? '') || HIDES.test(overflow))) {
+      const room = lastOf(r.declarations, /^padding(?:-top|-block(?:-start)?)?$/).includes(FIRST_LINE)
+      const back = TAKES_BACK.test(lastOf(r.declarations, /^margin(?:-top|-block(?:-start)?)?$/))
+      if (!room || !back) report(f, r.line, `${at} clamps lines and cuts the accent of the first one; add padding-top: ${FIRST_LINE} and take it off the top margin: calc(-1 * ${FIRST_LINE})`)
+    }
   }
   for (const f of all.filter(f => /\.[jt]sx$/.test(f) && !/\.stories\.[jt]sx$/.test(f))) {
     const code = stripJsComments(read(f))
+    for (const m of code.matchAll(/\{[^{}]*\b(?:WebkitLineClamp|lineClamp):[^{}]*\}/g)) {
+      if (!/\bpaddingTop:\s*[^,}]*var\(--first-line\)/.test(m[0]) || !/\bmarginTop:\s*[^,}]*-\s*(?:1\s*\*\s*)?var\(--first-line\)/.test(m[0])) report(f, lineAt(code, m.index), `an inline style clamps lines and cuts the accent of the first one; add paddingTop: '${FIRST_LINE}' and marginTop: 'calc(-1 * ${FIRST_LINE})'`)
+    }
     for (const m of code.matchAll(/\{[^{}]*\btextOverflow:\s*['"]ellipsis['"][^{}]*\}/g)) {
       const hidden = m[0].match(/\boverflow(?:X)?:\s*['"](hidden\b[^'"]*)/)
       if (hidden && !/\bpaddingBlock:/.test(m[0])) report(f, lineAt(code, m.index), `an inline style shortens text with overflow: ${hidden[1]}; use overflow: 'var(--shorten)' with a minWidth`)
@@ -331,6 +345,22 @@ rule('css/no-bare-focus-outline', 'error', 'The focus ring shows only after keyb
       if (!/:focus(?![-\w])/.test(sel) || sel.includes('[data-focus=key]')) continue
       const outline = r.declarations.find(d => /^outline(?:-style|-width|-color)?$/.test(d.prop) && !/^(?:none|0|0px)(?:\s*!important)?$/.test(d.value))
       if (outline) report(f, r.line, `${sel} sets outline: ${outline.value} on :focus; use [data-focus=key] … :focus-visible`)
+    }
+  }
+})
+
+const topLevel = (s, cut) => { const parts = []; let depth = 0, cur = ''; for (const c of s) { if (c === '(' || c === '[') depth++; if (c === ')' || c === ']') depth--; if (!depth && cut(c)) { if (cur) parts.push(cur); cur = '' } else cur += c } if (cur) parts.push(cur); return parts }
+const compounds = selector => topLevel(selector.trim(), c => /[\s>+~]/.test(c))
+const pseudoGroups = compound => { const groups = []; let depth = 0, open = -1; for (let i = 0; i < compound.length; i++) { const c = compound[i]; if (c === '(' && !depth++) open = i; if (c === ')' && !--depth) groups.push({ name: /:([\w-]+)$/.exec(compound.slice(0, open))?.[1] ?? '', body: compound.slice(open + 1, i) }) } return groups }
+const outside = compound => { let out = '', depth = 0; for (const c of compound) { if (c === '(') depth++; else if (c === ')') depth--; else if (!depth) out += c } return out }
+const named = compound => /[.#[]/.test(outside(compound)) || pseudoGroups(compound).some(g => /^(?:is|where)$/.test(g.name) && splitTop(g.body).every(arm => named(compounds(arm).at(-1) ?? '')))
+rule('css/has-names-its-subject', 'error', 'After :has(), every later part of the selector names a class, an id or an attribute. Chrome keeps one list of what to restyle for all :has() rules, so a bare tag there restyles every such element on the page at each key typed, and * or :not() restyles the whole page. Give the part a class, or set the state as a class from React. Rules under @media print are exempt: they are not read on screen.', report => {
+  for (const f of all.filter(f => f.endsWith('.css'))) for (const r of cssRules(read(f))) {
+    if (!r.selector.includes(':has(') || r.at.some(a => /^@media\s+print\b/.test(a))) continue
+    for (const sel of splitTop(r.selector)) {
+      const parts = compounds(sel), from = parts.findIndex(p => p.includes(':has('))
+      const bare = from < 0 ? undefined : parts.slice(from + 1).find(p => !named(p))
+      if (bare) report(f, r.line, `${sel.replace(/\s+/g, ' ')} restyles every ${/^[a-z][\w-]*/i.exec(bare)?.[0] ?? 'element'} under its :has() at each change; give "${bare}" a class, an id or an attribute`)
     }
   }
 })

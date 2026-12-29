@@ -7,13 +7,13 @@ import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
-import { goneKey, noticeKey, replyKey, waitingKey } from './keys.ts'
+import { goneKey, keyOfNotice, replyKey, waitingKey } from './keys.ts'
 import { COMPUTERS_PAGE, type Links } from './links.ts'
-import { asksForPdf } from './pdf.ts'
+import { asksForPdf, PDF_LINES } from './pdf.ts'
 import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
-import { askedFor, channelsAsking, howItWent, readThread, wasClosed } from './store.ts'
+import { askedFor, channelsAsking, howItWent, readThread, runsNotSearched, wasClosed } from './store.ts'
 import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
@@ -41,8 +41,11 @@ const NOT_SENT: ReadonlyMap<string, NotSent> = new Map([
 
 const PDF_NOT_SENT: ReadonlyMap<string, NotSent> = new Map([...NOT_SENT].map(([code, refused]): [string, NotSent] => [code, 'waits' in refused ? { ...refused, waits: refused.waits / 2 } : { ...refused, attempts: Math.ceil(refused.attempts / 2) }]))
 const PDF_FAILED: NotSent = { attempts: DOCUMENT_WAIT_ATTEMPTS / 2, why: 'could not be made just now' }
-const PDF_LETTERS = 'A PDF can’t show all letters in this document.'
-const noPdf = (line: string) => `\n\n${line} The Word file is attached.`
+const PDF_LETTERS: NotSent = { attempts: 1, why: 'pdf_letters' }
+const PDF_OF_DECK_WAITS = 3
+const NO_DOWNLOAD = new Set(['document_too_large', 'deck_too_large', 'document_too_slow'])
+
+const DOCUMENTS = 'documents'
 
 const SESSIONS = 'agentSessions'
 
@@ -98,11 +101,13 @@ export function deliveryText(d: Delivery, said: Descriptor): string {
 
 const fileOf = (f: RunView['files'][number]): ReplyFile => ({ fileId: f.fileId as FileId, name: f.path.split('/').at(-1) ?? f.path })
 
-type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]>; checks?: VersionChecks | null; word?: WordFile | null; onlyWith?: Outgoing['onlyWith'] }
+type Result = { files: ReplyFile[]; note: string; renamed: Array<[string, string]>; checks?: VersionChecks | null; made?: MadeFile | null; further?: MadeFile[]; changedNothing?: boolean; onlyWith?: Outgoing['onlyWith'] }
 
-type WordFile = { fileId: FileId; document: string; version: number | null; outside: boolean }
+type PdfSource = { document: string; version: number | null; outside: boolean } & ({ kind: 'word' | 'deck'; fileId: FileId } | { kind: 'unchanged' })
 
-type Made = { file: ReplyFile; word: WordFile | null }
+type MadeFile = Extract<PdfSource, { fileId: FileId }> & { title: string }
+
+type Made = { file: ReplyFile; made: MadeFile }
 
 const replaced = (results: AgentOutcome['results'], working: RunView['files']): string[] => {
   const named = results.flatMap(r => (r.file ? [r.file] : []))
@@ -223,7 +228,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       const made = await docs.exportFor(accountId, document, version, until)
       if (!made) return null
       const file = await stored.put(accountId, { name: made.fileName, body: made.bytes, source: 'export', outside: made.outside, idempotencyKey: `channels:export:${run.id}${also}` })
-      return { file: { fileId: file.id, name: made.fileName }, word: made.fileName.endsWith('.docx') ? { fileId: file.id, document, version, outside: made.outside } : null }
+      return { file: { fileId: file.id, name: made.fileName }, made: { kind: made.fileName.endsWith('.docx') ? 'word' : 'deck', title: made.fileName.replace(/\.docx$/, ''), fileId: file.id, document, version, outside: made.outside } }
     } catch (error) {
       const refused = error instanceof HttpError ? NOT_SENT.get(error.code) : undefined
       if (!refused) throw error
@@ -231,19 +236,31 @@ export function createReplies({ platform, records, work, sender, steps, channels
     }
   }
 
-  async function pdfOf(accountId: AccountId, run: RunView, { document, version, outside }: WordFile, tried: Tried, until: number): Promise<{ file: ReplyFile } | { note: string }> {
-    const idempotencyKey = `channels:export:${run.id}:pdf`
+  async function isOlderDeck(accountId: AccountId, document: string): Promise<boolean> {
+    const record = await records.get(accountId, DOCUMENTS, document)
+    return !record?.deleted && record?.data?.['kind'] === 'deck' && !record.data['design']
+  }
+
+  async function pdfOf(accountId: AccountId, run: RunView, { kind, document, version, outside }: PdfSource, tried: Tried | null, until: number): Promise<{ file: ReplyFile } | { line: string; unavailable?: boolean } | null> {
+    const idempotencyKey = `channels:export:${run.id}:pdf${tried ? '' : `:${document}:${version}`}`
     try {
-      const kept = await stored.kept(accountId, idempotencyKey, outside)
+      const kept = (await stored.kept(accountId, idempotencyKey, true)) ?? (outside ? null : await stored.kept(accountId, idempotencyKey, false))
       if (kept) return { file: { fileId: kept.id, name: kept.name } }
+      if (!tried && performance.now() >= until) {
+        log.warn('channels.pdf_not_sent', { runId: run.id, accountId, why: 'took too long to make' })
+        return { line: PDF_LINES.notMade(PDF_FAILED.why, kind, true) }
+      }
+      if (kind !== 'word' && (await isOlderDeck(accountId, document))) return { line: PDF_LINES.olderDeck(kind) }
       const made = await docs.exportFor(accountId, document, version, until, 'pdf')
-      if (!made) return { note: noPdf(`The PDF ${PDF_FAILED.why}.`) }
+      if (!made) return null
       const file = await stored.put(accountId, { name: made.fileName, body: made.bytes, source: 'export', outside: outside || made.outside, idempotencyKey })
       return { file: { fileId: file.id, name: made.fileName } }
     } catch (error) {
       const code = error instanceof HttpError ? error.code : ''
-      const why = givesUp(code === 'pdf_letters' ? { attempts: 1, why: code } : PDF_NOT_SENT.get(code) ?? PDF_FAILED, error, { accountId, runId: run.id, tried }, 'channels.pdf_not_sent')
-      return { note: noPdf(code === 'pdf_letters' ? PDF_LETTERS : `The PDF ${why}.`) }
+      const known = code === 'pdf_letters' ? PDF_LETTERS : PDF_NOT_SENT.get(code) ?? PDF_FAILED
+      const why = tried ? givesUp('waits' in known && kind === 'deck' ? { ...known, waits: PDF_OF_DECK_WAITS } : known, error, { accountId, runId: run.id, tried }, 'channels.pdf_not_sent') : known.why
+      if (!tried) log.warn('channels.pdf_not_sent', { runId: run.id, accountId, why })
+      return { line: known === PDF_LETTERS ? PDF_LINES.letters(kind) : PDF_LINES.notMade(why, kind, !NO_DOWNLOAD.has(code)), unavailable: known === PDF_LETTERS || NO_DOWNLOAD.has(code) }
     }
   }
 
@@ -271,9 +288,16 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return false
   }
 
-  async function asksPdf(accountId: AccountId, run: RunView, tried: Tried): Promise<boolean> {
+  async function leftUnread(accountId: AccountId, run: RunView): Promise<boolean> {
+    const runs = await runsNotSearched(db, accountId, run)
+    if (!runs.length || runs.includes(run.id)) return runs.length > 0
+    const open = new Set(await goesOnFrom(accountId, run))
+    return runs.some(id => open.has(id))
+  }
+
+  async function lookedUp(look: (accountId: AccountId, run: RunView) => Promise<boolean>, accountId: AccountId, run: RunView, tried: Tried): Promise<boolean> {
     try {
-      return await saysPdf(accountId, run)
+      return await look(accountId, run)
     } catch (error) {
       givesUp({ ...PDF_FAILED, why: 'could not be looked up' }, error, { accountId, runId: run.id, tried }, 'channels.pdf_ask_not_read')
       return false
@@ -281,16 +305,46 @@ export function createReplies({ platform, records, work, sender, steps, channels
   }
 
   async function withPdf(accountId: AccountId, run: RunView, result: Result | null, tried: Tried, until: number): Promise<Result | null> {
-    if (!result?.word || !(await asksPdf(accountId, run, tried))) return result
-    const pdf = await pdfOf(accountId, run, result.word, tried, until)
-    return 'file' in pdf ? { ...result, files: [...result.files, pdf.file] } : { ...result, note: result.note + pdf.note, onlyWith: { fileId: result.word.fileId, text: pdf.note } }
+    if (result?.made) return withPdfBeside(accountId, run, result, result.made, tried, until)
+    if (!result?.changedNothing || run.files.some(file => file.path.toLowerCase().endsWith('.pdf')) || !(await lookedUp(saysPdf, accountId, run, tried))) return result
+    const own = await docs.ownDocument(accountId, run.id)
+    const pdf = own && (await pdfOf(accountId, run, { kind: 'unchanged', ...own, version: null }, tried, until))
+    if (!pdf || !(await docs.ownDocument(accountId, run.id))) return result
+    return 'file' in pdf ? { ...result, files: [...result.files, pdf.file] } : { ...result, note: `${result.note}\n\n${pdf.line}` }
+  }
+
+  async function withPdfBeside(accountId: AccountId, run: RunView, result: Result, made: MadeFile, tried: Tried, until: number): Promise<Result> {
+    const saying = (line: string): Result => ({ ...result, note: `${result.note}\n\n${line}`, onlyWith: { fileId: made.fileId, text: `\n\n${line}` } })
+    if (!(await lookedUp(saysPdf, accountId, run, tried))) {
+      const mayAsk = (await lookedUp(leftUnread, accountId, run, tried)) && !(made.kind === 'deck' && (await isOlderDeck(accountId, made.document)))
+      return mayAsk ? saying(PDF_LINES.notSearched) : result
+    }
+    const pdf = await pdfOf(accountId, run, made, tried, until)
+    if (result.further?.length) {
+      const files = [...result.files]
+      const later: string[] = []
+      const unavailable: string[] = []
+      const room = Math.floor((NOTICE_ROOM - 160) / (1 + result.further.length))
+      for (const source of [made, ...result.further]) {
+        const next = source === made ? pdf : await pdfOf(accountId, run, source, null, until)
+        if (!next) continue
+        if ('file' in next) files.push(next.file)
+        else {
+          const missing = next.unavailable ? unavailable : later
+          missing.push(`“${shortened(source.title, room)}”`)
+        }
+      }
+      return { ...result, files, note: result.note + PDF_LINES.missing(later, unavailable) }
+    }
+    if (!pdf) return made.kind === 'word' ? saying(PDF_LINES.notMade(PDF_FAILED.why, made.kind, false)) : result
+    return 'file' in pdf ? { ...result, files: [...result.files, pdf.file] } : saying(pdf.line)
   }
 
   async function eachResult(accountId: AccountId, run: RunView, results: AgentOutcome['results'], tried: Tried, until: number): Promise<Result> {
     const files = othersOf(run, results)
     const renamed: Result['renamed'] = []
     const notes = new Set<string>()
-    let word: WordFile | null = null
+    const made: MadeFile[] = []
     for (const [i, result] of results.entries()) {
       const working = run.files.filter(f => f.path === result.file).map(fileOf)
       if (result.document === null) {
@@ -303,17 +357,18 @@ export function createReplies({ platform, records, work, sender, steps, channels
         notes.add(result.why ? `\n\n${result.why}${working.length ? ' Its working file is attached.' : ''}` : notApplied(working.length > 0))
         continue
       }
-      const made = await exported(accountId, run, { document: result.document, version: result.version }, tried, until, i === 0 ? '' : `:${i + 1}`)
-      if (!made || 'note' in made) {
+      const saved = await exported(accountId, run, { document: result.document, version: result.version }, tried, until, i === 0 ? '' : `:${i + 1}`)
+      if (!saved || 'note' in saved) {
         files.push(...working)
-        if (made) notes.add(made.note)
+        if (saved) notes.add(saved.note)
         continue
       }
-      files.push(made.file)
-      word ??= made.word
-      if (result.file) renamed.push([result.file, made.file.name])
+      files.push(saved.file)
+      made.push(saved.made)
+      if (result.file) renamed.push([result.file, saved.file.name])
     }
-    return { files, note: [...notes].join(''), renamed, word }
+    const [first, ...further] = made.filter(({ kind }) => kind === 'word')
+    return { files, note: [...notes].join(''), renamed, made: first ?? made[0] ?? null, further }
   }
 
   async function outcomeOf(accountId: AccountId, run: RunView): Promise<AgentOutcome | null> {
@@ -331,6 +386,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (!run.issueId) return null
     const taken = await outcomeOf(accountId, run)
     const result = await filesFrom(accountId, run, taken, tried, until)
+    if (run.state === 'done' && taken && !taken.results.length && !taken.noDocument) return { files: run.files.map(fileOf), renamed: [], note: taken.unchanged ? `\n\n${taken.unchanged}` : '', changedNothing: true }
     if (!taken?.unchanged) return result
     return { ...(result ?? { files: run.files.map(fileOf), renamed: [] }), note: `${result?.note ?? ''}\n\n${taken.unchanged}` }
   }
@@ -355,7 +411,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const made = await exported(accountId, run, { document: documentId, version: first.version }, tried, until)
     if (!made) return raw
     if ('note' in made) return { ...raw, note: made.note }
-    return { files: [...othersOf(run, taken.results), made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks, word: made.word }
+    return { files: [...othersOf(run, taken.results), made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks, made: made.made }
   }
 
   async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
@@ -447,7 +503,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const from = await db.query<{ channel: string; notes: string[]; why: string | null }>("select channel, coalesce(outcome->'notes', '[]') as notes, outcome->>'why' as why from channels_inbound where id = $1 and text_deleted_at is null", [n.inboundId])
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
-    const key = noticeKey(n.inboundId, n.isPrivate ? 'private' : n.refused ? 'refused' : n.late ? 'late' : null)
+    const key = keyOfNotice(n)
     const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
@@ -485,7 +541,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
     }
     if (!text) return
-    const result = await sender.send(key, t, { text: text + open, files: [] }, 'legan', n.inboundId)
+    const result = await sender.send(key, t, { text: text + open, files: [], ...(n.bare && !n.quiet && !n.created && !n.refused && { askingAbout: n.inboundId }) }, 'legan', n.inboundId)
     log.info('channels.noticed', { inboundId: n.inboundId, workItemId: n.workItemId, waiting: told !== null, result, accountId: n.accountId })
   }
 

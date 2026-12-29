@@ -20,7 +20,7 @@ import { saveDraft } from './drafts.ts'
 import { SessionActivities, SessionBody } from './SessionView.tsx'
 import { openAgentPanel } from './AgentPanel.tsx'
 import { applyEvent } from '../../lib/agent/agentSession.ts'
-import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, watchEntrances } from '../../design-system/testing/motion.ts'
+import { expectMotion, expectNoEntranceOnLoad, expectNoReplay, settled, watchEntrances } from '../../design-system/testing/motion.ts'
 
 const leadLine = (text: string | RegExp) => (_: string, el: Element | null) => !!el?.classList?.contains('ws-review-lead-wide') && (typeof text === 'string' ? el!.textContent === text : text.test(el!.textContent))
 const leadState = (lead: HTMLElement) => {
@@ -454,7 +454,7 @@ export const SessionRerunRefused: Story = {
   },
 }
 const AGAIN_RUN = 'run-story-3'
-const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M( on .+)?\.$/
+const FOLDED = /^First try couldn’t finish at \d{1,2}:\d{2}\s[AP]M\. Ran again at \d{1,2}:\d{2}\s[AP]M\.$/
 const rerunRun = (at: string, fields: Partial<Run> & Pick<Run, 'state'>) => update(s => ({
   agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? {
     ...x,
@@ -602,7 +602,7 @@ export const SessionRecovered: Story = {
     await t.findByText(RECOVERED_END)
     const line = canvasElement.querySelector<HTMLElement>('.ses-rerun')
     const [first, again] = recoveredRuns()
-    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first!.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again!.claimedAt)} on Máy quầy.`)
+    await expect(line).toHaveTextContent(`First try stopped at ${clockOf(first!.endedAt)} when Máy quầy restarted. Ran again at ${clockOf(again!.claimedAt)}.`)
     await noFailure(thread(canvasElement))
     await expect(endActions(canvasElement)).toEqual([])
   },
@@ -1217,7 +1217,7 @@ export const SessionHostedStart: Story = {
     const stop = watchStatus(segment)
 
     update(s => ({ pendingWork: { ...s.pendingWork, [START.id]: { ...s.pendingWork![START.id], sent: true } } }))
-    await waitFor(() => expect(status).toHaveTextContent(`Sent to ${START.computer}`))
+    await waitFor(() => expect(status).toHaveTextContent(/^Sent$/))
 
     update(s => ({ agentSessions: [emptyRecord(s), ...s.agentSessions] }))
     await new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
@@ -1234,7 +1234,7 @@ export const SessionHostedStart: Story = {
     await expect(prompt.isConnected).toBe(true)
     await expect(prompt.getAnimations({ subtree: true })).toEqual([])
     await expect(within(segment).getByRole('status')).toBe(status)
-    await expect(status).toHaveTextContent(`Sent to ${START.computer}`)
+    await expect(status).toHaveTextContent(/^Sent$/)
     await expect(canvasElement.querySelector<HTMLElement>('.ses-thread .as-shimmer:not(.is-still)')).toBeNull()
 
     update(s => ({
@@ -1795,11 +1795,11 @@ export const SessionResultActions = docStory('Session result shows the document 
   await expect(within(older).getAllByRole('button').map(button => button.textContent)).toEqual(['Open'])
 })
 
-export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once someone else’s version replaces it', {}, async ({ canvasElement }) => {
+export const SessionResultChangedElsewhere = docStory('Session result stops showing today’s text once a newer run replaces it', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
   const card = await c.findByRole('article', { name: /^Land rights memo.*Updated.*Version 2/ })
   await expect(card.querySelector('.ses-doc-page')).toBeVisible()
-  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, reason: 'saved', run: null, by: s.session.me }] }))
+  update(s => ({ documentVersions: [...s.documentVersions!, { ...s.documentVersions!.at(-1)!, id: 'ver_doc-run-1_3', n: 3, run: 'another-run' }] }))
   await waitFor(() => expect(card.querySelector('.ses-doc-page')).toBeNull())
   await expect(within(card).getAllByRole('button').map(button => button.textContent)).toEqual(['Open', 'Ask again'])
   restoreOne()
@@ -1867,6 +1867,26 @@ export const SessionCardAfterRestoreByAccount: Story = {
   play: async ({ canvasElement }) => {
     const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced.*You restored version 1/ })
     await expect(card).not.toHaveTextContent(/former member/i)
+  },
+}
+
+export const SessionCardAfterMemberRestore: Story = {
+  ...page('/workbench', { setup: () => {
+    const writer = { ...someoneElse()!, id: LIVE_ACCOUNT }
+    update(s => ({
+      workspace: { ...s.workspace, isShared: true },
+      session: { ...s.session, me: 'acct_reader' },
+      people: [{ ...s.people.find(p => p.id === s.session.me)!, id: 'acct_reader' }, writer],
+    }))
+    const to = docSession()
+    restoreOne(writer.id)
+    return to
+  } }),
+  name: 'Session card names the workspace member who restored a version',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const card = await within(canvasElement).findByRole('article', { name: /^Land rights memo.*Replaced/ })
+    await expect(card).toHaveTextContent(someoneElse()!.name + ' restored version 1')
   },
 }
 
@@ -2126,25 +2146,31 @@ const quickClaim = (name: string, queued: Partial<AgentRun>, before: RegExp): St
 export const SessionClaimedQuickly = quickClaim('Session claimed and confirmed at once goes straight to working', {}, /^Sent$/)
 export const SessionClaimedQuicklyAfterWaiting = quickClaim('Session that waited for a computer goes straight to working', { queuedCause: 'all_offline', queuedReason: REASON.all_offline }, /^Waiting for a computer to come online/)
 
+export const SessionSentStill: Story = {
+  ...page('/workbench', { setup: () => claimStory({ requestedMachine: START.machine }) }),
+  name: 'Session sent to a chosen computer, still',
+}
+
+export const SessionSentStillDark: Story = { ...SessionSentStill, name: 'Session sent to a chosen computer, still, dark', globals: { theme: 'dark' } }
+
 export const SessionClaimedUnconfirmed: Story = {
   ...page('/workbench', { setup: () => claimStory() }),
-  name: 'Session its computer hasn’t confirmed says where it was sent, then works',
+  name: 'Session its computer hasn’t confirmed says it was sent, then works',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByText(START.ask, { selector: '.as-bubble' })
     const row = await sidebarRow(c, 'Count the weekly stock')
     const { heard, line, stop } = hearThread(canvasElement)
     setClaim(true)
-    const claimed = performance.now()
-    await waitFor(() => expect(line()).toBe(`Sent to ${START.computer}`), { timeout: 4000 })
-    await expect(performance.now() - claimed).toBeGreaterThan(900)
+    await new Promise(ok => setTimeout(ok, 1200))
+    await expect(line()).toBe('Sent')
     await expect(row).toHaveTextContent('Starting…')
     await expect(row).not.toHaveTextContent('Working…')
     setClaim(false)
     await waitFor(() => expect(line()).toBe('Working…'))
     await waitFor(() => expect(row).toHaveTextContent('Working…'))
     stop()
-    await expect(heard).toEqual(['Sent', `Sent to ${START.computer}`, 'Working…'])
+    await expect(heard).toEqual(['Sent', 'Working…'])
   },
 }
 
@@ -2248,14 +2274,16 @@ export const SessionResultNotSaved = notKeptStory('Session result not saved', as
 const WHY_FILE = 'BienBanNghiemThuThangMayToaNhaPhiaBacHarborPointBanCuoiCungDaKyVaDongDauGuiKhachHang20261224v12.json'
 const WHY_TITLE = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp'
 
+const sayNotApplied = () => update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
+  id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
+  body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
+}] } : x) }))
+
 export const SessionResultNotApplied: Story = {
   ...page('/workbench', {
     setup: () => {
       const to = codeSession({ runs: 2 })
-      update(s => ({ agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, activities: [...x.activities, {
-        id: 'run-story-2-document', runId: 'run-story-2', at: ago(26), type: 'response', about: 'result', attach: [{ fileId: 'file_why', name: WHY_FILE }],
-        body: `Legan’s changes to “${WHY_TITLE}” were not applied, because deck.json has a problem:\n- slide 3: columns must hold exactly two columns, not 0\nAsk Legan to fix deck.json, or make the change yourself. The file is attached.`,
-      }] } : x) }))
+      sayNotApplied()
       return to
     },
   }),
@@ -2308,6 +2336,35 @@ export const SessionReasonHeard: Story = {
     await expect(said).toEqual(['Legan finished. Saving the result…', LATE_WHY_HEARD])
     await expect(threadStatus(canvasElement)).toBe(status)
     await expect(canvasElement.querySelectorAll('.ses-thread > [role="status"]')).toHaveLength(1)
+  },
+}
+
+const openedSession = (canvasElement: HTMLElement) => waitFor(() => {
+  const column = canvasElement.querySelector('.as-ses-col')
+  expect(column?.querySelector('.ses-files')).toBeTruthy()
+  return column!
+})
+
+export const SessionReasonArrives: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2 }) }),
+  name: 'Session’s reason slides in once, and nothing moves when the session is opened again',
+  beforeEach: holdFolder('Land rights memo.md'),
+  play: async ({ canvasElement }) => {
+    const column = await openedSession(canvasElement)
+    await settled(column, { subtree: true })
+    const reasonIn = (root: Element) => root.querySelector('.ses-response:has(.ses-file-list)')
+    const watch = watchEntrances(column)
+    sayNotApplied()
+    await waitFor(() => expect(watch.entered).toHaveLength(1))
+    await new Promise(ok => setTimeout(ok, 250))
+    watch.stop()
+    await expect(watch.entered).toEqual([reasonIn(column)])
+    navigate('/inbox')
+    await waitFor(() => expect(column.isConnected).toBe(false))
+    navigate('/workbench/story-theme')
+    const again = await openedSession(canvasElement)
+    await expect(reasonIn(again)).toHaveTextContent(WHY_TITLE)
+    await expectNoEntranceOnLoad(again)
   },
 }
 

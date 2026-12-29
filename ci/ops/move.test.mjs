@@ -446,6 +446,85 @@ describe('releases with two addresses', { concurrency: 4 }, () => {
     assert.deepEqual(changes(), [])
   })
 
+  const ROOM = { open: ['task', 'factory'] }
+  const steps = ({ platform, repo }) => ({
+    before: repo.commit(listed(platform, ROOM)),
+    ready: repo.commit(listed(platform, { ...ROOM, ready: ['room'] })),
+    opens: repo.commit(listed(platform)),
+  })
+
+  test('an address opens only after the live server knows it and it leads to the main app, also when the runner changed and the site goes first', async t => {
+    const all = await setup(t)
+    const { platform, repo, call, changes } = all
+    const { before, ready, opens } = steps(all)
+    const room = new URL(platform.room).host
+    const tip = repo.commit({ 'runner/cli.mjs': 'export const r = 2\n', 'server/src/main.ts': 'export const s = 2\n' })
+    const deploy = async ({ site = ready, backend = ready, waits = true, up = true }) => {
+      platform.seed([backend])
+      Object.assign(platform.state, { site: { commit: site, dirty: false }, move: 'split', roomWaits: waits, roomUp: up })
+      return call(deployRun, '--dry-run', '--past-budget', '--backup-taken', 'legan-20261223T110000Z.dump')
+    }
+    const says = (why, first) => new RegExp(`^refuse {2}the product list at ${tip.slice(0, 7)} opens ${room} for Room, and ${why}.*deploy --commit ${first}$`, 'm')
+    const fine = await deploy({})
+    assert.equal(fine.code, 0, fine.text)
+    assert.match(fine.text, /^Plan: site, then backend/m)
+    const deaf = await deploy({ backend: before })
+    assert.equal(deaf.code, 1, deaf.text)
+    assert.match(deaf.text, says(`the live backend ${before.slice(0, 7)} does not know that address: nobody could sign in or save there`, '<that commit>'))
+    const missing = await deploy({ site: before, backend: before, up: false })
+    assert.equal(missing.code, 1, missing.text)
+    assert.match(missing.text, says(`${room}/ answered no answer .*its domain or its certificate may not be there`, ready))
+    assert.equal((await deploy({ site: opens, backend: opens, waits: false })).code, 0)
+    const unread = 'f'.repeat(40)
+    const asked = await deploy({ backend: unread })
+    assert.equal(asked.code, 0, asked.text)
+    platform.state.accepts = [platform.site, platform.task, platform.factory]
+    const refused = await deploy({ backend: unread })
+    assert.equal(refused.code, 1, refused.text)
+    assert.match(refused.text, says(`the live backend's commit cannot be read, and it did not accept a change from that address: nobody could sign in or save there`, '<that commit>'))
+    assert.deepEqual(changes(), [])
+  })
+
+  test('going back from an open address to a commit where it is ready needs no flag; past that commit the refusal names it, and once there the loss is said', async t => {
+    const all = await setup(t)
+    const { platform, repo, call, changes } = all
+    const { before, ready, opens } = steps(all)
+    const room = new URL(platform.room).host
+    const back = (to, part, live) => {
+      platform.seed([to, live])
+      Object.assign(platform.state, { site: { commit: live, dirty: false }, move: 'split', roomWaits: live !== opens })
+      return call(rollbackRun, '--to', to, `--${part}`, '--dry-run', ...ROLLBACK)
+    }
+    for (const part of ['site', 'backend']) {
+      const fine = await back(ready, part, opens)
+      assert.equal(fine.code, 0, fine.text)
+      assert.doesNotMatch(fine.text, /^refuse/m)
+      const far = await back(before, part, opens)
+      assert.equal(far.code, 1, far.text)
+      assert.match(far.text, new RegExp(`^refuse .*${room}.*Go back first to ${ready.slice(0, 7)}, where ${room} leads to .*rollback --to ${ready}, then this again$`, 'm'))
+    }
+    const lost = await back(before, 'site', ready)
+    assert.equal(lost.code, 1, lost.text)
+    assert.match(lost.text, new RegExp(`^refuse .*${room} would disappear\\. It was open in a commit after that one, so people may have unsent text there\\. Pass --lose-new-address`, 'm'))
+    assert.equal((await call(rollbackRun, '--to', before, '--site', '--dry-run', '--lose-new-address', ...ROLLBACK)).code, 0)
+    const server = await back(before, 'backend', ready)
+    assert.equal(server.code, 0, server.text)
+    assert.match(server.text, new RegExp(`^note .*could save at ${room}\\. It is not open, and nobody is sent there$`, 'm'))
+    assert.deepEqual(changes(), [])
+    assert.ok(repo.first)
+  })
+
+  test('an address that is ready and was never open can be taken away with a note', async t => {
+    const { platform, repo, call } = await setup(t)
+    const before = repo.commit(listed(platform, ROOM))
+    const ready = repo.commit(listed(platform, { ...ROOM, ready: ['room'] }))
+    platform.seed([before, ready])
+    Object.assign(platform.state, { site: { commit: ready, dirty: false }, move: 'split', roomWaits: true })
+    const { code, text } = await call(rollbackRun, '--to', before, '--site', '--dry-run', ...ROLLBACK)
+    assert.equal(code, 0, text)
+    assert.match(text, new RegExp(`^note .*${new URL(platform.room).host} would disappear\\. It is not open, and nobody is sent there$`, 'm'))
+  })
+
   test('a rollback of the site to a commit that opens an address the backend does not know is refused in the split, and only noted while nobody is sent there', async t => {
     const { platform, repo, call } = await setup(t)
     const opens = repo.commit(listed(platform))

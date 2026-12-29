@@ -162,7 +162,7 @@ export function titleFrom(subject: string | null, text: string, fallback: string
   return title ? shorten(title) : fallback
 }
 
-export const titleAgreed = ({ is, text }: { is: 'document' | 'line'; text: string }, fallback: string): string => (is === 'document' ? shorten(oneLine(nfc(text))) : titleFrom(null, text, fallback))
+export const titleAgreed = ({ is, text }: { is: 'whole' | 'line'; text: string }, fallback: string): string => (is === 'whole' ? shorten(oneLine(nfc(text))) : titleFrom(null, text, fallback))
 
 export function replySubject(subject: string | null): string {
   const given = oneLine(subject ?? '')
@@ -196,5 +196,7 @@ export function inputPaths(names: readonly string[]): string[] {
     return `inputs/${name}`
   })
 }
+
+export const retryLine = (url: string): string => `\n\nTry it again: ${url}`
 
 export const withLink = (text: string, address: string): string => `${text}\n\nOpen it: ${address}`

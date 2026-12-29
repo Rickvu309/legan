@@ -8,7 +8,7 @@ import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
-import { clearSession, dropSessionCookie, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, isFamilyOfAnother, openSession, readSessionToken, setSessionCookie } from './session.ts'
+import { clearSession, dropSessionCookie, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, isFamilyOfAnother, lockSessions, openSession, readSessionToken, setSessionCookie } from './session.ts'
 import { endEntry, endOtherSessions, signInEntries } from './sessionList.ts'
 import { signInMail } from './signInMail.ts'
 import { createSignInRule, MADE, madeOf, type Connection, type MadeRow, type SignInMade } from './signInRule.ts'
@@ -21,8 +21,13 @@ export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly M
 
 export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record<string, string> }
 
+type Reader = { workspace: AccountId; person: AccountId }
+type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean }
+
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
+  requireReader(c: Context<Env>): Promise<Reader>
+  membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -111,6 +116,7 @@ function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): nu
   return Math.ceil(wait / 1000)
 }
 
+const pageSession = (made: SignInMade, hash: Buffer) => sha256('legan page session:' + (made.mark ?? hash.toString('hex'))).toString('base64url')
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
 
 function matchPage(c: Context<Env>, accountId: AccountId): AccountId {
@@ -411,7 +417,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    return c.json(sessionBody(account))
+    return c.json(typeof rule === 'object' && c.req.header('x-legan-page-session') === 'open' ? { ...sessionBody(account), signIn: pageSession(made, hash) } : sessionBody(account))
   }
 
   async function createWorkspace(c: Context<Env>) {
@@ -430,6 +436,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       const refusal = await claimSlug(tx, accountId, slug, now)
       if (refusal) return { refusal }
       await tx.query(`insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1, $2, $3, $4, $4)`, [accountId, slug, body.name, now])
+      await tx.query(`insert into identity_members (account_id, person_id, role) values ($1, $1, 'Owner')`, [accountId])
       for (const fill of fills) await fill(tx, accountId)
       return { workspace: { slug, name: body.name }, created: true }
     })
@@ -475,11 +482,21 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   async function signOut(c: Context<Env>) {
     const token = readSessionToken(c)
     const named = c.req.header(PAGE_ACCOUNT_HEADER)
+    const page = c.req.header('x-legan-page-session')
     const rule = await rules.of(c)
+    if (page !== undefined && !token) throw unauthenticated()
     if (token) {
       const hash = sha256(token)
       const ended = await db.tx(async tx => {
         const held = (await tx.query<MadeRow & { account_id: AccountId }>(`select s.account_id, ${MADE} from identity_sessions s where s.token_hash = $1`, [hash])).rows[0]
+        if (page !== undefined) {
+          if (!held) throw unauthenticated()
+          await lockSessions(tx, held.account_id)
+          const current = (await tx.query<MadeRow>(`select ${MADE} from identity_sessions s where s.token_hash = $1 and s.expires_at > $2`, [hash, clock.now()])).rows[0]
+          if (!current) throw unauthenticated()
+          if (named !== held.account_id) throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
+          if (typeof rule !== 'object' || !rules.counts(rule, madeOf(current)) || page !== pageSession(madeOf(current), hash)) throw new HttpError(412, 'another_sign_in', 'Reload the page, then log out.')
+        }
         const linked = await endLinkedSessions(tx, hash, named ?? null)
         if (!linked.length || !held || typeof rule !== 'object' || !rules.counts(rule, madeOf(held))) return linked
         return [...linked, ...(await endUncounted(tx, held.account_id, platform.config.siteOrigin, rule.since))]
@@ -488,6 +505,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         throw new HttpError(409, 'another_account', 'Someone else is signed in here now, so nobody was signed out.')
       }
       forget([hash, ...ended])
+      if (page !== undefined) return c.body(null, 204)
     }
     if (named !== undefined && typeof rule === 'object' && rule.family && (await isFamilyOfAnother(db, rule.family, named, clock.now()))) {
       dropSessionCookie(c)
@@ -557,12 +575,31 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       },
       signIn: 'select id as account_id, email as address from identity_accounts',
       rows: {
+        identity_members: 'person_id = (select id from erasing)',
         identity_accounts: 'id = (select id from erasing)',
         identity_sign_ins: 'email = (select email from identity_accounts where id = (select id from erasing))',
       },
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
+    async requireReader(c) {
+      const person = await requireAccount(c)
+      return { workspace: person, person }
+    },
+    async membershipIn(tx, { workspace, person }) {
+      const { rows } = await tx.query<Membership>(
+        `select m.role, not exists (
+           select 1 from identity_members where account_id = $1 and person_id <> $2
+         ) as sole from identity_members m where m.account_id = $1 and m.person_id = $2
+         union all
+         select 'Owner', true from identity_accounts a
+         where a.id = $1 and a.id = $2 and not exists (
+           select 1 from identity_workspaces where account_id = a.id
+         )`,
+        [workspace, person],
+      )
+      return rows[0] ?? null
+    },
     connection: rules.connection,
     testSignIn,
     account: accountById,

@@ -965,6 +965,14 @@ test('the server knows a long text by the same fingerprint', () => {
   assert.deepEqual([fingerprint('a'.repeat(201)), fingerprint('Xin chào 👋 '.repeat(30))], ['201.1r3gqdc.3uo5s6', '360.3dq4id.1j43elv'])
 })
 
+test('a long text has the fingerprint of the form the server stores it in', () => {
+  const before = 'a'.repeat(201)
+  assert.equal(fingerprint(`${before}\ud83d end`), fingerprint(`${before}\ufffd end`))
+  assert.equal(fingerprint(`${before}\0 end`), fingerprint(`${before} end`))
+  assert.equal(fingerprint(`${before}\ud83d\0 end`), fingerprint(`${before}\ufffd end`))
+  assert.notEqual(fingerprint(`${before} end`), fingerprint(`${before}  end`))
+})
+
 test('when a description does not fit on the device, the changes that do are still kept', async () => {
   const server = seeded()
   const browser = makeBrowser()
@@ -4259,4 +4267,73 @@ for (const when of ['before the delete is saved', 'after the delete is saved', '
   page.net.status = 200
   await turn(60)
   assert.deepEqual([server.rows.get('issues/ISS-1')?.deleted, saidOn(server, 'ISS-1').sort(), page.questions(), page.client.pendingCount()], [false, ['old words', 'their words'], [], 0])
+})
+
+test('past what a device may keep, the changes that fit are written in one write', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser, { hold: true })
+  for (let i = 0; i < 26; i++) page.add('projects', { id: `p-${10 + i}`, name: `${i} `.padEnd(100_000, 'đ') })
+  await turn(3)
+  page.tick()
+  assert.deepEqual([keptIn(browser).map(change => Number.parseInt(String((change['data'] as Data)['name']), 10)), browser.writes.count, page.saidFull()], [Array.from({ length: 19 }, (_, i) => i), 1, 1])
+  page.crash()
+})
+
+test('on a device with little room of its own, the changes that fit are found in few writes', async () => {
+  const server = seeded()
+  const browser = makeBrowser()
+  const page = await openPage(server, browser, { hold: true })
+  for (let i = 0; i < 400; i++) page.add('projects', { id: `p-${1000 + i}`, name: `Dự án ${1000 + i}` })
+  browser.full.total = 30_000
+  await turn(3)
+  page.tick()
+  const kept = keptIn(browser)
+  const fit = Math.floor((browser.full.total - JSON.stringify({ format: 1, changes: [] }).length + 1) / (JSON.stringify(kept[0]).length + 1))
+  assert.deepEqual([kept.map(change => change['record']), browser.writes.count < 24, page.saidFull()], [Array.from({ length: fit }, (_, i) => `p-${1000 + i}`), true, 1])
+  page.crash()
+})
+
+test(`${ROUNDS} random rounds on a device with little room: what is kept is what one write for each change would keep`, async () => {
+  const wrong: string[] = []
+  const words = ['Tiếng Việt ', 'đường phố ', 'plain words ', '👋🏽 ', 'x']
+  for (let seed = 1; seed <= ROUNDS; seed++) {
+    const { chance, of } = dice(seed * 104_729)
+    const names = Array.from({ length: of([3, 12, 40, 90]) }, () => of(words).repeat(of([1, 2, 5, 9, 30, 31])).slice(0, of([7, 60, 200])))
+    const first = of([0, 0, 1, 5])
+    const room = of([0, 30, 150, 400, 2500])
+    const whole = chance(0.5)
+    const play = async (limited: boolean) => {
+      const server = seeded()
+      const browser = makeBrowser()
+      const page = await openPage(server, browser, { hold: true })
+      names.slice(0, first).forEach((name, i) => page.add('projects', { id: `p-${100 + i}`, name }))
+      await turn(3)
+      page.tick()
+      const size = browser.keep()[0]?.[1].length ?? 0
+      if (limited && whole) browser.full.total = size + room
+      if (limited && !whole) browser.full.at = size + room
+      names.slice(first).forEach((name, i) => page.add('projects', { id: `p-${100 + first + i}`, name }))
+      await turn(3)
+      page.tick()
+      const kept = keptIn(browser)
+      const full = page.saidFull()
+      page.crash()
+      return { kept, full, size }
+    }
+    const all = await play(false)
+    const sizes = all.kept.map(change => JSON.stringify(change).length)
+    const fits: number[] = sizes.slice(0, first).map((_, i) => i)
+    const sizeOf = (list: number[]) => (list.length ? JSON.stringify({ format: 1, changes: [] }).length + list.reduce((sum, i) => sum + sizes[i]!, 0) + list.length - 1 : 0)
+    let least = Infinity
+    for (let i = first; i < sizes.length; i++) {
+      if (sizes[i]! < least && sizeOf([...fits, i]) <= all.size + room) fits.push(i)
+      else least = Math.min(least, sizes[i]!)
+    }
+    const { kept, full } = await play(true)
+    const got = [kept.map(change => change['record']), full]
+    const want = [fits.map(i => `p-${100 + i}`), fits.length < sizes.length ? 1 : 0]
+    if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`seed ${seed}: kept ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
+  }
+  assert.deepEqual(wrong, [])
 })

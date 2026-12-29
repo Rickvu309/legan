@@ -34,7 +34,7 @@
 .fac-track-cell { min-width: 0; }
 .fac-track-cell a { display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; min-height: 32px; padding-inline: var(--space-2); margin-inline-start: calc(-1 * var(--space-2)); border-radius: var(--r-item); font-size: var(--text-sm); color: var(--muted); }
 .fac-track-cell.first a { margin-inline-start: 0; font-size: var(--text-md); font-weight: var(--weight-medium); color: var(--heading); }
-.fac-track-cell.first .fac-track-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; line-height: 20px; }
+.fac-track-cell.first .fac-track-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; white-space: normal; line-height: 20px; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); }
 .fac-track-cell a:hover { background: var(--hover-row); color: var(--heading); }
 .fac-track-cell .fac-track-text { min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .fac-track-column { display: none; }

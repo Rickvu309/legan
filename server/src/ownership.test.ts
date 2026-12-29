@@ -23,6 +23,12 @@ test('every server table has one owning module, its prefix, and no other module 
   assert.deepEqual(tableProblems(packs), [])
 })
 
+test('internal workspace reads have a known set of callers', () => {
+  const sources = serverPacks(root).flatMap(module => module.sources).filter(source => !source.file.endsWith('.test.ts'))
+  const calls = sources.flatMap(({ file, text }) => [...text.matchAll(/\.forLegan\s*\(/g)].map(() => file))
+  assert.deepEqual(calls, [])
+})
+
 test('a clean pair of modules passes', () => {
   assert.deepEqual(tableProblems([alpha(["db.query('select id from alpha_items')"]), beta]), [])
 })

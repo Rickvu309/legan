@@ -1,5 +1,5 @@
 import { buffer } from 'node:stream/consumers'
-import { HttpError, type AccountId, type FileId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { HttpError, parseId, type AccountId, type FileId, type MachineId, type OutboxMessage, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import type { ProposedIssue, SourcePick, VersionChecks } from '../../../../shared/index.ts'
 import { asksForDeck, type DecksHandle } from '../decks/index.ts'
@@ -12,7 +12,7 @@ import { deckFromJson, deckToJson } from './deckJson.ts'
 import { deckCheckRules, newDeckRules, toolDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { BUSY, LOST, OVER_LIMIT, TIMEOUT } from './files.ts'
 import { CONVERT_TURNS } from './limits.ts'
-import { GIVEN_FOLDER, givenFileRules, givenRows, givesText, joinedIn, keepGiven, markJoined, unchangedLine, type GivenRow } from './given.ts'
+import { GIVEN_FOLDER, GIVEN_TO_READ, SLIDES_PDF_RULE, givenFileRules, givenRows, givesText, joinedIn, keepGiven, markJoined, toReadRules, unchangedLine, type GivenRow } from './given.ts'
 import { LIMITS, problem, type DocumentBody, type Problem } from './model.ts'
 import { AGENT, DOCUMENTS_COLLECTION, docState, notFound, type DocState, type Store } from './store.ts'
 import type { Behind } from './origins.ts'
@@ -68,12 +68,15 @@ const REPORT_FORMAT = [
   '- A paragraph that holds only [REF](legan:issue/REF) or [REF](legan:doc/REF) links a work item or a document. Keep these as they are.',
 ]
 
+const PICTURE_RULE = '- A line that holds only ![what it shows](picture:ID) is a picture the person added. Keep that line as it is, or move or remove the whole line. You can’t add a picture or change its ID.'
+
 const REPORT_RULES = [
   'The document is the file report.md in this folder. Edit that file in place and save it as Markdown. When you finish, Legan reads report.md back and it becomes the whole document, so keep every part that should stay.',
   'Make only the change the person asks for. Keep every other part as it is, word for word, including text the person wrote; never drop or reword a paragraph they did not ask you to change.',
   'Write it this way:',
   ...REPORT_FORMAT,
-  '- Images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
+  PICTURE_RULE,
+  '- Other images and horizontal rules are dropped. Write no other copy of the document; only report.md is read.',
 ].join('\n')
 
 const CHECK_FILE = '.legan-check.md'
@@ -112,6 +115,13 @@ function formatRules(kind: DocumentKind): string[] {
     : ['Write report.md as Markdown, this way:', ...REPORT_FORMAT, '- Images and horizontal rules are dropped.']
 }
 
+const PDF_RULES: Readonly<Record<DocumentKind, string>> = {
+  document: `If the person wants the document as a PDF, save only ${FILE_FOR.document} and make no PDF of it yourself: Legan makes the PDF from the document. Do not write about that PDF in your reply: not that it is attached or missing, and not how to get one.`,
+  deck: SLIDES_PDF_RULE,
+}
+const NO_PDF_OF_SLIDES = 'Make no PDF of slides either, and do not promise one.'
+const OTHER_PDF = 'A PDF of something else, such as a filled form, is a file like any other: save it.'
+
 function newResultRules(forIssue: boolean): string {
   const document = forIssue ? 'the work item’s document' : 'a document the person can open and edit in Legan'
   const deck = forIssue ? 'the work item’s slide deck' : 'a slide deck the person can open and edit in Legan'
@@ -124,6 +134,9 @@ function newResultRules(forIssue: boolean): string {
     ...DECK_FORMAT,
     `- At most ${LIMITS.slides} slides.`,
     'In your reply, call the result the document or the slides, never report.md or deck.json: the person sees it in Legan, not as a file.',
+    PDF_RULES.document,
+    NO_PDF_OF_SLIDES,
+    OTHER_PDF,
   ].join('\n')
 }
 
@@ -158,6 +171,7 @@ type Outcome =
 
 const NOT_TAKEN = { outcome: 'ignored', why: 'other_kind' } as const
 const SAME = { outcome: 'ignored', why: 'same' } as const
+const READ_ONLY = { outcome: 'ignored', why: 'read_only' } as const
 const DROPPED = { outcome: 'ignored', why: 'deleted' } as const
 const wasDropped = (result: Outcome | null): boolean => result?.outcome === 'ignored' && result.why === DROPPED.why
 
@@ -183,6 +197,8 @@ function existingRules(holder: Holder, kind: DocumentKind, title: string): strin
     `${HOLDER[holder]} the ${noun(kind)} ${quote(title)}, and it is the file ${name} in this folder. If the person asks for a change to it, or for a new or updated ${noun(kind)}, edit ${name} in place: Legan turns it into the next version of ${quote(title)}. If they ask for something else, leave ${name} as it is.`,
     kind === 'document' && `Its title ${quote(title)} is kept apart: report.md holds only the body, so do not add the title as a heading and do not mention that it is not there.`,
     `In your reply, call it ${kind === 'deck' ? 'the slides' : 'the document'}, never ${name}: the person sees it in Legan as a ${noun(kind)} they can open and edit, not as a file.`,
+    PDF_RULES[kind],
+    OTHER_PDF,
     agentInstructions(kind),
   ].filter(Boolean).join('\n')
 }
@@ -194,6 +210,7 @@ function createRules(kind: DocumentKind, target: DocState): string {
     `This work item has no ${noun(kind)} yet. If the person asks for ${asked}, save ${kind === 'deck' ? 'them' : 'it'} as ${name} in this folder: Legan turns ${name} into a new ${noun(kind)} in this work item, and ${quote(target.title)} stays as it is unless you also change ${FILE_FOR[target.kind]}. Save at most one new ${noun(kind)}, and none when they ask for something else.`,
     ...formatRules(kind),
     `In your reply, call it ${called(kind)}, never ${name}.`,
+    PDF_RULES[kind],
   ].join('\n')
 }
 
@@ -302,6 +319,8 @@ const withoutDocument = (told: Record<string, unknown> | null | undefined, file:
   const why = told?.['text']
   return { document: null, version: null, applied: false, file, checks: null, ...(typeof why === 'string' && { why }) }
 }
+
+const isFinished = ({ state, unchecked }: RunView): boolean => state === 'done' && !unchecked
 
 const givenKey = (runId: string, { n }: Pick<GivenRow, 'n'>): string => `run:${runId}:given:${n}`
 const givenDone = (runId: string): string => `run:${runId}:given`
@@ -492,10 +511,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     await runs.explain(tx, accountId, run.id, `document${suffixOf(again ? draftSlot : slot)}`, async earlier => dropped(run, kind, await present(tx, accountId, files), await present(tx, accountId, earlier)))
   }
 
-  type Writing = { baseRev: number | null; refused: string | null; listed: Awaited<ReturnType<typeof listsOf>>; outside: boolean; behind: string[]; slot: Slot }
+  type Writing = { closed?: boolean; seen: DocState | null; baseRev: number | null; refused: string | null; listed: Awaited<ReturnType<typeof listsOf>>; outside: boolean; behind: string[]; slot: Slot }
 
-  const write = async (tx: Tx, accountId: AccountId, run: RunView, doc: DocState, content: VersionContent, { baseRev, refused, listed, outside, behind, slot }: Writing): Promise<{ rev: number | null; result: Outcome }> => {
-    const applied = refused === null ? await store.commit(tx, accountId, doc, content, { origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, ...listed, outside, behind }) : null
+  const write = async (tx: Tx, accountId: AccountId, run: RunView, doc: DocState, content: VersionContent, { closed = false, seen, baseRev, refused, listed, outside, behind, slot }: Writing): Promise<{ rev: number | null; result: Outcome }> => {
+    const applied = refused === null ? await store.commit(tx, accountId, doc, content, { seen, origin: 'server:documents', by: AGENT, reason: 'agent', run: run.id, unchecked: run.unchecked, ...listed, outside, behind }) : null
     if (applied?.status === 'applied') {
       const kept = doc.kind === 'deck' ? 'The earlier slides are kept in the deck’s history.' : 'The earlier text is kept in the document’s history.'
       await activity(tx, accountId, run, `Legan updated ${quote(doc.title)}. ${kept}${unfinished(run)}`, { document: doc.id, version: applied.version.n }, slot)
@@ -503,7 +522,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     }
     const why = refused ?? editedMeanwhile(doc)
     const version: VersionSummary = await store.versions.add(tx, accountId, doc.id, { kind: doc.kind, reason: 'agent_not_applied', by: AGENT, run: run.id, rev: baseRev, title: doc.title, content, why: `${why}, so this version was not applied.`, unchecked: run.unchecked, ...listed, outside: outside || doc.outside })
-    await explain(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} in the ${noun(doc.kind)}’s history: open the history to compare it with the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.${unfinished(run)}`, { document: doc.id, version: version.n }, slot)
+    const current = `the current ${doc.kind === 'deck' ? 'slides' : 'text'} and restore it if you want it.`
+    const where = closed
+      ? `in that ${noun(doc.kind)}’s history. To find it, open the ${noun(doc.kind)} that became private and select Version history. There you can compare it with ${current}`
+      : `in the ${noun(doc.kind)}’s history: open the history to compare it with ${current}`
+    await explain(tx, accountId, run, `${why}, so Legan’s version was not applied and nothing was overwritten. It is saved as version ${version.n} ${where}${unfinished(run)}`, closed ? {} : { document: doc.id, version: version.n }, slot)
     return { rev: null, result: { outcome: 'not_applied', document: doc.id, version: version.n } }
   }
 
@@ -516,7 +539,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { read, fileId } = found
     const base = await asked(accountId, run, documentId)
     const listed = await listsOf(accountId, run)
-    const outside = await runs.wroteOutside(accountId, run.id)
+    const outside = (await runs.wroteOutside(accountId, run.id)) || (read.ok && (await store.outside(accountId, read.content)))
     const behind = await behindRun(accountId, run.id)
     return lockedWithConversation(accountId, run, documentId, async tx => {
       const first = await store.remembered<Outcome>(tx, accountId, key)
@@ -531,7 +554,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
         const refused = same ? null : same === null ? `Legan could not tell whether ${quote(doc.title)} changed while it worked` : editedMeanwhile(doc)
-        const written = await write(tx, accountId, run, doc, read.content, { baseRev: base ? Number(base.base_rev) : null, refused, listed, outside, behind, slot })
+        const written = await write(tx, accountId, run, doc, read.content, { seen: before, baseRev: base ? Number(base.base_rev) : null, refused, listed, outside, behind, slot })
         if (written.rev !== null) await remembersBase(tx, accountId, run, doc.id, doc.kind, written.rev, read.content, fileId)
         result = written.result
         await link(tx, accountId, run, doc.id)
@@ -545,8 +568,11 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const textCopies = async (accountId: AccountId, run: RunView): Promise<string[]> => {
     const paths = new Set(run.inputs.map(input => input.path))
     const pairs = run.inputs.filter(input => input.path.endsWith('.txt') && paths.has(input.path.slice(0, -4)))
-    const metas = await Promise.all(pairs.map(input => stored.meta(accountId, input.fileId)))
-    return pairs.filter((_, i) => metas[i]?.source === 'export').map(input => input.path.slice(0, -4))
+    if (!pairs.length) return []
+    const ids = pairs.map(input => input.fileId).filter(id => parseId('file', id))
+    const origins = await stored.origins(accountId, ids)
+    const generated = new Set(origins.filter(file => file.source === 'export').map(file => file.id))
+    return pairs.filter(input => generated.has(input.fileId)).map(input => input.path.slice(0, -4))
   }
 
   const listsOf = async (accountId: AccountId, run: RunView): Promise<{ checks: VersionChecks | null; proposals: ProposedIssue[] | null }> => {
@@ -714,11 +740,17 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const outside = await runs.wroteOutside(accountId, run.id)
     const behind = await behindRun(accountId, run.id)
     const listed = await listsOf(accountId, run)
+    const shown = read.ok && (await store.outside(accountId, read.content))
     await lockedWithConversation(accountId, run, documentId, async tx => {
       if (await store.remembered(tx, accountId, key)) return
       const doc = await store.read(accountId, documentId, { tx })
       const keep = (result: Outcome) => store.remember(tx, accountId, key, result)
       if (same) return keep(SAME)
+      const closed = (await records.closedDocuments(accountId, [documentId], { tx })).has(documentId)
+      if (closed && doc?.kind !== kind) {
+        await explain(tx, accountId, run, 'A document was deleted while Legan worked, so its changes were not applied.', {}, slot)
+        return keep(DROPPED)
+      }
       if (doc?.kind !== kind) {
         const files = attachOf(run, file.path)
         const { text, attach } = dropped(run, kind, files, [])
@@ -726,12 +758,19 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         await runs.explain(tx, accountId, run.id, `document${suffixOf(slot)}`, async () => dropped(run, kind, await present(tx, accountId, files), []))
         return keep(DROPPED)
       }
-      if (!read.ok) return keep(await invalid(tx, accountId, run, kind, doc.title, doc.id, read, slot, file.path))
-      const closed = (await records.closedDocuments(accountId, [doc.id], { tx })).has(doc.id)
-      const refused = closed ? `${quote(doc.title)} became private while Legan worked`
-        : outside ? `Legan does not change ${quote(doc.title)} in work that holds text from someone else`
+      if (!closed && !outside && !doc.outside && !run.chosen.includes(doc.id)) {
+        await explain(tx, accountId, run, `Legan could only read ${quote(doc.title)} in this work, so it was not changed. To change it, open it in Legan and ask there.`, { document: doc.id }, slot, file.path)
+        return keep(READ_ONLY)
+      }
+      if (!closed && !read.ok) return keep(await invalid(tx, accountId, run, kind, doc.title, doc.id, read, slot, file.path))
+      if (!read.ok) {
+        await explain(tx, accountId, run, 'A document became private while Legan worked, so its changes were not applied.', {}, slot)
+        return keep(SAME)
+      }
+      const refused = closed ? 'A document became private while Legan worked'
+        : outside || doc.outside ? `Legan does not change ${quote(doc.title)} in work that holds text from someone else`
         : unchanged(given, doc) ? null : editedMeanwhile(doc)
-      const { result } = await write(tx, accountId, run, doc, read.content, { baseRev: Number(given.base_rev), refused, listed, outside, behind, slot })
+      const { result } = await write(tx, accountId, run, doc, read.content, { closed, seen: previous, baseRev: Number(given.base_rev), refused, listed, outside: outside || shown, behind, slot })
       if (!closed) {
         const held = (await runs.session(accountId, run.sessionId, { tx }))?.documentIds.includes(doc.id)
         await runs.linkDocument(accountId, run.sessionId, doc.id, { tx, beside: true, live: async id => (await liveDoc(accountId, id, { tx })) !== null })
@@ -748,10 +787,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const titles: string[] = []
       const closed = await records.closedDocuments(accountId, rows.map(row => row.document_id), { tx })
       for (const row of rows) {
-        if (!saved || closed.has(row.document_id) || !run.sources.includes(row.document_id)) continue
-        const result = givenFile(run, row) ? await store.remembered<Outcome>(tx, accountId, givenKey(run.id, row)) : SAME
+        if (!saved || closed.has(row.document_id)) continue
+        const result = isFinished(run) && givenFile(run, row) ? await store.remembered<Outcome>(tx, accountId, givenKey(run.id, row)) : SAME
         const doc = result?.outcome === 'ignored' && result.why === SAME.why ? await store.read(accountId, row.document_id, { tx }) : null
-        if (doc) titles.push(doc.title)
+        if (!doc) continue
+        const isMeant = [...run.sources, ...run.chosen].includes(doc.id) || run.files.some(file => nfc(file.path) === nfc(referencePath(GIVEN_FOLDER, doc.title, doc.kind, new Set())))
+        if (isMeant) titles.push(doc.title)
       }
       const line = unchangedLine(titles)
       if (line) await explain(tx, accountId, run, line, {}, 'unchanged')
@@ -779,7 +820,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const { runId, accountId } = message.payload
     const rows = await givenRows(db, accountId, runId)
     const run = rows.length && !(await store.remembered(db, accountId, givenDone(runId))) ? await endedRun(accountId, runId as RunId, message) : null
-    if (run) for (const row of rows) await takeGiven(accountId, run, row)
+    if (run && isFinished(run)) for (const row of rows) await takeGiven(accountId, run, row)
     await keepResults(message)
     if (run) await tellUnchanged(accountId, run, rows)
   }
@@ -893,10 +934,15 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const ids = [...new Set([...run.sources, ...run.given.toReversed()])].filter(id => open.has(id) && id !== target.doc?.id)
     const docs = (await Promise.all(ids.map(id => liveDoc(accountId, id)))).filter(doc => doc !== null)
     if (!docs.length) return { ids: new Set(), rules: null, inputs: [] }
-    const editable = docs.filter(doc => !('design' in doc.content))
-    const { given, inputs } = await references(accountId, run, editable.toReversed(), startTurn(accountId), GIVEN_FOLDER)
+    const plain = docs.filter(doc => !('design' in doc.content))
+    const mayChange = (doc: DocState) => run.chosen.includes(doc.id) && !doc.outside
+    const { given, inputs } = await references(accountId, run, plain.filter(mayChange).toReversed(), startTurn(accountId), GIVEN_FOLDER)
+    const decksToRead = plain.filter(doc => doc.kind === 'deck' && !mayChange(doc) && !(target.doc && target.others.some(({ id }) => id === doc.id)))
+    const toRead = await references(accountId, run, decksToRead.toReversed(), startTurn(accountId), GIVEN_TO_READ)
     await keepGiven(db, accountId, run, docs, given, clock.now())
-    return { ids: new Set(given.map(({ doc }) => doc.id)), rules: givenFileRules(given, docs.length - given.length), inputs: inputs.map(file => ({ ...file, aside: true })) }
+    const unread = decksToRead.filter(doc => !toRead.given.some(file => file.doc.id === doc.id))
+    const rules = [givenFileRules(given, docs.length - given.length), toReadRules(toRead.given, unread)].filter(Boolean).join('\n')
+    return { ids: new Set(given.map(({ doc }) => doc.id)), rules, inputs: [...inputs.map(file => ({ ...file, aside: true as const })), ...toRead.inputs] }
   }
 
   const rulesFor = async (accountId: AccountId, run: PromptRulesRun, target: Target): ReturnType<PromptRules> => {

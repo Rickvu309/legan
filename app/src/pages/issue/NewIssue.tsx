@@ -18,9 +18,9 @@ import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './O
 import { isOutside } from './lifecycle.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
-import { asked, hasContent, keptForm, startForm, type Draft } from './issueDrafts.ts'
+import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
-import type { ActivityItem, Doc, IssueTemplate, Team } from '../../../../shared/index.ts'
+import type { Doc, IssueTemplate, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
 
 type Opts = NonNullable<Parameters<NonNullable<typeof actions.newIssue>>[0]>
 type Mode = NonNullable<Opts['mode']>
@@ -71,15 +71,15 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
   const uploads = useKeptUploads(`issue:${slot}`)
   const { moveTo } = uploads
   const created = useRef(false)
-  const unsent = hasContent(d) || uploads.files.length > 0
+  const uploaded = uploads.files.length
   useLayoutEffect(() => {
     if (created.current) return
-    const kept = keptForm(getState().issueDrafts, slot, unsent ? d : null)
-    update({ issueDrafts: kept.drafts })
-    if (kept.slot === slot) return
-    moveTo(`issue:${kept.slot}`)
-    setSlot(kept.slot)
-  }, [slot, d, unsent, moveTo])
+    const now = keptForm(getState().issueDrafts, slot, worthKeeping(d, uploaded))
+    update({ issueDrafts: now.drafts })
+    if (now.slot === slot) return
+    moveTo(`issue:${now.slot}`)
+    setSlot(now.slot)
+  }, [slot, d, uploaded, moveTo])
   const [pop, setPop] = useState<Pop | null>(null)
   const [files, setFiles] = useState<string[]>([])
   const localFiles = available('localFiles')
@@ -134,16 +134,16 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
       id, team: d.team, title: d.title.trim(), description: asked(d), status: d.status, priority: d.priority,
       assignee: d.assignee, creator: meId, labels: d.labels, project: d.project, ...f, parent: d.parent, subscribed: true, links: d.links, ...(d.outside && { outside: true }), ...(d.importedPrivate && { importedPrivate: true }),
       ...(ready.length > 0 && { files: ready }),
-    }, true)
+    } satisfies NewIssueInput, true)
     for (const sub of d.subs.map(s => s.trim()).filter(Boolean)) {
       const subId = nextIssueId(d.team)
       insert('issues', {
         id: subId, team: d.team, title: sub, description: '', status: 'backlog', priority: 'none',
         assignee: null, creator: meId, labels: [], project: d.project, ...dueFields(null), parent: id, subscribed: true, ...(d.importedPrivate && { importedPrivate: true }),
-      }, true)
-      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }] } }))
+      } satisfies NewIssueInput, true)
+      update(s => ({ activity: { ...s.activity, [subId]: [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() } satisfies NewActivityItem] } }))
     }
-    const feed: ActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
+    const feed: NewActivityItem[] = [{ id: uid('act'), kind: 'event', who: meId, text: 'created the issue', ...stamp() }]
     attached.forEach(n => feed.push({ id: uid('act'), kind: 'event', who: meId, text: `attached ${n}`, ...stamp() }))
     update(s => ({ activity: { ...s.activity, [id]: feed } }))
     if (work) {
@@ -152,8 +152,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     } else if ((build || d.delegate) && canDraft && !['done', 'canceled'].includes(d.status) && actions.canStartWork?.() !== false) actions.startWork?.({ issue: id })
     if (!work) toast(`${id} created`, { action: 'View', onAction: () => navigate('/issue/' + id) })
     created.current = true
-    update(s => ({ issueDrafts: keptForm(s.issueDrafts, slot, null).drafts }))
-    uploads.clear(ready)
+    finishForm(slot, uploads, ready)
     onCreated()
   }
 

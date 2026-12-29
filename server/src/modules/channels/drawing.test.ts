@@ -89,6 +89,17 @@ test('plain words go out as a plain message, also with the questions they answer
   assert.deepEqual((drawn.body['rich_message'] as { blocks: unknown[] }).blocks[0], { type: 'paragraph', text: '“Question 0”\n“Question 1”' })
 })
 
+test('a picture in an answer goes out as words, never as a picture or an address', async t => {
+  const c = await answering(t)
+  for (const address of ['https://evil.example/c.png', 'picture:picture-0', 'file_0123456789']) {
+    const calls = await c.answer(`Here is **the plan**.\n\n![A plan of the kitchen](${address})\n\nThat is all.`)
+    assert.deepEqual(calls.map(call => call.method), ['sendRichMessage'], address)
+    const sent = calls[0]?.raw.toString('utf8') ?? ''
+    assert.match(sent, /A plan of the kitchen/)
+    assert.doesNotMatch(sent, /evil|picture-0|file_0123|"type":"(?:photo|image|picture)"/)
+  }
+})
+
 test('when Telegram refuses the blocks the plain words go out once, and the reason is logged without the words', async t => {
   const c = await answering(t)
   c.s.telegramAnswer.next = call => (call.method === 'sendRichMessage' ? { status: 400, body: { ok: false, error_code: 400, description: 'Bad Request: can\'t use the block "Client memo"' } } : null) as never

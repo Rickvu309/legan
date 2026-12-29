@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { SIGNED_NUMBER } from './entries/signed-number.ts'
 
 const here = import.meta.dirname
 const { repository, commit } = JSON.parse(readFileSync(join(here, 'source.json'), 'utf8'))
@@ -58,6 +59,7 @@ const adapted = {
       return { contents: name === 'presetBasic' ? `export { shapes as presetBasic } from ${JSON.stringify(join(entries, 'shapes.ts'))}` : `export const ${name} = {}`, loader: 'js' }
     })
     for (const file of ['script-pool', 'studio-prints']) bundler.onLoad({ filter: new RegExp(`[/\\\\]${file}\\.js$`) }, ({ path }) => patched(path, /\bavailableParallelism\(\)/, String(THREADS)))
+    bundler.onLoad({ filter: /taste[/\\]dist[/\\]src[/\\]parts[/\\](text-layer|label-text)\.js$/ }, ({ path }) => patched(path, /textFromMarkdown\(text,/, `textFromMarkdown(text.replace(${SIGNED_NUMBER}, '$1\\\\$2'),`))
     bundler.onResolve({ filter: /picture-decode\.js$/ }, () => ({ path: join(entries, 'picture-decode.ts') }))
     bundler.onLoad({ filter: /picture-child\.ts$/ }, ({ path }) => patched(path, /require\.resolve\("harfbuzzjs\/dist\/harfbuzz-subset\.wasm"\)/, 'new URL("../wasm/harfbuzz-subset.wasm", import.meta.url)'))
     bundler.onLoad({ filter: /esm[/\\]dynamicIconImports\.mjs$/ }, async ({ path }) => ({ contents: await iconTable(path), loader: 'js' }))
@@ -142,6 +144,13 @@ place(join(harfbuzz, 'harfbuzz.wasm'), 'dist/server/harfbuzz.wasm')
 place(join(installed('@jitl+quickjs-wasmfile-release-sync', '@jitl/quickjs-wasmfile-release-sync'), 'dist/emscripten-module.wasm'), 'dist/server/emscripten-module.wasm')
 for (const file of ['Geist[wght].ttf', 'Geist-Italic[wght].ttf', 'Geist-OFL.txt']) place(join(checkout, 'apps/api/fonts', file), join('fonts', file))
 for (const folder of readdirSync(join(checkout, 'packages/taste/files')).filter(name => !NOT_READ.includes(name))) place(join(checkout, 'packages/taste/files', folder), join('files', folder))
+const guides = join(stage, 'files')
+for (const file of readdirSync(guides, { recursive: true })) {
+  if (basename(file) !== 'SKILL.md') continue
+  const path = join(guides, file)
+  const guide = readFileSync(path, 'utf8')
+  if (/\bstudio\b/i.test(guide)) writeFileSync(path, guide.replace(/^# .+$/m, '$&\n\nUse at most one 3D figure with studio light in each deck, also where this guide asks for more. A second one makes the deck too large to save. Show the others as plans.'))
+}
 place(join(here, 'entries/engine.d.ts'), 'dist/server/index.d.ts')
 for (const path of LICENCES) place(join(checkout, path), join('licences', path))
 place(join(checkout, 'LICENSE'), 'LICENSE')

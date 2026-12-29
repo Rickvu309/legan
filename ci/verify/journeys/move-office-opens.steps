@@ -132,8 +132,8 @@ find alertdialog 2 drafts aren’t sent yet
 see An unfinished comment on REQ-1 in the Factory
 click button Log out and lose them
 url {site}/login
-signed-out office
-signed-out site
+asks-for-sign-in office
+asks-for-sign-in site
 unsent office has no Ask the roaster on Monday
 unsent task has no Ask the roaster on Monday
 unsent factory has no Ask the owner how many cups are enough

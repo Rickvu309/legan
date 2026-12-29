@@ -308,3 +308,24 @@ test('two messages whose first try failed are still one piece of work in the nex
   assert.match(runs[0]?.prompt ?? '', /Write a memo[\s\S]*One page/)
   assert.deepEqual([await c.steps(), await c.open()], [['Write a memo'], 0])
 })
+
+test('when the first message is deleted and only a yes is left, the issue is named after what Legan proposed', async t => {
+  const c = await talking(t)
+  await c.write('Look at the letter')
+  await (await c.turn()).done('The date is old.\nLEGAN_ASKS: Should I change it to Friday?')
+  await c.settle()
+  c.platform.clock.advance(1000)
+  for (const text of ['Look at the year too', 'Yes, change it.']) await c.write(text)
+  const turn = await c.turn()
+  assert.match(await turn.use('start_work', { messages: turn.ids.slice(-2) }), /goes with it/)
+  await turn.done()
+  let first: unknown
+  onceSaved(c, async () => {
+    first = (await c.items())[0]?.title
+    const said = (await c.entries()).find(entry => entry.text === 'Look at the year too')
+    assert.ok((await c.app.request(`/api/bot/entries/${said?.id}`, { method: 'DELETE', headers: c.headers })).ok)
+  })
+  await c.settle()
+  assert.equal(first, 'Look at the year too')
+  assert.deepEqual((await c.items()).map(({ title, description }) => [title, description]), [['Change it to Friday', 'Yes, change it.']])
+})

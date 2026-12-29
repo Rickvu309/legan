@@ -4,7 +4,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { Secret, startModules, type AccountId, type ModuleHandle, type Platform } from '../../platform/index.ts'
-import { countAccount, eraseAccount, outboxMessages, ownsAddress, testPlatform, type EraseOptions } from '../../platform/testing/index.ts'
+import { countAccount, eraseAccount, outboxMessages, ownsAddress, testPlatform, type EraseOptions, waitFor } from '../../platform/testing/index.ts'
 import { deleteOldText } from './retention.ts'
 import { RAW_FILE_TOPIC } from './store.ts'
 import { BOT_TOKEN, fixture, linkBot, MODULES, OTHER_TOKEN, postTo, postUpdate, privateMessage, runner, sendEmail, setup, signIn, TOKEN_KEY, webhookOf, type Setup } from './testing/support.ts'
@@ -234,6 +234,32 @@ test('the file of a mail that is cleared between the stop and the delete of the 
   assert.equal(onDisk(s, own?.raw_file_key), false)
 })
 
+for (const change of ['confirmed', 'taken away']) test(`mail held for an address of the person goes with its file (${change === 'confirmed' ? 1 : 2})`, async t => {
+  const s = await setup(t)
+  const an = await signIn(s, 'an@khachhang.vn')
+  await sendEmail(s, mailFrom('an@khachhang.vn'))
+  await s.handle.addSender(an.accountId, 'la@khachhang.vn')
+  await sendEmail(s, mailFrom('la@khachhang.vn'), { to: 'nobody@in.legan.app' })
+  const confirm = (at: string) => s.platform.db.query(`update channels_email_senders set verified_at = ${at} where address = 'la@khachhang.vn'`)
+  if (change === 'taken away') await confirm('created_at')
+  const [held] = await inbound(s, 'account_id is null')
+  assert.ok(onDisk(s, held?.raw_file_key))
+  let changed = 0
+  const { count, erase } = await eraser(t, s)
+  await erase(an.accountId, {}, {
+    ...s.platform.files,
+    async remove(key) {
+      await s.platform.files.remove(key)
+      if (!changed) changed = (await confirm(change === 'confirmed' ? 'created_at' : 'null')).rowCount
+    },
+  })
+  assert.equal(changed, 1)
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  assert.deepEqual(await inbound(s, 'account_id is null'), [])
+  await s.platform.outbox.drain()
+  assert.equal(onDisk(s, held?.raw_file_key), false)
+})
+
 test('an address the person never proved, or another account owns, erases nothing', async t => {
   const s = await setup(t)
   const [an, binh] = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')]
@@ -289,17 +315,18 @@ test('beside a running server: the person is signed out, their run stops, their 
   assert.equal((await s.app.request('/api/auth/session', { headers: binh.headers })).status, 200)
 })
 
-function heldBody() {
+function heldBody(label: string) {
   const { promise: reading, resolve: begun } = Promise.withResolvers<void>()
   const { promise: content, resolve: send } = Promise.withResolvers<string>()
   const body = new ReadableStream<Uint8Array>({
     async pull(controller) {
       begun()
-      controller.enqueue(new TextEncoder().encode(await content))
+      controller.enqueue(new TextEncoder().encode(await waitFor(`the erase to release the ${label} body`, content)))
       controller.close()
     },
   }, { highWaterMark: 0 })
-  return { body, reading, send }
+  const read = (request: Response | Promise<Response>) => waitFor(`the ${label} to start reading its body`, reading, { during: Promise.resolve(request) })
+  return { body, read, send }
 }
 
 test('requests that passed their session check before the erase and write after it leave nothing once the erase runs again', async t => {
@@ -312,10 +339,14 @@ test('requests that passed their session check before the erase and write after 
   await s.platform.outbox.drain()
   const [run] = await computer.claim()
   assert.ok(run)
-  const [upload, report] = [heldBody(), heldBody()]
+  const [upload, report] = [heldBody('upload'), heldBody('report')]
+  t.after(() => {
+    upload.send('')
+    report.send('')
+  })
   const uploading = s.app.request('/api/files', { method: 'POST', headers: { ...an.headers, 'content-type': 'multipart/form-data; boundary=b' }, body: upload.body, duplex: 'half' } as RequestInit)
   const reporting = s.app.request(`/api/runner/runs/${run.id}/events`, { method: 'POST', headers: { authorization: `Bearer ${computer.token}`, 'content-type': 'application/json' }, body: report.body, duplex: 'half' } as RequestInit)
-  await Promise.all([upload.reading, report.reading])
+  await Promise.all([upload.read(uploading), report.read(reporting)])
 
   const { count, erase } = await eraser(t, s)
   const others = await count(binh.accountId)

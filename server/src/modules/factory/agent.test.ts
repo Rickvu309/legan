@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Criterion, WorkOrder } from '../../../../shared/index.ts'
-import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { contentMark } from './mark.ts'
 import { CLOSES, setupAgent } from './testing/agent.ts'
 import { CRITERIA } from './testing/bench.ts'
 import { REPO } from './testing/builds.ts'
+import { COMMIT, MARKS, PLAN, READS, setupReading, type Marks } from './testing/reading.ts'
 
 const text = (body: unknown[]) => body.map(block => (block as { text?: string }).text)
 const idOf = ({ text: said }: { text: string }) => /sug_\w+/.exec(said)?.[0] ?? ''
@@ -628,31 +628,8 @@ test('a new record that changed while the person read it is not made, and the on
   assert.deepEqual(read.body.results.map(one => one.outcome), ['accepted'])
 })
 
-const COMMIT = 'a'.repeat(40)
-type Marks = { path: string; mark: string }[]
-
-async function reading() {
-  const t = await setupAgent()
-  assert.equal((await t.sync(t.person, { mutationId: 'repository', collection: 'projects', id: 'portal', op: 'patch', data: { repository: REPO } }))?.status, 'applied')
-  const ask = async (more: Record<string, unknown> = {}) => {
-    const spec = await t.start(more, { ...CLOSES, version: LATEST_RUNNER_VERSION })
-    assert.deepEqual(spec.read, { repository: REPO })
-    await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', read: { commit: COMMIT } }])
-    return spec
-  }
-  const names = async (spec: { id: string; leaseToken: string }) => {
-    const res = await t.request(`/api/runner/runs/${spec.id}/names`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${t.desk.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken }) })
-    return { status: res.status, body: (await res.json()) as { files?: { path: string; isNew: boolean }[] } }
-  }
-  const end = (spec: Parameters<typeof t.desk.report>[0], files: Marks | null, type = 'done') => t.desk.report(spec, [{ seq: 2, type, text: 'Look at it.', ...(files && { read: { files } }) }])
-  return { ...t, ask, names, end }
-}
-
-const MARKS: Marks = [{ path: 'src/job.mjs', mark: 'there' }, { path: 'src/quiet.mjs', mark: 'new' }, { path: 'src/gone.mjs', mark: 'not_found' }]
-const PLAN = 'Change src/job.mjs, add src/quiet.mjs (new) and read src/gone.mjs.'
-
 test('the files that a suggested blueprint names are looked up when the run ends, and the blueprint keeps the answers', async () => {
-  const t = await reading()
+  const t = await setupReading()
   const spec = await t.ask()
   await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'Quiet hours', text: PLAN, requirements: ['REQ-1'], why: 'x' })
   await t.use(spec, 'suggest_record', { kind: 'requirement', title: 'Night', text: 'See src/other.mjs.', why: 'x' })
@@ -668,8 +645,8 @@ test('the files that a suggested blueprint names are looked up when the run ends
 })
 
 test('a run is asked for names only while it runs and only when it read a commit', async () => {
-  const t = await reading()
-  const spec = await t.start({}, { ...CLOSES, version: LATEST_RUNNER_VERSION })
+  const t = await setupReading()
+  const spec = await t.start({}, READS)
   await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'x', text: PLAN, why: 'x' })
   assert.deepEqual(await t.names(spec), { status: 200, body: { files: [] } })
   await t.desk.report(spec, [{ seq: 1, type: 'started', sessionId: 'agent-session-1', read: { commit: COMMIT } }])
@@ -679,7 +656,7 @@ test('a run is asked for names only while it runs and only when it read a commit
 })
 
 test('many long suggestions are read quickly, and a run is asked for at most as many names as it can answer', async () => {
-  const t = await reading()
+  const t = await setupReading()
   const long = await t.ask()
   const words = Array(2).fill(`${'.'.repeat(298)}x `.repeat(325)).join('\n\n')
   for (let n = 0; n < 40; n++) await t.use(long, 'suggest_record', { kind: 'blueprint', title: `Plan ${n}`, text: words, why: 'x' })
@@ -694,7 +671,7 @@ test('many long suggestions are read quickly, and a run is asked for at most as 
 })
 
 test('a word such as Node.js gets no mark unless a file has that name', async () => {
-  const t = await reading()
+  const t = await setupReading()
   const spec = await t.ask()
   await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'x', text: 'Node.js reads README.md, and src/gone.mjs.', why: 'x' })
   await t.end(spec, [{ path: 'Node.js', mark: 'not_found' }, { path: 'README.md', mark: 'there' }, { path: 'src/gone.mjs', mark: 'not_found' }])
@@ -702,7 +679,7 @@ test('a word such as Node.js gets no mark unless a file has that name', async ()
 })
 
 test('a file that was not called new is never marked new, whatever the runner says', async () => {
-  const t = await reading()
+  const t = await setupReading()
   const spec = await t.ask()
   await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'x', text: 'Change src/gone.mjs.', why: 'x' })
   await t.end(spec, [{ path: 'src/gone.mjs', mark: 'new' }])
@@ -710,7 +687,7 @@ test('a file that was not called new is never marked new, whatever the runner sa
 })
 
 test('a suggestion that is accepted before the run ends gets its answers too, and can still be undone', async () => {
-  const t = await reading()
+  const t = await setupReading()
   const spec = await t.ask()
   await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'Quiet hours', text: PLAN, why: 'x' })
   const version = await t.versionOf(spec, 'BP-1')
@@ -724,7 +701,7 @@ test('a suggestion that is accepted before the run ends gets its answers too, an
 })
 
 test('without an answer from the runner there is no mark, and a new version of a suggestion drops the old ones', async () => {
-  const t = await reading()
+  const t = await setupReading()
   const spec = await t.ask()
   await t.use(spec, 'suggest_record', { kind: 'blueprint', title: 'x', text: PLAN, why: 'x' })
   await t.end(spec, MARKS)

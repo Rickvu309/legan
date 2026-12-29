@@ -206,6 +206,10 @@ for (const first of ['comment', 'forward'] as const) for (const how of ['at the 
       const waiting = (await lastTwo()).filter(one => one.status === 'accepted').map(one => one.what)
       const commentWaits = first === 'forward' && (how === 'one after the other' || taken.includes(false))
       assert.deepEqual([taken.filter(Boolean).length, waiting], commentWaits ? [1, ['comment']] : [2, []])
+      if (commentWaits) {
+        c.s.platform.clock.advance(2100)
+        assert.equal(await next(), true, 'the next look takes the comment after the two-second wait')
+      }
       const said = (await c.settle()).join('\n')
       assert.doesNotMatch(said, /What should Legan do/)
       assert.equal((await c.items()).length, n)
