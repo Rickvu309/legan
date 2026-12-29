@@ -36,7 +36,7 @@ async function example(t: TestContext) {
     assert.deepEqual(entry?.content['files'], opens ? [ref] : [{ name: ref.name }])
     await read(id, opens)
   }
-  return { db, handle, accountId, issue, write, answer, send, read, check, ref, app, platform, headers, history }
+  return { db, handle, records, accountId, issue, write, answer, send, read, check, ref, app, platform, headers, history }
 }
 
 test('a file under an answer opens as long as its issue is there, and again after Undo', async t => {
@@ -154,4 +154,50 @@ test('only a file reference in the same account keeps a file visible after issue
   })
   await c.check(false)
   assert.deepEqual((await c.history()).find(entry => entry.id === plain)?.content['files'], [c.ref.name, c.ref.fileId])
+})
+
+async function sharedAnswers(t: TestContext) {
+  const c = await example(t)
+  await c.issue()
+  await c.write('issues', 'ISS-1')
+  await c.write('issues', 'ISS-2', {
+    team: null, title: 'Review', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [],
+  })
+  const live = await c.send('legan', 'ISS-2')
+  return { ...c, live }
+}
+
+test('a file shared between two answers links only from the answer with a living issue', async t => {
+  const c = await sharedAnswers(t)
+  await c.check(true, c.live)
+  await c.check(false)
+})
+
+test('each conversation file link agrees with opening that file on that entry', async t => {
+  const c = await sharedAnswers(t)
+  const other = await testSignIn(c.app, c.platform, 'lin@example.invalid')
+  await c.handle.record(c.db, other.accountId, {
+    key: 'plan', channel: 'app', kind: 'message', author: 'person', origin: 'outside',
+    text: 'Plan', content: { files: [c.ref] }, at: c.platform.clock.now(),
+  })
+  const attachments = conversationFiles(c.db, c.records)
+  for (const files of [[c.ref.name], c.ref]) {
+    const id = await c.send('person', null)
+    await c.db.query('update bot_entries set content = $2 where id = $1', [id, { files }])
+  }
+  const compare = async () => {
+    const { rows } = await c.db.query<{ id: string; content: Record<string, unknown> }>('select id, content from bot_entries where account_id = $1', [c.accountId])
+    const contents = new Map(rows.map(row => [row.id, row.content]))
+    const entries = (await c.history()).map(entry => ({ ...entry, content: contents.get(entry.id)! }))
+    for (const entry of await attachments.visible(c.accountId, entries)) {
+      const shown = entry.content['files']
+      const linked = Array.isArray(shown) && shown.some(file => file.fileId === c.ref.fileId)
+      assert.equal(linked, await attachments.allows(c.accountId, entry.id, c.ref.fileId), entry.id)
+    }
+  }
+  await compare()
+  await c.send('person', 'ISS-1')
+  await compare()
+  await c.send('legan', null)
+  await compare()
 })
