@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, fn, screen, spyOn, userEvent, waitFor, within } from 'storybook/test'
 import type { Block, PictureBlock } from '../../../../../shared/index.ts'
+import { OverlayHost } from '../../../design-system/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
 import { ChangedText } from './ChangedText.tsx'
@@ -349,6 +350,7 @@ export const LeavingBeforeItIsKept: Story = {
 export const PastedFromOutside: Story = {
   name: 'Document picture, one inside text pasted from another program is named as left out',
   args: { initial: [p('a', '')] },
+  render: args => <OverlayHost><div style={{ width: 'min(640px, 90vw)', padding: 40 }}><Editor {...args} /></div></OverlayHost>,
   play: async ({ canvasElement }) => {
     const line = canvasElement.querySelector<HTMLElement>('[data-block="a"]')!
     const paste = async (html: string, text: string) => {
