@@ -1,3 +1,4 @@
+import { historyFixture } from './testing/historyFixture.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import type { Tx } from '../../platform/index.ts'
@@ -128,7 +129,7 @@ async function takenOff(t: TestContext, id = 'budget') {
   const less = s.listed.filter(one => one.id !== id)
   assert.equal((await s.saveFrom(s.listed, less)).status, 'applied')
   const back = (list: readonly File[] = s.listed) => s.saveFrom(less, list)
-  const changeHistory = (set: string) => s.db.query(`update workspace_changes set data = ${set} where account_id = $1 and collection = 'projects' and id = 'p'`, [s.owner])
+  const changeHistory = (set: string) => historyFixture(s.db, `update workspace_changes set data = ${set} where account_id = $1 and collection = 'projects' and id = 'p'`, [s.owner])
   return { ...s, less, back, changeHistory }
 }
 

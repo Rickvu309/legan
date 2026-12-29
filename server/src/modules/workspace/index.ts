@@ -1,3 +1,4 @@
+import { historyMemoryFor } from './historyMemory.ts'
 import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
@@ -145,6 +146,7 @@ export const workspace: Module<WorkspaceHandle> = {
   name: 'workspace',
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
+    platform.shutdown.addEventListener('abort', historyMemoryFor(platform.db).close, { once: true })
     const signedIn = use(identity)
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside } }],

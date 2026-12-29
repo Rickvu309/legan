@@ -1,3 +1,4 @@
+import { historyFixture } from './testing/historyFixture.ts'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { migrate, newId, type Tx } from '../../platform/index.ts'
@@ -404,7 +405,7 @@ test('the pages after a snapshot start behind every change before it, hidden one
   const snapshot = await sync.snapshot()
   assert.ok(snapshot)
   await put('settings', 'after', {})
-  await db.query("update workspace_changes set collection = 'documentTemplates' where account_id = $1", [account])
+  await historyFixture(db, "update workspace_changes set collection = 'documentTemplates' where account_id = $1", [account])
   const page = await sync.changes(snapshot.continuation, 9)
   assert.ok(!page.resync)
   assert.deepEqual(page.changes.map(change => change.id), ['after'])
