@@ -8,6 +8,7 @@ import { channels, type ChannelsHandle } from '../modules/channels/index.ts'
 import { testSignIn } from '../modules/identity/index.ts'
 import { setPollHold } from '../modules/machines/index.ts'
 import { runs, type RunsHandle } from '../modules/runs/index.ts'
+import { workspace, type WorkspaceHandle } from '../modules/workspace/index.ts'
 import type { Env, Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../platform/testing/index.ts'
 import table from './addresses.json' with { type: 'json' }
@@ -57,12 +58,12 @@ const ULID = /\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b/g
 export const way = (route: string, ask: Way['ask'], proof?: Way['proof']): Way => ({ route, ask, ...(proof && { proof }) })
 
 export async function twoAccounts(options: TestPlatformOptions = {}, served: readonly Module[] = modules) {
-  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle } = {}
+  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle; records?: WorkspaceHandle } = {}
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      Object.assign(opened, { runs: use(runs), bot: use(bot), channels: use(channels) })
+      Object.assign(opened, { runs: use(runs), bot: use(bot), channels: use(channels), records: use(workspace) })
       return {}
     },
   }
@@ -71,8 +72,8 @@ export async function twoAccounts(options: TestPlatformOptions = {}, served: rea
   })
   after(() => platform.close())
   setPollHold(platform, 0)
-  const { runs: work, bot: talk, channels: mail } = opened
-  assert.ok(work && talk && mail)
+  const { runs: work, bot: talk, channels: mail, records } = opened
+  assert.ok(work && talk && mail && records)
 
   let asked = 0
   const fresh = () => `ask-${++asked}`
@@ -112,7 +113,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}, served: rea
     return { name, accountId, headers, ids, heard, ask, ok, all, put, at }
   }
 
-  return { app, platform, runs: work, bot: talk, channels: mail, fresh, send, person, first: await person('first'), second: await person('second') }
+  return { app, platform, runs: work, bot: talk, channels: mail, records, fresh, send, person, first: await person('first'), second: await person('second') }
 }
 
 export type Two = Awaited<ReturnType<typeof twoAccounts>>

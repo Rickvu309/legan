@@ -1,58 +1,262 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { modules } from './modules.ts'
+import type { RunSpec } from './modules/machines/index.ts'
+import { ownedBy } from './modules/machines/testing/install.ts'
+import { startModules, type MachineId, type RunId } from './platform/index.ts'
+import { eraseAccount, testPlatform } from './platform/testing/index.ts'
 import type { Person } from './testing/addresses.ts'
 import { standInComputer } from './testing/standInComputer.ts'
-import { eachFinds, oneWorkspace, waitsFor, whoFinds } from './testing/twoPeople.ts'
+import { eachFinds, oneWorkspace, whoFinds } from './testing/twoPeople.ts'
 
 type Data = Record<string, unknown>
 
 const place = await oneWorkspace()
-const { platform, fresh, owner, admin, member, colleague, guest, stranger } = place
+const { platform, runs, records, members, fresh, owner, admin, member, colleague, guest, stranger } = place
 const everyone = [owner, admin, member, colleague, guest]
-const source = 'source'
-const readsDocuments = async (who: Person) => JSON.stringify(await who.all('documents'))
+const inOpenTeam = [owner, admin, member, colleague]
+const ONLY_THEM = { visibility: 'Only you', team: null, project: null }
+const IN_LAUNCH = { visibility: 'Studio', team: 'open', project: 'launch' }
+const DONE = { type: 'done', text: 'Done.', files: [] }
+
 const issue = (data: Data) => ({ title: 'Record of the call', status: 'todo', team: null, project: null, priority: 'none', assignee: null, creator: null, labels: [], ...data })
+const readerOf = ({ accountId: person }: Person) => ({ workspace: owner.accountId, person })
+const readsDocuments = async (who: Person) => JSON.stringify(await records.list(readerOf(who), 'documents'))
+const names = new Map(everyone.map(({ accountId, name }) => [accountId as string, name]))
+
+async function source(id: string, data: Data, who = member): Promise<string> {
+  await who.put('documents', id, { owner: who.accountId, title: 'Notes', body: [{ id: 'b1', type: 'p', text: `Text of ${id}` }], ...data })
+  return id
+}
+
+async function change(who: Person, id: string, data: Data | null): Promise<void> {
+  const { results: [result] } = await who.ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id, op: data ? 'patch' : 'delete', ...(data && { data }) }] })
+  assert.equal(result?.status, 'applied')
+}
 
 await owner.put('teams', 'open', { id: 'open', name: 'Studio', access: 'open', members: [owner.accountId] })
 await owner.put('teams', 'closed', { id: 'closed', name: 'Quiet', access: 'invite', members: [member.accountId, admin.accountId] })
-await member.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'closed', members: [member.accountId] })
+await member.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'open', members: [member.accountId] })
+await member.put('projects', 'quiet-launch', { id: 'quiet-launch', name: 'Quiet launch', team: 'closed', members: [member.accountId] })
 await member.put('issues', 'nobody', issue({}))
 await member.put('issues', 'mine', issue({ creator: member.accountId }))
+await member.put('issues', 'of-colleague', issue({ creator: owner.accountId, assignee: colleague.accountId }))
 await member.put('issues', 'in-open-team', issue({ creator: member.accountId, team: 'open' }))
-await member.put('documents', source, { owner: member.accountId, title: 'Notes', body: [{ id: 'b1', type: 'p', text: 'Alverstone' }], visibility: 'Restricted', access: [{ person: colleague.accountId, role: 'Can view' }] })
+const restricted = await source('restricted', { visibility: 'Restricted', access: [{ person: colleague.accountId, role: 'Can view' }] })
+const shared = await source('shared', { visibility: 'Studio', team: 'open' })
 
-const desk = await standInComputer(place, member, 'member desk')
+const deskFor = async (who: Person) => {
+  const desk = await standInComputer(place, who, `${who.name} desk`)
+  await ownedBy(platform.db, desk.machineId as MachineId, who.accountId)
+  return desk
+}
+const desks = new Map([[member, await deskFor(member)], [colleague, await deskFor(colleague)]])
+const deskOf = (who: Person) => desks.get(who) ?? assert.fail(`${who.name} has no computer`)
+
+async function begins(who: Person, asked: Data): Promise<RunSpec> {
+  const { run } = await who.ok<{ run: { id: string } }>('POST', '/runs', { requestId: fresh(), sessionId: fresh(), message: 'Write the record', agent: 'claude', model: 'haiku', machineId: deskOf(who).machineId, ...asked })
+  return takes(who, run.id)
+}
+
+async function takes(who: Person, id: string): Promise<RunSpec> {
+  const spec = await deskOf(who).next(one => one.id === id)
+  await deskOf(who).report(spec, { type: 'started' })
+  return spec
+}
+
+async function ends(who: Person, spec: RunSpec, word: string): Promise<string> {
+  const file = await deskOf(who).upload(spec, 'report.md', `# Record\n\n${word}.\n`)
+  await deskOf(who).report(spec, { type: 'done', text: 'Written.', files: [file] })
+  return `doc-${spec.id}`
+}
+
+async function stored(id: string) {
+  const record = await records.get<string>(owner.accountId, 'documents', id)
+  assert.ok(record?.data, id)
+  const { owner: holder, createdBy, visibility, team = null, project = null, access } = record.data
+  return { rev: record.rev, text: JSON.stringify(record.data), owner: names.get(String(holder)) ?? holder, createdBy, visibility, team, project, access }
+}
+
+const placeOf = async (id: string) => {
+  const { owner: holder, visibility, team, project } = await stored(id)
+  return { owner: holder, visibility, team, project }
+}
+
+const askerOf = async (id: string) => names.get(String((await platform.db.tx(tx => runs.askedBy(tx, owner.accountId, id as RunId)))?.person))
+const readersOf = async (word: string) => (await whoFinds([...everyone, stranger], [word], readsDocuments)).map(one => one.split(':')[0])
 
 const MADE: ReadonlyArray<readonly [word: string, where: string, asked: Data]> = [
   ['Bembridge', 'in a conversation', {}],
   ['Chale', 'for an issue that names nobody', { issueId: 'nobody' }],
   ['Freshwater', 'for an issue of the person who asked', { issueId: 'mine' }],
   ['Godshill', 'for an issue of that person in an open team', { issueId: 'in-open-team' }],
-  ['Niton', 'in a project of a closed team', { projectId: 'launch' }],
+  ['Niton', 'in a project of a closed team', { projectId: 'quiet-launch' }],
 ]
 
-async function make(word: string, asked: Data): Promise<string> {
-  const { run } = await member.ok<{ run: { id: string } }>('POST', '/runs', { requestId: fresh(), sessionId: fresh(), message: 'Write the record', agent: 'claude', model: 'haiku', machineId: desk.machineId, sources: [source], tool: { id: 'meeting-record' }, ...asked })
-  const spec = await desk.next(({ id }) => id === run.id)
-  await desk.report(spec, { type: 'started' })
-  const files = [await desk.upload(spec, 'report.md', `# Record\n\n${word}.\n`), await desk.upload(spec, 'checks.json', JSON.stringify({ checks: [], issues: [] }))]
-  await desk.report(spec, { type: 'done', text: 'Written.', files })
-  return `doc-${run.id}`
+test('a document made from another one is read by the person who asked, and by nobody who may not read that one', async t => {
+  assert.deepEqual(await whoFinds([...everyone, stranger], ['Text of restricted'], readsDocuments), eachFinds([member, colleague], ['Text of restricted']))
+  for (const [word, where, asked] of MADE) {
+    const id = await ends(member, await begins(member, { sources: [restricted], ...asked }), word)
+    const { rev: _rev, text, ...told } = await stored(id)
+    assert.ok(text.includes(word), where)
+    t.diagnostic(`${where}: ${JSON.stringify(told)}`)
+    assert.deepEqual([where, await placeOf(id)], [where, { owner: member.name, ...ONLY_THEM }])
+  }
+  const words = MADE.map(([word]) => word)
+  assert.deepEqual((await whoFinds([...everyone, stranger], words, readsDocuments)).toSorted(), eachFinds([member], words).toSorted())
+})
+
+test('a document made for the issue of somebody else belongs to the person who asked', async () => {
+  const id = await ends(member, await begins(member, { issueId: 'of-colleague' }), 'Ryde')
+  assert.deepEqual(await placeOf(id), { owner: member.name, ...ONLY_THEM })
+  assert.deepEqual(await readersOf('Ryde'), [member.name])
+})
+
+test('a document stays in its project where everybody who gets in may read its sources', async () => {
+  const id = await ends(member, await begins(member, { projectId: 'launch', sources: [shared] }), 'Ventnor')
+  assert.deepEqual(await placeOf(id), { owner: member.name, ...IN_LAUNCH })
+  assert.deepEqual(await readersOf('Ventnor'), inOpenTeam.map(({ name }) => name))
+
+  const mixed = await ends(member, await begins(member, { projectId: 'launch', sources: [shared, restricted] }), 'Shalfleet')
+  assert.deepEqual(await placeOf(mixed), { owner: member.name, ...ONLY_THEM })
+})
+
+test('the readers of a source count at the moment the document is stored, and a later change moves nothing', async () => {
+  const [closes, opens] = [await source('closes', { visibility: 'Studio', team: 'open' }), await source('opens', { visibility: 'Restricted' })]
+  const first = await begins(member, { projectId: 'launch', sources: [closes] })
+  await change(member, closes, { visibility: 'Restricted', team: null })
+  const closed = await ends(member, first, 'Seaview')
+  assert.deepEqual(await placeOf(closed), { owner: member.name, ...ONLY_THEM })
+
+  const second = await begins(member, { projectId: 'launch', sources: [opens] })
+  await change(member, opens, { visibility: 'Studio', team: 'open' })
+  const open = await ends(member, second, 'Wootton')
+  assert.deepEqual(await placeOf(open), { owner: member.name, ...IN_LAUNCH })
+
+  const before = [await stored(closed), await stored(open)]
+  await change(member, closes, { visibility: 'Studio', team: 'open' })
+  await change(member, opens, { visibility: 'Restricted', team: null })
+  assert.deepEqual([await stored(closed), await stored(open)], before)
+  assert.deepEqual([await readersOf('Seaview'), await readersOf('Wootton')], [[member.name], inOpenTeam.map(({ name }) => name)])
+})
+
+test('a source that is gone, in a place that is gone, or a file leaves the document to the person who asked', async () => {
+  const [gone, lost] = [await source('gone', { visibility: 'Studio', team: 'open' }), await source('lost', { visibility: 'Studio', team: 'open' })]
+  const first = await begins(member, { projectId: 'launch', sources: [gone] })
+  await change(member, gone, null)
+  assert.deepEqual(await placeOf(await ends(member, first, 'Yaverland')), { owner: member.name, ...ONLY_THEM })
+
+  const second = await begins(member, { projectId: 'launch', sources: [lost] })
+  await change(member, lost, { team: 'nowhere' })
+  assert.deepEqual(await placeOf(await ends(member, second, 'Arreton')), { owner: member.name, ...ONLY_THEM })
+
+  const form = new FormData()
+  form.set('file', new Blob(['Words of a file'], { type: 'text/plain' }), 'notes.txt')
+  const { id: fileId } = await member.ok<{ id: string }>('POST', '/files', form)
+  const third = await begins(member, { projectId: 'launch', sources: [shared], files: [{ fileId }] })
+  assert.deepEqual(await placeOf(await ends(member, third, 'Whippingham')), { owner: member.name, ...ONLY_THEM })
+})
+
+test('work belongs to the person who is signed in, whoever the request names', async () => {
+  const named = { startedBy: owner.accountId, person: owner.accountId, accountId: owner.accountId, workspace: owner.accountId }
+  const spec = await begins(member, named)
+  assert.equal(await askerOf(spec.id), member.name)
+  await deskOf(member).report(spec, { type: 'question', text: 'Which year?' })
+
+  const { run: answered } = await member.ok<{ run: { id: string } }>('POST', `/runs/${spec.id}/answer`, { requestId: fresh(), text: 'This one', ...named })
+  assert.equal(await askerOf(answered.id), member.name)
+  await deskOf(member).report(await takes(member, answered.id), DONE)
+
+  const { run: again } = await member.ok<{ run: { id: string } }>('POST', `/runs/${answered.id}/rerun`, { requestId: fresh(), ...named })
+  assert.equal(await askerOf(again.id), member.name)
+  await deskOf(member).report(await takes(member, again.id), DONE)
+
+  const { run: asked } = await member.ok<{ run: { id: string } }>('POST', `/documents/${restricted}/ask`, { requestId: fresh(), sessionId: fresh(), message: 'Is this complete?', agent: 'claude', model: 'haiku', machineId: deskOf(member).machineId, ...named })
+  assert.equal(await askerOf(asked.id), member.name)
+  await deskOf(member).report(await takes(member, asked.id), DONE)
+})
+
+test('a document belongs to the person who asked after two answers, and nobody else can answer', async () => {
+  let spec = await begins(member, { projectId: 'launch', sources: [shared] })
+  for (const [text, more] of [['The first year', {}], ['The second year', { sources: [restricted] }]] as const) {
+    await deskOf(member).report(spec, { type: 'question', text: 'Which year?' })
+    for (const other of [colleague, owner]) {
+      const before = await member.ok('GET', `/runs/${spec.id}`)
+      const refused = await other.ask('POST', { path: `/runs/${spec.id}/answer`, body: { requestId: fresh(), text: 'Another year' } })
+      assert.deepEqual([refused.status, JSON.parse(refused.text).error.code], [403, 'starter_answers'])
+      assert.deepEqual(await member.ok('GET', `/runs/${spec.id}`), before)
+    }
+    const { run } = await member.ok<{ run: { id: string } }>('POST', `/runs/${spec.id}/answer`, { requestId: fresh(), text, ...more })
+    spec = await takes(member, run.id)
+  }
+  assert.deepEqual(await placeOf(await ends(member, spec, 'Brading')), { owner: member.name, ...ONLY_THEM })
+  assert.deepEqual(await readersOf('Brading'), [member.name])
+})
+
+test('a document from work that somebody else tries again belongs to them', async () => {
+  const first = await begins(member, { issueId: 'mine' })
+  await deskOf(member).report(first, { type: 'failed', error: 'It broke off.' })
+  const { run } = await colleague.ok<{ run: { id: string } }>('POST', `/runs/${first.id}/rerun`, { requestId: fresh() })
+  assert.deepEqual([await askerOf(first.id), await askerOf(run.id)], [member.name, colleague.name])
+  assert.deepEqual(await placeOf(await ends(colleague, await takes(colleague, run.id), 'Calbourne')), { owner: colleague.name, ...ONLY_THEM })
+  assert.deepEqual(await readersOf('Calbourne'), [colleague.name])
+})
+
+const told = async (id: string) => (await records.list<string>(owner.accountId, 'activity')).flatMap(({ data }) => (data?.['document'] === id ? [String(data['text'])] : []))
+
+async function foundBy(who: Person, id: string, word: string): Promise<string[]> {
+  const reader = readerOf(who)
+  const listed = await records.list(reader, 'documents')
+  const ways = {
+    list: listed.some(one => one.id === id),
+    text: JSON.stringify(listed).includes(word),
+    one: (await records.get(reader, 'documents', id)) !== null,
+    id: (await records.known(reader, [id])).length > 0,
+    past: (await records.past(reader, 'documents', id, ['title'])).length > 0,
+  }
+  return Object.entries(ways).flatMap(([way, found]) => (found ? [`${who.name}: ${way}`] : []))
 }
 
-test('a document made from another one is read by the person who asked, and by nobody who may not read that one', async t => {
-  assert.deepEqual(await whoFinds([...everyone, stranger], ['Alverstone'], readsDocuments), eachFinds([member, colleague], ['Alverstone']))
-  const names = new Map(everyone.map(({ accountId, name }) => [accountId as string, name]))
-  for (const [word, where, asked] of MADE) {
-    const { rows: [stored] } = await platform.db.query<{ data: Data }>("select data from workspace_records where account_id = $1 and collection = 'documents' and id = $2 and not deleted", [owner.accountId, await make(word, asked)])
-    assert.ok(stored && JSON.stringify(stored.data).includes(word), where)
-    const { owner: holder, createdBy, visibility, team, project, access } = stored.data
-    const found = (await whoFinds([...everyone, stranger], [word], readsDocuments)).map(one => one.split(':')[0])
-    t.diagnostic(`${where}: ${JSON.stringify({ owner: names.get(String(holder)) ?? holder, createdBy, visibility, team, project, access })}, read by ${found.join(', ') || 'nobody'}`)
-  }
-  const { rows: starters } = await platform.db.query<{ started_by: string }>('select distinct started_by from runs_runs')
-  t.diagnostic(`the work was started by ${starters.map(({ started_by }) => names.get(started_by) ?? started_by).join(', ')}`)
-  const words = MADE.map(([word]) => word)
-  assert.deepEqual(await whoFinds([stranger], words, readsDocuments), [])
-  await waitsFor(t, '4c', async () => assert.deepEqual((await whoFinds([owner, admin, member, guest], words, readsDocuments)).toSorted(), eachFinds([member], words).toSorted()))
+test('the person who asked keeps their document when they may no longer read its source, and nobody else finds it', async () => {
+  const lent = await source('lent', { visibility: 'Restricted', access: [{ person: colleague.accountId, role: 'Can view' }] })
+  const spec = await begins(colleague, { issueId: 'in-open-team', sources: [lent] })
+  await change(member, lent, { access: [] })
+  assert.equal(await records.get(readerOf(colleague), 'documents', lent), null)
+  const id = await ends(colleague, spec, 'Gurnard')
+  assert.deepEqual(await placeOf(id), { owner: colleague.name, ...ONLY_THEM })
+  assert.deepEqual(await told(id), ['Legan made a document for this work item. Only the person who asked can open it.'])
+  for (const who of [owner, admin, member, guest]) assert.deepEqual(await foundBy(who, id, 'Gurnard'), [])
+  assert.equal((await foundBy(colleague, id, 'Gurnard')).length, 5)
+
+  const next = await begins(member, { issueId: 'in-open-team' })
+  assert.ok(!JSON.stringify(next).includes(id) && !next.prompt.includes('Gurnard'))
+  for (const { fileId } of next.inputs) assert.ok(!(await place.send('GET', { path: `/runner/runs/${next.id}/inputs/${fileId}`, headers: deskOf(member).headers })).text.includes('Gurnard'))
+  await deskOf(member).report(next, DONE)
+})
+
+test('a document of a person who left stays closed to everybody, and opens when they come back', async () => {
+  const spec = await begins(colleague, { projectId: 'launch', sources: [shared] })
+  await members.leave(colleague.accountId)
+  const id = await ends(colleague, spec, 'Havenstreet')
+  assert.deepEqual(await placeOf(id), { owner: colleague.name, ...ONLY_THEM })
+  assert.equal((await runs.get(owner.accountId, spec.id))?.state, 'done')
+  for (const who of everyone) assert.deepEqual(await foundBy(who, id, 'Havenstreet'), [])
+  await members.join(colleague.accountId, 'Member')
+  assert.equal((await foundBy(colleague, id, 'Havenstreet')).length, 5)
+  for (const who of [owner, admin, member, guest]) assert.deepEqual(await foundBy(who, id, 'Havenstreet'), [])
+})
+
+test('nothing is stored for a person whose account is erased while Legan works', async t => {
+  const spec = await begins(colleague, { issueId: 'nobody', sources: [shared] })
+  const file = await deskOf(colleague).upload(spec, 'report.md', '# Record\n\nMottistone.\n')
+  const own = await testPlatform({ database: platform.database, start: platform.clock.now() })
+  t.after(() => own.close())
+  await eraseAccount({ db: own.db, log: own.log, files: platform.files }, startModules(modules, own), colleague.accountId, { settleMs: 0, stopMs: 0 })
+  const { seq } = await records.snapshot(owner.accountId)
+  await deskOf(colleague).report(spec, { type: 'done', text: 'Written.', files: [file] })
+  assert.equal((await runs.get(owner.accountId, spec.id))?.state, 'done')
+  assert.equal(await records.get(owner.accountId, 'documents', `doc-${spec.id}`), null)
+  const after = await records.changesSince(owner.accountId, seq)
+  assert.ok(!after.resync && after.changes.length > 0)
+  assert.ok(!JSON.stringify(after.changes).includes(colleague.accountId))
 })
