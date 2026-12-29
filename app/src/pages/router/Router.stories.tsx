@@ -709,3 +709,13 @@ export const WhatHappenedOnAPhone: Story = phone('pages-router--what-happened', 
 export const WhatHappenedLongNamesOnAPhone: Story = phone('pages-router--what-happened-long-names', 'What happened with long names on a phone', 'Ready for work')
 export const WhatGoesWhereAddressOnAPhone: Story = phone('pages-router--what-goes-where-address', 'What goes where with an address on a phone', 'Ready for work')
 export const WhatGoesWhereAddressOffOnAPhone: Story = phone('pages-router--what-goes-where-address-off', 'What goes where with an address that is off on a phone', 'Ready for work')
+
+export const StopAsks: Story = {
+  ...shows(FLEET),
+  name: 'The question before a job stops',
+  play: async ({ canvasElement }) => {
+    const computers = await part(canvasElement, 'My computers')
+    await userEvent.click(computers.getByRole('button', { name: 'Stop Spring catalogue' }))
+    await expect(await screen.findByRole('alertdialog', { name: 'Stop “Spring catalogue”?' })).toBeVisible()
+  },
+}

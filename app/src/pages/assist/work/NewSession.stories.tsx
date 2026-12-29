@@ -2111,3 +2111,27 @@ export const IssueKeepsChosenAgent: Story = {
     await expect(menu.getByRole('menuitemradio', { name: 'Claude Opus' })).toHaveAttribute('aria-checked', 'false')
   },
 }
+
+export const PickedComputerChecks: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const agents = THREE_AGENTS.agents.map(one => one.id === 'grok' ? { id: one.id, name: one.name, version: one.version, model: null, problem: 'unchecked' as const } : one)
+      update(s => ({
+        computer: { ...s.computer, machine: THREE_AGENTS.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...THREE_AGENTS, agents }, { ...UBUNTU, status: 'online' }],
+        agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent: 'grok', model: 'model-one', pickedAgent: true, machine: THREE_AGENTS.id } },
+      }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async () => ({ chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat for the computer that still checks the chosen agent',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByText('That computer can’t use this account. Choose another computer, then send it again.', { ignore: '.sr-only' })).toBeVisible()
+  },
+}
