@@ -163,6 +163,19 @@ test('a work order that has to wait for another doesn’t join the line with an 
   assert.deepEqual([press.started, press.waiting, press.refused.map(one => one.reason)], [[], [], [NOT_FOR_BUILDS.code]])
 })
 
+test('a work order that has to wait for another doesn’t join the line with an account that is never lent', async t => {
+  const s = await setupAgents()
+  const laptop = await s.computer(s.person, 'Laptop')
+  await s.beat({ proxy: { address: '100.64.0.9:47810', name: null } })
+  const pick = { ...s.chosen('codex'), machine: laptop.machineId }
+  const lent = await s.add([await s.add()])
+  assert.deepEqual((await s.pressAll([lent], { pick })).body.press.waiting, [lent])
+  changesCodex(t, { lending: false })
+  const id = await s.add([await s.add()])
+  const { body: { press } } = await s.pressAll([id], { pick })
+  assert.deepEqual([press.started, press.waiting, press.refused], [[], [], [{ order: id, reason: 'account_not_lent', text: 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account.' }]])
+})
+
 test('a work order in line keeps its place and says why when its agent can’t build any more', async t => {
   const s = await setupAgents()
   const id = await s.add([s.id])
@@ -200,4 +213,25 @@ test('a build waits at the claim for a Legan that can build with its agent, and 
   assert.equal((await s.build(s.chosen('claude'))).status, 200)
   assert.deepEqual((await s.beat()).map(run => run.agent), ['claude'])
   assert.deepEqual((await s.beat({ version: '9.0.1' })).map(run => run.agent), ['codex'])
+})
+
+test('a build that runs goes on when its agent can’t build any more', async t => {
+  const s = await setupAgents()
+  const { id } = await s.build(s.chosen('codex'))
+  const [run] = await s.beat()
+  assert.ok(run)
+  assert.equal(await s.desk.report(run, [{ seq: 1, type: 'text', text: 'Working.' }]), 200)
+  changesCodex(t, { builds: false })
+  assert.equal(await s.desk.report(run, [{ seq: 2, type: 'done', text: 'Done.', evidence: evidence({ branch: run.work?.action === 'build' && run.work.branch ? run.work.branch : '' }) }]), 200)
+  assert.equal((await s.attemptOf(id))?.state, 'done')
+})
+
+test('a queued build whose agent can’t build is stopped, and the work order is built with another agent', async t => {
+  const s = await setupAgents()
+  const { id, body: { attempt } } = await s.build(s.chosen('codex'))
+  changesCodex(t, { builds: false })
+  await s.stop(attempt?.run ?? '')
+  assert.equal((await s.attemptOf(id))?.state, 'stopped')
+  assert.equal((await s.build(s.chosen('claude'), id)).status, 200)
+  assert.deepEqual((await s.beat()).map(({ agent }) => agent), ['claude'])
 })

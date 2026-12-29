@@ -62,9 +62,11 @@ export async function endPresses({ db, clock }: Pick<Factory['platform'], 'db' |
   await db.query('update factory_presses set ended_at = $2 where account_id = $1 and ended_at is null', [accountId, clock.now()])
 }
 
+const NEVER_IN_LINE: ReadonlySet<string> = new Set(['agent_not_for_builds', 'account_not_lent'])
+
 const keptPick = async (builds: HeldBuilds, session: BuildSession, repository: string, asked: SourcePick | null): Promise<SourcePick> => {
   const { chosen, refused } = await builds.resolve({ repository, pick: asked, ...session })
-  if (refused?.reason === 'agent_not_for_builds') throw new HttpError(409, refused.reason, refused.text)
+  if (refused && NEVER_IN_LINE.has(refused.reason)) throw new HttpError(409, refused.reason, refused.text)
   if (chosen?.source) return { source: chosen.source, machine: chosen.machine, model: chosen.model }
   if (asked) return asked
   throw new HttpError(409, refused?.reason ?? 'cannot_start', refused?.text ?? 'No computer can build this now.')
