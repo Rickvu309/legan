@@ -89,6 +89,14 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   return sent.map(m => ({ ...(mayWrite(m) ? answers[at++]! : refused('not_found')), mutationId: m.mutationId }))
 }
 
+async function lastDataOf(tx: Tx, { workspace }: Reader, gone: readonly Pick<Mutation, 'collection' | 'id'>[]): Promise<ReadonlyMap<string, Row['data']>> {
+  const found = new Map<string, Row['data']>()
+  for (const [collection, records] of Map.groupBy(gone, one => one.collection)) {
+    for (const [id, data] of await readLastData(tx, workspace, collection, [...new Set(records.map(one => one.id))])) found.set(keyOf({ collection, id }), data)
+  }
+  return found
+}
+
 async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaited<ReturnType<People['membershipIn']>>>, sent: readonly Mutation[], results: readonly MutationResult[], documentsNow: () => ReturnType<typeof documentWritesIn>) {
   const told = results.map(outcomeOf)
   const isAsked = (m: Mutation, outcome: Outcome) => !isAbout(outcome, 'not_found', ...OF_THE_REQUEST) && (m.collection === DOCUMENTS || outcome.status === 'refused')
@@ -115,8 +123,17 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
   })
 
   const gate = await gateIn(tx, reader, async () => membership)
-  const held = answered.flatMap(({ record }, at) => (record?.data && record.collection !== DOCUMENTS ? [{ at, record }] : []))
-  const seen = new Map((await gate?.filter(held.map(one => one.record)) ?? []).map(({ ordinal, record }) => [held[ordinal]!.at, record]))
+  const held = answered.flatMap((outcome, at) => {
+    const { record } = outcome
+    const isJustDeleted = record?.deleted && outcome.status === 'applied' && results[at]!.status === 'applied'
+    return record && record.collection !== DOCUMENTS && !isJustDeleted ? [{ at, record }] : []
+  })
+  const lastData = await lastDataOf(tx, reader, held.flatMap(({ record }) => (record.deleted ? [record] : [])))
+  const judged = held.map(one => ({ ...one, data: one.record.deleted ? lastData.get(keyOf(one.record)) ?? null : one.record.data })).filter(one => one.data)
+  const seen = new Map((await gate?.filter(judged.map(({ record, data }) => ({ ...record, data, deleted: false }))) ?? []).map(({ ordinal, record }) => {
+    const { at, record: { deleted, data } } = judged[ordinal]!
+    return [at, deleted ? { ...record, data, deleted } : record]
+  }))
   const isHeld = new Set(held.map(one => one.at))
   return answered.map((outcome, at): Outcome | { status: 'duplicate'; first: Outcome } => {
     const record = seen.get(at)

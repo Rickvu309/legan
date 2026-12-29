@@ -351,7 +351,6 @@ test('a closed view, a deleted one and one that is nowhere are answered alike', 
     const own = { name: 'Quiet view', kind: 'projects', owner: member.person, shared: 'Only me' }
     await add([collection, 'closed', own])
     assert.deepEqual(statuses(await send(member, [change('put', collection, 'gone', own), change('delete', collection, 'gone')])), ['applied', 'applied'])
-    assert.deepEqual(reasons(await send(member, [change('patch', collection, 'gone', { name: 'Mine' })])), ['deleted'])
     for (const [op, data] of [['patch', { name: 'Mine' }], ['patch', { shared: 'Workspace' }], ['delete', undefined]] as const) {
       const answers = await send(admin, ['closed', 'gone', 'nowhere'].map(id => change(op, collection, id, data)))
       const plain = answers.map(({ mutationId: _id, ...answer }) => answer)
@@ -359,6 +358,15 @@ test('a closed view, a deleted one and one that is nowhere are answered alike', 
       assert.equal(reasonOf(answers[0]), 'not_found')
     }
     assert.deepEqual((await stored(collection, 'closed'))?.data, own)
+  }
+})
+
+test('a person hears that their own view was deleted', readsWithR1, async () => {
+  const { member } = await place()
+  for (const collection of ['savedViews', 'orgViews']) {
+    const own = { name: 'Quiet view', kind: 'projects', owner: member.person, shared: 'Only me' }
+    assert.deepEqual(statuses(await send(member, [change('put', collection, 'gone', own), change('delete', collection, 'gone')])), ['applied', 'applied'])
+    assert.deepEqual(reasons(await send(member, [change('patch', collection, 'gone', { name: 'Mine' })])), ['deleted'])
   }
 })
 
