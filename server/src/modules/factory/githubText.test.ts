@@ -15,6 +15,7 @@ test('a folder inside the repository, a web address and a route keep every word'
     'https://x.example/home/ann', 'https://x.example/~ann/notes', 'See https://x.example/a/home/start, x.example/home/start and http://localhost:3000/Users/list',
     '{"url":"https://x.example/home/ann","open":"/home"}', 'https://x.example/home/ann, https://x.example/Users/ann; done',
     'src/-/home/index.ts', 'src/__/home/index.ts', 'my+/home/index.ts', '+app/home/index.ts', '_src/home/index.ts_', 'src\\next/home/index.ts',
+    'src/c:/index.ts', '\\\\?\\C:\\Shop\\a.ts',
     '/api/users', '/api/users/42/home/', '/settings', '/work-order/WO-3', '/home', 'Open /home, then /settings.', '/users/42/posts', '/workspace/home/settings',
   )
 })
@@ -34,6 +35,8 @@ test('a home folder is left out wherever a path starts', () => {
     '~/app/a.ts and ~ann/b.ts': 'app/a.ts and b.ts',
     '{"at":"\\/home\\/ann\\/a.ts"}': '{"at":"a.ts"}',
     '/home/ann//a.ts': 'a.ts',
+    '\\\\?\\C:\\Users\\ann\\app\\a.ts': 'app\\a.ts',
+    '{"at":"\\\\\\\\?\\\\C:\\\\Users\\\\ann\\\\app\\\\a.ts"}': '{"at":"app\\\\a.ts"}',
     '+/home/ann/app/a.ts': '+app/a.ts',
     '-/home/ann/app/a.ts': '-app/a.ts',
     'Was:\n-/home/ann/a.ts\n+/home/ann/b.ts': 'Was:\n-a.ts\n+b.ts',
