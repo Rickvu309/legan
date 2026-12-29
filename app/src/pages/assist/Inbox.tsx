@@ -98,13 +98,15 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const kept = useMemo(() => inbox.filter(n => !n.archived), [inbox])
   const canPrioritize = useMemo(() => inbox.some(n => n.kind === 'mention' || n.kind === 'assigned'), [inbox])
   const prioritized = canPrioritize && !!view.priorityInbox
+  const [autoRead, setAutoRead] = useState<{ view: View; ids: ReadonlySet<string> } | null>(null)
   const groups = useMemo(() => {
+    const sortedAsRead = (th: Thread) => th.read && !autoRead?.ids.has(th.id)
     const issueFor = (n: Note) => issueById.get(n.issue)
     const awake = kept.filter(n => (!isSnoozed(n, now) || view.showSnoozed) && (!view.unreadOnly || !n.read || n.id === params.id))
     let list = threads(awake.filter(n => { const issue = issueFor(n); return passes(n, issue, issue ? projectById.get(issue.project) : undefined, filters) }))
     if (view.order === 'old') list = [...list].reverse()
     if (view.order === 'priority') list = [...list].sort((a, b) => (RANK[issueFor(a.latest)?.priority ?? ''] ?? 4) - (RANK[issueFor(b.latest)?.priority ?? ''] ?? 4))
-    if (view.unreadFirst) list = [...list].sort((a, b) => Number(a.read) - Number(b.read))
+    if (view.unreadFirst) list = [...list].sort((a, b) => Number(sortedAsRead(a)) - Number(sortedAsRead(b)))
     if (prioritized) {
       return [
         { id: 'priority', label: t('Priority'), items: list.filter(th => important(th, issueFor(th.latest))) },
@@ -113,17 +115,18 @@ export function Inbox({ params }: { params: { id?: string } }) {
     }
     if (view.grouping === 'type') {
       return [
-        ...KINDS.map(k => ({ id: k.id, label: t(k.label), items: list.filter(th => !th.read && th.latest.kind === k.id) })),
-        { id: 'read', label: t('Read'), items: list.filter(th => th.read) },
+        ...KINDS.map(k => ({ id: k.id, label: t(k.label), items: list.filter(th => !sortedAsRead(th) && th.latest.kind === k.id) })),
+        { id: 'read', label: t('Read'), items: list.filter(sortedAsRead) },
       ].filter(g => g.items.length)
     }
     return list.length ? [{ id: 'all', label: null, items: list }] : []
-  }, [kept, issueById, projectById, view, filters, params.id, t, now, prioritized])
+  }, [kept, issueById, projectById, view, filters, params.id, t, now, prioritized, autoRead])
   const visible = useMemo(() => groups.flatMap(g => g.items), [groups])
   const windowed = visible.length > VirtualList.threshold
   const keepRows = useMemo(() => [visible[0]?.id, ctx?.n.id, returnTo].filter((x): x is string => !!x), [visible, ctx, returnTo])
 
   const selected = threadOf(visible, params.id)
+  if (autoRead && (!selected || view !== autoRead.view)) setAutoRead(null)
   const index = selected ? visible.indexOf(selected) : -1
   const latest = selected?.latest
   const session = latest && sessionOf(latest)
@@ -136,7 +139,12 @@ export function Inbox({ params }: { params: { id?: string } }) {
     if (lost || document.activeElement?.matches('.in-row')) row?.focus({ preventScroll: true })
     row?.scrollIntoView({ block: 'nearest' })
     const ids = idsOf(selected)
-    if (!selected.read) updateInbox(l => l.map(n => ids.has(n.id) && readOnSight(n) ? { ...n, read: true } : n))
+    if (!selected.read) {
+      if (view.unreadFirst || (!prioritized && view.grouping === 'type')) {
+        setAutoRead(prev => ({ view, ids: new Set(prev?.ids).add(selected.id) }))
+      }
+      updateInbox(l => l.map(n => ids.has(n.id) && readOnSight(n) ? { ...n, read: true } : n))
+    }
     for (const n of selected.events) if (n.session) markSeen(n.session)
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -173,6 +181,12 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const toggleRead = (th = selected) => {
     if (!th) return
     const ids = idsOf(th)
+    setAutoRead(prev => {
+      if (!prev?.ids.has(th.id)) return prev
+      const next = new Set(prev.ids)
+      next.delete(th.id)
+      return { ...prev, ids: next }
+    })
     updateInbox(l => l.map(x => ids.has(x.id) ? { ...x, read: !th.read } : x))
   }
   const setView = (changes: Partial<View> | ((v: View) => Partial<View>)) => update(s => ({ inboxView: { ...s.inboxView, ...(typeof changes === 'function' ? changes(s.inboxView) : changes) } }))
@@ -200,7 +214,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
       ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate(commentPath(th.latest.issue!, th.latest.comment)) }
       : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + th.latest.session) },
   ]
-  const markAllRead = () => { updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
+  const markAllRead = () => { setAutoRead(null); updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
   const archiveRead = () => { updateInbox(l => l.map(n => n.read ? { ...n, archived: true } : n)); toast('Read notifications archived') }
 
   const needsOptions = filterMenu.open || filters.length > 0
