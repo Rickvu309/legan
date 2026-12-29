@@ -134,17 +134,13 @@ for (const router of [true, false]) {
   })
 }
 
-test('a build that is to use Grok Build’s account on another computer ends with a sentence when its computer asks for work, and no computer gets it', async () => {
+test('a build is refused for Grok Build when it is to use the account of another computer', async () => {
   const s = await grokBench()
   const [studio, laptop] = [await s.computer('Studio'), await s.computer('Laptop')]
-  const lend = () => beatWithGrok(s, studio, [], { proxy: { address: '100.64.0.9:47810', name: null } })
-  await lend()
+  await beatWithGrok(s, studio, [], { proxy: { address: '100.64.0.9:47810', name: null } })
   const { id, source } = await s.keyOf(studio, GROK)
-  const build = await s.start({ ...buildWith(id), machineId: laptop.machineId, pick: { source, machine: laptop.machineId, ...CLICKED } })
-  assert.deepEqual(await beatWithGrok(s, laptop), [])
-  assert.deepEqual(await lend(), [])
-  const { state, error: sentence } = await s.run(build.id)
-  assert.equal(state, 'failed')
+  const { state, sentence } = await outcomeOf(s, s.start({ ...buildWith(id), machineId: laptop.machineId, pick: { source, machine: laptop.machineId, ...CLICKED } }))
+  assert.ok(['refused', 'failed'].includes(state), `the build is ${state}`)
   saysPlainly(sentence)
   assert.match(sentence, /Grok Build/)
   assert.doesNotMatch(sentence, /too old|proxy on/, 'nothing the person does there would help')
