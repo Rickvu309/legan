@@ -555,7 +555,7 @@ input.ws-mname { font-weight: var(--weight-regular); }
 .ws-mrm { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; flex: none; border-radius: var(--r-item); color: var(--caption); opacity: 0; }
 .ws-mrow:hover .ws-mrm, .ws-mrm:focus-visible { opacity: 1; }
 .ws-mrm:hover { color: var(--heading); }
-@media (hover: none) {
+@media (hover: none) and (pointer: coarse) {
   .ws-psec-add, .ws-pm .icon-btn, .ws-mrm { opacity: 1; }
   .ws-lchip .icon-btn { display: inline-flex; }
   .ws-mrm { position: relative; }
