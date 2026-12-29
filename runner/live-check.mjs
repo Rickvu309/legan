@@ -6,11 +6,16 @@ import { createInterface } from 'node:readline'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from './test/fake-backend.mjs'
 
+export const variablesOf = (home, env = process.env) => ({
+  ...Object.fromEntries(Object.entries(env).filter(([name]) => !/^(?:GROK|XAI)/i.test(name))),
+  LEGAN_HOME: home, LEGAN_CODEX: join(home, 'no-codex'), LEGAN_GROK: join(home, 'no-grok'),
+})
+
 async function main() {
   const { values } = parseArgs({ options: { model: { type: 'string', default: 'haiku' } } })
   const CLI = new URL('./cli.mjs', import.meta.url).pathname
   const home = mkdtempSync(join(tmpdir(), 'legan-live-check-'))
-  const env = { ...process.env, LEGAN_HOME: home }
+  const env = variablesOf(home)
   const backend = await fakeBackend()
 
   function cli(args, show) {
