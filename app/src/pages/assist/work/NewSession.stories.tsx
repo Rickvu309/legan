@@ -2006,7 +2006,7 @@ export const ChosenAgentBeingChecked: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await home(canvasElement)
     await expect(await canvas.findByRole('button', { name: 'Choose another agent' })).toBeVisible()
-    await expect(canvas.getByText(GROK_CHECKED)).toBeVisible()
+    await expect(canvas.getByText(GROK_CHECKED, { ignore: '.sr-only' })).toBeVisible()
     await expect(canvas.getByRole('button', { name: 'Model: model-one' })).toBeVisible()
   },
 }
@@ -2030,7 +2030,7 @@ export const ChosenAgentSignedOut: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await home(canvasElement)
     await expect(await canvas.findByRole('button', { name: 'Model: Codex not ready' })).toBeVisible()
-    await expect(canvas.getByText(CODEX_SIGNED_OUT)).toBeVisible()
+    await expect(canvas.getByText(CODEX_SIGNED_OUT, { ignore: '.sr-only' })).toBeVisible()
   },
 }
 
