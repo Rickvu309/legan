@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { Tx } from '../../platform/index.ts'
+import { LIMITS } from './limits.ts'
 import { syncRead } from './read.ts'
 import { writers } from './testing/writers.ts'
 
@@ -107,4 +109,119 @@ test('one person alone takes the text of a file away with a whole project, as be
   const [late, whole] = await s.records.mutateInParts(alone, s.mutations([['patch', 'projects', 'p', { files: switchedOff(bare) }, { from: { files: bare } }], ['put', 'projects', 'p', { id: 'p', name: 'Launch', files: bare }]])) ?? []
   assert.deepEqual([late?.status, whole?.status], ['conflict', 'applied'])
   assert.deepEqual((await s.stored('p', 'projects'))?.data?.['files'], bare)
+})
+
+async function takenOff(t: TestContext, id = 'budget') {
+  const s = await setup(t)
+  const less = s.listed.filter(one => one.id !== id)
+  assert.equal((await s.saveFrom(s.listed, less)).status, 'applied')
+  const back = (list: readonly File[] = s.listed) => s.saveFrom(less, list)
+  const changeHistory = (set: string) => s.db.query(`update workspace_changes set data = ${set} where account_id = $1 and collection = 'projects' and id = 'p'`, [s.owner])
+  return { ...s, less, back, changeHistory }
+}
+
+const bareAt = (id: string) => FILES.map(one => (one.id === id ? withoutText(one) : one))
+
+test('a file taken off the list and put back has its text again', async t => {
+  const s = await takenOff(t)
+  const answer = await s.back()
+  assert.equal(answer.status, 'applied')
+  assert.deepEqual(await s.files(), FILES)
+  assert.doesNotMatch(JSON.stringify(answer), /"text"|"excerpt"|First line/)
+})
+
+test('a file taken off and put back within one request has its text again', async t => {
+  const s = await setup(t)
+  const less = s.listed.filter(one => one.id !== 'budget')
+  const newer = { ...s.listed[1], text: 'waiting', excerpt: ['Newer line'] } as File
+  const answers = await s.records.mutateInParts(s.readerOf(s.owner), s.mutations([
+    ['patch', 'projects', 'p', { files: s.listed.map(one => (one.id === 'budget' ? newer : one)) }, { from: { files: s.listed } }],
+    ['patch', 'projects', 'p', { files: less }],
+    ['patch', 'projects', 'p', { files: s.listed }, { from: { files: less } }],
+  ]))
+  assert.deepEqual(answers?.map(({ status }) => status), ['applied', 'applied', 'applied'])
+  assert.deepEqual(await s.files(), FILES.map(one => (one.id === 'budget' ? newer : one)))
+})
+
+test('a file put back takes the newest text it had, and a text that comes with it is written', async t => {
+  const s = await takenOff(t)
+  const own = s.listed.map(one => (one.id === 'budget' ? { ...one, text: 'ok', excerpt: ['Second text'] } : one))
+  assert.equal((await s.back(own)).status, 'applied')
+  assert.equal((await s.saveFrom(s.listed, s.less)).status, 'applied')
+  assert.equal((await s.back()).status, 'applied')
+  assert.deepEqual(await s.files(), FILES.map(one => (one.id === 'budget' ? { ...one, excerpt: ['Second text'] } : one)))
+})
+
+test('an entry with the id of a file taken off and another fileId gets no text', async t => {
+  const s = await takenOff(t)
+  assert.equal((await s.back(s.listed.map(one => (one.id === 'budget' ? { ...one, fileId: 'other' } : one)))).status, 'applied')
+  assert.deepEqual(await s.files(), bareAt('budget').map(one => (one.id === 'budget' ? { ...one, fileId: 'other' } : one)))
+  const other = s.listed.map(one => (one.id === 'budget' ? { ...one, fileId: 'other', text: 'ok', excerpt: ['Of the other file'] } : one))
+  for (const list of [other, s.less, s.listed]) assert.equal((await s.save('patch', 'projects', 'p', { files: list })).status, 'applied')
+  assert.deepEqual(await s.files(), FILES)
+})
+
+test('a file gets no text from another project that holds it, nor from its name', async t => {
+  const s = await setup(t)
+  await s.put('projects', 'q', { id: 'q', name: 'Other', files: [] })
+  const listed = [...s.listed, { ...withoutText(FILES[0]!), id: 'copy', fileId: 'copy' }]
+  assert.equal((await s.save('patch', 'projects', 'q', { files: listed }, { from: { files: [] } })).status, 'applied')
+  assert.deepEqual((await s.stored('q', 'projects'))?.data?.['files'], listed)
+})
+
+for (const [name, set] of [['is gone', 'null'], ['holds the file without a text', `jsonb_set(data, '{files}', (select coalesce(jsonb_agg(one - 'text' - 'excerpt'), '[]') from jsonb_array_elements(data -> 'files') one))`]] as const) {
+  test(`a file is put back without a text when the history ${name}`, async t => {
+    const s = await takenOff(t)
+    await s.changeHistory(set)
+    assert.equal((await s.back()).status, 'applied')
+    assert.deepEqual(await s.files(), bareAt('budget'))
+  })
+}
+
+test('a file put back is answered alike with a text in the history and without one', async t => {
+  const answers: string[] = []
+  for (const set of ['data', 'null']) {
+    const s = await takenOff(t)
+    await s.changeHistory(set)
+    const { mutationId: _id, ...answer } = await s.back()
+    answers.push(JSON.stringify(answer))
+  }
+  assert.equal(answers[0], answers[1])
+})
+
+test('a file whose text no longer fits into the project is put back without it', async t => {
+  const usual = { ...LIMITS }
+  t.after(() => void Object.assign(LIMITS, usual))
+  const s = await setup(t)
+  const long = s.listed.map(one => (one.id === 'budget' ? { ...one, excerpt: ['x'.repeat(3_000)] } : one))
+  assert.equal((await s.saveFrom(s.listed, long)).status, 'applied')
+  const less = s.listed.filter(one => one.id !== 'budget')
+  assert.equal((await s.saveFrom(s.listed, less)).status, 'applied')
+  Object.assign(LIMITS, { recordBytes: 2_500 })
+  assert.equal((await s.saveFrom(less, s.listed)).status, 'applied')
+  assert.deepEqual(await s.files(), bareAt('budget'))
+})
+
+test('the history of the files is read only for a file that comes back without its text, and only for a person who may write the project', async t => {
+  const s = await takenOff(t)
+  const asked: string[] = []
+  const measured = (tx: Tx): Tx => ({ ...tx, query: ((text: string, values?: unknown[]) => {
+    if (/from workspace_changes/.test(text) && /'files'/.test(text)) asked.push(text)
+    return tx.query(text, values)
+  }) as Tx['query'] })
+  const send = async (who: typeof s.owner, ...change: Parameters<typeof s.save>) => {
+    asked.length = 0
+    const [answer] = await s.db.tx(tx => s.records.mutate(s.readerOf(who), 'browser', s.mutations([change]), { tx: measured(tx) }))
+    return [answer?.status, asked.length]
+  }
+  const added = file('added', { text: 'waiting' })
+  assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { name: 'Second launch' }), ['applied', 0])
+  assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: switchedOff(s.less) }, { from: { files: s.less } }), ['applied', 0])
+  assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: [added, ...s.less] }, { from: { files: switchedOff(s.less) } }), ['applied', 0])
+  for (const who of [s.admin, s.member, s.guest, s.stranger]) assert.deepEqual(await send(who, 'patch', 'projects', 'p', { files: s.listed }), ['refused', 0])
+  assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: s.listed }), ['applied', 1])
+  assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: switchedOff(s.listed) }), ['applied', 0])
+  const plain = withoutText(file('plain'))
+  assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: [plain, ...s.listed] }), ['applied', 1])
+  assert.deepEqual(await send(s.owner, 'patch', 'projects', 'p', { files: [plain, ...switchedOff(s.listed)] }), ['applied', 0])
 })
