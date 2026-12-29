@@ -110,20 +110,6 @@ async function countFiles(db: Queryable, plan: Plan, who: readonly unknown[]): P
   return n
 }
 
-async function removeFile(db: Db, files: Platform['files'], rule: FileRule, key: string, who: readonly unknown[]): Promise<void> {
-  await db.tx(async tx => {
-    await rule.lock(tx, key)
-    const others = await tx.query(`${WHO} select 1 from ${rule.table} where ${rule.column} = $3 and (${rule.where}) is not true limit 1`, [...who, key])
-    if (!others.rowCount) await files.remove(key)
-  })
-}
-
-async function removeFiles(db: Db, files: Platform['files'], plan: Plan, who: readonly unknown[]): Promise<void> {
-  for (const rule of plan.files) {
-    for (const { key } of (await db.query<{ key: string }>(ownKeys(rule), who)).rows) await removeFile(db, files, rule, key, who)
-  }
-}
-
 const countIn = async (db: Queryable, { table, where }: Pick<Step, 'table' | 'where'>, who: readonly unknown[]): Promise<number> =>
   (await db.query<{ n: number }>(`${WHO} select count(*)::int as n from ${table} where ${where}`, who)).rows[0]?.n ?? 0
 
@@ -151,15 +137,22 @@ export async function emptyRows(tx: Tx, { empties }: Pick<Plan, 'empties'>, who:
   return true
 }
 
-async function deleteRows(db: Db, plan: Plan, who: readonly unknown[]): Promise<Array<{ rule: FileRule; key: string }> | null> {
+type FileRow = { id: string; key: string | null }
+type Removal = { rule: FileRule; topic: string; messageKey: string; key: string }
+
+async function deleteRows(db: Db, plan: Plan, who: readonly unknown[]): Promise<Removal[] | null> {
   let gaveUp = false
   return db.tx(async tx => {
     for (const lock of plan.locks) await tx.query(`${WHO} ${lock}`, who)
-    const files: Array<{ rule: FileRule; key: string }> = []
+    const deleted = new Map<FileRule, FileRow[]>()
     for (const { table, where } of plan.steps) {
       const rule = plan.files.find(one => one.table === table)
-      const { rows } = await tx.query<{ key: string | null }>(`${WHO} delete from ${table} where ${where}${rule ? ` returning ${rule.column} as key` : ''}`, who)
-      if (rule) for (const key of new Set(rows.map(row => row.key))) if (key !== null) files.push({ rule, key })
+      const { rows } = await tx.query<FileRow>(`${WHO} delete from ${table} where ${where}${rule ? ` returning id, ${rule.column} as key` : ''}`, who)
+      if (rule) deleted.set(rule, rows)
+    }
+    const files: Removal[] = []
+    for (const [rule, rows] of deleted) {
+      for (const file of await rule.remember(tx, rows)) files.push({ rule, ...file })
     }
     if (await emptyRows(tx, plan, who)) return files
     gaveUp = true
@@ -221,13 +214,25 @@ export async function eraseAccount(platform: Pick<Platform, 'db' | 'files' | 'lo
   for (const handle of handles.toReversed()) await handle.erase?.stop?.(accountId, stopMs)
   for (let pass = 1; ; pass++) {
     const addresses = await addressesOf(db, plan, accountId)
-    step('removing raw mail')
-    await removeFiles(db, files, plan, [accountId, addresses])
     await closeAgain(platform.log, handles, accountId, tell, closing)
     const who = [accountId, [...new Set([...addresses, ...await addressesOf(db, plan, accountId)])]]
     step('deleting the rows')
     const removed = await deleteRows(db, plan, who)
-    for (const { rule, key } of removed ?? []) await removeFile(db, files, rule, key, who)
+    if (removed?.length) {
+      step('removing raw mail')
+      let failed = 0
+      for (const { rule, key, topic, messageKey } of removed) {
+        try {
+          await rule.remove(key)
+        } catch (error) {
+          platform.log.error('account.file_not_removed', { error: error instanceof Error ? error.name : 'unknown' })
+          failed++
+          continue
+        }
+        await db.query('delete from platform_outbox where topic = $1 and key = $2', [topic, messageKey])
+      }
+      if (failed) tell(`${failed} raw mail ${failed === 1 ? 'file' : 'files'} could not be removed yet. The server keeps trying.`)
+    }
     step('deleting the files and looking for late writes')
     if (removed) await files.removeFolder(accountId)
     await sleep(settleMs)
