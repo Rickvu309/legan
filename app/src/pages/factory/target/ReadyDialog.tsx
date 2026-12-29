@@ -9,7 +9,7 @@ import type { Target } from './useTarget.ts'
 export function CheckSetup({ order, target, mayBuild, build }: { order: Pick<WorkOrder, 'title' | 'project'>; target: Target; mayBuild: boolean | null; build: ReactNode }) {
   const [open, setOpen] = useState(false)
   const { facts, repository, choice, state, checking, retry, act } = target
-  const ready = readinessOf({ facts, repository, choice, state }, mayBuild, checking)
+  const ready = readinessOf({ facts, repository, choice, state }, mayBuild)
   return (
     <>
       <Button kind="ghost" onClick={() => setOpen(true)}>Check setup</Button>

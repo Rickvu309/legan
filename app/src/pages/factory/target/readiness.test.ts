@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentAccount, Computer, Hub, MachineRepository, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
+import { createAsks } from './asks.ts'
 import { readinessOf } from './readiness.ts'
 import { readTarget, type Choice, type Facts } from './target.ts'
 
@@ -12,14 +13,14 @@ const account = (more: Partial<AgentAccount> = {}): AgentAccount => ({ id: 'a1',
 const CHOSEN: Choice = { machine: 'm1', account: 'a1', model: null }
 const NOTHING: Choice = { machine: null, account: null, model: null }
 
-type Case = { computer?: Partial<Computer>; block?: WorkBlock['reason'] | null; about?: WorkBlock['about']; choice?: Choice; repository?: string | null; facts?: Partial<Facts>; mayBuild?: boolean | null; checking?: boolean }
+type Case = { computer?: Partial<Computer>; block?: WorkBlock['reason'] | null; about?: WorkBlock['about']; choice?: Choice; repository?: string | null; facts?: Partial<Facts>; mayBuild?: boolean | null }
 
-function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN, repository = REPO, facts = {}, mayBuild = true, checking = false }: Case) {
+function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN, repository = REPO, facts = {}, mayBuild = true }: Case) {
   const refused = (side: WorkBlock['about']) => ({ block: block && about === side ? { reason: block, about: side, text: 'No.' } : null, warning: null })
   const answer: WorkTargets = { repository, computers: [{ id: 'm1', ...refused('computer'), accounts: { a1: refused('account') } }], accounts: { a1: refused('account') } }
   const all: Facts = { computers: [studio(computer)], accounts: [account()], answer, failed: false, ...facts }
   const state = readTarget(all, repository, choice)
-  const found = readinessOf({ facts: all, repository, choice, state }, mayBuild, checking)
+  const found = readinessOf({ facts: all, repository, choice, state }, mayBuild)
   return { ...found, blocked: state.blocked, fixes: found.rows.filter(one => one.state === 'fix').map(one => one.id), states: Object.fromEntries(found.rows.map(one => [one.id, one.state])), value: (id: string) => found.rows.find(one => one.id === id)?.value }
 }
 
@@ -195,7 +196,6 @@ test('Ready to build requires permission and every setup row to be ready', () =>
     { facts: { computers: [], accounts: [] }, choice: NOTHING },
     { computer, facts: { answer: null } },
     { computer, facts: { failed: true } },
-    { computer, checking: true },
     { computer, mayBuild: null },
     { computer, mayBuild: false },
     { computer, block: 'machine_paused' },
@@ -206,4 +206,28 @@ test('Ready to build requires permission and every setup row to be ready', () =>
   for (const setup of incomplete) assert.equal(read(setup).title, 'Build setup', JSON.stringify(setup))
   assert.equal(read({ computer }).title, 'Ready to build')
   assert.equal(read({ computer: { repos: [held({ host: 'other' })] } }).title, 'Ready to build')
+})
+
+test('Ready to build stays while the same setup is checked again', async () => {
+  const computers = [studio({ github: { host: 'github.com', state: 'signed_in' } })]
+  const answers: Array<(answer: WorkTargets) => void> = []
+  const asks = createAsks(() => new Promise(resolve => answers.push(resolve)))
+  const answer: WorkTargets = { repository: REPO, computers: [{ id: 'm1', block: null, warning: null, accounts: { a1: { block: null, warning: null } } }], accounts: { a1: { block: null, warning: null } } }
+  const title = (checkedAt: string) => {
+    const accounts = [account({ checkedAt })]
+    asks.ask(REPO, JSON.stringify([computers, accounts]))
+    const { answer: known, failed } = asks.read(REPO)
+    const facts: Facts = { computers, accounts, answer: known, failed }
+    return readinessOf({ facts, repository: REPO, choice: CHOSEN, state: readTarget(facts, REPO, CHOSEN) }, true).title
+  }
+  const [first, later] = ['2026-12-29T09:00:00.000Z', '2026-12-29T09:05:00.000Z'] as const
+  assert.equal(title(first), 'Build setup')
+  answers[0]!(answer)
+  await Promise.resolve()
+  assert.equal(title(first), 'Ready to build')
+  assert.equal(title(later), 'Ready to build')
+  assert.equal(answers.length, 2)
+  answers[1]!(answer)
+  await Promise.resolve()
+  assert.equal(title(later), 'Ready to build')
 })

@@ -28,7 +28,7 @@ export function Ready({ project, computer, mayBuild }: { project: string; comput
   const ruled = isHubSource(usual.account) && usual.machine === computer
   const choice = computer && !ruled ? { machine: computer, account: ownAccount(facts, computer), model: null } : { ...usual, account: usual.account ?? ownAccount(facts, usual.machine) }
   const known = choice.account || !facts.accounts.length || waitsForChoice(accountOptions(facts, choice.machine)) ? facts : { ...facts, accounts: NONE }
-  const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, mayBuild, checking)
+  const ready = readinessOf({ facts: known, repository, choice, state: readTarget(known, repository, choice) }, mayBuild)
   const onFix: OnFix = (does, at, part) => {
     if (does === 'add_computer') return actions.addComputer?.()
     if (does === 'retry') return retry()

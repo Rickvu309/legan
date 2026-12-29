@@ -203,8 +203,8 @@ function details(asked: Asked, mayBuild: boolean): Readiness {
   return { rows, says: summary(rows, mayBuild), note: [price, GITHUB_NOTE[rows.find(one => one.id === 'github')?.value ?? '']].filter(Boolean).join(' ') || null }
 }
 
-export function readinessOf(asked: Asked, mayBuild: boolean | null, checking: boolean) {
+export function readinessOf(asked: Asked, mayBuild: boolean | null) {
   const setup = details(asked, mayBuild !== false)
-  const ready = mayBuild && !checking && !asked.state.blocked && setup.rows.every(one => one.state === 'good')
+  const ready = mayBuild && !asked.state.blocked && setup.rows.every(one => one.state === 'good')
   return { ...setup, title: ready ? 'Ready to build' : 'Build setup' }
 }
