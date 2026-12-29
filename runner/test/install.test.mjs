@@ -232,6 +232,7 @@ const filesIn = folder => walk(folder).map(path => relative(folder, path)).sort(
 const same = (folder, names) => { for (const name of names) assert.equal(readFileSync(join(folder, name), 'utf8'), name) }
 function asInstalled(folder) {
   put(folder, OWN)
+  writeFileSync(join(folder, 'grok/checked.json'), '{"version":"1.0.121"}')
   symlinkSync(join(folder, 'runtime/node-v24.1.0-linux-x64'), join(folder, 'node'))
   symlinkSync(join(folder, 'runner/0.2.0'), join(folder, 'runner/current'))
   symlinkSync(join(folder, 'runner/0.3.0'), join(folder, `runner/current${TEMP}`))
