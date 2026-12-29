@@ -202,6 +202,33 @@ export const TableAmountChanged: Story = {
   },
 }
 
+const COSTS: Block[] = [{ id: 'm-1', type: 'h', text: 'Chi phí' }, { id: 'm-2', type: 'p', text: 'Tổng cộng 12.400.000 đ cho phòng họp mới.' }]
+const PLAN: Block[] = [{ id: 'm-3', type: 'h', text: 'Lịch làm việc' }, { id: 'm-4', type: 'p', text: 'Bắt đầu ngày 05/01/2027.' }, { id: 'm-5', type: 'p', text: 'Người phụ trách: Lan.' }]
+
+export const ChapterMoved: Story = {
+  ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan([...PLAN, ...COSTS], [...COSTS, ...PLAN]) }),
+  name: 'A chapter that only moved is told as moved',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 1 moves 2 blocks.')).toBeVisible())
+    await expect([marked('removed'), marked('added')]).toEqual([[], []])
+    await expect(marked('changed')).toEqual(['Chi phí', 'Tổng cộng 12.400.000 đ cho phòng họp mới.'])
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('1 of 2, moved')
+  },
+}
+
+export const ChapterMovedAndChanged: Story = {
+  ...page(`/document/${ID}?v=history&n=1`, { setup: () => addPlan([...PLAN, COSTS[0]!, { ...COSTS[1]!, text: 'Tổng cộng 12.900.000 đ cho phòng họp mới.' } as Block], [...COSTS, ...PLAN]) }),
+  name: 'A block that moved and changed shows both',
+  play: async () => {
+    const d = within(await dialog())
+    await waitFor(() => expect(d.getByText('Restoring version 1 rewrites 1 block and moves 2 blocks.')).toBeVisible())
+    await expect([...document.querySelectorAll('.ws-vh-b :is(del, ins)')].map(el => el.textContent)).toEqual(['12.900.000', '12.400.000'])
+    await userEvent.click(d.getByRole('button', { name: 'Next change' }))
+    await expect(d.getByRole('toolbar', { name: 'History' })).toHaveTextContent('2 of 2, moved')
+  },
+}
+
 function addTwoWays() {
   const me = getState().session.me
   const goal: Block = { id: 'c-h', type: 'h', text: 'Where the kiosk stands' }

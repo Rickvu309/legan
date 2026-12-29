@@ -69,7 +69,7 @@ type BlockProps = { entry: BlockEntry; highlight: boolean; number: number | unde
 
 function Block({ entry, highlight, number, change, active }: BlockProps) {
   const b = entry.block
-  const mark = highlight && entry.kind !== 'same' ? ' is-' + entry.kind : ''
+  const mark = highlight && entry.kind !== 'same' ? ' is-' + (entry.kind === 'moved' ? 'changed' : entry.kind) : ''
   const props = { className: 'ws-vh-b wx-' + kindOfBlock(b) + mark + (active ? ' is-active' : ''), 'data-change': change, role: highlight ? ROLES[entry.kind] : undefined }
   if (b.type === 'table') return <div {...props}><TableText block={b} was={highlight && entry.kind === 'changed' ? entry.was : undefined} /></div>
   if (b.type === 'issue' || b.type === 'doc') return <div {...props}><LinkText block={b} /></div>
@@ -99,12 +99,12 @@ export function Blocks({ entries, highlight, numbers, at, from = 0 }: BlocksProp
   })
 }
 
-type ChangeStepsProps = { total: number; at: number; onGo: (at: number) => void }
+type ChangeStepsProps = { total: number; at: number; moved?: boolean | undefined; onGo: (at: number) => void }
 
-export function ChangeSteps({ total, at, onGo }: ChangeStepsProps) {
+export function ChangeSteps({ total, at, moved, onGo }: ChangeStepsProps) {
   return (
     <>
-      <span className="ws-vh-count" aria-live="polite">{total ? at + 1 : 0}<span> of {total}</span></span>
+      <span className="ws-vh-count" aria-live="polite">{total ? at + 1 : 0}<span> of {total}{moved && ', moved'}</span></span>
       <IconButton icon="chevronDown" className="ws-vh-up" label="Previous change" disabled={at <= 0} onClick={() => onGo(at - 1)} />
       <IconButton icon="chevronDown" label="Next change" disabled={at >= total - 1} onClick={() => onGo(at + 1)} />
     </>
@@ -115,6 +115,7 @@ type HistoryPaneProps = {
   title: ReactNode
   label: string
   total: number
+  moved?: ((at: number) => boolean) | undefined
   shown: unknown
   highlight: boolean
   setHighlight: (on: boolean) => void
@@ -124,7 +125,7 @@ type HistoryPaneProps = {
   children: (at: number) => ReactNode
 }
 
-export function HistoryPane({ title, label, total, shown, highlight, setHighlight, pane, head, restore, children }: HistoryPaneProps) {
+export function HistoryPane({ title, label, total, moved, shown, highlight, setHighlight, pane, head, restore, children }: HistoryPaneProps) {
   const toggleId = useId()
   const [step, setStep] = useState(0)
   const at = Math.min(step, Math.max(total - 1, 0))
@@ -147,7 +148,7 @@ export function HistoryPane({ title, label, total, shown, highlight, setHighligh
       <div className="ws-vh-bar" role="toolbar" aria-label="History">
         <Toggle id={toggleId} size="lg" checked={highlight} onChange={setHighlight} />
         <label htmlFor={toggleId}>Highlight changes</label>
-        <ChangeSteps total={total} at={at} onGo={go} />
+        <ChangeSteps total={total} at={at} moved={moved?.(at)} onGo={go} />
         {restore}
       </div>
     </div>

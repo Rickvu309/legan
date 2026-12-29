@@ -154,3 +154,11 @@ test('a table with one new amount is one step of the review', () => {
   assert.equal(stepCount(entries), 1)
   assert.deepEqual(reviewSteps(entries).map(step => [step.kind, step.id]), [['changed', 't']])
 })
+
+test('a block Legan only moved is one step of the review, and is marked', () => {
+  const line = (id: string, text: string) => ({ id, type: 'p' as const, text })
+  const [a, b, c] = [line('a', 'Chi phí của tháng này.'), line('b', 'Lịch làm việc.'), line('c', 'Người phụ trách.')]
+  const entries = runEntries('document', [a, b, c], [b, c, a])
+  assert.deepEqual(reviewSteps(entries).map(step => [step.kind, step.id]), [['moved', 'a']])
+  assert.deepEqual([...markedIds(entries)], ['a'])
+})

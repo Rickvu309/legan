@@ -12,9 +12,9 @@ type Run = SameRun | EditRun
 
 type TableBlock = Extract<Block, { type: 'table' }>
 
-export type BlockEntry = { kind: 'same' | 'added' | 'removed'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[]; was?: TableBlock }
+export type BlockEntry = { kind: 'same' | 'added' | 'removed' | 'moved'; block: Block } | { kind: 'changed'; block: Block; parts: WordPart[]; was?: TableBlock; moved?: true }
 
-type Counted = { kind: string }
+type Counted = { kind: string; moved?: true }
 
 const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout']
 
@@ -174,6 +174,56 @@ function unambiguousSuffix(a: readonly string[], b: readonly string[], start: nu
   return a.length - first
 }
 
+type Gap = { old: number[]; next: number[]; until: number; anchor: number | null }
+type Move = { from: number; entry: BlockEntry }
+
+const range = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => from + k)
+
+const carried = (entry: BlockEntry): BlockEntry => entry.kind === 'changed' ? { ...entry, moved: true } : { kind: 'moved', block: entry.block }
+
+function mostlySame(p: ReadonlySet<string>, q: ReadonlySet<string>): boolean {
+  const shared = [...p].filter(word => q.has(word)).length
+  return shared >= 3 && 8 * shared >= 3 * (p.size + q.size)
+}
+
+function movedBlocks(before: readonly Block[], after: readonly Block[], a: readonly string[], b: readonly string[], gaps: readonly Gap[]): ReadonlyMap<number, Move> {
+  const moves = new Map<number, Move>()
+  const waiting = new Map<string, number[]>()
+  for (const x of gaps.flatMap(gap => gap.old)) {
+    if (!blockText(before[x]!).trim() && before[x]!.type !== 'picture') continue
+    const list = waiting.get(a[x]!)
+    if (list) list.push(x)
+    else waiting.set(a[x]!, [x])
+  }
+  for (const y of gaps.flatMap(gap => gap.next)) {
+    const from = waiting.get(b[y]!)?.shift()
+    if (from !== undefined) moves.set(y, { from, entry: carried(matched(before[from]!, after[y]!)) })
+  }
+  const gone = new Set([...moves.values()].map(move => move.from))
+  const old: number[] = [], next: number[] = []
+  for (const gap of gaps) {
+    const removed = gap.old.filter(x => !gone.has(x)), added = gap.next.filter(y => !moves.has(y))
+    const pairs = rewrites(removed.map(x => before[x]!), added.map(y => after[y]!))
+    const [stay, came] = [new Set(pairs.map(pair => pair[0])), new Set(pairs.map(pair => pair[1]))]
+    old.push(...removed.filter((_, k) => !stay.has(k)))
+    next.push(...added.filter((_, k) => !came.has(k)))
+  }
+  if (old.length * next.length > 40_000) return moves
+  const words = new Map(old.map(x => [x, wordsIn(blockText(before[x]!))]))
+  for (const y of next) {
+    const block = after[y]!, own = wordsIn(blockText(block))
+    const from = [...words].find(([x, had]) => {
+      const was = before[x]!
+      if (samePicture(was, block)) return true
+      return (sameTable(was, block) || (was.type === block.type && TEXTUAL.includes(block.type))) && (mostlySame(had, own) || (was.id === block.id && related(had, own)))
+    })?.[0]
+    if (from === undefined) continue
+    words.delete(from)
+    moves.set(y, { from, entry: carried(rewritten(before[from]!, block)) })
+  }
+  return moves
+}
+
 export function diffBlocks(before: readonly Block[] = [], after: readonly Block[] = []): BlockEntry[] {
   const out: BlockEntry[] = []
   const a = before.map(signature), b = after.map(signature)
@@ -183,10 +233,31 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
     start++
   }
   const end = unambiguousSuffix(a, b, start)
+  const ids = new Map<string, number>()
+  const signatureId = (text: string) => {
+    if (!ids.has(text)) ids.set(text, ids.size)
+    return ids.get(text)!
+  }
+  const left = a.slice(start, a.length - end).map(signatureId), right = b.slice(start, b.length - end).map(signatureId)
+  const gaps: Gap[] = []
   let i = start, j = start
-  const pair = (removed: readonly Block[], added: readonly Block[]) => {
+  for (const [x, y] of [...commonIds(left, right).map(([p, q]) => [start + p, start + q] as const), [a.length - end, b.length - end] as const]) {
+    gaps.push({ old: range(i, x), next: range(j, y), until: y, anchor: y < b.length - end ? x : null })
+    i = x + 1; j = y + 1
+  }
+  const moved = movedBlocks(before, after, a, b, gaps)
+  const gone = new Set([...moved.values()].map(move => move.from))
+  let at = start
+  const arrive = (until: number) => {
+    for (; at < until; at++) {
+      const move = moved.get(at)
+      if (move) out.push(move.entry)
+    }
+  }
+  const pair = (removed: readonly number[], added: readonly number[]) => {
     for (let k = 0; k < Math.max(removed.length, added.length); k++) {
-      const old = removed[k], next = added[k]
+      const old = before[removed[k]!], next = after[added[k]!]
+      if (next) arrive(added[k]!)
       if (old && next && (samePicture(old, next) || (old.type === next.type && TEXTUAL.includes(next.type)))) {
         out.push(rewritten(old, next))
         continue
@@ -195,38 +266,33 @@ export function diffBlocks(before: readonly Block[] = [], after: readonly Block[
       if (next) out.push({ kind: 'added', block: next })
     }
   }
-  const gap = (x: number, y: number) => {
-    if (i === x && j === y) return
-    const removed = before.slice(i, x), added = after.slice(j, y)
+  for (const { old, next, until, anchor } of gaps) {
+    const removed = old.filter(x => !gone.has(x)), added = next.filter(y => !moved.has(y))
     let from = 0, to = 0
-    for (const [r, a] of rewrites(removed, added)) {
-      pair(removed.slice(from, r), added.slice(to, a))
-      out.push(rewritten(removed[r]!, added[a]!))
-      from = r + 1; to = a + 1
+    for (const [r, n] of rewrites(removed.map(x => before[x]!), added.map(y => after[y]!))) {
+      pair(removed.slice(from, r), added.slice(to, n))
+      arrive(added[n]!)
+      out.push(rewritten(before[removed[r]!]!, after[added[n]!]!))
+      from = r + 1; to = n + 1
     }
     pair(removed.slice(from), added.slice(to))
+    arrive(until)
+    if (anchor !== null) out.push(matched(before[anchor]!, after[until]!))
+    at = until + 1
   }
-  const ids = new Map<string, number>()
-  const signatureId = (text: string) => {
-    if (!ids.has(text)) ids.set(text, ids.size)
-    return ids.get(text)!
-  }
-  const left = a.slice(start, a.length - end).map(signatureId), right = b.slice(start, b.length - end).map(signatureId)
-  for (const [x, y] of commonIds(left, right)) {
-    gap(start + x, start + y)
-    out.push(matched(before[start + x]!, after[start + y]!))
-    i = start + x + 1; j = start + y + 1
-  }
-  gap(a.length - end, b.length - end)
   for (let k = end; k > 0; k--) out.push(matched(before.at(-k)!, after.at(-k)!))
   return out
 }
 
 export const changeCount = (entries: readonly Counted[]): number => entries.filter(e => e.kind !== 'same').length
 
+export const hasMoved = (entry: Counted): boolean => entry.kind === 'moved' || !!entry.moved
+
+export const movedAt = (entries: readonly Counted[]) => (at: number): boolean => entries.filter(entry => entry.kind !== 'same').slice(at, at + 1).some(hasMoved)
+
 export function effectOf(entries: readonly Counted[]) {
   const count = (kind: string) => entries.filter(e => e.kind === kind).length
-  return { takesOut: count('removed'), bringsBack: count('added'), rewrites: count('changed') }
+  return { takesOut: count('removed'), bringsBack: count('added'), rewrites: count('changed'), moves: entries.filter(hasMoved).length }
 }
 
 export const restoreEffect = (current: readonly Block[] = [], chosen: readonly Block[] = []) => effectOf(diffBlocks(current, chosen))

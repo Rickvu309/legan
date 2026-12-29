@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Block, ParagraphBlock } from '../../../../../shared/index.ts'
-import { changeCount, diffBlocks, diffWords, restoreEffect } from './docDiff.ts'
+import { changeCount, diffBlocks, diffWords, movedAt, restoreEffect } from './docDiff.ts'
 
 const p = (id: string, text: string): Block => ({ id, type: 'p', text })
 const h = (id: string, text: string): Block => ({ id, type: 'h', text })
@@ -43,7 +43,7 @@ test('a comparison keeps the right blocks around insertions and edits between un
   const entries = diffBlocks(before, after)
   assert.deepEqual(entries.map(e => e.kind), ['same', 'added', 'same', 'changed', 'same'])
   entries.forEach((entry, i) => assert.equal(entry.block, after[i]))
-  assert.deepEqual(restoreEffect(after, before), { takesOut: 1, bringsBack: 0, rewrites: 1 })
+  assert.deepEqual(restoreEffect(after, before), { takesOut: 1, bringsBack: 0, rewrites: 1, moves: 0 })
 })
 
 test('a repeated ending can match earlier in the new text', () => {
@@ -78,7 +78,7 @@ test('a block whose words stay is a change when its heading level, its marks or 
   assert.deepEqual(kinds([link('a', 'https://one.example')], [link('b', 'https://two.example')]), ['changed'])
   const [entry] = diffBlocks([p('a', 'Send the email today.')], [rich('b', 'Send <b>the email</b> today.')])
   assert.deepEqual(entry, { kind: 'changed', block: rich('b', 'Send <b>the email</b> today.'), parts: [{ kind: 'same', text: 'Send the email today.' }] })
-  assert.deepEqual(restoreEffect([level('a', 1)], [level('b', 2)]), { takesOut: 0, bringsBack: 0, rewrites: 1 })
+  assert.deepEqual(restoreEffect([level('a', 1)], [level('b', 2)]), { takesOut: 0, bringsBack: 0, rewrites: 1, moves: 0 })
 })
 
 test('bold in a table cell is a change of the table', () => {
@@ -130,10 +130,10 @@ test('a rewrite too long to compare word by word reads as one removed and one ad
 test('restoring a version takes out the blocks only the current text has and brings back the ones only that version has', () => {
   const current = [h('c1', 'Goal'), p('c2', 'Send the launch email.'), p('c3', 'Added by Legan.'), p('c4', 'Added in another tab.')]
   const chosen = [h('v1', 'Goal'), p('v2', 'Send the email.'), p('v3', 'Old note.')]
-  assert.deepEqual(restoreEffect(current, chosen), { takesOut: 1, bringsBack: 0, rewrites: 2 })
-  assert.deepEqual(restoreEffect([h('a', 'Goal'), p('b', 'One.'), p('c', 'Two.')], [h('x', 'Goal')]), { takesOut: 2, bringsBack: 0, rewrites: 0 })
-  assert.deepEqual(restoreEffect([h('a', 'Goal')], [h('x', 'Goal'), p('y', 'Back.')]), { takesOut: 0, bringsBack: 1, rewrites: 0 })
-  assert.deepEqual(restoreEffect(current, current), { takesOut: 0, bringsBack: 0, rewrites: 0 })
+  assert.deepEqual(restoreEffect(current, chosen), { takesOut: 1, bringsBack: 0, rewrites: 2, moves: 0 })
+  assert.deepEqual(restoreEffect([h('a', 'Goal'), p('b', 'One.'), p('c', 'Two.')], [h('x', 'Goal')]), { takesOut: 2, bringsBack: 0, rewrites: 0, moves: 0 })
+  assert.deepEqual(restoreEffect([h('a', 'Goal')], [h('x', 'Goal'), p('y', 'Back.')]), { takesOut: 0, bringsBack: 1, rewrites: 0, moves: 0 })
+  assert.deepEqual(restoreEffect(current, current), { takesOut: 0, bringsBack: 0, rewrites: 0, moves: 0 })
 })
 
 test('a large document with edits at both ends still keeps every unchanged block in between', () => {
@@ -172,7 +172,7 @@ test('a list that only starts at another number is a change, and the same start 
 test('one new amount in a table is one change, and the table is not taken out and brought back', () => {
   const costs = (chairs: string): Block => ({ id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', chairs], ['Đèn', '900.000 đ']] })
   const now = [h('h1', 'Chi phí'), costs('8.200.000 đ'), p('p1', 'Đã gồm thuế.')], older = [h('h1', 'Chi phí'), costs('7.500.000 đ'), p('p1', 'Đã gồm thuế.')]
-  assert.deepEqual(restoreEffect(now, older), { takesOut: 0, bringsBack: 0, rewrites: 1 })
+  assert.deepEqual(restoreEffect(now, older), { takesOut: 0, bringsBack: 0, rewrites: 1, moves: 0 })
 })
 
 test('a table replaced by another one is still taken out, and one filled in later is the same table', () => {
@@ -183,4 +183,55 @@ test('a table replaced by another one is still taken out, and one filled in late
   const [entry] = diffBlocks([table('a', costs)], [table('b', [...costs, ['Ghế', '8.200.000 đ']])])
   assert.ok(entry?.kind === 'changed')
   assert.deepEqual(entry.was, table('a', costs))
+})
+
+test('a chapter that only moved is told as moved, not as taken out and brought back', () => {
+  const costs = [h('h1', 'Chi phí'), p('p1', 'Tổng cộng 12.400.000 đ.'), p('p2', 'Trả trong hai lần.')]
+  const plan = [h('h2', 'Lịch làm việc'), p('p3', 'Bắt đầu ngày 05/01/2027.'), p('p4', 'Người phụ trách: Lan.'), p('p5', 'Xong trước Tết.')]
+  assert.deepEqual(kinds([...plan, ...costs], [...costs, ...plan]), ['moved', 'moved', 'moved', 'same', 'same', 'same', 'same'])
+  assert.deepEqual(restoreEffect([...plan, ...costs], [...costs, ...plan]), { takesOut: 0, bringsBack: 0, rewrites: 0, moves: 3 })
+})
+
+test('a block that moved and changed still shows its change, also with a new id', () => {
+  const plan = [h('h2', 'Lịch làm việc'), p('p3', 'Bắt đầu ngày 05/01/2027.'), p('p4', 'Người phụ trách: Lan.')]
+  const before = [p('a', 'Tổng cộng 12.400.000 đ cho phòng họp mới.'), ...plan]
+  const after = [...plan, p('md1', 'Tổng cộng 12.900.000 đ cho phòng họp mới.')]
+  const entries = diffBlocks(before, after)
+  assert.deepEqual([0, 1].map(movedAt(entries)), [true, false])
+  const last = entries.at(-1)
+  assert.ok(last?.kind === 'changed')
+  assert.equal(last.moved, true)
+  assert.deepEqual(last.parts.filter(part => part.kind !== 'same').map(part => part.text), ['12.400.000', '12.900.000'])
+  assert.deepEqual(restoreEffect(after, before), { takesOut: 0, bringsBack: 0, rewrites: 1, moves: 1 })
+})
+
+test('a moved table keeps its changed cell, and a moved block with new formatting counts as changed', () => {
+  const plan = [h('h2', 'Lịch làm việc'), p('p3', 'Bắt đầu ngày 05/01/2027.'), p('p4', 'Người phụ trách: Lan.')]
+  const costs = (price: string): Block => ({ id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', price], ['Đèn', '900.000 đ']] })
+  const table = diffBlocks([costs('4.200.000 đ'), ...plan], [...plan, costs('4.500.000 đ')]).at(-1)
+  assert.ok(table?.kind === 'changed')
+  assert.deepEqual([table.moved, table.was], [true, costs('4.200.000 đ')])
+  const bold = diffBlocks([p('a', 'Send the email today.'), ...plan], [...plan, rich('a', 'Send <b>the email</b> today.')]).at(-1)
+  assert.deepEqual([bold?.kind, bold && 'moved' in bold], ['changed', true])
+})
+
+test('text taken out in one place and other text written in another place is no move', () => {
+  const plan = [h('h2', 'Lịch làm việc'), p('p3', 'Bắt đầu ngày 05/01/2027.')]
+  assert.deepEqual(kinds([p('a', 'Trả ngày 05/01.'), ...plan], [...plan, p('b', 'Trả tiền cho Lan.')]), ['removed', 'same', 'same', 'added'])
+  assert.deepEqual(kinds([p('a', ''), ...plan], [...plan, p('b', '')]), ['removed', 'same', 'same', 'added'])
+})
+
+test('two versions of a document keep every block exactly once, whatever moved', () => {
+  const words = ['Bàn', 'Ghế', 'Đèn', 'Tủ', 'Lan', 'Minh', 'giá', 'trả', 'ngày', 'tuần']
+  let seed = 7
+  const next = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n }
+  const line = (id: string) => p(id, Array.from({ length: 1 + next(5) }, () => words[next(words.length)]).join(' '))
+  for (let round = 0; round < 400; round++) {
+    const before = Array.from({ length: next(9) }, (_, i) => line(`a${i}`))
+    const after = [...before.filter(() => next(4)), ...Array.from({ length: next(4) }, (_, i) => line(`b${i}`))].map(block => [next(1000), block] as const).toSorted((x, y) => (round % 2 ? x[0] - y[0] : 0)).map(([, block]) => block)
+    const entries = diffBlocks(before, after)
+    assert.deepEqual(entries.filter(entry => entry.kind !== 'removed').map(entry => entry.block), after)
+    const { takesOut, bringsBack } = restoreEffect(before, after)
+    assert.equal(before.length - takesOut, after.length - bringsBack)
+  }
 })
