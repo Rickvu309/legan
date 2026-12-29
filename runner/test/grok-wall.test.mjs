@@ -214,6 +214,18 @@ test('inside the wall Grok Build has its folder and its home, and can’t change
   assert.ok(!existsSync(at('me/.grok/auth.json.new')))
 })
 
+test('folders that are reached through a link are there inside the wall, under their real names', WALL, async t => {
+  const { at, home, env, run } = await walled(t)
+  symlinkSync(at('.'), at('link'))
+  mkdirSync(at('given'))
+  writeFileSync(at('given/one.txt'), 'given')
+  const linked = path => path.replace(at('.'), at('link'))
+  const result = await run(`return { cwd: process.cwd(), places: ['HOME', 'TMPDIR', 'GROK_HOME', 'GROK_AUTH_PATH'].map(name => [process.env[name], fs.existsSync(process.env[name])]), read: fs.readFileSync('a.txt', 'utf8'), given: fs.readFileSync(${JSON.stringify(at('given/one.txt'))}, 'utf8'), kept: tried(() => { fs.writeFileSync(process.env.GROK_HOME + '/config.toml', 'changed') }) }`, {
+    folder: linked(at('work')), home: linked(home), temp: linked(join(home, 'tmp')), reads: [linked(at('given'))], env: Object.fromEntries(Object.entries(env).map(([name, value]) => [name, linked(value)])),
+  })
+  assert.deepEqual(result, { cwd: at('work'), places: [join(home, 'home'), join(home, 'tmp'), home, at('me/.grok/auth.json')].map(path => [path, true]), read: 'work/a.txt', given: 'given', kept: 'no' })
+})
+
 test('from inside the wall only the service and the ports of this run can be reached', WALL, async t => {
   const service = await saying(t, 'the service')
   const [given, beside] = await neighbours(t, 'the tools', 'beside')
