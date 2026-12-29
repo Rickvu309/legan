@@ -1,25 +1,26 @@
 ---
 title: What runs where
-description: What stays on your computer, what Legan's server receives, and what goes to Anthropic or OpenAI when Legan does your work.
+description: What stays on your computer, what Legan's server receives, and what goes to Anthropic, OpenAI or xAI when Legan does your work.
 icon: shield
 ---
 
-Legan splits the work between three places. The agent runs on your computer. Legan's server keeps your workspace and passes work to your computer. The AI model is usually run by Anthropic or OpenAI, under your own plan. It can also be another provider, or a model on your own network, when you set that up yourself. This page lists what each one sees.
+Legan splits the work between three places. The agent runs on your computer. Legan's server keeps your workspace and passes work to your computer. The AI model is usually run by Anthropic, OpenAI or xAI, under your own account. It can also be another provider, or a model on your own network, when you set that up yourself. This page lists what each one sees.
 
 ## The parts
 
 | Part | Where it runs | What it does |
 | --- | --- | --- |
 | **The runner** | Your computer | Takes work from Legan, starts the agent, and sends the result back |
-| **Claude Code or Codex** | Your computer | Does the work in the task's folder, using its model |
-| **The model** | Anthropic or OpenAI, unless you set another address in Claude Code or Codex, or Legan sends the work through your own hub or a teammate's | Reads what the agent sends it and writes the answer |
+| **Claude Code, Codex or Grok Build** | Your computer | Does the work in the task's folder, using its model |
+| **The model** | Anthropic, OpenAI or xAI, unless you set another address in Claude Code or Codex, or Legan sends the work through your own hub or a teammate's | Reads what the agent sends it and writes the answer |
 | **Legan's server** | Legan | Keeps your issues, documents and files, and hands work to your computer |
 
 ## What Legan doesn't send to its server
 
 - **The rest of your files.** For documents and chats, the runner only sends files from the task's own folder in `.legan/tasks`. For a build, it sends the changes and the logs of your checks, not a copy of your repository.
-- **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. What the runner tells Legan about your accounts never includes your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
-- **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders.
+- **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. What the runner tells Legan about these accounts never includes your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
+- **Your Grok Build sign-in.** Grok Build keeps it in a file of its own. Legan doesn't send that file to its server.
+- **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders. For Grok Build, it is in a Grok folder inside Legan's folder, not in your own `~/.grok`. Legan removes the record of a conversation there about 30 days after its last use, while the runner is on.
 - **Hidden files and very large files in the task folder.** Files and folders whose names start with a dot, and files over 50 MB, are not uploaded. Nor is anything past the first 200 files or more than four folders deep.
 - **The keys of a hub, and what you ask through it yourself.** Both stay on your network and with the providers you added through [a hub on your own network](/your-computer/hub). When Legan itself sends work through the hub, Legan keeps the request and the result, as for any other work.
 - **An answer or a build's result that Legan couldn't store whole.** The full text of the answer and a longer version of the result, in `.legan/unsent`. On macOS and Linux, only you can read that folder.
@@ -46,7 +47,7 @@ From the runner:
 | You press **Check connection** | Which two computers it was between, when, and what it found, with one-time proofs that it reached the right computer. Never an address or a name from Tailscale |
 | A build uses an AI account on the computer that builds | How Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), the one-time permission Legan gave for the build, and a random id for the build |
 | A build uses an AI account on another of your computers | From the computer that builds, its own Tailscale address. From the computer with the account, the address the request came from, how Claude Code and Codex are signed in there, their fingerprints, when each sign-in expires (or that the runner couldn't check one of them), and a random id for the build. Both also send back the one-time permission Legan gave for the build |
-| While the agent works | What the agent writes in reply, the summary of its reasoning that Codex gives, its plan, a line for each step, and the text of files as it writes them |
+| While the agent works | What the agent writes in reply, the summary of its reasoning that Codex gives, the reasoning that Grok Build gives, as one text when it has finished thinking, its plan, a line for each step, and the text of files as it writes them |
 | A step reads or writes a file | The file's name. For a file outside the task folder, only its name, not its folder |
 | A step searches your files | The words or the pattern it looked for |
 | Codex runs a command | The start of the command, up to 60 characters. Keys and tokens of known shapes are hidden first. That doesn't catch every secret, such as an ordinary password |
@@ -75,19 +76,23 @@ Legan's server also keeps what you send it directly: your requests, the files yo
 
 For each Claude Code or Codex sign-in, the runner sends the tool's name, how you signed in, when the sign-in expires, and whether the tool just refused it. If you signed in with your Claude or ChatGPT account, it also sends your plan and your email address with most of it hidden, such as `m•••@e•••.com`. It sends a fingerprint too, so Legan can tell when a different person signs in. The fingerprint is made with a key that stays on your computer, so nobody can turn it back into your address without that key.
 
-Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
+For Claude Code and Codex, Legan also stores a scrambled mark of your AI account, to tell that two of your computers use the same one. The mark is made with a random key that Legan's server keeps for your workspace. Claude Code also names your organization, so the address can't be guessed back from the mark. Codex names none, so with that key Legan could confirm a guess.
 
 If you signed in with your Claude or ChatGPT account, the runner also sends what the tool last said about your plan's limits: the name of each limit, such as five-hour or weekly, how much of it is used, when it resets, and when the tool said so. It sends none of this for a key, a token, or an address with its own key that you or your company set.
 
 If Claude Code or Codex on the computer sends its requests to another address, set by you or your company, and the runner can tell which one, the runner sends the name of that server, such as `ai.example.net` or `localhost:11434`. For Claude Code, it can also send a mark of the address. It never sends the rest of the address, because that can hold a key.
 
-What the runner sends about your accounts never includes your password, tokens, keys or full email address. A file the agent hands in as a result is sent as it is.
+For Grok Build, the runner sends the kind of sign-in, the models, the version, whether it is signed in and ready, and any problem with it. If Grok Build names the account clearly, the runner also sends one scrambled mark of it. To make the mark, Grok Build tells the runner on your computer the ids of the account and of its team, if it has one, and its email address. The runner sends only the mark. While the runner checks the sign-in, Grok Build writes the id of your account into files of its own in Legan's folder on your computer. During that check, its log there holds the whole id and short pieces of the sign-in. The runner removes the id and these pieces of the sign-in afterwards, at the latest when the runner next starts, and doesn't send these files to Legan's server. After a check, one file stays. It holds an id of Grok Build itself, not of your account. The mark is made with a key that stays on that computer, so Legan's server can notice a different account but can't tell from it whose it is. If Grok Build is signed in as a team or an organization, or doesn't say plainly whether it is, the runner sends no mark. It sends one word instead: `team`, `organization` or `unclear`. The word doesn't say which team or organization. If Grok Build doesn't name the account clearly, the runner sends neither a mark nor a word. If a check gets no answer, for example because another check of Grok Build is still running, the runner leaves the account out of what it tells Legan's server until a later check gets one. Work that was waiting for that check doesn't start, and Legan says why. The runner sends no plan and no email address, not even a shortened one. If work ended because the sign-in was refused or missing, the runner says so, and when that happened.
 
-The runner checks about every ten minutes, when you select **Check again** in the Factory, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`. It also asks Codex again soon after one of its settings files changes. To see that, it compares only the time and size of these files, and sends neither.
+What the runner sends about your Claude Code and Codex accounts never includes your password, tokens, keys or full email address. A file the agent hands in as a result is sent as it is.
 
-## What goes to Anthropic or OpenAI
+The runner checks about every ten minutes, when you select **Check again** in the Factory, and right after you sign in with `~/.legan/bin/legan account login claude` or `~/.legan/bin/legan account login codex`. It also asks Codex again soon after one of its settings files changes. To see that, it compares only the time and size of these files, and sends neither. For Grok Build, the runner looks just as often, but doesn't ask Grok Build about the account each time. It asks when the runner starts, when the sign-in or the program has changed, before each piece of work, after a refusal or a check without a clear answer, and when you use `~/.legan/bin/legan account list`, or `~/.legan/bin/legan account login` for any agent. A check can also happen while other work runs. **Check again** uses the last answer, unless something has changed or the last check didn't name the account.
+
+## What goes to Anthropic, OpenAI or xAI
 
 Claude Code and Codex talk to their own model. They send it your request, the earlier conversation, the text that Legan adds, such as project notes, documents and issues, the files they read, the web pages they open, and the output of the commands they run. This goes from your computer straight to Anthropic or OpenAI, under your own account and their terms.
+
+Grok Build sends xAI your request, the earlier conversation, and the text that Legan adds, such as project notes, documents and issues. It also sends the files it reads, including pictures and file names. With each request for your work, Grok Build also sends details about the computer and the conversation, such as the operating system, the shell, the date and the full path of the work's folder, which normally includes your user name on that computer. This goes from your computer straight to xAI, under your own account. For each new conversation, Grok Build also asks xAI for a title, and sends your first message for that, with the text that Legan adds to it. When the runner checks your account, Grok Build asks xAI for its settings, its models and two bundles of files that it loads for itself. With a grok.com account, these requests carry the sign-in and the id and email address of your account, but no conversation. If it is signed in as a team, it also asks for settings of the team. If it renews the sign-in during the check, it does that at auth.x.ai, and then asks xAI for details of your account. When Grok Build searches the web, it sends the search to xAI. xAI's own terms apply to what xAI does with all this and how long it keeps it. An address in your own Grok settings is not used for work from Legan.
 
 If you set another address in Claude Code or Codex, such as a gateway or [a hub on your own network](/your-computer/hub), or Legan sends your work through your hub or a teammate's, the requests go to that address first. Whoever runs it can read them.
 
@@ -101,10 +106,11 @@ The runner starts the agent inside the task's folder.
 
 - **Claude Code** gets only tools to read, write and search files, to search the web and open pages, and to keep a to-do list. It has no shell, so it cannot run commands, and it gets none of your own MCP servers. For a deck, it also gets Legan's own slide tools.
 - **Codex** can read and change files in the task folder, run commands there with no network, and search the web. It can also read installed programs, but no other files of yours. It gets no connected services or MCP servers. It follows the instructions in your own Codex settings and rules, `~/.codex/config.toml` and `~/.codex/AGENTS.md`, and it sees your own skills.
+- **Grok Build** can read and write files in the task folder, and search the web where Legan allows it. It can't run commands or read other files of yours. It uses a Grok folder of Legan's own, so your hooks, plugins, skills and MCP servers don't take part.
 
-When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now. When one uses your default agent, Legan gives it to Claude Code, also when it arrives by email or Telegram. If you chose Codex for it, set a Codex account for that kind of work under **What goes where**, or the conversation runs with Codex, the work doesn't start. Choose Claude Code for it then.
+When the task came from an email, or holds anything forwarded, quoted or attached, Claude Code gets no web until you allow it on that issue. That lasts until something new from someone else arrives there. Codex gets no such task for now, and Grok Build gets none. When such a task uses your default agent, Legan gives it to Claude Code, also when it arrives by email or Telegram. The work doesn't start if you chose Codex or Grok Build for it, if you set an account of either for that kind of work under **What goes where**, or if the conversation runs with either. Choose Claude Code for it then.
 
-The runner runs as your own user, never as administrator, so it can only reach what your own account can. See [Claude Code and Codex](/your-computer/claude-code-and-codex) for more.
+The runner runs as your own user, never as administrator, so it can only reach what your own account can. See [Claude Code, Codex and Grok Build](/your-computer/claude-code-and-codex) for more.
 
 ## Channels
 
@@ -123,7 +129,7 @@ Remove a computer in **Settings**, **Router**, then run `~/.legan/bin/legan unin
 
 <Cards>
 <Card title="Install the runner" href="/your-computer/install" icon="computer">What the install puts on your computer.</Card>
-<Card title="Claude Code and Codex" href="/your-computer/claude-code-and-codex" icon="bot">Which agent runs, and what it may use.</Card>
+<Card title="Claude Code, Codex and Grok Build" href="/your-computer/claude-code-and-codex" icon="bot">Which agent runs, and what it may use.</Card>
 <Card title="A hub on your own network" href="/your-computer/hub" icon="link">Keep keys and local models on one computer.</Card>
 <Card title="Privacy" href="https://legan.app/privacy" icon="shield">What Legan stores, who else handles it, and how long it stays.</Card>
 </Cards>
