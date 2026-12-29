@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 
@@ -12,6 +12,7 @@ const PROMISE_CONCURRENT = new Set(['all', 'allSettled', 'any', 'race'])
 const TX_TYPES = new Set(['Tx', 'Queryable', 'PoolClient', 'Client', 'ClientBase'])
 const QUERY_METHODS = new Set(['query', 'one', 'all'])
 const TEST_FILE = /(\.(test|spec|testkit)\.[cm]?[jt]sx?$|\/testing\/)/
+const NEEDS_PARSE = /\bPromise\b|\bquery\b|\\u/
 
 function walk(node, visit, ctx) {
   if (!node || typeof node !== 'object') return
@@ -89,6 +90,7 @@ function usesTxConcurrently(argNode, txNames) {
 }
 
 export function scanSource(file, src) {
+  if (!NEEDS_PARSE.test(src)) return []
   let program
   try {
     program = parseSync(file, src).program
@@ -166,14 +168,14 @@ export function scanSource(file, src) {
   return problems
 }
 
-export function check({ root }) {
-  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', 'server/src'], { cwd: root, encoding: 'utf8' })
-    .split('\0')
-    .filter(f => f && f.endsWith('.ts') && !TEST_FILE.test(f))
+export function check({ root, cache }) {
+  const scan = cache?.wrap(import.meta.filename, scanSource) ?? scanSource
+  const files = [...new Set(execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z', 'server/src'], { cwd: root, encoding: 'utf8' }).split('\0'))]
+    .filter(f => f && f.endsWith('.ts') && !TEST_FILE.test(f) && existsSync(join(root, f)))
     .sort()
   const problems = []
   for (const file of files) {
-    problems.push(...scanSource(file, readFileSync(join(root, file), 'utf8')))
+    problems.push(...scan(file, readFileSync(join(root, file), 'utf8')))
   }
   return problems
 }
