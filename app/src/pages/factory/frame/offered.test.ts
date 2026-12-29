@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AppState } from '../../../lib/store.ts'
 import { moduleOrder } from './moduleOrder.ts'
-import { offered } from './offered.ts'
+import { offered, onlyOwnerSees } from './offered.ts'
 
 const modules = [
   { id: 'home', group: 'top' }, { id: 'requirements', group: 'work' }, { id: 'feedback', group: 'work' }, { id: 'tests', group: 'work' }, { id: 'settings', group: 'setup' },
@@ -24,4 +24,10 @@ test('a Member who orders the modules keeps the place of Feedback, and that it i
   const { movable, save } = moduleOrder(offered(modules, as(true, 'Member')), kept)
   assert.deepEqual(movable.map(one => one.id), ['requirements', 'tests'])
   assert.deepEqual(save(['tests', 'requirements'], []), { order: ['feedback', 'tests', 'requirements'], hidden: ['feedback'] })
+})
+
+test('only the Owner beside others reads that Feedback is for the Owner alone, and not while it is hidden', () => {
+  assert.equal(onlyOwnerSees('feedback', as(true, 'Owner'), new Set()), true)
+  assert.equal(onlyOwnerSees('feedback', as(true, 'Owner'), new Set(['feedback'])), false)
+  for (const state of [as(false, 'Owner'), as(true, 'Admin'), as(true, 'Member')]) assert.equal(onlyOwnerSees('feedback', state, new Set()), false)
 })

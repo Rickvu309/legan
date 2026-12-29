@@ -1,10 +1,10 @@
 import { useState } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { confirmDialog, Icon, SettingsCard, toast, Toggle, useFlip } from '../../../design-system/index.ts'
-import { getState, patch } from '../../../lib/store.ts'
+import { getState, patch, useStore } from '../../../lib/store.ts'
 import { moduleOrder } from '../frame/moduleOrder.ts'
 import { MODULES, type FactoryModule } from '../frame/modules.ts'
-import { offered, useOffered } from '../frame/offered.ts'
+import { offered, onlyOwnerSees, useOffered } from '../frame/offered.ts'
 import { needsYou, waitingIn } from '../home/home.ts'
 import { useFacts } from '../home/useFacts.ts'
 import { moved } from './phases.ts'
@@ -13,6 +13,7 @@ import { Grip, useReorder } from './useReorder.tsx'
 
 export function Modules({ project }: { project: Project }) {
   const { movable, off } = moduleOrder(useOffered(MODULES), project.factoryModules)
+  const only = useStore(s => onlyOwnerSees('feedback', s, off))
   const waiting = waitingIn(needsYou(useFacts(project.id)))
   const [said, setSaid] = useState('')
   const { list, drag, move } = useReorder(movable.length, place)
@@ -55,7 +56,7 @@ export function Modules({ project }: { project: Project }) {
   }
 
   return (
-    <SettingsFrame project={project} title="Modules" description="The order and what is hidden are the same for everyone on this project. Home, Needs you and Settings always stay.">
+    <SettingsFrame project={project} title="Modules" description={`The order and what is hidden are the same for everyone on this project. Home, Needs you and Settings always stay.${only ? ' Only the workspace owner sees Feedback.' : ''}`}>
       <SettingsCard flush>
         <p className="sr-only" role="status">{said}</p>
         <ul className="fac-set-phases" ref={list} data-moving={!!drag || undefined}>
