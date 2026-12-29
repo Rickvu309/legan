@@ -600,7 +600,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
-    isShared: async () => false,
+    async isShared(tx, accountId) {
+      return !(await tx.query('select 1 from identity_accounts a left join identity_workspaces w on w.account_id = a.id where a.id = $1 and w.shared_at is null', [accountId])).rowCount
+    },
     async requireReader(c) {
       const person = await requireAccount(c)
       return { workspace: person, person }

@@ -41,9 +41,9 @@ test('a workspace is shared from the first person who joins, and stays shared af
   assert.equal(await isShared(), true)
 })
 
-test('an account without a workspace row counts as shared', async t => {
+test('an account that has no workspace yet is not shared, and an id that names no account counts as shared', async t => {
   const { person, isShared } = await studio(t)
-  assert.equal(await isShared(person), true)
+  assert.equal(await isShared(person), false)
   assert.equal(await isShared(newId('acct')), true)
 })
 
