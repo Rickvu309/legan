@@ -45,9 +45,8 @@ export function heardFiles(read: RunRead | null, told: unknown): FilesRead | nul
 }
 
 const BEFORE_SAYING = 'before you say what the code does or name a file.'
-const LOOK = `Search the folder and read its files ${BEFORE_SAYING}`
+const LOOK = `Look there with Read, Glob and Grep ${BEFORE_SAYING}`
 const LOOK_WITH: Partial<Record<AgentId, string>> = {
-  claude: `Look there with Read, Glob and Grep ${BEFORE_SAYING}`,
   grok: `Look there with read_file, list_dir and grep ${BEFORE_SAYING} list_dir and grep leave out files and folders whose names begin with a dot. Before you say that one is missing, look with read_file, or with grep and the glob \`*\`.`,
 }
 

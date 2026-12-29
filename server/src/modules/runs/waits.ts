@@ -29,7 +29,7 @@ export const waitsForClosed = (agent: string, kind: WorkKind): Said => ({
 
 export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} only with a ${listed(agent)?.planSignIn.label} for now.` : `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
 
-export const saysChoose = ({ agent, computer }: ToChoose, next = 'stop this work and send a new message'): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then ${next}.` })
+export const saysChoose = ({ agent, computer }: ToChoose, next = 'stop this work and send a new message'): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then ${agent === 'grok' ? next : 'send this again'}.` })
 
 const isOneAgent = (names: string): boolean => AGENT_IDS.some(id => nameOf(id) === names)
 

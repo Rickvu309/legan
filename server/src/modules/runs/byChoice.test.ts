@@ -8,8 +8,7 @@ import { settingFor } from './setting.ts'
 import { account, AGENTS, bench, MARK, REPO } from './testing/router.ts'
 import { readyForTurn } from './turn.ts'
 
-const SAYS = 'Codex is ready on “Desk”. Choose it as your default agent, then stop this work and '
-const NEXT = { true: 'run it again.', false: 'send a new message.' }
+const SAYS = 'Codex is ready on “Desk”. Choose it as your default agent, then send this again.'
 const [CLAUDE, CODEX] = [account('claude', MARK), account('codex', null)]
 const ready = (id: AgentId, uses: AgentId) => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer, uses)
 const place = (agent: AgentId): SourcePlace => ({ source: `${agent}/mark/one`, own: 'agac_1/1', agent, label: 'm•••@e•••.com', machine: 'desk', machineName: 'Desk', owner: 'acct_me', state: 'ready', on: true, shares: false })
@@ -70,15 +69,15 @@ test('reading: a chat without the repository says that its own agent is ready on
   assert.deepEqual((await s.run(taken.run.id)).read, { repository: REPO, reason: 'elsewhere', computer: 'Laptop' })
 })
 
-test('the page offers a new message for mail and Telegram and another run for ordinary chat', async t => {
+test('the page offers an agent that is ready with the same words for mail, Telegram and ordinary chat', async t => {
   onlyByChoice(t, 'codex')
   const s = await bench({ router: true })
   const desk = await s.pair(s.person.accountId, 'Desk')
   await s.poll(desk, [CODEX], [], ONLY_CODEX)
-  for (const [kind, next] of [['message', 'send a new message.'], ['chat', 'run it again.']] as const) {
+  for (const kind of ['message', 'chat']) {
     const res = await s.request('POST', '/api/runs/resolve', { headers: s.person.headers, body: { kind } })
     assert.equal(res.status, 200)
-    assert.deepEqual(((await res.json()) as SourceAnswer).waiting, { cause: 'agent_not_ready', text: SAYS + next })
+    assert.deepEqual(((await res.json()) as SourceAnswer).waiting, { cause: 'agent_not_ready', text: SAYS })
   }
 })
 
@@ -118,7 +117,7 @@ for (const router of [true, false]) {
     const waits = await s.start()
     await s.settled()
     const shown = await s.run(waits.id)
-    assert.deepEqual([shown.agent, shown.state, shown.queuedCause, shown.queuedReason], ['claude', 'queued', 'agent_not_ready', SAYS + NEXT[`${router}`]])
+    assert.deepEqual([shown.agent, shown.state, shown.queuedCause, shown.queuedReason], ['claude', 'queued', 'agent_not_ready', SAYS])
     assert.deepEqual(await s.poll(desk, [CODEX], [], ONLY_CODEX), [])
     await s.set({ agent: 'codex' })
     assert.equal((await s.start()).agent, 'codex')
