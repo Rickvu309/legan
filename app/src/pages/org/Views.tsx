@@ -13,6 +13,7 @@ import { matchingRows } from './viewRules.ts'
 import { Who, useMe } from './common.tsx'
 import { AgentButton } from '../../shell/AgentButton.tsx'
 import { useWait } from '../../shell/wait/useWait.tsx'
+import { dueFields } from '../../lib/issueFields.ts'
 import { whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 
@@ -202,7 +203,7 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
       trailing={<>{i.lead && <Avatar id={i.lead} size={18} />}<span className="date">{i.target}</span></>} />
   ) : (
     <IssueRow key={i.id} id={i.id} href={hrefTo('/issue/' + i.id)} title={i.title}
-      status={i.status} priority={i.priority} assignee={i.assignee} due={i.due} />
+      status={i.status} priority={i.priority} assignee={i.assignee} due={dueFields(i).due} />
   )
   return (
     <Panel className="oview-detail"
