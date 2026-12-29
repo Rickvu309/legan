@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { z } from 'zod'
+import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import { UNREAD, type AccountNow } from './accounts.ts'
@@ -52,17 +53,15 @@ const redeemBody = z.object({
   session,
   address,
   signedIn: z
-    .array(z.object({ agent: z.enum(['claude', 'codex']), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
+    .array(z.object({ agent: z.enum(AGENT_IDS), method: z.string().max(40), fingerprint: z.string().max(100).nullable(), expiresAt: z.string().max(40).nullable().optional() }))
     .max(10)
     .optional(),
-  unasked: z.array(z.enum(['claude', 'codex'])).max(10).optional(),
+  unasked: z.array(z.enum(AGENT_IDS)).max(10).optional(),
 })
 const sessionBody = z.object({ session })
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const secret = () => randomBytes(32).toString('base64url')
-
-const NAMES = { claude: 'Claude Code', codex: 'Codex' }
 
 const refusal = (reason: WorkFailure, error: string): Refusal => ({ reason, error })
 const refused = ({ reason, error }: Refusal) => new HttpError(403, reason, error)
@@ -71,7 +70,7 @@ const unknown = () => refusal('grant_refused', 'Legan gave no permission for thi
 const ENDED: Partial<Record<string, string>> = { run: 'The run has ended in Legan.', finished: 'This permission was used already. Run the work order again.', replaced: 'A newer attempt has taken over from this one.' }
 
 function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment): Refusal | null {
-  const agent = account ? NAMES[account.agent] : 'the agent'
+  const agent = account ? nameOf(account.agent) : 'the agent'
   const which = `The ${account ? `${agent} account` : 'account'} on ${holder.name}`
   const words: Partial<Record<WorkFailure, string>> = {
     account_disconnected: `${which} is disconnected in Legan. Connect it again, or choose another account.`,
@@ -104,7 +103,7 @@ function machineRefusal(machine: Side, moment: Moment): Refusal | null {
 
 function loanRefusal(caller: Side, holder: Side, account: AccountNow | null, moment: Moment): Refusal | null {
   if (moment === 'beat' || !account || caller.id === holder.id || !tooOldToLend(account.agent, holder.version)) return null
-  return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its Codex account to a build. Update it there, or wait until it has updated itself, then run the work order again.`)
+  return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its ${nameOf(account.agent)} account to a build. Update it there, or wait until it has updated itself, then run the work order again.`)
 }
 
 export function createGrants({ platform, requireMachine, mayBuild }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string) => Promise<AccountNow | null>): { part: Part; grants: Grants } {

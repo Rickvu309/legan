@@ -1,3 +1,4 @@
+import { mayPick } from '../../platform/agents/agentList.ts'
 import type { AccountId, RunId, Tx } from '../../platform/index.ts'
 import type { Computer } from '../machines/index.ts'
 import type { StoredEvent } from './fold.ts'
@@ -93,4 +94,4 @@ export function turnOutcome(run: Ended): TurnOutcome {
 export const TURN_CLEARED = { result_text: null, question: null, error: null, agent_session_id: null, lost_while: null, lease_expires_at: null, queued_reason: null, queued_cause: null, held_since: null } as const
 
 export const readyForTurn = (computer: Computer): boolean =>
-  computer.status === 'online' && !computer.pausedAt && computer.agents.some(agent => agent.id === 'claude' && !agent.problem)
+  computer.status === 'online' && !computer.pausedAt && computer.agents.some(agent => mayPick(agent.id, 'botConversation') && !agent.problem)

@@ -160,7 +160,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
         const none = read.status === 'waiting' ? waits : 'No text could be read from this file.'
         words = read.lines.map(line => line.text).join('\n') || none
         if (read.truncated) words += '\n[The end of this file could not be kept.]'
-        isDamaged = !!read.damaged
+        isDamaged = !!read.damaged && read.status !== 'failed'
         outside = true
       }
       const part = cut(words.slice(from), PART_CHARS)

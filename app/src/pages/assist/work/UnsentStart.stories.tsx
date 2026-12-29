@@ -31,7 +31,7 @@ const never = () => new Promise<never>(() => {})
 const started = async () => ({ id: 'run-story-unsent', state: 'queued' })
 const gone = () => Promise.reject(Object.assign(new Error('One of the files is gone. Attach it again.'), { code: 'file_not_found', status: 404 }))
 
-const unsentStory = (name: string, files: Input['files'], play: Story['play']): Story => ({
+const unsentStory = (name: string, files: Input['files'], play: Story['play'], answer = never): Story => ({
   ...page('/workbench', {
     setup: () => {
       const input = { requestId: 'req-story-unsent', sessionId: ID, issueId: null, documentId: null, projectId: null, title: 'Count the weekly stock', message: ASK, agent: 'claude', model: 'sonnet', machineId: 'mach-story', sources: [], ...(files && { files }) }
@@ -40,7 +40,7 @@ const unsentStory = (name: string, files: Input['files'], play: Story['play']): 
       return '/workbench/' + ID
     },
     beforeEach: () => {
-      server = { calls: [], answer: never }
+      server = { calls: [], answer }
       scriptLocks(null)
       scriptRuns({ start: (input: Input) => { server.calls.push(input); return server.answer() } } as unknown as Scripted)
       scriptFiles(async fileId => fileId === 'file-gone')
@@ -240,6 +240,16 @@ export const UnsentStartStoppingEdit = unsentStory('Discard stays available whil
 })
 
 export const UnsentStartWaitsForFirst = unsentStory('An edited start keeps the reply while waiting for the first message', undefined, ({ canvasElement }) => waitForFirst(canvasElement))
+
+const editedBefore = () => Promise.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))
+
+export const UnsentStartEditedElsewhere = unsentStory('A first message waits for the chat of its edited version', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await waitFor(() => expect(c.getByText(ASK, { selector: '.as-bubble *, .as-bubble' })).toBeVisible())
+  await waitFor(() => expect(c.queryByText('Sending…', { selector: '.ses-status *' })).toBeNull())
+  await expect(c.queryByText('Legan couldn’t start')).toBeNull()
+  for (const name of ['Try again', 'Discard']) await expect(c.queryByRole('button', { name })).toBeNull()
+}, editedBefore)
 
 export const UnsentStartWaitUndone = unsentStory('Undo restores the reply and keeps waiting for the first message', undefined, async ({ canvasElement }) => {
   const c = within(canvasElement)

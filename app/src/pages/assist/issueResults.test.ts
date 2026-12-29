@@ -13,11 +13,11 @@ const by = (run: string, minute: number, more: Partial<ActivityItem>): ActivityI
 const file = (fileId: string, path: string) => ({ fileId, path, name: path.split('/').at(-1)! })
 
 const results = (issues: Record<string, ActivityItem[]>, { documents = [], versions = [] }: { documents?: Doc[]; versions?: DocumentVersion[] } = {}) =>
-  issueResults(Object.keys(issues), { activity: issues, documents, documentVersions: versions, session: { me: ME } })
+  issueResults(Object.keys(issues), { activity: issues, documents, documentVersions: versions, session: { me: ME, alone: false } })
 
 test('an issue without a finished run has no results', () => {
   assert.deepEqual(results({ 'CL-1': [] }), [])
-  assert.deepEqual(issueResults(['CL-1'], { activity: {}, documents: [], documentVersions: undefined, session: { me: ME } }), [])
+  assert.deepEqual(issueResults(['CL-1'], { activity: {}, documents: [], documentVersions: undefined, session: { me: ME, alone: false } }), [])
 })
 
 test('the documents, decks and files its runs made are the results, newest first', () => {

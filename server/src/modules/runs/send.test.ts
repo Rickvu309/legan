@@ -597,6 +597,14 @@ test('a start that stands in for ones Legan never got begins, and is the same jo
   assert.deepEqual(await given(s, laptop), [one.body.run.id])
 })
 
+test('a run keeps the request ids of the earlier versions its message stands in for', async () => {
+  const { s } = await two()
+  const edited = await s.start({ requestId: 'third', insteadOf: ['first', 'second'], sessionId: 'talk', message: 'Count the pages.' })
+  const plain = await s.start({ requestId: 'only', sessionId: 'other', message: 'Count the lines.' })
+  const { rows } = await s.platform.db.query<{ id: string; ids: string[] | null }>('select id, instead_of as ids from runs_runs')
+  assert.deepEqual(Object.fromEntries(rows.map(({ id, ids }) => [id, ids])), { [edited.id]: ['first', 'second'], [plain.id]: null })
+})
+
 test('a reply added to a start Legan had already finished does not run the first message again', async () => {
   const { s, desk } = await two()
   const first = await s.start({ requestId: 'first', sessionId: 'talk', message: 'Count the pages' })

@@ -95,11 +95,12 @@ test('quick checks the runner version first for additions, edits and deletions, 
   }
 })
 
-test('quick keeps separate TypeScript build information in each package and bypasses it with --fresh', () => {
+test('quick keeps separate TypeScript build information in each package, bypasses it with --fresh, and runs server tsc on server/tsconfig.json', () => {
   const checks = fresh => quickPlan(['shared/types.ts'], { files, packs, fresh }).steps.filter(s => s.name.endsWith(' tsc'))
   assert.deepEqual(checks(false).map(s => s.cwd), ['server', 'app'])
   for (const check of checks(false)) assert.equal(check.cmd, 'bun run --silent typecheck --incremental --tsBuildInfoFile ./node_modules/.cache/legan-quick.tsbuildinfo')
   assert.deepEqual(checks(true).map(s => s.cmd), ['bun run --silent typecheck', 'bun run --silent typecheck'])
+  assert.ok(quickPlan(['server/tsconfig.json'], { files, packs }).steps.some(s => s.name === 'server tsc'))
 })
 
 const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: import.meta.dirname + '/..', encoding: 'utf8' }).split('\0').filter(path => path && existsSync(import.meta.dirname + '/../' + path))
@@ -164,6 +165,7 @@ test('fixture URLs stay in rest while an unknown path from the repository root n
 const long = 'v'.repeat(130) + '.test.mjs'
 const fake = `
   import child from 'node:child_process'
+  import { EventEmitter } from 'node:events'
   import fs from 'node:fs'
   import { syncBuiltinESMExports } from 'node:module'
   const paths = JSON.parse(process.argv.splice(2, 1)[0])
@@ -171,11 +173,19 @@ const fake = `
   const read = fs.readFileSync
   fs.readFileSync = (file, ...args) => paths.some(path => String(file).endsWith(path)) ? 'export {}' : read(file, ...args)
   child.execFileSync = (_, [op]) => op === 'merge-base' ? 'abcd123' : op === 'diff' ? '' : paths.join('\\0')
-  child.spawnSync = cmd => {
+  child.spawn = cmd => {
     console.log('ran', cmd)
+    const proc = new EventEmitter()
+    proc.stdout = new EventEmitter()
+    proc.stderr = new EventEmitter()
     const failures = cmd.split(' ').filter(path => path.includes('${long}'))
     const stdout = failures.flatMap(path => ['test at ' + path + ':2:1', 'test at ' + path + ':4:1']).join('\\n')
-    return { status: Number(failures.length > 0 || cmd.includes('unnamed.test.mjs')), stdout }
+    const status = Number(failures.length > 0 || cmd.includes('unnamed.test.mjs'))
+    queueMicrotask(() => {
+      if (stdout) proc.stdout.emit('data', Buffer.from(stdout))
+      proc.emit('close', status, null)
+    })
+    return proc
   }
   syncBuiltinESMExports()
 `
@@ -218,13 +228,15 @@ test('a passing or empty part leaves the other part outstanding', () => {
   assert.doesNotMatch(empty.stdout, /^ran /m)
 })
 
-test('plain quick keeps its steps, output and exit status', () => {
+test('plain quick runs independent steps concurrently while keeping deterministic output and exit status', () => {
   const result = invoke([], 'quick')
   assert.equal(result.status, 0, result.stderr)
+  const steps = plan().steps
   assert.deepEqual(result.stdout.trim().replace(/\d+\.\ds/g, 'TIME').split('\n'), [
     '0 changed paths since abcd123',
-    ...plan().steps.flatMap(({ name, cmd }) => [`ran ${cmd} 2>&1`, `pass  ${name.padEnd(12)}  TIME`]),
-    'Passed in TIME. quick is not the bar: before you push, run node ci/run.mjs changed.',
+    ...steps.map(({ cmd }) => `ran ${cmd} 2>&1`),
+    ...steps.map(({ name }) => `pass  ${name.padEnd(12)}  TIME`),
+    'Passed in TIME. CI runs the lanes this change selects.',
   ])
 })
 

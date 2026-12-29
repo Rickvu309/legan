@@ -1,4 +1,5 @@
 import type { ActivityAction, AgentId, AgentSession, Issue, PlanItem, Project, RunState, SessionActivity, SessionRun } from '../../../../shared/index.ts'
+import { AGENTS } from './computer.ts'
 
 type SessionState = 'pending' | 'active' | 'awaitingInput' | 'error' | 'complete' | 'stale' | 'stopping' | 'stopped' | 'waiting' | 'lost' | 'interrupted'
 
@@ -41,7 +42,7 @@ const TRANSITIONS: Partial<Record<string, Partial<Record<string, RunState>>>> = 
 }
 
 export const TERMINAL: ReadonlySet<string> = new Set(['done', 'failed', 'stopped'])
-export const AGENT_NAME: Record<AgentId, string> = { claude: 'Claude Code', codex: 'Codex' }
+export const AGENT_NAME = new Proxy({} as Record<AgentId, string>, { get: (_, id) => typeof id === 'symbol' ? undefined : AGENTS[id as AgentId].label })
 export const STATE_LABEL: Record<SessionState, string> = { pending: 'Starting', active: 'Working', awaitingInput: 'Needs input', error: 'Failed', complete: 'Done', stale: 'Not responding', stopping: 'Stopping', stopped: 'Stopped', waiting: 'Waiting', lost: 'Lost contact', interrupted: 'Stopped before finishing' }
 export const DOING: Record<SessionState, string> = {
   pending: 'is starting', active: 'is working', awaitingInput: 'needs your input', error: 'couldn’t finish', complete: 'finished', stale: 'stopped responding',

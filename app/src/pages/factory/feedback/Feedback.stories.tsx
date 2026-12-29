@@ -28,6 +28,11 @@ const unreachable = () => {
   return () => { standIn.reachable = true }
 }
 
+const answersLost = () => {
+  standIn.losesAnswers = true
+  return () => { standIn.losesAnswers = false }
+}
+
 const saved = (key: string) => getState().feedback?.find(item => item.key === key)
 const savedTheme = (key: string) => getState().feedbackThemes?.find(theme => theme.key === key)
 const rowOf = (canvas: HTMLElement, key: string) => within(canvas).findByText(key).then(node => node.closest<HTMLElement>('[data-row]')!)
@@ -339,6 +344,104 @@ export const TitleIsKept: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await expect(await open()).toHaveValue('Faster exports')
+  },
+}
+
+export const AddAnswerLost: Story = {
+  ...page('/factory/onboarding/feedback', { now, beforeEach: answersLost }),
+  name: 'New feedback, sent again from a new window, is added once',
+  play: async ({ canvasElement }) => {
+    const added = () => getState().feedback?.filter(item => item.project === 'onboarding')
+    const dialog = await openAdd(canvasElement)
+    await userEvent.type(dialog.getByRole('textbox', { name: /What did they say/ }), 'It is slow')
+    await userEvent.click(dialog.getByRole('button', { name: 'Create feedback' }))
+    await expect(await dialog.findByText(/Your text is kept here/)).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    standIn.losesAnswers = false
+    await userEvent.click((await openAdd(canvasElement)).getByRole('button', { name: 'Create feedback' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(added()).toHaveLength(1)
+  },
+}
+
+export const TitleCorrected: Story = {
+  ...page(THEMES, { now, beforeEach: answersLost }),
+  name: 'New theme, a title corrected after a lost connection is saved',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await within(canvasElement).findAllByRole('button', { name: 'New theme' }))[0]!)
+    const dialog = within(await screen.findByRole('dialog', { name: 'New theme' }))
+    await userEvent.type(dialog.getByRole('textbox'), 'Faster exprots{Enter}')
+    await expect(await dialog.findByText(/Your title is kept here/)).toBeVisible()
+    standIn.losesAnswers = false
+    await userEvent.clear(dialog.getByRole('textbox'))
+    await userEvent.type(dialog.getByRole('textbox'), 'Faster exports{Enter}')
+    await waitFor(() => expect(getState().feedbackThemes?.filter(theme => theme.title === 'Faster exports')).toHaveLength(1))
+  },
+}
+
+export const TitleInAnotherStatus: Story = {
+  ...page(THEMES, { now, beforeEach: answersLost }),
+  name: 'New theme, sent again under another status, gets that status',
+  play: async ({ canvasElement }) => {
+    const openUnder = async (status: string) => {
+      await userEvent.click(await within(canvasElement).findByRole('button', { name: `New theme to ${status}` }))
+      return within(await screen.findByRole('dialog', { name: 'New theme' })).getByRole('textbox')
+    }
+    await userEvent.type(await openUnder('New'), 'Faster exports{Enter}')
+    await waitFor(() => expect(screen.getByText(/Your title is kept here/)).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    standIn.losesAnswers = false
+    await userEvent.type(await openUnder('Planned'), '{Enter}')
+    await waitFor(() => expect(getState().feedbackThemes?.filter(theme => theme.title === 'Faster exports').map(theme => theme.status).toSorted()).toEqual(['new', 'planned']))
+  },
+}
+
+export const ThemeNotSaved: Story = {
+  ...page(INBOX, { now, beforeEach: unreachable }),
+  name: 'A theme named from the menu, Legan can’t be reached',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'FB-8')).focus()
+    await userEvent.keyboard('t')
+    await userEvent.type(await screen.findByPlaceholderText('Find or name a theme…'), 'Emails about payments{Enter}')
+    await waitFor(() => expect(screen.getByText(/Legan can’t be reached/)).toBeVisible())
+  },
+}
+
+export const ThemeTryAgain: Story = {
+  ...page(INBOX, { now, beforeEach: answersLost }),
+  name: 'A theme named from the menu can be sent again',
+  play: async ({ canvasElement }) => {
+    ;(await rowOf(canvasElement, 'FB-8')).focus()
+    await userEvent.keyboard('t')
+    await userEvent.type(await screen.findByPlaceholderText('Find or name a theme…'), 'Emails about payments{Enter}')
+    await waitFor(() => expect(screen.getByText('Legan can’t be reached. The theme “Emails about payments” may not be saved yet.')).toBeVisible())
+    standIn.losesAnswers = false
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getByText(/THM-5 made with 1 quote/)).toBeVisible())
+    await waitFor(() => expect(screen.queryByText(/may not be saved yet/)).toBeNull())
+    await expect(getState().feedbackThemes?.filter(theme => theme.title === 'Emails about payments')).toHaveLength(1)
+  },
+}
+
+export const ThemeMadeAgain: Story = {
+  ...page(INBOX, { now, beforeEach: answersLost }),
+  name: 'A theme sent again from the menu takes the old notice away',
+  play: async ({ canvasElement }) => {
+    const make = async () => {
+      ;(await rowOf(canvasElement, 'FB-8')).focus()
+      await userEvent.keyboard('t')
+      await userEvent.type(await screen.findByPlaceholderText('Find or name a theme…'), 'Emails about payments')
+      await userEvent.click(await screen.findByRole('menuitem', { name: /^New theme “Emails about payments”/ }))
+    }
+    await make()
+    await waitFor(() => expect(screen.getByText(/may not be saved yet/)).toBeVisible())
+    standIn.losesAnswers = false
+    await make()
+    await waitFor(() => expect(screen.getByText(/THM-5 made with 1 quote/)).toBeVisible())
+    await waitFor(() => expect(screen.queryByText(/may not be saved yet/)).toBeNull())
+    await expect(getState().feedbackThemes?.filter(theme => theme.title === 'Emails about payments')).toHaveLength(1)
   },
 }
 

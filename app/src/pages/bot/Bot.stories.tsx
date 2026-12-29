@@ -107,6 +107,19 @@ export const FirstVisit: Story = {
 export const FirstVisitWithTelegram: Story = show(() => scripted({ entries: [], work: [] }), { telegram: true })
 export const EmptyNow: Story = show(() => scripted({ entries: [entry({ at: at(9, 24), text: 'You’re all caught up. What would you like to do next?' })], work: [] }))
 
+export const NewAlone: Story = {
+  ...show(() => scripted({ entries: [
+    ...talk(4),
+    entry({ at: at(10, 30), author: 'person', text: '/new' }),
+    entry({ at: at(10, 30), text: 'Send your request in the next message and Legan starts a new issue.' }),
+  ] })),
+  name: 'The answer to /new',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 6)
+    await expect(within(canvasElement).getByText('Send your request in the next message and Legan starts a new issue.')).toBeVisible()
+  },
+}
+
 export const LongText: Story = {
   ...show(() => scripted({
     entries: [...talk(6), entry({ at: at(10, 30), text: LONG_TEXT }), entry({ at: at(10, 32), kind: 'notice', subkind: 'needs_you', itemId: 'EVT-130', text: 'Which time should I put in the invite?' })],
@@ -740,6 +753,55 @@ export const CorrectedTooLate: Story = {
     const pane = await correcting(canvasElement, 'Jo books the caterer.')
     await expect(await pane.findByText('This was changed somewhere else. It now says: “Ana books the caterer.”')).toBeInTheDocument()
     await expect(pane.getByRole('textbox', { name: 'What to remember' })).toHaveValue('Jo books the caterer.')
+  },
+}
+
+export const CorrectingBesideNew: Story = {
+  ...show(() => {
+    let kept = facts()
+    let entries = [...talk(4), ...day()]
+    return {
+      ...scripted(),
+      page: () => Promise.resolve({ entries: entries.toReversed(), before: null }),
+      facts: () => Promise.resolve(kept),
+      follow: (_account, { read }) => {
+        const changed = () => {
+          kept = facts({ facts: [...kept.facts.filter(one => one.text !== MIRA), { id: 'fact-new', text: 'The garden house opens at 7.', savedAt: at(11, 0).toISOString() }] })
+          entries = [...entries, entry({ at: at(11, 0), author: 'person', text: 'Remember: the garden house opens at 7.' })]
+          read()
+        }
+        window.addEventListener('story:changed', changed)
+        return () => window.removeEventListener('story:changed', changed)
+      },
+      correctFact: () => Promise.reject(Object.assign(new Error('Legan doesn’t remember this any more.'), { status: 404, code: 'not_found' })),
+    }
+  }),
+  name: 'A fact that is being corrected, beside a new one',
+  play: async ({ canvasElement }) => {
+    const pane = within(await openSettings(canvasElement))
+    await userEvent.click(await pane.findByRole('button', { name: `Correct “${MIRA}”` }))
+    const field = pane.getByRole('textbox', { name: 'What to remember' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Jo books the caterer.')
+    window.dispatchEvent(new Event('story:changed'))
+    await expect(await pane.findByText('The garden house opens at 7.')).toBeInTheDocument()
+    await expect(field).toBeInTheDocument()
+    await userEvent.click(pane.getByRole('button', { name: 'Save' }))
+    await expect(await pane.findByRole('alert')).toHaveTextContent('Legan doesn’t remember this any more.')
+    await expect(field).toHaveValue('Jo books the caterer.')
+    field.scrollIntoView({ block: 'center' })
+  },
+}
+
+export const CorrectionNotSaved: Story = {
+  ...show(() => ({ ...scripted(), facts: () => Promise.resolve(facts()) })),
+  name: 'A correction that can’t be saved',
+  play: async ({ canvasElement }) => {
+    const pane = await correcting(canvasElement, 'Jo books the caterer.')
+    await expect(await pane.findByRole('alert')).toHaveTextContent('Couldn’t save this. Check your connection and try again.')
+    await expect(pane.getByRole('textbox', { name: 'What to remember' })).toHaveValue('Jo books the caterer.')
+    await userEvent.click(pane.getByRole('button', { name: 'Cancel' }))
+    await expect(pane.queryByRole('textbox', { name: 'What to remember' })).toBeNull()
   },
 }
 

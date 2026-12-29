@@ -18,6 +18,7 @@ const MESSAGES = { rows: 40, tokens: 1000 } as const
 
 const words = z.string().max(200)
 const workId = z.string().trim().min(1).max(128)
+const change = workId.optional().describe('To edit one document named in the person’s words, give its id. For other work give "none".')
 const asking = z.array(workId).min(1).max(5).describe('The ids of the messages that ask for it, for example ent_1.')
 
 type Turn = { id: string; account_id: AccountId; hash: string; zone: string | null; may_read: boolean }
@@ -73,18 +74,18 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
     return act(tx)
   })
 
-  const noted = (turn: Turn, item: string | null, messages: readonly string[]) => whileOpen(turn, tx => steps.propose(tx, turn.account_id, turn.id, item, messages))
+  const noted = (turn: Turn, item: string | null, messages: readonly string[], edit?: string) => whileOpen(turn, tx => steps.propose(tx, turn.account_id, turn.id, item, messages, edit))
 
   const steering = (turn: Turn): Tool[] => [
     tool('start_work', 'Start one new piece of work from the person’s own messages. Legan copies their words. A yes to what you proposed is new work too, unless an open item is already about that same document or matter.', {
       reads: false,
-      input: z.strictObject({ messages: asking }),
-      use: given => noted(turn, null, given.messages),
+      input: z.strictObject({ messages: asking, change }),
+      use: given => noted(turn, null, given.messages, given.change),
     }),
-    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words. Use it only for what that item is already about, or to answer a question from that item. A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar.', {
+    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words. Use it only for what that item is already about, or to answer a question from that item. If they name the item and no document, give change "none" and look for no document: the work starts with what the item has. A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar.', {
       reads: false,
-      input: z.strictObject({ item: workId.describe('The id of the item, for example ISS-1.'), messages: asking }),
-      use: given => noted(turn, given.item, given.messages),
+      input: z.strictObject({ item: workId.describe('The id of the item, for example ISS-1.'), messages: asking, change }),
+      use: given => noted(turn, given.item, given.messages, given.change),
     }),
     tool('save_fact', 'Remember one of the person’s own messages for every later answer. Legan copies their words. If the words mean nothing on their own, such as “yes, always do that”, ask for one full sentence and save that instead.', {
       reads: false,

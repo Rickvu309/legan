@@ -7,8 +7,8 @@ import { localeOf } from './deckSlides.ts'
 import { EditNotice } from './EditNotice.tsx'
 import { askBeforeClosing, holdEdits } from './openEdits.ts'
 import type { slideServer } from './paintedDeck.ts'
-import { PaintedChartData } from './PaintedChartData.tsx'
-import { createSlideEdits, editOf, moved, NOT_A_NUMBER, type OpenEdit, type SlideEdits } from './slideEdits.ts'
+import { PaintedChartData, type ChartEntry } from './PaintedChartData.tsx'
+import { createSlideEdits, editOf, moved, NOT_A_NUMBER, saidOr, type OpenEdit, type SlideEdits } from './slideEdits.ts'
 import { boxOf, linesOf, pageIn, percent, textPlace, type Box, type TextPlace } from './slidePlace.ts'
 import './SlideEditor.css'
 
@@ -153,7 +153,7 @@ function TextBox({ entry, edits, place, title, gone, over, html, point, onFocusL
   return (
     <div ref={box} className="se-box" data-status={entry.status} style={percent(place)} onBlur={leave} onKeyDown={keyDown}>
       <div className={'se-page is-' + place.align} style={{ width: place.width, minHeight: place.height, paddingTop: place.align === 'start' ? Math.max(0, place.text.y - place.y) : 0 }}>
-        <Textarea ref={field} bare autoSize rows={1} className="se-field" style={style} defaultValue={first} readOnly={saving} aria-busy={saving || undefined} spellCheck={false}
+        <Textarea ref={field} bare autoSize rows={1} className="se-field" style={style} defaultValue={first} readOnly={saving} aria-busy={saving || undefined} spellCheck={false} aria-describedby={over && !gone ? 'se-over-' + node : undefined}
           aria-label={title ? 'Slide title' : 'Slide text'} onChange={write} onCompositionStart={() => { mixing.current = true }} onCompositionEnd={mixed} />
       </div>
       {over && !gone && <TooLong node={node} />}
@@ -251,7 +251,7 @@ export function SlideEditor({ id, server, slides, slide, below, onDeck, onSelect
           </div>
         )
       })}
-      {below && entries.filter(e => e.edit.kind === 'chart').map(entry => {
+      {below && entries.filter((e): e is ChartEntry => e.edit.kind === 'chart').map(entry => {
         const chart = slides.find(s => s.id === entry.slide)?.charts?.find(c => c.node === entry.edit.node)
         return createPortal(
           <PaintedChartData entry={entry} edits={edits} chart={chart} locale={locale} hidden={entry.slide !== slide.id} onFocusLeft={onFocusLeft} />,
@@ -271,7 +271,7 @@ function createEdits(id: string, server: Server, latest: Latest): SlideEdits {
     try {
       if (await edits.undo(edit, requestId) === 'changed') toast(`This ${nameOf(edit)} changed again, so it stays as it is.`, { replaceKey })
     } catch (error) {
-      toast((error as Error).message || 'Couldn’t undo. Try again in a moment.', { tone: 'error', replaceKey, action: 'Try again', onAction: () => void undo(edit, requestId) })
+      toast(saidOr(error, 'Couldn’t undo. Try again in a moment.'), { tone: 'error', replaceKey, action: 'Try again', onAction: () => void undo(edit, requestId) })
     }
   }
   const edits: SlideEdits = createSlideEdits({
