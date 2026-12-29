@@ -144,7 +144,8 @@ test('Grok Build that lies only in its own folder is found, after every other pl
 })
 
 test('Grok Build that is installed while Legan runs is found at the next look and works without a restart', UNIX, async t => {
-  const { dir, program, commands, start, run } = await withGrok(t)
+  const { dir, program, commands, backend, start, run, machine } = await withGrok(t)
+  const named = () => machine().agents?.some(({ id }) => id === 'grok')
   rmSync(program.link)
   renameSync(program.file, `${program.file}.later`)
   const scratch = join(dir, 'scratch')
@@ -152,8 +153,10 @@ test('Grok Build that is installed while Legan runs is found at the next look an
   start({ probeEveryMs: 150 })
   assert.deepEqual([grokThere(commands.grok), await seen()], [false, []])
   assert.equal((await run({ prompt: 'Write', folder: 'before' })).events.at(-1).error, NOT_INSTALLED)
+  assert.equal(named(), false)
   renameSync(`${program.file}.later`, program.file)
   assert.deepEqual([grokThere(commands.grok), await seen()], [true, [['grok', '1.0.121']]])
+  await backend.until(named, 15000, 'Grok Build after it came back')
   assert.equal((await run({ prompt: 'Write', folder: 'after' })).events.at(-1).type, 'done')
 })
 
