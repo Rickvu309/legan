@@ -96,6 +96,17 @@ test('a cost is given only when the program names one', () => {
   assert.deepEqual(last([text('ok'), end('end_turn', { modelUsage: undefined })]).tokens, undefined)
 })
 
+test('when the counts per model are all zero and the answer names a total, the total stands', () => {
+  const NONE = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, modelCalls: 0 }
+  const counted = (more, options) => last([text('ok'), end('end_turn', more)], options).tokens
+  assert.deepEqual(counted({ modelUsage: { 'grok-one': NONE } }), { total: { 'grok-one': COUNTS }, turn: COUNTS })
+  assert.deepEqual(counted({ modelUsage: { 'grok-one': NONE, 'grok-two': NONE } }, { model: 'grok-two' }), { total: { 'grok-two': COUNTS }, turn: COUNTS })
+  assert.deepEqual(counted({ modelUsage: { 'grok-one': NONE }, usage: { ...USAGE, output_tokens: 0 } }), { total: { 'grok-one': { ...COUNTS, output: 0 } } })
+  assert.deepEqual(counted({ modelUsage: { ...MODELS, 'grok-two': NONE } }).total['grok-two'], { fresh: 0, cached: 0, written: 0, output: 0 })
+  assert.deepEqual(counted({ modelUsage: { 'grok-one': NONE }, usage: {} }).total, { 'grok-one': { fresh: 0, cached: 0, written: 0, output: 0 } })
+  assert.deepEqual(last([text('Half'), end('refusal', { modelUsage: { 'grok-one': NONE } })]).tokens.total, { 'grok-one': COUNTS })
+})
+
 test('every end other than the end of a turn is a failure with a sentence, also when the program exits well', () => {
   for (const [reason, said] of [['cancelled', /stopped before it finished/], ['max_tokens', /got too long/], ['max_turn_requests', /steps/], ['refusal', /declined/], ['something_new', /something_new/]]) {
     const failed = last([text('Half'), end(reason)])
