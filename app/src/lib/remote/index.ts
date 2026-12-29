@@ -1,6 +1,7 @@
 import { joinedKeys, removeMissing, showNotices } from './removed.ts'
 import { forgetOtherPerson } from './lastPerson.ts'
 import { OWN_KEYS, choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, staysHere, type Page } from './workspaces.ts'
+import { createTakenOut } from './takenOut.ts'
 import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
@@ -358,6 +359,7 @@ export async function startRemote({
       return joined ? Object.fromEntries(OWN_KEYS.flatMap(key => (key in all ? [[key, all[key]]] : []))) : all
     },
     ...(joined && { shownWithout: { ...start, workspace }, staysHere: (change: { collection: string; id: string }) => staysHere(change, workspace?.role) }),
+    takenOut: createTakenOut(() => !!getState()?.workspace.isShared),
     snapshot,
     cache: copy,
     draftOwner: key,

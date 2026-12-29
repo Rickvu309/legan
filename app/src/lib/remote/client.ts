@@ -5,6 +5,7 @@ import type { Edit, Keeper, NewNumber, Queue } from './kept.ts'
 import { accessOf } from '../access/access.ts'
 import { overtaken } from './access.ts'
 import { ALONGSIDE, ASKED, DERIVED, FOLDS, JOINED, MIRRORS, ORDER, STRICT, SYNCED, VALUES } from './keys.ts'
+import type { TakenOut } from './takenOut.ts'
 import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
@@ -56,6 +57,7 @@ export type ClientOptions = {
   defaults?: () => Data
   shownWithout?: Data
   staysHere?: (change: { collection: string; id: string }) => boolean
+  takenOut?: TakenOut | null
   sleep?: (ms: number) => unknown
   random?: () => number
   log?: (event: string, fields: Data) => void
@@ -72,7 +74,7 @@ export type ClientOptions = {
   later?: (fn: () => void, ms: number) => () => void
 }
 
-export type Mutation = Change & { mutationId: string; baseRev?: number; from?: Data; fromLong?: Record<string, string> }
+export type Mutation = Change & { mutationId: string; baseRev?: number; from?: Data; fromLong?: Record<string, string>; undoes?: Record<string, string> }
 
 export type Outcome =
   | { status: 'applied'; record: ServerRecord; seq?: number }
@@ -191,7 +193,7 @@ export function retryWait(online = onOnline) {
   }
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), shownWithout = {}, staysHere = () => false, sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), shownWithout = {}, staysHere = () => false, takenOut = null, sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -1079,8 +1081,15 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     entry.sent = false
   }
 
+  function withUndoes(m: Mutation): Mutation {
+    const { undoes: old, ...rest } = m
+    const undoes = m.op === 'patch' && m.from ? takenOut?.undoes(m.collection, m.id, m.from, m.data) : undefined
+    return undoes ? { ...rest, undoes } : old ? rest : m
+  }
+
   function settle(entry: PendingEntry, result: MutationResult) {
     const outcome = result.status === 'duplicate' ? result.first : result
+    if (outcome.status === 'applied' && entry.m.op === 'patch' && entry.m.from) takenOut?.learn(entry.m.collection, entry.m.id, entry.m.from, entry.m.data, entry.m.mutationId)
     if (outcome.status === 'refused') keeper?.withoutIt(entry)
     if (entry.list && (outcome.status === 'conflict' || (outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))) return joinAgain(entry, entry.list, outcome)
     if (entry.list && outcome.status === 'applied') heard(made => made.missed(entry, outcome.record))
@@ -1198,6 +1207,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
       if (e.list) joinList(e, e.list)
       else if (e.again) keeper!.ready(e)
+      e.m = withUndoes(e.m)
       const text = JSON.stringify(e.m)
       room -= bytesOf(text) + 1
       if (room < 0 && batch.length) break
