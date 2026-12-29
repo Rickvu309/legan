@@ -62,7 +62,7 @@ function SignIn({ computer, accounts, title }: { computer: Computer; accounts: r
   return (
     <SettingsCard flush>
       <SettingsRow className="pc-row" label={title}
-        description={agents.length ? `Open Terminal on ${computer.name} and run the command for your program.` : `Install ${anyAgent()} on ${computer.name} first.`} />
+        description={agents.length ? `Open Terminal on ${computer.name} and run the command for your program.` : `Install ${anyAgent(computer)} on ${computer.name} first.`} />
       {agents.map(id => <div key={id} className="pc-terminal"><CodeBlock filename={AGENTS[id].label} code={leganCommand(`account login ${id}`, computer.os)} showCopy /></div>)}
     </SettingsCard>
   )
