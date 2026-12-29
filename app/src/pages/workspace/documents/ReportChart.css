@@ -11,8 +11,8 @@
 .rc-plot span { position: absolute; }
 .rc-values span { right: 0; white-space: nowrap; translate: 0 50%; }
 .rc-plot[data-flat] .rc-values span { right: auto; translate: -50% 0; }
-.rc-names span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-align: center; translate: -50% 0; }
-.rc-plot[data-flat] .rc-names span { inset-inline: 0; -webkit-line-clamp: 1; text-align: end; translate: 0 -50%; }
+.rc-names span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; text-align: center; margin-top: calc(-1 * var(--first-line)); padding-top: var(--first-line); translate: -50% 0; }
+.rc-plot[data-flat] .rc-names span { inset-inline: 0; -webkit-line-clamp: 1; text-align: end; translate: 0 calc(var(--first-line) / 2 - 50%); }
 .rc-bar { fill: var(--series); }
 .rc-line, .rc-dots { fill: none; stroke: var(--series); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .rc-dots { stroke-width: 8; }
