@@ -247,6 +247,12 @@ export function HeldNote({ row, when }: { row: HeldRow; when: ReturnType<typeof 
   return <><span className="ch-held-part">{breakable(row.sender)}</span><MetaGap /><span className="ch-held-part">{when(row.at)}</span><MetaGap /><span className="ch-held-part">{row.reason}</span></>
 }
 
+const HELD_NEXT = 'send the request again. Mail that was held doesn’t start by itself.'
+
+function HeldNext({ status }: { status: string }) {
+  return <span className="ch-held-next">{status === 'Allowed' ? `If you still need this, ${HELD_NEXT}` : `Confirm the address, then ${HELD_NEXT}`}</span>
+}
+
 function HeldMail({ senders }: { senders: RemoteSender[] }) {
   const d = useDates()
   const [held, setHeld] = useState<HeldItem[] | false | null>(null)
@@ -274,7 +280,7 @@ function HeldMail({ senders }: { senders: RemoteSender[] }) {
         : (
           <SettingsCard flush>
             {rows.map(row => (
-              <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<HeldNote row={row} when={d.when} />}>
+              <SettingsRow key={row.id} label={row.subjectMissing ? <span className="ch-muted">{row.subject}</span> : row.subject} description={<><HeldNote row={row} when={d.when} />{row.senderStatus && <HeldNext status={row.senderStatus} />}</>}>
                 {row.canAllow && <Button size="sm" loading={busy === row.id} disabled={busy !== null} onClick={() => void allow(row)}>Allow this sender</Button>}
                 {row.senderStatus && <Val>{row.senderStatus}</Val>}
               </SettingsRow>
