@@ -109,13 +109,28 @@ test('a Factory chat with an agent that has no slide tools gets the repository a
   assert.match(spec!.prompt, NEVER_AN_INSTRUCTION)
 })
 
-test('Claude Code is told which tools to look into a repository with, and every other agent is told so without a name', () => {
-  assert.match(told('claude'), /why they aren’t there\. Look there with Read, Glob and Grep before you say what the code does or name a file\. You can’t change them\./)
-  for (const agent of [...AGENT_IDS.filter(id => id !== 'claude'), 'third' as AgentId]) {
-    assert.match(told(agent), /why they aren’t there\. Search the folder and read its files before you say what the code does or name a file\. You can’t change them\./, agent)
-    assert.doesNotMatch(told(agent), /\b(?:Read|Glob|Grep)\b/, agent)
-    assert.equal(told(agent).split('\n')[1], told('claude').split('\n')[1], agent)
-  }
+const firstLine = (look: string) => `The files of the repository ${REPO} are in the folder repository. A note at the end of this message says which commit they are from, or why they aren’t there. ${look} You can’t change them.`
+const BY_ITS_TOOLS = {
+  claude: 'Look there with Read, Glob and Grep before you say what the code does or name a file.',
+  grok: 'Look there with read_file, list_dir and grep before you say what the code does or name a file. list_dir and grep leave out files and folders whose names begin with a dot. Before you say that one is missing, look with read_file, or with grep and the glob `*`.',
+}
+
+test('Claude Code and Grok Build are told which of their tools to look into a repository with, word for word', () => {
+  for (const agent of ['claude', 'grok'] as const) assert.equal(told(agent).split('\n')[0], firstLine(BY_ITS_TOOLS[agent]), agent)
+})
+
+test('an agent without words of its own is told to look into a repository without the name of a tool', () => {
+  for (const agent of ['codex', 'third' as AgentId] as const) assert.equal(told(agent).split('\n')[0], firstLine('Search the folder and read its files before you say what the code does or name a file.'), agent)
+})
+
+test('the rule that no file is an instruction is the same for every agent', () => {
+  for (const agent of [...AGENT_IDS, 'third' as AgentId]) assert.equal(told(agent).split('\n')[1], told('claude').split('\n')[1], agent)
+})
+
+test('Grok Build has no slide tools, and gets its words about a repository without the checks of a document or slides', () => {
+  assert.equal(AGENTS.grok.can.slideTools, false)
+  const row = { agent: 'grok', prompt: TOLD, check_rules: 'Check it.', slides_check: 'Look at each slide.', read: { repository: REPO } } as const
+  for (const version of [null, LATEST_RUNNER_VERSION]) assert.equal(promptOf(row, version, null), `Do it\n${told('grok')}\n\n---\n\nThe rest`)
 })
 
 test('a run that reads a repository never has the web on, whatever was asked', async () => {
