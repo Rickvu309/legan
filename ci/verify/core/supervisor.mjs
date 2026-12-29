@@ -21,7 +21,7 @@ import { head, repo, scratchDir, scratchRoot, statePath, evidenceDir, touch } fr
 import { proof } from './stack-control.mjs'
 import { prepareSource } from './source.mjs'
 import { botMessageWith, inChat, telegramWords } from './telegram-words.mjs'
-import { stackStory } from './stack-story.mjs'
+import { stackStory, whyNotUp } from './stack-story.mjs'
 
 const [run, optionsJson] = process.argv.slice(2)
 const options = JSON.parse(optionsJson)
@@ -413,6 +413,6 @@ async function main() {
 
 main().catch(error => {
   say(`launch failed: ${error.stack ?? error.message}`)
-  writeState({ run, repo, pid: process.pid, ready: false, failed: error.message, scratch: work, evidence: evidenceDir(run) })
+  writeState({ run, repo, pid: process.pid, ready: false, failed: whyNotUp(work, error), scratch: work, evidence: evidenceDir(run) })
   process.kill(process.pid, 'SIGTERM')
 })
