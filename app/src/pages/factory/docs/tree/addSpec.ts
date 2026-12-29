@@ -46,7 +46,7 @@ export async function addSpec(place: AddSpec): Promise<void> {
   } catch (error) {
     refused.set(spot, input)
     const refusal = error instanceof ApiError && !error.network && error.status < 500 ? error.message : null
-    toast(refusal === null ? `${unanswered(error)}, so it may not be created` : `Nothing was created. ${refusal}`, { tone: 'error', action: 'Try again', onAction: () => void addSpec(place), replaceKey: `add:${list}` })
+    toast(refusal === null ? `${unanswered(error)}, so it may not have been created` : `Nothing was created. ${refusal}`, { tone: 'error', action: 'Try again', onAction: () => void addSpec(place), replaceKey: `add:${list}` })
   } finally {
     working.delete(list)
   }

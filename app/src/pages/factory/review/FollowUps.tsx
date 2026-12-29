@@ -11,7 +11,7 @@ import { useSpecs } from './useReview.ts'
 
 const NONE: never[] = []
 
-const UNREACHABLE = 'Legan can’t be reached, so this may not be saved. Check your connection, then try again.'
+const UNREACHABLE = 'Legan can’t be reached, so this may not have been saved. Check your connection, then try again.'
 
 const Problem = ({ text }: { text: string | null }) => <p className="fac-rv-problem" role="alert">{text}</p>
 

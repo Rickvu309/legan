@@ -34,7 +34,7 @@ export const LessonOffline: Story = {
     const follow = within(await canvas.findByRole('region', { name: 'From this review' }))
     standIn.reachable = false
     await userEvent.click(await follow.findByRole('button', { name: 'Keep' }))
-    await waitFor(() => expect(follow.getByRole('alert')).toHaveTextContent('Legan can’t be reached, so this may not be saved. Check your connection, then try again.'))
+    await waitFor(() => expect(follow.getByRole('alert')).toHaveTextContent('Legan can’t be reached, so this may not have been saved. Check your connection, then try again.'))
     standIn.reachable = true
     await userEvent.click(follow.getByRole('button', { name: 'Keep' }))
     await waitFor(() => expect(getState().guidanceNotes?.[0]?.state).toBe('kept'))

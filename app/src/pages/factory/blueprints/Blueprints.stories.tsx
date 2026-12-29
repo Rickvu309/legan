@@ -182,7 +182,7 @@ export const BlueprintUnreachable: Story = {
   name: 'Blueprint, Legan can’t be reached',
   play: async ({ canvasElement }) => {
     await userEvent.click(await primary(canvasElement, 'Approve'))
-    await seen(() => screen.getByText(/^Legan can’t be reached, so BP-1 may not be approved/))
+    await seen(() => screen.getByText(/^Legan can’t be reached, so BP-1 may not have been approved/))
   },
 }
 

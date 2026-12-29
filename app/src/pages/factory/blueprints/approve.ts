@@ -41,7 +41,7 @@ export function useApprove({ id, key }: Pick<Blueprint, 'id' | 'key'>, saved: ()
       toast(`${key} approved, revision ${revision}`, newWorkOrder ? { action: 'New work order', onAction: newWorkOrder } : {})
     } catch (error) {
       const told = error instanceof ApiError && !error.network && error.status < 500 && error.message
-      toast(told || `${unanswered(error)}, so ${key} may not be approved. ${error instanceof ApiError && error.status >= 500 ? 'Wait a minute' : 'Check your connection'}, then approve again.`, { tone: 'error' })
+      toast(told || `${unanswered(error)}, so ${key} may not have been approved. ${error instanceof ApiError && error.status >= 500 ? 'Wait a minute' : 'Check your connection'}, then approve again.`, { tone: 'error' })
     } finally {
       running.current = false
       setApproving(false)
