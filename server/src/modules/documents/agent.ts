@@ -211,6 +211,7 @@ function existingRules(holder: Holder, kind: DocumentKind, title: string): strin
   return [
     `${HOLDER[holder]} the ${noun(kind)} ${quote(title)}, and it is the file ${name} in this folder. If the person asks for a change to it, or for a new or updated ${noun(kind)}, edit ${name} in place: Legan turns it into the next version of ${quote(title)}. If they ask for something else, leave ${name} as it is.`,
     kind === 'document' && `Its title ${quote(title)} is kept apart: report.md holds only the body, so do not add the title as a heading and do not mention that it is not there.`,
+    `You can’t change the name ${quote(title)} from here. If the person asks for a new name, don’t change ${name} for that and don’t say that it was renamed. Say that they can change it themselves, at the top of ${called(kind)} in Legan.`,
     `In your reply, call it ${kind === 'deck' ? 'the slides' : 'the document'}, never ${name}: the person sees it in Legan as a ${noun(kind)} they can open and edit, not as a file.`,
     PDF_RULES[kind],
     OTHER_PDF,
