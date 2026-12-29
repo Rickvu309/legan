@@ -8,24 +8,27 @@ import { transformWithOxc } from 'vite'
 import type { Issue } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 
-type Item = { id?: string; disabled?: boolean; onSelect?: () => void }
+type Item = { id?: string; disabled?: boolean; onSelect?: () => void; label?: string }
 type Question = { title: string; body: string; confirm: string; onConfirm: () => Promise<unknown> }
 type Toast = { text: string; action: string; onAction: () => void }
-const seen = { items: [] as Item[], busy: [] as string[], stopped: [] as string[], questions: [] as Question[], toasts: [] as Toast[], agrees: true }
+const seen = { items: [] as Item[], busy: [] as string[], stopped: [] as string[], today: '', questions: [] as Question[], toasts: [] as Toast[], agrees: true }
 Object.assign(globalThis, { rowMenuSeen: seen })
 
 const PARTS = new URL('./Parts.tsx', import.meta.url).href
 const MENUS = new URL('../issue/menus.tsx', import.meta.url).href
-const compiled = new Map(await Promise.all([PARTS, MENUS].map(async url => {
+const CALENDAR = new URL('../../lib/today.ts', import.meta.url).href
+const DATES = new URL('../../design-system/overlays/DatePicker/DatePicker.tsx', import.meta.url).href
+const DATE_PARTS = ['Input', 'Icon', 'Button', 'IconButton', 'Popover']
+const compiled = new Map(await Promise.all([PARTS, MENUS, DATES].map(async url => {
   const { code } = await transformWithOxc(readFileSync(new URL(url), 'utf8'), new URL(url).pathname, { jsx: { runtime: 'automatic', development: false } })
   return [url, code] as const
 })))
 const DESIGN_SYSTEM = `
   const seen = globalThis.rowMenuSeen
   const nothing = () => null
-  const day = () => new Date(0)
+  export { formatDate, parseDate, toDate } from '${DATES}'
   export { nothing as Avatar, nothing as Button, nothing as DatePopover, nothing as IssueRow, nothing as LeganLogo, nothing as PriorityIcon, nothing as StatusIcon, nothing as WorkSessionMark }
-  export { nothing as copyWithToast, nothing as formatDate, nothing as registerIcons, day as parseDate, day as toDate }
+  export { nothing as copyWithToast, nothing as registerIcons }
   export const STATUSES = [], PRIORITIES = [], LABEL_COLORS = []
   export const Menu = ({ items }) => { seen.items = items; return null }
   export const toast = (text, options) => { seen.toasts.push({ text, ...options }) }
@@ -43,9 +46,10 @@ const SESSIONS = `
 
 registerHooks({
   load(url, context, nextLoad) {
-    const source = url.endsWith('/design-system/index.ts') ? DESIGN_SYSTEM : url.endsWith('/assist/sessions.ts') ? SESSIONS : url.endsWith('.css') ? '' : compiled.get(url)
+    const source = url.endsWith('/design-system/index.ts') ? DESIGN_SYSTEM : url.endsWith('/assist/sessions.ts') ? SESSIONS : url.endsWith('.css') ? '' : compiled.get(url) ?? (DATE_PARTS.some(part => url.endsWith(`/${part}/${part}.tsx`) || url.endsWith(`/icons/${part}.tsx`)) ? `export const ${DATE_PARTS.join(' = () => null, ')} = () => null` : undefined)
     if (source !== undefined) return { format: 'module', shortCircuit: true, source }
     const loaded = nextLoad(url, context)
+    if (url === CALENDAR) return { ...loaded, source: String(loaded.source).replace('demoDay: string = TODAY', 'demoDay: string = globalThis.rowMenuSeen.today || TODAY') }
     if (!url.endsWith('/lib/store.ts')) return loaded
     return { ...loaded, source: String(loaded.source).replace('useSyncExternalStore(subscribe, () => select(state))', 'useSyncExternalStore(subscribe, () => select(state), () => select(state))') }
   },
@@ -71,7 +75,7 @@ function choose(id: string, ids: string[]): string[] {
 }
 
 beforeEach(() => {
-  Object.assign(seen, { items: [], busy: [], stopped: [], questions: [], toasts: [], agrees: true })
+  Object.assign(seen, { items: [], busy: [], stopped: [], today: '', questions: [], toasts: [], agrees: true })
   update({ ...seed(), ...OTHER_AREAS, issues: ['ISS-1', 'ISS-2', 'ISS-3'].map(issue) })
 })
 
@@ -109,4 +113,22 @@ test('Make a copy opens a new issue with the fields and the status of the chosen
   actions.newIssue = draft => { opened.push(draft) }
   choose('duplicate', ['ISS-2'])
   assert.deepEqual(opened, [{ team: 'fin', title: 'Title of ISS-2', description: '', priority: 'high', assignee: null, labels: [], project: 'p', parent: null, due: null, status: 'progress' }])
+})
+
+type Flyout = { submenu: Item[] }
+function flyout(kind: 'due', ids: string[]): Flyout {
+  choose('fav', ids)
+  return seen.items.find(i => i.id === kind) as unknown as Flyout
+}
+
+test('End of this week is the Friday of this week, also on that Friday, and is not offered on the weekend', () => {
+  const endOfWeek = (today: string) => {
+    seen.today = today
+    const row = flyout('due', ['ISS-1']).submenu.find(i => i.label === 'End of this week')
+    if (!row) return null
+    row.onSelect!()
+    return getState().issues[0]!.dueDate
+  }
+  assert.deepEqual(['2027-01-04', '2027-01-07', '2027-01-08'].map(endOfWeek), ['2027-01-08', '2027-01-08', '2027-01-08'])
+  assert.deepEqual(['2027-01-09', '2027-01-10'].map(endOfWeek), [null, null])
 })

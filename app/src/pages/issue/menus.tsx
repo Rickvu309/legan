@@ -209,7 +209,9 @@ export function useDueMenu({ ids = [], onCustom }: { ids?: string[]; onCustom?: 
   const today = toDate(todayISO())!
   const when = (d: Date) => `${DAY[d.getDay()]}, ${formatDate(d, today)}`
   const pick = (d: Date) => ({ icon: 'calendar', trail: when(d), onSelect: () => setDue(ids, dayKey(d)) })
-  const quick = [['tomorrow', 'Tomorrow'], ['friday', 'End of this week'], ['in 1 week', 'In one week']] as const
+  const day = today.getDay()
+  const endOfWeek = day === 0 || day === 6 ? [] : [[day === 5 ? 'today' : 'friday', 'End of this week']] as const
+  const quick = [['tomorrow', 'Tomorrow'], ...endOfWeek, ['in 1 week', 'In one week']] as const
   const items: MenuItem[] = [
     { id: 'custom', label: 'Custom…', icon: 'calendar', onSelect: onCustom },
     ...quick.map(([phrase, label]) => ({ id: phrase, label, ...pick(parseDate(phrase, today, start)!) })),
