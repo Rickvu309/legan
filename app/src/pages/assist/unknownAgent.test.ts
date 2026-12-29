@@ -107,6 +107,25 @@ test('the menu shows the saved model of an agent this page doesn’t know, and t
   assert.deepEqual(agentsShown(['claude'], 'codex'), ['claude'])
 })
 
+test('an answer from the server that names an agent this page doesn’t know is what New chat, an issue and a conversation use', async () => {
+  const names = { model: 'quill-large', label: 'quill-large' }
+  for (const [now, usual] of [[[computer(SENT)], 'Quill default'], [[computer(LAPTOP)], 'Another agent’s default']] as const) {
+    await arrives({ before: BEFORE, now: [...now, session(QUILL)] }, how => {
+      const { computer: own, computers, agentSessions: [talk] } = getState()
+      const answered = (model: string | null, ask: Partial<Parameters<typeof runModel>[0]> = {}) => {
+        const found = workTarget(own, computers, toAnswer({ ...chosen, model }))
+        const choice = runModel({ ...found, ...ask })
+        const runs = chosenModel(found.target, choice.agent, choice.model)
+        return { agent: choice.agent, model: sentModel(found, choice.agent, runs), label: runs.label }
+      }
+      assert.deepEqual(answered('quill-large'), { agent: QUILL, ...names }, how)
+      assert.deepEqual(answered(null), { agent: QUILL, model: null, label: usual }, how)
+      assert.deepEqual(answered('quill-large', { issue: { id: 'ADV-1' } }), { agent: QUILL, ...names }, how)
+      assert.deepEqual(answered('quill-large', { session: talk }), { agent: QUILL, ...names }, how)
+    })
+  }
+})
+
 test('a conversation offers no choice of model for an agent this page doesn’t know', () => {
   assert.equal(picksModel(['claude', QUILL], QUILL), false)
   assert.equal(picksModel(['claude', QUILL], 'claude'), true)
