@@ -76,9 +76,13 @@ export async function setup() {
   }
   const runner = (token: string) => {
     const auth = { authorization: `Bearer ${token}` }
-    const claim = async (runnerVersion = LATEST_RUNNER_VERSION): Promise<RunSpec> => {
+    const poll = async (runnerVersion = LATEST_RUNNER_VERSION): Promise<RunnerCommand[]> => {
       const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: runnerVersion }) })
-      const commands = ((await res.json()) as { commands: RunnerCommand[] }).commands
+      assert.equal(res.status, 200)
+      return ((await res.json()) as { commands: RunnerCommand[] }).commands
+    }
+    const claim = async (runnerVersion = LATEST_RUNNER_VERSION): Promise<RunSpec> => {
+      const commands = await poll(runnerVersion)
       const run = commands.flatMap(c => (c.type === 'run' ? [c.run] : []))[0]
       if (!run) throw new Error('nothing to claim')
       return run
@@ -113,7 +117,7 @@ export async function setup() {
       if (settle) await platform.outbox.drain()
     }
     const finish = async (spec: RunSpec, result: Record<string, string>, settle = true) => end(spec, { type: 'done', text: 'Xong.', files: await upload(spec, result) }, settle)
-    return { claim, input, upload, end, finish }
+    return { poll, claim, input, upload, end, finish }
   }
   const ask = (browser: TestSignIn, id: string, body: Record<string, unknown> = {}) =>
     ok<{ run: RunView }>(browser, 'POST', `/api/documents/${id}/ask`, { requestId: `ask-${id}-${randomUUID()}`, sessionId: `ses-${randomUUID()}`, message: 'Viết thêm phần chi phí.', agent: 'claude', ...body })

@@ -422,6 +422,36 @@ runMain(process.argv[1])
     }
   }
 
+  function Remaining($Name, $Title, $Contents) {
+    $folder = Get-Item -LiteralPath (Join-Path $LeganHome $Name) -Force -ErrorAction SilentlyContinue
+    if (!$folder.PSIsContainer -or ($folder.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    $size = ''
+    try {
+      $timer = [Diagnostics.Stopwatch]::StartNew()
+      $pending = New-Object System.Collections.Stack
+      $pending.Push($folder)
+      $bytes = 0L
+      $empty = $true
+      while ($pending.Count) {
+        foreach ($item in $pending.Pop().EnumerateFileSystemInfos()) {
+          $empty = $false
+          if ($timer.ElapsedMilliseconds -ge 2000) { throw 'Time limit' }
+          if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+          if ($item -is [IO.DirectoryInfo]) { $pending.Push($item) } else { $bytes += $item.Length }
+        }
+      }
+      if ($empty) {
+        if ($Name -ne 'work') { [IO.Directory]::Delete($folder.FullName) }
+        return
+      }
+      $unit = 0
+      while ($bytes -ge 1024 -and $unit -lt 4) { $bytes /= 1024; $unit++ }
+      $label = @('bytes','KB','MB','GB','TB')[$unit]
+      if ($timer.ElapsedMilliseconds -lt 2000) { $size = ' (about {0:0.#} {1})' -f $bytes, $label }
+    } catch {}
+    Say "$Title are still in $($folder.FullName)$size.$Contents Delete that folder yourself when you no longer need them."
+  }
+
   function Uninstall {
     StopService
     if (HasTask) { $null = Exec (System32 'schtasks.exe') @('/Delete', '/TN', $TaskName, '/F') -Quiet }
@@ -436,18 +466,9 @@ runMain(process.argv[1])
     }
     Get-ChildItem -LiteralPath $LeganHome -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -like '.setup.*' -or $_.Name -like 'runner*.tmp' -or $_.Name -cmatch '^(accounts\.(shared-)?key|hub-use\.json)\.[0-9]+\.tmp$' } | ForEach-Object { RemovePath $_.FullName }
     Say 'Legan is removed from this computer. Its background task, the runner and the key that linked this computer are gone.'
-    $unsent = Join-Path $LeganHome 'unsent'
-    if ((Test-Path -LiteralPath $unsent) -and @(Get-ChildItem -LiteralPath $unsent -Force).Count -gt 0) {
-      Say "Answers that Legan couldn$([char]0x2019)t store are still in $unsent. Delete that folder yourself when you no longer need them."
-    } else {
-      RemovePath $unsent
-    }
-    $tasks = Join-Path $LeganHome 'tasks'
-    if ((Test-Path -LiteralPath $tasks) -and @(Get-ChildItem -LiteralPath $tasks -Force).Count -gt 0) {
-      Say "Your task folders are still in $tasks. They hold the files from your Legan work. Delete that folder yourself when you no longer need them."
-    } else {
-      RemovePath $tasks
-    }
+    Remaining 'work' "Build folders" ' They hold copies of your code and installed packages. Legan no longer cleans them up. Finished builds also have a branch in your repository.'
+    Remaining 'tasks' "Your task folders" " They hold the files from your Legan work. Legan doesn$([char]0x2019)t delete them."
+    Remaining 'unsent' "Answers that Legan couldn$([char]0x2019)t store" ' Legan no longer cleans them up.'
     $bin = Join-Path $LeganHome 'bin'
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = System32 'cmd.exe'

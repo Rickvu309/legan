@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { FileId, RunId } from '../../platform/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { type RunView } from '../runs/index.ts'
-import { deckIdOf, documentsIn, ended, held, note, s, SHUT, titlesOf, toolsOf, twoSlides, upload, writeAll } from './testing/deckRuns.ts'
+import { deckIdOf, documentsIn, ended, endedBeforeTake, held, note, s, SHUT, titlesOf, toolsOf, twoSlides, upload, writeAll } from './testing/deckRuns.ts'
 
 const DROPPED = {
   slides: 'Legan finished, but the deck was deleted while it worked, so its changes were not applied.',
@@ -228,15 +228,31 @@ for (const [how, end] of [
   await ended(again)
 })
 
-test('slides that Legan began on its own after the old ones were deleted are kept as new ones', async () => {
-  const one = await held('slides', 'fresh')
+test('a change ends when the deck is deleted while the work waits', async () => {
+  const one = await held('slides', 'waiting')
+  const before = await titlesOf(one.doc)
   const run = await one.work()
   await one.remove()
+  await endedBeforeTake(run, 'Its document was deleted before the work started. Restore it, then send the work again.')
+  assert.equal(await s.records.get(s.browser.accountId, 'documents', one.doc), null)
+  await writeAll({ op: 'put', collection: 'documents', id: one.doc, data: one.data })
+  assert.deepEqual(await s.poll(), [])
+  assert.deepEqual(await titlesOf(one.doc), before)
+  assert.equal(await s.documentOf(run.id), undefined)
+})
+
+test('slides requested after the old deck was deleted are kept as new ones when it comes back', async () => {
+  const one = await held('slides', 'fresh')
+  const before = await titlesOf(one.doc)
+  await one.remove()
+  const run = await one.work()
   const spec = await s.claim()
   await s.title(toolsOf(spec), 'Fresh')
+  assert.equal(await s.records.get(s.browser.accountId, 'documents', one.doc), null)
+  await writeAll({ op: 'put', collection: 'documents', id: one.doc, data: one.data })
   await s.finish(spec)
   assert.deepEqual(await titlesOf(`deck-${run.id}`), ['Fresh'])
-  assert.equal(await s.records.get(s.browser.accountId, 'documents', one.doc), null)
+  assert.deepEqual(await titlesOf(one.doc), before)
 })
 
 test('when only the slides of a report and slides are deleted after a loss, the person is told about the slides', async () => {
