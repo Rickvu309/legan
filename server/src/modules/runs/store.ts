@@ -2626,6 +2626,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const chosen = choose({ kind, starter: row.started_by, repository: repositoryOf(project?.data), pick, earlier: { ...earlierOf(row), machine: row.bound?.prefer ?? null }, modes: needsModes(row), outside: needsClaude(row), byHand: true }, known)
       const agent = chosen.agent ?? row.agent
       if (refusesOutside({ ...row, agent })) throw notHeld()
+      const unasked = await asksFirst(tx, { accountId, person, settings: settings.settings }, chosen.agent, pick)
+      if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
       const moved = (await one(
         tx,
         `update runs_runs set agent = $2, model = $3, source = $4, source_label = $5, source_reason = $6, computer_reason = $7, bound = $8, machine_id = $9, claimed_by = null, lease_hash = null,
