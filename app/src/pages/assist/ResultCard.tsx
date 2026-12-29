@@ -106,7 +106,8 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
   const made = useStore(s => editedFrom(s.documentVersions, item.id))
   const edited = item.n != null && item.n !== now && item.n === made ? now : null
   const current = item.n == null || item.n === now || edited != null
-  const exportable = useStore(s => s.settings.features?.documents?.export !== false) && current && !!doc && exportsOf(doc).length > 0
+  const canExport = useStore(() => !!doc && exportsOf(doc).length > 0)
+  const exportable = canExport && current && !!doc
   const changes = useRunChangeCount(item.id, OUTCOME[outcome].countsChanges ? item.n : null)
   const restorer = useRestorer(item)
   const why = explains(item)

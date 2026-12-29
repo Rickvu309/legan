@@ -43,3 +43,8 @@ test('a PDF that cannot be made offers the Word file, and anything else that goe
   assert.deepEqual(said('pdf_letters', 'No PDF for Chinese'), ['No PDF for Chinese', 'Download Word', word])
   for (const code of ['files_busy', 'file_not_made', 'internal']) assert.deepEqual(downloadRefusal({ code }, 'document', again, word), downloadRefusal({ code }, 'document', again))
 })
+
+test('a download the workspace has turned off says so in the server’s words and offers nothing else', () => {
+  const message = 'Downloads are turned off in this workspace. Ask its owner to turn on Allow export in Settings, under Documents.'
+  for (const noun of ['document', 'deck'] as const) assert.deepEqual(downloadRefusal({ code: 'export_off', message }, noun, again, () => 'other'), { message })
+})

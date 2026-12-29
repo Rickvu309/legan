@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { canDeleteDocument, withoutDocument, documentLocations, documentRole, visibleSelection, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
+import { canDeleteDocument, withoutDocument, documentLocations, documentRole, visibleSelection, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo, mayDownload } from './documentState.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -165,4 +165,17 @@ test('deleting a document beside others changes no page inside it that the perso
   }
   assert.deepEqual(parents(false), [['own', undefined], ['shown', undefined]])
   assert.deepEqual(parents(true), [['own', undefined], ['shown', 'a']])
+})
+
+test('while Allow export is off, beside others only the Owner downloads, and somebody alone downloads nothing', () => {
+  const may = (isShared: boolean, role: 'Owner' | 'Admin' | 'Member' | 'Guest' | undefined, allowed?: boolean) => mayDownload({
+    workspace: { isShared, ...(role && { role }) }, settings: { features: { documents: allowed === undefined ? {} : { export: allowed } } },
+  } as unknown as Parameters<typeof mayDownload>[0])
+  for (const role of ['Owner', 'Admin', 'Member', 'Guest', undefined] as const) {
+    assert.equal(may(true, role), true, role)
+    assert.equal(may(true, role, true), true, role)
+    assert.equal(may(true, role, false), role === 'Owner', role)
+  }
+  assert.equal(may(false, 'Owner'), true)
+  assert.equal(may(false, 'Owner', false), false)
 })

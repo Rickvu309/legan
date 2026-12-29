@@ -15,7 +15,7 @@ import { openShareDialog } from './DocShare.tsx'
 import { passDocument } from './documentAccess.ts'
 import { duplicateDeck, isDeck, issuesBehind } from './deckModel.ts'
 import { toggleDocumentPin, toggleHomePin, toggleTeamPin } from './DocumentPins.tsx'
-import { canDeleteDocument, canEditDocument, canLinkFromHome, documentLocationChange, documentTeam, toPrivate } from './documentState.ts'
+import { canDeleteDocument, canEditDocument, canLinkFromHome, documentLocationChange, documentTeam, mayDownload, toPrivate } from './documentState.ts'
 import type { LocationChange } from './documentState.ts'
 import { available } from '../../../lib/available.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -236,7 +236,7 @@ export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | 
     ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'clock', shortcut: '⇧ H', submenu: reminderItems(doc), submenuWidth: 184 }] : []),
     { separator: true },
     history && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },
-    page?.download && features?.export !== false && { id: 'download', label: 'Download', icon: 'docDownload', submenu: page.download, submenuWidth: 232 },
+    page?.download && mayDownload(state) && { id: 'download', label: 'Download', icon: 'docDownload', submenu: page.download, submenuWidth: 232 },
     { separator: true },
     canDeleteDocument(doc, state.session.me, besideOthers(state)) && { id: 'del', label: 'Delete', icon: 'trash', onSelect: () => (page?.delete ? page.delete() : deleteDocument(doc.id)) },
   ]

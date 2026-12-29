@@ -1,6 +1,7 @@
 import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
+import { besideOthers } from '../../../lib/rights/rights.ts'
 import { availableTeam } from '../../../lib/teamState.ts'
 import { dateGroup, dates, recentGroup, recentlyEdited } from './documentDates.ts'
 
@@ -34,6 +35,9 @@ export function documentRole(doc: Placed, me: string | null | undefined): DocAcc
   if (!doc.access) return 'Can edit'
   return doc.visibility === 'Workspace' ? 'Can view' : null
 }
+
+export const mayDownload = (state: Pick<AppState, 'settings' | 'workspace'>): boolean =>
+  state.settings.features?.documents?.export !== false || (besideOthers(state) && state.workspace.role === 'Owner')
 
 type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
 

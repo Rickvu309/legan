@@ -10,6 +10,7 @@ import { isDeck } from './deckModel.ts'
 import { keptHere } from './anySlide.ts'
 import { settleOpenEdits } from './openEdits.ts'
 import { templateOf } from './documentWork.ts'
+import { mayDownload } from './documentState.ts'
 import { exportTemplated } from './TemplateDoc.tsx'
 import { docUrl } from './DocumentActions.tsx'
 import { canShowHistory } from './DocumentSurface.tsx'
@@ -68,7 +69,7 @@ export function downloadItems(doc: Exported, { flush, onFill, onPrint }: ExportO
 }
 
 export function exportItems(doc: Exported, options: ExportOptions) {
-  return getState().settings.features?.documents?.export !== false ? downloadItems(doc, options) : undefined
+  return mayDownload(getState()) ? downloadItems(doc, options) : undefined
 }
 
 export function documentMenuItems(doc: Exported, { flush, onFill, onPrint, onHistory }: MenuOptions): MenuItem[] {
