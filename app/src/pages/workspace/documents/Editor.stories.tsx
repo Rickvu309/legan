@@ -536,3 +536,33 @@ export const DrivenByABar: Story = {
     await expect(line().innerHTML, 'redo brings the bold word back').toBe('<b>Clients</b> pay late')
   },
 }
+
+const TABLE: Block = { id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ']] }
+
+export const RemovedTableComesBack: Story = {
+  name: 'Document editor, undo right after Remove table brings the table back, and so for code and a link',
+  args: { initial: [{ id: 'a', type: 'p', text: 'Chi phí' }, TABLE, { id: 'x', type: 'code', text: 'total = 1' }, { id: 'l', type: 'issue', ref: 'ENG-1' }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const all = ['p', 'table', 'code', 'issue', 'p']
+    const kinds = () => latest().map(b => b.type)
+    for (const [name, type] of [['Remove table', 'table'], ['Remove code block', 'code'], ['Remove link', 'issue']] as const) {
+      await userEvent.click(within(canvasElement).getByRole('button', { name }))
+      await expect(kinds()).toEqual(all.filter(kind => kind !== type))
+      await expect(document.activeElement, 'the editor has the focus').toHaveAttribute('contenteditable')
+      await userEvent.keyboard('{Control>}z{/Control}')
+      await waitFor(() => expect(kinds(), name).toEqual(all))
+    }
+    await expect(latest()[1]).toMatchObject(TABLE)
+  },
+}
+
+export const RemovedOnlyTableComesBack: Story = {
+  name: 'Document editor, undo brings back a table that stood alone',
+  args: { initial: [TABLE] },
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Remove table' }))
+    await expect(shape()).toEqual([['p', '']])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(latest()).toEqual([TABLE]))
+  },
+}

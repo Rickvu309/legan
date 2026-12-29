@@ -455,7 +455,16 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     commit(withField(b.id, { ...b, text }), true)
     focus(b.id, from, { end: to, reveal: start === end })
   }
-  const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
+  const remove = (id: string) => {
+    const i = idx(id)
+    const rest = blocks.filter(b => b.id !== id)
+    const next: EdBlock[] = rest.length ? rest : [newBlock()]
+    const writable = (b: EdBlock) => TEXTUAL.includes(b.type)
+    const near = (fits: (b: EdBlock) => boolean) => next.slice(i).find(fits) ?? next.slice(0, i).findLast(fits)
+    const to = near(writable) ?? near(b => b.type === 'table' && !b.chartKind)
+    commit(next)
+    if (to) focus(writable(to) ? to.id : cellId(to.id, 0, 0), next.indexOf(to) < i ? 'end' : 'start')
+  }
 
   const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && (onAskLegan || s.id !== 'legan') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
   const slashActive = slash ? Math.min(slash.i ?? 0, Math.max(0, slashItems.length - 1)) : 0
@@ -502,13 +511,6 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     commit([...blocks.slice(0, blank ? i : i + 1), ...made, ...(next === below ? [] : [next]), ...blocks.slice(blank ? i : i + 1)])
     focus(next.id, 'start')
     made.forEach((block, n) => pictures.start(block.id, picked[n]!))
-  }
-
-  const removePicture = (id: string) => {
-    const i = idx(id)
-    const near = blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type)) ?? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type))
-    remove(id)
-    if (near) focus(near.id, blocks.indexOf(near) > i ? 'start' : 'end')
   }
 
   const leavePicture = (id: string, way: 'up' | 'down') => {
@@ -920,11 +922,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     remove: id => latest.current.remove(id),
     openPage: path => latest.current.openPage(path),
   }))
-  const picturing = useRef(removePicture)
-  useLayoutEffect(() => { picturing.current = removePicture })
   const [onPicture] = useState((): PictureHandlers => ({
     words: (...args) => latest.current.words(...args),
-    remove: id => picturing.current(id),
+    remove: id => latest.current.remove(id),
     leave: (...args) => latest.current.leave(...args),
     again: id => latest.current.again(id),
     back: e => { latest.current.back(e) },
