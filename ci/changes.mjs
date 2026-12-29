@@ -151,6 +151,7 @@ const ROWS = [
   },
   { name: 'bundle budget check', match: p => /^app\/scripts\/check-bundle\.mjs$/.test(p), selects: { lanes: ['static', 'site'], stories: null } },
   { name: 'app static checks', match: p => /^app\/scripts\/(check-tokens|check-icons|check-harness|token-contract)\.mjs$/.test(p), selects: { lanes: ['static'], stories: null } },
+  { name: 'app scripts the guide uses', match: p => ['chrome.mjs', 'heavy-slot.mjs', 'page-request.mjs'].some(f => p === 'app/scripts/' + f), selects: withDocs(appEverything) },
   { name: 'app scripts', match: p => p.startsWith('app/scripts/') && !p.startsWith('app/scripts/flows/'), selects: appEverything },
   { name: 'app other', match: p => p.startsWith('app/'), selects: appAffected },
 ]

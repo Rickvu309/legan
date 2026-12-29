@@ -16,6 +16,7 @@ import { PAGES, pathOf } from './product-pages.mjs'
 import { PUBLISHED } from './published.mjs'
 import { pageWithTasks } from './show-product-pages.mjs'
 import { unusedFiles } from './unused.mjs'
+import { decodePart } from '../../app/scripts/page-request.mjs'
 
 const GROUPS = ['public', 'app']
 const group = process.argv[2]
@@ -90,7 +91,8 @@ const SHIFT_ON_LOAD = `(async () => {
 const served = []
 const ASSETS = {
   async fetch(input) {
-    const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
+    const path = decodePart(new URL(input instanceof Request ? input.url : input).pathname)
+    if (path === null) return new Response(null, { status: 400 })
     served.push(path)
     if (missing(path)) return new Response(readFileSync(join(dist, '404.html')), { status: 404, headers: { 'content-type': types['.html'] } })
     const candidates = path.endsWith('/') ? [path + 'index.html'] : [path, path + '.html']
@@ -144,7 +146,8 @@ async function serveBuild(folder, draw = () => null) {
   const files = {
     async fetch(input) {
       const url = new URL(input instanceof Request ? input.url : input)
-      const path = decodeURIComponent(url.pathname)
+      const path = decodePart(url.pathname)
+      if (path === null) return new Response(null, { status: 400 })
       const drawn = url.searchParams.has('tasks') && draw(path, Number(url.searchParams.get('tasks')))
       if (drawn) return new Response(drawn, { headers: { 'content-type': types['.html'] } })
       const found = [path === '/' ? '/index.html' : path, path + '.html'].map(name => join(site, folder, normalize(name))).find(file => existsSync(file) && extname(file))

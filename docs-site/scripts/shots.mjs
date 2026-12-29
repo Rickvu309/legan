@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
+import { pageRequest } from '../../app/scripts/page-request.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const DOCS = resolve(here, '..')
@@ -155,8 +156,7 @@ const TYPES = {
 }
 
 async function serve(root) {
-  const server = createServer(async (req, res) => {
-    const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+  const server = createServer(pageRequest(async (path, res) => {
     const file = join(root, path === '/' ? 'index.html' : path)
     if (!file.startsWith(root + sep)) { res.writeHead(403); res.end(); return }
     try {
@@ -166,7 +166,7 @@ async function serve(root) {
     } catch {
       res.writeHead(404); res.end()
     }
-  })
+  }))
   await new Promise(ok => server.listen(0, '127.0.0.1', ok))
   return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(ok => server.close(ok)) }
 }

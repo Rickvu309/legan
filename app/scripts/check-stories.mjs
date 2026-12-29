@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { pageRequest } from './page-request.mjs'
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
@@ -449,8 +450,7 @@ async function checkPreviewRetry(cdp, url) {
   }
 }
 
-const server = createServer(async (req, res) => {
-  const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
+const server = createServer(pageRequest(async (path, res) => {
   const file = join(root, path === '/' ? 'index.html' : path)
   if (!file.startsWith(root + sep)) { res.writeHead(403); res.end(); return }
   if (missNextSheet && path.startsWith('/assets/StoryPage-') && path.endsWith('.css')) {
@@ -466,7 +466,7 @@ const server = createServer(async (req, res) => {
   } catch {
     res.writeHead(404); res.end()
   }
-})
+}))
 await new Promise(ok => server.listen(0, '127.0.0.1', ok))
 const port = server.address().port
 

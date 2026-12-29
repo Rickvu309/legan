@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { faults } from './pr-body.mjs'
 import { blockOf, lineOf, replaceSection, shownPair } from './proof/body.mjs'
 import { AREAS, busyBoxes, compare, decode, describeDifference, encode, groupAreas } from './proof/png.mjs'
-import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, storyIds } from './proof/shoot.mjs'
+import { areaBox, calloutsOf, capture, cardOf, controlsOf, indexForNewStories, markAll, markable, markedName, playStill, reusableStorybook, serve, storyIds } from './proof/shoot.mjs'
 import { restoreStorybook } from './proof/restore.mjs'
 import { SHEET, arrow, cropOf, place, shapeOf, sheetHtml, sheetPlan } from './proof/sheet.mjs'
 import { MAX_MARKS, checkTarget, checkTargets, labelOf, pageOf, parseMark, parseTarget, slugOf, targetsOf } from './proof/targets.mjs'
@@ -444,6 +444,11 @@ test('a story is shot at rest unless the target asks for its played state', () =
   assert.equal(slugOf({ story: 'components-menu--open', theme: 'dark', width: 1440, played: true }, 1), '02-components-menu--open-dark-played')
 })
 
+test('a proof picture name drops a hyphen at the 60-character cut', () => {
+  const stem = 'menu--' + 'a'.repeat(53)
+  assert.equal(slugOf({ story: stem + '-open' }, 0), '01-' + stem)
+})
+
 test('a play that stops on one side keeps that side\'s picture and says where it stopped in the line and the body', () => {
   const stuck = { ...changed, marked: undefined, label: 'story components-menu--open, light, 1440px, played', beforePlay: 'Unable to find role="menu" | name /Sort\\d/' }
   assert.equal(lineOf(stuck), `${stuck.label}: ${changed.difference}; before: the play stopped at Unable to find role="menu" | name /Sort\\d/`)
@@ -504,4 +509,16 @@ test('a page is shot from its own build with its heading at the top, and a side 
   await assert.rejects(capture(page, { page: 'docs:/docs/one#gone', theme: 'light', width: 1440 }, where, 'two.png'), /nothing with the id gone/)
   await assert.rejects(capture(page, { page: 'docs:/docs/none', theme: 'light', width: 1440 }, where, 'two.png'), /the build holds no such page/)
   assert.ok(!seen.includes('two.png'))
+})
+
+test('the picture server answers a malformed path with 400 and still serves the next page', { timeout: 10_000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-proof-page-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  writeFileSync(join(dir, 'one.html'), 'One')
+  const server = await serve(dir)
+  t.after(() => server.close())
+  assert.equal((await fetch(server.origin + '/%', { signal: AbortSignal.timeout(5_000) })).status, 400)
+  const page = await fetch(server.origin + '/one')
+  assert.equal(page.status, 200)
+  assert.equal(await page.text(), 'One')
 })
