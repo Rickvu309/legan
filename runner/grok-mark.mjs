@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { GROK_GREETING, RENEWS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokState, grokTraces, grokUse } from './grok-account.mjs'
+import { GROK_GREETING, ONLY_ENDED, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokState, grokTraces, grokUse } from './grok-account.mjs'
 import { isBusy, layIn } from './in-use.mjs'
 import { startKept } from './launch.mjs'
 
@@ -98,11 +98,11 @@ async function listen() {
   return { heard, any: waiting.signal, secret, address: `http://${HERE}:${server.address().port}`, close: () => { server.closeAllConnections(); server.close() } }
 }
 
-function streamEnv({ address, secret }, scratch, renews) {
+function streamEnv({ address, secret }, scratch) {
   const own = grokCheckEnv(scratch)
   const past = [own.no_proxy || own.NO_PROXY, HERE].filter(Boolean).join(',')
   return {
-    ...own, ...renews, ...GATES, NO_PROXY: past, no_proxy: past,
+    ...own, ...ONLY_ENDED, ...GATES, NO_PROXY: past, no_proxy: past,
     GROK_EXTERNAL_OTEL: '1', OTEL_LOGS_EXPORTER: 'otlp', OTEL_METRICS_EXPORTER: 'none', OTEL_TRACES_EXPORTER: 'none',
     OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf', OTEL_EXPORTER_OTLP_ENDPOINT: address, OTEL_EXPORTER_OTLP_HEADERS: `${SECRET}=${secret}`, OTEL_BLRP_SCHEDULE_DELAY: '100',
   }
@@ -117,14 +117,14 @@ function markOf(heard, team, seal) {
   return heard.some(({ method }) => method === 'cached_token') ? seal(JSON.stringify(['grok', first.user, team])) : null
 }
 
-async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, closesMs, renews }) {
+async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, closesMs }) {
   const cwd = grokEmptyFolder(scratch)
   const receiver = await listen()
   const over = AbortSignal.any([AbortSignal.timeout(limitMs), signal])
   let launched = null
   let greeted = false
   try {
-    launched = startKept(command, ['agent', 'stdio'], { cwd, env: streamEnv(receiver, scratch, renews), use: grokUse('ask', limitMs), clears: grokTraces(scratch) })
+    launched = startKept(command, ['agent', 'stdio'], { cwd, env: streamEnv(receiver, scratch), use: grokUse('ask', limitMs), clears: grokTraces(scratch) })
     if (!launched) return { state: 'unclear' }
     const { child, closed } = launched
     const answers = new Map()
@@ -180,17 +180,16 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, c
 export async function grokNamed({ command, scratch, seal, signal = new AbortController().signal, answerMs, waitMs, limitMs = LIMIT_MS, againMs = AGAIN_MS, lateMs = LATE_MS, closesMs = CLOSES_MS, working = false }) {
   const old = await grokIsOld(command, scratch, signal)
   if (old !== false) return { state: old ? 'outdated' : 'unclear' }
-  const { state, busy } = working ? { busy: 'run' } : await grokState({ command, scratch, signal, answerMs, waitMs })
-  if (busy && busy !== 'run') return { state: isBusy(busy) ? 'busy' : 'unclear' }
+  const known = kind => grokState({ command, scratch, signal, answerMs, waitMs, kind })
+  const alone = working ? null : await known('check')
+  const { state, busy } = !alone || alone.busy === 'run' ? await known('ask') : alone
+  if (busy) return { state: isBusy(busy) ? 'busy' : 'unclear' }
   if (state === 'rules') return { state }
-  if (!busy && state !== 'signed_in') return { state: state === 'signed_out' ? 'out' : state === 'key' ? 'key' : 'unclear' }
+  if (state !== 'signed_in') return { state: state === 'signed_out' ? 'out' : state === 'key' ? 'key' : 'unclear' }
   for (let looks = 0; looks < LOOKS && !signal.aborted && !grokLeaves(); looks++) {
     const look = grokLook()
     if (!look && !working) return { state: 'elsewhere' }
-    const [first, onlyEnded] = RENEWS
-    const asks = renews => ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, closesMs, renews }).catch(() => ({ state: 'unclear' }))
-    let said = await asks(first)
-    if (said.state === 'out' && !signal.aborted) said = await asks(onlyEnded)
+    const said = await ask({ command, scratch, seal, signal, limitMs, againMs, lateMs, closesMs }).catch(() => ({ state: 'unclear' }))
     if (grokLook() === look) return !said.mark ? said : look ? { ...said, look } : { state: 'elsewhere' }
   }
   return { state: 'unclear' }
