@@ -278,6 +278,26 @@ test('work on an issue is given the issue’s document only when the person who 
   await deskOf(member).report(again, DONE)
 })
 
+test('a document that was linked while it was open and closed later stays linked, and work of somebody else on that issue neither gets it nor writes into it', async () => {
+  const page = await source('closed-later', { title: 'Seaview', visibility: 'Studio', team: 'open' })
+  await member.put('issues', 'linked-while-open', issue({ creator: member.accountId }))
+  await ends(member, await begins(member, { issueId: 'linked-while-open', documentId: page }), 'Appley')
+  assert.equal(await documentOf('linked-while-open'), page)
+  const open = await begins(colleague, { issueId: 'linked-while-open' })
+  assert.match(await handed(colleague, open), /Appley/)
+  await deskOf(colleague).report(open, DONE)
+
+  await change(member, page, { visibility: 'Restricted', team: null, access: [] })
+  const before = await stored(page)
+  const next = await begins(colleague, { issueId: 'linked-while-open' })
+  const given = await handed(colleague, next)
+  for (const word of ['Appley', 'Seaview', page]) assert.ok(!given.includes(word), word)
+  const made = await ends(colleague, next, 'Whippingham')
+  assert.equal(await documentOf('linked-while-open'), page)
+  assert.deepEqual(await stored(page), before)
+  assert.deepEqual(await placeOf(made), { owner: colleague.name, ...ONLY_THEM })
+})
+
 test('a request gets no file of a document that was closed to the person who sends it', async () => {
   const lent = await source('lent-again', { title: 'Brading', visibility: 'Restricted', access: [{ person: member.accountId, role: 'Can edit' }] }, colleague)
   const kept = await source('kept', { title: 'Arreton', visibility: 'Restricted' })
