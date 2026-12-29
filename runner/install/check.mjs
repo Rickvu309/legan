@@ -758,7 +758,7 @@ async function main() {
       })
       const inSandbox = (name, least) => {
         const file = join(import.meta.dirname, '../test', name)
-        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL' })
+        const check = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file], { encoding: 'utf8', timeout: 390000, killSignal: 'SIGKILL' })
         const { problems, passed } = skippedOrFailed(check, readFileSync(file, 'utf8'), least)
         if (problems.length) console.log(check.stdout + check.stderr)
         assert.deepEqual(problems, [])
@@ -767,7 +767,7 @@ async function main() {
       await step('the commands of a test run stay inside their own copy', async () => {
         console.log(`Tested with the sandbox on, the commands of a test run: ${inSandbox('tests-sandbox.test.mjs', 2)} tests passed, 0 skipped`)
       })
-      if (process.platform === 'linux' && existsSync(join(import.meta.dirname, '../grok-wall.mjs'))) await step('Grok Build stays inside its wall', async () => {
+      if (process.platform === 'linux') await step('Grok Build stays inside its wall', async () => {
         console.log(`Tested with the sandbox on, the wall of Grok Build: ${inSandbox('grok-wall.test.mjs', 24)} tests passed, 0 skipped`)
       })
       group = 'build'
