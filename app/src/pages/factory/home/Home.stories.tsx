@@ -1,5 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { WorkDelivery } from '../../../../../shared/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { data } from '../demo.ts'
@@ -28,6 +29,29 @@ export const NeedsYou: Story = {
     await expect(part.getAllByRole('link').map(one => one.textContent)).toEqual(['Send one reminder three days before the due dateWO-1Build it again', `${READY.title}WO-2Build it`, 'Late payment reportBP-2Approve revision 2'])
     await userEvent.keyboard('j{Enter}')
     await waitFor(() => expect(getRoute().path).toBe('/work-order/WO-1'))
+  },
+}
+
+const failedDelivery = (order: string, reason: string): WorkDelivery => ({
+  id: `dlv-${order}`, order, attempt: `${order}:1`, n: 1, run: `run-${order}`, state: 'failed', repository: 'github.com/kestrel/client-portal', branch: 'legan/attempt-1', head: 'c70d2e94b1f', pullRequest: null, error: null, reason,
+  startedAt: '2027-01-13T09:00:00.000Z', endedAt: '2027-01-13T09:01:00.000Z',
+})
+
+export const DeliveryThatNeedsABuild: Story = {
+  ...page(HOME, { setup: () => {
+    smallProject()
+    update(s => ({
+      blueprints: [],
+      workOrders: s.workOrders!.map(one => ({ ...one, stage: 'delivery_failed' as const, repository: 'github.com/kestrel/client-portal', latestDelivery: `dlv-${one.id}` })),
+      workDeliveries: s.workOrders!.map(one => failedDelivery(one.id, one.key === 'WO-1' ? 'commit_missing' : 'gh_signed_out')),
+    }))
+  } }),
+  name: 'A delivery whose commit is gone asks for a build, and one that can go again asks for that',
+  play: async ({ canvasElement }) => {
+    const part = within(await within(canvasElement).findByRole('region', { name: 'Needs you' }))
+    const row = (key: string) => part.getAllByRole('link').find(one => one.textContent!.includes(key))
+    await expect(row('WO-1')).toHaveTextContent(/Build it again$/)
+    await expect(row('WO-2')).toHaveTextContent(/Deliver it again$/)
   },
 }
 
