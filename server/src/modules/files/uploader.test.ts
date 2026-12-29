@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { buffer } from 'node:stream/consumers'
 import { after, test } from 'node:test'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { workspace } from '../workspace/index.ts'
 import { files } from './index.ts'
 import { fileStore } from './store.ts'
@@ -30,4 +32,35 @@ test('a file that Legan stores names no uploader, and one stored before says not
   assert.deepEqual(await storedAs(id), { uploader: null, ever_held: false, made_from: null, idempotency_key: null })
   await db.query(`insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, created_at) values ('file_old', $1, 'old.txt', 'txt', 'text/plain', 3, 'x', 'upload', now())`, [accountId])
   assert.deepEqual(await storedAs('file_old'), { uploader: null, ever_held: null, made_from: null, idempotency_key: null })
+})
+
+test('an upload keeps neither the file nor its row when membership ends during the transfer', async t => {
+  const { app: site, platform: local } = await testApp([identity, workspace, files])
+  t.after(() => local.close())
+  const owner = await testSignIn(site, local)
+  const { accountId, headers } = await testSignIn(site, local)
+  const made = await site.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
+  assert.equal(made.status, 201)
+  const members = membersFor(local.db, owner.accountId)
+  await members.allowSeveral()
+  await members.join(accountId, 'Member')
+  const { put } = local.files
+  let key = ''
+  t.mock.method(local.files, 'put', async (...args: Parameters<typeof put>) => {
+    const stored = await put(...args)
+    key = args[0]
+    await members.leave(accountId)
+    return stored
+  })
+  const sent = new Headers(headers)
+  sent.delete('content-type')
+  sent.set('x-legan-workspace', owner.accountId)
+  sent.set('idempotency-key', 'late')
+  const body = new FormData()
+  body.set('file', new Blob(['Whitby']), 'whitby.txt')
+  const response = await site.request('/api/files', { method: 'POST', headers: sent, body })
+  assert.ok(key.startsWith(owner.accountId + '/'))
+  const { rowCount } = await local.db.query('select 1 from files_files where account_id = $1', [owner.accountId])
+  assert.deepEqual([response.status, rowCount], [404, 0])
+  await assert.rejects(buffer(local.files.open(key)), { code: 'ENOENT' })
 })

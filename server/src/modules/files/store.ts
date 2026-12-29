@@ -84,8 +84,10 @@ export function toRef(meta: FileMeta): FileRef {
   return { id: meta.id, name: meta.name, kind: meta.kind, size: meta.size, sha256: meta.sha256, text: meta.text }
 }
 
+type CheckUpload = (tx: Tx) => Promise<boolean>
+
 export type FileFunctions = {
-  put(accountId: AccountId, input: PutInput): Promise<FileMeta>
+  put(accountId: AccountId, input: PutInput, check?: CheckUpload): Promise<FileMeta>
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileMeta | null>
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
@@ -251,8 +253,8 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     }
   }
 
-  async function byKey(accountId: AccountId, key: string, mark: boolean | null): Promise<FileMeta | null> {
-    const row = await one(
+  async function byKey(accountId: AccountId, key: string, mark: boolean | null, write: typeof one): Promise<FileMeta | null> {
+    const row = await write(
       `update files_files set outside = case when $3::boolean or ($3::boolean is null and not outside) then true else outside end
        where account_id = $1 and idempotency_key = $2 returning ${COLUMNS}`,
       [accountId, key, mark],
@@ -266,12 +268,20 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return row && toMeta(row)
   }
 
-  async function put(accountId: AccountId, input: PutInput): Promise<FileMeta> {
+  async function put(accountId: AccountId, input: PutInput, check?: CheckUpload): Promise<FileMeta> {
+    const write: typeof one = async (sql, params) => {
+      if (!check) return one(sql, params)
+      return db.tx(async tx => {
+        await tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [accountId])
+        if (!await check(tx)) throw new HttpError(404, 'not_found', 'Nothing is here.')
+        return (await tx.query<FileRow & Row>(sql, params)).rows[0] ?? null
+      })
+    }
     const given = input.idempotencyKey
     let key = typeof given === 'function' ? undefined : given
     if (key !== undefined && (key.length === 0 || key.length > 200)) throw new HttpError(400, 'idempotency_key_invalid', 'The idempotency key must be 1 to 200 characters.')
     if (key !== undefined) {
-      const first = await byKey(accountId, key, markOf(input))
+      const first = await byKey(accountId, key, markOf(input), write)
       if (first) {
         if (input.body instanceof Readable) input.body.resume()
         return first
@@ -309,15 +319,18 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (input.source === 'upload' && stored.size === 0) await refuse(400, 'file_empty', 'The file is empty.')
     const { kind, contentType } = detect(head, name)
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
-    const row = await one(
+    const row = await write(
       `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at, uploader, ever_held)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, false)
        on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
       [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now(), input.uploader ?? null],
-    )
+    ).catch(async (error: unknown) => {
+      if (error instanceof HttpError && error.code === 'not_found') await files.remove(target)
+      throw error
+    })
     if (!row) {
       await files.remove(target)
-      const first = key === undefined ? null : await byKey(accountId, key, markOf(input))
+      const first = key === undefined ? null : await byKey(accountId, key, markOf(input), write)
       if (!first) throw new Error('A file with this idempotency key vanished')
       return first
     }

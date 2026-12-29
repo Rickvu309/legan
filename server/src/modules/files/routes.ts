@@ -8,7 +8,7 @@ import type { IdentityHandle } from '../identity/index.ts'
 import { MAX_FILE_BYTES, STORE_LIMITS, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
 import { asciiName } from './text.ts'
 
-type Readers = Pick<IdentityHandle, 'requireAccount' | 'requireReader'>
+type Readers = Pick<IdentityHandle, 'membershipIn' | 'requireReader'>
 type Reader = Awaited<ReturnType<Readers['requireReader']>>
 
 const MULTIPART_OVERHEAD = 64 * 1024
@@ -24,7 +24,7 @@ function disposition(name: string): string {
   return `attachment; filename="${asciiName(name)}"; filename*=UTF-8''${encoded}`
 }
 
-function receive(c: Context<Env>, { workspace: accountId, person: uploader }: Reader, store: FileFunctions): Promise<FileRef> {
+function receive(c: Context<Env>, { workspace: accountId, person: uploader }: Reader, store: FileFunctions, people: Readers): Promise<FileRef> {
   const type = c.req.header('content-type') ?? ''
   if (!/^multipart\/form-data\s*;/i.test(type)) throw new HttpError(415, 'multipart_required', 'Send the file as multipart/form-data.')
   const given = c.req.header('idempotency-key')
@@ -66,7 +66,10 @@ function receive(c: Context<Env>, { workspace: accountId, person: uploader }: Re
       file = stream
       stream.on('error', fail)
       stream.on('limit', () => fail(tooLarge()))
-      upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', uploader, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) })
+      upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', uploader, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }, async tx => {
+        const member = await people.membershipIn(tx, { workspace: accountId, person: uploader })
+        return !!member && member.role !== 'Guest'
+      })
       upload.catch(fail)
     })
     parser.on('filesLimit', () => {
@@ -90,7 +93,7 @@ export function fileRoutes(
 ): void {
   app.post('/files', takesUpTo(MAX_FILE_BYTES + MULTIPART_OVERHEAD, TOO_LARGE, 'file_too_large'), async c => {
     const reader = await people.requireReader(c)
-    return c.json(await receive(c, reader, store), 201)
+    return c.json(await receive(c, reader, store, people), 201)
   })
 
   readingRoutes(app, store, '/files/:id', async (c, file) => {
