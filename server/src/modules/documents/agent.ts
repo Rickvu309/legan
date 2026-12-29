@@ -695,14 +695,26 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const wantsSlides = (run: { message: string }, { doc, issue }: Pick<Target, 'doc' | 'issue'>): boolean => asksForDeck(run.message, ...(doc ? [] : [issue?.title, issue?.description]))
 
-  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null }, options?: { tx?: Tx }): Promise<Target | null> => {
+  type Starter = AccountId | 'anybody' | null
+
+  const openTo = async (accountId: AccountId, starter: Starter, ids: readonly string[], { tx }: { tx?: Tx } = {}): Promise<ReadonlySet<string>> => {
+    if (starter === 'anybody' || !starter || !ids.length) return new Set(starter ? ids : [])
+    const open = (current: Tx) => records.openTo(current, { workspace: accountId, person: starter }, ids)
+    return tx ? open(tx) : db.tx(open)
+  }
+
+  const starterOf = async (tx: Tx, accountId: AccountId, runId: string): Promise<Starter> => (await runs.askedBy(tx, accountId, runId as RunId))?.person ?? null
+
+  const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null; startedBy: Starter }, options?: { tx?: Tx }): Promise<Target | null> => {
     const issue = await liveIssue(accountId, run.issueId, options)
     const session = await runs.session(accountId, run.sessionId, options)
     const held: DocState[] = []
     const joined = await joinedIn(options?.tx ?? db, accountId, run.sessionId)
     const talked = (session?.documentIds ?? []).filter(id => !joined.has(id))
-    for (const id of new Set([...(issue?.document ? [issue.document] : []), ...talked])) {
-      const doc = await liveDoc(accountId, id, options)
+    const about = [...new Set([...(issue?.document ? [issue.document] : []), ...talked])]
+    const open = await openTo(accountId, run.startedBy, [...about, ...(run.documentId ? [run.documentId] : [])], options)
+    for (const id of about) {
+      const doc = open.has(id) ? await liveDoc(accountId, id, options) : null
       if (doc) held.push(doc)
     }
     const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId), options)
@@ -711,7 +723,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const own = listed.find(d => d.id === issue?.document) ?? null
     const latest = listed.find(d => d.id === session?.documentId) ?? listed.filter(d => d.id !== own?.id).at(-1) ?? null
     const chosen: { holder: Holder; doc: DocState } | null = run.documentId
-      ? await liveDoc(accountId, run.documentId, options).then(doc => (doc ? { holder: 'request' as const, doc } : null))
+      ? await liveDoc(accountId, open.has(run.documentId) ? run.documentId : null, options).then(doc => (doc ? { holder: 'request' as const, doc } : null))
       : own ? { holder: 'issue', doc: own } : latest ? { holder: 'session', doc: latest } : null
     if (run.documentId && !chosen) return null
     if (!chosen) return { holder: null, doc: null, issue, left }
@@ -721,7 +733,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const handsText: AgentWork['handsText'] = async (accountId, issueId, sessionId) => {
-    const target = await targetOf(accountId, { issueId, sessionId, documentId: null })
+    const target = await targetOf(accountId, { issueId, sessionId, documentId: null, startedBy: 'anybody' })
     return target?.doc ? [target.doc, ...target.others].some(doc => 'body' in doc.content) || (await givesText(db, accountId, sessionId)) : givesText(db, accountId, sessionId)
   }
 
@@ -905,7 +917,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const first = await store.remembered<Outcome>(tx, accountId, key)
       if (first) return first
       const changed = await store.read(accountId, documentId, { tx })
-      const target = await targetOf(accountId, { sessionId: run.sessionId, issueId: run.issueId, documentId: null }, { tx })
+      const startedBy = await starterOf(tx, accountId, run.id)
+      const target = await targetOf(accountId, { sessionId: run.sessionId, issueId: run.issueId, documentId: null, startedBy }, { tx })
       const kept = (target?.doc ? [...target.others, target.doc] : []).findLast(doc => doc.kind === saved) ?? null
       const alike = changed && kept && folded(changed.title) === folded(kept.title)
       const say = (name: NameOf) => {
@@ -984,7 +997,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const givenWith = async (accountId: AccountId, run: PromptRulesRun, target: Target): Promise<{ ids: ReadonlySet<string>; rules: string | null; inputs: RunFile[] }> => {
-    const open = new Set(run.given)
+    const open = await openTo(accountId, run.startedBy, run.given)
     const ids = [...new Set([...run.sources, ...run.given.toReversed()])].filter(id => open.has(id) && id !== target.doc?.id)
     const docs = (await Promise.all(ids.map(id => liveDoc(accountId, id)))).filter(doc => doc !== null)
     if (!docs.length) return { ids: new Set(), rules: null, inputs: [] }
@@ -1027,7 +1040,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const tool = toolOf(run.tool)
     if (tool?.kind === 'document') return null
     const handed = await handedTo(accountId, run.runId, tx)
-    const target = handed ? { doc: await liveDoc(accountId, handed.document_id, { tx }), issue: await liveIssue(accountId, run.issueId, { tx }), creates: handed.creates } : await targetOf(accountId, run, { tx }).then(found => found && { ...found, doc: null, creates: null })
+    const target = handed ? { doc: await liveDoc(accountId, handed.document_id, { tx }), issue: await liveIssue(accountId, run.issueId, { tx }), creates: handed.creates } : await targetOf(accountId, { ...run, startedBy: await starterOf(tx, accountId, run.runId) }, { tx }).then(found => found && { ...found, doc: null, creates: null })
     if (!target) return null
     if (!tool && target.doc && 'design' in target.doc.content) {
       const { id, rev, title, content } = target.doc

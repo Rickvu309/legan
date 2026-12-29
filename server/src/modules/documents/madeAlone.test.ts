@@ -75,3 +75,18 @@ test('what the work item of a person alone says of a document names it as it alw
   await s.runner.finish(spec, { 'report.md': '# Memo\n\nLate.\n' })
   assert.match(String((await said(other.id))[0]?.[0]), /^“Plan” was edited while Legan worked, so Legan’s version was not applied and nothing was overwritten\./)
 })
+
+test('work of a person alone is given the document of its issue, whoever may read it', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  for (const visibility of ['Only you', 'Restricted', 'Workspace']) {
+    const [id, issue] = [`page-${visibility}`, `work-${visibility}`].map(name => name.replaceAll(' ', '-')) as [string, string]
+    await s.newDocument(s.browser, id, { owner: 'anna', title: `Page for ${visibility}`, body: [{ id: 'b1', type: 'p', text: 'Bembridge' }], visibility })
+    await s.issue(issue, { team: null, project: null, assignee: null, creator: 'mv', document: id })
+    const { run, spec } = await s.work({ issueId: issue })
+    assert.ok(spec.inputs.some(({ path }) => path === 'report.md'))
+    assert.match(spec.prompt, new RegExp(`Page for ${visibility}`))
+    assert.match(JSON.stringify((await s.doc(s.accountId, id)).data), /Memo/)
+    assert.equal(await s.records.get(s.accountId, 'documents', `doc-${run.id}`), null)
+  }
+})

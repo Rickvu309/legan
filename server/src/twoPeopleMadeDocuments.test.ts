@@ -246,6 +246,52 @@ test('a document of a person who left stays closed to everybody, and opens when 
   for (const who of [owner, admin, member, guest]) assert.deepEqual(await foundBy(who, id, 'Havenstreet'), [])
 })
 
+const documentOf = async (id: string) => (await records.get<string>(owner.accountId, 'issues', id))?.data?.['document'] ?? null
+
+async function handed(who: Person, spec: RunSpec): Promise<string> {
+  const files: string[] = []
+  for (const { fileId } of spec.inputs) files.push((await place.send('GET', { path: `/runner/runs/${spec.id}/inputs/${fileId}`, headers: deskOf(who).headers })).text)
+  return [spec.prompt, JSON.stringify(spec.inputs), ...files].join('\n')
+}
+
+test('work on an issue is given the issue’s document only when the person who starts it may open it, and goes on without it', async () => {
+  const held = await source('held', { title: 'Ryde', visibility: 'Restricted' }, colleague)
+  await colleague.put('issues', 'holds-closed', issue({ creator: colleague.accountId, document: held }))
+  const before = await stored(held)
+
+  const own = await begins(colleague, { issueId: 'holds-closed' })
+  assert.match(await handed(colleague, own), /Text of held/)
+  await deskOf(colleague).report(own, DONE)
+
+  const without = await begins(member, { issueId: 'holds-closed' })
+  const given = await handed(member, without)
+  for (const word of ['Text of held', 'Ryde', held]) assert.ok(!given.includes(word), word)
+  const made = await ends(member, without, 'Yarmouth')
+  assert.deepEqual(await stored(held), before)
+  assert.equal(await documentOf('holds-closed'), held)
+  assert.equal((await stored(made)).owner, member.name)
+
+  const again = await begins(member, { issueId: 'holds-closed', sessionId: without.sessionId })
+  const next = await handed(member, again)
+  assert.match(next, /Yarmouth/)
+  for (const word of ['Text of held', 'Ryde', held]) assert.ok(!next.includes(word), word)
+  await deskOf(member).report(again, DONE)
+})
+
+test('a request gets no file of a document that was closed to the person who sends it', async () => {
+  const lent = await source('lent-again', { title: 'Brading', visibility: 'Restricted', access: [{ person: member.accountId, role: 'Can edit' }] }, colleague)
+  const kept = await source('kept', { title: 'Arreton', visibility: 'Restricted' })
+  const asked = { sessionId: fresh(), sources: [lent, kept], chosen: [lent, kept] }
+  const filesIn = async () => {
+    const spec = await begins(member, asked)
+    await deskOf(member).report(spec, DONE)
+    return spec.inputs.map(({ path }) => path).toSorted()
+  }
+  assert.deepEqual(await filesIn(), ['documents/Arreton.md', 'documents/Brading.md'])
+  await change(colleague, lent, { access: [] })
+  assert.deepEqual(await filesIn(), ['documents/Arreton.md'])
+})
+
 test('nothing is stored for a person whose account is erased while Legan works', async t => {
   const spec = await begins(colleague, { issueId: 'nobody', sources: [shared] })
   const file = await deskOf(colleague).upload(spec, 'report.md', '# Record\n\nMottistone.\n')
@@ -300,8 +346,6 @@ test('a later change names a document on its work item only where everybody who 
   assert.equal(shown.attached, 1)
   for (const { all } of [updated, kept, broken]) assert.ok(!all.includes('Cowes'))
 })
-
-const documentOf = async (id: string) => (await records.get<string>(owner.accountId, 'issues', id))?.data?.['document'] ?? null
 
 test('a document that work changes is linked to an issue without one where everybody who reads the issue may read it, and a closed one stays in the conversation of who asked', async () => {
   const works = async (issueId: string, more: Data) => {

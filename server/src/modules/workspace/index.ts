@@ -10,7 +10,7 @@ import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readC
 import { soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
-import { openBeside, sourcesOpenIn, type Sources } from './visible.ts'
+import { openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
@@ -116,6 +116,7 @@ export type WorkspaceHandle = {
   trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   changedByOthers(accountId: AccountId, origin: ServerOrigin, collection: string, id: string, fields: readonly string[], options?: Options): Promise<ReadonlySet<string>>
   madeFor(tx: Tx, asker: Reader, place: Readonly<Record<string, unknown>>, sources: () => Promise<Sources | null>): Promise<{ owner: string; keepsPlace: boolean } | 'erased' | null>
+  openTo(tx: Tx, reader: Reader, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   markOutside(accountId: AccountId, origin: ServerOrigin, write: Write<object>, options?: Options): Promise<MutationResult>
   markInPlace(tx: Tx, accountId: AccountId, collection: string, ids: readonly string[]): Promise<void>
@@ -228,6 +229,10 @@ export const workspace: Module<WorkspaceHandle> = {
         const owner = storedPerson(accountId, person)
         const given = member && await sources()
         return { owner, keepsPlace: !!given && await sourcesOpenIn(tx, accountId, signedIn, { ...place, owner }, given) }
+      },
+      openTo: async (tx, reader, documentIds) => {
+        const rows = documentIds.map(id => ({ collection: 'documents', id, data: {}, rev: 1, deleted: false }))
+        return new Set((await visibleIn(tx, reader, signedIn.membershipIn, rows)).map(({ id }) => id))
       },
       openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
       markOutside: (accountId, origin, write, options) => own(accountId, origin, issueMarked(write), options),
