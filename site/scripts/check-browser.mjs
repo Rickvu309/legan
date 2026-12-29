@@ -193,17 +193,18 @@ try {
   const moveChecks = [['move', checkMove]]
   const checks = { landing: landingChecks, home: homeChecks, lab: labChecks, legal: legalChecks, products: productsChecks, held: heldChecks, sign: signChecks, skew: skewChecks, parts: partsChecks, move: moveChecks }
   const publicSet = new Set([...landingChecks, ...homeChecks, ...labChecks, ...legalChecks, ...productsChecks, ...heldChecks])
+  const FOREGROUND_ONLY = new Set(['landing-1440', 'home-demos-390', 'home-demos-1440'])
   const parallel = []
   const sequential = []
   let index = 0
   for (const item of group ? checks[group] : Object.values(checks).flat()) {
     const entry = { index: index++, name: item[0], check: item[1] }
-    ;(publicSet.has(item) ? parallel : sequential).push(entry)
+    ;(publicSet.has(item) && !FOREGROUND_ONLY.has(entry.name) ? parallel : sequential).push(entry)
   }
   const weight = name => {
     if (/^products-\d+$/.test(name)) return 3
     if (name.startsWith('products-late-font-')) return 2
-    if (name.startsWith('home-contrast-') || name === 'landing-1440') return 1
+    if (name.startsWith('home-contrast-')) return 1
     return 0
   }
   parallel.sort((a, b) => weight(b.name) - weight(a.name) || a.index - b.index)
@@ -232,6 +233,8 @@ try {
       }
     }))
   }
+  for (const extra of tabs.slice(1)) await extra.close()
+  if (sequential.length) await tabs[0].send('Page.bringToFront')
   for (const entry of sequential) await runOne(tabs[0], entry)
   for (let i = 0; i < index; i++) {
     const own = recorded.get(i)
@@ -1571,6 +1574,12 @@ async function launch() {
           mkdirSync(dir, { recursive: true })
           writeFileSync(join(dir, `site-${name}.png`), Buffer.from(data, 'base64'))
         } catch {}
+      },
+      async close() {
+        sessions.delete(sessionId)
+        const idx = contexts.indexOf(browserContextId)
+        if (idx >= 0) contexts.splice(idx, 1)
+        try { await Promise.race([send('Target.disposeBrowserContext', { browserContextId }), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
       },
     }
   }
