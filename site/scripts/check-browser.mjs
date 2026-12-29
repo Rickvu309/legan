@@ -61,6 +61,13 @@ const WHEN = `(test, act = () => {}) => new Promise(done => {
   take()
 })`
 
+const PAINTED = `new Promise(done => new PerformanceObserver((list, watch) => {
+  const paint = list.getEntriesByName('first-contentful-paint')[0]
+  if (!paint) return
+  watch.disconnect()
+  setTimeout(done, Math.max(0, paint.startTime - performance.now()) + 50)
+}).observe({ type: 'paint', buffered: true }))`
+
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
   await new Promise(ok => setTimeout(ok, 400))
@@ -149,10 +156,23 @@ async function serveBuild(folder, draw = () => null) {
     const url = new URL(req.url, `http://${req.headers.host}`)
     const response = await answerBuild(new Request(url, { method: req.method, headers: req.headers }))
     res.writeHead(response.status, nodeHeaders(response))
-    res.end(Buffer.from(await response.arrayBuffer()))
+    const body = Buffer.from(await response.arrayBuffer())
+    if (!url.searchParams.has('parts')) return res.end(body)
+    for (const part of openingParts(body.toString())) {
+      res.write(part)
+      await new Promise(ok => setTimeout(ok, 60))
+    }
+    res.end()
   })
   await new Promise(ok => serving.listen(0, '127.0.0.1', ok))
   return serving
+}
+
+function openingParts(html) {
+  const body = html.indexOf('<body')
+  const hero = html.indexOf('field--hero', body)
+  const end = hero > 0 ? Math.min(...['</section>', '</main>'].map(tag => html.indexOf(tag, hero)).filter(at => at > 0)) : html.indexOf('</header>')
+  return [html.slice(0, body), ...html.slice(body, end).split(/(?<=<\/(?!path|svg|span|b>|i>)\w+>)/), html.slice(end)]
 }
 const open = await serveBuild('dist-open', pageWithTasks)
 const former = await serveBuild('dist-former')
@@ -196,6 +216,7 @@ try {
     ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openOrigin, true))]]),
     ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
     ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
+    ...[320, 390, 1440].map(width => [`opening-in-parts-${width}`, () => checkOpeningInParts(width)]),
     ['held-pages', checkHeld]]
   const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   const checks = { public: publicChecks, app: appChecks }
@@ -624,6 +645,16 @@ async function checkReading(from, name, paths, width, late = false) {
     if (seen.moving) fail(where, `${seen.moving} animations run with reduced motion`)
     if (seen.lost.length) fail(where, `links to places that are not on it: ${seen.lost.join(', ')}`)
     await axe(where)
+    for (const error of cdp.takeErrors()) if (path !== '/missing' || !error.includes('404')) fail(where, error)
+  }
+}
+
+async function checkOpeningInParts(width) {
+  for (const [from, name, path] of [[formerOrigin, 'the former page ', '/'], ...['/', '/privacy', '/missing', ...PRODUCT_PATHS].map(path => [openOrigin, 'with every page published, ', path])]) {
+    const where = `${name}${path} at ${width}px with its opening in parts`
+    await cdp.open(`${from}${path}?parts`, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (shift.total > 0.001) fail(where, shiftMessage(shift))
     for (const error of cdp.takeErrors()) if (path !== '/missing' || !error.includes('404')) fail(where, error)
   }
 }
@@ -1498,7 +1529,7 @@ async function launch() {
       state.waiters.clear()
     }
     if (m.method === 'Fetch.requestPaused') state.fonts.hold(m.params.requestId)
-    if (m.method === 'Page.lifecycleEvent' && m.params.name === 'firstContentfulPaint' && m.params.frameId === state.page) state.fonts.release()
+    if (m.method === 'Page.lifecycleEvent' && m.params.name === 'firstContentfulPaint' && m.params.frameId === state.page) state.fonts.shown()
     if (m.method === 'Runtime.exceptionThrown') state.errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') state.errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
     if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') state.errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
@@ -1531,6 +1562,9 @@ async function launch() {
         clearTimeout(fonts.held.get(requestId))
         fonts.held.delete(requestId)
         tabSend('Fetch.continueRequest', { requestId }).catch(() => {})
+      },
+      shown() {
+        tabSend('Runtime.evaluate', { expression: PAINTED, awaitPromise: true }).catch(() => {}).then(fonts.release)
       },
       release() {
         fonts.painted = true
