@@ -38,17 +38,30 @@ export const AddInside: Story = {
   },
 }
 
+const unreached = page('/requirement/REQ-1', { now, beforeEach: () => {
+  standIn.reachable = false
+  return () => { standIn.reachable = true }
+} })
+
+async function addUnreached(canvasElement: HTMLElement) {
+  const tree = await treeIn(canvasElement)
+  await userEvent.click(await tree.findByRole('button', { name: 'Add a feature' }))
+  await waitFor(() => expect(screen.getByText('Legan can’t be reached, so it may not have been created')).toBeVisible())
+  await expect(made()).toHaveLength(0)
+  return tree
+}
+
 export const AddRefused: Story = {
-  ...page('/requirement/REQ-1', { now, beforeEach: () => {
-    standIn.reachable = false
-    return () => { standIn.reachable = true }
-  } }),
+  ...unreached,
+  name: 'Adding while Legan can’t be reached says that it may not have been created',
+  play: async ({ canvasElement }) => { await addUnreached(canvasElement) },
+}
+
+export const AddAgain: Story = {
+  ...unreached,
   name: 'Adding while Legan can’t be reached, then again',
   play: async ({ canvasElement }) => {
-    const tree = await treeIn(canvasElement)
-    await userEvent.click(await tree.findByRole('button', { name: 'Add a feature' }))
-    await waitFor(() => expect(screen.getByText('Legan can’t be reached, so it may not have been created')).toBeVisible())
-    await expect(made()).toHaveLength(0)
+    const tree = await addUnreached(canvasElement)
     standIn.reachable = true
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }))
     await expect(await tree.findByRole('treeitem', { name: /^Untitled requirement/ })).toBeVisible()

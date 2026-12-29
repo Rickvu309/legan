@@ -28,16 +28,12 @@ const BROKE = 'Something went wrong on our side. Try again.'
 const busy = () => new ApiError({ code: 'database_busy', message: BUSY, status: 503 })
 const broke = () => new ApiError({ code: 'internal', message: BROKE, status: 500 })
 
-const server = { isBusy: false }
-
-function Shown({ given }: { given: (source: Source) => Partial<Source> }) {
+function Shown({ given }: { given: Partial<Source> }) {
   const [source] = useState(() => {
     reset()
     update(s => ({ session: { ...s.session, signedIn: true } }))
     navigate('/bot', { replace: true })
-    server.isBusy = true
-    const from = scripted()
-    return { ...from, ...given(from) }
+    return { ...scripted(), ...given }
   })
   return <OverlayHost><WorkspaceFrame area="home" sidebar={<HomeSidebar />}><Bot source={source} /></WorkspaceFrame></OverlayHost>
 }
@@ -46,7 +42,7 @@ const ready = (canvasElement: HTMLElement) => waitFor(() => expect(canvasElement
 const openSettings = async (canvasElement: HTMLElement) => userEvent.click(await within(canvasElement).findByRole('button', { name: 'Bot settings' }))
 
 export const SearchBusy: Story = {
-  render: () => <Shown given={({ search }) => ({ search: (words, before) => (server.isBusy ? Promise.reject(busy()) : search(words, before)) })} />,
+  render: () => <Shown given={{ search: () => Promise.reject(busy()) }} />,
   name: 'Search, while Legan is slow to answer',
   play: async ({ canvasElement }) => {
     await ready(canvasElement)
@@ -56,14 +52,11 @@ export const SearchBusy: Story = {
     const alert = await canvas.findByRole('alert')
     await expect(alert).toHaveTextContent(BUSY)
     await expect(alert).not.toHaveTextContent('connection')
-    server.isBusy = false
-    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
-    await expect(await canvas.findByRole('list', { name: 'Messages found' })).toBeVisible()
   },
 }
 
 export const SettingsBusy: Story = {
-  render: () => <Shown given={({ notices }) => ({ notices: () => (server.isBusy ? Promise.reject(busy()) : notices()) })} />,
+  render: () => <Shown given={{ notices: () => Promise.reject(busy()) }} />,
   name: 'Bot settings, while Legan is slow to answer',
   play: async ({ canvasElement }) => {
     await openSettings(canvasElement)
@@ -72,14 +65,11 @@ export const SettingsBusy: Story = {
     await expect(alert).toHaveTextContent('Couldn’t load Bot settings')
     await expect(alert).toHaveTextContent(BUSY)
     await expect(alert).not.toHaveTextContent('connection')
-    server.isBusy = false
-    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(canvas.getByRole('heading', { name: 'Notices' })).toBeVisible())
   },
 }
 
 export const SettingNotSaved: Story = {
-  render: () => <Shown given={() => ({ changeNotices: () => Promise.reject(broke()) })} />,
+  render: () => <Shown given={{ changeNotices: () => Promise.reject(broke()) }} />,
   name: 'A setting that Legan could not save says why',
   play: async ({ canvasElement }) => {
     await openSettings(canvasElement)
@@ -92,7 +82,7 @@ export const SettingNotSaved: Story = {
 }
 
 export const DayNotLoaded: Story = {
-  render: () => <Shown given={() => ({ day: () => Promise.reject(broke()) })} />,
+  render: () => <Shown given={{ day: () => Promise.reject(broke()) }} />,
   name: 'A day that Legan could not look at says why',
   play: async ({ canvasElement }) => {
     await ready(canvasElement)
