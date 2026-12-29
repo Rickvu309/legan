@@ -24,5 +24,5 @@ export async function withGrok(t, { knownAgents = ['claude', 'codex', 'grok'], .
     return { queued, events: ctx.backend.events(queued.id) }
   }
   const start = options => ctx.start({ wall: through, wallProblem: stands, ...options })
-  return { ...ctx, start, startWithItsOwnWall: ctx.start, signIn, signedInAt, run, machine: () => ctx.backend.machines.get(ctx.config.machineId) }
+  return { ...ctx, start, signIn, signedInAt, run, machine: () => ctx.backend.machines.get(ctx.config.machineId) }
 }

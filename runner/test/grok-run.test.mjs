@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
 import { UNUSED_DAYS, grokHome, removeUnused } from '../grok-home.mjs'
+import { openGrokWall } from '../grok-wall.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeAgent } from './fake-agents.mjs'
 import { fakeGrok as account } from './fake-grok.mjs'
@@ -83,16 +84,13 @@ test('each start names the chosen model in its arguments and in its own home, an
 })
 
 test('where no wall can stand Grok Build doesn’t start, for a document, a conversation that goes on or a chat', UNIX, async t => {
-  const { dir, startWithItsOwnWall, run } = await withGrok(t)
-  const bin = join(dir, 'no-wall')
-  mkdirSync(bin)
-  for (const name of ['bwrap', 'sandbox-exec']) fakeAgent(bin, name, 'process.exit(1)')
-  withEnv(t, { PATH: `${bin}:${process.env.PATH}` })
-  startWithItsOwnWall()
+  const { dir, start, run } = await withGrok(t)
+  const state = { mac: false, sandboxState: async () => ({ problem: 'It is not there.', fix: ['install it'] }) }
+  start({ wall: options => openGrokWall(options, { state }) })
   for (const spec of [{ folder: 'w1' }, { folder: 'w2', resumeSessionId: OLD }, { mode: 'chat', folder: 'w3' }]) {
     const { events: [first, ...more] } = await run({ prompt: 'Write', ...spec })
     assert.deepEqual([first.type, first.reason, more], ['failed', 'sandbox_unavailable', []], spec.folder)
-    assert.match(first.error, /safety sandbox|Grok Build on a Mac\./)
+    assert.match(first.error, /safety sandbox.*It is not there/)
   }
   assert.equal(existsSync(join(dir, 'grok.calls')), false)
 })
