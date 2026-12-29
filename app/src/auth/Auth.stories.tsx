@@ -640,3 +640,37 @@ export const LogInAfterASecondLogout: Story = {
     await waitFor(() => expect(c.getByText(COPY.mayBeLeft)).toBeVisible())
   },
 }
+
+export const LogInCodeOffline: Story = {
+  name: 'Code, continue after reconnecting',
+  beforeEach: () => {
+    onTheWay.verify.mockReset().mockResolvedValueOnce(unreached).mockResolvedValue({ ok: false, status: 400, code: 'auth_code_invalid' })
+  },
+  render: () => <Login env={onTheWayEnv} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'linh@tranadvisory.example{Enter}')
+    const input = await c.findByRole('textbox', { name: 'Sign-in code' })
+    await userEvent.type(input, '123456')
+    await expect(await c.findByText(UNREACHABLE)).toBeVisible()
+    await expect(input).toHaveValue('123456')
+    await expect(c.getByRole('button', { name: 'Continue' })).toBeEnabled()
+    await expect(onTheWay.verify).toHaveBeenCalledTimes(1)
+  },
+}
+export const LogInCodeOfflineDark: Story = { ...LogInCodeOffline, ...dark, name: 'Code, continue after reconnecting, dark' }
+
+export const LogInCodeRetry: Story = {
+  ...LogInCodeOffline,
+  name: 'Code, one check on Continue',
+  play: async context => {
+    await LogInCodeOffline.play!(context)
+    const c = within(context.canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Continue' }))
+    await expect(await c.findByText(verifyMessage({ code: 'auth_code_invalid' }))).toBeVisible()
+    await expect(c.queryByRole('button', { name: 'Continue' })).toBeNull()
+    await userEvent.keyboard('{Enter}')
+    await expect(onTheWay.verify).toHaveBeenCalledTimes(2)
+    await expect(onTheWay.verify).toHaveBeenLastCalledWith({ email: 'linh@tranadvisory.example', code: '123456' }, 'once')
+  },
+}

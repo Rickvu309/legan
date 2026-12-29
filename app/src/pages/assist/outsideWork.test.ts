@@ -150,13 +150,13 @@ test('Run with Claude Code keeps the chosen agent on a computer with a different
   assert.deepEqual(pickFor({ pick: workPick(moved.runWith, 'grok', agents) }), { agent: 'claude', machine: 'other', model: null })
 })
 
-test('a temporary fallback on another computer leaves the chosen agent for the return trip', () => {
+test('another computer without the chosen agent keeps the choice, there and on the return trip', () => {
   const accounts = listed([account])
   const chosen = outsideWork('not_held', accounts)!.account!
   const pick = { agent: chosen.agent, source: chosen.source, model: null }
   const agents = ['codex', 'grok'] as const
   const moved = moveAccount(pick, 'other', agents, accounts, [account])
   assert.equal(moved.selected, null)
-  assert.equal(workPick(moved.runWith, 'grok', agents)?.agent, 'codex')
+  assert.equal(workPick(moved.runWith, 'grok', agents)?.agent, 'claude')
   assert.equal(workPick(moveWork(moved.runWith, desk.id), 'grok', ['claude', 'grok'])?.agent, 'claude')
 })

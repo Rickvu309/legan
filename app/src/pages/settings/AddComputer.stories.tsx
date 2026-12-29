@@ -114,6 +114,16 @@ const openDialog = async () => {
 const COPY = /^Copy command: /
 const join = (computer: Computer) => update(state => ({ computers: [...state.computers!, computer] }))
 
+export const AddComputerWithLinux: Story = {
+  ...computersPage([STUDIO, { ...UBUNTU, name: 'Linux desktop', runnerVersion: '0.3.0', agents: [...ready, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }]),
+  name: 'Add computer says where Grok Build runs',
+  decorators: [opened(), ...pairing(), onMac],
+  play: async () => {
+    const { box } = await openDialog()
+    await expect(box).toHaveAccessibleDescription('Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
+  },
+}
+
 export const AddComputerWaiting: Story = {
   ...computersPage([]),
   name: 'Add computer, waiting for a computer',
@@ -364,3 +374,29 @@ export const AddComputerCopiedResets: Story = {
   decorators: [opened(), ...pairing(), onMac],
   play: copies,
 }
+
+let refreshes = 0
+export const AddComputerRetryRefresh: Story = {
+  ...computersPage([]),
+  name: 'Add computer, try again after the command expires',
+  decorators: [opened(), ...pairing(async () => {
+    if (++refreshes === 2) throw new Error('Legan can’t be reached right now.')
+    return refreshes === 1 ? code(400, 'STALE234') : code(600_000, 'FRESH234')
+  }), onMac],
+  beforeEach: () => {
+    refreshes = 0
+    const wait = window.setTimeout
+    window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => wait(run, ms === 600_000 && refreshes === 1 ? 400 : ms, ...rest)) as typeof window.setTimeout
+    return () => { window.setTimeout = wait }
+  },
+  play: async () => {
+    const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
+    const retry = await dialog.findByRole('button', { name: 'Try again' }, { timeout: 3000 })
+    await expect(dialog.queryByRole('button', { name: COPY })).toBeNull()
+    await expect(dialog.queryByText(/Getting a fresh command/)).toBeNull()
+    await userEvent.click(retry)
+    await expect(await dialog.findByText(/LEGAN_CODE=FRESH234 bash/)).toBeVisible()
+    await expect(refreshes).toBe(3)
+  },
+}
+export const AddComputerRetryRefreshDark: Story = { ...AddComputerRetryRefresh, name: 'Add computer, try again after the command expires, dark', globals: { theme: 'dark' } }

@@ -4,6 +4,7 @@ layer: platform
 public: [accounts.ts, accountStates.ts]
 dependencies:
   - app/src/lib
+  - app/src/lib#testing
   - app/src/lib/hubs
   - app/src/lib/timePassed
 max_public_names: 14

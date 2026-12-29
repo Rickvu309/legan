@@ -44,6 +44,7 @@ type ModelChipProps = {
   runs: ReturnType<typeof modelOf>
   target: Parameters<typeof modelsOf>[0]
   offered: boolean
+  away?: AgentId | null
   uses?: WillUse | null
   usual: { chip: string; name: string }
   onPick: (agent: AgentId, model: string, mark: ByHand) => void
@@ -74,7 +75,7 @@ export function DockChip({ label, icon, lead, aria, items, width = 240, search, 
 
 const why = (header: string, action: MenuItem): MenuItem[] => [{ header }, action]
 
-export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen, agentIds, runsWith, runs, target, offered, uses = null, usual, onPick, onAdd, measureChecking }: ModelChipProps) {
+export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen, agentIds, runsWith, runs, target, offered, away = null, uses = null, usual, onPick, onAdd, measureChecking }: ModelChipProps) {
   if (chat) return (
     <DockChip lead={<ModelLogo model={chatModel} />} label={modelShortName(chatModel) ?? chatModel!} aria={`Model: ${chatModel}`} width={220}
       items={MODELS.map(m => ({ id: m, label: m, iconNode: <ModelLogo model={m} />, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
@@ -95,16 +96,17 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
     <DockChip icon="asModel" label="No agent ready" aria="Model: no agent ready"
       items={why('Legan can’t work on this computer yet.', { id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd })} />
   )
+  const unready = away === runsWith ? `${AGENTS[runsWith].label} not ready` : null
   const items = [...usesHeader(uses), ...agentIds.flatMap(id => [
-    { header: AGENTS[id].label },
+    { header: id === away ? `${AGENTS[id].label}, not ready` : AGENTS[id].label },
     ...modelRows(target, id, runsWith, runs).map(m => ({
       id: `${id}-${m.value}`, label: m.label, disabled: !knowsAgent(id), iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: runsWith === id && runs.value === m.value,
       onSelect: () => beforePick(null, () => onPick(id, m.value, byHand(id)), { agent: id }),
     })),
-  ]), ...(needsSetup(agentIds) ? [{ id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd }] : [])]
+  ]), ...(needsSetup(agentIds.filter(id => id !== away)) ? [{ id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd }] : [])]
   return (
-    <DockChip lead={<ModelLogo model={offered ? runs.value : usual.name} agent={runsWith} />} label={offered ? runs.short ?? modelShortName(runs.value) ?? runs.label : usual.chip}
-      aria={`Model: ${offered ? runs.label : usual.name}`} items={items} />
+    <DockChip lead={<ModelLogo model={offered ? runs.value : usual.name} agent={runsWith} />} label={unready ?? (offered ? runs.short ?? modelShortName(runs.value) ?? runs.label : usual.chip)}
+      aria={`Model: ${unready ?? (offered ? runs.label : usual.name)}`} items={items} />
   )
 }
 
@@ -127,5 +129,5 @@ export function PickModelChip({ onPick, ...asked }: AskedPick & { onPick: ModelC
   const { found, own } = useAsked(asked)
   const choice = choiceOn(only ? { ...found, target: { ...found.target, agent: only }, agentIds: found.agentIds.filter(id => id === only) } : found, own)
   const onAdd = () => (actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK))
-  return <ModelChip {...choice} uses={found.uses} onPick={onPick} onAdd={onAdd} />
+  return <ModelChip {...choice} away={found.away} uses={found.uses} onPick={onPick} onAdd={onAdd} />
 }

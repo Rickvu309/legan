@@ -183,7 +183,7 @@ function summary(rows: readonly ReadyRow[], mayBuild: boolean): string {
   return rows.every(one => one.state === 'good') ? 'Everything is set up.' : 'You can build.'
 }
 
-export function readinessOf(asked: Asked, mayBuild = true): Readiness {
+function details(asked: Asked, mayBuild: boolean): Readiness {
   const { facts, repository, state: { computer, price } } = asked
   const none = !facts.computers.length
   if (facts.failed && !none) return { rows: WAITING(FIVE, 'Not known', 'unknown'), says: explain('unchecked').says, note: null }
@@ -201,4 +201,10 @@ export function readinessOf(asked: Asked, mayBuild = true): Readiness {
     ...sandboxRow(asked),
   ]
   return { rows, says: summary(rows, mayBuild), note: [price, GITHUB_NOTE[rows.find(one => one.id === 'github')?.value ?? '']].filter(Boolean).join(' ') || null }
+}
+
+export function readinessOf(asked: Asked, mayBuild: boolean | null) {
+  const setup = details(asked, mayBuild !== false)
+  const ready = mayBuild && !asked.state.blocked && setup.rows.every(one => one.state === 'good')
+  return { ...setup, title: ready ? 'Ready to build' : 'Build setup' }
 }

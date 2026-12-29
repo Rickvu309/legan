@@ -45,11 +45,11 @@ test('new work gets Grok Build only when a person chose it for the work or made 
   assert.equal(runModel({ ...found('grok', desk('claude', 'grok')) }).agent, 'grok')
 })
 
-test('work whose agent is gone from the computer does not go on with Grok Build', () => {
+test('work whose agent is gone from the computer keeps its agent and does not go on with Grok Build', () => {
   const { target, agentIds } = found('claude', desk('grok'))
   const issueSession = { agent: 'codex' as const, runs: [{ agent: 'codex' as const, model: 'gpt-6-luna', startedAt: '2026-12-24T10:00:00.000Z' }] }
-  assert.equal(runModel({ target, agentIds, issueSession }).agent, 'claude')
-  assert.equal(runModel({ target, agentIds, pick: { agent: 'codex' } }).agent, 'claude')
+  assert.equal(runModel({ target, agentIds, issueSession }).agent, 'codex')
+  assert.equal(runModel({ target, agentIds, pick: { agent: 'codex' } }).agent, 'codex')
 })
 
 test('the model menu does not fill in Grok Build, and keeps it to choose', () => {

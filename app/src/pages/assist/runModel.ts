@@ -1,8 +1,8 @@
-import { firstAble, knowsAgent, mayPick, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
+import { agentOf, firstAble, knowsAgent, mayPick, modelName, modelOf, modelShortName, modelsOf } from '../../lib/agent/computer.ts'
 import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
 import { latestRun } from '../../lib/agent/agentSession.ts'
-import { NEW_WORK, byHandAt, pickedHere, startPick, type ByHand, type Touched } from './pick.ts'
+import { NEW_WORK, byHandAt, modelStill, pickedHere, startPick, type ByHand, type Touched } from './pick.ts'
 import type { AgentAccount, AgentId, AgentRun, AgentSession, Issue, SessionRun, SourcePick, ThisComputer, WorkRunWith } from '../../../../shared/index.ts'
 
 type ModelPick = { agent?: string | undefined; model?: string | null | undefined; machine?: string | null | undefined }
@@ -44,6 +44,9 @@ export function modelRan(run: Partial<Pick<SessionRun, 'agent' | 'model' | 'reas
   return modelName(run.model, run.agent) ?? (isHubSource(source) || isAddress(source) ? run.model : null)
 }
 
+const keptAway = (target: Target, agent: AgentId, value: string | null | undefined): string | null =>
+  knowsAgent(agent) && value !== 'default' && agentOf(target, agent).state !== 'ready' ? modelStill(target, agent, value) : null
+
 export function runModel({ target = {}, agentIds = [], session = null, record = null, issue = null, issueSession = null, pick = null }: RunModelInput): RunModelChoice {
   const listed = (id: string | undefined): id is AgentId => agentIds.some(a => a === id) || (!!id && !knowsAgent(id))
   const fallback = [target.agent].find(listed) ?? agentThere(agentIds, target.agent)
@@ -52,7 +55,7 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
     if (!knowsAgent(agent)) return value === 'default' ? null : value
     const models = modelsOf(target, agent)
     const short = modelShortName(value, agent)
-    return (models.find(m => m.value === value) ?? models.find(m => m.short === short))?.value ?? null
+    return (models.find(m => m.value === value) ?? models.find(m => m.short === short))?.value ?? keptAway(target, agent, value)
   }
   const usual = (agent: AgentId): string | null => known(agent, modelOf(target, agent).value)
   const kept = (agent: AgentId, ran: ModelSession): string | null =>
@@ -66,7 +69,7 @@ export function runModel({ target = {}, agentIds = [], session = null, record = 
   const picked = newerBuild(issue, last)
   const used: ModelPick | null | undefined = picked ?? (last && { agent: last.agent ?? issueSession!.agent })
   const wanted = used ?? pick
-  const agent = listed(wanted?.agent) ? wanted.agent : fallback
+  const agent = (wanted?.agent as AgentId | undefined) ?? fallback
   const from = wanted?.agent !== agent ? 'computer' : picked ? 'build' : used ? 'issue' : 'work'
   const model = from === 'issue' ? kept(agent, issueSession!) : (wanted?.agent === agent ? known(agent, wanted.model) : null) ?? usual(agent)
   const mark = from === 'build' ? byHandAt(issue!.id, agent) : from === 'work' ? byHandAt(NEW_WORK, agent) : {}
@@ -81,14 +84,21 @@ export const touched = ({ agent, model, from, chosen }: RunModelChoice, picked: 
 type Target = NonNullable<RunModelInput['target']>
 type Runs = ReturnType<typeof modelOf>
 
+function keptModel(target: Target, agent: AgentId, model: string | null | undefined): Runs | null {
+  const value = keptAway(target, agent, model)
+  if (!value) return null
+  const label = modelName(value, agent) ?? value
+  return { value, short: modelShortName(value, agent) ?? label, label, description: '' }
+}
+
 export const chosenModel = (target: Target, agent: AgentId, model: string | null | undefined): Runs =>
-  modelsOf(target, agent).find(m => m.value === model) ?? modelOf(!knowsAgent(agent) && model ? { ...target, models: { ...target.models, [agent]: model } } : target, agent)
+  modelsOf(target, agent).find(m => m.value === model) ?? keptModel(target, agent, model) ?? modelOf(!knowsAgent(agent) && model ? { ...target, models: { ...target.models, [agent]: model } } : target, agent)
 
 export const modelRows = (target: Target, id: AgentId, agent: AgentId, runs: Runs): Runs[] => (knowsAgent(id) ? modelsOf(target, id) : [id === agent ? runs : modelOf(target, id)])
 
 export function sentModel({ target, agentIds }: { target: Target; agentIds: readonly AgentId[] }, agent: AgentId, runs: Runs): string | null {
   if (!knowsAgent(agent)) return runs.value === 'default' ? null : runs.value
-  return agentIds.includes(agent) && modelsOf(target, agent).some(m => m.value === runs.value) ? runs.value : null
+  return agentIds.includes(agent) && (modelsOf(target, agent).some(m => m.value === runs.value) || keptAway(target, agent, runs.value)) ? runs.value : null
 }
 
 export function onComputer(there: readonly AgentId[], choice: { agent: AgentId; model: string | null }): { agent: AgentId; model: string | null } {
@@ -112,7 +122,7 @@ export function workPick(saved: WorkRunWith | undefined, usual: AgentId, there: 
   const { agent, model, machine } = saved
   if (keepsAgent(saved)) {
     const choice = { agent: agent as AgentId, model }
-    return machine ? { ...onComputer(there, choice), machine } : choice
+    return machine ? { ...choice, machine } : choice
   }
   if (!machine) return null
   return { ...onComputer(there, { agent: usual, model: usualModel }), machine }
