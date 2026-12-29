@@ -103,6 +103,24 @@ export const KeyboardEdge: Story = {
   },
 }
 
+export const KeyboardEdgeWithoutSearch: Story = {
+  name: 'Without a search field the outline is on the menu until a row is chosen, then on the row alone',
+  args: { search: false },
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole('button', { name: 'Change status' }).focus()
+    await userEvent.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Change status' })
+    await expect(menu).toHaveFocus()
+    await expect(menu).not.toHaveAttribute('aria-activedescendant')
+    await expect(getComputedStyle(menu).outlineStyle, 'no row is chosen, so the menu has the outline').toBe('solid')
+    await userEvent.keyboard('{ArrowDown}')
+    const row = screen.getByRole('menuitemradio', { name: /^Triage/ })
+    await expect(menu).toHaveAttribute('aria-activedescendant', row.id)
+    await expect(getComputedStyle(row).outlineStyle, 'the chosen row has the outline').toBe('solid')
+    await expect(getComputedStyle(menu).outlineStyle, 'the menu around it has none').toBe('none')
+  },
+}
+
 export const FilterAndChoose: Story = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Change status' }))
