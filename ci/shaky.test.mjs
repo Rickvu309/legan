@@ -154,7 +154,7 @@ test('what a test compared stands as code in the public list and in the notes, s
   const at = '2026-12-28T20:42:00.000Z'
   const entries = { 'server mail': { lane: 'server', name: 'mail', times: [{ at, url: 'https://github.com/o/r/actions/runs/7', pr: null, own: false, error }] } }
   const shown = "`Error: (a.test.mjs:3) '@someone' !== '#12 <b>hi</b> 'code' a|b'`"
-  assert.equal(render({ entries, seen: {} }).split('\n').find(line => line.startsWith('| `mail`')).split(' UTC | ')[1], `[run](https://github.com/o/r/actions/runs/7) | ${shown.replace('|', '\\|')} |`)
+  assert.equal(render({ entries, seen: {} }).split('\n').find(line => line.startsWith('| `mail`')).split(' UTC | ')[1], `[run](https://github.com/o/r/actions/runs/7) | \`Error: (a.test.mjs:3) '@someone' !== '#12 <b>hi</b> 'code' a\\|b'\` |`)
   for (const changed of [['server/a.test.mjs'], ['docs/a.md']]) {
     const { notes } = shakyReport(judge([{ lane: 'server', name: 'mail', files: ['server/a.test.mjs'], error }], { event: 'pull_request', changed }))
     assert.ok(notes[0].endsWith(`First failure: ${shown}`), notes[0])
