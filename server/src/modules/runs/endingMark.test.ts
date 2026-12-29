@@ -232,13 +232,13 @@ test('an ending that comes late keeps its mark and never lowers one that is ther
   assert.equal(await late(NO, UNKNOWN, ENDINGS[0]!), UNKNOWN)
 })
 
-test('the runs that are stored before the new column stay as they are and have no mark', async t => {
+test('runs written before web tracking or by the earlier server have no mark and no recorded reassignment', async t => {
   const platform = await testPlatform()
   t.after(() => platform.close())
   const all = new URL('./migrations/', import.meta.url)
   const dir = mkdtempSync(join(tmpdir(), 'legan-runs-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
-  cpSync(all, dir, { recursive: true, filter: from => !(from.endsWith('.sql') && HIDDEN.test(readFileSync(from, 'utf8'))) })
+  cpSync(all, dir, { recursive: true, filter: from => !(from.endsWith('.sql') && /used_web|given_again/i.test(readFileSync(from, 'utf8'))) })
   await migrate(platform.db, [{ name: 'runs', migrations: pathToFileURL(`${dir}/`) }])
   const insert = (ids: string[]) => platform.db.query(
     `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at)
@@ -249,7 +249,8 @@ test('the runs that are stored before the new column stay as they are and have n
   const rows = async () => (await platform.db.query<Record<string, unknown>>("select * from runs_runs where id like 'old%' order by id")).rows
   const before = await rows()
   await migrate(platform.db, [{ name: 'runs', migrations: all }])
-  assert.deepEqual(await rows(), before.map(row => ({ ...row, used_web: null })))
+  assert.deepEqual(await rows(), before.map(row => ({ ...row, used_web: null, given_again: false })))
   await insert(['new-1'])
-  assert.equal(await markOf({ platform }, 'new-1'), null, 'a server that does not know the column can still write')
+  const defaults = await platform.db.query('select used_web, given_again from runs_runs where id = $1', ['new-1'])
+  assert.deepEqual(defaults.rows, [{ used_web: null, given_again: false }])
 })

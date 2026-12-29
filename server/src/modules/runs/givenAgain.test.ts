@@ -140,3 +140,12 @@ test('a run that went lost and comes back was given out once and keeps its mark'
   assert.equal(await s.state(run.id), 'done')
   assert.deepEqual(await s.kept(run.id), [false, NO])
 })
+
+test('an update of the result text preserves web use and reassignment', async () => {
+  const s = await desk()
+  const run = await toAnother(s)
+  await ends(s, run, YES)
+  const updated = await s.platform.db.query('update runs_runs set result_text = $2 where id = $1', [run.id, 'The report is ready.'])
+  assert.equal(updated.rowCount, 1)
+  assert.deepEqual(await s.kept(run.id), [true, YES])
+})
