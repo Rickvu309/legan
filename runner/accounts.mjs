@@ -404,7 +404,10 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const left = {}
   const unsure = new Set()
   const watches = new Set()
-  const certain = async (some, signal) => { while (!signal?.aborted && [...some].some(watch => watch.doubts())) await sleep(STEADY_MS, null, { signal }).catch(() => {}) }
+  const certain = async (some, signal) => {
+    const waits = () => !signal?.aborted && [...some].some(watch => watch.doubts())
+    while (waits()) await sleep(STEADY_MS, null, { signal }).catch(() => {})
+  }
   const tidied = grokTidied(home.grok)
   let looked = grokLook()
   let healthy = null
