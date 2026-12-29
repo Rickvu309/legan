@@ -2517,6 +2517,9 @@ export const DeckChartValueNotANumber: Story = {
     await userEvent.type(value(2), '4500')
     await expect(data.queryByRole('alert')).toBeNull()
     await expect(series()).toEqual([['April', 6200], ['March', 4500]])
+    await userEvent.clear(value(2))
+    await userEvent.type(value(2), '$4,500')
+    await waitFor(() => expect(data.getByRole('alert')).toBeVisible())
   },
 }
 const oneSlideDeck = (slide: Partial<Slide>) => () => {
@@ -2539,6 +2542,10 @@ export const DeckPasteList: Story = {
     await userEvent.click(c.getByRole('textbox', { name: 'Point 2' }))
     await userEvent.paste('Rent')
     await waitFor(() => expect(onlySlide().body, 'one line pastes as text').toBe('Before June\nRent'))
+    await userEvent.clear(c.getByRole('textbox', { name: 'Point 2' }))
+    await userEvent.paste('Rent\nBeans\nTwo people')
+    await waitFor(() => expect(onlySlide().body).toBe('Before June\nRent\nBeans\nTwo people'))
+    await waitFor(() => expect(screen.getByText('Pasted 3 points')).toBeVisible())
   },
 }
 export const DeckPasteCells: Story = {
@@ -2552,12 +2559,21 @@ export const DeckPasteCells: Story = {
     await userEvent.type(c.getByRole('textbox', { name: 'Row 1, Plan' }), '5')
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(onlySlide().table, 'what was typed since stays').toEqual({ columns: ['Item', 'Plan'], rows: [['Cups', '105'], ['', '']] }))
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 2, Item' }))
+    await userEvent.paste('Rent\t3000\nBeans\t800')
+    await waitFor(() => expect(onlySlide().table!.rows).toEqual([['Cups', '105'], ['Rent', '3000'], ['Beans', '800']]))
+    await waitFor(() => expect(screen.getByText('Pasted 4 cells')).toBeVisible())
   },
 }
 const manyPoints = (count: number) => oneSlideDeck({ layout: 'action', title: 'What to check before we open', body: Array.from({ length: count }, (_, i) => `Check ${i + 1}`).join('\n') })
 const pointsOutside = (slide: Element) => {
   const foot = slide.querySelector('.dk-slide-foot')!.getBoundingClientRect().top
   return [...slide.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility !== 'hidden' && li.getBoundingClientRect().bottom > foot + 1).length
+}
+const smaller = (list: HTMLElement) => {
+  const scale = list.style.getPropertyValue('--dk-points-scale')
+  expect(scale, 'the points have a size of their own').not.toBe('')
+  expect(Number(scale), 'the points are smaller').toBeLessThan(1)
 }
 const pointsScale = (slide: Element) => slide.querySelector<HTMLElement>('.dk-slide-bullets')!.style.getPropertyValue('--dk-points-scale')
 export const DeckManyPointsPresented: Story = {
@@ -2566,7 +2582,7 @@ export const DeckManyPointsPresented: Story = {
     const c = within(canvasElement)
     await c.findByRole('textbox', { name: 'Point 12' })
     const edited = canvasElement.querySelector('.dk-canvas .dk-slide')!, small = canvasElement.querySelector('.dk-thumb .dk-slide')!
-    await waitFor(() => expect(Number(pointsScale(edited))).toBeLessThan(1))
+    await waitFor(() => smaller(edited.querySelector<HTMLElement>('.dk-slide-bullets')!))
     await expect([pointsOutside(edited), pointsOutside(small)]).toEqual([0, 0])
     await userEvent.click(c.getByRole('button', { name: 'Present' }))
     const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
@@ -2587,7 +2603,9 @@ export const DeckPointsInOneColumn: Story = {
     const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
     for (const slide of [canvasElement.querySelector('.dk-canvas .dk-slide')!, shown]) {
       const [full, short] = [...slide.querySelectorAll<HTMLElement>('.dk-slide-bullets')] as [HTMLElement, HTMLElement]
-      await waitFor(() => expect(Number(full.style.getPropertyValue('--dk-points-scale'))).toBeLessThan(1))
+      await waitFor(() => smaller(full))
+      const [size, usual] = [full, short].map(list => parseFloat(getComputedStyle(list).fontSize)) as [number, number]
+      await expect(size, 'the full column is drawn in smaller text than the short one').toBeLessThan(usual)
       await expect(short.style.getPropertyValue('--dk-points-scale'), 'the short column keeps its size').toBe('')
       const foot = slide.querySelector('.dk-slide-foot')!.getBoundingClientRect().top
       for (const box of slide.querySelectorAll('.dk-slide-points')) await expect(box.getBoundingClientRect().bottom, 'a column ends above the slide number').toBeLessThanOrEqual(foot + 1)
@@ -2647,6 +2665,10 @@ export const DeckLayoutOfChartUndone: Story = {
     await userEvent.type(c.getByRole('textbox', { name: 'Slide title' }), ' by far')
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(slide()).toEqual({ ...before, title: before.title + ' by far' }))
+    await userEvent.click(c.getByRole('button', { name: 'Layout: Chart' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Two columns' }))
+    await waitFor(() => expect(slide().layout).toBe('twoColumn'))
+    await waitFor(() => expect(screen.getByText('Layout changed to Two columns')).toBeVisible())
   },
 }
 export const DeckPastePastTable: Story = {
@@ -2664,6 +2686,10 @@ export const DeckPastePastTable: Story = {
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(onlySlide().table!.columns).toHaveLength(49))
     await expect(c.queryByText(holds)).toBeNull()
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 1, C49' }))
+    await userEvent.paste('a\tb\tc')
+    await waitFor(() => expect(screen.getByText('1 cell didn’t fit')).toBeVisible())
+    await expect(c.getByText(holds)).toBeVisible()
   },
 }
 
