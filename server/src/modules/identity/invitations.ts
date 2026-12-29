@@ -38,7 +38,7 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
      delete from identity_invitations where id in (select id from old)`, [new Date(clock.now().getTime() - 30 * DAY)],
   )).rowCount
 
-  let inviterName: Name = async () => null
+  let inviterName: Name | undefined
   const openInvitations = ({ workspace, person }: Reader) => db.tx(async tx => {
     const [member] = (await tx.query<Person>('select role from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])).rows
     if (!member || member.role === 'Guest') throw new HttpError(404, 'not_found', 'Nothing is here.')
@@ -50,7 +50,7 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
     const names = new Map<AccountId, string | null>()
     const open = []
     for (const one of rows) {
-      if (one.inviter && !names.has(one.inviter)) names.set(one.inviter, await inviterName(tx, { workspace, person: one.inviter }))
+      if (one.inviter && inviterName && !names.has(one.inviter)) names.set(one.inviter, await inviterName(tx, { workspace, person: one.inviter }))
       open.push({
         id: one.id, address: one.email, role: one.role, inviter: one.inviter ? names.get(one.inviter) ?? null : null,
         sent: one.sent_at.toISOString(), ends: one.expires_at.toISOString(),
@@ -126,12 +126,12 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
          join identity_members m on m.account_id = i.account_id and m.person_id = i.inviter
          where a.id = $1 and i.ended_at is null and i.expires_at > $2 and m.role in ('Admin','Owner') order by i.id`, [person, clock.now()],
       )
-      const invitations = []
+      const received = []
       for (const one of rows) {
         const inviter = one.inviter ? await name(tx, { workspace: one.account_id, person: one.inviter }) : null
-        invitations.push({ id: one.id, workspace: one.name, role: one.role, inviter })
+        received.push({ id: one.id, workspace: one.name, role: one.role, inviter })
       }
-      return invitations
+      return received
     })
 
     return {
