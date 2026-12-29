@@ -149,6 +149,7 @@ type Actions = {
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
   IssueForm?: ComponentType<Record<string, unknown>> | null
   teamItems?: ((team: Team) => MenuItems) | null
+  TeamDoor?: ComponentType<{ id: string | undefined; children: ReactNode }> | null
   joinTeam?: ((team: Team) => void) | null
   toggleTeamFavorite?: ((team: Team) => void) | null
   help?: (() => void) | null

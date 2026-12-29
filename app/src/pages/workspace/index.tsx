@@ -26,12 +26,14 @@ function DocPage(props: RouteProps) {
   return <DocPageBase key={documentId} documentId={documentId} {...props} />
 }
 
-function TeamProjects({ params, path, query }: RouteProps) {
+function OpenProjects({ params, path, query }: RouteProps) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
   const wait = useWait(params.id, !!team)
   if (!team) { const NotFound = actions.NotFound!; return wait ?? <NotFound path={path} /> }
   return <Projects key={team.id} path={path} query={query} team={team} />
 }
+
+const TeamProjects = (props: RouteProps) => { const TeamDoor = actions.TeamDoor!; return <TeamDoor id={props.params.id}><OpenProjects {...props} /></TeamDoor> }
 
 actions.projectFiles = { upload: uploadFiles, dismiss: dismissUpload, resume: resumeUploads }
 actions.workspaceMenu = workspaceMenu
