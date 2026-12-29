@@ -1,2 +1,3 @@
 @import "./design-system.css";
 @import "./docs.css";
+@import "./print.css" print;

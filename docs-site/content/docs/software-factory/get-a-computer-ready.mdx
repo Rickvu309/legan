@@ -9,7 +9,7 @@ Builds run on a Mac or a Linux computer you own. You allow three things on that 
 ## Before you start
 
 - [Install the runner](/your-computer/install) on the computer. It has to be macOS or Linux.
-- Have the repository on it as a normal, full clone, with a remote you can fetch from.
+- Have the repository on it as a normal, full clone, with a remote you can fetch from. Legan can't build a repository with submodules or with files in Git LFS yet.
 - Set your name and email in Git. Each build is saved as a commit by you.
 
 The commands on this page start with `~/.legan/bin/legan`, which is where the runner keeps its command. If `~/.local/bin` is on your PATH, `legan` on its own works too, once you have run one of these commands.
@@ -81,7 +81,7 @@ Your checks don't see the environment variables of the computer, apart from [a s
 ~/.legan/bin/legan repo add . --check "npm test" --env DATABASE_HOST
 ```
 
-Give only the name. The value comes from the environment that the Legan runner starts in, which can differ from the one in your terminal. Legan refuses names that look like a password, key or token.
+Give only the name. The value comes from the environment that the Legan runner starts in, which can differ from the one in your terminal. Legan refuses names that look like a password, key or token, and names of addresses that often hold one, such as `DATABASE_URL`.
 
 Adding the repository again keeps the names. To take them all off, use `--env ""`.
 
@@ -146,9 +146,9 @@ If another person's account takes the place of yours on the computer, Legan asks
 
 ## Try the checks before you build
 
-Find out whether your checks pass on a computer before you spend a build on it. In the Factory, open **Settings**, **General**, find the repository, and select **Try the checks**. The same button is on a work order before its first build.
+Find out whether your checks pass on a computer before you spend a build on it. In the Factory, open **Settings**, **General**, find the repository, and select **Try the checks**. The same button is on a work order before its first build. It shows once the repository has a check, and it stays grey until building is open for your account.
 
-Legan gets the newest commit of the default branch, installs the packages, and runs every check in the sandbox. No agent starts, no branch is made, and nothing is billed to your agent account. You see each check with its output, the commit it ran on, and the time.
+Legan gets the newest commit of the default branch, installs the packages, and runs every check in the sandbox. No agent starts, no branch is made, and nothing is billed to your agent account. You see each check with its output, the commit it ran on, and the time. **Stop** ends it early. Afterwards the button says **Try again**.
 
 | It says | What to do |
 | --- | --- |

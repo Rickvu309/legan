@@ -10,7 +10,7 @@ A build is one try at a work order. Legan calls it an attempt. The agent works i
 
 <Steps>
 <Step title="Check Build with">
-At the side of the work order, **Build with** shows the computer, the account and the model. Legan fills in the ones you used last for this repository, or the only one you have. Select one to change it. Choices that can't be used say why.
+At the side of the work order, **Build with** shows the computer, the account and the model. Legan fills in what this work order used last. For a new one, it takes the account that **Router** has for **Builds**, or else your default agent, on a computer that has the repository. If Legan can't tell which one you want, you choose it. Select one to change it. Choices that can't be used say why.
 </Step>
 <Step title="Select Build">
 The line under the button says where the attempt starts. If something is missing, the line says what, and how to fix it. If the work order waits for another one whose pull request isn't merged yet, Legan asks once more before it starts.
@@ -32,7 +32,8 @@ After you press **Build**, you can close the page. A work order that waits for a
 | **Waiting for WO-12 to be merged** | Merge that pull request. It starts soon after, if the computer that delivered WO-12 is online. If it doesn't start, select **Check GitHub** on WO-12 |
 | **Legan no longer checks if WO-12 is merged** | Open WO-12 and select **Check GitHub**. If the computer that delivered it was removed, merge the pull request, then select **Build anyway…** in the row's menu |
 | **The pull request of WO-12 was closed without a merge** | Select **Build anyway…** or **Take out of the line** in the row's menu |
-| **3 results wait for your review** | Review them. The line goes on when fewer results wait |
+| **WO-12 was canceled without a merge**, **WO-12 was archived without a merge** or **A work order it waits for was deleted** | The same |
+| **3 results wait for your review** | Review them. [Builds that are still going count too](#results-waiting-for-your-review) |
 | **Starts when a build of this project is reviewed** | Nothing yet. Review a build when it finishes |
 | Another reason | Do what it says. Legan tries again by itself, unless the row asks you to press **Build** again |
 
@@ -40,7 +41,11 @@ After you press **Build**, you can close the page. A work order that waits for a
 
 ### Results waiting for your review
 
-When 3 results wait for your review, work orders in line don't start, and Legan asks before you build more from the list. **Build** on a work order's own page doesn't ask. To change the number, open **Settings** in the project's Factory and set **Results waiting for review**, from 1 to 20.
+When 3 results wait for your review, work orders in line don't start, and Legan asks before you build more from the list. **Build** on a work order's own page doesn't ask.
+
+For the line, a build that is still going counts as a result too. With 1 result waiting and 2 builds going, the next work order stays in line. It starts after you review a result, or when a build ends without one.
+
+To change the number, open **Settings** in the project's Factory and set **Results waiting for review**, from 1 to 20.
 
 ## Watch it
 

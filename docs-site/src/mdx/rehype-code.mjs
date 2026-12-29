@@ -82,10 +82,14 @@ export function highlightLines(hl, code, language) {
 export function rehypeCode({ warn = message => console.warn('warning: ' + message) } = {}) {
   return async (tree, file) => {
     const hl = await getHighlighter()
-    const visit = node => {
+    const visit = (node, inTable = false) => {
       for (const child of node.children ?? []) {
         if (child.type === 'element' && child.tagName === 'pre' && child.children?.[0]?.tagName === 'code') transform(child, file)
-        else visit(child)
+        else if (inTable && child.tagName === 'code') {
+          child.children = textOf(child).split(/( +)/).map(value => value.startsWith(' ')
+            ? { type: 'text', value }
+            : { type: 'element', tagName: 'span', properties: {}, children: [{ type: 'text', value }] })
+        } else visit(child, inTable || child.tagName === 'table')
       }
     }
     const transform = (pre, file) => {
