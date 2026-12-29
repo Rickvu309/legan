@@ -14,7 +14,7 @@ import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
 import { clearLeft, clearOwnRuns, removeUnused } from './grok-home.mjs'
 import { isBusy } from './in-use.mjs'
-import { openGrokWall } from './grok-wall.mjs'
+import { WALL_PROBLEMS, grokWallProblem, openGrokWall } from './grok-wall.mjs'
 import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { hubProblem, openHub } from './hub-job.mjs'
@@ -83,7 +83,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, quickAnswerMs = 1000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = openGrokWall, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = openGrokWall, wallProblem = grokWallProblem, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -95,12 +95,13 @@ export function createRunner({
   let woke = new AbortController()
   const journals = home.journals
   let agents = Array.isArray(state.agents) ? state.agents.map(agent => KNOWN_EVERYWHERE.includes(agent.id) ? agent : { ...agent, held: true }) : null
-  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), ...(grokMs && { grokMs }) })
+  const shut = async agent => AGENTS[agent].wall ? wallProblem() : null
+  const accounts = watchAccounts({ commands, home, me: api.me, log, clock, onChange: () => refreshPoll(), onKey: () => hideKeys(), open: agent => isKnown({ agent }), shut, ...(grokMs && { grokMs }) })
   const gathering = { open: false, turn: 0 }
   const copies = new Map()
   const fetched = new Map()
   const signedIn = async signal => {
-    const found = await Promise.all(Object.keys(AGENTS).filter(agent => isKnown({ agent })).map(async agent => ({ agent, now: await signedInNow(agent, { command: commands[agent], home, signal }) })))
+    const found = await Promise.all(Object.keys(AGENTS).filter(agent => isKnown({ agent })).map(async agent => ({ agent, now: await shut(agent) ? null : await signedInNow(agent, { command: commands[agent], home, signal }) })))
     return found.flatMap(({ agent, now }) => now ? [{ agent, ...now }] : [])
   }
   const host = createProxyHost({ home, api, signedIn, commands, log, killGraceMs, onChange: () => refreshPoll(), onEnded: (agent, error) => void accounts.ended(agent, error), hears: accounts.hears, ...network })
@@ -444,14 +445,24 @@ export function createRunner({
     dispatch(run, { type: 'fail', error, ...(run.job && { reason: outdated ? 'agent_outdated' : 'sandbox_unavailable' }) })
   }
 
-  function prepare(run) {
+  async function failWithoutWall(run) {
+    const found = await wallProblem()
     if (run.state !== 'claimed' || lifetime.signal.aborted) return
-    if (needsAgentHere(run) && agents.some(a => a.id === run.agent && !a.version)) return void openAgent(run.agent).then(() => prepare(run))
+    if (found) return dispatch(run, { type: 'fail', error: found.error, reason: found.reason })
+    await openAgent(run.agent)
+    prepare(run, true)
+  }
+
+  function prepare(run, askedWall = false) {
+    if (run.state !== 'claimed' || lifetime.signal.aborted) return
+    if (needsAgentHere(run) && agents.some(a => a.id === run.agent && !a.version)) return void openAgent(run.agent).then(() => prepare(run, askedWall))
     const wide = needsAgentHere(run) ? agentFolderProblem(run.agent, commands[run.agent]) : folderProblem()
     if (wide) return dispatch(run, { type: 'fail', error: wide.error, ...(run.job && { reason: wide.problem === 'own_folder' ? 'account_folder' : 'computer_folder' }) })
     if (!needsAgentHere(run)) return dispatch(run, { type: 'prepare' })
     if (!agents.some(a => a.id === run.agent)) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is not installed on this computer.`, reason: 'agent_missing' })
-    if (agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
+    const { wall } = AGENTS[run.agent]
+    if (wall && !askedWall && agents.some(a => a.id === run.agent && WALL_PROBLEMS.includes(a.problem))) return void failWithoutWall(run)
+    if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
       void probeNow()
@@ -1218,7 +1229,7 @@ export function createRunner({
     gathering.asked = asked.catch(() => {})
     let fresh
     try {
-      fresh = await probeAgents(commands, home.tasks, { open: agent => isKnown({ agent }) })
+      fresh = await probeAgents(commands, home.tasks, { open: agent => isKnown({ agent }), wallProblem })
     } catch (error) {
       release()
       throw error
@@ -1250,7 +1261,7 @@ export function createRunner({
 
   async function learnAgent(id) {
     void accounts.checkOne(id)
-    const found = await probeAgents({ [id]: commands[id] }, home.tasks, { whole: true }).catch(error => {
+    const found = await probeAgents({ [id]: commands[id] }, home.tasks, { whole: true, wallProblem }).catch(error => {
       log(`Couldn't check ${AGENTS[id].name} on this computer: ${error.message}`)
       return []
     })

@@ -388,7 +388,7 @@ export function keyCheck({ agent, signIn, source, hub, resumeSessionId }) {
   }
 }
 
-export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, open = () => true, clock = Date.now, ticks = () => performance.now(), grokMs = {} }) {
+export function watchAccounts({ commands, home, me = async () => ({}), log = () => {}, onChange = () => {}, onKey = () => {}, open = () => true, shut = async () => null, clock = Date.now, ticks = () => performance.now(), grokMs = {} }) {
   try { keyOf(home) } catch {}
   let key = savedSharedKey(home)
   let askedKey = -Infinity
@@ -472,6 +472,12 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
 
   async function readGrokNow(read) {
     await tidied
+    if (await shut('grok')) {
+      looked = grokLook()
+      healthy = null
+      unsure.add('grok')
+      return []
+    }
     const now = commands.grok ? grokStamp(commands.grok) : null
     if (now && healthy?.now === now) return healthy.found
     const found = await read(['grok'])
@@ -531,6 +537,8 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     },
     async problem(agent, sent, signal, { address = false, hold } = {}) {
       if (!sent && (agent !== 'grok' || address)) return null
+      const closed = await shut(agent)
+      if (closed) return { reason: closed.reason, error: closed.error }
       const seen = await readTwice(agent, { command: commands[agent], home, key, signal, grokMs })
       heed(agent, seen)
       if (agent === 'grok') {
@@ -594,9 +602,14 @@ const WORDS = {
 const planName = plan => (plan ? `, ${plan} plan` : '')
 const describe = account => `${account.label}${planName(account.plan)}`
 
-export async function account(home, [action, agent, ...options], { commands, print }) {
+export async function account(home, [action, agent, ...options], { commands, print, wallProblem }) {
   const known = Object.hasOwn(SIGN_IN, agent ?? '')
-  if (action === 'list' && !agent) return list(home, commands, print)
+  if (action === 'list' && !agent) return list(home, commands, print, wallProblem)
+  const shut = action === 'login' && known && await shutOut(agent, wallProblem)
+  if (shut) {
+    print(shut.error)
+    return 1
+  }
   if (action === 'login' && known) return login(home, agent, options, commands, print)
   if (action === 'disconnect' && known && !options.length) return disconnect(home, agent, print)
   print(usage(USAGE))
@@ -608,7 +621,9 @@ async function look(home, agent, command) {
   return { seen, account: seen.state === 'in' ? shown(follow(readKept(home)[agent], seen, markedAt(home))) : null }
 }
 
-async function list(home, commands, print) {
+const shutOut = async (agent, wallProblem = AGENTS[agent].wall) => AGENTS[agent].wall ? wallProblem() : null
+
+async function list(home, commands, print, wallProblem) {
   const config = home.readConfig()
   let connected = null
   if (config?.token) {
@@ -621,6 +636,11 @@ async function list(home, commands, print) {
   for (const agent of Object.keys(SIGN_IN)) {
     const { name } = AGENTS[agent]
     if (agent === 'grok' && !(commands.grok && await grokVersion(commands.grok, home.grok))) continue
+    const shut = await shutOut(agent, wallProblem)
+    if (shut) {
+      print(`${name}: ${shut.error}`)
+      continue
+    }
     const began = performance.now()
     const { seen, account } = await look(home, agent, commands[agent])
     const silent = !names(seen) && performance.now() - began >= READ_MS
