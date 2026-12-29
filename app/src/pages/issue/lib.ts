@@ -1,4 +1,4 @@
-import type { Issue, NewActivityItem } from '../../../../shared/index.ts'
+import type { Issue, IssueStatusLabel, NewActivityItem } from '../../../../shared/index.ts'
 import { getState, update, patch, insert, uid, useStore } from '../../lib/store.ts'
 import { logAudit } from '../../lib/audit.ts'
 import { nowIso } from '../../lib/feed.ts'
@@ -9,6 +9,9 @@ import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 import { labelId, projectId } from './creation.ts'
 export { dueFields, dueISO, MONTHS } from '../../lib/issueFields.ts'
 export { useDraft } from '../../lib/drafts.ts'
+
+type PageStatus = typeof STATUSES[number]['label']
+const issueStatuses: [IssueStatusLabel, PageStatus] extends [PageStatus, IssueStatusLabel] ? typeof STATUSES : never = STATUSES
 
 type ActivityExtra = { link?: { label: string; to: string } }
 
@@ -39,7 +42,7 @@ export function logActivity(issueId: string, text: string, extra: ActivityExtra 
 const each = (ids: readonly string[], fn: (issue: Issue) => void): void => ids.forEach(id => { const i = issueOf(id); if (i) fn(i) })
 
 export function setStatus(ids: readonly string[], status: string | null): void {
-  const label = STATUSES.find(s => s.id === status)?.label ?? status
+  const label = issueStatuses.find(s => s.id === status)?.label ?? status
   each(ids, i => {
     if (i.status === status) return
     patch('issues', i.id, { status: status as string })

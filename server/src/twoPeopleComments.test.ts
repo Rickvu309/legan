@@ -138,3 +138,65 @@ for (const way of s.ways) {
     assert.deepEqual([differs, own], [[], 'done'])
   })
 }
+
+test('a page can add a session and a known status for Legan and leaves those lines intact', async () => {
+  const issue = await holds({ team: 'studio' })
+  const way = s.ways[1]!
+  const add = (data: Data, id = next('line')) => change('put', 'activity', id, { issue, who: 'legan', at: AT, ...data })
+  const event = next('status')
+  const session = next('session')
+  const answers = await way.send(member, [
+    add({ kind: 'session', session: next('run') }, session),
+    add({ kind: 'event', text: 'changed status to In Progress' }, event),
+    add({ kind: 'event', text: 'changed status to Something else' }),
+    add({ kind: 'session', session: next('run'), text: 'Ready' }),
+    change('patch', 'activity', event, { text: 'Changed' }),
+    change('delete', 'activity', session),
+    change('delete', 'activity', event),
+  ])
+  assert.deepEqual(answers.map(one => one.status), ['applied', 'applied', 'refused', 'refused', 'refused', 'refused', 'refused'])
+})
+
+test('a received comment keeps its words and its writer or a moderator can remove it', async () => {
+  const source = { kind: 'mail', from: 'sender', name: null }
+  for (const who of insiders) {
+    const id = await said({ team: 'studio' }, member.accountId, { source })
+    const answers = await s.ways[1]!.send(who, [change('patch', 'activity', id, { text: 'Changed' }), change('delete', 'activity', id)])
+    assert.deepEqual(answers.map(one => one.status), ['refused', who === colleague ? 'refused' : 'applied'])
+  }
+})
+
+test('a new comment names only a document the writer can read', async () => {
+  const issue = await holds({ team: 'studio' })
+  const document = await store('documents', next('own'), { owner: member.accountId, visibility: 'Restricted', title: 'Plan', body: [] })
+  for (const who of [member, admin]) {
+    const [answer] = await s.ways[1]!.send(who, [change('put', 'activity', next('line'), line(who.accountId, issue, { document }))])
+    assert.equal(answer?.status, who === member ? 'applied' : 'refused')
+  }
+})
+
+test('readers may clear the unsent mark on incoming mail and only moderators remove it', async () => {
+  const source = { kind: 'mail', from: 'sender', name: null }
+  for (const who of insiders) {
+    const id = await said({ team: 'studio' }, null, { source, unsent: true })
+    const answers = await s.ways[1]!.send(who, [
+      change('patch', 'activity', id, { text: 'Changed', unsent: null }),
+      change('patch', 'activity', id, { unsent: null }),
+      change('delete', 'activity', id),
+    ])
+    assert.deepEqual(answers.map(one => one.status), ['refused', 'applied', who === owner || who === admin ? 'applied' : 'refused'])
+  }
+})
+
+test('a person adds events in their own name and even a moderator leaves the event intact', async () => {
+  const issue = await holds({ team: 'studio' })
+  const id = next('event')
+  const way = s.ways[1]!
+  const answers = await way.send(member, [
+    change('put', 'activity', id, { issue, who: member.accountId, kind: 'event', text: 'Created' }),
+    change('put', 'activity', next('event'), { issue, who: admin.accountId, kind: 'event', text: 'Created' }),
+    change('patch', 'activity', id, { text: 'Edited' }),
+  ])
+  assert.deepEqual(answers.map(one => one.status), ['applied', 'refused', 'refused'])
+  assert.equal((await way.send(owner, [change('delete', 'activity', id)]))[0]?.status, 'refused')
+})

@@ -8,6 +8,7 @@ import { names, workItems, type Data } from './testing/workItems.ts'
 const s = await workItems()
 const { records, workspace, owner, admin, member, colleague, guest, stranger, everyone, insiders, change, store, stored, told, whoDoes, item, next, holds, reads } = s
 const team = [member, colleague]
+const reviewers = (person: Person) => [{ person: person.accountId, role: 'Reviewer' }]
 
 const PLACES: readonly (readonly [name: string, place: Data, readers: readonly Person[]])[] = [
   ['an open team', { team: 'studio' }, insiders],
@@ -276,4 +277,66 @@ test('W3a the switch of a work item for the web is set by who may read it, and a
     answers.push(`${status} ${text.includes('not_found')}`)
   }
   await waitsFor(t, 'W3 and the door', async () => assert.deepEqual([found, [...new Set(answers)]], [names(team), ['404 true']]))
+})
+
+test('the writer creates the item and the creator stays the same', async () => {
+  const way = s.ways[1]!
+  for (const who of [owner, member]) {
+    const id = next('made')
+    const answers = await way.send(who, [
+      change('put', 'issues', id, item()),
+      change('patch', 'issues', id, { creator: admin.accountId }),
+      change('put', 'issues', next('other'), item({ creator: admin.accountId }))])
+    assert.deepEqual(answers.map(one => one.status), ['applied', 'refused', 'refused'])
+    assert.equal((await stored('issues', id))?.data['creator'], who === owner ? 'mv' : who.accountId)
+  }
+})
+
+test('reviewers can read the destination and people set only their own reactions on an item', async () => {
+  const id = await holds({ team: 'studio', reactions: { ok: [admin.accountId] } })
+  const answers = await s.ways[1]!.send(member, [
+    change('patch', 'issues', id, { team: 'quiet', reviewers: reviewers(admin) }),
+    change('patch', 'issues', id, { team: 'quiet', reviewers: reviewers(colleague) }),
+    change('patch', 'issues', id, { reactions: { ok: [member.accountId] } }),
+    change('patch', 'issues', id, { reactions: { ok: [admin.accountId, member.accountId] } })])
+  assert.deepEqual(answers.map(one => one.status), ['refused', 'applied', 'refused', 'applied'])
+})
+
+test('a deleted item stays out of sight until a reader brings it back with its revision', async () => {
+  const id = await store('issues', await holds({ team: 'studio' }), null)
+  const way = s.ways[1]!
+  const [gone] = await way.send(member, [change('patch', 'issues', id, { title: 'Changed' })])
+  assert.deepEqual(gone, { mutationId: gone?.mutationId, status: 'refused', reason: 'not_found', message: 'No record has this id.' })
+  assert.deepEqual(await told(way, member, change('put', 'issues', id, item({ team: 'studio' }), { baseRev: 2 })), ['done'])
+})
+
+test('a comment and a parent follow changes made earlier in the same request', async () => {
+  const id = next('parent')
+  const answers = await s.ways[1]!.send(member, [
+    change('put', 'issues', id, item({ team: 'quiet' })),
+    change('put', 'activity', next('line'), comment(member, id)),
+    change('put', 'issues', next('child'), item({ parent: id }))])
+  assert.deepEqual(answers.map(one => one.status), ['applied', 'applied', 'applied'])
+})
+
+test('a move names only the new place and a refused assignment explains who can be chosen', async () => {
+  const id = await holds({ team: 'studio' })
+  const answers = await s.ways[1]!.send(admin, [
+    change('patch', 'issues', id, { team: 'quiet' }),
+    change('patch', 'issues', id, { team: 'nowhere' }),
+    change('patch', 'issues', id, { assignee: guest.accountId }),
+  ])
+  assert.deepEqual(answers.map(one => one.status === 'refused' && one.message), [
+    'You can’t move this item to the new place.',
+    'You can’t move this item to the new place.',
+    'Choose someone who can read this item.',
+  ])
+})
+
+test('a deleted team and a missing team give the same answer to a change', async () => {
+  const id = await store('teams', next('team'), { name: 'Hall', access: 'open', members: [workspace] })
+  await store('teams', id, null)
+  const answers = await s.ways[1]!.send(owner, [id, 'nowhere'].map(teamId => change('patch', 'teams', teamId, { name: 'Changed' })))
+  const [gone, missing] = answers.map(answer => ({ ...answer, mutationId: '' }))
+  assert.deepEqual(gone, missing)
 })
