@@ -196,3 +196,35 @@ test('shortcuts follow the current key when a composition ends without a signal'
   assert.equal(historyAction({ ...undoKey, isComposing: true }, true), null)
   assert.equal(historyAction({ ...undoKey, keyCode: 229 }, true), null)
 })
+
+for (const field of ['table cell', 'paragraph']) {
+  test(`a paste in a ${field} stays separate from typing on both sides`, () => {
+    const value = (text: string) => field === 'table cell' ? [{ id: 't', rows: [['Rent', text]] }] : [p('a', text)]
+    const history = createEditHistory<ReturnType<typeof value>[number]>(() => 0)
+    const start = value(''), first = value('1'), typed = value('12'), pasted = value('123'), next = value('1234'), end = value('12345')
+    history.note(start, first)
+    history.note(first, typed)
+    history.paste(() => history.note(typed, pasted))
+    history.note(pasted, next)
+    history.note(next, end)
+    assert.equal(history.undo(end)!.blocks, pasted)
+    assert.equal(history.undo(pasted)!.blocks, typed)
+    assert.equal(history.undo(typed)!.blocks, start)
+    assert.equal(history.canUndo, false)
+    assert.equal(history.redo(start)!.blocks, typed)
+    assert.equal(history.redo(typed)!.blocks, pasted)
+    assert.equal(history.redo(pasted)!.blocks, end)
+  })
+}
+
+test('a paste that completes a list marker and converts the line is one step', () => {
+  const history = createEditHistory<B>(() => 0)
+  const start = [p('a', '-')], marker = [p('a', '- ')], list = [p('a', '', 'li')]
+  history.paste(() => {
+    history.note(start, marker)
+    history.note(marker, list, true)
+  })
+  assert.equal(history.undo(list)!.blocks, start)
+  assert.equal(history.canUndo, false)
+  assert.equal(history.redo(start)!.blocks, list)
+})

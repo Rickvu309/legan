@@ -989,7 +989,7 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
   const [on] = useState((): Handlers => ({
     input: (...args) => latest.current.input(...args),
     key: (...args) => latest.current.key(...args),
-    paste: (...args) => latest.current.paste(...args),
+    paste: (...args) => history.paste(() => latest.current.paste(...args)),
     blur: (...args) => latest.current.blur(...args),
     replace: b => latest.current.replace(b),
     reshape: (...args) => latest.current.reshape(...args),
