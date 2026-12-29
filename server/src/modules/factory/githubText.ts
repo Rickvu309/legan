@@ -29,13 +29,18 @@ export const cut = (text: string, max: number): string => {
 
 const PATH_START = String.raw`(?:(?<![\p{L}\p{M}\p{N}._~\\/)\]}@$%+-])|(?<=(?<!\S)-[A-Za-z]))`
 const NAME = String.raw`[^\s\\/\x60'"”’),;]+`
-const ABOVE_HOME = String.raw`(?:(?:(?:mnt|cygdrive)/)?[a-z](?=/+Users)|var)/+`
+const NEXT_WORD = String.raw`[^\s\\/:*?"<>|\x60'’”(),;]+`
+const FULL_NAME = String.raw`${NAME}(?:\\ ${NAME})*(?:(?<![.:!?])(?: ${NEXT_WORD}|(?: (?=\p{Lu})${NEXT_WORD}){1,3})(?=[\\/]))?`
+const ABOVE_HOME = String.raw`(?:(?:(?:mnt|cygdrive)/)?[a-z](?=/+Users)|var|usr|srv|data|opt|export|(?:mnt|media)/[^\s/]+(?:/[^\s/]+)?|System/Volumes/Data)/+`
 const HOME_FOLDER = new RegExp([
   String.raw`${PATH_START}[A-Za-z]:[\\/]+[Uu]sers[\\/]+(?:[^\\/:*?"<>|\r\n]+[\\/]+|${NAME}[\\/]?)`,
-  String.raw`${PATH_START}(?:file:)?\\?/+(?:${ABOVE_HOME})?(?:home|Users)[\\/]+${NAME}[\\/]{0,2}`,
+  String.raw`${PATH_START}\\\\wsl(?:\.localhost|\$)\\[^\\\s]+\\home\\${FULL_NAME}\\?`,
+  String.raw`(?<=["'\x60“‘])(?:file:)?/+(?:${ABOVE_HOME})?(?:home|Users)/+[^\\/\r\n"'\x60”’]+/`,
+  String.raw`${PATH_START}(?:file:)?\\?/+(?:${ABOVE_HOME})?(?:home|Users)[\\/]+${FULL_NAME}[\\/]{0,2}`,
+  String.raw`${PATH_START}(?:file:)?/+(?:(?:private/+)?var/+)?root/+`,
   String.raw`${PATH_START}~(?:[\p{L}_][\w.-]*)?[\\/]`,
 ].join('|'), 'gu')
-const HOME_ELSEWHERE = new RegExp(String.raw`(?<![A-Za-z])((?!https?:)[a-z][a-z+]{0,20}://[^\s/]{1,253}/)(?:home|Users)/+${NAME}/?`, 'gu')
+const HOME_ELSEWHERE = new RegExp(String.raw`(?<![A-Za-z])((?!https?:)[a-z][a-z+]{0,20}://[^\s/]{1,253}/)(?:home|Users)/+${FULL_NAME}/?`, 'gu')
 
 export const withoutHome = (text: string): string =>
   text.split(WEB_ADDRESS).map((part, i) => (i % 2 ? part : part.replace(HOME_ELSEWHERE, '$1').replace(HOME_FOLDER, ''))).join('')

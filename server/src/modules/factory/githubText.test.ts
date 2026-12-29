@@ -45,6 +45,33 @@ test('the pull request names a changed file in a folder called home by its whole
   assert.equal(pullRequestTitle({ key: 'WO-4', title: `Tidy ${path}` }), `WO-4 Tidy ${path}`)
 })
 
+test('a name of several words goes whole when the path goes on, and no more than that', () => {
+  reads({
+    '/Users/Ann Lee/work/a.ts': 'work/a.ts',
+    '/Users/ann lee/work/a.ts': 'work/a.ts',
+    'See /home/Lê Thị Hoa/work/a.ts now': 'See work/a.ts now',
+    '"/Users/ann van lee/work/a.ts"': '"work/a.ts"',
+    '/Users/ann\\ lee/work/a.ts': 'work/a.ts',
+    '/Users/ann is mine': ' is mine',
+    'Not in /home/ann and src/a.ts': 'Not in  and src/a.ts',
+    'Not in /home/ann. See src/a.ts': 'Not in  See src/a.ts',
+    'Compare /home/ann src/a.ts': 'Compare a.ts',
+  })
+})
+
+test('a home folder under another path is left out, and so is the one of root', () => {
+  reads({
+    '/root/app/a.ts': 'app/a.ts',
+    '/var/root/app/a.ts': 'app/a.ts',
+    '/c/Users/ann/a.ts': 'a.ts',
+    '/srv/home/ann/a.ts': 'a.ts',
+    '/mnt/disk/home/ann/a.ts': 'a.ts',
+    '/System/Volumes/Data/Users/ann/a.ts': 'a.ts',
+    '\\\\wsl.localhost\\Ubuntu\\home\\ann\\app\\a.ts': 'app\\a.ts',
+  })
+  stays('Never write to /root.', 'app/root/index.ts', 'src/var/home/index.ts')
+})
+
 test('a long text is read in a moment, whatever it repeats', () => {
   for (const piece of ['/home/ann ', '/Users/a b', '"/Users/a ', '/', '~a', 'a.', 'a:/', 'C:\\Users\\a', 'C:\\', '/mnt/a', '/Volumes/a ', '/media/', '/var/folders/a/', 'ssh://a', 'https://', '-I', ' A', '\\ ']) {
     const text = piece.repeat(20_000 / piece.length)
