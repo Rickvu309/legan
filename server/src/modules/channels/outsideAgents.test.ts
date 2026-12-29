@@ -18,18 +18,23 @@ const mailed = async (s: Setup, accountId: AccountId) => {
   return (await s.runs.get(accountId, record.id as RunView['id'])) as RunView
 }
 
-test('a mail that waits names every agent that may do work with text from someone else', async t => {
-  const others = OTHERS.map(agent => AGENTS[agent].can)
-  t.after(() => others.forEach(abilities => Object.assign(abilities, { outsideText: false })))
-  others.forEach(abilities => Object.assign(abilities, { outsideText: true }))
+for (const [agent, names, step] of [
+  ['claude', 'Claude Code', 'Set it up'],
+  ['grok', 'Claude Code or Grok Build', 'Set up Grok Build'],
+] as const) test(`waiting mail tells the person how to set up ${nameOf(agent)} when ${names} can do the work`, async t => {
+  const { outsideText } = AGENTS.grok.can
+  t.after(() => Object.assign(AGENTS.grok.can, { outsideText }))
+  Object.assign(AGENTS.grok.can, { outsideText: agent === 'grok' })
   const s = await setup(t, { router: false })
   const { accountId } = await signIn(s, 'an@khachhang.vn')
+  await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent, models: {} } }])
   const computer = await runner(s, accountId, [])
   await computer.claim()
   const run = await mailed(s, accountId)
-  const why = `Only Claude Code, Codex or Grok Build may do this work for now, because it includes a file or text from someone else.`
-  assert.deepEqual([run.state, run.queuedReason], ['queued', `No online computer has Claude Code ready. ${why} Set it up on one, and the work begins.`])
-  assert.ok(untilItStarts(run)?.includes(why), untilItStarts(run) ?? '')
+  const why = `Only ${names} may do this work for now, because it includes a file or text from someone else.`
+  assert.deepEqual([run.agent, run.state], [agent, 'queued'])
+  assert.equal(run.queuedReason, `No online computer has ${nameOf(agent)} ready. ${why} ${step} on one, and the work begins.`)
+  assert.equal(untilItStarts(run), `${nameOf(agent)} is not ready on any online computer. ${why} ${step} on a computer, and the work starts by itself.`)
 })
 
 for (const agent of OTHERS) for (const router of [false, true]) {

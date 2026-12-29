@@ -551,7 +551,13 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
   const others = online.flatMap(c => c.agents.flatMap(({ id, problem }) => (isAgent(id) && !problem ? [{ agent: id, computer: c.name }] : [])))
   if (others[0] && others.every(one => waitsHere(one.agent)) && !online.some(c => c.agents.some(a => a.id === agent))) return saysChoose(others[0])
-  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${nameOf(agent)} ready. ${only ? `Only ${namesOf('outsideText')} may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.` : 'Install it on one, or run this with another agent.'}` }
+  if (!online.some(ready)) {
+    const name = nameOf(agent)
+    const names = namesOf('outsideText')
+    const step = names === name ? 'Set it up' : `Set up ${name}`
+    const next = only ? `Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on one, and the work begins.` : 'Install it on one, or run this with another agent.'
+    return { cause: 'agent_not_ready', text: `No online computer has ${name} ready. ${next}` }
+  }
   const refused = online.filter(ready).map(c => waitingForSignIn(signIns, agent, c, page))
   return refused.includes(null) ? null : refused[0] ?? null
 }

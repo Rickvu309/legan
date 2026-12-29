@@ -66,7 +66,12 @@ const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> =
 
 export function untilItStarts(run: RunView | null): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
-  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') return `${nameOf(run.agent)} is not ready on any online computer. Only ${agentsWith('outsideText')} may do this work for now, because it includes a file or text from someone else. Set it up on a computer, and the work starts by itself.`
+  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') {
+    const name = nameOf(run.agent)
+    const names = agentsWith('outsideText')
+    const step = names === name ? 'Set it up' : `Set up ${name}`
+    return `${name} is not ready on any online computer. Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on a computer, and the work starts by itself.`
+  }
   return UNTIL_IT_STARTS[run.queuedCause]?.(nameOf(run.agent)) ?? run.queuedReason ?? 'It has not started yet.'
 }
 
