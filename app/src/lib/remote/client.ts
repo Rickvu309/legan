@@ -224,6 +224,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let heardAt = 0
   let unwatch: (() => void) | null = null
   let streamFailures = 0
+  let reconnectNow: (() => void) | null = null
   let unreachable = false
   let unsubscribe: (() => void) | null = null
   let dirty = new Set<SyncedKey>()
@@ -252,7 +253,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     })
     return { promise, cancel: () => cancel?.() }
   }
-  const waitForRetry = (ms: number) => retry.until(sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms))
+  const waitForRetry = (ms: number, sooner?: Promise<void>) => {
+    const timer = sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms)
+    return retry.until(sooner ? { ...timer, promise: Promise.race([timer.promise, sooner]) } : timer)
+  }
   let atOnce = BATCH
   let overdue = 0
   const asking = new Set<(value: Ended) => void>()
@@ -1542,7 +1546,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       } catch {}
     }
     if (stopped || signedOut) return
-    await waitForRetry(delay)
+    await waitForRetry(delay, new Promise(resolve => { reconnectNow = resolve }))
+    reconnectNow = null
     connect()
   }
 
@@ -1565,7 +1570,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     unsubscribe = store.subscribe(onStoreChange)
     scheduleDerived()
     const stopEvery = every(watch, WATCH_MS)
-    const stopVisible = visible(watch)
+    const stopVisible = visible(() => {
+      watch()
+      reconnectNow?.()
+    })
     unwatch = () => {
       stopEvery()
       stopVisible()
