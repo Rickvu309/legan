@@ -13,7 +13,7 @@ import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
 import { extrasOf, keepExtras, pickedSources, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, hostedRuns, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
-import { useReplySending } from '../replies.ts'
+import { moveToReply, useReplySending } from '../replies.ts'
 import { chosenModel, chooseAccount, moveAccount, moveWork, pickFor, pickWorkModel, runModel, sentModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
@@ -310,7 +310,11 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const send = (value: string, { background = false }: { background?: boolean } = {}) => {
     const t = text.trim()
     if (!t && !startsBare) return
-    if (busy) return t ? undefined : navigate('/workbench/' + existing!.id)
+    if (busy) {
+      const typed = !!t || sources.length > 0 || uploads.files.length > 0
+      if (typed && !moveToReply(existing!.id, 'work', uploads.moveTo)) toast('This chat already has a draft, so your follow-up stays in New chat.')
+      return navigate('/workbench/' + existing!.id)
+    }
     if (reason?.action) return settle()
     if (blocked) return
     if (remote) {
