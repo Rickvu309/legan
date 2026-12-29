@@ -434,6 +434,19 @@ export const ComputerConnectedAgain: Story = {
   },
 }
 
+export const ComputerReplacedWhileOpen: Story = {
+  ...shows({}, [LINUX]),
+  name: 'One computer, connected again while its page is open',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('heading', { level: 1, name: 'Studio Mac' })
+    update({ computers: [{ ...STUDIO, id: 'mach_studio_again' }, LINUX] })
+    await waitFor(() => expect(getRoute().path).toBe('/router/computer/mach_studio_again'))
+    await waitFor(() => expect(screen.getByText('“Studio Mac” was connected again')).toBeVisible())
+    await expect(within(canvasElement).getByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible()
+    await expect(screen.queryByText('“Studio Mac” was removed')).toBeNull()
+  },
+}
+
 const LONG = 'may-tinh-phong-thiet-ke-'.repeat(5).slice(0, 100)
 const MANY = Array.from({ length: 100 }, (_, i) => repo(`cong-ty-tu-van-va-thiet-ke-kestrel/${i === 40 ? 'he-thong-quan-ly-ho-so-khach-hang-doanh-nghiep-va-to-chuc-phi-loi-nhuan-toan-quoc-2027' : `du-an-${i + 1}`}`, i === 40
   ? { name: 'Cổng thông tin khách hàng', problem: 'The folder is gone from this computer.', checks: [{ name: 'npm run test:toan-bo -- --reporter=dot --workspace=he-thong-quan-ly-ho-so-khach-h…', command: 'npm run test' }] }

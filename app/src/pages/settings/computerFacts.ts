@@ -201,3 +201,8 @@ export function installAdvice(): string {
   const more = anyAgent({ ability: 'documents', onlyChoice: true })
   return `Legan works through ${anyAgent({})}${more ? `, or ${more} on Linux,` : ''} on a computer that stays on. Install ${more ? 'one' : 'either one'}, sign in, then run this command. Pair only your own computer login.`
 }
+
+export function connectedAgain({ name, ids }: { name: string; ids: ReadonlySet<string> }, list: readonly Computer[]): Computer | null {
+  const [found, ...more] = list.filter(one => one.name === name && !ids.has(one.id))
+  return found && !more.length ? found : null
+}
