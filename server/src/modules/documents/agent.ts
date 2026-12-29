@@ -8,6 +8,7 @@ import type { Agent, PromptRules, PromptRulesRun, RunFile, RunSettled, RunsHandl
 import { ACTIVITY_COLLECTION, WORKSPACE_LIMITS, type ActivityEntry, type Issue, type WorkspaceHandle } from '../workspace/index.ts'
 import { CHECKS_FILE_BYTES, readChecks } from './checks.ts'
 import { ConvertError, messageDeadline, readReport, writeReport, type ConvertTurn } from './convert.ts'
+import { copiesIn, keepCopy } from './copies.ts'
 import { deckFromJson, deckToJson } from './deckJson.ts'
 import { deckCheckRules, newDeckRules, toolDeckRules, openDeckRules, closedDeckRules } from './deckRules.ts'
 import { BUSY, LOST, OVER_LIMIT, TIMEOUT } from './files.ts'
@@ -322,6 +323,12 @@ const startsWith = (name: NameOf, doc: Named): string => name(doc) ?? `A ${noun(
 
 const withFiles = (text: string, files: readonly unknown[]): string => (files.length ? `${text} The file is attached.` : text)
 
+type Writes = Awaited<ReturnType<WorkspaceHandle['writesInto']>>
+const GIVEN_FIELDS = ['kind', 'title', 'body', 'slides', 'design', 'outside', 'template', 'fields', 'guidelines']
+const CLOSED_PLACE = { project: null, team: null, visibility: 'Only you' }
+
+const COPIED = 'Legan saved the change in a copy only you can open. The original is unchanged.'
+
 const editedMeanwhile = (doc: DocState) => (name: NameOf): string => `${startsWith(name, doc)} was edited while Legan worked`
 
 const holdsNothing = (content: VersionContent): boolean =>
@@ -547,7 +554,57 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return { rev: null, result: { outcome: 'not_applied', document: doc.id, version: version.n } }
   }
 
-  const toExisting = async (accountId: AccountId, run: EndedRun, documentId: string, was: DocumentKind, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
+  const writesInto = async (tx: Tx, accountId: AccountId, run: EndedRun, documentId: string): Promise<Writes> => {
+    const asker = await runs.askedBy(tx, accountId, run.id)
+    if (!asker) return 'not theirs'
+    return records.writesInto(tx, asker, documentId, async () => {
+      const project = (await liveIssue(accountId, run.issueId, { tx }))?.project ?? run.projectId ?? (await runs.session(accountId, run.sessionId, { tx }))?.projectId
+      return sourcesOf(tx, accountId, run, project)
+    })
+  }
+
+  type Copied = { of: DocState; content: VersionContent; id: string; slot: Slot } & Pick<New, 'behind' | 'listed' | 'outside'>
+
+  const asGiven = async (accountId: AccountId, doc: DocState, rev: number | null): Promise<DocState> => {
+    if (rev === null || rev === doc.rev) return doc
+    const [data] = await records.past(accountId, DOCUMENTS_COLLECTION, doc.id, GIVEN_FIELDS, { upTo: rev, lastOnly: true })
+    const given = data && docState({ collection: DOCUMENTS_COLLECTION, id: doc.id, rev, deleted: false, data: { ...data } })
+    if (!given) throw new Error('The document revision given to the work is unavailable.')
+    return given
+  }
+
+  const copyOf = async (tx: Tx, accountId: AccountId, run: EndedRun, { of, content, id, slot, behind, listed, outside }: Copied): Promise<Outcome> => {
+    const asker = await runs.askedBy(tx, accountId, run.id)
+    const made = asker && await records.madeFor(tx, asker, {}, async () => null)
+    if (!made || made === 'erased') return DROPPED
+    const { template, fields, guidelines } = of.data as Partial<ChosenTemplate>
+    const { version } = await putNew(tx, accountId, run, {
+      id, kind: of.kind, title: of.title, content, issue: (await liveIssue(accountId, run.issueId, { tx }))?.id ?? null,
+      more: { owner: made.owner, ...CLOSED_PLACE, ...(template && { template, fields, guidelines }) }, behind, listed, outside: outside || of.outside, slot,
+    })
+    await keepCopy(tx, accountId, asker.person, run.sessionId, of.id, id, clock.now())
+    await link(tx, accountId, run, id, true)
+    await tellMade(tx, accountId, run, { id, title: of.title, kind: of.kind }, version.n, true, slot)
+    await runs.explain(tx, accountId, run.id, `document${suffixOf(slot)}`, async () => ({ text: COPIED + unfinished(run), attach: [] }))
+    return { outcome: 'created', document: id, version: version.n }
+  }
+
+  type Attempt = (tx: Tx, ready: Ready | null) => Promise<Outcome | null>
+  type Ready = { of: DocState; read: Result; isSame: boolean }
+
+  const inOneOrTwo = async (accountId: AccountId, run: EndedRun, documentId: string, attempt: Attempt, prepare: () => Promise<Ready>): Promise<Outcome> => {
+    const first = await lockedWithConversation(accountId, run, documentId, tx => attempt(tx, null))
+    if (first) return first
+    const ready = await prepare()
+    const second = await lockedWithConversation(accountId, run, documentId, tx => attempt(tx, ready))
+    if (!second) throw new Error(`The result of run ${run.id} was not stored.`)
+    return second
+  }
+
+  const toExisting = async (accountId: AccountId, run: EndedRun, named: string, was: DocumentKind, key = `run:${run.id}`, slot: Slot = 'first'): Promise<Outcome> => {
+    const starter = await db.tx(tx => starterOf(tx, accountId, run.id))
+    const [copy] = (await copiesIn(db, accountId, starter, run.sessionId, [named])).get(named) ?? []
+    const documentId = copy && (await store.versions.latest(db, accountId, copy, { applied: true }))?.run === run.id ? copy : named
     const before = await store.read(accountId, documentId)
     const kind = before?.kind ?? was
     if (kind === 'deck' && documentId !== `deck-${run.id}` && (await decks.draft(accountId, run.id))?.beganEmpty) return makeOnce(accountId, run, 'deck', { key, slot, base: false })
@@ -558,17 +615,36 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const listed = await listsOf(accountId, run)
     const outside = (await runs.wroteOutside(accountId, run.id)) || (read.ok && (await store.outside(accountId, read.content)))
     const behind = await behindRun(accountId, run.id)
-    return lockedWithConversation(accountId, run, documentId, async tx => {
+    const prepare = async (): Promise<Ready> => {
+      if (!before) throw new Error(`The document of run ${run.id} is gone.`)
+      const of = await asGiven(accountId, before, base ? Number(base.base_rev) : null)
+      const again = of === before ? found : await resultFor(accountId, run, kind, of)
+      if (!again?.read.ok) return { of, read: again?.read ?? read, isSame: false }
+      const input = run.inputs.find(({ document, path }) => document === documentId && path === FILE_FOR[kind])
+      const hash = contentHash(again.read.content)
+      const sent = input && hash !== base?.base_sha256 ? await readResult(accountId, input.fileId, kind, of, run) : null
+      return { of, read: again.read, isSame: hash === base?.base_sha256 || (sent?.ok === true && contentHash(sent.content) === hash) }
+    }
+    return inOneOrTwo(accountId, run, documentId, async (tx, ready) => {
       const first = await store.remembered<Outcome>(tx, accountId, key)
       if (first) return first
-      const doc = await store.read(accountId, documentId, { tx })
+      const there = await store.read(accountId, documentId, { tx })
+      const own = base || !there ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
+      const writes = there && read.ok ? await writesInto(tx, accountId, run, documentId) : 'yes'
+      const doc = writes === 'yes' || base || own?.run === run.id ? there : null
       let result: Outcome
       if (!read.ok) result = await invalid(tx, accountId, run, kind, doc, documentId, read, slot)
       else if (!doc) {
         await tellDropped(tx, accountId, run, kind, fileId ? attachOf(run, FILE_FOR[kind]) : [], slot)
         result = DROPPED
+      } else if (writes !== 'yes') {
+        if (!ready) return null
+        if (!ready.read.ok) result = await invalid(tx, accountId, run, kind, doc, documentId, ready.read, slot)
+        else if (ready.isSame) {
+          await explain(tx, accountId, run, { docs: [doc], say: name => unchangedLine([orA(name, doc)]) ?? '' }, {}, slot)
+          result = SAME
+        } else result = await copyOf(tx, accountId, run, { of: ready.of, content: ready.read.content, id: `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}`, slot, behind, listed, outside })
       } else {
-        const own = base ? null : await store.versions.latest(tx, accountId, documentId, { applied: true })
         const same = own?.run === run.id && own.rev === doc.rev ? true : unchanged(base, doc)
         const refused = same ? null : same === null ? (name: NameOf) => `Legan could not tell whether ${orA(name, doc)} changed while it worked` : editedMeanwhile(doc)
         const written = await write(tx, accountId, run, doc, read.content, { seen: before, baseRev: base ? Number(base.base_rev) : null, refused, listed, outside, behind, slot })
@@ -579,7 +655,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (kind === 'deck') await decks.kept(tx, accountId, run.id)
       await store.remember(tx, accountId, key, result)
       return result
-    })
+    }, prepare)
   }
 
   const textCopies = async (accountId: AccountId, run: RunView): Promise<string[]> => {
@@ -622,18 +698,40 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     return files.some(id => !exported.has(id))
   }
 
+  const sourcesOf = async (tx: Tx, accountId: AccountId, run: EndedRun, project: unknown) => {
+    const ids = await runs.givenTo(accountId, run.id, { tx })
+    const isGone = (await records.closedRefs(accountId, ids.map(id => ({ id, at: new Date(run.createdAt) })), { tx })).length > 0
+    return isGone || await drawsOnFiles(tx, accountId, run) ? null : { ids, project: typeof project === 'string' ? project : null }
+  }
+
   const placeOf = async (tx: Tx, accountId: AccountId, run: EndedRun, issue: Issue | null, place: Place): Promise<Placed | 'erased'> => {
     const asker = await runs.askedBy(tx, accountId, run.id)
-    const made = asker && await records.madeFor(tx, asker, place, async () => {
-      const ids = await runs.givenTo(accountId, run.id, { tx })
-      const isGone = (await records.closedRefs(accountId, ids.map(id => ({ id, at: new Date(run.createdAt) })), { tx })).length > 0
-      return isGone || await drawsOnFiles(tx, accountId, run) ? null : { ids, project: typeof place.project === 'string' ? place.project : null }
-    })
+    const made = asker && await records.madeFor(tx, asker, place, () => sourcesOf(tx, accountId, run, place.project))
     if (made === 'erased') return made
     if (made) return { place: { owner: made.owner, ...(made.keepsPlace ? place : { project: null, team: null, visibility: 'Only you' }) }, isClosed: !made.keepsPlace }
     const owner = issue?.assignee || issue?.creator || null
     const { project, team } = place
     return { place: { owner, ...(place.visibility === 'Only you' && !owner ? { project, team } : place) }, isClosed: false }
+  }
+
+  type New = { id: string; kind: DocumentKind; title: string; content: VersionContent; issue: string | null; more: Placed['place'] & Partial<ChosenTemplate>; behind: readonly string[]; listed: Awaited<ReturnType<typeof listsOf>>; outside: boolean; slot: Slot }
+
+  const putNew = async (tx: Tx, accountId: AccountId, run: EndedRun, { id, kind, title, content, issue, more, behind, listed, outside, slot }: New) => {
+    const about = issue ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)
+    const copiedFor = behind.filter(one => one !== about)
+    const data = { ...(kind === 'deck' ? { kind, autoTitle: false, body: [] } : {}), title, pinned: false, ...content, issue: about, ...(copiedFor.length && { copiedFor }), ...(outside && { outside }), ...more, draft: false, createdBy: AGENT, updatedAt: clock.now().toISOString(), updatedBy: AGENT }
+    const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create${suffixOf(slot)}`, collection: DOCUMENTS_COLLECTION, id, op: 'put', baseRev: 0, data }], { tx })
+    if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
+    const version = await store.versions.add(tx, accountId, id, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, ...listed, outside })
+    return { rev: created.record.rev, version }
+  }
+
+  const tellMade = (tx: Tx, accountId: AccountId, run: EndedRun, doc: Named, version: number, isClosed: boolean, slot: Slot) => {
+    const say = (name: NameOf) => {
+      const shown = isClosed ? null : name(doc)
+      return `Legan made ${shown ? `the ${noun(doc.kind)} ${shown}` : `a ${noun(doc.kind)}`} for this work item.${isClosed ? ' Only the person who asked can open it.' : ''}${unfinished(run)}`
+    }
+    return activity(tx, accountId, run, { docs: [doc], say }, { document: doc.id, version }, slot)
   }
 
   const create = async (accountId: AccountId, run: EndedRun, issue: Issue | null, kind: DocumentKind | null, made: Made = { key: `run:${run.id}`, slot: 'first', base: true }): Promise<Outcome> => {
@@ -664,25 +762,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         const named = issue ? (issue.title?.trim() ?? '') : session?.title ?? ''
         const title = records.fittedTitle(written || named || (kind === 'deck' ? 'Untitled deck' : 'Untitled'))
         const content = withoutTitle(read.content, title)
-        const about = issue?.id ?? (run.issueId && (await records.closedIssues(accountId, [run.issueId], { tx })).has(run.issueId) ? run.issueId : null)
-        const copiedFor = behind.filter(id => id !== about)
-        const { owner, ...where } = placed.place
-        const place = { issue: about, ...(copiedFor.length && { copiedFor }), ...where, ...(outside && { outside }) }
-        const at = clock.now().toISOString()
-        const data = kind === 'deck'
-          ? { kind: 'deck' as const, title, autoTitle: false, owner, pinned: false, body: [], ...content, ...place, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
-          : { title, owner, pinned: false, ...content, ...place, ...chosen, draft: false, createdBy: AGENT, updatedAt: at, updatedBy: AGENT }
-        const [created] = await records.mutate(accountId, 'server:documents', [{ mutationId: `documents:${run.id}:create${suffixOf(made.slot)}`, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'put', baseRev: 0, data }], { tx })
-        if (created?.status !== 'applied') throw new Error(`The ${noun(kind)} for run ${run.id} was not created: ${created?.status}`)
-        const version = await store.versions.add(tx, accountId, documentId, { kind, reason: 'agent', by: AGENT, run: run.id, rev: created.record.rev, title, content, unchecked: run.unchecked, ...listed, outside })
-        if (made.base) await remembersBase(tx, accountId, run, documentId, kind, created.record.rev, content, fileId)
+        const { rev, version } = await putNew(tx, accountId, run, { id: documentId, kind, title, content, issue: issue?.id ?? null, more: { ...placed.place, ...chosen }, behind, listed, outside, slot: made.slot })
+        if (made.base) await remembersBase(tx, accountId, run, documentId, kind, rev, content, fileId)
         await link(tx, accountId, run, documentId, placed.isClosed)
-        const doc = { id: documentId, title, kind }
-        const say = (name: NameOf) => {
-          const shown = placed.isClosed ? null : name(doc)
-          return `Legan made ${shown ? `the ${noun(kind)} ${shown}` : `a ${noun(kind)}`} for this work item.${placed.isClosed ? ' Only the person who asked can open it.' : ''}${unfinished(run)}`
-        }
-        await activity(tx, accountId, run, { docs: [doc], say }, { document: documentId, version: version.n }, made.slot)
+        await tellMade(tx, accountId, run, { id: documentId, title, kind }, version.n, placed.isClosed, made.slot)
         if (kind === 'deck') await decks.kept(tx, accountId, run.id)
         result = { outcome: 'created', document: documentId, version: version.n }
       }
@@ -702,6 +785,15 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const starterOf = async (tx: Tx, accountId: AccountId, runId: string): Promise<Starter> => (await runs.askedBy(tx, accountId, runId as RunId))?.person ?? null
 
+  const goesOnIn = async (accountId: AccountId, sessionId: string, starter: Starter, ids: readonly string[], options?: { tx?: Tx }): Promise<ReadonlyMap<string, string>> => {
+    const copies = await copiesIn(options?.tx ?? db, accountId, starter, sessionId, ids)
+    const open = await openTo(accountId, starter, [...new Set([...ids, ...[...copies.values()].flat()])], options)
+    return new Map(ids.flatMap(id => {
+      const found = [...(copies.get(id) ?? []), id].find(one => open.has(one))
+      return found === undefined ? [] : [[id, found] as const]
+    }))
+  }
+
   const targetOf = async (accountId: AccountId, run: { sessionId: string; issueId: string | null; documentId: string | null; startedBy: Starter }, options?: { tx?: Tx }): Promise<Target | null> => {
     const issue = await liveIssue(accountId, run.issueId, options)
     const session = await runs.session(accountId, run.sessionId, options)
@@ -709,18 +801,20 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const joined = await joinedIn(options?.tx ?? db, accountId, run.sessionId)
     const talked = (session?.documentIds ?? []).filter(id => !joined.has(id))
     const about = [...new Set([...(issue?.document ? [issue.document] : []), ...talked])]
-    const open = await openTo(accountId, run.startedBy, [...about, ...(run.documentId ? [run.documentId] : [])], options)
-    for (const id of about) {
-      const doc = open.has(id) ? await liveDoc(accountId, id, options) : null
+    const places = await goesOnIn(accountId, run.sessionId, run.startedBy, [...about, ...(run.documentId ? [run.documentId] : [])], options)
+    const placeIn = (id: string | null | undefined): string | null => (id && places.get(id)) || null
+    const named = placeIn(run.documentId)
+    for (const id of new Set(about.map(placeIn))) {
+      const doc = await liveDoc(accountId, id, options)
       if (doc) held.push(doc)
     }
-    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== run.documentId), options)
+    const closed = await records.closedDocuments(accountId, held.map(d => d.id).filter(id => id !== named), options)
     const listed = held.filter(d => !closed.has(d.id))
     const left = closed.size
-    const own = listed.find(d => d.id === issue?.document) ?? null
-    const latest = listed.find(d => d.id === session?.documentId) ?? listed.filter(d => d.id !== own?.id).at(-1) ?? null
+    const own = listed.find(d => d.id === placeIn(issue?.document)) ?? null
+    const latest = listed.find(d => d.id === placeIn(session?.documentId)) ?? listed.filter(d => d.id !== own?.id).at(-1) ?? null
     const chosen: { holder: Holder; doc: DocState } | null = run.documentId
-      ? await liveDoc(accountId, open.has(run.documentId) ? run.documentId : null, options).then(doc => (doc ? { holder: 'request' as const, doc } : null))
+      ? await liveDoc(accountId, named, options).then(doc => (doc ? { holder: 'request' as const, doc } : null))
       : own ? { holder: 'issue', doc: own } : latest ? { holder: 'session', doc: latest } : null
     if (run.documentId && !chosen) return null
     if (!chosen) return { holder: null, doc: null, issue, left }
@@ -799,10 +893,20 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const behind = await behindRun(accountId, run.id)
     const listed = await listsOf(accountId, run)
     const shown = read.ok && (await store.outside(accountId, read.content))
-    await lockedWithConversation(accountId, run, documentId, async tx => {
-      if (await store.remembered(tx, accountId, key)) return
+    const prepare = async (): Promise<Ready> => {
+      const of = previous && await asGiven(accountId, previous, Number(given.base_rev))
+      if (!of) throw new Error(`The document of run ${run.id} is gone.`)
+      const again = of === previous ? read : await readResult(accountId, file.fileId, kind, of, run, name)
+      return { of, read: again.ok ? { ...again, title: of.title } : again, isSame: false }
+    }
+    await inOneOrTwo(accountId, run, documentId, async (tx, ready) => {
+      const first = await store.remembered<Outcome>(tx, accountId, key)
+      if (first) return first
       const doc = await store.read(accountId, documentId, { tx })
-      const keep = (result: Outcome) => store.remember(tx, accountId, key, result)
+      const keep = async (result: Outcome) => {
+        await store.remember(tx, accountId, key, result)
+        return result
+      }
       if (same) return keep(SAME)
       const closed = (await records.closedDocuments(accountId, [documentId], { tx })).has(documentId)
       if (closed && doc?.kind !== kind) {
@@ -816,7 +920,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         await runs.explain(tx, accountId, run.id, `document${suffixOf(slot)}`, async () => dropped(run, kind, await present(tx, accountId, files), []))
         return keep(DROPPED)
       }
-      if (!closed && !outside && !doc.outside && !run.chosen.includes(doc.id)) {
+      const chosen = [...(await goesOnIn(accountId, run.sessionId, await starterOf(tx, accountId, run.id), run.chosen, { tx })).values(), ...run.chosen]
+      if (!closed && !outside && !doc.outside && !chosen.includes(doc.id)) {
         await explain(tx, accountId, run, { docs: [doc], say: by => `Legan could only read ${orA(by, doc)} in this work, so it was not changed. To change it, open it in Legan and ask there.` }, { document: doc.id }, slot, file.path)
         return keep(READ_ONLY)
       }
@@ -824,6 +929,16 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       if (!read.ok) {
         await explain(tx, accountId, run, 'A document became private while Legan worked, so its changes were not applied.', {}, slot)
         return keep(SAME)
+      }
+      const writes = await writesInto(tx, accountId, run, documentId)
+      if (writes !== 'yes') {
+        if (closed) {
+          await explain(tx, accountId, run, 'A document became private while Legan worked, so its changes were not applied.', {}, slot)
+          return keep(SAME)
+        }
+        if (!ready) return null
+        if (!ready.read.ok) return keep(await invalid(tx, accountId, run, kind, doc, doc.id, ready.read, slot, file.path))
+        return keep(await copyOf(tx, accountId, run, { of: ready.of, content: ready.read.content, id: `${kind === 'deck' ? 'deck' : 'doc'}-${run.id}-${n}`, slot, behind, listed, outside: outside || shown }))
       }
       const refused = closed ? () => 'A document became private while Legan worked'
         : outside || doc.outside ? (by: NameOf) => `Legan does not change ${orA(by, doc)} in work that holds text from someone else`
@@ -834,8 +949,8 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
         await runs.linkDocument(accountId, run.sessionId, doc.id, { tx, beside: true, live: async id => (await liveDoc(accountId, id, { tx })) !== null })
         if (!held) await markJoined(tx, accountId, run.id, doc.id)
       }
-      await keep(result)
-    })
+      return keep(result)
+    }, prepare)
   }
 
   const tellUnchanged = async (accountId: AccountId, run: EndedRun, rows: readonly GivenRow[]): Promise<void> => {
@@ -865,12 +980,12 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const result = await store.remembered<Outcome>(db, accountId, givenKey(run.id, row))
       if (!result || (result.outcome === 'ignored' && result.why === SAME.why)) continue
       const file = givenFile(run, row)?.path ?? null
-      if (result.outcome !== 'applied' && result.outcome !== 'not_applied') {
+      if (result.outcome !== 'applied' && result.outcome !== 'not_applied' && result.outcome !== 'created') {
         results.push(withoutDocument((await records.get(accountId, ACTIVITY_COLLECTION, outcomeActivityId(run.id, `given${row.n}`)))?.data, file))
         continue
       }
-      const why = result.outcome === 'applied' ? null : (await records.get(accountId, VERSIONS_COLLECTION, versionRecordId(result.document, result.version)))?.data?.['why']
-      results.push({ document: result.document, version: result.version, applied: result.outcome === 'applied', file, checks: null, ...(typeof why === 'string' && { why }) })
+      const why = result.outcome !== 'not_applied' ? null : (await records.get(accountId, VERSIONS_COLLECTION, versionRecordId(result.document, result.version)))?.data?.['why']
+      results.push({ document: result.document, version: result.version, applied: result.outcome !== 'not_applied', file, checks: null, ...(typeof why === 'string' && { why }) })
     }
     return results
   }
@@ -994,12 +1109,13 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   }
 
   const givenWith = async (accountId: AccountId, run: PromptRulesRun, target: Target): Promise<{ ids: ReadonlySet<string>; rules: string | null; inputs: RunFile[] }> => {
-    const open = await openTo(accountId, run.startedBy, run.given)
-    const ids = [...new Set([...run.sources, ...run.given.toReversed()])].filter(id => open.has(id) && id !== target.doc?.id)
+    const places = await goesOnIn(accountId, run.sessionId, run.startedBy, run.given)
+    const ids = [...new Set([...run.sources, ...run.given.toReversed()].flatMap(id => places.get(id) ?? []))].filter(id => id !== target.doc?.id)
+    const chosen = new Set(run.chosen.map(id => places.get(id) ?? id))
     const docs = (await Promise.all(ids.map(id => liveDoc(accountId, id)))).filter(doc => doc !== null)
     if (!docs.length) return { ids: new Set(), rules: null, inputs: [] }
     const plain = docs.filter(doc => !('design' in doc.content))
-    const mayChange = (doc: DocState) => run.chosen.includes(doc.id) && !doc.outside
+    const mayChange = (doc: DocState) => chosen.has(doc.id) && !doc.outside
     const { given, inputs } = await references(accountId, run, plain.filter(mayChange).toReversed(), startTurn(accountId), GIVEN_FOLDER)
     const decksToRead = plain.filter(doc => doc.kind === 'deck' && !mayChange(doc) && !(target.doc && target.others.some(({ id }) => id === doc.id)))
     const toRead = await references(accountId, run, decksToRead.toReversed(), startTurn(accountId), GIVEN_TO_READ)

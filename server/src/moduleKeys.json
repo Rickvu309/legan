@@ -33,7 +33,7 @@
     "`documents:${run.id}:activity${suffixOf(slot)}`": [],
     "`documents:${run.id}:link`": [],
     "`documents:${run.id}:told${suffixOf(slot)}`": [],
-    "`documents:${run.id}:create${suffixOf(made.slot)}`": [],
+    "`documents:${run.id}:create${suffixOf(slot)}`": [],
     "`documents:${folder}:${run.requestId ?? run.runId}:${doc.id}:${doc.rev}`": ["run.requestId", "doc.id"],
     "`documents:run:${run.requestId ?? run.runId}`": ["run.requestId"],
     "`run:${runId}`": [],

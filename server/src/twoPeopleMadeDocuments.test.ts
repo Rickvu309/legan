@@ -282,10 +282,8 @@ test('work on an issue is given the issue’s document only when the person who 
 })
 
 test('a document that was linked while it was open and closed later stays linked, and work of somebody else on that issue neither gets it nor writes into it', async () => {
-  const page = await source('closed-later', { title: 'Seaview', visibility: 'Studio', team: 'open' })
-  await owner.put('issues', 'linked-while-open', issue({ creator: member.accountId }))
-  await ends(member, await begins(member, { issueId: 'linked-while-open', documentId: page }), 'Appley')
-  assert.equal(await documentOf('linked-while-open'), page)
+  const page = await source('closed-later', { title: 'Seaview', visibility: 'Studio', team: 'open', body: [{ id: 'b1', type: 'p', text: 'Appley' }] })
+  await owner.put('issues', 'linked-while-open', issue({ creator: member.accountId, document: page }))
   const open = await begins(colleague, { issueId: 'linked-while-open' })
   assert.match(await handed(colleague, open), /Appley/)
   await deskOf(colleague).report(open, DONE)
@@ -349,13 +347,256 @@ test('each request judges the documents of its conversation again, and one that 
   assert.equal(await named(closed), await named('not-there'))
 })
 
+const page = async (id: string, data: Data = {}, who = colleague) => source(id, { title: `Plan ${id}`, visibility: 'Studio', team: 'open', ...data }, who)
+const versionsOf = async (id: string) => (await records.list<string>(owner.accountId, 'documentVersions')).filter(({ data }) => data?.['document'] === id).length
+const conversation = async (id: string) => JSON.stringify((await runs.session(owner.accountId, id)) ?? null) + JSON.stringify(await records.get(owner.accountId, 'agentSessions', id))
+const isGone = async (id: string) => (await records.get(owner.accountId, 'documents', id)) === null
+
+async function edits(who: Person, asked: Data, rewrite: (text: string) => string): Promise<RunSpec> {
+  const spec = await begins(who, asked)
+  const input = spec.inputs.find(({ path }) => path === 'report.md')
+  assert.ok(input, 'the work was given no document')
+  const { text } = await place.send('GET', { path: `/runner/runs/${spec.id}/inputs/${input.fileId}`, headers: deskOf(who).headers })
+  const file = await deskOf(who).upload(spec, 'report.md', rewrite(text))
+  await deskOf(who).report(spec, { type: 'done', text: 'Written.', files: [file] })
+  return spec
+}
+
+test('a change that not everybody who opens the document may see goes into one copy of the person who asked, and the conversation goes on there', async () => {
+  const common = await page('one-copy')
+  const before = [await stored(common), await versionsOf(common)]
+  const asked = { sessionId: fresh(), documentId: common, sources: [await source('secret-one', { visibility: 'Restricted', title: 'Haseley' })] }
+  const first = await edits(member, asked, text => `${text}\n\nFirst Alverstoke.\n`)
+  const copy = `doc-${first.id}`
+  const made = await stored(copy)
+  assert.deepEqual([await placeOf(copy), await versionsOf(copy)], [{ owner: member.name, ...ONLY_THEM }, 1])
+  assert.match(made.text, /Text of one-copy.*First Alverstoke/)
+  assert.match(made.text, /"title":"Plan one-copy"/)
+  const words = await conversation(asked.sessionId)
+  assert.ok(words.includes('Legan saved the change in a copy only you can open. The original is unchanged.'), words)
+
+  await edits(member, { sessionId: asked.sessionId, documentId: common }, text => {
+    assert.match(text, /First Alverstoke/)
+    return `${text}\n\nSecond Alverstoke.\n`
+  })
+  await edits(member, { sessionId: asked.sessionId }, text => `${text}\n\nThird Alverstoke.\n`)
+  assert.equal(await versionsOf(copy), 3)
+  assert.match((await stored(copy)).text, /First Alverstoke.*Second Alverstoke.*Third Alverstoke/)
+  assert.deepEqual([await stored(common), await versionsOf(common)], before)
+  assert.deepEqual(await readersOf('Alverstoke'), [member.name])
+
+  await edits(member, { documentId: common }, text => {
+    assert.doesNotMatch(text, /Alverstoke/)
+    return `${text}\n\nWhippance.\n`
+  })
+  assert.match((await stored(common)).text, /Whippance/)
+})
+
+test('two people in one conversation each continue in their own copy of the same document', async () => {
+  const access = [member, colleague].map(({ accountId: person }) => ({ person, role: 'Can view' }))
+  const documentId = await page('shared-chat', { visibility: 'Restricted', team: null, access }, owner)
+  const sessionId = fresh()
+  const asked = (who: Person) => ({ sessionId, documentId, pick: { agent: 'claude', machine: deskOf(who).machineId } })
+  const first = await edits(member, asked(member), text => `${text}\n\nFirst Ryde.\n`)
+  const other = await edits(colleague, asked(colleague), text => `${text}\n\nNorthwood quay.\n`)
+  const last = await edits(member, asked(member), text => `${text}\n\nSecond Ryde.\n`)
+  assert.ok(await isGone(`doc-${last.id}`))
+  assert.match((await stored(`doc-${first.id}`)).text, /First Ryde.*Second Ryde/)
+  assert.match((await stored(`doc-${other.id}`)).text, /Northwood quay/)
+  assert.doesNotMatch(await readsDocuments(colleague), /First Ryde|Second Ryde/)
+  assert.doesNotMatch(await readsDocuments(member), /Northwood quay/)
+})
+
+test('the issue says of a copy only that a document was made, and keeps its own document', async () => {
+  const common = await page('on-issue')
+  await owner.put('issues', 'has-shared', issue({ creator: colleague.accountId, document: common }))
+  const before = await stored(common)
+  const spec = await edits(member, { issueId: 'has-shared', sources: [await source('secret-two', { visibility: 'Restricted', title: 'Merstone' })] }, text => `${text}\n\nHoringford.\n`)
+  assert.deepEqual(await stored(common), before)
+  assert.equal(await documentOf('has-shared'), common)
+  const said = await saysOn(spec)
+  assert.deepEqual(said.map(({ text }) => text), ['Legan made a document for this work item. Only the person who asked can open it.', 'Legan didn’t change a document.'])
+  for (const word of ['Plan on-issue', 'Merstone', 'Horingford']) assert.ok(!JSON.stringify(said).includes(word), word)
+})
+
+test('a copy holds what the work was given and the change, not what somebody wrote meanwhile, and nothing is kept in the history of the document', async () => {
+  const common = await page('meanwhile')
+  const spec = await begins(member, { documentId: common, sources: [await source('secret-three', { visibility: 'Restricted' })] })
+  await colleague.ok('POST', `/documents/${common}/save`, { requestId: fresh(), baseRev: (await stored(common)).rev, body: [{ id: 'b1', type: 'p', text: 'Later words' }] })
+  const before = [await stored(common), await versionsOf(common)]
+  const file = await deskOf(member).upload(spec, 'report.md', 'Text of meanwhile\n\nNettlestone.\n')
+  await deskOf(member).report(spec, { type: 'done', text: 'Written.', files: [file] })
+  const copy = await stored(`doc-${spec.id}`)
+  assert.match(copy.text, /"id":"b1"[^}]*Text of meanwhile|Text of meanwhile[^}]*"id":"b1"/)
+  assert.match(copy.text, /Nettlestone/)
+  assert.doesNotMatch(copy.text, /Later words/)
+  assert.deepEqual([await stored(common), await versionsOf(common)], before)
+})
+
+test('a missing supplied revision stops the copy before it can include newer private text', async t => {
+  const common = await page('missing-revision')
+  const spec = await begins(member, { documentId: common })
+  await change(colleague, common, { visibility: 'Only you', team: null, title: 'Private title' })
+  const before = [await stored(common), await versionsOf(common)]
+  t.mock.method(records, 'past', async () => [])
+  const failures = () => platform.logs.filter(line => line['event'] === 'outbox.handler_failed' && line['outboxKey'] === spec.id)
+  const copy = await ends(member, spec, 'Niton')
+  assert.ok(await isGone(copy))
+  assert.deepEqual([await stored(common), await versionsOf(common)], before)
+  assert.ok(failures().length > 0)
+})
+
+test('no copy is made when Legan changed nothing of what it was given, also when somebody edited the document meanwhile', async () => {
+  const secret = await source('secret-four', { visibility: 'Restricted' })
+  for (const isEdited of [false, true]) {
+    const common = await page(`untouched-${isEdited}`)
+    const spec = await begins(member, { documentId: common, sources: [secret] })
+    if (isEdited) await colleague.ok('POST', `/documents/${common}/save`, { requestId: fresh(), baseRev: (await stored(common)).rev, body: [{ id: 'b1', type: 'p', text: 'Later words' }] })
+    const before = await stored(common)
+    const file = await deskOf(member).upload(spec, 'report.md', `Text of ${common}\n`)
+    await deskOf(member).report(spec, { type: 'done', text: 'Written.', files: [file] })
+    assert.ok(await isGone(`doc-${spec.id}`))
+    assert.deepEqual(await stored(common), before)
+    assert.match(await conversation(spec.sessionId), /Legan didn’t change “Plan untouched-/)
+  }
+})
+
+test('a person who may only view a document when the work finishes gets a copy with the change', async () => {
+  const common = await page('view-only')
+  const spec = await begins(member, { documentId: common })
+  await change(colleague, common, { visibility: 'Restricted', team: null, access: [{ person: member.accountId, role: 'Can view' }] })
+  const before = await stored(common)
+  const file = await deskOf(member).upload(spec, 'report.md', 'Text of view-only\n\nBinstead.\n')
+  await deskOf(member).report(spec, { type: 'done', text: 'Written.', files: [file] })
+  assert.deepEqual(await stored(common), before)
+  assert.match((await stored(`doc-${spec.id}`)).text, /Text of view-only.*Binstead/)
+  assert.ok((await conversation(spec.sessionId)).includes('Legan saved the change in a copy only you can open. The original is unchanged.'))
+})
+
+test('a document that only the person who asks can open is always changed itself, whatever was used', async () => {
+  const own = await source('own-page', { visibility: 'Only you' })
+  const gone = await source('gone-soon', { visibility: 'Restricted' })
+  const spec = await edits(member, { documentId: own, sources: [gone], issueId: 'mine' }, text => `${text}\n\nOne Wootton.\n`)
+  await change(member, gone, null)
+  await edits(member, { documentId: own, sessionId: spec.sessionId }, text => `${text}\n\nTwo Wootton.\n`)
+  assert.match((await stored(own)).text, /One Wootton.*Two Wootton/)
+  assert.ok(await isGone(`doc-${spec.id}`))
+})
+
+test('a document that was never open to the person who names it is not there for their work', async () => {
+  const shut = await source('never-open', { title: 'Newchurch', visibility: 'Restricted' }, colleague)
+  const before = [await stored(shut), await versionsOf(shut)]
+  const spec = await begins(member, { documentId: shut })
+  await ends(member, spec, 'Ashey')
+  assert.deepEqual([await stored(shut), await versionsOf(shut)], before)
+  const unknown = await begins(member, { documentId: 'not-there' })
+  await ends(member, unknown, 'Ashey')
+  const words = async ({ id, sessionId }: RunSpec) => (await conversation(sessionId)).replaceAll(id, 'RUN').replaceAll(sessionId, 'SESSION').replaceAll(/file_[0-9A-Z]{26}/g, 'FILE').replaceAll(shut, 'DOC').replaceAll('not-there', 'DOC')
+  assert.ok(!(await words(spec)).includes('Newchurch'))
+  assert.deepEqual([await isGone(`doc-${spec.id}`), await isGone(`doc-${unknown.id}`)], [true, true])
+})
+
+test('each document that came with a request and may not be changed gets a copy of its own', async () => {
+  const [one, two] = [await page('pair-one'), await page('pair-two')]
+  const own = await source('pair-own', { visibility: 'Only you', title: 'Own notes' })
+  const before = [await stored(one), await stored(two)]
+  const asked = { sessionId: fresh(), sources: [one, two, own], chosen: [one, two, own] }
+  const spec = await begins(member, asked)
+  const files: string[] = []
+  for (const { path, fileId } of spec.inputs) {
+    const { text } = await place.send('GET', { path: `/runner/runs/${spec.id}/inputs/${fileId}`, headers: deskOf(member).headers })
+    files.push(await deskOf(member).upload(spec, path, `${text}\n\nWitheridge.\n`))
+  }
+  assert.equal(files.length, 3)
+  await deskOf(member).report(spec, { type: 'done', text: 'Written.', files })
+  assert.deepEqual([await stored(one), await stored(two)], before)
+  assert.match((await stored(own)).text, /Witheridge/)
+  const copies = (await records.list<string>(owner.accountId, 'documents')).filter(({ id }) => id.startsWith(`doc-${spec.id}`))
+  assert.deepEqual(copies.map(({ data }) => [data?.['title'], data?.['visibility'], JSON.stringify(data).includes('Witheridge')]).toSorted(), [['Plan pair-one', 'Only you', true], ['Plan pair-two', 'Only you', true]])
+
+  const again = await begins(member, asked)
+  const texts = await Promise.all(again.inputs.map(async ({ fileId }) => (await place.send('GET', { path: `/runner/runs/${again.id}/inputs/${fileId}`, headers: deskOf(member).headers })).text))
+  assert.deepEqual(texts.map(text => text.includes('Witheridge')), [true, true, true])
+})
+
+async function editSlides(who: Person, spec: RunSpec, script: string) {
+  assert.ok(spec.tools)
+  const headers = { authorization: `Bearer ${spec.tools.token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' }
+  const call = async (name: string, args: Data) => {
+    const { status, text } = await place.send('POST', { path: '/decks/tools', headers, body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } } })
+    assert.equal(status, 200, text)
+    const reply = JSON.parse(text.startsWith('{') ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? '{}'))
+    assert.ok(reply.result && !reply.result.isError, text)
+    return reply.result.content[0].text as string
+  }
+  const deck = /"deck":\s*"([^"]+)"/.exec(await call('airdesign_get_app_state', {}))?.[1]
+  await call('airdesign_execute', { deck, script })
+  await deskOf(who).report(spec, DONE)
+}
+
+test('a shared deck changed with a closed source keeps both slides in one private copy across requests', async () => {
+  const made = await begins(colleague, { message: 'Make slides', projectId: 'launch' })
+  await editSlides(colleague, made, 'update({ target: "s:4", text: "Harbour" }); const d = insert({ kind: "slide" }); insert({ parent: d, kind: "text", textStyle: "title", text: "Pier", box: { x: 120, y: 400, w: 1600, h: 80 } })')
+  const documentId = `deck-${made.id}`
+  const titles = async (id: string) => (await member.ok<{ slides: { title: string }[] }>('GET', `/documents/${id}/slides`)).slides.map(slide => slide.title)
+  assert.deepEqual(await titles(documentId), ['Harbour', 'Pier'])
+  const before = [await stored(documentId), await versionsOf(documentId)]
+  const asked = { sessionId: fresh(), documentId, message: 'Change the first slide' }
+  const first = await begins(member, { ...asked, sources: [await source('deck-secret', { visibility: 'Only you' })] })
+  await editSlides(member, first, 'update({ target: "s:4", text: "East Harbour" })')
+  const copy = `deck-${first.id}`
+  assert.deepEqual(await placeOf(copy), { owner: member.name, ...ONLY_THEM })
+  assert.deepEqual(await titles(copy), ['East Harbour', 'Pier'])
+  await editSlides(member, await begins(member, asked), 'update({ target: "s:4", text: "West Harbour" })')
+  assert.deepEqual(await titles(copy), ['West Harbour', 'Pier'])
+  assert.equal(await versionsOf(copy), 2)
+  assert.deepEqual([await stored(documentId), await versionsOf(documentId)], before)
+})
+
+const finishDeck = async (who: Person, spec: RunSpec, text: string) => {
+  const file = await deskOf(who).upload(spec, 'deck.json', text)
+  await deskOf(who).report(spec, { ...DONE, files: [file] })
+}
+
+test('a shared deck.json with a closed source continues in a full private copy', async () => {
+  const made = await begins(colleague, { projectId: 'launch' })
+  const slides = [{ layout: 'title', title: 'Hill' }, { layout: 'section', title: 'Valley' }]
+  await finishDeck(colleague, made, JSON.stringify({ slides }))
+  const documentId = `deck-${made.id}`
+  const before = [await stored(documentId), await versionsOf(documentId)]
+  const asked = { sessionId: fresh(), documentId }
+  const first = await begins(member, { ...asked, sources: [await source('json-secret', { visibility: 'Only you' })] })
+  const input = async (spec: RunSpec) => {
+    const file = spec.inputs.find(one => one.path === 'deck.json')
+    assert.ok(file)
+    return (await place.send('GET', { path: `/runner/runs/${spec.id}/inputs/${file.fileId}`, headers: deskOf(member).headers })).text
+  }
+  await finishDeck(member, first, (await input(first)).replace('Hill', 'East Hill'))
+  const copy = `deck-${first.id}`
+  assert.deepEqual(await placeOf(copy), { owner: member.name, ...ONLY_THEM })
+  const next = await begins(member, asked)
+  const text = await input(next)
+  assert.match(text, /East Hill[\s\S]*Valley/)
+  await finishDeck(member, next, text.replace('East Hill', 'West Hill'))
+  assert.match((await stored(copy)).text, /West Hill.*Valley/)
+  assert.equal(await versionsOf(copy), 2)
+  assert.deepEqual([await stored(documentId), await versionsOf(documentId)], before)
+})
+
 test('nothing is stored for a person whose account is erased while Legan works', async t => {
+  const edit = await begins(colleague, { documentId: shared })
+  const changed = await deskOf(colleague).upload(edit, 'report.md', 'Text of shared\n\nMottistone.\n')
+  const before = [await stored(shared), await versionsOf(shared)]
   const spec = await begins(colleague, { issueId: 'nobody', sources: [shared] })
   const file = await deskOf(colleague).upload(spec, 'report.md', '# Record\n\nMottistone.\n')
   const own = await testPlatform({ database: platform.database, start: platform.clock.now() })
   t.after(() => own.close())
   await eraseAccount({ db: own.db, log: own.log, files: platform.files }, startModules(modules, own), colleague.accountId, { settleMs: 0, stopMs: 0 })
   const { seq } = await records.snapshot(owner.accountId)
+  await deskOf(colleague).report(edit, { type: 'done', text: 'Written.', files: [changed] })
+  assert.equal((await runs.get(owner.accountId, edit.id))?.state, 'done')
+  assert.ok(await isGone(`doc-${edit.id}`))
+  assert.deepEqual([await stored(shared), await versionsOf(shared)], before)
   await deskOf(colleague).report(spec, { type: 'done', text: 'Written.', files: [file] })
   assert.equal((await runs.get(owner.accountId, spec.id))?.state, 'done')
   assert.equal(await records.get(owner.accountId, 'documents', `doc-${spec.id}`), null)
