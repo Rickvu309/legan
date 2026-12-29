@@ -71,12 +71,16 @@ async function remoteOf(path) {
   return { remote, key }
 }
 
-async function defaultBranchOf(path, remote) {
-  const { ok, missing, timedOut, stdout, stderr } = await git(['ls-remote', '--symref', remote, 'HEAD'], { cwd: path, timeout: REMOTE_MS })
+export async function defaultBranchOf(path, remote, signal) {
+  signal?.throwIfAborted()
+  const { ok, missing, timedOut, stdout, stderr } = await git(['ls-remote', '--symref', remote, 'HEAD'], { cwd: path, timeout: REMOTE_MS, signal })
+  signal?.throwIfAborted()
   const branch = /^ref: refs\/heads\/(\S+)\s+HEAD$/m.exec(ok ? stdout : '')?.[1]
   if (branch) return branch
   if (ok) throw new Error(`The remote ${remote} has no default branch yet. Push a first commit to it.`)
-  throw new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
+  const error = new Error(`Couldn't reach the remote ${remote}: ${timedOut ? 'it took too long to answer' : missing ? 'Git is not installed' : redact(gitSaid(stderr))}`)
+  error.detail = timedOut ? 'it took too long' : redact(stderr.trim())
+  throw error
 }
 
 export async function unsupported(path, revision, env) {

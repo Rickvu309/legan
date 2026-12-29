@@ -25,8 +25,12 @@ const lookOf = (checks: readonly WorkCheck[]): Look => {
 
 const FAILED: Partial<Record<string, string>> = { fetch_failed: 'Couldn’t get the newest commit', stopped: 'The checks were stopped' }
 
-export function shownOf(tried: CheckTry | undefined, { defaultBranch, checks: held }: Pick<MachineRepository, 'defaultBranch' | 'checks'>, waiting: Waiting = null): Shown {
-  const branch = defaultBranch ?? 'the default branch'
+type Held = Pick<MachineRepository, 'defaultBranch' | 'checks'>
+
+export const branchOf = (tried: CheckTry | undefined, { defaultBranch }: Pick<Held, 'defaultBranch'>): string => tried?.branch ?? defaultBranch ?? 'the default branch'
+
+export function shownOf(tried: CheckTry | undefined, { defaultBranch, checks: held }: Held, waiting: Waiting = null): Shown {
+  const branch = branchOf(undefined, { defaultBranch })
   if (!tried) return { look: 'none', says: 'Not tried yet', why: `Runs ${held.length === 1 ? 'the check' : 'the checks'} on the newest commit of ${branch}, with no agent.` }
   const { state, reason, error, install, checks } = tried
   if (state === 'running') return waiting ? { look: 'busy', says: 'Waiting to start', ...(waiting.reason && { why: waiting.reason }) } : { look: 'busy', says: 'Running the checks', why: `On the newest commit of ${branch}. You can leave this page.` }

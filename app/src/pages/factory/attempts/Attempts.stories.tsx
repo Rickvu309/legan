@@ -432,6 +432,12 @@ export const GivenAfterAReview: Story = {
 
 const failed = (reason: string, error: string, more: Parameters<typeof attempt>[2] = {}) => scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason, error, ...more })], steps: { 'run-1': { end: error } } })
 
+export const DefaultBranch: Story = scene(() => ({
+  stage: 'failed',
+  steps: { 'run-1': { said: 'Getting the repository ready.', steps: [], end: 'The remote origin has no default branch.' } },
+  attempts: [attempt(1, 'failed', { reason: 'fetch_failed', error: 'The remote origin of github.com/kestrel/client-portal has no default branch now. Set one on its Git server, then build again.' })],
+}))
+
 export const FailedOnTheAccount: Story = {
   ...failed('account_expired', 'Claude Code said the sign-in is over.', { target: THERE }),
   play: async ({ canvasElement }) => {
