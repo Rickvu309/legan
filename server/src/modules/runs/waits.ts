@@ -19,7 +19,7 @@ export const waitsForUnknown = (agent: string): Said | null =>
 
 export const waitsForClosed = (agent: string, kind: WorkKind): Said => ({
   cause: 'agent_not_ready',
-  text: `${nameOf(agent)} isn’t open to you now. The work waits, and begins if it opens to you again. To go on now, ${buildsAgain(kind) ? 'choose another agent, then build again' : 'send this again with another agent'}.`,
+  text: `${nameOf(agent)} isn’t open to you now. The work waits, and begins if it opens to you again. To go on now, ${buildsAgain(kind) ? 'stop this work, choose another agent, then start it again' : 'send this again with another agent'}.`,
 })
 
 export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} only with a ${listed(agent)?.planSignIn.label} for now.` : `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })

@@ -129,7 +129,7 @@ for (const router of [true, false]) {
     await settled()
     assert.deepEqual(await claim(mine), [])
     const { state, agent, queuedCause, queuedReason } = await run(id)
-    assert.deepEqual({ state, agent, queuedCause, queuedReason }, waitsClosed('choose another agent, then build again'))
+    assert.deepEqual({ state, agent, queuedCause, queuedReason }, waitsClosed('stop this work, choose another agent, then start it again'))
     open(() => true)
     await settled()
     assert.deepEqual((await claim(mine)).map(spec => [spec.id, spec.agent]), [[id, 'codex']])
