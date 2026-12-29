@@ -244,6 +244,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const outlives = new Set<string>()
   let resting: PendingEntry[] | null = null
   const deletedHere = new Map<string, Data | null>()
+  const lastStored = new Map<string, ServerRecord>()
   let complete = false
   let numbers: Record<string, number> = {}
   let counted = false
@@ -336,7 +337,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function setServer(record: ServerRecord) {
     const k = rk(record.collection, record.id)
     const current = server.get(k)
-    if (current && current.rev > record.rev) return false
+    if (current && current.rev > record.rev) {
+      if (current.deleted && !record.deleted && deletedHere.has(k) && record.rev > (lastStored.get(k)?.rev ?? 0)) lastStored.set(k, record)
+      return false
+    }
+    if (!record.deleted) lastStored.delete(k)
+    else if (current && !current.deleted && deletedHere.has(k)) lastStored.set(k, current)
     server.set(k, record)
     const numbered = record.deleted && record.collection === 'issues' && /^(.+)-(\d+)$/.exec(record.id)
     if (numbered) raiseNumbers({ [numbered[1]!]: Number(numbered[2]) })
@@ -604,7 +610,11 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const k = rk(change.collection, change.id)
     const last = pendingByRk.get(k)?.at(-1)
     const copy = server.get(k)
-    if (!last && copy?.deleted && !FOLDS[key] && change.op === 'put' && same(deletedHere.get(k), change.data)) return { change, baseRev: copy.rev }
+    if (!last && copy?.deleted && !FOLDS[key] && change.op === 'put' && same(deletedHere.get(k), change.data)) {
+      const data = lastStored.get(k)?.data ?? change.data
+      if (!same(data, change.data)) markDirty(key)
+      return { change: { ...change, data }, baseRev: copy.rev }
+    }
     const tried = !!last && !!resting?.includes(last)
     if (change.op !== 'put' || !last?.cut || (last.sent && !tried) || outlives.has(last.m.mutationId)) return { change }
     const { data: cut, rev } = last.cut

@@ -14,6 +14,7 @@ function place(issues: readonly Data[]) {
   const rows = new Map<string, Row>(issues.map(data => [`issues/${String(data['id'])}`, { data, rev: 1 }]))
   const log: Change[] = []
   const streams = new Set<(change: Change) => void>()
+  let late: Change[] | null = null
   const write = ({ mutationId, op, collection, id, data }: Sent) => {
     const k = `${collection}/${id}`
     const was = rows.get(k)
@@ -21,7 +22,8 @@ function place(issues: readonly Data[]) {
     rows.set(k, next)
     const change = { seq: log.length + 1, collection, id, op, ...next, deleted: op === 'delete', mutationId, origin: 'browser' }
     log.push(change)
-    for (const tell of streams) queueMicrotask(() => tell(change))
+    if (late) late.push(change)
+    else for (const tell of streams) queueMicrotask(() => tell(change))
     return { mutationId, status: 'applied', seq: change.seq, record: { collection, id, ...next, deleted: change.deleted } }
   }
   const answer = (body: unknown) => ({ status: 200, ok: true, json: async () => body })
@@ -43,6 +45,9 @@ function place(issues: readonly Data[]) {
   }
   return {
     fetch, EventSource: Stream as unknown as ClientOptions['EventSource'],
+    write: (id: string, data: Data) => write({ mutationId: `other-${log.length}`, op: 'patch', collection: 'issues', id, data }),
+    hold: () => { late = [] },
+    letGo: () => { for (const change of late ?? []) for (const tell of streams) tell(change); late = null },
     issue: (id: string) => log.filter(change => change.collection === 'issues' && change.id === id),
   }
 }
@@ -70,7 +75,7 @@ async function page(server: ReturnType<typeof place>) {
     })
     return () => { for (const restore of gone.toReversed()) update(restore(state)!) }
   }
-  return { settled, remove, issues: () => state.issues }
+  return { settled, remove, update, issues: () => state.issues }
 }
 
 const stored = (id: string, more: Data = {}): Data => ({
@@ -127,4 +132,38 @@ test('Undo of an issue and its sub-issue sends each one first as it was stored',
       assert.deepEqual(issues().map(one => [one.id, one.parent ?? null]).toSorted(), [['A-1', null], ['A-2', 'A-1']])
     }
   }
+})
+
+test('Undo keeps the last words of a colleague that were stored just before the deletion', async () => {
+  const before = stored('A-1')
+  const server = place([before])
+  const { remove, settled, issues } = await page(server)
+  server.hold()
+  server.write('A-1', { title: 'A better title' })
+  const undo = remove('A-1')
+  await settled()
+  server.letGo()
+  await settled()
+  undo()
+  await settled()
+  assert.equal(comesBack(server, 'A-1', before)['title'], 'A better title')
+  assert.deepEqual(issues().map(one => one.title), ['A better title'])
+})
+
+test('Undo sends the stored form also when this page still had a change of its own on the way', async () => {
+  const before = stored('A-1')
+  const server = place([before])
+  const { remove, update, settled, issues } = await page(server)
+  server.hold()
+  server.write('A-1', { title: 'A better title' })
+  update(s => ({ issues: s.issues.map(one => ({ ...one, priority: 'high' })) }))
+  const undo = remove('A-1')
+  await settled()
+  server.letGo()
+  await settled()
+  undo()
+  await settled()
+  const sent = comesBack(server, 'A-1', before)
+  assert.deepEqual([sent['title'], sent['priority']], ['A better title', 'high'])
+  assert.deepEqual(issues().map(one => [one.title, one.priority]), [['A better title', 'high']])
 })
