@@ -11,6 +11,7 @@ import { projectFilesIn } from './projectWrites.ts'
 import { readOne } from './read.ts'
 import { placesOf, storedPerson } from './reading.ts'
 import type { Rights } from './rights.ts'
+import { teamIdentifiersIn } from './teamIdentifier.ts'
 import { gateIn } from './visible.ts'
 import { ISSUES_COLLECTION } from './work.ts'
 
@@ -41,6 +42,7 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, ru
   const files = projectFilesIn(tx, reader, gate)
   const namedIds = new Map<string, ReturnType<typeof namedElsewhere>>()
   const changedTeams = new Map<string, { id: string; before: Data }>()
+  const claim = teamIdentifiersIn(tx, workspace)
 
   let teams: ReturnType<typeof readTeams> | undefined
   const teamsNow = () => (teams ??= readTeams())
@@ -101,6 +103,7 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, ru
     if (!row && actor.role !== 'Owner' && (m.collection === TEAMS || m.collection === PROJECTS) && await isNamedElsewhere(m.collection, m.id)) return { refused: 'not_found' }
     if (decision.kind === 'refused') return { refused: 'forbidden' }
     if (m.op === 'delete' || !data) return { m }
+    if (m.collection === TEAMS && !(await claim(m.id, decision.fields['key']))) return { refused: 'identifier_taken' }
     if (m.collection === TEAMS && stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
     if (m.collection === PROJECTS && stored && row) return files.kept(m, decision.fields, stored, row, pending)
     return { m: { ...m, data: decision.fields } as Mutation }

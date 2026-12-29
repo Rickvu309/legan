@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { writers } from './testing/writers.ts'
+
+type Writers = Awaited<ReturnType<typeof writers>>
+type Person = Writers['owner']
+
+const team = (key: string, access: 'open' | 'invite', ...members: string[]) => ({ name: `Team ${members.length}`, key, access, lead: null, members })
+
+const issue = (of: string, title: string) => ({ title, team: of, status: 'backlog' })
+
+async function sharedPrefixes({ db, owner }: Writers) {
+  const { rows } = await db.query<{ key: string; teams: string[] }>(
+    `select upper(data ->> 'key') as key, array_agg(id order by id) as teams from workspace_records
+     where account_id = $1 and collection = 'teams' and not deleted group by 1 having count(*) > 1 order by 1`,
+    [owner],
+  )
+  return rows
+}
+
+async function setup(t: TestContext) {
+  const s = await writers(t)
+  await s.put('teams', 'open', team('OPS', 'open', s.owner))
+  await s.put('teams', 'quiet', team('FIN', 'invite', s.owner))
+  return s
+}
+
+for (const [name, key] of [['an open team has', 'OPS'], ['an open team has in other letters', 'ops'], ['a private team has', 'FIN'], ['a private team has in other letters', 'Fin']] as const) {
+  test(`a new team does not get a prefix that ${name}`, async t => {
+    const s = await setup(t)
+    for (const [at, who] of [s.member, s.admin, s.owner].entries()) await s.one(who, 'put', 'teams', `new-${at}`, team(key, 'invite', who))
+    assert.deepEqual(await sharedPrefixes(s), [])
+  })
+
+  test(`a team does not change to a prefix that ${name}`, async t => {
+    const s = await setup(t)
+    await s.put('teams', 'led', { ...team('LED', 'open', s.member), lead: s.member })
+    await s.one(s.member, 'patch', 'teams', 'led', { key })
+    assert.deepEqual(await sharedPrefixes(s), [])
+  })
+}
+
+test('two people who ask for one free prefix at the same moment do not both get it', async t => {
+  const s = await setup(t)
+  const makes = (who: Person, id: string) => s.one(who, 'put', 'teams', id, team('NEW', 'invite', who))
+  await Promise.all([makes(s.member, 'first'), makes(s.colleague, 'second')])
+  assert.deepEqual(await sharedPrefixes(s), [])
+})
+
+test('a team keeps its own prefix when it is saved again, and the prefix of a deleted team without issues is free', async t => {
+  const s = await setup(t)
+  await s.put('teams', 'led', { ...team('LED', 'open', s.member), lead: s.member })
+  assert.equal((await s.one(s.member, 'patch', 'teams', 'led', { key: 'LED', name: 'Next' })).status, 'applied')
+  assert.equal((await s.one(s.owner, 'delete', 'teams', 'open')).status, 'applied')
+  assert.equal((await s.one(s.member, 'put', 'teams', 'new', team('OPS', 'invite', s.member))).status, 'applied')
+})
+
+for (const letters of ['OPS', 'ops']) test(`the prefix of a deleted team stays taken while an issue has it: ${letters}`, async t => {
+  const s = await setup(t)
+  await s.put('issues', 'OPS-1', issue('open', 'Whitby'))
+  assert.equal((await s.one(s.owner, 'delete', 'teams', 'open')).status, 'applied')
+  assert.notEqual((await s.one(s.member, 'put', 'teams', 'new', team(letters, 'invite', s.member))).status, 'applied')
+  assert.equal(await s.stored('new', 'teams'), null)
+})
+
+test('the refusal of a prefix that a private team has names nothing of that team', async t => {
+  const s = await setup(t)
+  await s.put('teams', 'quiet', { ...team('FIN', 'invite', s.colleague), name: 'Whitby' })
+  await s.put('teams', 'led', { ...team('LED', 'open', s.member), lead: s.member })
+  const answers = [await s.one(s.member, 'put', 'teams', 'new', team('FIN', 'invite', s.member)), await s.one(s.member, 'patch', 'teams', 'led', { key: 'FIN' })]
+  assert.deepEqual(answers.map(({ status }) => status), ['refused', 'refused'])
+  for (const answer of answers) if (answer.status === 'refused') assert.deepEqual([answer.reason, answer.message], ['identifier_taken', 'This identifier is taken. Choose another.'])
+  for (const answer of answers) for (const word of ['quiet', 'Whitby', s.colleague]) assert.equal(JSON.stringify(answer).includes(word), false)
+})
+
+test('one person alone gives two teams one prefix as before', async t => {
+  const s = await writers(t, { together: false })
+  for (const id of ['one', 'two']) assert.equal((await s.one(s.owner, 'put', 'teams', id, team('OPS', 'open', s.owner))).status, 'applied')
+  assert.equal((await sharedPrefixes(s)).length, 1)
+})
+
+test('two teams with one prefix draw from one row of numbers, and a page’s new issue never lands on another', async t => {
+  const s = await setup(t)
+  await s.put('teams', 'twin', team('FIN', 'open', s.owner))
+  const makes = (id: string, of: string, title: string, more = {}) => s.one(s.owner, 'put', 'issues', id, issue(of, title), more)
+  assert.equal((await makes('FIN-1', 'quiet', 'Whitby', { baseRev: 0 })).status, 'applied')
+  assert.deepEqual((await s.records.snapshot(s.owner)).numbers, { FIN: 1 })
+  assert.equal((await makes('FIN-1', 'twin', 'Yarrow', { baseRev: 0 })).status, 'conflict')
+  assert.equal((await s.stored('FIN-1', 'issues'))?.data?.['title'], 'Whitby')
+})
+
+test('a new issue sent without the number it starts from lands on the one that has its id', async t => {
+  const s = await setup(t)
+  await s.put('issues', 'FIN-1', { title: 'Whitby', team: 'quiet' })
+  assert.equal((await s.one(s.owner, 'put', 'issues', 'FIN-1', { title: 'Yarrow', team: 'open' })).status, 'applied')
+  assert.deepEqual((await s.stored('FIN-1', 'issues'))?.data, { title: 'Yarrow', team: 'open' })
+})
+
+test('only the original team can return to a prefix still on its issues', async t => {
+  const s = await setup(t)
+  await s.put('issues', 'Ops-12', issue('open', 'Plan'))
+  assert.equal((await s.one(s.owner, 'patch', 'teams', 'open', { key: 'NEXT' })).status, 'applied')
+  const other = await s.one(s.member, 'put', 'teams', 'new', team('ops', 'open', s.member))
+  assert.deepEqual(other, { mutationId: other.mutationId, status: 'refused', reason: 'identifier_taken', message: 'This identifier is taken. Choose another.' })
+  assert.equal((await s.one(s.owner, 'patch', 'teams', 'open', { key: 'OPS' })).status, 'applied')
+})
+
+test('two teams in one request take different identifiers', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.member, ['put', 'teams', 'one', team('NEW', 'open', s.member)], ['put', 'teams', 'two', team('New', 'open', s.member)])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'identifier_taken'])
+  assert.deepEqual(await sharedPrefixes(s), [])
+})
+
+test('only a complete issue prefix reserves an identifier', async t => {
+  const s = await setup(t)
+  await s.put('issues', 'AB-X-1', issue('quiet', 'Plan'))
+  await s.put('issues', 'AB-other', issue('quiet', 'Plan'))
+  assert.equal((await s.one(s.member, 'put', 'teams', 'new', team('AB', 'open', s.member))).status, 'applied')
+})
+
+test('a new team and a rename in one request see each other’s identifiers', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.owner, ['put', 'teams', 'one', team('NEW', 'open', s.owner)], ['patch', 'teams', 'open', { key: 'new' }])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'identifier_taken'])
+})
+
+test('a conflicting rename keeps both identifiers reserved until the next request', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.owner,
+    ['patch', 'teams', 'open', { key: 'NEXT' }, { baseRev: 42 }],
+    ['put', 'teams', 'one', team('OPS', 'open', s.owner)],
+    ['put', 'teams', 'two', team('NEXT', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['conflict', 'identifier_taken', 'identifier_taken'])
+  assert.equal((await s.one(s.owner, 'put', 'teams', 'two', team('NEXT', 'open', s.owner))).status, 'applied')
+})
+
+test('an identifier released in a batch is available on the next read of teams', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.owner,
+    ['delete', 'teams', 'open'],
+    ['put', 'teams', 'one', team('OPS', 'open', s.owner)],
+    ['put', 'projects', 'p', { name: 'Plan', team: null, members: [s.owner], lead: null }],
+    ['put', 'teams', 'two', team('ops', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'identifier_taken', 'applied', 'applied'])
+})
+
+test('a hundred new teams share one identifier lookup', async t => {
+  const s = await setup(t)
+  const changes = s.mutations(Array.from({ length: 100 }, (_, n) => ['put', 'teams', `new-${n}`, team(`T${n}`, 'open', s.member)]))
+  let reads = 0
+  const results = await s.db.tx(tx => s.records.mutate(s.readerOf(s.member), 'browser', changes, {
+    tx: { ...tx, query: (sql, params) => {
+      if (sql.includes('as identifier')) reads++
+      return tx.query(sql, params)
+    } },
+  }))
+  assert.equal(results.filter(result => result.status === 'applied').length, 100)
+  assert.equal(reads, 1)
+})
+
+test('a prefix on issues of two teams stays reserved for both', async t => {
+  const s = await setup(t)
+  await s.put('issues', 'OLD-1', issue('open', 'Plan'))
+  await s.put('issues', 'OLD-2', issue('quiet', 'Notes'))
+  for (const id of ['open', 'quiet']) {
+    const answer = await s.one(s.owner, 'patch', 'teams', id, { key: 'OLD' })
+    assert.equal(answer.status === 'refused' && answer.reason, 'identifier_taken')
+  }
+})
+
+test('a later group in one request sees the first team’s identifier', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.owner,
+    ['put', 'teams', 'one', team('NEW', 'open', s.owner)],
+    ['put', 'projects', 'p', { name: 'Plan', team: null, members: [s.owner], lead: null }],
+    ['put', 'teams', 'two', team('NEW', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'applied', 'identifier_taken'])
+})
