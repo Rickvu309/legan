@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { nameOf } from '../../platform/agents/agentList.ts'
+import { nameOf, namesOf as agentsWith } from '../../platform/agents/agentList.ts'
 import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -66,7 +66,7 @@ const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> =
 
 export function untilItStarts(run: RunView | null): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
-  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') return `${nameOf(run.agent)} is not ready on any online computer. Only ${nameOf(run.agent)} may do this work for now, because it includes a file or text from someone else. Set it up on a computer, and the work starts by itself.`
+  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') return `${nameOf(run.agent)} is not ready on any online computer. Only ${agentsWith('outsideText')} may do this work for now, because it includes a file or text from someone else. Set it up on a computer, and the work starts by itself.`
   return UNTIL_IT_STARTS[run.queuedCause]?.(nameOf(run.agent)) ?? run.queuedReason ?? 'It has not started yet.'
 }
 
