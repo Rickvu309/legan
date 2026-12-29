@@ -4,7 +4,7 @@ import { NEW_TAB, ONE_WRITER, PLACE, PREFIX, keysOf } from './device.ts'
 import type { TabLocks } from './tabs.ts'
 import type { Data } from './records.ts'
 import { same } from './records.ts'
-import { ASIDE, LEFT_PREFIX, documentPlaces, isData, isPlace, readPlace } from './stored.ts'
+import { ASIDE, LEFT_PREFIX, documentPlaces, isData, isFull, isPlace, readPlace } from './stored.ts'
 import type { Content, DraftStorage, KeptDocument, Place } from './stored.ts'
 import { RUN_READS } from './runReads.ts'
 import { documentText } from './typedText.ts'
@@ -113,17 +113,18 @@ function leftBehind(storage: DraftStorage | null, account: string | null, tab: s
     return { ...last!.all }
   }
   const others = () => documentPlaces(storage, account).filter(place => place !== key)
-  const write = (all: Place) => {
+  const attempt = (all: Place): { error: unknown } | null => {
     try {
       const text = Object.keys(all).length ? JSON.stringify(all) : null
       if (text === null) storage!.removeItem(key)
       else storage!.setItem(key, text)
       last = { text, all: { ...all } }
-      return true
-    } catch {
-      return false
+      return null
+    } catch (error) {
+      return { error }
     }
   }
+  const write = (all: Place) => !attempt(all)
   const join = (all: Place, found: Place, mine: (id: string, entry: KeptDocument | null) => boolean) => {
     for (const [slot, entry] of Object.entries(found)) {
       const here = all[slot]
@@ -164,8 +165,8 @@ function leftBehind(storage: DraftStorage | null, account: string | null, tab: s
         await passed(0)
       })
     },
-    keep(id: string, entry: KeptDocument, own: string | null = null, saved: (content: Content) => boolean = () => false) {
-      if (!storage || !account) return false
+    keep(id: string, entry: KeptDocument, own: string | null = null, saved: (content: Content) => boolean = () => false): 'kept' | 'full' | 'unkept' {
+      if (!storage || !account) return 'unkept'
       const all = read()
       const before = all[id]
       if (before && before.requestId !== own && before.requestId !== entry.requestId) all[id + ASIDE + String(before.requestId)] = before
@@ -175,11 +176,13 @@ function leftBehind(storage: DraftStorage | null, account: string | null, tab: s
         if (!content || saved(content) || Object.entries(all).some(([other, kept]) => other !== slot && other.split(ASIDE)[0] === id && same(kept?.content, content))) delete all[slot]
       }
       for (const slot of aside(all, id).slice(0, -MOST_ASIDE)) if (!marked(all[slot])) delete all[slot]
+      let refusal: { error: unknown } | null = null
       for (const slot of [...aside(all).filter(key => !marked(all[key])), null]) {
-        if (write(all) || write({ ...all, [id]: { ...entry, base: null } })) return true
+        refusal = attempt(all) && attempt({ ...all, [id]: { ...entry, base: null } })
+        if (!refusal) return 'kept'
         if (slot !== null) delete all[slot]
       }
-      return false
+      return isFull(refusal?.error) ? 'full' : 'unkept'
     },
     done(request: string) {
       if (!storage || !account) return
@@ -654,10 +657,11 @@ export function createSaver({
     const saved = ({ title, ...text }: Content) => (title === undefined || title === data?.['title']) && Object.entries(text).every(([field, value]) => same(data?.[field], value))
     const kind = ['save', 'version'].find(k => refusedAlready(id, content, baseRev, k))
     const refused = kind ? refusals.get(id)![kind]!.reason : undefined
-    if (left.keep(id, { requestId: ask, baseRev, content, base: bases, at: now(), refused }, wrote.get(id)?.requestId, saved)) wrote.set(id, { requestId: ask, hold: held.hold })
+    const done = left.keep(id, { requestId: ask, baseRev, content, base: bases, at: now(), refused }, wrote.get(id)?.requestId, saved)
+    if (done === 'kept') wrote.set(id, { requestId: ask, hold: held.hold })
     else {
       wrote.delete(id)
-      if (storage && account) emit({ id, status: 'full', title: content.title ?? held.data?.['title'] })
+      if (storage && account) emit({ id, status: done, title: content.title ?? held.data?.['title'] })
     }
     const waiting = waitingOn.get(id)
     return !!kind || (waiting instanceof ApiError && waiting.signedOut)

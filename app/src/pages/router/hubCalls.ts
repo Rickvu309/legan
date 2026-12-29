@@ -6,6 +6,7 @@ export type Former = { id: string; name: string }
 const at = (machine: string): string => `/machines/${encodeURIComponent(machine)}/hub`
 
 export const hubCalls = {
+  countsAfterMs: 6 * 60_000,
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
   use: async (machine: string, hub: string): Promise<string> => (await api().request<{ join: { id: string } }>('PUT', at(machine), { json: { hub } })).join.id,
   usage: async (hub: string, from: string): Promise<HubUsageWeek | null> => remote() ? api().request<HubUsageWeek>('GET', `${at(hub)}/usage?from=${from}`) : null,

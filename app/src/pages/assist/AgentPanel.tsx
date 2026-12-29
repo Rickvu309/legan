@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -23,13 +23,15 @@ import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { norm } from './snippet.ts'
 import { historyPage, panelHistory } from './panelHistory.ts'
-import { pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
-import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
+import { chosenModel, modelRows, pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
+import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
 import { useWorkPick, useWorkTarget } from './workTarget.ts'
+import { beforeBuild } from './beforeBuild.ts'
+import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
-import { lower } from './work/sendReason.ts'
+import { lower, unreadyAgent } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, pickedSources, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
@@ -39,7 +41,7 @@ import { actions } from '../../shell/actions.ts'
 import { PanelTalk } from './PanelTalk.tsx'
 import { takesQuote, talkFor, withWords, type Typed } from './talkPlace.ts'
 import type { AppState } from '../../lib/store.ts'
-import type { AgentChat } from '../../../../shared/index.ts'
+import type { AgentChat, AgentId } from '../../../../shared/index.ts'
 
 type Context = NonNullable<AppState['workDraft']>
 type PanelState = NonNullable<AppState['agentPanel']> & { chatId?: string | undefined }
@@ -394,24 +396,30 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
   const pick = useWorkPick(kind)
   const own = session || issue?.build || issueSession || (needs && !can(pick?.agent, needs)) ? null : pick
-  const { target, agentIds: known, uses } = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : pickFor({ issue, issueSession, pick: own }) })
+  const found = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : pickFor({ issue, issueSession, pick: own }) })
+  const { target, agentIds: known, uses } = found
   const agentIds = needs ? known.filter(id => can(id, needs)) : known
   const choice = runModel({ target: needs && !can(target.agent, needs) ? { ...target, agent: firstAble(needs) } : target, agentIds, session, record, issue, issueSession, pick: own })
   const ready = agentIds.includes(choice.agent)
-  const choose = (value: string) => {
+  const choose = (value: string, agent = choice.agent) => {
     if (session) return setSessionModel(session.id, value)
-    if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
-    const runWith = pickWorkModel(choice.agent, value, own?.machine)
+    if (issue) return patch('issues', issue.id, { build: { agent, model: value, at: new Date().toISOString() } })
+    const runWith = pickWorkModel(agent, value, own?.machine)
     update(s => ({ workView: { ...s.workView, runWith } }))
+  }
+  const chooseAgent = (agent: AgentId, then: () => void) => {
+    const take = () => { choose(modelOf(target, agent).value, agent); then() }
+    if (issue) beforeBuild(issue.id, agent, take)
+    else beforePick(null, take, { agent })
   }
   const pill = ready && knowsAgent(choice.agent) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
-    options: modelsOf(target, choice.agent).map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
-    onChange: choose,
+    options: modelRows(target, choice.agent, choice.agent, chosenModel(target, choice.agent, choice.model)).map(m => ({ value: m.value, label: m.short ?? m.label, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
+    onChange: (value: string) => choose(value),
   } : undefined
-  return { ...choice, touched: touched(choice, own), ready, pill, uses, unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
+  return { ...choice, touched: touched(choice, own), ready, pill, uses, chooseAgent, unready: session ? null : unreadyAgent(choice.agent, found, needs), unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
 }
 
 const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -690,6 +698,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const send = () => {
     const q = text.trim()
     if (!q || runChoice.unable.length) return
+    if (runChoice.unready?.blocked) return
     if (!session && holder) return setToldHeld(true)
     if (remote || session || place) return startSession(q)
     if (conv.busy) return
@@ -727,6 +736,14 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
           <p>Only {BOTH.format(runChoice.unable)} {runChoice.unable.length > 1 ? 'are' : 'is'} ready on your computer. Install {anyAgent('factoryChat')} there or sign in to it, then send your message.</p>
           <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open Router</Button>
         </Callout>
+      )}
+      {runChoice.unready && !runChoice.unable.length && (
+        <Inline wrap padding={2}>
+          <span role="status">{runChoice.unready.text}</span>
+          {runChoice.unready.others.map(id => (
+            <Button key={id} size="sm" onClick={() => runChoice.chooseAgent(id, () => input.current?.focus({ preventScroll: true }))}>Choose {AGENTS[id].label}</Button>
+          ))}
+        </Inline>
       )}
       {session && factory && <factory.Suggestions session={session.id} />}
       {(!started || place) && item && (

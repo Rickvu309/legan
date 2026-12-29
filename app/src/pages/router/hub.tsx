@@ -4,11 +4,12 @@ import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsR
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { STOPPING, accountLine, callerRows, hubView, servesLegan, useLabel, type CallerAction, type CallerRow, type HubView, type Mark } from './hubFacts.ts'
+import { newestOf } from './countsLater.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { Guests } from './hubGuests.tsx'
 import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
-import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
+import { Tokens, useCountsAfter, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { UsedHubRow } from './hubUsed.tsx'
 import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
 import { ROUTER, hubPath } from './moved.ts'
@@ -17,12 +18,17 @@ const TRUST = 'Whoever controls this computer holds these accounts and can read 
 
 function useMayHaveHub(asks: boolean): boolean {
   const [open, setOpen] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     if (!asks) return
     let here = true
-    hubCalls.open().then(answer => { if (here) setOpen(answer) }, () => {})
-    return () => { here = false }
-  }, [asks])
+    const again = () => setTries(n => n + 1)
+    hubCalls.open().then(answer => { if (here) setOpen(answer) }, () => { if (here) window.addEventListener('online', again, { once: true }) })
+    return () => {
+      here = false
+      window.removeEventListener('online', again)
+    }
+  }, [asks, tries])
   return open
 }
 
@@ -41,9 +47,11 @@ function Setup() {
 
 const withRequests = ({ state, line }: HubView, { answer }: WeekRead): string => state === 'online' && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
 
-function HubRow({ view }: { view: HubView }) {
+const lastUse = ({ callers, guests = [] }: Hub): string => newestOf([...callers, ...guests].map(({ lastUsedAt }) => lastUsedAt))
+
+function HubRow({ hub, view }: { hub: Hub; view: HubView }) {
   const { id, name, tone, label } = view
-  const week = useHubWeek(id, thisWeek())
+  const week = useHubWeek(id, thisWeek(), 'usage', `${useCountsAfter(lastUse(hub))}`)
   return <SettingsRow className="pc-row" to={hubPath(id)} label={`Hub on ${name}`} description={withRequests(view, week)}><State tone={tone} label={label} /><Icon name="chevronRight" /></SettingsRow>
 }
 
@@ -58,7 +66,7 @@ export function HubHome() {
     <SettingsSection className="s-section" title="Hub">
       {(hubs.length > 0 || uses.length > 0) && (
         <SettingsCard flush>
-          {hubs.map(hub => <HubRow key={hub.id} view={hubView(hub, computers)} />)}
+          {hubs.map(hub => <HubRow key={hub.id} hub={hub} view={hubView(hub, computers)} />)}
           {uses.map(use => <UsedHubRow key={use.id} use={use} />)}
         </SettingsCard>
       )}
@@ -191,7 +199,7 @@ function HubDetail({ hub, view }: { hub: Hub; view: HubView }) {
   const { id, name, state, tone, label } = view
   const current = thisWeek()
   const [unnamed, setUnnamed] = useState(0)
-  const newest = `${unnamed}`
+  const newest = `${unnamed} ${useCountsAfter(lastUse(hub))}`
   const now = useHubWeek(id, current, 'usage', newest)
   return (
     <SettingsPage className="s-page" title={`Hub on ${name}`} above={<BackToRouter />}

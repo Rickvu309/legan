@@ -26,7 +26,9 @@ export class HttpError extends Error {
   }
 }
 
-export const takesUpTo = (bytes: number, message = 'This request is too large.', code = 'too_large'): MiddlewareHandler<Env> =>
+const TOO_LARGE = 'This is too large to send. Make it smaller, then try again.'
+
+export const takesUpTo = (bytes: number, message = TOO_LARGE, code = 'too_large'): MiddlewareHandler<Env> =>
   takes(bytes, () => new HttpError(413, code, message))
 
 const MAIL_PAGES = new Set(['/api/bot/unsubscribe', '/api/bot/again'])
@@ -46,7 +48,7 @@ function browserMutationGuard({ ownOrigins, taskOrigin, edgeSecret }: Config): M
     if (!MUTATING.has(c.req.method) || /^Bearer\s+\S/i.test(c.req.header('authorization') ?? '')) return next()
     if (origin === undefined && c.req.header('cookie') === undefined) return next()
     if (c.req.method === 'POST' && MAIL_PAGES.has(c.req.path)) return next()
-    if (!listed || (spokenFor && listed !== spokenFor)) throw new HttpError(403, 'origin_refused', 'This request must come from the Legan site.')
+    if (!listed || (spokenFor && listed !== spokenFor)) throw new HttpError(403, 'origin_refused', 'Legan can’t take changes from this page. Reload it, or open Legan at its usual address.')
     const type = (c.req.header('content-type') ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
     if (!BODY_TYPES.has(type)) throw new HttpError(415, 'unsupported_content_type', 'Send the request as JSON, or as multipart for an upload.')
     return next()
@@ -161,7 +163,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   app.use(runnerHostGuard(platform, handles, { nothing }))
   app.use(edgeGuard(platform.config.edgeSecret))
   app.use(browserMutationGuard(platform.config))
-  app.use(bodySize(() => new HttpError(413, 'too_large', 'This request is too large.'), () => platform.clock.now().getTime()))
+  app.use(bodySize(() => new HttpError(413, 'too_large', TOO_LARGE), () => platform.clock.now().getTime()))
   app.use(responseCompression())
   app.use((c, next) => /^[^?]*%00/.test(c.req.url) ? Promise.resolve(fail(c, 404, 'not_found', 'Nothing is here.')) : next())
 

@@ -16,6 +16,8 @@ test('each download that is refused says why, and only one that can work the nex
     assert.deepEqual(said('file_not_made', noun), ['Couldn’t make the file', 'Try again', true])
   }
   assert.deepEqual(said('internal'), ['Could not download this document. Try again.', undefined, false])
+  assert.deepEqual(said('not_found'), ['This document may be deleted. Reload the page.', undefined, false])
+  assert.deepEqual(said('not_found', 'deck'), ['This deck may be deleted. Reload the page.', undefined, false])
   assert.deepEqual(downloadRefusal({ network: true, message: 'You are offline.' }, 'deck', again), { message: 'You are offline.' })
   assert.deepEqual(downloadRefusal(undefined, 'deck', again), { message: 'Could not download this deck. Try again.' })
 })

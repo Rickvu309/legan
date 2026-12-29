@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, DataTable, Select, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
 import { getState } from '../../lib/store.ts'
+import { countsLater } from './countsLater.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { beganText, countText, figure, noneText, requestCount, tokenTable, weekText, weeksSince, type Choice, type Grouping, type TokenRow, type Week, type Words } from './hubTokens.ts'
 import { jobWeek } from './jobTokens.ts'
@@ -32,6 +33,23 @@ export function useHubWeek(id: string, from: string | null, call: Call = 'usage'
     return () => { here = false }
   }, [id, from, call, newest, tries])
   return { answer, busy: answer?.from !== from || answer?.tries !== tries, again: () => setTries(n => n + 1) }
+}
+
+export function useCountsAfter(newest: string): number {
+  const [asks, setAsks] = useState(0)
+  const seen = useRef(newest)
+  const later = useRef<ReturnType<typeof countsLater> | null>(null)
+  useEffect(() => {
+    if (seen.current === newest) return
+    seen.current = newest
+    later.current ??= countsLater(() => setAsks(n => n + 1), hubCalls.countsAfterMs)
+    later.current.used()
+  }, [newest])
+  useEffect(() => () => {
+    later.current?.stop()
+    later.current = null
+  }, [])
+  return asks
 }
 
 const NUMBERS = [

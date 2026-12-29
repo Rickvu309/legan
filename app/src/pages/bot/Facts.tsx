@@ -4,15 +4,17 @@ import { Button, Collapse, IconButton, Inline, SettingsCard, SettingsRow, Settin
 import type { Source } from './conversation.ts'
 import { remembered, withEdits, type Edit, type Remembered } from './remembered.ts'
 import { removeFact } from './removing.tsx'
-import { dayOf, sinceDay } from './words.ts'
+import { dayOf, settingNotSaved, sinceDay, whyOf } from './words.ts'
 
 const FIRST = 5
 
 type Corrected = (fact: BotFact, closed: BotClosedFact) => void
 
 function whyNot(error: unknown): { code: string; text: string } {
-  const { status = 0, code = '', message = '' } = (error ?? {}) as { status?: number; code?: string; message?: string }
-  return { code, text: status >= 400 && status < 500 && message ? message : 'Couldn’t save this. Check your connection and try again.' }
+  const { status = 0, code = '' } = (error ?? {}) as { status?: number; code?: string }
+  if (code === 'invalid_request') return { code, text: 'I can remember up to 500 characters at once. Make this shorter.' }
+  const why = whyOf(error)
+  return { code, text: status >= 400 && status < 500 ? why : `Couldn’t save this. ${why}` }
 }
 
 function Correct({ fact, source, corrected, reload, close }: { fact: BotFact; source: Source; corrected: Corrected; reload: () => void; close: () => void }) {
@@ -130,7 +132,7 @@ export function Facts({ source, said, on }: { source: Source; said: string; on: 
     setRead(now => now && { ...now, facts: now.facts.filter(one => !ids.includes(one.id)), closed: now.closed.filter(one => !ids.includes(one.id)) })
     reload()
   }
-  const pause = (wanted: boolean) => source.pauseFacts(wanted).then(({ pausedSince }) => setRead(now => now && { ...now, pausedSince }), () => { toast('Couldn’t save this setting', { tone: 'error' }) })
+  const pause = (wanted: boolean) => source.pauseFacts(wanted).then(({ pausedSince }) => setRead(now => now && { ...now, pausedSince }), error => { toast(settingNotSaved(error), { tone: 'error' }) })
   const since = read?.pausedSince
   const edit = (one: Remembered, at: number, editing: boolean) => setEdits(now => [...now.filter(other => other.one.key !== one.key), ...(editing ? [{ one, at }] : [])])
   return (

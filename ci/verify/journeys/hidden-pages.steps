@@ -35,7 +35,7 @@ find link Members
 find button ~Time zone
 see-no First month of the fiscal year
 go /settings/notifications
-find switch Agent needs input
+find switch Agent needs you
 see-no Digest
 go /settings/project-updates
 url /workspace
@@ -87,7 +87,7 @@ find-no button ~change role for
 click cell ~@verify-legan.test
 url /person/
 drawn
-find heading ~Owner-
+find heading ~Owner
 find-no button Admin
 go /issues
 press ?

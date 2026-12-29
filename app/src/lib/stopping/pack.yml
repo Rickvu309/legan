@@ -1,0 +1,6 @@
+metadata:
+  purpose: The one rule for which jobs a person can stop, and what a stopped job says while its computer is away.
+layer: platform
+public: [stopping.ts]
+dependencies:
+  - app/src/lib

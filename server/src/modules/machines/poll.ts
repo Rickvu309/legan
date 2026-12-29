@@ -84,7 +84,7 @@ export const pollBody = (loopback: boolean) => z.object({
   stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),
   looking: z.boolean().optional().catch(undefined),
   version: z.string().regex(VERSION).optional(),
-  notTaken: z.object({ version: z.string().regex(VERSION), why: z.enum(['went_back', 'not_started']) }).optional().catch(undefined),
+  notTaken: z.object({ version: z.string().regex(VERSION), why: z.enum(['went_back', 'not_started', 'needs_command']) }).optional().catch(undefined),
   repos: z.unknown().optional().transform(readableRepos),
   commands: z.boolean().nullable().optional().catch(null).transform(value => value ?? null),
   closes: z.boolean().optional().catch(false).transform(value => value === true),

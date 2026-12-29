@@ -1,13 +1,14 @@
-import type { AgentRun, AgentSession, ComputersPages, RunState, WorkKind } from '../../../../shared/index.ts'
+import type { AgentRun, AgentSession, Computer, ComputersPages, RunState, WorkKind } from '../../../../shared/index.ts'
+import { stopsWhenBack } from '../../lib/stopping/stopping.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { spentText } from './jobTokens.ts'
 import { jobTitle } from './jobs.ts'
 
 export type Past = { run: string; title: string; state: string; at: string; says: string; to: string | null }
 
-type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'choice' | 'work' | 'queuedReason' | 'createdAt' | 'tokens' | 'agentSessionId' | 'endedAt'>
+type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'choice' | 'work' | 'queuedReason' | 'createdAt' | 'tokens' | 'agentSessionId' | 'endedAt' | 'stopRequested'>
 
-type Facts = { runs: readonly Run[]; sessions: readonly Pick<AgentSession, 'id' | 'title'>[]; computers: Parameters<typeof placeOf>[1]['list'] | undefined; factory: boolean; since?: string | null }
+type Facts = { runs: readonly Run[]; sessions: readonly Pick<AgentSession, 'id' | 'title'>[]; computers: readonly (Parameters<typeof placeOf>[1]['list'][number] & { status?: Computer['status'] })[] | undefined; factory: boolean; since?: string | null }
 
 const STATES: Record<RunState, string> = {
   queued: 'Waiting', running: 'Running', stopping: 'Stopping', waiting_input: 'Needs your input', done: 'Done', failed: 'Failed', stopped: 'Stopped', lost: 'Lost contact',
@@ -35,11 +36,14 @@ export function happened({ runs, sessions, computers, factory, since = null }: F
   const thread = newest.find(isThread)
   return newest.filter(run => run === thread || !isThread(run)).map(run => {
     const { id, session, state, work, choice, queuedReason, createdAt } = run
-    const { what, why } = whyOf(run, placeOf(run.machine, places))
+    const place = placeOf(run.machine, places)
+    const { what, why } = whyOf(run, place)
+    const status = places.list.find(one => one.id === run.machine)?.status
+    const stops = place && place !== 'removed' && stopsWhenBack(run, { ...place, ...(status && { status }) })
     const open = work?.key ? factory && `/work-order/${work.key}` : titles.has(session) && choice?.kind !== 'thread' && `/workbench/${session}`
     return {
       run: id, title: titleOf(run, titles.get(session)), state: STATES[state] ?? 'Unknown state', at: createdAt, to: open || null,
-      says: state === 'queued' ? waitingWords(queuedReason ?? 'It starts soon.', run) : [what, why, spentText(run, since)].filter(Boolean).join(' '),
+      says: state === 'queued' ? waitingWords(queuedReason ?? 'It starts soon.', run) : [stops, what, why, spentText(run, since)].filter(Boolean).join(' '),
     }
   })
 }

@@ -1332,6 +1332,21 @@ test('a lease that expires while stopping is named as lost while stopping, and a
   assert.equal((await s.runs.get(accountId, spec.id))?.state, 'stopped')
 })
 
+test('a stop asked after contact was lost reaches the computer when it reports again, and the job ends as stopped', async () => {
+  const s = await setup()
+  const { accountId, token, spec } = await claimedRun(s)
+  await s.report(token, spec.id, spec.leaseToken, [])
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(accountId, spec.id))?.lostWhile, 'running')
+  const asked = await s.runs.stop(accountId, spec.id)
+  assert.deepEqual([asked?.state, asked?.lostWhile, asked?.stopRequested], ['lost', 'stopping', true])
+  const back = await s.report(token, spec.id, spec.leaseToken, [])
+  assert.deepEqual(await back.json(), { stop: true })
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'stopped' }])
+  assert.equal((await s.runs.get(accountId, spec.id))?.state, 'stopped')
+})
+
 test('a question ends the run as waiting_input, and the answer is a new run that resumes the agent’s session', async () => {
   const s = await setup()
   const { accountId, token, spec } = await claimedRun(s)

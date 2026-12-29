@@ -48,7 +48,21 @@ export const Passed = settings([studio()], [tried()])
 export const Failed = settings([studio()], [tried({ checks: [...CHECKS.slice(0, 2).map(passed), LINT] })])
 export const NotRun = settings([studio()], [tried({ checks: [...CHECKS.map(passed), NOT_RUN] })])
 export const FetchFailed = settings([studio()], [tried({ state: 'failed', reason: 'fetch_failed', error: `This computer couldn’t get the latest main branch of ${PORTAL}. Its remote can’t be reached, or Git here isn’t signed in to an account that can read it. Check that git fetch works in its folder, then try again.`, commit: null, install: null, checks: [] })])
-export const InstallFailed = settings([studio()], [tried({ install: { name: 'Install', command: 'npm ci', status: 'failed', exitCode: 1, durationMs: 3_000, log: 'text-lint' }, checks: CHECKS.map(one => ({ ...passed(one), status: 'not_run' as const, exitCode: null, durationMs: null, log: null, reason: 'The install failed.' })) })])
+const installEnded = (exitCode: number, command = 'npm ci') => settings([studio()], [tried({ install: { name: 'Install', command, status: 'failed', exitCode, durationMs: 3_000, log: 'text-lint' }, checks: CHECKS.map(one => ({ ...passed(one), status: 'not_run' as const, exitCode: null, durationMs: null, log: null, reason: 'The install failed.' })) })])
+export const InstallFailed: Story = {
+  ...installEnded(1),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByText('Fix the cause in the repository and push the change, or correct the install command on Studio Mac. Then try again.')).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: /--install/ })).toBeNull()
+  },
+}
+export const InstallNotFound: Story = {
+  ...installEnded(127, 'pnpm install'),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByRole('button', { name: 'Copy ~/.legan/bin/legan repo add . --install "npm ci"' })).toBeVisible()
+  },
+}
 export const Branches: Story = {
   ...settings([studio(), studio({ id: 'box', name: 'Build box' })], [tried({ branch: 'release/2.4' }), tried({ id: 't2', machine: 'box', run: 'run-2' })]),
   play: async ({ canvasElement }) => {

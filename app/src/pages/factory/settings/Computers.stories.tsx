@@ -9,6 +9,7 @@ import { access } from '../api.ts'
 import { data } from '../demo.ts'
 import { smallProject } from '../home/storyRecords.ts'
 import { attempt, evidence, PASSED, showReview } from '../review/fixtures.ts'
+import { LOOK_MS } from '../target/look.ts'
 import { standIn } from '../target/standIn.ts'
 
 const meta = { title: 'Pages/Factory computers', id: 'pages-factory-computers', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -283,13 +284,40 @@ export const ReadyNoAnswer: Story = {
     setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(6) })]),
     beforeEach: onLook(() => { throw new Error('No answer') }),
   }),
-  name: 'Build setup: a computer that doesn’t answer leaves the time of its last look',
+  name: 'Build setup: Check again reports a lost connection to Legan',
   play: async ({ canvasElement }) => {
     await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Set checks, Checks' }))
     const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
     await userEvent.click(how.getByRole('button', { name: 'Check again' }))
-    await waitFor(() => expect(how.getByRole('status')).toHaveTextContent('Studio Mac didn’t answer. Checked 6 minutes ago.'))
+    await waitFor(() => expect(how.getByRole('status')).toHaveTextContent('No answer from Legan. Check your connection, then try again.'))
     await waitFor(() => expect(how.getByRole('button', { name: 'Check again' })).toBeEnabled())
+  },
+}
+
+const staysSilent = () => {
+  const undo = onLook(() => {})()
+  const wait = window.setTimeout
+  window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => wait(run, ms === LOOK_MS ? 300 : ms, ...rest)) as typeof window.setTimeout
+  return () => {
+    window.setTimeout = wait
+    undo()
+  }
+}
+
+export const ReadyNeverLooked: Story = {
+  ...page(LIST, {
+    setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: null })], [account('mach_studio', { checkedAt: ago(6) })]),
+    beforeEach: staysSilent,
+  }),
+  name: 'Build setup: a computer that stays silent names the time of its last look, and no time without one',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Set checks, Checks' }))
+    const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
+    await userEvent.click(how.getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(how.getByRole('status').textContent).toBe('Studio Mac didn’t answer.'))
+    await waitFor(() => expect(how.getByRole('button', { name: 'Check again' })).toBeEnabled())
+    update({ computers: [studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(6) })] })
+    await waitFor(() => expect(how.getByRole('status').textContent).toBe('Studio Mac didn’t answer. Checked 6 minutes ago.'))
   },
 }
 
@@ -390,6 +418,61 @@ export const OrderWithoutComputer: Story = {
 }
 
 export const OrderWithoutComputerDark: Story = { ...OrderWithoutComputer, globals: { theme: 'dark' } }
+
+const accessLost = () => {
+  const before = access.answer
+  connection.online = false
+  access.answer = async () => {
+    if (!connection.online) throw new Error('No answer')
+    return { enabled: true, mayBuild: true }
+  }
+  return () => { access.answer = before }
+}
+
+const connection = { online: false }
+
+export const RetryAccess: Story = {
+  ...page('/work-order/WO-11', { setup: fresh([studio()]), beforeEach: accessLost }),
+  name: 'After a failed question about access, Build stays closed until the answer is a yes',
+  play: async ({ canvasElement }) => {
+    const main = inPage(canvasElement)
+    await expect((await main.findAllByText('Legan doesn’t know yet whether building is open for your account.'))[0]!).toBeVisible()
+    await expect(main.getAllByRole('button', { name: 'Build' })[0]!).toHaveAttribute('aria-disabled', 'true')
+    await userEvent.click(main.getAllByRole('button', { name: 'Check setup' })[0]!)
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
+    await expect(list.getByRole('status')).toHaveTextContent('Legan doesn’t know yet whether building is open for your account.')
+    await expect(list.queryByText(/You can build/)).toBeNull()
+    connection.online = true
+    await userEvent.click(list.getByRole('button', { name: 'Try again, Build access' }))
+    await waitFor(() => expect(list.getByRole('status')).toHaveTextContent(/^You can build\./))
+    await expect(list.queryByText('Build access')).toBeNull()
+  },
+}
+
+export const RetrySetup: Story = {
+  ...page('/work-order/WO-11', {
+    setup: fresh([studio()]),
+    beforeEach: () => {
+      const before = standIn.answer
+      connection.online = false
+      standIn.answer = async repository => {
+        if (!connection.online) throw new Error('No answer')
+        return before(repository)
+      }
+      return () => { standIn.answer = before }
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await inPage(canvasElement).findAllByRole('button', { name: 'Check setup' }))[0]!)
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
+    const retry = await list.findByRole('button', { name: 'Try again' })
+    await expect(list.getByRole('status')).toHaveTextContent('Legan couldn’t check your computers.')
+    connection.online = true
+    await userEvent.click(retry)
+    await expect(await list.findByText('Studio Mac is online')).toBeVisible()
+    await expect(list.queryByRole('button', { name: 'Try again' })).toBeNull()
+  },
+}
 
 export const ReadyFromAnOrder: Story = {
   ...page('/work-order/WO-11', { setup: fresh([studio({ commands: false, repos: [repo(PORTAL, { checks: [] })] })]) }),

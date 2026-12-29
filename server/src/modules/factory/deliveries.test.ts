@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
+import type { Computer, PullRequest, WorkDelivery, WorkEvidence, WorkReview } from '../../../../shared/index.ts'
 import { belongs, outcomeOf } from './deliveries.ts'
 import { gapsOf } from './gaps.ts'
-import { HEAD, REPO, evidence } from './testing/builds.ts'
+import { HEAD, REPO, evidence, setupBuilds } from './testing/builds.ts'
 import { AT, pullRequest, setupDeliveries } from './testing/deliveries.ts'
 
 const BASE = 'a'.repeat(40)
@@ -120,8 +120,8 @@ test('a late or repeated message about the same run changes nothing', async () =
   await t.platform.outbox.drain()
   assert.deepEqual(await t.delivery(), settled)
   const delivered = { ...settled, state: 'delivered' } as WorkDelivery
-  assert.equal(outcomeOf({ state: 'lost', pullRequest: null, error: null, reason: null, endedAt: null }, { ...delivered, state: 'failed' }), null)
-  assert.equal(outcomeOf({ state: 'running', pullRequest: null, error: null, reason: null, endedAt: null }, delivered), null)
+  assert.equal(outcomeOf({ state: 'lost', pullRequest: null, error: null, reason: null, claimedAt: null, endedAt: null }, { ...delivered, state: 'failed' }), null)
+  assert.equal(outcomeOf({ state: 'running', pullRequest: null, error: null, reason: null, claimedAt: null, endedAt: null }, delivered), null)
 })
 
 test('checking the pull request shows what GitHub says now and never undoes the delivery', async () => {
@@ -154,6 +154,26 @@ test('a stopped delivery can be tried again', async () => {
   assert.deepEqual([(await t.delivery())?.reason, (await t.order()).stage], ['stopped', 'delivery_failed'])
   await t.deliverAs('d2')
   assert.equal((await t.order()).stage, 'delivered')
+})
+
+test('a delivery stopped before any computer took it says that it had not started', async () => {
+  const t = await setupDeliveries()
+  const { delivery } = (await t.deliver('d1')).body
+  await t.stop(delivery.run)
+  assert.deepEqual(await t.desk.claim(), [])
+  const ended = await t.delivery()
+  assert.deepEqual([ended?.state, ended?.reason], ['failed', 'stopped'])
+  assert.equal(ended?.error, 'The delivery was stopped before it started. Deliver again when you’re ready.')
+})
+
+test('a delivery that a computer once had does not claim that it had not started, also when it waits again', async () => {
+  const t = await setupDeliveries()
+  const { delivery } = (await t.deliver('d1')).body
+  await t.claimed()
+  await t.lose()
+  assert.equal((await t.delivery())?.state, 'queued')
+  await t.stop(delivery.run)
+  assert.match((await t.delivery())?.error ?? '', /^The delivery was stopped\. Deliver again/)
 })
 
 test('a change that seems to hold a key is delivered only when its review says so, and the public text never points at it', async () => {
@@ -380,4 +400,24 @@ test('asking for changes again with the same request does not stop a delivery th
   await t.lose()
   await t.again()
   assert.equal((await t.runs.get(t.person.accountId, second as Parameters<typeof t.runs.get>[1]))?.lostWhile, 'running')
+})
+
+test('a check added after the build is not denied in the pull request', async () => {
+  const s = await setupBuilds()
+  const without = { repos: [{ key: REPO, name: 'client-portal', defaultBranch: 'main', host: 'github', checks: [] }] }
+  await s.desk.claim([], without)
+  await s.press('go')
+  const [run] = await s.desk.claim([], without)
+  assert.ok(run)
+  assert.equal(await s.desk.report(run, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence({ checks: [] }) }]), 200)
+  const attempt = `${s.id}:1`
+  const review: WorkReview = { id: 'review-1', order: s.id, attempt, n: 1, decision: 'accepted', findings: [], note: '', criteria: [], unproved: [{ kind: 'checks' }], proposal: null, guidance: null, at: AT, by: 'an' }
+  await s.inTx(tx => s.orders.record(tx, s.person.accountId, { review }))
+  await s.desk.claim()
+  const computer = (await s.record(s.person, 'computers', s.desk.machineId))?.data as Pick<Computer, 'repos'> | undefined
+  assert.equal(computer?.repos?.[0]?.checks.length, 1)
+  const { status, body } = await s.call<{ pullRequest: { body: string } }>(s.person, 'GET', `/factory/attempts/${attempt}/pull-request`)
+  assert.equal(status, 200)
+  assert.match(body.pullRequest.body, /## Accepted without proof\n\n- No check ran in this build\./)
+  assert.match(body.pullRequest.body, /## Checks\n\nNo check ran in this build\./)
 })

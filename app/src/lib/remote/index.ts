@@ -5,6 +5,7 @@ import type { AppState } from '../store.ts'
 type Patch = Partial<AppState>
 import { AGENT_IDS } from '../agent/computer.ts'
 import { LOGIN, workspaceAddress } from '../address.ts'
+import { nameFromAddress } from '../names/index.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi, refusedForNow } from './api.ts'
@@ -200,11 +201,6 @@ function initialsOf(name: string): string {
   return ((words[0]?.[0] || '') + (words.length > 1 ? words[words.length - 1]?.[0] : '')).toUpperCase() || 'ME'
 }
 
-function nameFrom(email: unknown): string {
-  const local = String(email || '').split('@')[0] || 'Me'
-  return local.charAt(0).toUpperCase() + local.slice(1)
-}
-
 export async function startRemote({
   fetch = globalThis.fetch.bind(globalThis),
   EventSource = globalThis.EventSource,
@@ -279,7 +275,7 @@ export async function startRemote({
     if (target !== where.pathname + where.search + where.hash) replaceAddress(target)
   }
   moveTo(answer.workspace.slug)
-  const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email }
+  const info = { name: nameFromAddress(account.email), workspace: answer.workspace.name, email: account.email }
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, name: answer.workspace.name, slug: answer.workspace.slug }

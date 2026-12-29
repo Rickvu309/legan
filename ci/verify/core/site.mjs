@@ -5,13 +5,15 @@ import { serveWorker } from '../../local-site.mjs'
 import { appsIn, hostOf, placesOf } from '../../ops/release/address.mjs'
 import { PRODUCTS } from '../../../site/products.js'
 import { REST, nameOf, readList, settingOf } from '../../products.mjs'
+import { decodePart } from '../../../app/scripts/page-request.mjs'
 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.json': 'application/json', '.sh': 'text/plain; charset=utf-8', '.ps1': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' }
 
 export function assetsFrom(dist) {
   return {
     async fetch(input) {
-      const path = decodeURIComponent(new URL(input instanceof Request ? input.url : input).pathname)
+      const path = decodePart(new URL(input instanceof Request ? input.url : input).pathname)
+      if (path === null) return new Response(null, { status: 400 })
       const candidates = path.endsWith('/') ? [path + 'index.html'] : [path, path + '.html']
       for (const candidate of candidates) {
         const file = join(dist, normalize(candidate))

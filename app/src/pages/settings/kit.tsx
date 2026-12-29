@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState, type ComponentProps, type Compon
 import type { Settings } from '../../../../shared/index.ts'
 import { ActionMenu, DataTable, SettingsPage, SettingsRow, Icon, Button, Menu, PrefixInput, confirmDialog as confirmWithDesignSystem, usePopover, toast } from '../../design-system/index.ts'
 import { update, getState } from '../../lib/store.ts'
+import { downloadText } from '../../lib/csv/csv.ts'
 import { hrefTo } from '../../lib/router.ts'
 import { docsUrl, type DocsPage } from '../../lib/docs/docs.ts'
 
@@ -24,13 +25,13 @@ export const me = () => getState().people.find(p => p.id === getState().session.
 export const nameOf = (id: string, people = getState().people) => id === 'legan' ? 'Legan' : id === 'gmail' ? 'Gmail' : people.find(p => p.id === id)?.name ?? id
 
 export function download(name: string, text: string, type = 'text/csv') {
-  const url = URL.createObjectURL(new Blob([text], { type }))
+  const url = URL.createObjectURL(new Blob([downloadText(text, type)], { type }))
   const a = document.createElement('a')
   a.href = url; a.download = name
   document.body.appendChild(a); a.click(); a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-export const csvCell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+export { csvCell } from '../../lib/csv/csv.ts'
 
 type Crumbs = { to: string; label: ReactNode; icon?: string; current?: string }
 

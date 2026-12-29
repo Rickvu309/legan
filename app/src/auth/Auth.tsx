@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react'
 import { useRoute } from '../lib/router.ts'
+import { nameFromAddress } from '../lib/names/index.ts'
 import { startFresh, update, useStore } from '../lib/store.ts'
 import { Button, Inline, Stack, Text } from '../design-system/signin.ts'
 import { AuthFlow } from './AuthFlow.tsx'
@@ -13,14 +14,9 @@ const demo = createDemoBackend()
 
 export const resetAuth = () => demo.reset()
 
-const nameFrom = (email: string | null): string => {
-  const local = String(email).split('@')[0] || 'Me'
-  return local.charAt(0).toUpperCase() + local.slice(1)
-}
-
 function finish() {
   const { account, workspace, newAccount } = demo.state
-  if (newAccount && workspace) startFresh({ name: nameFrom(account), workspace: workspace.name, email: account })
+  if (newAccount && workspace) startFresh({ name: nameFromAddress(account), workspace: workspace.name, email: account })
   demo.reset()
   update(s => ({ session: { ...s.session, signedIn: true, newAccount } }))
 }

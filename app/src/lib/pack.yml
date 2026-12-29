@@ -3,7 +3,7 @@ metadata:
 layer: platform
 public:
   runtime: [address.ts, available.ts, agent/agentSession.ts, agent/agentTransport.ts, agent/computer.ts, agent/fixes.ts, audit.ts, cutText.ts, documentMark.ts, drafts.ts, feed.ts, inbox.ts, issueFields.ts, mode.ts, pageLink.ts, presentation.ts, routeMatch.ts, router.ts, store.ts, teamState.ts, triage.ts, when.ts]
-  testing: [testing/whenAble.test.ts]
+  testing: [testing/drivePage.ts, testing/whenAble.test.ts]
 dependencies:
   - app/src/data
   - app/src/lib/places

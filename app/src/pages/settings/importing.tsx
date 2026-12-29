@@ -4,11 +4,12 @@ import { useStore, update, getState, type AppState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { stamped, whenText } from '../../lib/when.ts'
+import { readImport } from '../../lib/importText/importText.ts'
 import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, CutText, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
-import { Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
+import { FieldError, Page, Bar, MetaGap, download, csvCell, nameOf, logAudit, me } from './kit.tsx'
 
 const IMPORT_FIELDS: ImportField[] = ['Title', 'Description', 'Owner', 'Team', 'Due date', 'Creation date', 'Priority']
 const FIELDS: string[] = [...IMPORT_FIELDS, 'Skip column']
@@ -51,7 +52,7 @@ export function ImportWorker() {
         issues: [...issues, ...state.issues],
         importJob: { ...result, created: issues.length, status: 'done', finished: stamped(FINISHED) },
       })
-      logAudit(job.startedBy, `Imported ${issues.length} issues from ${job.file}`)
+      logAudit(job.startedBy, `Imported ${issues.length} ${issues.length === 1 ? 'issue' : 'issues'} from ${job.file}`)
       toast('Import complete', { action: 'View results', onAction: () => navigate('/settings/import/results') })
     }, 350)
     return () => clearTimeout(timer)
@@ -79,15 +80,19 @@ export function ImportPage() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [fileError, setFileError] = useState('')
   const teamName = teamLabel(teams, job?.team)
 
   const onFile = async (e: ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''
     if (!f) return
-    let rows
-    try { rows = parseCsv(await f.text()) } catch (err) { toast(errorText(err)); return }
+    setFileError('')
+    const result = await readImport(f)
     if (!fileRef.current?.isConnected) return
+    if ('error' in result) return setFileError(result.error)
+    let rows
+    try { rows = parseCsv(result.text) } catch (err) { toast(errorText(err)); return }
     if (rows.length < 2) { toast('That file has no rows to import'); return }
     update({ importDraft: { file: f.name, source: 'CSV file', headers: rows[0]!.map(h => h.trim() || 'column'), rows: rows.slice(1) } })
     navigate('/settings/import/map')
@@ -121,11 +126,18 @@ export function ImportPage() {
 
       <SettingsSection className="s-section" title="Import from">
         <SettingsCard flush>
-          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date."><Button style={{ width: 100 }} disabled={running} onClick={() => fileRef.current?.click()}>Choose file</Button></SettingsRow>
+          <SettingsRow label="CSV file" description="Issues with title, owner, team and due date." style={fileError ? { paddingBottom: 0 } : undefined}>
+            <Button style={{ width: 100 }} disabled={running} aria-describedby={fileError ? 'import-file-error' : undefined} onClick={() => fileRef.current?.click()}>Choose file</Button>
+          </SettingsRow>
+          {fileError && (
+            <div style={{ marginInline: 'var(--space-4)', paddingBottom: 'var(--space-4)', overflowWrap: 'anywhere', boxShadow: '0 1px 0 var(--hairline)' }}>
+              <FieldError id="import-file-error">{fileError}</FieldError>
+            </div>
+          )}
           {available('integrations') && <SettingsRow label="Google Sheets" description="Pick a sheet and match columns."><Button style={{ width: 100 }} disabled={running} onClick={sheets}>Connect</Button></SettingsRow>}
           {available('localWorkspace') && <SettingsRow label="Another workspace" description="Move teams, issues and documents between workspaces."><Button style={{ width: 100 }} disabled={running} onClick={workspace}>Start</Button></SettingsRow>}
         </SettingsCard>
-        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
+        <input ref={fileRef} type="file" accept=".csv,.tsv,.txt,text/csv" hidden onChange={onFile} aria-label="Choose a CSV file" data-testid="import-file" />
       </SettingsSection>
     </Page>
   )
@@ -234,8 +246,9 @@ function CorrectRows({ close, count }: { close: () => void; count: number }) {
       issues: [...issues, ...state.issues],
       importJob: { ...job, created: job.created + issues.length, total: job.total + issues.length, skipped: job.skipped.filter(row => !needsOwner(row)) },
     })
-    logAudit(me().id, `Imported ${count} corrected rows from ${job.file}`)
-    toast(`${count} corrected row${count === 1 ? '' : 's'} imported`)
+    const corrected = `${count} corrected row${count === 1 ? '' : 's'}`
+    logAudit(me().id, `Imported ${corrected} from ${job.file}`)
+    toast(`${corrected} imported`)
     close()
   }
   return (

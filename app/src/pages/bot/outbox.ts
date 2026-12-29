@@ -31,8 +31,11 @@ export const leftIn = (drafts: Partial<Record<string, string>> | undefined): (Ke
 
 const inOrder = (a: Kept, b: Kept): number => a.at.localeCompare(b.at)
 
+const TOO_MUCH = 'A message can have up to 20,000 characters and 10 files. Edit it, then send it again.'
+
 const refusal = (error: unknown): string | null => {
-  const { status = 0, message = '' } = error as { status?: number; message?: string }
+  const { status = 0, code, message = '' } = error as { status?: number; code?: string; message?: string }
+  if (code === 'invalid_request') return TOO_MUCH
   return status >= 400 && status < 500 && ![401, 408, 429].includes(status) ? message : null
 }
 

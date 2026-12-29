@@ -37,6 +37,9 @@ test('a Windows computer never counts as able to take work', () => {
 test('the heading never advises a sign-in that would not help', () => {
   const old: Computer = { ...LAPTOP, updateAvailable: true }
   assert.deepEqual(Object.values(headlineOf([old], [], 0, [])), ['Legan on Laptop is out of date', 'It updates by itself when it isn’t working, then your accounts show here.'])
+  const byHand: Computer = { ...old, runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why: 'needs_command' } }
+  assert.deepEqual(Object.values(headlineOf([byHand], [], 0, [])), ['Legan on Laptop is out of date', 'This update needs a command. The computer’s page has it. After you run it, your accounts show here.'])
+  assert.deepEqual(Object.values(headlineOf([old, { ...byHand, id: 'b', name: 'Desktop' }], [], 0, [])), ['Legan is out of date on your computers', 'Each computer’s page says how it updates. After the update, your accounts show here.'])
   assert.equal(headlineOf([old], [{ ...CLAUDE, state: 'signed_out' }], 0, []).title, 'Sign in on Laptop')
   assert.equal(headlineOf([old, { ...LAPTOP, id: 'b', name: 'Desktop' }], [], 0, []).title, 'Sign in on Desktop')
   assert.deepEqual(Object.values(headlineOf([LAPTOP], [{ ...CLAUDE, method: 'api_key', state: 'expired' }], 0, [])), ['Replace a key for Claude Code', 'The key or token on Laptop has expired. Replace it there.'])
@@ -143,4 +146,21 @@ test('a computer lists what runs on it now, and a delivery has no Stop', () => {
   ])
   assert.equal(runningNow([LAPTOP, STUDIO], runs), 3)
   assert.equal(jobsOn(STUDIO, runs, [])[0]!.says, 'Waiting for Studio to come back.')
+})
+
+test('a job that was asked to stop says when it stops while its computer is offline', () => {
+  const run = { id: 'one', session: 'one', state: 'stopping', agent: 'claude', machine: 'studio', stopRequested: true } as AgentRun
+  assert.deepEqual(jobsOn(STUDIO, [run], []).map(({ says, stops }) => [says, stops]), [['It stops when Studio is back.', false]])
+})
+
+test('a job that lost contact stays listed with Stop while its computer is offline and no newer job of its chat exists', () => {
+  const run = (id: string, more: Partial<AgentRun> = {}) => ({ id, session: 'chat', state: 'lost', agent: 'claude', machine: 'studio', stopRequested: false, createdAt: '2026-12-24T10:00:00.000Z', ...more }) as AgentRun
+  const listed = (runs: AgentRun[], on = STUDIO) => jobsOn(on, runs, []).map(({ run: id, says, stops }) => [id, says, stops])
+  const newer = { createdAt: '2026-12-24T11:00:00.000Z', state: 'done' } as const
+  assert.deepEqual(listed([run('one')]), [['one', 'Waiting for Studio to come back.', true]])
+  assert.deepEqual(listed([run('one', { stopRequested: true })]), [['one', 'It stops when Studio is back.', false]])
+  assert.deepEqual(listed([run('one'), run('two', { ...newer, machine: 'laptop' })]), [])
+  assert.deepEqual(listed([run('one'), run('two', { ...newer, session: 'other' })]).map(([id]) => id), ['one'])
+  assert.deepEqual(listed([run('one')], { ...STUDIO, status: 'online' }), [])
+  assert.equal(runningNow([STUDIO], [run('one')]), 0)
 })

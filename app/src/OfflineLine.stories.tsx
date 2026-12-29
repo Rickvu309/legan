@@ -59,7 +59,7 @@ export const LabelNotSaved: Story = {
     let tell: Parameters<RefusingClient['onRefused']>[0] = () => {}
     tellNotSaved({ onRefused: fn => { tell = fn; return () => {} } }, () => 'Bug', text => toast(text, { tone: 'error', replaceKey: 'not-saved' }))
     tell({ op: 'patch', collection: 'labels', id: 'bug', data: { name: 'Fault' } }, 'server_owned')
-    await waitFor(() => expect(screen.getByText('Your change to the label “Bug” wasn’t saved.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Your change to the label “Bug” wasn’t saved. Reload the page, then try again.')).toBeVisible())
   },
 }
 

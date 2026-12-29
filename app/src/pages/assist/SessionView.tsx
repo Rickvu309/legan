@@ -10,11 +10,12 @@ import { feedTime } from '../../lib/feed.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { agentDocument, agentIssue } from './access.ts'
 import { AGENT_NAME, DOING, STATE_LABEL, isLive, latestRun, runSeconds, sessionState, stateLine, thread } from '../../lib/agent/agentSession.ts'
+import { isStoppable, stopsWhenBack } from '../../lib/stopping/stopping.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { sandboxRepair } from '../../lib/agent/fixes.ts'
 import { AGENTS, computersOf } from '../../lib/agent/computer.ts'
 import { modelRan } from './runModel.ts'
-import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopWork } from './sessions.ts'
+import { COMPUTER_LINK, caughtUp, followUp, pendingOf, pendingSession, readSessionFile, runAgain, sessionFiles, stopRun, stopWork } from './sessions.ts'
 import { runFacts, useWaiting, type Waiting as WaitsFor } from '../../lib/waiting/waiting.ts'
 import { checkingOn, computerList, runMachineNames, runLine, waitingForComputer, withConfirmation } from './waiting.ts'
 import type { Line } from './waiting.ts'
@@ -260,7 +261,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
           ...(isWithoutDocument(run, made) ? [<NotKeptTurn key="doc:saving" line={NO_DOCUMENT} />] : []),
           ...ended.map(a => <Activity key={keyOf(a)} a={a} sentRun={run} answered={a !== session.activities.at(-1)} className={late(keyOf(a))} onReply={mine ? onReply : null} onChoose={waitsForMe && a.runId === last.id ? onChoose : null} />),
           ...kind && !hideEnding ? [<RunEnd key="end" session={session.id} kind={kind} run={run!} a={endNote} className={endNote ? late(keyOf(endNote)) : ''}
-            onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} />] : [],
+            onAgain={run === last && !asked && (run.state !== 'lost' || back) ? () => runAgain(session.id) : null} refused={run === last ? refused : null} stops={run === last && !asked} />] : [],
         ]
         const read = !running && readLine(run, inFactory)
         const whyOpen = run && !folded && (running || !work.length || ENDED_BADLY.has(run.state))
@@ -419,7 +420,28 @@ function atLimit(run: Run, a: Shown | null | undefined) {
 
 const againLabel = (kind: EndKind, run: Run, a: Shown | null | undefined) => (a?.reason ?? run.reason) === 'runner_restarted' ? END_ACTION.lost : END_ACTION[kind]
 
-function RunEnd({ session, kind, run, a, onAgain, refused, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; className?: string }) {
+function StopLost({ session }: { session: string }) {
+  const [asking, setAsking] = useState(false)
+  const place = useRef<HTMLSpanElement>(null)
+  useKeepFocus(place)
+  const stop = () => {
+    setAsking(true)
+    void stopRun(session).catch(() => setAsking(false))
+  }
+  return <span ref={place}><Button size="sm" disabledReason={asking ? stateLine('stopping') : undefined} onClick={stop}>Stop</Button></span>
+}
+
+function useStopLost(run: Run) {
+  const stoppable = useStore(s => run.state === 'lost' && isStoppable(run, s))
+  const line = useStore(s => {
+    const record = s.agentRuns?.find(r => r.id === run.id)
+    return run.state === 'lost' && record ? stopsWhenBack({ state: run.state, stopRequested: record.stopRequested }, s.computers?.find(c => c.id === record.machine)) : null
+  })
+  return { stoppable, line }
+}
+
+function RunEnd({ session, kind, run, a, onAgain, refused, stops, className = '' }: { session: string; kind: EndKind; run: Run; a: Shown | null | undefined; onAgain: (() => void) | null; refused: string | null; stops: boolean; className?: string }) {
+  const { stoppable, line } = useStopLost(run)
   const places = useElsewhere(session, run.id, a?.reason ?? run.reason)
   const outside = kind === 'failed' && ((a?.reason ?? run.reason) === 'not_held' || refused) ? places.outside : null
   const hubEnd = useHubEnd(run, a, !!onAgain && places.others.length > 0)
@@ -429,6 +451,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, className = '' }: { s
         <div className="ses-end-lost">
           <p className="ses-end-title">{a?.title ?? STATE_LABEL.lost}{(a?.at ?? run.lostAt) && <time className="ses-end-time" dateTime={a?.at ?? run.lostAt}>{timeOf((a?.at ?? run.lostAt)!)}</time>}</p>
           {a?.body && <p className="ses-note">{a.body}</p>}
+          {line && <p className="ses-note" role="status">{line}</p>}
         </div>
       ) : kind === 'failed' ? (
         <Activity sentRun={run} a={{ type: 'error', ...a, body: a?.body ?? run.error, ...atLimit(run, a), ...hubEnd }} />
@@ -447,6 +470,7 @@ function RunEnd({ session, kind, run, a, onAgain, refused, className = '' }: { s
           {onAgain && outside && <OutsidePlace place={outside.place} />}
           {onAgain && (!outside || outside.showMenu) && <ElsewhereMenu places={places} onSent={keepFocus} />}
           {a?.discard && <Button size="sm" variant="ghost" onClick={a.discard}>Discard</Button>}
+          {stops && stoppable && <StopLost session={session} />}
           {kind === 'lost' && <a className="ses-end-link" href={hrefTo(COMPUTER_LINK)}>Open Router</a>}
         </div>
       )}

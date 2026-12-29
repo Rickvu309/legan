@@ -107,9 +107,11 @@ export function triageCounts({ issues, channels, teams }: { issues: readonly Pic
   return counts
 }
 
-export function triageList<I extends Pick<Issue, 'status' | 'team' | 'source'>>(issues: readonly I[], teamId: string, { order = 'new', filters = [] }: { order?: string; filters?: readonly TriageFilter[] } = {}): I[] {
+export function triageList<I extends Pick<Issue, 'status' | 'team' | 'source' | 'createdAt'>>(issues: readonly I[], teamId: string, { order = 'new', filters = [] }: { order?: string; filters?: readonly TriageFilter[] } = {}): I[] {
   const value = (field: string, i: I): string => (field === 'source' ? i.source?.kind : i.source?.from) ?? 'none'
+  const came = (i: I) => creationTime(i.source?.at ?? i.createdAt)
   const list = inTriage(issues, teamId).filter(i => filters.every(f => f.values.includes(value(f.field, i)) !== !!f.not))
+    .sort((a, b) => came(a) === came(b) ? 0 : came(b) > came(a) ? 1 : -1)
   return order === 'old' ? list.reverse() : list
 }
 

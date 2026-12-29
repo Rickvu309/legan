@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { workTarget } from '../../lib/agent/computer.ts'
+import { modelName, workTarget } from '../../lib/agent/computer.ts'
 import { choiceOn } from './modelChoice.ts'
 import { startPick } from './pick.ts'
-import { chosenModel, moveWork, pickFor, pickWorkModel, runModel, sentModel, touched, workPick } from './runModel.ts'
+import { chosenModel, modelRows, moveWork, pickFor, pickWorkModel, runModel, sentModel, touched, workPick } from './runModel.ts'
 import { agentsWith, thereFor, toAnswer } from './workTarget.ts'
 import type { AgentId, Computer, ThisComputer } from '../../../../shared/index.ts'
 
@@ -32,7 +32,7 @@ for (const agent of ['grok', 'codex'] as const) {
       const agentIds = agentsWith(found, pick?.agent)
       const choice = runModel({ target: found.target, agentIds, pick })
       const runs = chosenModel(found.target, choice.agent, choice.model)
-      return { button: [choice.agent, runs.value], sent: startPick(touched(choice, pick)), model: sentModel({ target: found.target, agentIds }, choice.agent, runs), chip: choiceOn({ ...found, agentIds }, pick).agent }
+      return { button: [choice.agent, runs.value], marked: modelRows(found.target, choice.agent, choice.agent, runs).filter(row => row.value === runs.value).map(row => row.label), sent: startPick(touched(choice, pick)), model: sentModel({ target: found.target, agentIds }, choice.agent, runs), chip: choiceOn({ ...found, agentIds }, pick).agent }
     }
 
     test(`${agent} picked for new work stays on the button and is what Send starts while it is ${state}, also after a reload`, () => {
@@ -41,6 +41,11 @@ for (const agent of ['grok', 'codex'] as const) {
         assert.deepEqual([button, named, chip], [[agent, model], model, agent])
         assert.deepEqual([sent?.agent, sent?.model, sent?.machine], [agent, model, machine])
       }
+    })
+
+    test(`the open model menu marks the ${agent} model picked for new work once while the agent is ${state}`, () => {
+      const { button, marked } = shown(pickWorkModel(agent, model, 'desk'))
+      assert.deepEqual(marked, [modelName(button[1], agent)])
     })
 
     test(`${agent} picked for one issue stays there while it is ${state}, and another issue keeps its own`, () => {

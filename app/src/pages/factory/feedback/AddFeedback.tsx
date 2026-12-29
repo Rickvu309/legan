@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { Button, Dialog, Field, Input, SegmentedControl, Select, Tag, Textarea, Tooltip, openDialog, toast, useCut } from '../../../design-system/index.ts'
 import { FileRow } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
+import { readImport } from '../../../lib/importText/importText.ts'
 import type { DraftKey } from '../kit/edits.ts'
 import { cutText } from '../../../lib/cutText.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
@@ -101,7 +102,9 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
   const readFile = async (file: File | undefined) => {
     if (!file) return
     if (file.size > MAX_FILE) return setProblem('This file is over 5 MB. Split it in parts.')
-    setPasted(await file.text())
+    const result = await readImport(file)
+    if ('error' in result) return setProblem(result.error)
+    setPasted(result.text)
     setProblem('')
   }
 
@@ -140,8 +143,8 @@ function AddFeedback({ project, first, close }: { project: string; first: Mode; 
               <Textarea bordered ref={text} rows={6} placeholder={EXAMPLE} value={pasted} onChange={event => { setPasted(event.target.value); setProblem('') }} />
             </Field>
             <div className="fb-many-tools">
-              <input ref={table} type="file" hidden accept=".csv,.tsv,.txt,text/csv" aria-label="CSV file" onChange={event => { void readFile(event.target.files?.[0]); event.target.value = '' }} />
-              <Button size="sm" icon="file" onClick={() => table.current?.click()}>Choose a CSV file</Button>
+              <input ref={table} type="file" hidden accept=".csv,.tsv,.txt,text/csv" aria-label="Feedback file" onChange={event => { void readFile(event.target.files?.[0]); event.target.value = '' }} />
+              <Button size="sm" icon="file" onClick={() => table.current?.click()}>Choose a file</Button>
               <Select ariaLabel="Source" placeholder="Source for all" size="sm" options={SOURCE_OPTIONS} value={source} onChange={value => setForm({ source: value })} />
             </div>
             {read.rows.length > 0 && (

@@ -7,7 +7,7 @@ import { modelName } from '../machines/index.ts'
 import { decide, mayUse, NEEDS, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
-import { AGENT_UNKNOWN, isAddress, notForBuilds, onlyWith, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
+import { AGENT_UNKNOWN, computersPage, isAddress, notForBuilds, onlyWith, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
 
 export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
@@ -38,11 +38,18 @@ const factsFor = (kind: WorkKind, starter: string, known: Known, modes = false):
 export const NOT_YOUR_SOURCE = 'This would use somebody else’s computer or AI account. Choose one of your own, then send it again.'
 const accountAt = (place: SourcePlace | undefined): string | null => (place?.hub === undefined ? place?.own.split('/')[0] ?? null : place.own)
 
-const REFUSED: Record<Exclude<Refusal, 'cannot_start' | 'only_its_own_account' | 'needs_claude' | 'agent_not_for_builds' | 'account_not_lent'>, string> = {
+const REFUSED: Record<Exclude<Refusal, 'machine_unknown' | 'cannot_start' | 'only_its_own_account' | 'needs_claude' | 'agent_not_for_builds' | 'account_not_lent'>, string> = {
   agent_unknown: AGENT_UNKNOWN.error,
   not_your_source: NOT_YOUR_SOURCE,
   source_unknown: 'That account isn’t on any of your computers now. Choose another one, then send it again.',
-  machine_unknown: 'That computer can’t use this account. Choose another computer, then send it again.',
+}
+
+function notThere({ kind, pick, machine, starter }: Asked, { computers }: Known): string {
+  const computer = computers.find(c => c.id === (pick?.machine ?? machine) && mayUse(c, starter))
+  if (!computer) return 'That computer isn’t one of your computers now. Choose another one.'
+  if (pick?.agent && computer.state === 'offline') return `“${computer.name}” is offline. Wake it up, or choose another computer. If it’s on already, start Legan again there.`
+  if (pick?.agent && computer.state === 'paused') return `“${computer.name}” is paused. Resume it in ${computersPage(kind)}, or choose another computer.`
+  return pick?.agent ? `${nameOf(pick.agent)} isn’t ready on “${computer.name}”. Choose another computer or another agent.` : 'That computer can’t use this account. Choose another computer, then send it again.'
 }
 
 type Visible = Known & { ownComputers: Known['computers'] }
@@ -66,7 +73,7 @@ function toChoose(kind: WorkKind, outside: boolean, known: Known, own: Known['co
 }
 
 const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Visible, { outside = false, unsent = false }: { outside?: boolean | undefined; unsent?: boolean } = {}) =>
-  waits && saysWaiting(waits, { kind, agent: bound.agent, source, computers: known.ownComputers, left: leftAt(known, source), toChoose: () => toChoose(kind, outside, known, known.ownComputers), unsent })
+  waits && saysWaiting(waits, { kind, agent: bound.agent, source, computers: known.ownComputers, left: leftAt(known, source), byItself: !!bound.hubBecause, toChoose: () => toChoose(kind, outside, known, known.ownComputers), unsent })
 
 export type Look = Placed & { bound: Bound; hubEnded: boolean; ended?: { model: string | null; source_reason: 'default_agent' }; waiting: { cause: QueuedCause; text: string } | null }
 
@@ -92,8 +99,9 @@ function refusal(asked: Asked, { refused, waits, source = null, agent: named }: 
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const pickedAgent = picked[0]?.agent ?? asked.pick?.agent
   if (refused === 'account_not_lent') return { reason: refused, text: `Legan can’t lend a ${nameOf(named ?? '')} account yet, ${picked[0] ? `so only builds on ${picked[0].machineName} can use this account. Build there, or choose another account.` : 'so choose another account.'}`, machine: null, account: null }
-  const textOf = (why: keyof typeof REFUSED | 'only_its_own_account' | 'needs_claude'): string => {
+  const textOf = (why: keyof typeof REFUSED | 'machine_unknown' | 'only_its_own_account' | 'needs_claude'): string => {
     if (why === 'only_its_own_account') return `An agent tests only with the ${nameOf(pickedAgent ?? settingFor(asked.kind, known.settings, asked.outside, known.ended).agent)} account of the computer that built the attempt. Sign in to it there, then try again.`
+    if (why === 'machine_unknown') return notThere(asked, known)
     if (why !== 'needs_claude') return REFUSED[why]
     if (asked.kind === 'test') return `Only ${namesOf('agentTests')} can test an attempt for now.${pickedAgent ? ` ${nameOf(pickedAgent)} can’t yet.` : ''}`
     return onlyWith(namesOf(USES[asked.kind] ?? 'documents'))

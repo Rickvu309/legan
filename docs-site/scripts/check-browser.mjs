@@ -6,6 +6,7 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, extname, join, normalize, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { CHROME_ARGS, chromeForCheck, chromeStopper } from '../../app/scripts/chrome.mjs'
+import { decodePart } from '../../app/scripts/page-request.mjs'
 import { FREE_FILES } from '../worker/headers.js'
 import worker from '../worker/index.js'
 import { readConfig, serveLikeCloudflare } from './routing.mjs'
@@ -44,7 +45,8 @@ pages.sort()
 
 const ASSETS = {
   async fetch(request) {
-    const path = decodeURIComponent(new URL(request.url).pathname)
+    const path = decodePart(new URL(request.url).pathname)
+    if (path === null) return new Response(null, { status: 400 })
     const file = [path, path + '.html', join(path, 'index.html')].map(name => join(dist, normalize(name))).find(name => name.startsWith(dist) && existsSync(name) && statSync(name).isFile())
     return file ? new Response(readFileSync(file), { headers: { 'content-type': types[extname(file)] ?? 'application/octet-stream' } }) : new Response(null, { status: 404 })
   },
@@ -253,7 +255,9 @@ async function checkSearch(cdp, record = fail) {
   await until(cdp, where + ` for "${target.word}" to find "${target.title}"`, `[...document.querySelectorAll('.docs-search .docs-search-title')].some(title => title.textContent === ${JSON.stringify(target.title)})`, 10000, record)
   await axe(cdp, where + ' open', record)
   const bytes = cdp.takeRequests().map(url => new URL(url)).filter(url => url.origin === origin).reduce((sum, url) => {
-    const file = join(dist, normalize(decodeURIComponent(url.pathname)))
+    const path = decodePart(url.pathname)
+    if (path === null) return sum
+    const file = join(dist, normalize(path))
     return sum + (existsSync(file) && statSync(file).isFile() ? gzipSync(readFileSync(file)).length : 0)
   }, 0)
   console.log(`search: "${target.word}" (only in the body of ${target.path}) downloaded ${(bytes / 1024).toFixed(1)} KB gzipped, budget 300 KB`)

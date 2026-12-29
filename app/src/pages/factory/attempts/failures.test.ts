@@ -132,7 +132,7 @@ test('a build that a hub ended says so and the way on', () => {
   assert.deepEqual([title, action, command], ['Claude Code didn’t start with the key of the hub on Desktop', undefined, undefined])
   assert.match(text, /in the Claude Code settings on Studio Mac and remove it, then build again\.$/)
   assert.equal(failed('source_managed').text, 'API Error: 403')
-  assert.equal(failed('plan_limit').title, 'Every account on the hub on Desktop is at its limit')
+  assert.equal(failed('plan_limit').title, 'Limit reached on the hub on Desktop')
   assert.match(failed('plan_limit', { resetsAt: '2020-01-05T10:00:00.000Z' }).text, /^It was due to reset Jan 5, 2020, .+ You can build again now, or choose another account on the work order\. Anything it had written is kept on Studio Mac\.$/)
 })
 
@@ -173,4 +173,18 @@ test('a build that can’t start its sandbox says so for every agent that never 
   const failed = (agent: string) => failureOf({ ...attempt('failed', 'sandbox_unavailable', 'The program’s own sentence.'), target: { ...here, agent: agent as WorkAttempt['target']['agent'] } })!
   for (const agent of ['codex', 'grok']) assert.equal(failed(agent).blocks, 'sandbox_unavailable', agent)
   for (const agent of ['claude', 'quill']) assert.deepEqual([failed(agent).title, failed(agent).text], ['The build failed', 'The program’s own sentence.'], agent)
+})
+
+test('a build whose install failed says first what to do, and keeps the output apart with its lines', () => {
+  const ended = (code: number, command = 'npm ci') => `The install command ended with code ${code}, so no agent started. The command: ${command}\n\nnpm error code EUSAGE\nnpm error package.json and package-lock.json are not in sync.`
+  const failed = (error?: string) => failureOf(attempt('failed', 'install_failed', error))!
+  const text = 'No agent started. Fix the cause in the repository and push the change, or correct the install command on Studio Mac. Then build again.'
+  const title = 'The install command failed on Studio Mac'
+  assert.deepEqual(failed(), { title, text, about: 'm1' })
+  assert.deepEqual(failed(ended(1)), { title, text, log: ended(1), about: 'm1' })
+  assert.equal(failed(ended(127)).command, undefined)
+  assert.equal(failed(ended(127, 'pnpm install')).command, '~/.legan/bin/legan repo add . --install "npm ci"')
+  assert.match(failed(ended(127)).text, /Set another install command in the repository’s folder there/)
+  const noSandbox = failed('The install command could not start, so no agent started. The command: npm ci\n\nThe sandbox can’t start.')
+  assert.deepEqual([noSandbox.text, noSandbox.command], ['No agent started. Fix the reason below on Studio Mac, then build again.', undefined])
 })

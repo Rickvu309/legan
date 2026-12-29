@@ -726,6 +726,14 @@ const opens = () => moveToReply(ID, 'work', to => {
   saveDraft(filesKey(to), getState().composerDrafts[filesKey('work')] ?? '')
   saveDraft(filesKey('work'), '')
 })
+
+test('a follow-up asks for the names of cut-off files too, so none of them disappears', () => {
+  typed()
+  const asked: unknown[] = []
+  assert.equal(moveToReply(ID, 'work', (...move) => { asked.push(move) }), true)
+  assert.deepEqual(asked, [[KEY, { unfinished: true }]])
+})
+
 const holding = (key: 'work' | typeof KEY) => {
   const drafts = getState().composerDrafts
   return [drafts[key] ?? '', extrasOf(key).sources, extrasOf(key).addedByHand ?? [], savedFiles(drafts[filesKey(key)] ?? '').map(file => file.name)]

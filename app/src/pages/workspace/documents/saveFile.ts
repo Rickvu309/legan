@@ -17,6 +17,7 @@ export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again
   if (error?.code === 'pdf_letters') return { message: error.message, ...instead }
   if (error?.code === 'files_busy') return { message: 'Busy. Try again in a minute.' }
   if (error?.code === 'file_not_made') return { message: 'Couldn’t make the file', action: 'Try again', onAction: again }
+  if (error?.code === 'not_found') return { message: `This ${noun} may be deleted. Reload the page.` }
   return { message: `Could not download this ${noun}. Try again.` }
 }
 

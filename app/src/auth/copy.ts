@@ -1,3 +1,5 @@
+import { NAME_LONG, SLUG_SHAPE } from '../lib/workspaceRules/index.ts'
+
 export type Refusal = { code: string; retryAfter?: number }
 
 export const UNREACHABLE = 'Legan can’t be reached right now. Check your connection, then try again.'
@@ -16,8 +18,8 @@ export const COPY = {
   codeShort: 'Enter the 6-digit code from the email.',
   resent: 'New code sent. Use the latest email.',
   nameMissing: 'Enter a name for your workspace.',
-  nameLong: 'Use a name of 64 characters or fewer.',
-  slugShape: 'Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.',
+  nameLong: NAME_LONG,
+  slugShape: SLUG_SHAPE,
   slugOther: 'Choose another address.',
   sessionExpired: 'Your sign-in expired. Enter your email to get a new code.',
   againTitle: 'Not logged in yet',

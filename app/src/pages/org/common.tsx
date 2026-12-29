@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import type { Person } from '../../../../shared/index.ts'
 import { Input, Icon, Avatar, Button } from '../../design-system/index.ts'
+import { downloadText } from '../../lib/csv/csv.ts'
 import { useStore } from '../../lib/store.ts'
 
 export function Who({ id, size = 18, gap = 8, inset = 0 }: { id: string | null | undefined; size?: number; gap?: number; inset?: number }) {
@@ -56,8 +57,7 @@ export function useAutoFocus<T extends HTMLElement = HTMLButtonElement>() {
 }
 
 export function downloadCsv(name: string, header: readonly unknown[], rows: readonly (readonly unknown[])[]) {
-  const cell = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-  const text = [header, ...rows].map(r => r.map(cell).join(',')).join('\n')
+  const text = downloadText([header, ...rows])
   try {
     const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' }))
     const a = Object.assign(document.createElement('a'), { href: url, download: name })

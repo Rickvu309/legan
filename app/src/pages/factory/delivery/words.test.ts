@@ -98,6 +98,14 @@ test('after a cut-off the page says it doesn’t know, until a later try has loo
   assert.equal(openedOf([{ n: 2, state: 'delivering', reason: null, error: null }, { n: 1, state: 'failed', reason: 'stopped', error: null }]), 'unknown')
 })
 
+test('a delivery stopped before any computer took it opened nothing, and does not hide an earlier try that may have', () => {
+  const early = { state: 'failed' as const, reason: 'stopped', error: 'The delivery was stopped before it started. Deliver again when you’re ready.' }
+  const cut = { ...early, error: 'The delivery was stopped. Deliver again, and Legan picks up what is already on GitHub.' }
+  assert.equal(failureWords(early, place).text, 'This delivery hadn’t started. Deliver again when you’re ready.')
+  assert.match(failureWords(cut, place).text, /^Legan doesn’t know/)
+  assert.deepEqual([openedOf([{ n: 1, ...early }]), openedOf([{ n: 1, ...cut }]), openedOf([{ n: 1, ...cut }, { n: 2, ...early }])], ['no', 'unknown', 'unknown'])
+})
+
 test('a delivery that was cut off says what is not known and what to do', () => {
   for (const reason of ['runner_restarted', 'machine_offline', 'stopped', 'github_unreachable', 'delivery_failed']) {
     const { text, act } = failureWords({ reason, error: null }, place)

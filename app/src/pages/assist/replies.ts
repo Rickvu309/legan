@@ -292,14 +292,14 @@ export function editReply(id: string, requestId: string): void {
   dropReply(id, requestId)
 }
 
-export function moveToReply(id: string, from: DraftKey, moveFiles: (to: DraftKey) => void): boolean {
+export function moveToReply(id: string, from: DraftKey, moveFiles: (to: DraftKey, also: { unfinished: true }) => void): boolean {
   const box = replyDraftKey(id)
   const savedIn = (key: DraftKey) => getState().composerDrafts?.[key] ?? ''
   if (savedIn(box).trim() || savedIn(extrasKey(box)) || savedIn(filesKey(box))) return false
   const extras = extrasOf(from)
   saveDraft(box, savedIn(from))
   keepExtras(box, extras)
-  moveFiles(box)
+  moveFiles(box, { unfinished: true })
   saveDraft(extrasKey(from), '')
   saveDraft(from, '')
   return true

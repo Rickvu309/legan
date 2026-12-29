@@ -9,6 +9,7 @@ public:
 dependencies:
   - app/src/lib
   - app/src/lib/access
+  - app/src/lib/names
   - app/src/lib/places
   - shared
 max_public_names: 21

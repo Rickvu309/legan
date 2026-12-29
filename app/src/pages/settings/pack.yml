@@ -10,11 +10,15 @@ dependencies:
   - app/src/lib/accounts
   - app/src/lib/firstPick
   - app/src/lib/hubs
+  - app/src/lib/names
+  - app/src/lib/importText
+  - app/src/lib/csv
   - app/src/lib/docs
   - app/src/lib/remote
   - app/src/lib/remote#testing
   - app/src/lib/timePassed
   - app/src/lib/titles
   - app/src/lib/why
+  - app/src/lib/workspaceRules
   - app/src/shell
 max_public_names: 7
