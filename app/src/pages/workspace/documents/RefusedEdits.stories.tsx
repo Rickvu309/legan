@@ -93,7 +93,7 @@ async function edit() {
   return field
 }
 
-async function copyFrom(button: HTMLElement, text: string, message: string) {
+async function withClipboard(text: string, work: (written: () => string) => Promise<void>) {
   const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
   const command = Object.getOwnPropertyDescriptor(document, 'execCommand')
   let written = ''
@@ -103,10 +103,7 @@ async function copyFrom(button: HTMLElement, text: string, message: string) {
       written = value
     } } })
     Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false })
-    await userEvent.click(button)
-    await waitFor(() => expect(button).not.toBeInTheDocument())
-    await seen(await notice(message))
-    expect(written).toBe(text)
+    await work(() => written)
   } finally {
     if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
     else Reflect.deleteProperty(navigator, 'clipboard')
@@ -114,6 +111,13 @@ async function copyFrom(button: HTMLElement, text: string, message: string) {
     else Reflect.deleteProperty(document, 'execCommand')
   }
 }
+
+const copyFrom = (button: HTMLElement, text: string, message: string) => withClipboard(text, async written => {
+  await userEvent.click(button)
+  await waitFor(() => expect(button).not.toBeInTheDocument())
+  await seen(await notice(message))
+  expect(written()).toBe(text)
+})
 
 export const ShorterTextSaves: Story = {
   render: page({ own: true }),
@@ -161,7 +165,18 @@ export const CopiedTextCanBeDiscarded: Story = {
 export const CopyCanBeTriedAgain: Story = {
   render: page({ copies: [first] }),
   play: async () => {
-    await copyFrom(await action(copy), '', earlier())
+    await withClipboard('', async () => {
+      await userEvent.click(await action(copy))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Couldn’t copy. Select the text instead.' }))
+      const field = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: 'Earlier edit' })
+      await waitFor(() => expect(field).toHaveFocus())
+      expect(field).toHaveValue(draft)
+      expect(field.value.slice(field.selectionStart, field.selectionEnd)).toBe(draft)
+      await seen(dialog.getByRole('button', { name: discard }))
+      await userEvent.keyboard('{Escape}')
+    })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await seen(await notice(earlier()))
     await seen(await action(copy))
   },
 }
