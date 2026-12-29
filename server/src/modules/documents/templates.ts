@@ -71,8 +71,7 @@ async function guidelineRules(records: WorkspaceHandle, accountId: AccountId, id
 export async function templateFacts(records: WorkspaceHandle, accountId: AccountId, doc: DocState): Promise<string | null> {
   const { templateId, template, values, guidelines: guidelineIds } = await templateOf(records, accountId, doc)
   if (!templateId) return null
-  const known = fieldsOf(template)
-  const fields = [...known, ...Object.keys(values).filter(id => !known.some(f => f.id === id)).map(id => ({ id, label: id }))].slice(0, MAX_ITEMS)
+  const fields = (template ? fieldsOf(template) : Object.keys(values).map(id => ({ id, label: id }))).slice(0, MAX_ITEMS)
   const name = oneLine(str(template?.['name']), 200)
   const standard = oneLine(str(template?.['standard']), 200)
   const lines: string[] = []
@@ -80,7 +79,8 @@ export async function templateFacts(records: WorkspaceHandle, accountId: Account
     ? `${quote(doc.title)} is made from the template ${quote(name)}${standard ? ` (${standard})` : ''}.`
     : `${quote(doc.title)} is made from a template.`)
   if (fields.length) {
-    lines.push('Its fields are kept apart from report.md. Legan prints them above the body, so use their values where the body needs them, do not repeat them as a header, and say in your reply which empty field the body still needs. You cannot change a field; if the person asks, tell them to edit it on the document. The fields are:')
+    const prints = template ? 'Outside the body, Legan prints each one that has a value, so use their values where the body needs them, do not repeat them as a header,' : 'The template was deleted, so Legan prints none of them. Use their values where the body needs them'
+    lines.push(`Its fields are kept apart from report.md. ${prints} and say in your reply which empty field the body still needs. You cannot change a field; if the person asks, tell them to edit it on the document. The fields are:`)
     for (const field of fields) {
       const value = oneLine(str(values[field.id]), VALUE_CHARS)
       lines.push(`- ${oneLine(field.label, 200)}: ${value || 'not filled in yet'}`)
@@ -111,7 +111,7 @@ export async function toolTemplateRules(records: WorkspaceHandle, accountId: Acc
   return [
     `Legan makes the document from the template ${quote(oneLine(str(template['name']), 200) || id)}${standard ? ` (${standard})` : ''}, with that template’s page and font.`,
     'Start report.md with one line, “# ” and a title that says in a few words what the document is about: its matter, never the kind of document or the heading of a section. Legan names the document with it and takes the line out of the body.',
-    fields.length > 0 && `The template has fields, which Legan prints above the body, so do not repeat them in report.md. Save their values as ${TEMPLATE_FILE} in this folder, as { "fields": { "<field id>": "<value>" } }. Give a value only when the request or its files give one, and leave out the others. The fields are:`,
+    fields.length > 0 && `The template has fields. Outside the body, Legan prints each one that has a value, so do not repeat them in report.md. Save their values as ${TEMPLATE_FILE} in this folder, as { "fields": { "<field id>": "<value>" } }. Give a value only when the request or its files give one, and leave out the others. The fields are:`,
     ...fields.map(field => `- "${field.id}": ${oneLine(field.label, 200)}${filledIn(id, field.id, known) ? `. ${FILLED_IN}.` : ''}`),
     fields.some(field => filledIn(id, field.id, known)) && FILLED_RULE,
     outline && 'After the title, the body starts from the outline between the two lines of ~~~. Keep its headings, their order and its fixed wording, and fill in the rest. If the document is in another language than the outline, translate them.',
@@ -149,7 +149,8 @@ export async function exportTemplate(records: WorkspaceHandle, accountId: Accoun
   const { templateId, template, values, guidelines } = await templateOf(records, accountId, doc)
   if (!template) return null
   const fields = Object.fromEntries(Object.entries(values).flatMap(([k, v]) => (typeof v === 'string' ? [[k, cut(v, VALUE_CHARS)]] : [])))
-  return { layout: str(template['layout']) || templateId, format: pageFormat(template['format']), fields, guidelines }
+  const listed = fieldsOf(template).flatMap(({ id, label }) => (str(values[id]) ? [{ id, name: label, value: str(values[id]) }] : []))
+  return { layout: str(template['layout']) || templateId, format: pageFormat(template['format']), fields, listed, guidelines }
 }
 
 export const TEMPLATE_FILE = 'template.json'
@@ -164,7 +165,7 @@ export async function templateChoices(records: WorkspaceHandle, accountId: Accou
   }).slice(0, LISTED_TEMPLATES)
   if (!templates.length) return null
   return [
-    `This workspace has document templates. Use one only when the person names it or plainly asks for that kind of document; never pick one by guess. To use one, save report.md with the body only and also save ${TEMPLATE_FILE} in this folder as { "template": "<template id>", "fields": { "<field id>": "<value>" } }, with a value only for a field the request gives. Legan makes the document from that template and its fields and prints them above the body, so do not repeat them in report.md. Without ${TEMPLATE_FILE} the document is plain. The templates are:`,
+    `This workspace has document templates. Use one only when the person names it or plainly asks for that kind of document; never pick one by guess. To use one, save report.md with the body only and also save ${TEMPLATE_FILE} in this folder as { "template": "<template id>", "fields": { "<field id>": "<value>" } }, with a value only for a field the request gives. Legan makes the document from that template. Outside the body, Legan prints each field that has a value, so do not repeat them in report.md. Without ${TEMPLATE_FILE} the document is plain. The templates are:`,
     ...templates.map(t => `- "${t.id}": ${quote(t.name)}${t.summary ? `, ${t.summary}` : ''}${t.fields.length ? ` Fields: ${t.fields.map(f => `"${f.id}" (${oneLine(f.label, 100)}${filledIn(t.id, f.id, known) ? `; ${FILLED_IN}` : ''})`).join(', ')}.` : ''}`),
     ...(templates.some(t => t.fields.some(f => filledIn(t.id, f.id, known))) ? [FILLED_RULE] : []),
   ].join('\n')
