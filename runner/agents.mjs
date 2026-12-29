@@ -9,6 +9,7 @@ import { firstPart } from './cut.mjs'
 import { ownEnv } from './git.mjs'
 import { codexPrints } from './codex-app.mjs'
 import { OLDEST_GROK, grokReason, probeGrok } from './grok-account.mjs'
+import { grokChatArgs, grokChatReach } from './grok-chat.mjs'
 import { drained, keep, resolveCommand } from './launch.mjs'
 import { closedNames, closedToCodex, folderProblem, folderSaid, holdingWork, installOf, leganHomes, leganInCodexPlace, namedEnv, openNames, openedToCodex, secretFiles, tempForRuns, toolFolders, workClosedIn } from './reach.mjs'
 import { NAMES_OF_A_SOURCE } from './source.mjs'
@@ -136,7 +137,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
   codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
-  grok: { name: 'Grok Build', args: grokArgs, promptOf: grokPrompt, reachOf: grokReach, parser: grokParser, defaultModel: null, probe: probeGrok, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
+  grok: { name: 'Grok Build', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, probe: probeGrok, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD },
 }
 
 const ownSafeMode = () => /^(1|true|yes|on)$/i.test(process.env.CLAUDE_CODE_SAFE_MODE ?? '')
@@ -195,7 +196,7 @@ const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 
 export function runProblem({ agent, version, cwd, grants, chat = false }) {
   const { name } = AGENTS[agent]
-  if (chat && agent !== 'claude') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
+  if (chat && agent === 'codex') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
   if (agent === 'grok' && process.platform === 'win32') return `${name} doesn’t work with Legan on Windows yet.`
   if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${oldestOf(agent)} or newer on this computer.`.replace('  ', ' ')
   if (agent !== 'claude') return null
