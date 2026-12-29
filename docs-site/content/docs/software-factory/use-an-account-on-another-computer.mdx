@@ -38,15 +38,15 @@ In **Settings**, **Computers**, the computer's page shows **Shared** under **Use
 
 On the page of the computer with your code, **Accounts on your other computers** has a line for each other computer. It says that its accounts can be used, or the one thing that is in the way and on which computer. Legan takes this from what each computer last reported. It can't see a firewall or a rule in Tailscale that blocks the way.
 
-To find out for certain, press **Check connection** on that line. Your computer then connects to Legan on the other one, and the page says **Reachable** only if that computer proves to Legan that it is the right one. Otherwise the page says what is wrong and where, within 20 seconds. If nothing answers, your computer also runs `tailscale ping` once to see if the other one is there. A check starts no agent and sends no file. After a failed check, a line that said **Can be used** says **Can't be used** for ten minutes at most, and for less if one of the two computers reports a change. A failed check doesn't stop a build. The result of a check stays on the page with its time.
+To find out for certain, press **Check connection** on that line. The button is there when both computers are online and the proxy is on. Your computer then connects to Legan on the other one, and the page says **Reachable** only if that computer proves to Legan that it is the right one. Otherwise the page says what is wrong and where, within 20 seconds. If nothing answers, your computer also runs `tailscale ping` once to see if the other one is there. A check starts no agent and sends no file. After a failed check, a line that said **Can be used** says **Can't be used** for ten minutes at most, and for less if one of the two computers reports a change. A failed check doesn't stop a build. The result of a check stays on the page with its time.
 
 ## What happens in a build
 
 1. Legan gives this one build a permission that works once.
 2. The computer with the code sends the request and a copy of the files at that commit to the other one, over Tailscale.
 3. The computer with the account asks Legan whether the permission is good. Then it runs the agent in a temporary folder.
-4. The changes come back. Your checks run on the computer with the code.
-5. The temporary folder is deleted.
+4. The changes come back, and the temporary folder is deleted.
+5. Your checks run on the computer with the code.
 
 The proxy listens only on that computer's Tailscale address, so it can't be reached from the internet or from your local network. Reaching it isn't enough either: without a permission from Legan, it refuses.
 
@@ -62,7 +62,8 @@ Removing the computer or disconnecting the account in Legan also ends such a bui
 ## Limits
 
 - Up to four builds can use the accounts on one computer at the same time.
-- A repository with more than 100,000 files, or larger than 1 GB or 200 MB compressed, can't be sent. Build on the computer that has the account instead.
+- A repository with more than 100,000 files, or larger than 1 GB or 200 MB compressed, can't be sent. Use an account on the computer that has the repository instead.
+- Changes larger than 100 MB can't be sent back.
 - Both runners need to work together. They update by themselves when they aren't working.
 
 ## See also
