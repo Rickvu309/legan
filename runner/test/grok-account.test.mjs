@@ -2,13 +2,13 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { grokSignInProblem, readAccount, signedInNow, watchAccounts } from '../accounts.mjs'
 import { probeAgents, withModels } from '../agents.mjs'
-import { grokReason, grokSaid, grokState } from '../grok-account.mjs'
+import { grokAgain, grokReason, grokRefused, grokSaid, grokState, grokUse } from '../grok-account.mjs'
 import { legan } from '../home.mjs'
 import { grokSignIn } from '../reach.mjs'
 import { reportSources, sourceCommand } from '../own-sources.mjs'
@@ -127,6 +127,35 @@ else {
   assert.equal((await state()).state, 'signed_in')
 })
 
+test('a check that can’t start isn’t known, harms no other check, and the next one asks anew', UNIX, async t => {
+  const g = place(t)
+  writeFileSync(g.scratch, 'a file in the place of the folder')
+  assert.deepEqual(await g.state(), { state: 'unknown', models: [] })
+  const home = legan(join(g.dir, 'own'))
+  mkdirSync(home.home, { recursive: true })
+  writeFileSync(join(home.home, 'grok'), 'a file in the place of the folder')
+  const claude = fakeAgent(g.dir, 'claude', `console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'person@mail.example', orgId: 'org', subscriptionType: 'pro' }))`)
+  const accounts = watchAccounts({ commands: { grok: g.command, claude }, home })
+  await accounts.check()
+  assert.deepEqual(accounts.report().map(({ agent }) => agent), ['claude'])
+  rmSync(join(home.home, 'grok'))
+  await accounts.check()
+  assert.deepEqual(accounts.report().map(({ agent }) => agent).sort(), ['claude', 'grok'])
+  rmSync(g.scratch)
+  assert.equal((await g.state()).state, 'signed_in')
+})
+
+test('a computer without Grok Build keeps nothing of its check, and one with it keeps nothing beside the tasks’ files', UNIX, async t => {
+  const g = place(t)
+  const home = legan(join(g.dir, 'own'))
+  await probeAgents({ grok: join(g.dir, 'nowhere') }, home.tasks)
+  await watchAccounts({ commands: { grok: join(g.dir, 'nowhere') }, home }).check()
+  assert.equal(existsSync(join(home.home, 'grok')), false)
+  await probeAgents({ grok: g.command }, home.tasks)
+  await watchAccounts({ commands: { grok: g.command }, home }).check()
+  assert.deepEqual([readdirSync(home.tasks), readdirSync(join(home.home, 'grok'))], [[], ['check']])
+})
+
 test('a command that gave the check up ends at once, and the program still ends by itself', UNIX, async t => {
   const g = held(t)
   const code = `import { grokState } from ${JSON.stringify(new URL('../grok-account.mjs', import.meta.url).href)}
@@ -149,7 +178,7 @@ test('the check starts from an empty environment, and names the sign-in without 
   for (const { names, signIn: named, home } of g.calls()) {
     assert.deepEqual(['XAI_API_KEY', 'GROK_CODE_XAI_API_KEY', 'GROK_MODELS_BASE_URL', 'OWN_THING'].filter(name => names.includes(name)), [])
     assert.equal(named, signIn)
-    assert.ok(home.startsWith(g.scratch))
+    assert.ok(home.startsWith(join(g.dir, 'grok')))
   }
   assert.equal(existsSync(signIn), false)
   assert.equal(grokSignIn({ GROK_HOME: '/made-up' }), join('/made-up', 'auth.json'))
@@ -256,6 +285,105 @@ test('errors of the program become reasons that Legan has, and an unknown one st
   ]) assert.deepEqual([reasons(text, false), reasons(text, true)], [own, address], text)
   assert.deepEqual(grokReason(status(429, 'Too Many Requests')).limit, {}, 'no time is made up')
   for (const text of [unauthorized, status(404, 'Not Found')]) assert.doesNotMatch(grokReason(text, { source: true }).error, /sign/i)
+})
+
+test('a program that is too old, a privacy setting and a refusal of the account each say what to do, and none is a missing sign-in', () => {
+  const service = status => `Internal error: {\n  "message": "made-up words of the service WKE=${status === 403 ? 'privacy-mode:legacy' : 'other'}",\n  "http_status": ${status}\n}`
+  for (const text of [service(426), 'API error (status 426 Upgrade Required): made-up words of the service']) {
+    const { error, reason } = grokReason(text)
+    assert.deepEqual([reason, /Update Grok Build on this computer/.test(error), /made-up/.test(error)], ['agent_outdated', true, false])
+  }
+  const privacy = grokReason(service(403))
+  assert.match(privacy.error, /privacy setting.*try again\.$/)
+  const other = grokReason('API error (status 403 Forbidden): made-up words of the service')
+  assert.match(other.error, /doesn’t allow this work.*try again\.$/)
+  for (const text of [service(426), service(403), 'API error (status 403 Forbidden): no']) assert.equal(grokRefused(text), false)
+  for (const { error, reason } of [privacy, other]) assert.deepEqual([reason, /made-up|sign-in|WKE/.test(error)], [undefined, false])
+})
+
+test('a healthy Grok Build is asked once, and again after a change, a failure or a request', UNIX, async t => {
+  const g = place(t)
+  const signIn = join(g.dir, 'auth.json')
+  writeFileSync(signIn, '{}')
+  withEnv(t, { GROK_AUTH_PATH: signIn })
+  const home = legan(join(g.dir, 'own'))
+  const [asksClaude, asksCodex] = ['claude', 'codex'].map(name => join(g.dir, `${name}.asked`))
+  const claude = fakeAgent(g.dir, 'claude', `require('node:fs').appendFileSync(${JSON.stringify(asksClaude)}, process.argv[2] + '\\n')\nconsole.log('2.1.347 (Claude Code)')`)
+  const codex = fakeAgent(g.dir, 'codex', `require('node:fs').appendFileSync(${JSON.stringify(asksCodex)}, process.argv[2] + '\\n')\nconsole.log('codex-cli 0.156.0')`)
+  const commands = { claude, codex, grok: g.command }
+  const accounts = watchAccounts({ commands, home })
+  const others = () => [asksClaude, asksCodex].map(file => readFileSync(file, 'utf8').split('\n').filter(asked => asked === '--version').length)
+  const look = async () => { await Promise.all([probeAgents(commands, home.tasks, { whole: true }), accounts.check()]); return g.asked().length }
+  const first = await look()
+  assert.ok(first > 0)
+  const told = others()
+  assert.equal(await look(), first)
+  for (const [i, times] of others().entries()) assert.ok(times > told[i], 'the others are asked each time')
+  let before = first
+  const account = accounts.report().find(({ agent }) => agent === 'grok')
+  for (const change of [
+    () => writeFileSync(signIn, '{"renewed":1}'),
+    () => grokAgain(),
+    () => accounts.ended('grok', 'Not signed in.'),
+    () => accounts.problem('grok', { agent: 'grok', method: account.method, fingerprint: account.fingerprint }),
+  ]) {
+    await change()
+    const now = await look()
+    assert.ok(now > before, String(change))
+    before = now
+  }
+  g.plant({ models: [listed(OUT)], greeting: ['grok.com'] })
+  grokAgain()
+  before = await look()
+  assert.ok(await look() > before, 'one that isn’t healthy is asked again')
+})
+
+test('a slow Grok Build holds up no other agent, and comes with the list of models', UNIX, async t => {
+  const g = held(t)
+  const home = legan(join(g.dir, 'own'))
+  const claude = fakeAgent(g.dir, 'claude', `console.log(process.argv[2] === '--version' ? '2.1.347 (Claude Code)' : JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'person@mail.example', orgId: 'org', subscriptionType: 'pro' }))`)
+  const commands = { claude, grok: g.command }
+  const accounts = watchAccounts({ commands, home })
+  const checked = accounts.check()
+  const quick = await probeAgents(commands, home.tasks)
+  assert.deepEqual(quick.map(({ id }) => id), ['claude'])
+  await eventually(() => accounts.report()?.some(({ agent }) => agent === 'claude'), 'the account of Claude Code')
+  assert.equal(accounts.report().length, 1)
+  const whole = withModels(commands, quick, home.tasks)
+  g.release()
+  assert.deepEqual((await whole).map(({ id, models }) => [id, models?.length]), [['claude', undefined], ['grok', 2]])
+  await checked
+  assert.equal(accounts.report().length, 2)
+})
+
+test('nothing of Grok Build takes away the report of another agent', UNIX, async t => {
+  const g = place(t)
+  const claude = fakeAgent(g.dir, 'claude', `console.log(process.argv[2] === '--version' ? '2.1.347 (Claude Code)' : JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'person@mail.example', orgId: 'org', subscriptionType: 'pro' }))`)
+  const folder = join(g.dir, 'a-folder')
+  mkdirSync(folder)
+  const noSuch = fakeAgent(g.dir, 'broken', 'process.exit(1)')
+  const { folder: notes } = grokUse()
+  const breaks = {
+    'a command that isn’t text': { grok: { toString() { throw new Error('made up') } } },
+    'a command that is a folder': { grok: folder },
+    'a program that fails': { grok: noSuch },
+    'no place for its own folder': { grok: g.command, before: home => writeFileSync(home.grok, 'a file') },
+    'no place for its notes': { grok: g.command, before: () => { mkdirSync(dirname(notes), { recursive: true }); writeFileSync(notes, 'a file') } },
+    'a sign-in at a place that can’t be': { grok: g.command, env: { GROK_AUTH_PATH: `${'x'.repeat(5000)}/auth.json` } },
+  }
+  let turn = 0
+  for (const [name, { grok, before, env }] of Object.entries(breaks)) {
+    const home = legan(join(g.dir, `own-${++turn}`))
+    mkdirSync(home.home)
+    before?.(home)
+    if (env) withEnv(t, env)
+    const accounts = watchAccounts({ commands: { claude, grok }, home, grokMs: { limitMs: 1000 } })
+    const [agents] = await Promise.all([probeAgents({ claude, grok }, home.tasks, { whole: true }), accounts.check()])
+    assert.ok(agents.some(({ id }) => id === 'claude'), name)
+    assert.ok(accounts.report().some(({ agent }) => agent === 'claude'), name)
+    assert.ok((await withModels({ claude, grok }, agents, home.tasks)).some(({ id }) => id === 'claude'), name)
+    rmSync(notes, { recursive: true, force: true })
+  }
 })
 
 test('an address for Grok Build is saved with its agent and protocol, and one saved for another agent keeps its own', UNIX, async t => {
