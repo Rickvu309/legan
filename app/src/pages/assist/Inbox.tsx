@@ -214,6 +214,14 @@ export function Inbox({ params }: { params: { id?: string } }) {
       ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate(commentPath(th.latest.issue!, th.latest.comment)) }
       : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + th.latest.session) },
   ]
+  const snoozeChoices = (th: Thread): MenuItem[] => sleeping(th.latest) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(th) }, ...snoozes(th)] : snoozes(th)
+  const chatTools = (th: Thread): MenuItem[] => [
+    { header: t('Notification') },
+    { id: 'notice-done', label: t('Mark as done'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(th) },
+    { id: 'notice-snooze', label: t('Snooze'), icon: 'clock', shortcut: 'H', submenu: snoozeChoices(th) },
+    { separator: true },
+  ]
+  const snoozeList = selected && snoozeMenu.open && <Menu anchor={snoozeMenu.anchor} onClose={snoozeMenu.close} align="end" width={184} items={snoozeChoices(selected)} />
   const markAllRead = () => { setAutoRead(null); updateInbox(l => l.map(n => ({ ...n, read: true }))); toast('All marked as read') }
   const archiveRead = () => {
     const ids = new Set(inbox.filter(n => n.read && !n.archived).map(n => n.id))
@@ -335,7 +343,10 @@ export function Inbox({ params }: { params: { id?: string } }) {
       </Sidebar>
 
       {selected && !latest!.issue && session ? (
-        <SessionPage key={session.id} session={session} back={backButton} />
+        <>
+          <SessionPage key={session.id} session={session} back={backButton} notice={{ items: chatTools(selected), anchor: snoozeMenu.ref }} />
+          {snoozeList}
+        </>
       ) : selected ? (
         <div className="in-issue">
           <IssuePage params={{ id: latest!.issue }} as={undefined} comment={commentOpened(history, params.id)} stepping={steppedTo === params.id} actions={<div className="in-tools">
@@ -344,10 +355,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
             <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
           </div>} />
-          {snoozeMenu.open && (
-            <Menu anchor={snoozeMenu.anchor} onClose={snoozeMenu.close} align="end" width={184}
-              items={sleeping(latest!) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(selected) }, ...snoozes(selected)] : snoozes(selected)} />
-          )}
+          {snoozeList}
         </div>
       ) : (
         <Panel className="in-detail-empty">

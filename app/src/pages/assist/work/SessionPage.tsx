@@ -192,7 +192,9 @@ function useQuoteBack(session: Session, quote: Quote | null, setQuote: (next: Qu
   }, [failed?.requestId]) // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-export function SessionPage({ session, back = null }: { session: Session; back?: ReactNode }) {
+type NoticeTools = { items: ReturnType<typeof workItemMenu>; anchor: RefObject<HTMLButtonElement | null> }
+
+export function SessionPage({ session, back = null, notice }: { session: Session; back?: ReactNode; notice?: NoticeTools }) {
   const issue = useStore(s => s.issues.find(i => i.id === session.issue))
   const toggle = useRef<HTMLButtonElement>(null)
   const reply = useRef<HTMLTextAreaElement>(null)
@@ -254,8 +256,8 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
     <span className={'as-sess-title' + (arrived ? ' fade-in' : '')}>
       <span className="as-sess-mark">{starting || (live && !waiting && !checking && run!.state !== 'stopping') ? <WorkSpinner /> : <Icon name={threadDocumentId(session as ThreadSession) ? documentMark(docs.find(d => d.id === threadDocumentId(session as ThreadSession))) : 'server'} />}</span>
       <span className="as-sess-name">{name}</span>
-      <ActionMenu label="Chat options" size="md" align="start" width={220}
-        items={() => workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })} />
+      <ActionMenu ref={notice?.anchor} label="Chat options" size="md" align="start" width={220}
+        items={() => [...(notice?.items ?? []), ...workItemMenu(itemFor(getState(), session.id) ?? { id: session.id }, { header: true })]} />
     </span>
   )
   const askAbout = (reference: Quote, narrow: boolean) => {
