@@ -378,13 +378,13 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
     if (!t) { prompt.current?.focus(); return }
     if (stillUploading(uploads)) return
     const context = { project, sources, files: localFiles ? files : uploads.ready.map(f => ({ fileId: f.fileId })), connection }
+    if (actions.canStartWork?.() === false) return
     if (mode === 'chat') {
       if (!actions.askLegan?.(t, { type: 'compose', ...context } as AgentContext)) return
       setText('')
       uploads.clear()
       close()
     } else {
-      if (actions.canStartWork?.() === false) return
       const run = actions.startWork?.({ prompt: t, ...context, ...(chosenModel && { agent: chosenModel.agent, model: chosenModel.model, touched: chosenModel }) })
       if (!run) return toast('Legan doesn’t have access here')
       setText('')

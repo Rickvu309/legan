@@ -171,6 +171,7 @@ function openInFactory(place: Place, prompt: string | undefined, context: Contex
     return
   }
   if (onChats(getRoute().path)) {
+    if (prompt) return askInAgents(prompt)
     document.querySelector<HTMLElement>('.ap-page textarea')?.focus()
     return true
   }
