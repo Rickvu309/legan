@@ -7,5 +7,5 @@ export function hubRefusal(source: string | null | undefined): { reason: 'hub_no
   if (!source || !isHubKey(source)) return null
   const agent = agentAt(source)
   if (listed(agent)?.protocol !== 'openai-chat') return null
-  return { reason: 'hub_not_for_agent', error: `${nameOf(agent)} can’t use a hub yet. Choose another account for it, then send this again.` }
+  return { reason: 'hub_not_for_agent', error: `${nameOf(agent)} can’t use a hub yet. Choose another account, then send this again.` }
 }
