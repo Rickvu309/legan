@@ -62,6 +62,8 @@ async function page(kind: Kind, { beside = true } = {}) {
   const done = async () => { for (let i = 0; i < 6; i++) { await client.idle(); await setImmediate() } }
   return {
     out, back, done, batches,
+    rename: () => update({ [kind]: state[kind]!.map(one => ({ ...one, summary: 'Mine' })) }),
+    close: () => client.closing(),
     shown: () => files().map(nameOf),
     stored: () => (row.data['files'] as File[]).map(nameOf),
     conflict: (times: number) => { conflicts = times },
@@ -269,3 +271,39 @@ test('documents: a closing tab counts the note of the pictures too before it cho
     p.stop()
   }
 })
+
+for (const kind of Object.keys(KINDS) as Kind[]) {
+  test(`${kind}: a tab that closes while another write is out still names the write that took the file out`, async () => {
+    const p = await page(kind)
+    p.out('f1')
+    await p.done()
+    const go = p.stop()
+    p.rename()
+    await setImmediate()
+    p.back('f1')
+    await setImmediate()
+    const closed = p.close()
+    const sent = p.batches.flat()
+    assert.equal(sent.length, 4)
+    assert.deepEqual(sent[3]!.undoes, { f1: sent[0]!.mutationId })
+    go()
+    await closed
+    await p.done()
+  })
+
+  test(`${kind}: a tab that closes before the taking-out is answered names the write that is out`, async () => {
+    const p = await page(kind)
+    const go = p.stop()
+    p.out('f1')
+    await setImmediate()
+    p.back('f1')
+    await setImmediate()
+    const closed = p.close()
+    const sent = p.batches.flat()
+    assert.equal(sent.length, 3)
+    assert.deepEqual(sent[2]!.undoes, { f1: sent[0]!.mutationId })
+    go()
+    await closed
+    await p.done()
+  })
+}

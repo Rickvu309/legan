@@ -1087,9 +1087,13 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return undoes ? { ...rest, undoes } : old ? rest : m
   }
 
+  function learnFrom(m: Mutation) {
+    if (m.op === 'patch' && m.from) takenOut?.learn(m.collection, m.id, m.from, m.data, m.mutationId)
+  }
+
   function settle(entry: PendingEntry, result: MutationResult) {
     const outcome = result.status === 'duplicate' ? result.first : result
-    if (outcome.status === 'applied' && entry.m.op === 'patch' && entry.m.from) takenOut?.learn(entry.m.collection, entry.m.id, entry.m.from, entry.m.data, entry.m.mutationId)
+    if (outcome.status === 'applied') learnFrom(entry.m)
     if (outcome.status === 'refused') keeper?.withoutIt(entry)
     if (entry.list && (outcome.status === 'conflict' || (outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))) return joinAgain(entry, entry.list, outcome)
     if (entry.list && outcome.status === 'applied') heard(made => made.missed(entry, outcome.record))
@@ -1323,7 +1327,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         continue
       }
       if (e.list && !e.sent && !before) joinList(e, e.list)
-      const m = before ? joinAfter(e, e.list!, before) : e.m
+      const m = e.sent ? e.m : withUndoes(before ? joinAfter(e, e.list!, before) : e.m)
+      learnFrom(m)
       left -= bytesOf(JSON.stringify(m)) + 1
       if (left < 0) break
       if (e.list && !e.list.part) lists.set(e.rk, m.data!)
