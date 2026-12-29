@@ -1,0 +1,7 @@
+metadata:
+  purpose: Undo a discarded draft once, while it still belongs to the current account and workspace.
+layer: platform
+public: [index.ts]
+dependencies:
+  - app/src/lib
+max_public_names: 1
