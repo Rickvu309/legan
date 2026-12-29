@@ -156,6 +156,7 @@ export const bot: Module<BotHandle> = {
     return {
       erase: {
         lock: ERASE_LOCK,
+        empties: [{ table: 'bot_entries', where: 'workspace_id = (select id from erasing)', set: { workspace_id: 'erased' } }],
         keeps: { bot_notice_start: 'when this server began to tell notices, one time for all accounts' },
         async stop(accountId) {
           await db.tx(tx => turns.close(tx, accountId))
