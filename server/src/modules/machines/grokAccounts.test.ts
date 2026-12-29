@@ -428,6 +428,8 @@ for (const [what, report, program] of [
   ['with an API key', { ...TEAM, method: 'api_key' }, PROGRAM],
   ['for Claude Code', { ...TEAM, agent: 'claude', method: 'claude.ai' }, { id: 'claude', name: 'Claude Code', version: '99.0.0' }],
   ['for Codex', { ...TEAM, agent: 'codex', method: 'chatgpt' }, { id: 'codex', name: 'Codex', version: '99.0.0' }],
+  ['for Claude Code beside a fingerprint', { ...TEAM, agent: 'claude', method: 'claude.ai', fingerprint: ONE.fingerprint }, { id: 'claude', name: 'Claude Code', version: '99.0.0' }],
+  ['for Codex beside a fingerprint', { ...TEAM, agent: 'codex', method: 'chatgpt', fingerprint: ONE.fingerprint }, { id: 'codex', name: 'Codex', version: '99.0.0' }],
 ] as const) {
   test(`the word changes nothing ${what}`, async t => {
     const { whose: _none, ...without } = report
