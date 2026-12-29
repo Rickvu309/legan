@@ -230,6 +230,22 @@ test('every end that is not a finished answer is a failure with a sentence, and 
   }
 })
 
+test('after a program that died in the middle of an answer, the next message starts a new one in the same conversation', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  withEnv(t, { LEGAN_HOME: join(dir, 'grok-place') })
+  start()
+  const died = await run({ prompt: 'the first [killed]', folder: 'k1' })
+  const { sessionId } = died.events[0]
+  assert.equal(died.queued.status, 'failed')
+  const next = await run({ prompt: 'the second', folder: 'k1', resumeSessionId: sessionId })
+  assert.deepEqual([next.queued.status, next.events[0].sessionId], ['done', sessionId])
+  const [one, two] = calls(dir, 'grok')
+  assert.deepEqual([one.pid === two.pid, after(one.args, '-s'), after(two.args, '-r')], [false, sessionId, sessionId])
+  const records = join(grokHome(), 'conversations', sessionId, 'sessions')
+  const [file] = readdirSync(records, { recursive: true }).filter(name => name.endsWith('chat_history.jsonl'))
+  assert.deepEqual(readFileSync(join(records, file), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(({ type }) => type === 'user').map(({ content }) => content[0].text.trim()), ['the first [killed]', 'the second'])
+})
+
 test('a conversation that is gone is reported as its own reason', UNIX, async t => {
   const { start, run } = await withGrok(t)
   start()
