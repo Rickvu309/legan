@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
+import { setImmediate } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { transformWithOxc } from 'vite'
@@ -39,7 +40,7 @@ const { standInSync } = await import('../../../lib/remote/testing/sync.ts')
 const { getState, patch, startStore } = await import('../../../lib/store.ts')
 hooks.deregister()
 
-type Server = { save?: (() => Response) | null; mutations?: () => Promise<Response>; painted?: () => unknown }
+type Server = { retryClock?: boolean; save?: (() => Response) | null; mutations?: () => Promise<Response>; painted?: () => unknown }
 
 const LETTER = { id: 'letter', name: 'Letter', layout: 'letter', fields: [{ id: 'no', label: 'Number', required: true }], blocks: [] }
 
@@ -65,7 +66,12 @@ async function signedIn(t: TestContext, doc: Partial<Doc>, server: Server = {}) 
     return answer(url, init)
   }
   const timer = globalThis.setTimeout
+  const retry = new Map<number, () => void>()
   t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms?: number) => {
+    if (server.retryClock && ms && [1000, 3000, 8000, 15_000].includes(ms)) {
+      retry.set(ms, fn)
+      return
+    }
     const started = timer(fn, ms)
     if (ms === 30_000) started.unref()
     return started
@@ -83,7 +89,14 @@ async function signedIn(t: TestContext, doc: Partial<Doc>, server: Server = {}) 
     stand.restore()
     Reflect.deleteProperty(globalThis, 'document')
   })
-  return { asked, stand, filed: () => Promise.all(files.map(file => file.text())) }
+  const tick = async (ms: number) => {
+    await setImmediate()
+    const run = retry.get(ms)
+    assert.ok(run)
+    retry.delete(ms)
+    run()
+  }
+  return { asked, stand, tick, filed: () => Promise.all(files.map(file => file.text())) }
 }
 
 const typed = () => JSON.stringify(getState().documents.find(d => d.id === 'd'))
@@ -247,10 +260,38 @@ test('a conflict without a version number is told as changes that are not saved'
   assert.deepEqual([asked, said()], [['save'], [UNSAVED]])
 })
 
-test('a document is not downloaded without a connection, and the typed text stays on the page', async t => {
-  const { asked } = await signedIn(t, { body: para('Old text') }, { save: () => { throw new TypeError('Failed to fetch') } })
+test('when the browser is offline Download reports it before saving or exporting', async t => {
+  const { asked } = await signedIn(t, { body: para('Old text') })
+  t.mock.getter(globalThis, 'navigator', () => ({ onLine: false }))
   patch('documents', 'd', { body: para('New text') })
   await downloadDocument('d')
+  assert.deepEqual([asked, said()], [[], [line('Legan can’t be reached right now. Check your connection, then try again.')]])
+  assert.match(typed(), /New text/)
+})
+
+test('Download includes the new text when the connection returns during a save retry', async t => {
+  const server: Server = { retryClock: true, save: () => { throw new TypeError('Failed to fetch') } }
+  const { asked, filed, tick } = await signedIn(t, { body: para('Old text') }, server)
+  patch('documents', 'd', { body: para('New text') })
+  const pending = downloadDocument('d')
+  await tick(1000)
+  assert.deepEqual([asked, notices], [['save'], []])
+  server.save = null
+  await pending
+  assert.deepEqual([asked, notices], [['save', 'save', 'export'], []])
+  assert.match((await filed()).join(), /New text/)
+})
+
+test('a document is not downloaded without a connection, and the typed text stays on the page', async t => {
+  const { asked, tick } = await signedIn(t, { body: para('Old text') }, { retryClock: true, save: () => { throw new TypeError('Failed to fetch') } })
+  patch('documents', 'd', { body: para('New text') })
+  const pending = downloadDocument('d')
+  for (const delay of [1000, 3000, 8000]) {
+    await tick(delay)
+    assert.deepEqual(notices, [])
+  }
+  await pending
+  assert.equal(asked.length, 4)
   assert.deepEqual([asked.includes('export'), said()], [false, [UNSAVED]])
   assert.match(typed(), /New text/)
 })

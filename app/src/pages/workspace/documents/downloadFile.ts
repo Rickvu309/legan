@@ -34,6 +34,7 @@ async function leftOut(id: string): Promise<LeftOut | null> {
 }
 
 export async function downloadFile(id: string, format: 'pdf' | undefined, extension: 'pptx' | 'docx') {
+  if (globalThis.navigator?.onLine === false) throw Object.assign(new Error('Legan can’t be reached right now. Check your connection, then try again.'), { network: true })
   const left = await leftOut(id)
   if (left) throw notSaved(left)
   const file = await api().documents.export(id, undefined, format && '?format=' + format)

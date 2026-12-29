@@ -55,6 +55,7 @@ const ID = 'cong-van-gia-han'
 
 test('the demo downloads a letter with its letterhead', async t => {
   const { names, words } = savedFiles(t)
+  t.mock.getter(globalThis, 'navigator', () => ({ onLine: false }))
   addCongVan()
   await downloadDocument(ID)
   assert.deepEqual(names, [getState().documents.find(d => d.id === ID)!.title + '.docx'])
