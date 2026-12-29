@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -13,7 +13,7 @@ import type { Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { machines } from '../machines/index.ts'
+import { machines, setPollHold } from '../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { runs, type RunsHandle, type RunView } from './index.ts'
 
@@ -22,6 +22,8 @@ const CLI = RUNNER.pathname
 const PROVIDER_KEY = 'made-up-provider-key'
 const TOKENS = 12
 const LOOK_EVERY_MS = 50
+const STEPS = process.env['REMOTE_OUT']
+const tell = (line: string) => { console.log(line); if (STEPS) { mkdirSync(STEPS, { recursive: true }); appendFileSync(join(STEPS, 'steps.txt'), `${line}\n`) } }
 const MINUTE_S = 60
 const PEOPLE = { '127.0.0.1': 8, '127.0.0.2': 7 }
 
@@ -75,6 +77,7 @@ test('a hub that hears nothing from Legan for 60 minutes lets a teammate’s wor
     },
   }
   const { app, platform } = await testApp([identity, workspace, files, machines, runs, probe], { loopbackProxies: true, hub: { mode: 'on' }, start: new Date() })
+  setPollHold(platform, 1000)
   let silentFor: string | null = null
   let turnedAway = 0
   const server = serve({
@@ -111,11 +114,13 @@ test('a hub that hears nothing from Legan for 60 minutes lets a teammate’s wor
   const { runs: handle, records } = opened
 
   let output = ''
+  const began = performance.now()
   async function until<T>(read: () => Promise<T | null | undefined | false>, label: string): Promise<T> {
+    const from = performance.now()
     for (const end = performance.now() + 60_000; performance.now() < end; await new Promise(ok => setTimeout(ok, LOOK_EVERY_MS))) {
       platform.clock.advance(LOOK_EVERY_MS)
       const found = await read()
-      if (found) return found
+      if (found) { tell(`STEP ${label} took ${Math.round(performance.now() - from)} ms, ended at ${Math.round(performance.now() - began)} ms`); return found }
     }
     throw new Error(`Timed out waiting for ${label}. The runners said:\n${output}`)
   }
@@ -201,5 +206,8 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   assert.equal(asked.length, 2)
 
   silentFor = null
-  await served(waiting, 3)
+  const from = performance.now()
+  let answers = 0
+  const seen = setInterval(() => { void use().then(one => { if (one?.state === 'answers' && !answers) answers = performance.now() - from }) }, 100)
+  await served(waiting, 3).finally(() => { clearInterval(seen); tell(`LAST STEP ${Math.round(performance.now() - from)} ms, the laptop reported the hub after ${Math.round(answers)} ms`) })
 })
