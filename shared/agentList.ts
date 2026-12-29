@@ -1,12 +1,10 @@
 export type AgentAbility =
   | 'documents'
-  | 'chat'
   | 'slideTools'
   | 'outsideText'
   | 'hub'
   | 'lending'
   | 'builds'
-  | 'buildCommands'
   | 'buildsWithoutCommands'
   | 'agentTests'
   | 'pictures'
@@ -14,6 +12,7 @@ export type AgentAbility =
   | 'windows'
   | 'factoryChat'
   | 'botConversation'
+  | 'addresses'
 
 export type AgentProtocol = 'anthropic-messages' | 'openai-responses' | 'openai-chat'
 
@@ -24,10 +23,12 @@ export type ListedAgent = {
   protocol: AgentProtocol
   byChoice: boolean
   can: Record<AgentAbility, boolean>
-  oldest: string | null
-  oldestOnMac: string | null
+  oldest: string
+  oldestOnMac: string
   oldestBuilder: string | null
-  updateCommand: string | null
+  runsFrom: string
+  buildsFrom: string | null
+  updateCommand: string
   planSignIn: { method: string; label: string }
   models: 'any' | 'reported'
   tokens: 'by_model' | 'in_one_sum' | 'of_one_run'
