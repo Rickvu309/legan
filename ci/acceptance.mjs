@@ -298,7 +298,7 @@ async function main() {
   const runnerHome = join(work, 'runner-home')
   const runnerCli = (args, show = false) => {
     const child = spawn(process.execPath, [join(import.meta.dirname, '../runner/cli.mjs'), ...args], {
-      env: { ...cleanEnv(process.env, { real }), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: realClaude, ACCEPTANCE_SLOW_MS: '9000' },
+      env: { ...cleanEnv(process.env, { real }), LEGAN_HOME: runnerHome, LEGAN_CLAUDE: agent.path, LEGAN_CODEX: join(work, 'no-codex'), LEGAN_GROK: join(work, 'no-grok'), ACCEPTANCE_AGENT_CALLS: agent.calls, ACCEPTANCE_REAL_CLAUDE: realClaude, ACCEPTANCE_SLOW_MS: '9000' },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     runners.push(child)

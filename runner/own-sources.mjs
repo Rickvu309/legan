@@ -5,11 +5,12 @@ import { parseArgs } from 'node:util'
 import { MODEL } from './agents.mjs'
 import { Revoked, Unreachable, createApi } from './api.mjs'
 import { usage } from './command.mjs'
+import { grokProxyProblem } from './grok-account.mjs'
 import { hidesAddress } from './repos.mjs'
-import { PROGRAMS, checkedSource, managedFor, secretsOf } from './source.mjs'
+import { PROGRAMS, PROTOCOLS, checkedSource, loopback, managedFor, secretsOf, speaks } from './source.mjs'
 
 const USAGE = `Usage:
-  legan source add [--name <name>] [--address <url>] [--model <model>] [--agent claude|codex]
+  legan source add [--name <name>] [--address <url>] [--model <model>] [--agent claude|codex|grok]
                                     asks for the rest, and for the key
   legan source list
   legan source remove <name>
@@ -33,7 +34,8 @@ export function reportSources(home, { managed = managedFor } = {}) {
     known = Object.entries(home.readSources())
     problemOf = Object.fromEntries(Object.keys(PROGRAMS).map(agent => [agent, known.some(([, own]) => own.agent === agent) && managed(agent) ? 'company_settings' : null]))
   } catch { return undefined }
-  return known.flatMap(([id, { agent, name, address, key, model = null, rev = 1 }]) => {
+  return known.flatMap(([id, { agent, protocol, name, address, key, model = null, rev = 1 }]) => {
+    if (!speaks(agent, { protocol })) return []
     try { checkedSource({ address, key }) } catch { return [] }
     return [{ id, agent, name, kind: kindOf({ address, key }), host: hostOf(address), model, rev, problem: problemOf[agent] }]
   })
@@ -93,15 +95,20 @@ async function add(home, values, { print, terminal, now, managed }) {
     const id = idOf(name)
     const old = known[id]
     const usual = old?.agent ?? 'claude'
-    const agent = (values.agent?.trim() ?? await ask(`Use it with claude or codex (leave it empty for ${usual}): `)).toLowerCase() || usual
-    if (!Object.hasOwn(PROGRAMS, agent)) { print('Legan works with claude or codex.'); return 1 }
-    home.writeSources({ ...known, [id]: { agent, name, address, key, model: model || null, rev: Math.max((old?.rev ?? 0) + 1, Math.floor(now() / 1000)) } })
+    const agent = (values.agent?.trim() ?? await ask(`Use it with claude, codex or grok (leave it empty for ${usual}): `)).toLowerCase() || usual
+    if (!Object.hasOwn(PROGRAMS, agent)) { print('Legan works with claude, codex or grok.'); return 1 }
+    home.writeSources({ ...known, [id]: { agent, protocol: PROTOCOLS[agent], name, address, key, model: model || null, rev: Math.max((old?.rev ?? 0) + 1, Math.floor(now() / 1000)) } })
     print(`${old ? 'Changed' : 'Added'} “${name}”. The key is kept in ${home.sources}, with access only for your account on this computer.`)
     if (kindOf({ address, key }) === 'key') print('Work on it costs money per use, and Legan can’t show you how much. Legan uses it only when you choose it.')
     if (kindOf({ address, key }) === 'key') print('Whoever runs that address can read what the work sends to it.')
     if (address.startsWith('http:') && kindOf({ address, key: null }) === 'key') print('The address starts with http, so the key and the work are not encrypted on their way unless your network does it.')
     if (agent === 'codex') print('Codex needs an address that speaks OpenAI’s Responses API. One that only speaks Chat Completions doesn’t work.')
     if (managed(agent)) print(`Company settings on this computer decide which AI ${PROGRAMS[agent]} uses, so Legan sends no work to it here.`)
+    if (agent === 'grok') {
+      print('Grok Build needs an address that speaks OpenAI’s Chat Completions API, written up to the part before /chat/completions.')
+      const proxied = grokProxyProblem(address, { here: loopback(new URL(address).hostname) })
+      if (proxied) print(proxied)
+    }
     return 0
   } catch (error) {
     print(error.message)

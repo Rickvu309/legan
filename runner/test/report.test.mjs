@@ -119,7 +119,7 @@ test('a field with a strict form goes out exactly, or is left out', () => {
   const left = (path, value) => at(pollReport(swapped(REPORT, path, () => value), [STORED]), path)
   for (const [path, otherwise] of [
     [['agents', 0, 'model'], null], [['agents', 0, 'problem']], [['agents', 0, 'settings']], [['agents', 0, 'models', 1]],
-    [['accounts', 0, 'plan'], null], [['accounts', 0, 'label']], [['accounts', 0, 'fingerprint'], null], [['accounts', 0, 'mark'], null], [['accounts', 0, 'address', 'host']], [['accounts', 0, 'expiresAt'], null],
+    [['accounts', 0, 'plan'], null], [['accounts', 0, 'label']], [['accounts', 0, 'fingerprint'], null], [['accounts', 0, 'mark'], null], [['accounts', 0, 'address', 'host']], [['accounts', 0, 'expiresAt'], null], [['accounts', 0, 'whose']],
     [['sources', 0, 'model'], null], [['sources', 0, 'problem'], null], [['repos', 0, 'defaultBranch'], null], [['repos', 0, 'host']], [['repos', 0, 'tests', 0]], [['repos', 0, 'env', 0]],
     [['hub', 'rev'], null], [['hub', 'state', 'version'], null], [['hub', 'state', 'callers', 0, 'lastUsedAt'], null], [['hub', 'state', 'callers', 0, 'refused'], null], [['hub', 'state', 'guests', 0, 'lastUsedAt'], null], [['hub', 'uses', 'forms', 0]], [['network', 'keyExpiresAt'], null], [['network', 'mark'], null], [['version']], [['running', 0]], [['left', 0, 'resetsAt'], null],
   ]) for (const value of [STORED, `x${STORED.toUpperCase()}`, 'two words\n']) assert.equal(left(path, value), otherwise, `${path.join('.')} with ${value}`)
