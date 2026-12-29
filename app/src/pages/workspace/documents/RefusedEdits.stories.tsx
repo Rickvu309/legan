@@ -248,15 +248,28 @@ export const LongTitleAndReasonFit: Story = {
   },
 }
 
+async function askToDownload() {
+  const field = await edit()
+  await userEvent.click(await action('Document options'))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Download' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Download without your unsaved changes?' }, timeout)
+  await seen(within(dialog).getByText('They stay on this page, but won’t be in the file.'))
+  return { field, dialog }
+}
+
+export const DownloadAsksFirst: Story = {
+  render: page({ refuse: 'forbidden' }),
+  play: async () => {
+    const { dialog } = await askToDownload()
+    for (const name of ['Cancel', 'Download']) await seen(within(dialog).getByRole('button', { name }))
+  },
+}
+
 export const DownloadWithoutUnsavedChanges: Story = {
   render: page({ refuse: 'forbidden' }),
   play: async () => {
-    const field = await edit()
-    await userEvent.click(await action('Document options'))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download' }))
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Download without your unsaved changes?' }, timeout)
-    await seen(within(dialog).getByText('They stay on this page, but won’t be in the file.'))
+    const { field, dialog } = await askToDownload()
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
     await expect(field).toHaveTextContent('Open at seven!')

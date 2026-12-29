@@ -598,6 +598,20 @@ export const TableRowsAndColumnsGo: Story = {
   },
 }
 
+export const TableMenuOpen: Story = {
+  name: 'Document editor, the menu for the row and the column of a cell stands open',
+  args: { initial: [{ id: 't', type: 'table', rows: [['Mục', 'Ghi chú', 'Số tiền'], ['Bàn', 'Gỗ sồi', '4.200.000 đ'], ['Ghế', 'Sáu chiếc', '8.200.000 đ']] }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 2, column 2' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Row and column' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Row and column' }))
+    for (const name of ['Insert row above', /^Move row down/, 'Delete row', 'Insert column left', 'Move column right', 'Delete column']) {
+      await waitFor(() => expect(menu.getByRole('menuitem', { name })).toBeVisible())
+    }
+  },
+}
+
 export const TableMenuLeavesTheBrowsers: Story = {
   name: 'Document editor, a long press and a right click on selected words keep the menu of the browser, a button has the one of the table',
   args: { initial: [{ id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', '8.200.000 đ']] }, { id: 'z', type: 'p', text: 'Hết' }] },

@@ -565,6 +565,18 @@ export const DownloadWaits: Story = {
   },
 }
 
+export const DownloadInTheMaking: Story = {
+  ...editPage('edit-in-the-making'),
+  play: async ({ canvasElement }) => {
+    const { canvas } = await openAndType(canvasElement, 'Fixed just in time')
+    refuse = () => ({ body: desk.save(sent[0]!.edit), wait: new Promise<void>(() => {}) })
+    await userEvent.click(canvas.getByRole('button', { name: 'Download' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
+    await waitFor(() => expect(screen.getByText('Making the file…')).toBeVisible())
+    await expect(served!.asked.some(path => path.endsWith('/export')), 'the file waits for the text').toBe(false)
+  },
+}
+
 export const NotDownloaded: Story = {
   ...editPage('edit-not-downloaded'),
   play: async ({ canvasElement }) => {
