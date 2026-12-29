@@ -4,6 +4,7 @@ import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, 
 import type { Rule } from './documentWrites.ts'
 import { fingerprint } from './fingerprint.ts'
 import { checkBatch, refused } from './grammar.ts'
+import { plainId } from './own.ts'
 import { personCollections } from './policy.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
@@ -159,7 +160,7 @@ type RememberedRow = {
   changed: string | null
 }
 
-type By = { keyOf: (mutationId: string) => string; rule: Rule; afterMembers?: Rule }
+type By = { keyOf: (mutationId: string) => string; rule: Rule; afterMembers?: Rule; own?: { person: AccountId; idOf: (m: Mutation) => string | null } }
 
 type PendingMutationRow = {
   mutationId: string
@@ -223,13 +224,13 @@ function serverOwnedRepeat(rules: ReadonlyMap<string, Policy>, m: Mutation, stor
 function firstOf(row: RememberedRow): Outcome | null {
   if (row.status === 'refused') return refused(row.reason as RefusalReason)
   if (row.status === 'conflict' || row.seq === null) return null
-  return { status: 'applied', seq: Number(row.seq), record: { collection: row.collection, id: row.id, data: row.data, rev: Number(row.rev), deleted: row.op === 'delete' } }
+  return { status: 'applied', seq: Number(row.seq), record: { collection: row.collection, id: row.changed ?? row.id, data: row.data, rev: Number(row.rev), deleted: row.op === 'delete' } }
 }
 
-const toRemember = (m: Mutation, outcome: Outcome): PendingMutationRow => ({
+const toRemember = (m: Mutation, outcome: Outcome, own = false): PendingMutationRow => ({
   mutationId: m.mutationId,
   collection: whole(String(m.collection)).slice(0, 64),
-  id: whole(String(m.id)).slice(0, 128),
+  id: whole(String(own ? plainId(m).id : m.id)).slice(0, 128),
   status: outcome.status,
   reason: outcome.status === 'refused' ? outcome.reason : null,
   seq: outcome.status === 'applied' ? outcome.seq : null,
@@ -308,7 +309,17 @@ export async function applyBatch(
   by?: By,
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
-  const mutations = sent.map(m => keyedBy(withWholeText(m), by))
+  const own = new Set<Mutation>()
+  const invalidOf = new Map<Mutation, RefusalReason | null>()
+  const mutations = sent.map(one => {
+    const asked = keyedBy(withWholeText(one), by)
+    const invalid = validate(asked)
+    const id = invalid ? null : by?.own?.idOf(asked) ?? null
+    const m = id === null ? asked : { ...asked, id }
+    if (id !== null) own.add(m)
+    invalidOf.set(m, invalid)
+    return m
+  })
   await lockAccount(tx, accountId)
   if (mutations.length === 0) return []
 
@@ -319,10 +330,11 @@ export async function applyBatch(
   for (const m of mutations) {
     const prev = existing.get(m.mutationId)
     if (prev && !personCollections.includes(m.collection)) {
-      if (firstOf(prev) === null) recordKeys.set(recordKey(prev.collection, prev.id), { collection: prev.collection, id: prev.id })
+      const { collection, id } = own.has(m) ? m : prev
+      if (firstOf(prev) === null) recordKeys.set(recordKey(collection, id), { collection, id })
       continue
     }
-    if (validate(m) === null) recordKeys.set(recordKey(m.collection, m.id), { collection: m.collection, id: m.id })
+    if (!invalidOf.get(m)) recordKeys.set(recordKey(m.collection, m.id), { collection: m.collection, id: m.id })
   }
 
   if (origin === 'browser' && mutations.some(m => rules.get(m.collection)?.openWhile)) recordKeys.set(SETTINGS_KEY, SETTINGS_RECORD)
@@ -370,7 +382,7 @@ export async function applyBatch(
     const personal = personCollections.includes(m.collection)
     const heldRecord = personal && recordMap.get(recordKey(m.collection, m.id))
     const owner = heldRecord ? heldRecord.person ?? accountId : null
-    const person = personal ? (m.op === 'delete' ? owner : m.person ?? null) : null
+    const person = personal ? (m.op === 'delete' ? owner : m.person ?? null) : own.has(m) ? by!.own!.person : null
     const different = prior && (prior.collection !== m.collection || prior.id !== m.id)
     if (origin !== 'browser' && personal && (different || (m.op !== 'delete' && !person) || (owner && m.person && owner !== m.person))) {
       results.push({ mutationId: m.mutationId, ...refused('server_owned') })
@@ -378,7 +390,7 @@ export async function applyBatch(
     }
     if (by) {
       const kept = fromDb ? keptTarget(fromDb) : targets.get(m.mutationId)
-      if (kept && repeatOf(kept, m) === 'another target') {
+      if (kept && repeatOf(kept, own.has(m) && !kept.changed ? plainId(m) : m) === 'another target') {
         results.push({ mutationId: m.mutationId, ...refused('invalid_mutation') })
         continue
       }
@@ -390,7 +402,8 @@ export async function applyBatch(
         continue
       }
       const current = fromDb.status === 'applied' ? currentUnchanged : currentConflict
-      const first = firstOf(fromDb) ?? current(fromDb.collection, fromDb.id)
+      const { collection, id } = own.has(m) ? m : fromDb
+      const first = firstOf(fromDb) ?? current(collection, id)
       results.push({ mutationId: m.mutationId, status: 'duplicate', first })
       continue
     }
@@ -412,11 +425,11 @@ export async function applyBatch(
       continue
     }
 
-    const invalid = validate(m)
+    const invalid = invalidOf.get(m)
     if (invalid) {
       const outcome = refused(invalid)
       inBatch.set(m.mutationId, { kind: 'refused', outcome })
-      pendingMutations.push(toRemember(m, outcome))
+      pendingMutations.push(toRemember(m, outcome, own.has(m)))
       results.push({ mutationId: m.mutationId, ...outcome })
       continue
     }
@@ -459,7 +472,7 @@ export async function applyBatch(
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })
       else inBatch.set(m.mutationId, { kind: 'refused', outcome })
-      pendingMutations.push(toRemember(m, outcome))
+      pendingMutations.push(toRemember(m, outcome, own.has(m)))
       results.push({ mutationId: m.mutationId, ...outcome })
       continue
     }
@@ -480,7 +493,7 @@ export async function applyBatch(
     if (by && current && !current.deleted && isLeftUnchanged(m.data, 'm' in settled && settled.m.data, current.data, data)) {
       const outcome = currentUnchanged(m.collection, m.id)
       inBatch.set(m.mutationId, { kind: 'unchanged', collection: m.collection, id: m.id })
-      pendingMutations.push({ ...toRemember(m, outcome), seq: null })
+      pendingMutations.push({ ...toRemember(m, outcome, own.has(m)), seq: null })
       results.push({ mutationId: m.mutationId, ...outcome })
       continue
     }
@@ -499,7 +512,7 @@ export async function applyBatch(
     const mutationRow: PendingMutationRow = {
       mutationId: m.mutationId,
       collection: String(m.collection).slice(0, 64),
-      id: String(m.id).slice(0, 128),
+      id: (own.has(m) ? plainId(m) : m).id.slice(0, 128),
       status: 'applied',
       reason: null,
       seq: null,

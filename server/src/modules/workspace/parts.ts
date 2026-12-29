@@ -3,6 +3,7 @@ import { checkBatch } from './grammar.ts'
 import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { isTooDeep } from './mutate.ts'
+import { ownId } from './own.ts'
 import { replayKey } from './replay.ts'
 import { inRuns } from './writing.ts'
 
@@ -47,22 +48,24 @@ export function inParts(mutations: readonly Mutation[], { known, conflicts, reco
   return parts
 }
 
-async function readSizes(db: Db, accountId: AccountId, mutations: readonly Mutation[], growing: readonly MutationResult['status'][]): Promise<Sizes> {
+async function readSizes(db: Db, accountId: AccountId, person: AccountId | null, mutations: readonly Mutation[], growing: readonly MutationResult['status'][]): Promise<Sizes> {
   const wellFormed = mutations.filter(m => [m.collection, m.id].every(text => typeof text === 'string' && text.isWellFormed() && !text.includes('\0')))
+  const targets = wellFormed.flatMap(({ collection, id }) => [id, ...(person ? [ownId(id, person)] : [])].map(stored => ({ collection, id, stored })))
   const [known, records] = await Promise.all([
     db.query<{ mutation: string; isCurrent: boolean; collection: string; id: string; bytes: number }>(
-      `select m.mutation_id as mutation, told.now as "isCurrent", m.collection, m.id, coalesce(octet_length(c.data::text), octet_length(r.data::text), 0) as bytes
+      `select m.mutation_id as mutation, told.now as "isCurrent", m.collection, m.id, coalesce(octet_length(c.data::text), max(octet_length(r.data::text)), 0) as bytes
        from workspace_mutations m left join workspace_changes c on c.seq = m.seq
        cross join lateral (select m.status = any($3::text[]) or (m.status = 'applied' and m.seq is null) as now) as told
-       left join workspace_records r on told.now and r.account_id = m.account_id and r.collection = m.collection and r.id = m.id
-       where m.account_id = $1 and m.mutation_id = any($2::text[])`,
-      [accountId, mutations.map(m => m.mutationId), growing],
+       left join workspace_records r on told.now and r.account_id = m.account_id and r.collection = m.collection and (r.id = m.id or r.id = m.id || chr(31) || $4::text)
+       where m.account_id = $1 and m.mutation_id = any($2::text[]) group by m.mutation_id, told.now, m.collection, m.id, c.data`,
+      [accountId, mutations.map(m => m.mutationId), growing, person],
     ),
     db.query<{ collection: string; id: string; bytes: number }>(
-      `select r.collection, r.id, coalesce(octet_length(r.data::text), 0) as bytes
-       from workspace_records r
-       where r.account_id = $1 and (r.collection, r.id) in (select * from unnest($2::text[], $3::text[]))`,
-      [accountId, wellFormed.map(m => m.collection), wellFormed.map(m => m.id)],
+      `select asked.collection, asked.id, coalesce(max(octet_length(r.data::text)), 0) as bytes
+       from unnest($2::text[], $3::text[], $4::text[]) as asked(collection, id, stored)
+       join workspace_records r on r.account_id = $1 and r.collection = asked.collection and r.id = asked.stored
+       group by asked.collection, asked.id`,
+      [accountId, targets.map(m => m.collection), targets.map(m => m.id), targets.map(m => m.stored)],
     ),
   ])
   return {
@@ -82,7 +85,7 @@ export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, w
   checkBatch('browser', mutations, rules, null)
   const isAccount = typeof writer === 'string'
   const keyed = isAccount ? mutations : mutations.map(m => ({ ...m, mutationId: replayKey(writer, m.mutationId).key }))
-  const sizes = await readSizes(db, isAccount ? writer : writer.workspace, keyed, isAccount ? ['conflict'] : ['conflict', 'refused'])
+  const sizes = await readSizes(db, isAccount ? writer : writer.workspace, isAccount || writer.person === writer.workspace ? null : writer.person, keyed, isAccount ? ['conflict'] : ['conflict', 'refused'])
   let at = 0
   const bySize = inParts(keyed, sizes, LIMITS.partBytes, isAddedTo(rules)).map(part => mutations.slice(at, at += part.length))
   const parts = isAccount || writer.person === writer.workspace ? bySize : bySize.flatMap(inTurns)
