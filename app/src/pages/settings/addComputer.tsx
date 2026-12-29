@@ -5,11 +5,11 @@ import { getState, useStore } from '../../lib/store.ts'
 import { setComputer } from '../../lib/agent/computer.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
-import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
 import { ON_WINDOWS, installAdvice, isWindows } from './computerFacts.ts'
-import { alreadyThere, firstComputers, joinEnds, noticeNew, watchPairing, type Arrivals, type Pairing } from './pairing.ts'
+import { useFirstComputers } from './firstComputers.ts'
+import { watchPairing, type Pairing } from './pairing.ts'
 import { takesDefault } from './workRoutes.ts'
 
 const SYSTEMS = [
@@ -120,24 +120,9 @@ export function AddComputer({ close }: { close: () => void }) {
   )
 }
 
-const NO_ARRIVALS: Arrivals = new Map()
-
-function useFirstComputers() {
-  const computers = useStore(s => s.computers)
-  const [known, setKnown] = useState<Arrivals | null>(null)
-  const arrivals = !computers ? known : known ? noticeNew(known, computers, Date.now()) : alreadyThere(computers)
-  if (arrivals !== known) setKnown(arrivals)
-  const now = useTimePassed(joinEnds(arrivals ?? NO_ARRIVALS))
-  return firstComputers(computers ?? NONE, arrivals ?? NO_ARRIVALS, now.getTime())
-}
-
 export function ConnectComputer({ children }: { children: (connected: boolean, computer: ReactNode) => ReactNode }) {
   const listed = useStore(s => s.computers) ?? NONE
-  const { ready, joining, windows, waiting } = useFirstComputers()
-  const shown = ready ?? joining
-  const joinedId = (shown ?? waiting.find(c => !isWindows(c)))?.id
-  const [had] = useState(!!joinedId)
-  useEffect(() => { if (joinedId && !had) setComputer({ machine: joinedId }) }, [joinedId, had])
+  const { ready, shown, windows, waiting } = useFirstComputers()
   return children(!!ready, shown ? <ComputerList joining joined={shown} /> : (
     <Stack gap={4}>
       {waiting.length > 0 && <NotConnectedYet computers={waiting} />}
