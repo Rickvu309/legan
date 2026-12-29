@@ -11,7 +11,7 @@ import { readyForTurn } from './turn.ts'
 const SAYS = 'Codex is ready on “Desk”. Choose it as your default agent, then stop this work and '
 const NEXT = { true: 'run it again.', false: 'send a new message.' }
 const [CLAUDE, CODEX] = [account('claude', MARK), account('codex', null)]
-const ready = (id: AgentId) => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer)
+const ready = (id: AgentId, uses: AgentId) => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer, uses)
 const place = (agent: AgentId): SourcePlace => ({ source: `${agent}/mark/one`, own: 'agac_1/1', agent, label: 'm•••@e•••.com', machine: 'desk', machineName: 'Desk', owner: 'acct_me', state: 'ready', on: true, shares: false })
 const ONLY_CODEX = AGENTS.filter(({ id }) => id === 'codex')
 
@@ -27,18 +27,17 @@ function claudeByChoice(t: TestContext) {
   Object.assign(LIST.codex.can, LIST.claude.can)
 }
 
-test('settings: work with an agent of its own, and text from someone else, never go to an agent that a person has to choose', t => {
+test('settings: a Factory chat, a test, and text from someone else never go to an agent that a person has to choose', t => {
   claudeByChoice(t)
-  for (const kind of ['thread', 'factory_chat', 'test'] as const satisfies readonly WorkKind[]) assert.equal(settingFor(kind, { agent: 'claude' }).agent, 'codex', kind)
+  for (const kind of ['factory_chat', 'test'] as const satisfies readonly WorkKind[]) assert.equal(settingFor(kind, { agent: 'claude' }).agent, 'codex', kind)
+  assert.deepEqual([settingFor('thread', {}).agent, settingFor('thread', { agent: 'claude' }).agent], ['codex', 'claude'])
   Object.assign(LIST.claude.can, { outsideText: false })
   t.after(() => Object.assign(LIST.claude.can, { outsideText: true }))
   assert.equal(settingFor('message', { agent: 'claude' }, true).agent, 'codex')
 })
 
-test('a turn: a computer with nothing but an agent that a person has to choose is not ready for the Bot’s conversation', t => {
-  assert.deepEqual([ready('claude'), ready('codex')], [true, false])
-  claudeByChoice(t)
-  assert.deepEqual([ready('claude'), ready('codex')], [false, true])
+test('a turn: a computer is ready for the Bot’s conversation when it has the agent that this conversation uses', () => {
+  assert.deepEqual([ready('claude', 'claude'), ready('codex', 'claude'), ready('claude', 'codex'), ready('codex', 'codex')], [true, false, false, true])
 })
 
 test('reading: a repository is not read through an agent that a person has to choose', t => {

@@ -1,3 +1,5 @@
+import type { AgentId } from '../../../../shared/index.ts'
+import { nameOf } from '../../platform/agents/agentList.ts'
 import { newId, shortened, type AccountId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
 import type { MachinesHandle } from '../machines/index.ts'
@@ -55,7 +57,7 @@ export type Turns = {
   decide: Decide
   look(): Promise<number>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
-  ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
+  ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome, agent: AgentId): Promise<boolean>
   cleaner(accountId: AccountId, turnId: string, written: string): Promise<((text: string, isOpen: boolean, asks?: boolean) => string) | null>
   close(tx: Tx, accountId: AccountId): Promise<{ turns: string[]; dropped: Dropped[] }>
   answering(accountId: AccountId): Promise<{ turn: string; running: boolean } | null>
@@ -410,7 +412,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       return prompt
     },
 
-    async ended(tx, accountId, turnId, outcome) {
+    async ended(tx, accountId, turnId, outcome, agent) {
       const { rows } = await tx.query<{ channel: string; outside: boolean; outside_read: boolean; own_only: boolean | null; behind: string[] | null; given: string[]; marks: string[] }>(
         `select channel, outside, outside_read, own_only, behind, given, marks from bot_turns where id = $1 and account_id = $2 and (state = 'running' or (state = 'waiting' and $3 in ('failed', 'stopped'))) for update`,
         [turnId, accountId, outcome.state],
@@ -428,7 +430,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
       if (outcome.state === 'lost') await passOn(tx, accountId, turnId, turn.channel)
       else if (outcome.state === 'stopped') await sayOf(tx, said, 'stopped', 'This answer was stopped.')
       else if (outcome.state === 'failed' || (!text && !proposed)) {
-        const why = 'error' in outcome ? shortened((await clean(tx, accountId, outcome.error, turn.marks)).trim(), 300) : 'Claude Code ended without an answer.'
+        const why = 'error' in outcome ? shortened((await clean(tx, accountId, outcome.error, turn.marks)).trim(), 300) : `${nameOf(agent)} ended without an answer.`
         await sayOf(tx, said, 'failed', `I could not answer this. ${why}`, { origin, ownOnly: !('error' in outcome), ...madeFrom(turn, await names.named(tx, accountId, why)) })
       } else {
         const answers = (await messagesOf(tx, turnId)).map(message => message.id)

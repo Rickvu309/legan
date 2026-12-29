@@ -29,7 +29,7 @@ import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
-import { defaultAgent, defaultComputer, movedRoutes } from './setting.ts'
+import { defaultAgent, defaultComputer, movedRoutes, settingFor } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
 import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
@@ -1294,6 +1294,7 @@ export type Store = {
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
+  turnAgent(accountId: AccountId, tx?: Tx): Promise<AgentId>
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
@@ -1689,6 +1690,8 @@ async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joini
   }
   return { busy: false }
 }
+
+const talksWith = ({ settings }: { settings: unknown }): AgentId => settingFor('thread', settings).agent
 
 export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null }, door: Door): Store {
   const { db, clock } = platform
@@ -2773,29 +2776,30 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return done
   }
 
-  async function placeTurn(accountId: AccountId): Promise<{ waits: TurnWait; chosen: null } | { waits: null; chosen: Choice | null }> {
+  async function placeTurn(accountId: AccountId): Promise<{ agent: AgentId; waits: TurnWait; chosen: null } | { agent: AgentId; waits: null; chosen: Choice | null }> {
     const computers = (await machines.list(accountId)).filter(c => mayUse(c, accountId))
     const settings = await settingsOf(accountId)
-    const agent = firstAble('botConversation')
+    const agent = talksWith(settings)
     if (!platform.config.router && !namesItsOwn({ kind: 'thread' }, settings.settings)) {
       const own = ownOnly(computers, await machines.hubs.places(db, accountId, computers), await machines.signIns(db, accountId))
       const through = standIns(own.places, own.signIns, null)
       const all = asSignedIn(computers, own.signIns, through, own.places.some(place => place.hub !== undefined))
-      const able = all.computers.filter(c => readyForTurn(c) && mayTake({ agent, work: null, mode: 'chat' }, c, triesWindows(accountId)))
+      const able = all.computers.filter(c => readyForTurn(c, agent) && mayTake({ agent, work: null, mode: 'chat' }, c, triesWindows(accountId)))
       const [first] = able
-      if (!first) return { waits: { state: 'runner_outdated', computer: null }, chosen: null }
+      if (!first) return { agent, waits: { agent, state: 'runner_outdated', computer: null }, chosen: null }
       const reached = through.filter(place => able.some(c => c.id === place.machine))
       const places = [...reached, ...machines.sources(able, all.signIns).places].filter(place => place.agent === agent)
-      if (places.some(place => place.state === 'ready')) return { waits: null, chosen: null }
+      if (places.some(place => place.state === 'ready')) return { agent, waits: null, chosen: null }
       const [nearest] = places
-      return { waits: nearest ? turnWait(waitAt(nearest)) : { state: 'agent_not_ready', computer: first.name }, chosen: null }
+      return { agent, waits: nearest ? turnWait(waitAt(nearest), agent) : { agent, state: 'agent_not_ready', computer: first.name }, chosen: null }
     }
     const chosen = choose({ kind: 'thread', starter: accountId, modes: true }, await chooserFacts(db, accountId, computers, settings))
-    return chosen.waits ? { waits: turnWait(chosen.waits), chosen: null } : { waits: null, chosen }
+    const by = chosen.agent ?? agent
+    return chosen.waits ? { agent: by, waits: turnWait(chosen.waits, by), chosen: null } : { agent: by, waits: null, chosen }
   }
 
   async function queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null> {
-    const { waits, chosen } = await placeTurn(accountId)
+    const { agent, waits, chosen } = await placeTurn(accountId)
     if (waits) return waits
     await db.tx(async tx => {
       await tx.query('update runs_runs set request_id = null where account_id = $1 and request_id = $2 and turn is not null and not (state = any($3))', [accountId, turn, LIVE])
@@ -2803,13 +2807,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, agent, message, prompt, inputs, folder, state, created_at, mode, web, turn, kind, model, source, source_label, source_reason, computer_reason, bound, started_by)
          values ($1, $2, $3, $3, $12, '', '', '[]', $4, 'queued', $5, 'chat', false, $3, 'thread', $6, $7, $8, $9, $10, $11, $2) on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
-        [newId('run', clock.now().getTime()), accountId, turn, folderFor(turn), clock.now(), chosen?.model ?? null, ...choiceColumns(chosen), chosen?.agent ?? firstAble('botConversation')],
+        [newId('run', clock.now().getTime()), accountId, turn, folderFor(turn), clock.now(), chosen?.model ?? null, ...choiceColumns(chosen), agent],
       )
       const placed = inserted ?? await one(
         tx,
         `update runs_runs set model = $3, source = $4, source_label = $5, source_reason = $6, computer_reason = $7, bound = $8
-         where account_id = $1 and request_id = $2 and turn is not null and state = 'queued' and (model, bound) is distinct from ($3::text, $8::jsonb) returning ${COLUMNS}`,
-        [accountId, turn, chosen?.model ?? null, ...choiceColumns(chosen)],
+         where account_id = $1 and request_id = $2 and turn is not null and state = 'queued' and agent = $9 and (model, bound) is distinct from ($3::text, $8::jsonb) returning ${COLUMNS}`,
+        [accountId, turn, chosen?.model ?? null, ...choiceColumns(chosen), agent],
       )
       if (!placed) return
       await wake.notify(tx, accountId)
@@ -2861,7 +2865,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await save(tx, row)
     if (row.claimed_by && platform.config.router) await wake.notify(tx, row.account_id)
     await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, row.id])
-    const heard = (await rules.turns?.ended(tx, row.account_id, turn, outcome)) ?? false
+    const heard = (await rules.turns?.ended(tx, row.account_id, turn, outcome, row.agent)) ?? false
     logFor(row).info('runs.turn_ended', { turn, state: row.state, heard, ...(row.reason && { reason: row.reason }) })
   }
 
@@ -4162,6 +4166,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     stopTogether,
     holdBuilds,
     going,
+    turnAgent: async (accountId, tx) => talksWith(await settingsOf(accountId, tx)),
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,

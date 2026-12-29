@@ -1,4 +1,4 @@
-import type { BotAnswering, BotState } from '../../../../shared/index.ts'
+import type { AgentId, BotAnswering, BotState } from '../../../../shared/index.ts'
 import { HttpError, whole, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { documents } from '../documents/index.ts'
@@ -11,7 +11,7 @@ import { workspace } from '../workspace/index.ts'
 import type { AgreedTitle } from './agreed.ts'
 import { commandIn, createCommands, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
-import { answersWhen, readiness } from './computers.ts'
+import { answersWhen, readiness, toTalk } from './computers.ts'
 import { conversationFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, readsOf, zoneIn, type ZoneShown } from './controls.ts'
@@ -66,7 +66,7 @@ export type BotHandle = {
   retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   lookAtNotices(): Promise<void>
   begin(tx: Tx, accountId: AccountId, turnId: string): Promise<string | null>
-  ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome): Promise<boolean>
+  ended(tx: Tx, accountId: AccountId, turnId: string, outcome: Outcome, agent: AgentId): Promise<boolean>
   proposed(tx: Tx, accountId: AccountId, keys: readonly string[]): ReturnType<typeof proposed>
   standing(tx: Tx, accountId: AccountId, works: Parameters<typeof standing>[3]): Promise<boolean>
   shown(accountId: AccountId, text: string): Promise<{ text: string; titled: string[] }>
@@ -85,7 +85,7 @@ export const bot: Module<BotHandle> = {
   start(platform, use) {
     const signedIn = use(identity)
     const paired = use(machines)
-    const computers = { list: async (accountId: AccountId) => (await paired.list(accountId)).filter(c => c.owner === accountId) }
+    const computers = { list: async (accountId: AccountId, q?: Queryable) => (await paired.list(accountId, q)).filter(c => c.owner === accountId) }
     const { db, clock, config, log } = platform
     const records = use(workspace)
     const every = use(needs)
@@ -131,6 +131,8 @@ export const bot: Module<BotHandle> = {
     const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
+
+    const readyToTalk = async (accountId: AccountId, tx?: Tx) => readiness(await computers.list(accountId, tx), config.windowsTries.has(accountId), await chatTurns.agent(accountId, tx))
 
     let looking = false
     platform.every(LOOK_EVERY_MS, async () => {
@@ -181,7 +183,7 @@ export const bot: Module<BotHandle> = {
         if (commandIn(typed)) return 'command'
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
-        const { is } = readiness(await computers.list(accountId), config.windowsTries.has(accountId))
+        const { is } = await readyToTalk(accountId)
         if (is === 'other_only') return 'needs_claude'
         return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
@@ -198,7 +200,8 @@ export const bot: Module<BotHandle> = {
         if (route === 'turn' || route === 'question') return turns.hear(tx, accountId, { ...message, writtenAt, pressed })
         if (route === 'needs_claude') {
           const day = clock.now().toISOString().slice(0, 10)
-          await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text: 'To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.', belongsTo: message.id, ownOnly: true })
+          const text = toTalk(await readyToTalk(accountId, tx), await chatTurns.agent(accountId, tx))
+          await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
           return
         }
         const command = commandIn(message.text ?? '')

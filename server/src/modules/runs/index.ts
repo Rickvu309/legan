@@ -673,7 +673,7 @@ export const runs: Module<RunsHandle> = {
       chatTurns(keeper) {
         if (rules.turns) throw new Error('runs already has a keeper of chat turns')
         rules.turns = keeper
-        return { questionPrefix: TURN_QUESTION, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, working: store.workingTurns, run: store.turnRun }
+        return { questionPrefix: TURN_QUESTION, agent: store.turnAgent, waits: store.turnWaits, queue: store.queueTurn, stop: store.stopTurn, working: store.workingTurns, run: store.turnRun }
       },
       namedFiles(names) {
         rules.namedFiles = names

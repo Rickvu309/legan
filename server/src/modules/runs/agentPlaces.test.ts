@@ -43,7 +43,7 @@ test('work with a file or text from someone else goes to Claude Code only', () =
 })
 
 test('a computer answers the Bot’s conversation when Claude Code is ready there', () => {
-  assert.deepEqual(answers(id => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer)), [true, false, false, false])
+  assert.deepEqual(answers(id => readyForTurn({ status: 'online', pausedAt: null, agents: [{ id, name: id, version: '99.0.0' }] } as unknown as Computer, 'claude')), [true, false, false, false])
 })
 
 test('a repository for a Factory chat is read where Claude Code is ready', () => {
