@@ -572,7 +572,7 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
 const templateFile = ({ result_files: files }: RunRow): RunFile | null => (files.some(file => file.path === 'report.md') && files.find(file => file.path === 'template.json')) || null
 const shownFiles = (row: RunRow): RunFile[] => {
   const template = templateFile(row)
-  return row.result_files.filter(file => !file.aside && file !== template)
+  return row.result_files.filter(file => !file.aside && !file.textLater && file !== template)
 }
 
 function view(row: RunRow): RunView {
@@ -594,7 +594,7 @@ function view(row: RunRow): RunView {
     message: row.message,
     sources: row.sources ?? [],
     chosen: row.chosen ?? [],
-    inputs: row.inputs.map(shownInput),
+    inputs: row.inputs.filter(f => !f.textLater).map(shownInput),
     queuedReason: row.state === 'queued' ? row.queued_reason ?? (row.inputs.some(file => file.text === 'waiting') ? 'Reading files.' : null) : null,
     queuedCause: row.state === 'queued' ? row.queued_cause : null,
     stopRequested: row.stop_requested_at !== null,
@@ -1448,9 +1448,11 @@ function documentPaths(inputs: readonly RunFile[], removed?: readonly string[]) 
   return new Set(inputs.flatMap(({ document, path }) => document && (!removed || removed.includes(document)) ? [path, path + '.txt'] : []))
 }
 
-async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[]; without: readonly string[] }): Promise<RunFile[]> {
-  const { rows } = await q.query<{ result_files: RunFile[]; inputs: RunFile[] }>(
-    `select result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3)) order by n desc`,
+const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started'))"
+
+async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId: string; before: RunId | null; inputs: readonly RunFile[]; without: readonly string[] }, origins?: Map<RunFile, RunId>): Promise<RunFile[]> {
+  const { rows } = await q.query<{ id: RunId; began: boolean; result_files: RunFile[]; inputs: RunFile[] }>(
+    `select id, ${BEGAN} as began, result_files, inputs from runs_runs where account_id = $1 and session_id = $2 and id <> all($4) and ($3::text is null or n < (select n from runs_runs where id = $3)) order by n desc`,
     [run.accountId, run.sessionId, run.before, run.without],
   )
   const found = new Map<string, RunFile>()
@@ -1458,7 +1460,10 @@ async function earlierFiles(q: Queryable, run: { accountId: AccountId; sessionId
   for (const row of rows) {
     const handed = documentPaths(row.inputs)
     for (const file of [...row.result_files, ...row.inputs]) {
-      if (!handed.has(file.path) && !file.document && !file.aside && !given.has(file.path) && !found.has(file.path)) found.set(file.path, file)
+      if (file.textLater && (!row.began || !file.textFrom || run.without.includes(file.textFrom))) continue
+      if (handed.has(file.path) || file.document || file.aside || given.has(file.path) || found.has(file.path)) continue
+      found.set(file.path, file)
+      origins?.set(file, row.id)
     }
   }
   return [...found.values()].slice(0, MOVED_FILES)
@@ -1506,7 +1511,7 @@ async function sessionHadFiles(q: Queryable, accountId: AccountId, sessionId: st
 
 async function movedFiles(q: Queryable, row: RunRow): Promise<RunFile[]> {
   const last = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3)
-    and claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started')) order by n desc limit 1`, [row.account_id, row.session_id, row.id])
+    and ${BEGAN} order by n desc limit 1`, [row.account_id, row.session_id, row.id])
   if (last?.claimed_by === row.claimed_by && last.folder === row.folder) return []
   return earlierFiles(q, { accountId: row.account_id, sessionId: row.session_id, before: row.id, inputs: row.inputs, without: row.without })
 }
@@ -2133,7 +2138,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const outside = meta.source === 'upload' ? null : ((await stored.origins(accountId, [input.fileId]))[0]?.outside ?? meta.outside)
       const ref = await stored.put(accountId, { name: `${meta.name}.txt`, body, source: 'export', outside, idempotencyKey: `runs:text:${input.fileId}` })
       taken.add(path)
-      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size, ...(input.project && { project: true }) })
+      added.push({ fileId: ref.id, path, sha256: ref.sha256, size: ref.size, ...(input.project && { project: true }), ...(input.textLater && { textLater: true, textFrom: input.textFrom }) })
     }
     return { inputs: [...sent, ...added], damaged, cutShort }
   }
@@ -2391,10 +2396,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return there
   }
 
-  async function readSince(accountId: AccountId, run: Pick<Parameters<typeof earlierFiles>[1], 'sessionId' | 'inputs' | 'without'>): Promise<RunFile[]> {
-    const before = await earlierFiles(db, { accountId, before: null, ...run })
-    const paths = new Set(before.map(f => f.path))
-    const found = await Promise.all(before.filter(f => notRead(f) && !f.project && !paths.has(`${f.path}.txt`)).map(async f => ((await stored.meta(accountId, f.fileId))?.text.status === 'ok' ? [f] : [])))
+  async function readSince(accountId: AccountId, run: Pick<Parameters<typeof earlierFiles>[1], 'sessionId' | 'inputs' | 'without'>, repeats?: RunId): Promise<RunFile[]> {
+    const origins = new Map<RunFile, RunId>()
+    const before = await earlierFiles(db, { accountId, before: null, ...run }, origins)
+    const paths = new Set([...before, ...run.inputs].map(f => f.path))
+    const found = await Promise.all(before.map(async file => {
+      const from = origins.get(file)
+      const retry = file.textLater && from === repeats && !file.path.endsWith('.txt')
+      if (!retry && (!notRead(file) || file.project || paths.has(`${file.path}.txt`))) return []
+      if ((await stored.meta(accountId, file.fileId))?.text.status !== 'ok') return []
+      return [{ ...file, textLater: true as const, textFrom: file.textFrom ?? from }]
+    }))
     return found.flat()
   }
 
@@ -2402,7 +2414,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { rows } = await db.query<{ inputs: RunFile[]; noted: boolean }>('select inputs, given is not null as noted from runs_runs where account_id = $1 and id = $2', [accountId, runId])
     const { inputs, noted } = rows[0] ?? { inputs: [], noted: true }
     const handed = documentPaths(inputs)
-    return inputs.filter(({ path, project }) => !project && !handed.has(path) && (noted || path.startsWith(INPUT_FOLDER)))
+    return inputs.filter(({ path, project, textLater }) => !textLater && !project && !handed.has(path) && (noted || path.startsWith(INPUT_FOLDER)))
   }
 
   async function quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null> {
@@ -2434,7 +2446,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const without = earlier.slice(0, earlier.findLastIndex(run => closed.has(run.id)) + 1).map(run => run.id)
     const folder = folderWithout(input.sessionId, without)
     const attached = rewrite ? input.inputs : [...input.inputs.map(f => fresh.find(a => a.path === f.path) ?? f), ...fresh.filter(f => !input.inputs.some(i => i.path === f.path))]
-    const asked = rewrite || !earlier.length ? attached : [...attached, ...await readSince(accountId, { sessionId: input.sessionId, inputs: attached, without })]
+    const asked = rewrite || !earlier.length ? attached : [...attached, ...await readSince(accountId, { sessionId: input.sessionId, inputs: attached, without }, input.repeats)]
     const given = new Set(asked.flatMap(f => (f.project ? [] : f.path)))
     const omitQuote = rewrite && input.quote?.some(place => (place.document && (rewrite.removed.includes(place.document) || !rewrite.row.given?.includes(place.document))) || (place.run && without.some(runId => runId === place.run)))
     const from = omitQuote ? [] : input.quote ?? []
@@ -3951,7 +3963,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       }
       return true
     }
-    const isRead = unready.some(file => file.text === 'waiting' || !reading.has(file.fileId))
+    const later = row.inputs.filter(file => file.textLater)
+    const lost = later.length > 0 && (await stillThere(tx, account, later)).length !== later.length
+    const isRead = lost || unready.some(file => file.text === 'waiting' || !reading.has(file.fileId))
     if (row.turn || row.work || row.factory) {
       if (await endForIssue(tx, row, await closedInSession(tx, row))) return true
       return isRead && prepareAgain(tx, row, machineId, left, { removed: [], without: row.without, outside: (row.mode ?? 'outside') === 'outside', web: row.web })
@@ -4052,7 +4066,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const account = row.account_id
     const keep = (id: string) => !removed.includes(id)
     const paths = documentPaths(row.inputs, removed)
-    const inputs = row.inputs.filter(file => !paths.has(file.path))
+    const later = row.inputs.filter(file => file.textFrom && !without.includes(file.textFrom))
+    const kept = later.length ? await db.tx(tx => stillThere(tx, account, later)) : []
+    const inputs = row.inputs.filter(file => !paths.has(file.path) && (!file.textLater || kept.includes(file)))
     const sources = row.sources.filter(keep)
     const chosen = (row.chosen ?? []).filter(keep)
     const input: PrepareInput = {

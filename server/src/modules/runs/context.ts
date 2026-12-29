@@ -1,4 +1,4 @@
-import { parseId, type FileId } from '../../platform/index.ts'
+import { parseId, type FileId, type RunId } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import type { TextStatus } from '../files/index.ts'
 import type { WorkspaceRecord } from '../workspace/index.ts'
@@ -6,7 +6,7 @@ import type { PromptDocument, PromptIssue, PromptProject, PromptSources } from '
 
 type Data = Record<string, unknown>
 
-export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; project?: true; aside?: true; sha256?: string; size?: number }
+export type RunFile = { fileId: FileId; path: string; text?: TextStatus; document?: string; project?: true; textLater?: true; textFrom?: RunId; aside?: true; sha256?: string; size?: number }
 
 export type Context = {
   issue: PromptIssue | null
