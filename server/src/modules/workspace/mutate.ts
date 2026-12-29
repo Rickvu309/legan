@@ -37,6 +37,7 @@ const REFUSALS: Record<RefusalReason, string> = {
   server_owned: 'Only the server may change this record or field.',
   taken_out: 'The list names someone who is no longer in it.',
   switched_off: 'This feature is turned off in Settings, so nothing in it can change.',
+  agent_not_open: 'This change was refused before.',
 }
 
 type Row = { person: AccountId | null; data: Record<string, unknown> | null; rev: string; deleted: boolean }
@@ -65,8 +66,8 @@ const toRecord = (collection: string, id: string, row: Row): WorkspaceRecord => 
   deleted: row.deleted,
 })
 
-function refused(reason: RefusalReason): Outcome {
-  return { status: 'refused', reason, message: REFUSALS[reason] }
+function refused(reason: RefusalReason, message = REFUSALS[reason]): Outcome {
+  return { status: 'refused', reason, message }
 }
 
 const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? null)
@@ -449,7 +450,11 @@ export async function applyBatch(
     }) : { m: again.m, staysOut: false }
     const kept = page ? writtenBy(page, listed.m, current?.deleted ? again.erased : current?.data ?? null) : listed.m
     const decided = closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut')
-    const decision = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
+    let decision: ReturnType<typeof decide> = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
+    if (origin === 'browser' && policy?.refuses && 'data' in decision && decision.data) {
+      const refusal = await policy.refuses(tx, accountId, m.id, current?.deleted ? null : current?.data ?? null, decision.data)
+      if (refusal) decision = { outcome: refused(refusal.reason, refusal.text) }
+    }
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })

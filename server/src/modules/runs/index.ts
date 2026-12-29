@@ -15,6 +15,7 @@ import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
+import { closedChoice } from './closedChoice.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
 import { pickedSince } from './ownChoice.ts'
@@ -304,7 +305,8 @@ export const runs: Module<RunsHandle> = {
     const computers = use(machines)
     const records = use(workspace)
     const stored = use(files)
-    records.policy('settings', { owner: 'runs', reads: 'owner' })
+    records.policy('settings', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next) })
+    records.policy('storeValues', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next['value']) })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
     records.policy(SESSIONS_COLLECTION, {
