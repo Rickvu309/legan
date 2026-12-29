@@ -72,7 +72,7 @@ export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string
   switch (gap.kind) {
     case 'redacted': return 'These changes contain what looks like a key, and the pull request would publish it.'
     case 'evidence': return 'Legan didn’t get the result of this build.'
-    case 'checks': return 'No check ran on this build.'
+    case 'checks': return 'No check ran in this build.'
     case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
     case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
     case 'weak_tests': return 'The new tests don’t show that it works. Without the change, the checks still pass.'

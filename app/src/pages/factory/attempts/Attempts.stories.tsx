@@ -652,7 +652,7 @@ export const ChecksNotRun: Story = {
 export const NoChecks: Story = {
   ...scene({ stage: 'review', attempts: [attempt(1, 'done', { evidence: evidence({ checks: [] }) })] }),
   play: async ({ canvasElement }) => {
-    await expect((await card(canvasElement, 1)).getByText('This repository has no checks on Studio Mac, so nothing was tested.')).toBeVisible()
+    await expect((await card(canvasElement, 1)).getByText('No check ran in this build.')).toBeVisible()
   },
 }
 

@@ -27,7 +27,7 @@ export const linesOf = (added: number, removed: number): string => `${plural(add
 
 export function untested(attempt: Checked): string | null {
   if (!attempt.evidence) return 'Legan didn’t get the result of this build.'
-  return checkRows(attempt).length ? null : `This repository has no checks on ${attempt.target.machineName}, so nothing was tested.`
+  return checkRows(attempt).length ? null : 'No check ran in this build.'
 }
 
 export function originLines({ builtOn, evidence }: Pick<WorkAttempt, 'builtOn' | 'evidence'>, accepted: boolean): string[] {
