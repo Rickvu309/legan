@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { saveDraft } from '../../lib/drafts.ts'
-import { getState, reset } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import type { Message } from './conversation.ts'
 import { createOutbox, KEEP_TRYING_MS } from './outbox.ts'
 import { written } from './words.ts'
@@ -141,4 +141,51 @@ test('the word that marks a question is never shown while an answer is written',
   assert.equal(at('I would cut:\n**LEGAN_A'), 'I would cut:\n')
   assert.equal(at('I would cut:\nLEGAN_ASKS: Is that fine?'), 'I would cut:\nIs that fine?')
   assert.equal(at('Legan is ready'), 'Legan is ready')
+})
+
+test('Undo keeps a deleted message and its files unsent even after reopening the conversation', async () => {
+  const { outbox, sent } = box(() => Promise.reject(refusal(404, 'Attach it again.')))
+  const close = outbox.start()
+  outbox.send('One', [{ fileId: 'f-1', name: 'Plan.pdf', size: 3, text: '', lineCount: null, truncated: false }], 'e-1')
+  await settle()
+  const before = outbox.get()[0]!
+  const undo = outbox.remove(before.id)
+  assert.deepEqual(kept(), [])
+  close()
+  undo!()
+  const reopened = box(async () => ({ stored: true }))
+  reopened.outbox.start()
+  assert.deepEqual(reopened.outbox.get(), [before])
+  assert.equal(sent.length, 1)
+  assert.equal(reopened.sent.length, 0)
+  reopened.outbox.remove(before.id)
+  undo!()
+  assert.deepEqual(kept(), [])
+})
+
+test('Undo leaves a deleted message out if it arrived or the account changed', () => {
+  const { outbox } = box(async () => ({ stored: true }))
+  outbox.send('One', [], null)
+  const undo = outbox.remove('msg-1')
+  const reopened = box(async () => ({ stored: true }))
+  reopened.outbox.arrived(new Set(['msg-1']))
+  reopened.outbox.arrived(new Set())
+  undo!()
+  assert.deepEqual(kept(), [])
+  outbox.send('Two', [], null)
+  const again = outbox.remove('msg-2')
+  update(s => ({ session: { ...s.session, me: 'another' } }))
+  again!()
+  assert.deepEqual(kept(), [])
+})
+
+test('Undo restores the words left in the box once and keeps newer text', () => {
+  const { outbox } = box(async () => ({ stored: true }))
+  saveDraft('bot', 'One')
+  const undo = outbox.remove()
+  assert.equal(getState().composerDrafts['bot'], undefined)
+  saveDraft('bot', 'Two')
+  undo!()
+  undo!()
+  assert.equal(getState().composerDrafts['bot'], 'One\n\nTwo')
 })
