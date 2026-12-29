@@ -194,6 +194,18 @@ export const AddComputerReady: Story = {
   },
 }
 
+export const AddSecondComputer: Story = {
+  ...page('/router', { setup: () => update(s => ({ computers: [STUDIO], computer: { ...s.computer, machine: STUDIO.id } })) }),
+  name: 'Add computer, a second one leaves the default computer as it was chosen',
+  decorators: [opened(UBUNTU), ...pairing(), onMac],
+  play: async () => {
+    const { dialog } = await openDialog()
+    await waitFor(() => expect(dialog.getByText('Connected')).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus())
+    await expect(getState().computer.machine).toBe(STUDIO.id)
+  },
+}
+
 export const AddComputerWindowsJoins: Story = {
   ...computersPage([STUDIO]),
   name: 'Add computer, a Windows computer connects',
