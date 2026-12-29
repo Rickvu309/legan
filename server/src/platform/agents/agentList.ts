@@ -129,8 +129,8 @@ export const can = (agent: string | null | undefined, ability: AgentAbility): bo
 
 export const nameOf = (agent: string): string => listed(agent)?.name ?? agent
 
-export function namesOf(ability: AgentAbility): string {
-  const names = AGENT_IDS.filter(id => can(id, ability)).map(nameOf)
+export function namesOf(ability: AgentAbility, except: AgentId | null = null): string {
+  const names = AGENT_IDS.filter(id => id !== except && can(id, ability)).map(nameOf)
   return [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' or ')
 }
 

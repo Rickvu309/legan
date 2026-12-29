@@ -45,6 +45,7 @@ test('Legan may pick Claude Code and Codex by itself, and passes over one that a
 
 test('a sentence names every agent that can do the work, also one that a person has to choose', t => {
   assert.deepEqual([namesOf('outsideText'), namesOf('builds'), namesOf('documents')], ['Claude Code', 'Claude Code or Codex', 'Claude Code, Codex or Grok Build'])
+  assert.deepEqual([namesOf('outsideText', 'claude'), namesOf('documents', 'claude')], ['', 'Codex or Grok Build'])
   t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
   Object.assign(AGENTS.claude, { byChoice: true })
   assert.equal(namesOf('outsideText'), 'Claude Code')

@@ -50,9 +50,16 @@ export const toolDeckRules = (withoutTools: string): string => [
 export const closedDeckRules = (title: string): string =>
   `The person has the deck “${title}” open. Its slides can’t be changed by Legan right now, on any computer. If the person asks for a change to it, change nothing and say so: the deck is safe, it still opens and downloads, and they can change the PowerPoint file themselves. If they ask for something else, leave the deck alone.`
 
+function whoChangesSlides(): string {
+  const others = namesOf('slideTools', 'claude')
+  return others
+    ? `${others}, or with Claude Code when its safe mode is off, on a computer where Legan is up to date,`
+    : 'Claude Code on a computer where Legan is up to date and Claude Code’s safe mode is off,'
+}
+
 export const openDeckRules = (title: string): string => [
   `The deck “${title}” is open in ${HAVE}. If the person asks for a change to it, make it there: Legan turns it into the next version of “${title}”. Make only the change they ask for, and leave every other slide as it is. If they ask for something else, leave the deck alone.`,
   ...deckToolRules('reply'),
   '- In your reply, call it the slides or the deck, and never name the tools.',
-  `If you do not have those tools, change nothing. Tell the person that these slides can be changed with ${namesOf('slideTools')} on a computer where Legan is up to date and Claude Code’s safe mode is off, and that the computer’s page in Legan shows how to update Legan. Do not look for the tools.`,
+  `If you do not have those tools, change nothing. Tell the person that these slides can be changed with ${whoChangesSlides()} and that the computer’s page in Legan shows how to update Legan. Do not look for the tools.`,
 ].join('\n')

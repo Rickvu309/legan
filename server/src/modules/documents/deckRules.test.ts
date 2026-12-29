@@ -20,9 +20,9 @@ test('each set of rules names the tools once, in the words the server puts anoth
   for (const text of rules()) assert.equal(text.split('the tools whose names start with mcp__legan__').length, 2)
 })
 
-test('who has no deck tools is told every agent that can change the slides, and no other', t => {
-  assert.match(last(), /with Claude Code on a computer where Legan is up to date/)
-  t.after(() => Object.assign(AGENTS.codex.can, { slideTools: false }))
-  Object.assign(AGENTS.codex.can, { slideTools: true })
-  assert.match(last(), /with Claude Code or Codex on a computer where Legan is up to date/)
+test('who has no deck tools is told every agent that can change the slides, and safe mode only beside the agent that has one', t => {
+  assert.match(last(), /can be changed with Claude Code on a computer where Legan is up to date and Claude Code’s safe mode is off, and that/)
+  t.after(() => Object.assign(AGENTS.grok.can, { slideTools: false }))
+  Object.assign(AGENTS.grok.can, { slideTools: true })
+  assert.match(last(), /Tell the person that these slides can be changed with Grok Build, or with Claude Code when its safe mode is off, on a computer where Legan is up to date, and that the computer’s page in Legan shows how to update Legan\./)
 })
