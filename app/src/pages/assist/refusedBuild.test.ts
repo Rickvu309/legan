@@ -24,7 +24,7 @@ const hooks = registerHooks({
   },
 })
 const { getState, update } = await import('../../lib/store.ts')
-const { startWork } = await import('./sessions.ts')
+const { startWork, workOnIssue } = await import('./sessions.ts')
 const { scriptRuns } = await import('./replies.ts')
 const { scriptLocks } = await import('./sendLock.ts')
 hooks.deregister()
@@ -85,3 +85,27 @@ test('Build after a refused question in a comment starts by itself and keeps the
   assert.equal(waiting().length, 2)
   assert.equal(new Set(entries()).size, 2)
 })
+
+const outcomes = {
+  'after the answer': { arrivesFirst: false, answers: true },
+  'before the answer': { arrivesFirst: true, answers: true },
+  'and the answer gets lost': { arrivesFirst: true, answers: false },
+}
+for (const [when, { arrivesFirst, answers }] of Object.entries(outcomes)) {
+  test(`a start whose chat arrives ${when} waits no longer, also once that chat is deleted`, async t => {
+    const [first] = await refusedOnce(t)
+    let finish = () => {}
+    const answer = new Promise((resolve, reject) => { finish = () => answers ? resolve({ id: 'run-1', state: 'queued' }) : reject(Object.assign(new Error('Lost.'), { network: true })) })
+    scriptRuns({ start: () => answer } as unknown as Parameters<typeof scriptRuns>[0])
+    assert.ok(startWork({ issue: ISSUE, agent: 'claude' }))
+    const arrive = () => update({ agentSessions: [{ id: first!.sessionId, issue: ISSUE, activities: [], runs: [{ id: 'run-1', requestId: first!.requestId, state: 'done' }] }] } as unknown as Partial<AppState>)
+    if (arrivesFirst) arrive()
+    assert.deepEqual(waiting(), [first!.sessionId])
+    finish()
+    await settled()
+    if (!arrivesFirst) arrive()
+    assert.deepEqual(waiting(), [])
+    update({ agentSessions: [] })
+    assert.deepEqual(workOnIssue(ISSUE), [])
+  })
+}

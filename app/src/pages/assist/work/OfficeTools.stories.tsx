@@ -314,6 +314,7 @@ export const Untitled = story('Issue, a document without a title is called Untit
   await userEvent.click(form.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(server.starts).toHaveLength(1))
   await expect(server.starts[0]!.message).toContain('Report: Untitled')
+  await waitFor(() => expect(within(canvasElement.querySelector<HTMLElement>('.iss-activity .ses-card')!).getByRole('link', { name: 'Untitled' })).toBeVisible())
 }, () => update(s => ({ documents: s.documents.map(doc => (doc.id === 'doc-run-1' ? { ...doc, title: ' ' } : doc)) })))
 
 export const DocumentGone = story('Issue, a file takes the place of a deleted document', PAGE, async ({ canvasElement }) => {
