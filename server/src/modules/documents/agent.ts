@@ -318,7 +318,8 @@ export const fileText = async (content: Exclude<VersionContent, { design: unknow
 
 export function notOpened(error: unknown): unknown {
   if (!(error instanceof ConvertError)) return error
-  return error.reason === OVER_LIMIT || error.reason === TIMEOUT
+  if (error.reason === TIMEOUT) return new HttpError(503, 'document_open_timeout', 'It took too long to open this document. Try again.')
+  return error.reason === OVER_LIMIT
     ? new HttpError(422, 'document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.')
     : new HttpError(503, 'document_not_ready', 'Legan could not open this document. Try again.')
 }

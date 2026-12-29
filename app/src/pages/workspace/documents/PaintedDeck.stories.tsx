@@ -190,7 +190,7 @@ const refused = (code: string, line: string, button: string | null): Story => {
 
 export const DownloadTooLarge = refused('document_too_large', 'Too large to download', 'How to split it')
 export const DeckTooLargeForPowerPoint = refused('deck_too_large', 'Too large for PowerPoint', 'Download PDF')
-export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'How to split it')
+export const DownloadTooSlow = refused('document_too_slow', 'Took too long to make', 'Try again')
 export const DownloadNotMade = refused('file_not_made', 'Couldn’t make the file', 'Try again')
 export const DownloadBusy = refused('files_busy', 'Busy. Try again in a minute.', null)
 

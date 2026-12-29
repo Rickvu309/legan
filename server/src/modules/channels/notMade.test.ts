@@ -190,6 +190,7 @@ test('of two results the one that can be made comes as a file, and the line is a
 
 for (const [status, code, looks, line] of [
   [422, 'document_over_limit', 1, 'This document is too large for Legan to work on. Split it into two documents. Your message is kept in the issue.'],
+  [503, 'document_open_timeout', 5, 'It took too long to open the document. Send your message again. Your message is kept in the issue.'],
   [503, 'document_not_ready', 5, 'Legan could not open the document just now. Send your message again. Your message is kept in the issue.'],
 ] as const) {
   test(`a message whose document is refused with ${code} is answered after ${looks} ${looks === 1 ? 'try' : 'tries'}, and nothing starts`, async t => {
