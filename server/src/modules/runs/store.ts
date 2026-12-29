@@ -1691,6 +1691,11 @@ async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joini
   return { busy: false }
 }
 
+const cannotConverse = ({ mode, agent }: Pick<RunRow, 'mode' | 'agent'>): { reason: string; error: string } | null =>
+  mode === 'chat' && isAgent(agent) && !can(agent, 'botConversation')
+    ? { reason: 'agent_not_for_conversation', error: `This conversation can’t use ${nameOf(agent)} yet. Choose another default agent, then send this again.` }
+    : null
+
 const talksWith = ({ settings }: { settings: unknown }): AgentId => settingFor('thread', settings).agent
 
 export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null }, door: Door): Store {
@@ -2442,6 +2447,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
       mustKnow(input.knows, agent)
+      const cannot = cannotConverse({ mode: reach.mode, agent })
+      if (cannot) throw new HttpError(422, cannot.reason, cannot.error)
       const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: settings.settings, door }, agent, input.pick ?? (!chosen && input.agent ? { agent: input.agent, chosen: true } : null))
       if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
       const model = chosen ? chosen.model : named.model
@@ -3219,6 +3226,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           row.started_by = legacy.get(row.id) ?? row.started_by
           if ((await stoppedBySwitch(tx, row)) || (await checkAtTake(tx, row, poll.machineId, left))) continue
           if (!asLooked(row)) continue
+          const cannot = cannotConverse(row)
+          if (cannot) {
+            await endWithoutRunner(tx, row, cannot)
+            continue
+          }
           if (!mayTake(row, caller, triesWindows(poll.accountId))) continue
           if (row.factory && !poll.closes) continue
           const look = looks.get(row.id)
