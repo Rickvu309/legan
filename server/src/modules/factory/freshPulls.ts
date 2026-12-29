@@ -197,7 +197,8 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       await planNext(tx, accountId, pull, { run: null, misses })
       if (!NEEDS_A_PERSON.has(run.reason ?? '') && misses < TELL_AFTER) return
       if (delivery.unseen?.reason === run.reason) return
-      await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { at: clock.now().toISOString(), reason: run.reason ?? 'delivery_failed', error: run.error ?? 'Legan couldn’t check GitHub.' } } })
+      const error = run.error?.startsWith("GitHub's hourly limit is used up.") ? 'GitHub’s hourly limit was used up at the last check.' : run.error ?? 'Legan couldn’t check GitHub.'
+      await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { at: clock.now().toISOString(), reason: run.reason ?? 'delivery_failed', error } } })
     },
   }
 }

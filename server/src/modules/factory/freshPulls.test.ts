@@ -36,9 +36,9 @@ async function pulls({ delivered = true } = {}) {
     assert.ok(run)
     assert.equal(await t.desk.report(run, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: clock.now().toISOString(), ...extra }) }]), 200)
   }
-  const fail = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, reason: string) => {
+  const fail = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, reason: string, error = `It said ${reason}.`) => {
     assert.ok(run)
-    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'failed', error: `It said ${reason}.`, reason }]), 200)
+    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'failed', error, reason }]), 200)
   }
   const waiting = async (requestId = 'waits', blockedBy = [t.id]) => {
     const made = await t.call<{ workOrder: WorkOrder }>(t.person, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'Next', body: BODY, criteria: CRITERIA, repository: REPO, blockedBy })
@@ -477,4 +477,10 @@ test('after 14 days Check GitHub starts the next work order when the pull reques
   assert.equal(await s.stage(next), 'ready')
   await s.see(delivery, 'merged')
   assert.deepEqual([await s.stage(next), (await s.desk.claim()).map(orderIn)], ['queued', [next]])
+})
+
+test('a saved check names the hourly limit without a wait that can expire', async () => {
+  const t = await counted()
+  for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again.")
+  assert.equal((await t.delivery())?.unseen?.error, 'GitHub’s hourly limit was used up at the last check.')
 })
