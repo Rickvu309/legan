@@ -29,7 +29,7 @@ type Opened = Defaults & { team: string }
 type AgentContext = NonNullable<Parameters<NonNullable<typeof actions.askLegan>>[1]>
 type Anchor = ComponentProps<typeof Menu>['anchor']
 type Pop = { kind: string; el: Anchor }
-type ModelPick = { agent: string; model: string | null }
+type ModelPick = { agent: string; model: string | null; chosen?: true }
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
 const opened = (o: Defaults): o is Opened => !!o.team
@@ -463,7 +463,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
                 {mode === 'action' && (
                   <>
                     {connectable && <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>}
-                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null) => setChosenModel({ agent, model })} />}
+                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null, mark: Pick<ModelPick, 'chosen'>) => setChosenModel({ agent, model, ...mark })} />}
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>
