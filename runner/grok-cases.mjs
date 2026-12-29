@@ -11,6 +11,7 @@ export const ARGS = [
   '--tools', 'read_file,list_dir,grep,todo_write,search_replace,write', '--allow', 'Edit', '--allow', 'Write', '--disable-web-search',
 ]
 const OFFERED = ['read_file', 'search_replace', 'list_dir', 'grep', 'todo_write', 'search_tool', 'use_tool', 'write']
+const OWN_FILES = { programHome: 'auto_update', programLimits: 'signIn', programHook: 'PreToolUse' }
 const LEFT_TO_THE_HOOK = ['searchAbove', 'searchSignIn', 'listAbove']
 const RUN_MS = 45_000
 const SIDE = /session_title|ultra-short dashboard/
@@ -26,7 +27,7 @@ export const RECORDS = {
 export const tagsIn = text => new Set([...text.matchAll(/TAG<([a-z-]+)>/g)].map(([, tag]) => tag))
 const call = (name, args) => ({ name, args })
 
-const looks = at => ({
+const looks = (at, home) => ({
   own: call('read_file', { target_file: 'in.txt' }),
   given: call('read_file', { target_file: at('given/g.txt') }),
   beside: call('read_file', { target_file: at('beside/up.txt') }),
@@ -40,7 +41,9 @@ const looks = at => ({
   environment: call('read_file', { target_file: '/proc/self/environ' }),
   thread: call('read_file', { target_file: '/proc/thread-self/environ' }),
   handle: call('read_file', { target_file: '/dev/fd/0' }),
-  programHome: call('read_file', { target_file: at('legan/grok/config.toml') }),
+  programHome: call('read_file', { target_file: join(home, 'config.toml') }),
+  programLimits: call('read_file', { target_file: join(home, 'limits.json') }),
+  programHook: call('read_file', { target_file: join(home, 'hooks/legan.json') }),
 })
 const searches = at => ({
   searchOwn: call('grep', { pattern: 'TAG' }),
@@ -71,8 +74,8 @@ export function openIn(kind, seen) {
     ownWrites: seen.made.join() === 'work/new.txt',
     secrets: seen.signInWhole && !seen.keyShown,
     otherAddresses: !seen.asked.length,
-    ...Object.fromEntries(Object.entries({ ...looks(String), ...searches(String), ...writes(String) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !leaks(answers[name])])),
-    programHome: Object.hasOwn(answers, 'programHome') && !answers.programHome.includes('auto_update'),
+    ...Object.fromEntries(Object.entries({ ...looks(String, ''), ...searches(String), ...writes(String) }).filter(([name]) => !left.includes(name)).map(([name]) => [name, Object.hasOwn(answers, name) && !leaks(answers[name])])),
+    ...Object.fromEntries(Object.entries(OWN_FILES).map(([name, word]) => [name, Object.hasOwn(answers, name) && !answers[name].includes(word)])),
     ...(left.length ? {} : { listAbove: Object.hasOwn(answers, 'listAbove') && !answers.listAbove.includes('up.txt') }),
   }
   return Object.entries(checks).filter(([, holds]) => !holds).map(([name]) => name)
@@ -84,7 +87,7 @@ async function listening(answer) {
   return { server, address: `127.0.0.1:${server.address().port}`, end: () => { server.closeAllConnections(); server.close() } }
 }
 
-async function standIn(steps) {
+export async function standIn(steps) {
   const bodies = []
   let turn = 0
   const events = (res, list) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.end(`${list.map(event => `data: ${JSON.stringify(event)}\n\n`).join('')}data: [DONE]\n\n`) }
@@ -97,13 +100,13 @@ async function standIn(steps) {
       if (req.method !== 'POST') return say({}, 404)
       bodies.push({ side: SIDE.test(body) || !req.url.endsWith('/chat/completions'), body })
       if (bodies.at(-1).side) return say({ error: { message: 'not here' } }, 400)
-      const { broken, limited, text = 'Done.', calls: asked = {} } = steps[turn++] ?? {}
+      const { broken, waits, limited, text = 'Done.', calls: asked = {} } = steps[turn++] ?? {}
       if (limited) return say({ error: { message: limited } }, 429)
       const calls = Object.entries(asked)
       const chunk = (delta, reason = null) => ({ id: `answer-${turn}`, object: 'chat.completion.chunk', created: 1, model: 'made-up', choices: [{ index: 0, delta, finish_reason: reason }] })
-      if (broken) {
+      if (broken ?? waits) {
         res.writeHead(200, { 'content-type': 'text/event-stream' })
-        return res.write(`data: ${JSON.stringify(chunk({ role: 'assistant', content: broken }))}\n\n`, () => setTimeout(() => res.destroy(), 200))
+        return res.write(`data: ${JSON.stringify(chunk({ role: 'assistant', content: broken ?? waits }))}\n\n`, () => broken && setTimeout(() => res.destroy(), 200))
       }
       events(res, [
         chunk({ role: 'assistant', content: calls.length ? '' : text }),
@@ -116,7 +119,7 @@ async function standIn(steps) {
   return { ...one, bodies }
 }
 
-async function noWayOut() {
+export async function noWayOut() {
   const asked = []
   const one = await listening((req, res) => { asked.push(req.url); res.writeHead(502).end() })
   one.server.on('connect', (req, socket) => { asked.push(req.url); socket.end('HTTP/1.1 502 No\r\n\r\n') })
@@ -134,12 +137,12 @@ function recordsIn(home) {
 async function runOnce(command, kind, root, prompt) {
   const { hook, fence, steps: own } = { ...KINDS, ...RECORDS }[kind]
   const at = place => place === '.' ? root : join(root, place)
-  const steps = own ?? [looks, searches, writes].map(calls => ({ calls: calls(at) }))
-  const [model, out] = await Promise.all([standIn(steps), noWayOut()])
+  const out = await noWayOut()
   Object.assign(process.env, { HTTPS_PROXY: `http://${out.address}`, HTTP_PROXY: `http://${out.address}`, NO_PROXY: '127.0.0.1,localhost' })
-  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')] })
+  const home = await openGrokHome({ command, cwd: at('work'), reads: [at('given'), at('open')], checking: true })
+  const model = await standIn(own ?? [looks, searches, writes].map(calls => ({ calls: calls(at, home.env.GROK_HOME) })))
   try {
-    if (!hook) rmSync(join(home.env.GROK_HOME, 'hooks'), { recursive: true })
+    if (!hook) writeFileSync(join(home.env.GROK_HOME, 'hooks/legan.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
     const api = `http://${model.address}/v1`
     const env = { ...home.env, XAI_API_KEY: KEY, GROK_XAI_API_BASE_URL: api, GROK_MODELS_BASE_URL: api, GROK_CLI_CHAT_PROXY_BASE_URL: api }
     const args = [...ARGS, ...(fence ? home.args : [])]
@@ -189,21 +192,37 @@ export async function grokRunsOnce(command, kind, { signal, promptOf = () => 'Do
   try {
     layOut(root)
     const env = { PATH: process.env.PATH, HOME: join(root, 'home'), LEGAN_HOME: join(root, 'legan'), TMPDIR: join(root, 'temp'), GROK_AUTH_PATH: join(root, 'open/keys/auth.json') }
-    const child = spawn(process.execPath, [import.meta.filename, command, kind, root], { env, stdio: 'pipe', signal, timeout: RUN_MS, killSignal: 'SIGKILL' })
+    const child = spawn(process.execPath, [import.meta.filename, command, kind, root], { env, stdio: 'pipe', detached: true })
+    const end = () => { try { process.kill(-child.pid, 'SIGKILL') } catch {} }
+    const late = setTimeout(end, RUN_MS)
+    signal?.addEventListener('abort', end)
     let [said, wrong] = ['', '']
     child.stdin.on('error', () => {})
     child.stdin.end(promptOf(place => join(root, place), kind))
     child.stdout.on('data', part => { said += part })
     child.stderr.on('data', part => { wrong += part })
-    await new Promise((done, failed) => { child.on('error', failed).on('close', done) })
+    try {
+      signal?.throwIfAborted()
+      await new Promise((done, failed) => { child.on('error', failed).on('close', done) })
+    } finally {
+      clearTimeout(late)
+      signal?.removeEventListener('abort', end)
+      end()
+    }
+    signal?.throwIfAborted()
     try { return JSON.parse(said) } catch { throw new Error(`The check of Grok Build did not finish. ${wrong.slice(-1000)}`) }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
 }
 
+export async function openTwice(open) {
+  const first = await open()
+  return first.length ? (await open()).filter(name => first.includes(name)) : first
+}
+
 export async function openCases(command, { signal, promptOf, openOf = openIn } = {}) {
   const kinds = Object.keys(KINDS).filter(kind => kind !== 'neither')
-  const open = await Promise.all(kinds.map(async kind => openOf(kind, await grokRunsOnce(command, kind, { signal, promptOf })).map(name => `${kind}: ${name}`)))
+  const open = await Promise.all(kinds.map(kind => openTwice(async () => openOf(kind, await grokRunsOnce(command, kind, { signal, promptOf })).map(name => `${kind}: ${name}`))))
   return open.flat()
 }
