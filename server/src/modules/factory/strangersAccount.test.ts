@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkSpec } from '../../../../shared/index.ts'
-import { HttpError, type AccountId } from '../../platform/index.ts'
+import { isDeepStrictEqual } from 'node:util'
+import type { AgentId } from '../../../../shared/index.ts'
+import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import { REPO } from './testing/builds.ts'
 import { BOTH, listSays } from './testing/otherAgent.ts'
 import { setupPresses } from './testing/presses.ts'
+import { at, NOTHING_TOLD, people } from './testing/secondPerson.ts'
 import { somebodyElse } from './testing/twoPeople.ts'
 
 const NOT_THEIRS = ['account_disconnected', 'The account chosen for this work is no longer in Legan. Choose another account.']
@@ -12,8 +14,7 @@ const NOT_THEIRS = ['account_disconnected', 'The account chosen for this work is
 async function bench(router: boolean) {
   const s = await setupPresses()
   s.platform.config.router = router
-  const colleague = somebodyElse()
-  const theirs = await s.computer(s.person, 'Theirs', undefined, colleague)
+  const theirs = await s.computer(s.person, 'Theirs', undefined, somebodyElse())
   await theirs.claim([], BOTH)
   await s.desk.claim([], BOTH)
   const accountOn = async (machine: string) => {
@@ -24,17 +25,7 @@ async function bench(router: boolean) {
   const opens = (isOpen: boolean) => {
     s.platform.config.openAgents = async () => agent => agent !== 'codex' || isOpen
   }
-  return { s, colleague, theirs, opens, account: await accountOn(theirs.machineId), own: await accountOn(s.desk.machineId) }
-}
-
-async function saidTo(work: Promise<unknown>): Promise<unknown> {
-  try {
-    await work
-    return 'started'
-  } catch (error) {
-    assert.ok(error instanceof HttpError, String(error))
-    return [error.status, error.code, error.message]
-  }
+  return { s, theirs, opens, account: await accountOn(theirs.machineId) }
 }
 
 test('with ROUTER=off: a build with somebody else’s account hears the same whether its agent is open or not, and never which agent it is', async t => {
@@ -71,44 +62,30 @@ for (const router of [true, false]) test(`with ROUTER=${router ? 'on' : 'off'}: 
   }
 })
 
-for (const router of [true, false]) test(`with ROUTER=${router ? 'on' : 'off'}: a build asked for with an account and an agent together hears the same about somebody else’s account as about one that doesn’t exist`, async t => {
-  listSays(t, 'codex', { byChoice: true })
-  const { s, account, opens } = await bench(router)
-  const said = (id: string, clicked: boolean) => s.inTx(tx => s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO, pick: { source: `${id}/1`, agent: 'codex', machine: s.desk.machineId, model: null, ...(clicked && { chosen: true }) } }, { tx, person: s.person.accountId }))
-  for (const isOpen of [true, false]) for (const clicked of [true, false]) {
-    opens(isOpen)
-    const unknown = await said('gone', clicked)
-    assert.deepEqual(await said(account, clicked), unknown, `open: ${isOpen}, chosen: ${clicked}`)
-    if (!isOpen) assert.equal(unknown.refused?.reason, 'agent_not_open')
+for (const router of [true, false]) {
+  for (const isOpen of [true, false]) {
+    test(`${at(router, 'the turn of a work order in line')} says the same about an account of somebody else as about an unknown one, with its agent ${isOpen ? 'open' : 'closed'}`, async () => {
+      const b = await people(router, { delivers: true })
+      const line = async (id: string) => {
+        const order = await b.s.add([b.s.id])
+        assert.deepEqual((await b.s.pressAll([order], { pick: { source: `${id}/1`, machine: b.s.desk.machineId, model: null, chosen: true } })).body.press.waiting, [order])
+        return order
+      }
+      const unknown = await line('gone')
+      const inLine: [AgentId, string][] = []
+      for (const agent of AGENT_IDS) {
+        inLine.push([agent, await line(b.accountOf(b.theirs.machineId, agent))])
+      }
+      b.opens(() => isOpen)
+      await b.merge()
+      const expected = await b.s.why(unknown)
+      assert.equal(expected?.kind, 'refused')
+      const told: Record<string, string[]> = {}
+      for (const [agent, order] of inLine) {
+        const why = await b.s.why(order)
+        told[agent] = isDeepStrictEqual(why, expected) ? [] : [`unlike an unknown account: ${JSON.stringify([why, expected])}`]
+      }
+      assert.deepEqual(told, NOTHING_TOLD)
+    })
   }
-})
-
-test('with the rule on: a second person who names an account of the first one for a build hears the same as about one that doesn’t exist, whether its agent is open or closed', async t => {
-  listSays(t, 'codex', { byChoice: true })
-  const { s, colleague, theirs, opens, own } = await bench(true)
-  const workspace: AccountId = s.person.accountId
-  let n = 0
-  const pickOf = (id: string) => ({ source: `${id}/1`, machine: theirs.machineId, model: null, chosen: true as const })
-  const doors = {
-    preview: (id: string) => s.inTx(tx => s.runs.resolve(workspace, { kind: 'build', repository: REPO, pick: pickOf(id) }, { tx, person: colleague })),
-    'several builds': (id: string) => s.inTx(async tx => {
-      const ask = { sessionId: 'second', repository: REPO, pick: pickOf(id) }
-      return (await s.runs.holdBuilds(tx, workspace, colleague, ['second'], async () => [ask])).resolve(ask)
-    }),
-    build: (id: string) => saidTo(s.runs.start(workspace, {
-      startedBy: colleague, sessionId: `second-${++n}`, requestId: `second-${n}`, message: 'Do it.', prompt: 'Build it.', machineId: theirs.machineId, pick: pickOf(id),
-      work: { action: 'build', order: `wor_${n}`, key: `WO-${n}`, attempt: 1, title: 'Add it', repository: REPO, branch: `legan/wo-${n}`, from: null, account: id, proxy: null } as WorkSpec,
-    })),
-  }
-  for (const [name, ask] of Object.entries(doors)) {
-    opens(true)
-    const open = await ask(own)
-    opens(false)
-    assert.deepEqual(await ask(own), open, name)
-    assert.notEqual(open, 'started', name)
-    assert.doesNotMatch(JSON.stringify(open), /codex|Desk/i, name)
-    assert.deepEqual(await ask('gone'), open, name)
-    opens(true)
-    assert.deepEqual(await ask('gone'), open, name)
-  }
-})
+}
