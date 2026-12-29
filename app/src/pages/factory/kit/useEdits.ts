@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
-import { ApiError, currentSaveState, remote } from '../../../lib/remote/index.ts'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { ApiError, currentSaveState, remote, useSaveState } from '../../../lib/remote/index.ts'
 import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch, subscribe, useStore } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
@@ -102,6 +102,29 @@ export function useEdits<C extends DraftCollection>(collection: C, record: Draft
     keepMine: () => edits.keepMine(collection, id),
     takeTheirs: () => edits.takeTheirs(collection, id),
   }), [collection, id, record, view])
+}
+
+export type LeftText = { words: string; remove(): () => void }
+
+const isGone = (collection: DraftCollection) => (id: string): boolean => remote()?.gone(collection, id) ?? !inStore(collection, id)
+
+const onEditsOrStore = (fn: () => void) => {
+  const offs = [edits.subscribe(fn), subscribe(fn)]
+  return () => { for (const off of offs) off() }
+}
+
+export function useLeftText(collection: DraftCollection, key: string): LeftText | null {
+  useSaveState()
+  const read = useCallback(() => {
+    const left = edits.leftAt(collection, key, isGone(collection))
+    return left && JSON.stringify(left)
+  }, [collection, key])
+  const found = useSyncExternalStore(onEditsOrStore, read)
+  return useMemo(() => {
+    if (!found) return null
+    const { id, words } = JSON.parse(found) as { id: string; words: string }
+    return { words, remove: () => edits.drop(collection, id) }
+  }, [collection, found])
 }
 
 export function useRecords<C extends DraftCollection>(collection: C, project?: string): DraftOf<C>[] {
