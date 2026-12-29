@@ -8,27 +8,48 @@ import { chat } from './testing/chat.ts'
 const CLOSED = 'Grok Build isn’t open to you yet. Choose another agent.'
 const CHOOSE = 'Grok Build works only for people who chose it themselves. Choose Grok Build to use it here, or choose another agent.'
 
-async function waiting(t: TestContext, router: boolean) {
+async function conversation(t: TestContext, router: boolean) {
   t.after(() => Object.assign(AGENTS.grok.can, { botConversation: false }))
   Object.assign(AGENTS.grok.can, { botConversation: true })
   const c = await chat(t, { router, ownRuns: true, grokBuild: 'open' })
   const desk = await c.computer('Desk', undefined, '1.0.0')
   const choose = (agent: 'claude' | 'grok') => c.records.mutate(c.accountId, 'browser', [{ mutationId: agent, op: 'put', collection: 'settings', id: 'computer', data: { agent, models: {} } }])
-  await choose('grok')
-  c.platform.config.openAgents = loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).openAgents
+  const close = async () => {
+    await choose('grok')
+    c.platform.config.openAgents = loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).openAgents
+  }
   const look = async (ms = 5000) => {
     c.at(ms)
     await c.handle.look()
     assert.deepEqual(c.platform.logs.filter(line => line['event'] === 'bot.look_failed'), [])
   }
-  return { c, desk, choose, look }
+  return { c, desk, choose, look, close }
 }
 
 for (const router of [true, false]) {
   const name = router ? 'router on' : 'ROUTER=off'
 
+  test(`${name}: canAnswer stops typing during a running turn when the new choice is refused`, async t => {
+    const { c, desk, close, look } = await conversation(t, router)
+    await c.write('Which day?')
+    await look()
+    const [run] = await desk.poll()
+    assert.equal(run?.agent, 'claude')
+    c.typed.length = 0
+    await look()
+    assert.equal(c.typed.splice(0).length, 1)
+    await close()
+    await look()
+    await look()
+    assert.deepEqual(c.typed, [])
+    assert.deepEqual(await c.states(), ['running'])
+    assert.equal(await desk.report(run, [{ type: 'done', text: 'Tuesday.', files: [] }]), 200)
+    assert.deepEqual(await c.said(), ['Tuesday.'])
+  })
+
   test(`${name}: the Bot explains a closed choice once and answers both messages together after a new choice`, async t => {
-    const { c, desk, choose, look } = await waiting(t, router)
+    const { c, desk, choose, look, close } = await conversation(t, router)
+    await close()
     await c.write('Which day?')
     await look()
     await c.write('And what time?')
@@ -56,7 +77,8 @@ for (const router of [true, false]) {
   })
 
   test(`${name}: after a day with a closed choice the Bot asks whether the person still wants an answer`, async t => {
-    const { c, look } = await waiting(t, router)
+    const { c, look, close } = await conversation(t, router)
+    await close()
     await c.write('Which day?')
     await look()
     await look(86_400_000)

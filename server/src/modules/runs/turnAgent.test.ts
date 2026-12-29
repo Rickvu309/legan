@@ -94,9 +94,12 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
   const desk = await s.computer('Desk', [account('codex', MARK)])
   await s.set({ agent: 'codex', routes: { thread: { agent: 'claude', source: 'claude/hub/earlier', model: null } } })
-  assert.deepEqual(await turns.choice(accountId), { agent: 'codex', routed: false })
+  const choice = await turns.choice(accountId)
+  assert.deepEqual(choice, { agent: 'codex', routed: false })
   assert.equal(await turns.queue(accountId, 'turn_1'), null)
-  assert.deepEqual((await s.claim(desk)).map(run => run.agent), ['codex'])
+  const stored = await s.platform.db.query("select agent from runs_runs where account_id = $1 and turn = 'turn_1' and state = 'queued'", [accountId])
+  assert.deepEqual(stored.rows, [{ agent: choice.agent }])
+  assert.deepEqual((await s.claim(desk)).map(run => [run.sessionId, run.agent]), [['turn_1', choice.agent]])
 })
 
 for (const router of [true, false]) {
