@@ -103,6 +103,45 @@ async function computer(t, { port, signedIn = false, checks = [], ...options }) 
   return { ...ctx, ...started, use, send, calls, shut, endOf, ask: async (kind, spec) => endOf(send(kind, spec)) }
 }
 
+test('a local model that is busy leaves the program’s own error on a failed document', UNIX, async t => {
+  const hub = await standInHub(t, {
+    accounts: () => [{ kind: 'local', key: null }],
+    answer: (_, res) => res.writeHead(429, { 'retry-after': '7' }).end('The local model is busy. Try again.'),
+  })
+  const c = await computer(t, hub)
+  const end = await c.ask('document')
+  assert.deepEqual([end.type, end.reason ?? null, end.limit, end.error], ['failed', null, undefined, 'API Error: 429 The local model is busy. Try again.'])
+})
+
+for (const when of ['seconds', 'an HTTP date', 'no time', 'an invalid time']) test(`a failed document keeps the provider’s limit with ${when}`, UNIX, async t => {
+  const date = new Date(Date.now() + 3600000).toUTCString()
+  const value = { seconds: '60', 'an HTTP date': date, 'an invalid time': '-1' }[when]
+  let sent
+  const hub = await standInHub(t, { answer: (_, res) => {
+    sent = Date.now()
+    res.writeHead(429, value ? { 'retry-after': value } : {}).end('{"error":"try later"}')
+  } })
+  const c = await computer(t, hub)
+  const end = await c.ask('document', { prompt: 'await ask(); await wait(300); fail("Stopped.")' })
+  assert.deepEqual([end.type, end.reason], ['failed', 'plan_limit'])
+  if (when === 'seconds') {
+    const at = Date.parse(end.limit.resetsAt)
+    assert.ok(at >= sent + 60000 && at < Date.now() + 60000 - 200)
+  } else assert.deepEqual(end.limit, when === 'an HTTP date' ? { resetsAt: new Date(date).toISOString() } : {})
+  if (end.limit.resetsAt) assert.match(end.error, /^The account that the hub on Desktop used is at its provider’s limit until .+\.$/)
+  assert.doesNotMatch(end.error, /try later|Stopped/)
+  assert.equal(hub.provider.requests.length, 1)
+})
+
+test('a document can finish after the provider’s limit, even when a side request meets it last', UNIX, async t => {
+  let calls = 0
+  const hub = await standInHub(t, { answer: (_, res) => res.writeHead([2, 3].includes(++calls) ? 200 : 429).end('{}') })
+  const c = await computer(t, hub)
+  assert.equal((await c.ask('document', { prompt: `await ask(); ${WORKS}` })).type, 'done')
+  assert.equal((await c.ask('document', { prompt: 'await ask(); await ask("title"); done()' })).type, 'done')
+  assert.equal(calls, 4)
+})
+
 for (const kind of KINDS) test(`a ${kind} through the hub of another person uses that hub’s model and calls the hub by its owner`, UNIX, async t => {
   const hub = await standInHub(t, { models: ['qwen3:30b'] })
   const c = await computer(t, hub)
@@ -212,8 +251,8 @@ for (const kind of KINDS) {
     assert.deepEqual([refused.type, refused.reason], ['failed', 'hub_account_refused'])
     status = 429
     const limited = await c.ask(kind, { prompt: program })
-    assert.deepEqual([limited.type, limited.reason ?? null], ['failed', null])
-    assert.match(limited.error, /401/)
+    assert.deepEqual([limited.type, limited.reason, limited.limit], ['failed', 'plan_limit', {}])
+    assert.equal(limited.error, 'The account that the hub on Desktop used is at its provider’s limit.')
     assert.equal(state(), before)
     assert.ok(!c.lines.some(line => /sign-in on this computer no longer works/.test(line)))
   })
@@ -277,7 +316,7 @@ const JOBS = {
   'a document': ['document', {}], 'a chat turn': ['document', { mode: 'chat' }], 'a build': ['build', {}],
   'a check of a build': ['document', { closed: true, hub: { join: 'join-1', name: 'Desktop', kind: 'check' } }],
 }
-const modelsAsked = provider => provider.requests.map(({ body }) => JSON.parse(body).model)
+const modelsAsked = provider => provider.requests.map(({ method, path, body }) => (body?.length ? JSON.parse(body).model : `${method} ${path}`))
 
 for (const [what, [kind, spec]] of Object.entries(JOBS).filter(([what]) => what !== 'a chat turn')) {
   test(`${what} that names no model asks for the model the hub’s account names, and is counted under it`, UNIX, async t => {

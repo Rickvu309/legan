@@ -10,6 +10,7 @@ import { LIMITS } from './hub.mjs'
 import { plain } from './proxy-wire.mjs'
 import { splitAddress, withPort } from './tailscale.mjs'
 
+const MAX_WAIT_MS = 31 * 24 * 60 * 60 * 1000
 const AGAIN_MS = 250
 const TELL_MS = 5000
 const BEARER = /^Bearer +(\S+)$/i
@@ -112,6 +113,26 @@ const limitOf = (headers, hub) => {
   }
 }
 
+function retryAt(value) {
+  if (!value) return null
+  const now = Date.now()
+  const seconds = /^\d+$/.test(value)
+  const at = seconds ? new Date(now + Number(value) * 1000) : new Date(value)
+  if (!seconds && at.toUTCString() !== value) return null
+  const wait = at.getTime() - now
+  return wait >= 0 && wait <= MAX_WAIT_MS ? at : null
+}
+
+function providerLimit(headers, hub) {
+  const until = retryAt(headers['retry-after'])
+  return {
+    reason: 'plan_limit',
+    message: `The account that ${hub} used is at its provider’s limit${until ? ` until ${clock(until)}` : ''}.`,
+    until: until?.toISOString() ?? null,
+    account: null,
+  }
+}
+
 function restOf(headers, secrets) {
   const until = untilOf(headers)
   return {
@@ -166,20 +187,22 @@ export async function openNear({ home, join, kind, session = false, network, lim
 
   const pause = (fact, then) => (session && !over ? answerOf(503, fact) : end(fact, then))
 
-  function ofHub(answer) {
+  function ofHub(answer, path) {
     if (!answer) return pause(facts.off)
     const { statusCode: status, headers } = answer
     if (status === 401) return end(facts.refused)
     if (status === 503 && headers[OWN] === 'not_heard') return pause(facts.off, { first: pass })
     if (status === 429 && headers[OWN] === 'all_rest') return pause(restOf(headers, home.secrets()))
     if (status === 429 && headers[OWN] === 'person_limit') return pause(limitOf(headers, hub), { first: pass })
-    if (status !== 403) {
-      noted = null
-      return null
+    const side = path === '/v1/messages/count_tokens' || path === '/v1/models'
+    const keep = side && noted?.reason === 'plan_limit'
+    if (status === 403) {
+      const fact = headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
+      if (!keep) noted = fact
+      return answerOf(402, fact)
     }
-    const fact = headers[OWN] === 'account_refused' ? facts.accountRefused : facts.noAccount
-    noted = fact
-    return answerOf(402, fact)
+    if (!keep) noted = !side && !session && status === 429 && headers[OWN] === 'provider_limit' ? providerLimit(headers, hub) : null
+    return null
   }
 
   const joined = () => use.read()?.join === join
@@ -242,7 +265,7 @@ export async function openNear({ home, join, kind, session = false, network, lim
     const again = () => mayUse(res, at.host, now.device)
     if (!await again()) return (over || session) && no(pause(facts.off))
     const account = { form: route.form, label: hubName, address: `http://${withPort(at.host, at.port)}`, key: now.key, headers: kind ? { 'x-legan-work': kind } : {} }
-    const send = () => forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: ofHub, again, heard: watch.heard })
+    const send = () => forward({ req, res, prompt, route, search: searchOf(req.url), account, connectMs, judge: answer => ofHub(answer, route.path), again, heard: watch.heard })
     const { outcome } = await (session ? send() : watch.during(res, { at, device: now.device, key: now.key }, send))
     if (outcome === 'cut' && !session && !await reached(at, now.device)) end(facts.off)
   }

@@ -5,7 +5,9 @@ import { connect, createServer as tcp } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test as run } from 'node:test'
+import { gzipSync } from 'node:zlib'
 import { legan } from '../home.mjs'
+import { createAdmission, hashOf } from '../hub-callers.mjs'
 import { hubUse } from '../hub-join.mjs'
 import { openNear } from '../hub-near.mjs'
 import { createDoor } from '../hub.mjs'
@@ -37,12 +39,12 @@ async function near(t, port, { joinedBy = {}, ...options } = {}) {
   return { dir, home, use, door, facts, port: Number(new URL(door.address).port), headers: { 'x-api-key': door.key } }
 }
 
-async function chain(t, { answer, accounts, ...options } = {}) {
+async function chain(t, { answer, accounts, guest = false, ...options } = {}) {
   const provider = await standInProvider(t, answer)
   const hubSaw = []
   const hub = createDoor({
-    admit: async req => { hubSaw.push(req.headers); return req.headers['x-api-key'] === HUB_KEY || req.headers.authorization === `Bearer ${HUB_KEY}` ? { caller: { id: 'c1', name: 'Laptop' }, done() {} } : { status: 401, reason: 'wrong_key' } },
-    accounts: () => accounts ?? ['anthropic', 'responses'].map(form => ({ id: form, label: 'Work key', form, address: provider.address, key: PROVIDER_KEY, models: null, on: true })),
+    admit: async req => { hubSaw.push(req.headers); return req.headers['x-api-key'] === HUB_KEY || req.headers.authorization === `Bearer ${HUB_KEY}` ? { caller: { id: 'c1', name: 'Laptop', guest }, done() {} } : { status: 401, reason: 'wrong_key' } },
+    accounts: () => accounts ?? ['anthropic', 'responses'].map(form => ({ id: form, kind: 'key', label: 'Work key', form, address: provider.address, key: PROVIDER_KEY, models: null, on: true })),
   })
   const at = await listen(hub.server)
   t.after(() => hub.close())
@@ -473,6 +475,81 @@ test('the end of a job waits until the reached limit is passed on, and no longer
   await ask(resting.port, { headers: resting.headers, body: '{}' })
   assert.equal((await resting.door.ended).reason, 'plan_limit')
   assert.equal(others, 0)
+})
+
+for (const reason of ['busy', 'too_many_tries']) test(`a hub that answers ${reason} leaves no plan limit`, async t => {
+  const caller = { id: 'c1', name: 'Laptop', hash: hashOf(HUB_KEY), device: DESKTOP }
+  const admit = createAdmission({
+    callers: () => reason === 'busy' ? [caller] : [],
+    network: tailnet(), limits: { each: 0 }, wrong: { max: 1, ms: 60000 },
+    seen: { used() {}, refused() {} }, log() {},
+  })
+  const hub = createDoor({ admit, accounts: () => [] })
+  const at = await listen(hub.server)
+  t.after(() => hub.close())
+  if (reason === 'too_many_tries') assert.equal((await ask(at, { body: '{}' })).status, 401)
+  const { port, door, headers } = await near(t, at)
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 429)
+  await door.close()
+  assert.equal(await door.ended, null)
+})
+
+test('an older hub’s unmarked 429 leaves no plan limit', async t => {
+  const { port, headers, door } = await standInHub(t, (_, res) => res.writeHead(429, { 'retry-after': '60' }).end('{}'))
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 429)
+  await door.close()
+  assert.equal(await door.ended, null)
+})
+
+for (const guest of [false, true]) for (const packed of [false, true]) test(`the provider’s wait reaches ${guest ? 'a teammate' : 'the owner'} with a ${packed ? 'compressed' : 'plain'} answer`, async t => {
+  const date = new Date(Date.now() + 60000).toUTCString()
+  const fields = { 'retry-after': date, ...(packed && { 'content-encoding': 'gzip' }) }
+  const { port, headers, door } = await chain(t, {
+    guest, joinedBy: guest ? { join: 'guest_1', by: 'code', name: 'Mira' } : {},
+    answer: (_, res) => res.writeHead(429, fields).end(packed ? gzipSync('{}') : '{}'),
+  })
+  const answer = await ask(port, { headers, body: '{}' })
+  assert.deepEqual([answer.status, answer.headers['retry-after'], answer.headers['x-legan-hub']], [429, date, undefined])
+  if (packed) assert.equal(said(answer), `The provider of ${guest ? 'an account' : 'the account Work key'} on the hub answered with the error 429.`)
+  await door.close()
+  const fact = await door.ended
+  assert.deepEqual([fact?.reason, fact?.until], ['plan_limit', new Date(date).toISOString()])
+})
+
+test('a provider’s limit passes byte for byte and a later answer clears it', async t => {
+  const body = Buffer.from('{"error":"Thử lại"}\r\n')
+  const { port, headers, door, facts, provider } = await chain(t, { answer: (_, res) => res.writeHead(429, { 'retry-after': '42', 'content-type': 'application/json' }).end(body) })
+  const answer = await ask(port, { headers, body: '{}' })
+  assert.deepEqual([answer.status, answer.headers['retry-after'], answer.headers['content-type'], answer.body, facts], [429, '42', 'application/json', body, []])
+  provider.answer = (_, res) => res.end('{}')
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 200)
+  await door.close()
+  assert.equal(await door.ended, null)
+})
+
+for (const [main, count] of [[429, 200], [200, 429]]) test(`a token count leaves the work’s ${main} in place`, async t => {
+  const { port, headers, door } = await standInHub(t, (req, res) => res.writeHead(req.url.endsWith('count_tokens') ? count : main, { 'x-legan-hub': 'provider_limit' }).end('{}'))
+  await ask(port, { headers, body: '{}' })
+  await ask(port, { headers, body: '{}', path: '/v1/messages/count_tokens' })
+  await door.close()
+  assert.equal((await door.ended)?.reason, main === 429 ? 'plan_limit' : undefined)
+})
+
+test('the provider’s limit keeps only a valid waiting time within 31 days', async t => {
+  for (const value of ['', '-2', '1.5', 'soon', '2678401', new Date(Date.now() - 60000).toUTCString(), new Date(Date.now() + 32 * 86400000).toUTCString()]) {
+    const { port, headers, door } = await standInHub(t, (_, res) => res.writeHead(429, { 'x-legan-hub': 'provider_limit', 'retry-after': value }).end('{}'))
+    await ask(port, { headers, body: '{}' })
+    await door.close()
+    assert.equal((await door.ended)?.until, null, value)
+  }
+})
+
+for (const interactive of [true, false]) test(interactive ? 'a session keeps no provider limit' : 'a busy hub leaves no plan limit', async t => {
+  const fields = { 'x-legan-hub': interactive ? 'provider_limit' : 'person_busy' }
+  const { port, headers, door } = await standInHub(t, (_, res) => res.writeHead(429, { ...fields, 'retry-after': '2' }).end('{}'), { session: interactive })
+  assert.equal((await ask(port, { headers, body: '{}' })).status, 429)
+  await door.close()
+  assert.equal(await door.ended, null)
 })
 
 test('too many requests of this person at once pass to the program, and the job goes on', async t => {

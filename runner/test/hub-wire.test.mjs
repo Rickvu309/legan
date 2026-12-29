@@ -33,6 +33,24 @@ async function setup(t, { accounts, admit, limits, answer, more } = {}) {
 
 const said = ({ body }) => JSON.parse(body).error.message
 
+test('a local model’s 429 keeps its wait without a provider limit', async t => {
+  const { port } = await setup(t, {
+    more: { kind: 'local', key: null },
+    answer: (_, res) => res.writeHead(429, { 'retry-after': '7' }).end('{}'),
+  })
+  const answer = await ask(port, { body: '{}' })
+  assert.deepEqual([answer.status, answer.headers['x-legan-hub'], answer.headers['retry-after']], [429, undefined, '7'])
+})
+
+for (const packed of [false, true]) test(`the hub marks a provider’s 429 with its wait for a ${packed ? 'compressed' : 'plain'} answer`, async t => {
+  const fields = { 'retry-after': '7', 'x-legan-hub': 'person_limit', ...(packed && { 'content-encoding': 'gzip' }) }
+  const { port, provider } = await setup(t, { answer: (_, res) => res.writeHead(429, fields).end(packed ? gzipSync('{}') : '{}') })
+  const answer = await ask(port, { body: '{}' })
+  assert.deepEqual([answer.status, answer.headers['x-legan-hub'], answer.headers['retry-after']], [429, 'provider_limit', '7'])
+  provider.answer = (_, res) => res.writeHead(200, { 'x-legan-hub': 'provider_limit' }).end('{}')
+  assert.equal((await ask(port, { body: '{}' })).headers['x-legan-hub'], undefined)
+})
+
 async function settled(read) {
   let before = -1
   await eventually(() => {
