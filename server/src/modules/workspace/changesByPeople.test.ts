@@ -350,8 +350,9 @@ test('a closed view, a deleted one and one that is nowhere are answered alike', 
   const { member, admin, stored, add } = await place()
   for (const collection of ['savedViews', 'orgViews']) {
     const own = { name: 'Quiet view', kind: 'projects', owner: member.person, shared: 'Only me' }
-    await add([collection, 'closed', own], [collection, 'gone', own])
-    await send(member, [change('delete', collection, 'gone')])
+    await add([collection, 'closed', own])
+    assert.deepEqual(statuses(await send(member, [change('put', collection, 'gone', own), change('delete', collection, 'gone')])), ['applied', 'applied'])
+    assert.deepEqual(reasons(await send(member, [change('patch', collection, 'gone', { name: 'Mine' })])), ['deleted'])
     for (const [op, data] of [['patch', { name: 'Mine' }], ['patch', { shared: 'Workspace' }], ['delete', undefined]] as const) {
       const answers = await send(admin, ['closed', 'gone', 'nowhere'].map(id => change(op, collection, id, data)))
       const plain = answers.map(({ mutationId: _id, ...answer }) => answer)
@@ -382,9 +383,9 @@ test('a person makes a view of their own and of nobody else', async () => {
 
 test('a project of a private team is answered like one that is nowhere, and a move into the team too', async () => {
   const { account, admin, member, stored, add } = await place(['projects', 'open', project(null, [])])
-  await add(['teams', 'quiet', team([account], 'invite')], ['projects', 'closed', { ...project('quiet', [admin.person]), name: 'Whitby' }], ['projects', 'gone', { ...project('quiet', []), name: 'Whitby' }])
+  await add(['teams', 'quiet', team([account], 'invite')], ['projects', 'closed', { ...project('quiet', [admin.person]), name: 'Whitby' }])
   await add(['projects', 'own', project(null, [member.person])])
-  await ws.mutate(account, 'browser', [change('delete', 'projects', 'gone')])
+  assert.deepEqual(statuses(await ws.mutate(account, 'browser', [change('put', 'projects', 'gone', { ...project('quiet', []), name: 'Whitby' }), change('delete', 'projects', 'gone')])), ['applied', 'applied'])
   for (const by of [admin, member]) for (const [op, data, more] of [['patch', { name: 'Mine' }, {}], ['patch', { name: 'Mine' }, { baseRev: 9 }], ['put', { name: 'Mine' }, { baseRev: 1 }], ['delete', undefined, {}]] as const) {
     const answers = await send(by, ['closed', 'gone', 'nowhere'].map(id => change(op, 'projects', id, data, more)))
     const plain = answers.map(({ mutationId: _id, ...answer }) => answer)

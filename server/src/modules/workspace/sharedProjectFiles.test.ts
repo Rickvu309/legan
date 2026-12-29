@@ -76,6 +76,15 @@ test('a save from an older list is a conflict, and a text its reader did not get
   assert.deepEqual(await s.files(), switchedOff(FILES).toReversed())
 })
 
+test('a list that its page did not change is not written over a newer one', async t => {
+  const s = await setup(t)
+  const newer = switchedOff(s.listed).filter(one => one.id !== 'notes')
+  assert.equal((await s.saveFrom(s.listed, newer)).status, 'applied')
+  assert.equal((await s.save('patch', 'projects', 'p', { name: 'Second launch', files: s.listed }, { from: { name: 'Launch', files: s.listed } })).status, 'applied')
+  assert.equal((await s.stored('p', 'projects'))?.data?.['name'], 'Second launch')
+  assert.deepEqual(await s.files(), switchedOff(FILES).filter(one => one.id !== 'notes'))
+})
+
 test('a deleted project made again from what its reader got keeps the text of its files', async t => {
   const s = await setup(t)
   assert.equal((await s.save('delete', 'projects', 'p')).status, 'applied')
