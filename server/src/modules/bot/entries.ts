@@ -1,6 +1,7 @@
 import type { BotEntry, BotPage } from '../../../../shared/index.ts'
 import { newId, type AccountId, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Shown } from './documentIds.ts'
+import { resting } from './resting.ts'
 
 export const PAGE = 50
 
@@ -98,7 +99,17 @@ export const entryOf = (row: EntryRow): Entry => ({
 
 export async function shownEntries(shown: Shown, accountId: AccountId, entries: readonly Entry[]): Promise<Entry[]> {
   const show = await shown(accountId, entries.flatMap(({ author, text }) => (author === 'legan' && text ? [text] : [])))
-  return entries.map(entry => (entry.author === 'legan' && entry.text ? { ...entry, text: show(entry.text) } : entry))
+  const rest = resting()
+  const seen: Entry[] = []
+  for (const entry of entries) {
+    if (entry.author !== 'legan' || !entry.text) {
+      seen.push(entry)
+      continue
+    }
+    await rest(entry.text)
+    seen.push({ ...entry, text: show(entry.text) })
+  }
+  return seen
 }
 
 const conversationLock = (accountId: string): string => `select pg_advisory_xact_lock(hashtextextended('bot:' || ${accountId}, 0))`

@@ -127,6 +127,7 @@ export { DatePicker, DatePopover, parseDate, toDate, formatDate, DEFAULT_PRESETS
 export { exitGhost, useExit } from './overlays/exit.ts'
 
 export { useLayer } from './overlays/layers.ts'
+export { isViaKey } from './overlays/modality.ts'
 export { useHotkey } from './hooks/useHotkey.ts'
 export { useCut } from './hooks/useCut.ts'
 export { useEdgeResize } from './hooks/useEdgeResize.ts'

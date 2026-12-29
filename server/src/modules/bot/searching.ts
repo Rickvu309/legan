@@ -7,6 +7,7 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { Shown } from './documentIds.ts'
 import { cursorOf, PAGE, placeOf, UNKNOWN_PLACE, type Place } from './entries.ts'
 import { SAID_NOW } from './facts.ts'
+import { resting } from './resting.ts'
 import { folded, oneLine } from './words.ts'
 
 const AROUND = { before: 80, after: 240 } as const
@@ -20,7 +21,13 @@ export const wantedIn = (asked: string): string[] => [...new Set(folded(asked).s
 export function partAround(text: string, words: readonly string[]): string {
   const wanted = words.slice(0, MOST_WEIGHED)
   const letters = [...nfc(text)]
-  const plain = letters.map(letter => folded(letter).slice(0, 1) || ' ').join('')
+  const known = new Map<string, string>()
+  const plainOf = (letter: string) => {
+    const plain = known.get(letter) ?? (folded(letter).slice(0, 1) || ' ')
+    known.set(letter, plain)
+    return plain
+  }
+  const plain = letters.map(plainOf).join('')
   const score = (place: number) => wanted.filter(word => plain.slice(Math.max(0, place - AROUND.before), place + AROUND.after).includes(word)).length
   let at = 0
   let best = 0
@@ -50,11 +57,13 @@ const NEXT = `select e.id, seq, kind, subkind, author, origin, channel, item_id,
 
 async function search(db: Queryable, shown: Shown, accountId: AccountId, wanted: readonly string[], before: Place | null, most: number): Promise<Row[]> {
   const found: Row[] = []
+  const rest = resting()
   let from = before
   for (;;) {
     const { rows } = await db.query<Row>(NEXT, [accountId, from?.at ?? null, from?.seq ?? null])
     const show = await shown(accountId, rows.flatMap(({ author, text }) => (author === 'legan' ? [text] : [])))
     for (const stored of rows) {
+      await rest(stored.text)
       const row = stored.author === 'legan' ? { ...stored, text: show(stored.text) } : stored
       const plain = folded(`${row.text}\n${row.item_id ?? ''}`)
       if (wanted.every(word => plain.includes(word)) && found.push(row) === most) return found
@@ -78,10 +87,15 @@ export function searchRoute(app: Hono<Env>, db: Queryable, requireAccount: Ident
     const rows = await search(db, shownAs, accountId, wanted, before, PAGE + 1)
     const shown = rows.slice(0, PAGE)
     const last = shown.at(-1)
-    const hits = shown.map((row): BotHit => ({
-      id: row.id, at: row.at.toISOString(), kind: row.kind, subkind: row.subkind, author: row.author, origin: row.origin, channel: row.channel, itemId: row.item_id,
-      text: oneLine(partAround(row.text, wanted)),
-    }))
+    const rest = resting()
+    const hits: BotHit[] = []
+    for (const row of shown) {
+      await rest(row.text)
+      hits.push({
+        id: row.id, at: row.at.toISOString(), kind: row.kind, subkind: row.subkind, author: row.author, origin: row.origin, channel: row.channel, itemId: row.item_id,
+        text: oneLine(partAround(row.text, wanted)),
+      })
+    }
     return ctx.json({ hits, before: last && rows.length > PAGE ? cursorOf(last) : null } satisfies BotFound, 200, { 'cache-control': 'no-store' })
   })
 }

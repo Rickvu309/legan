@@ -111,16 +111,17 @@ export function useAssigneeMenu({ ids = [], value, onPick, delegate, onDelegate 
   const c = !!onPick
   const agentCan = useStore(s => c ? !!onDelegate : sel.length > 0 && sel.every(i => agentIssue(s, i)))
   const delegated = c ? !!delegate : sel.length > 0 && sel.every(i => i.delegate === 'legan')
+  const counts = useStore(s => !c && agentCan && !delegated ? actions.assigneeInputs?.(s, ids) : '')
   const toggleLegan = () => {
     if (c) return onDelegate!(!delegated)
     if (delegated) return ids.forEach(undelegate)
-    if (canStartWork()) ids.forEach(id => actions.startWork?.({ issue: id }))
+    if (canStartWork()) ids.forEach(id => actions.startWork?.({ issue: id, includeIssueInputs: true }))
   }
   const person = (p: Person): MenuItem => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, radio: true, checked: isOn(c, value, sel, i => i.assignee, p.id), onSelect: () => (onPick ? onPick(p.id) : setAssignee(ids, p.id)) })
   const rows = ([
     { id: 'none', label: 'No assignee', icon: 'isCAssignee', radio: true, checked: isOn<string | null>(c, value ?? null, sel, i => i.assignee ?? null, null), onSelect: () => (onPick ? onPick(null) : setAssignee(ids, null)) },
     ...people.filter(p => p.id === me).map(person),
-    ...(agentCan ? [{ id: 'legan', label: 'Legan', iconNode: <LeganLogo size={16} />, checked: delegated, onSelect: toggleLegan }] : []),
+    ...(agentCan ? [{ id: 'legan', label: 'Legan', iconNode: <LeganLogo size={16} />, checked: delegated, ...(counts && { trail: <span className="iss-input-counts">{counts}</span>, ariaLabel: 'Legan, ' + counts }), onSelect: toggleLegan }] : []),
     ...people.filter(p => p.id !== me).map(person),
   ] satisfies MenuItem[]).map((row, n): MenuItem => (n < 10 ? { ...row, shortcut: String(n) } : row))
   return { search: true, placeholder: 'Assign to…', searchShortcut: 'A', items: rows }

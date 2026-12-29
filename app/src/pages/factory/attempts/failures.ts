@@ -1,6 +1,6 @@
 import type { PlanLimit, WorkAttempt, WorkBlock } from '../../../../../shared/index.ts'
 import { isAddress } from '../../../lib/accounts/accounts.ts'
-import { AGENTS } from '../../../lib/agent/computer.ts'
+import { AGENTS, can, knowsAgent } from '../../../lib/agent/computer.ts'
 import { hubEnding, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { whenText } from '../../../lib/when.ts'
 import { repositoryName } from '../kit/repository.ts'
@@ -12,12 +12,15 @@ type Attempt = Pick<WorkAttempt, 'state' | 'reason' | 'limit' | 'error' | 'targe
 
 export type Failure = { title: string; text: string; command?: string; action?: NonNullable<Fix['action']>; about: string; blocks?: TargetReason }
 
-type Words = (names: TargetNames & { folder: string; key: string }, error: string) => { title: string; text: string }
+type Words = (names: TargetNames & { folder: string; key: string; model: string | null; onHub: boolean }, error: string) => { title: string; text: string }
 
 function needsDefaultBranch(error: string, repository: string) {
   const remote = /^The remote (\S+) of /.exec(error)?.[1]
   return remote && error === `The remote ${remote} of ${repository} has no default branch now. Set one on its Git server, then build again.`
 }
+
+const agentOr = (agent: TargetNames['agent'], unnamed: string): string => (knowsAgent(agent) ? AGENTS[agent].label : unnamed)
+const OTHER_ACCOUNT = 'Choose another account on the work order, then build again.'
 
 const BUILD_ONLY: Record<string, Words> = {
   fetch_failed: (n, error) => ({
@@ -27,6 +30,10 @@ const BUILD_ONLY: Record<string, Words> = {
   install_failed: (n, error) => ({ title: `The install command failed on ${n.computer}`, text: error || 'No agent started. Correct the command on that computer, then build again.' }),
   commit_missing: n => ({ title: `The attempt this one builds on isn’t on ${n.computer} any more`, text: 'Build again. The next attempt starts from the default branch, with the earlier report.' }),
   no_changes: () => ({ title: 'The agent finished without changing a file', text: 'Say in the work order what should change, then build again.' }),
+  model: n => ({ title: `${agentOr(n.agent, 'The agent')} can’t use ${n.model ? `the model “${n.model}”` : 'its default model'}`, text: n.onHub ? OTHER_ACCOUNT : 'Choose another model on the work order, then build again.' }),
+  agent_not_for_builds: n => ({ title: `${agentOr(n.agent, 'The agent')} can’t build on ${n.accountComputer}`, text: 'Choose an account of another agent on the work order, then build again.' }),
+  conversation_too_long: n => ({ title: `The build got too long for ${agentOr(n.agent, 'its agent')}`, text: 'Split the work order into smaller ones, then build those.' }),
+  source_unreachable: n => ({ title: `${n.accountComputer} couldn’t reach the AI service`, text: `Check that ${n.accountComputer} is connected to the internet, then build again. If it is, wait a few minutes first.` }),
   timed_out: () => ({ title: 'The build ran out of time', text: 'Split the work order into smaller ones, or build again.' }),
   patch_refused: n => ({ title: `The changes didn’t apply on ${n.computer}`, text: 'Your files there are untouched. Build again.' }),
   change_holds_key: (n, error) => ({ title: `A change holds a key saved on ${n.accountComputer}`, text: error || 'Nothing was sent back. Say in the work order that this key must not be in any file or file name, then build again.' }),
@@ -53,6 +60,8 @@ const OPEN_ADDRESS: Fix['action'] = { does: 'open_computers', label: 'Open compu
 
 function atAddress({ reason, limit, target: { agent, accountLabel: name, accountMachineName: computer } }: Attempt, error: string): Pick<Failure, 'title' | 'text' | 'action'> | null {
   if (reason === 'source_refused') return { title: `“${name}” refused its key`, text: `Change the key on ${computer}, then build again.`, action: OPEN_ADDRESS }
+  if (reason === 'source_unreachable') return { title: `${computer} couldn’t reach “${name}”`, text: `Check that it’s on and that ${computer} can connect to it, then build again.`, action: OPEN_ADDRESS }
+  if (reason === 'model') return { title: `${agentOr(agent, 'The agent')} can’t use the model of “${name}”`, text: OTHER_ACCOUNT }
   if (reason === 'source_missing') return { title: `“${name}” can’t be used on ${computer} now`, text: 'Check that it’s there and turned on, or choose another account on the work order. Then build again.', action: OPEN_ADDRESS }
   if (reason === 'source_managed') return { title: `“${name}” can’t be used on ${computer}`, text: `${error || `Company settings on ${computer} decide which AI builds use there.`} Choose another account on the work order.` }
   if (reason === 'account_changed') return { title: `${AGENTS[agent].label} didn’t start with the key of “${name}”`, text: `Legan stopped it, and nothing else was tried. Look for another key or sign-in in the ${AGENTS[agent].label} settings on ${computer} and remove it, then build again.` }
@@ -60,6 +69,8 @@ function atAddress({ reason, limit, target: { agent, accountLabel: name, account
 }
 
 const resets = (resetsAt: string | undefined) => resetsAt && `${Date.parse(resetsAt) > Date.now() ? 'It resets' : 'It was due to reset'} ${whenText(resetsAt, { mid: true })}.`
+
+const OF_ACCOUNT: ReadonlySet<string> = new Set(['proxy_off', 'plan_limit', 'change_holds_key', 'model', 'source_unreachable', 'runner_outdated_for_agent'])
 
 const UNKNOWN = 'The build failed'
 const LINE = 160
@@ -70,10 +81,11 @@ export function failureOf(attempt: Attempt): Failure | null {
   const { state, reason, limit, error, target, repository } = attempt
   if (state !== 'failed' && state !== 'lost') return null
   const names = {
-    computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), key: repository, folder: repository.split('/').at(-1) || repository,
+    computer: target.machineName, accountComputer: target.accountMachineName, agent: target.agent, repository: repositoryName(repository), key: repository, folder: repository.split('/').at(-1) || repository, model: target.model,
+    onHub: isHubSource(target.account),
     hub: (isHubSource(target.account) && target.accountLabel) || 'the hub',
   }
-  const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' || reason === 'change_holds_key' ? target.accountMachine : target.machine
+  const about = OF_ACCOUNT.has(reason ?? '') || reason?.startsWith('account_') || reason?.startsWith('agent_') ? target.accountMachine : target.machine
   const unknown = { title: UNKNOWN, text: error?.trim() || 'Legan has no reason for it. Build again.', about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown
@@ -87,7 +99,7 @@ export function failureOf(attempt: Attempt): Failure | null {
   if (reason === 'repo_unsupported') return { title: `${names.folder} on ${names.computer} isn’t a repository Legan can build`, text: error?.trim() || 'Choose another repository, then build again.', about }
   if (Object.hasOwn(BUILD_ONLY, reason)) return { ...BUILD_ONLY[reason]!(names, error?.trim() ?? ''), about }
   if (reason === 'sandbox_unavailable' && target.accountMachine !== target.machine) return { ...unknown, title: `${names.accountComputer} didn’t start the agent`, about: target.accountMachine }
-  if (reason === 'sandbox_unavailable' && target.agent !== 'codex') return unknown
+  if (reason === 'sandbox_unavailable' && (!knowsAgent(target.agent) || can(target.agent, 'buildsWithoutCommands'))) return unknown
   const { reason: blocks, says, fix } = explainBlock({ reason: reason as WorkBlock['reason'], about: 'computer', text: '' }, names)
   return says ? { title: withoutStop(says), text: fix.text || error?.trim() || 'Build again.', ...(fix.command && { command: fix.command }), ...(fix.action && { action: fix.action }), about, blocks } : unknown
 }

@@ -5,8 +5,10 @@ import { listed } from '../../platform/agents/agentList.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
+import { mayFit, type OldSlides } from './legacyReader.ts'
 import { DECK_FONT } from './look.ts'
 import { asksForDeck } from './wants.ts'
+import { MAX_DECK_BYTES } from './wire.ts'
 
 export { asksForDeck, DECK_FONT, DeckEngineError }
 export type { DeckFile }
@@ -18,6 +20,7 @@ type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'do
 export type DecksHandle = {
   on: boolean
   check(accountId: AccountId, deck: unknown): Promise<DeckFile | null>
+  fromSlides(accountId: AccountId, key: string, old: OldSlides): Promise<DeckFile | null>
   outline(accountId: AccountId, deck: DeckFile): Promise<DeckOutline>
   paint(accountId: AccountId, key: string, deck: DeckFile): Promise<PaintedDeck>
   edit(accountId: AccountId, deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
@@ -36,7 +39,6 @@ const nameIn = (names: readonly string[], name: unknown): string | undefined => 
 const TOOLS_PATH = '/api/decks/tools'
 const DECK_RUNNER = [0, 2, 21]
 const MAX_REQUEST_BYTES = 4_000_000
-const MAX_DECK_BYTES = 800_000
 const PAINTED_KEPT = 20
 const PASSED_HEADERS = new Set(['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control'])
 
@@ -108,6 +110,32 @@ export const decks: Module<DecksHandle> = {
       const made = engine.outline(accountId, deck)
       outlined = { key, made }
       made.catch(() => { if (outlined?.made === made) outlined = null })
+      return made
+    }
+
+    const read = new Map<string, Promise<DeckFile | null>>()
+    const fromSlides: DecksHandle['fromSlides'] = (accountId, key, old) => {
+      const held = read.get(key)
+      if (held) return held
+      const convert = async () => {
+        const began = performance.now()
+        try {
+          const design = mayFit(old) && (await engine.fromSlides(accountId, old))
+          if (design) {
+            log.info('decks.old_read', { slides: old.slides.length, ms: Math.round(performance.now() - began) })
+            return design
+          }
+          log.info('decks.stays_old', { reason: design === null ? 'not_whole' : 'too_large' })
+        } catch (error) {
+          read.delete(key)
+          log.warn('decks.stays_old', error instanceof DeckEngineError ? error.kind : { reason: 'other' })
+          throw error
+        }
+        return null
+      }
+      const made = convert()
+      read.set(key, made)
+      for (const first of [...read.keys()].slice(0, -PAINTED_KEPT)) read.delete(first)
       return made
     }
 
@@ -241,6 +269,7 @@ export const decks: Module<DecksHandle> = {
         return platform.config.decks.on
       },
       check: engine.check,
+      fromSlides,
       outline: engine.outline,
       paint,
       edit: engine.edit,

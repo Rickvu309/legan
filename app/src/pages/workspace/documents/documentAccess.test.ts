@@ -3,7 +3,7 @@ import { beforeEach, test } from 'node:test'
 import type { Doc, DocAccess } from '../../../../../shared/index.ts'
 import { getState, update, type AppState } from '../../../lib/store.ts'
 import { added, passDocument, shareDocument, withRole } from './documentAccess.ts'
-import { documentLocationChange, toPrivate } from './documentState.ts'
+import { documentLocationChange, toPrivate, withoutProject, type LocationChange } from './documentState.ts'
 
 type Roles = Record<string, DocAccess['role']>
 
@@ -66,4 +66,23 @@ test('a document that is gone is not passed on, shared or made again', () => {
 test('a document made private is a draft only while nobody else has it at the click', () => {
   const place = (access?: DocAccess[]) => documentLocationChange({ ...(access && { access }) }, toPrivate, []).draft
   assert.deepEqual([place(), place(listOf({ me: O, a: E }))], [true, false])
+})
+
+test('a document that leaves its project without a new place is Restricted, and its team and team pin go', () => {
+  const doc = { project: 'p', team: 't', visibility: 'Marketing', draft: false, pinnedToTeam: 't' }
+  const leave = (changes: Partial<Doc>) => ({ ...doc, ...changes, ...documentLocationChange({ ...doc, ...changes }, withoutProject, []) })
+  assert.deepEqual(leave({}), { project: undefined, team: undefined, visibility: 'Restricted', draft: false, pinnedToTeam: null })
+  assert.deepEqual([leave({ visibility: 'Only you' }).visibility, leave({ draft: true }).draft], ['Only you', true])
+  assert.deepEqual(leave({ project: undefined }), { ...doc, project: undefined })
+  assert.equal(documentLocationChange({ ...doc, visibility: 'Only you' }, toPrivate, []).visibility, 'Only you')
+})
+
+test('a move out of a project to a named place says when it was made', () => {
+  const doc = { project: 'p', team: 't', visibility: 'Marketing', draft: false }
+  const movedAt = (from: Partial<Doc>, changes: LocationChange) => documentLocationChange({ ...doc, ...from }, changes, []).movedAt
+  const later = Date.now() + 60_000
+  assert.ok(movedAt({}, { project: undefined, team: 't', visibility: 'Marketing' })! > 0)
+  assert.ok(movedAt({}, { project: undefined, team: undefined, visibility: 'Workspace' })! > 0)
+  assert.equal(movedAt({ movedAt: later }, { project: undefined, team: 't' }), later + 1)
+  assert.deepEqual([movedAt({}, withoutProject), movedAt({}, toPrivate), movedAt({}, { project: 'q' }), movedAt({ project: undefined }, { team: 'u' })], [undefined, undefined, undefined, undefined])
 })
