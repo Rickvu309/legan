@@ -580,6 +580,101 @@ test('from the first request on, the page tells the server which agents it knows
   assert.match(server.sources[0]!.url, /^\/api\/sync\/stream\?after=0&agents=claude%2Ccodex%2Cgrok&account=acct_1$/)
 })
 
+const COPY = { seq: 7, records: [], numbers: {} }
+
+async function opensWith(kept: object, rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, ...kept }], ['acct_1', { ...COPY, ...kept }]]), { fails = 0, seq = 7, meanwhile }: { fails?: number; seq?: number; meanwhile?: () => void } = {}) {
+  fresh()
+  const server = backend()
+  const listeners: ((event: { data: string }) => void)[] = []
+  const written = Promise.withResolvers<void>()
+  if (!meanwhile) written.resolve()
+  class Live extends server.EventSource! {
+    override addEventListener(name: string, listener: (event: { data: string }) => void) {
+      if (name === 'change') listeners.push(listener)
+    }
+  }
+  const asked: (string | null)[][] = []
+  const seen: { live: number; projects: string[] }[] = []
+  const page = clientOf(await startRemote({
+    fetch: async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/auth/session')) await written.promise
+      if (!url.endsWith('/sync/snapshot')) return server.fetch(url, init)
+      const headers = new Headers(init.headers)
+      const same = headers.get('if-none-match') === `W/"${seq}"` && headers.get('x-legan-copy-agents') === headers.get('x-legan-agents')
+      asked.push([headers.get('if-none-match'), headers.get('x-legan-copy-agents')])
+      seen.push({ live: server.sources.length, projects: getState().projects.map(({ id }) => id).filter(id => id === 'p-old-copy') })
+      if (asked.length <= fails) throw new Error('offline')
+      meanwhile?.()
+      written.resolve()
+      return same ? response(304) : response(200, COPY)
+    },
+    EventSource: Live, indexedDB: memoryDatabase(rows), leave: () => {},
+  }))
+  const changes = (change: object) => { for (const listener of listeners) listener({ data: JSON.stringify(change) }) }
+  return { asked, seen, rows, server, page, changes }
+}
+
+test('a normal start asks with the number of its copy and the agents it was made with, and loads nothing again', async () => {
+  const { asked, server, page } = await opensWith({ agents: 'claude,codex,grok' })
+  await becomes(() => server.sources.length, 1)
+  page.stop()
+  assert.deepEqual(asked, [['W/"7"', 'claude,codex,grok']])
+})
+
+test('a copy made with another list of agents, or with none, costs one full load, and the next start is a normal one', async () => {
+  for (const kept of [{ agents: 'claude' }, { agents: 'claude,codex' }, { agents: 'claude,codex,grok,quill' }, {}]) {
+    const { asked, rows, server, page } = await opensWith(kept)
+    await becomes(() => server.sources.length, 1)
+    assert.deepEqual(asked, [[null, null]])
+    await becomes(() => (rows.get('acct_1') as { agents?: string }).agents, 'claude,codex,grok')
+    page.stop()
+    const next = await opensWith({}, rows)
+    await becomes(() => next.server.sources.length, 1)
+    next.page.stop()
+    assert.deepEqual(next.asked, [['W/"7"', 'claude,codex,grok']])
+  }
+})
+
+test('a copy that moved on with live changes is asked for by its new number, and the next start loads nothing again', async () => {
+  const { rows, server, page, changes } = await opensWith({ agents: 'claude,codex,grok' })
+  await becomes(() => server.sources.length, 1)
+  changes({ seq: 8, collection: 'projects', id: 'p-live', op: 'put', data: { id: 'p-live', name: 'Live' }, rev: 1, deleted: false })
+  await becomes(() => rows.get('\u0000last'), { seq: 8, agents: 'claude,codex,grok' })
+  page.stop()
+  const next = await opensWith({}, rows, { seq: 8 })
+  await becomes(() => next.server.sources.length, 1)
+  next.page.stop()
+  assert.deepEqual(next.asked, [['W/"8"', 'claude,codex,grok']])
+  assert.ok(getState().projects.some(({ id }) => id === 'p-live'))
+})
+
+test('a tab from before the update that writes its copy while a new page starts costs that page one full load', async () => {
+  const rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, agents: 'claude,codex,grok' }], ['acct_1', { ...COPY, agents: 'claude,codex,grok' }]])
+  const { asked, server, page } = await opensWith({}, rows, { meanwhile: () => {
+    if (rows.get('acct_1') === COPY) return
+    rows.set('\u0000last', { seq: 7 })
+    rows.set('acct_1', COPY)
+  } })
+  await becomes(() => server.sources.length, 1)
+  await becomes(() => (rows.get('acct_1') as { agents?: string }).agents, 'claude,codex,grok')
+  page.stop()
+  assert.deepEqual(asked, [['W/"7"', 'claude,codex,grok'], [null, null]])
+})
+
+test('when the first load fails, a copy made with another list of agents is neither shown nor followed live', async () => {
+  const project = { collection: 'projects', id: 'p-old-copy', data: { id: 'p-old-copy', name: 'Old copy' }, rev: 1, deleted: false }
+  const opens = async (agents: string) => {
+    const { asked, seen, server, page } = await opensWith({ agents, records: [project] }, undefined, { fails: 2 })
+    await becomes(() => server.sources.length, 1)
+    page.stop()
+    return { asked, seen }
+  }
+  const other = await opens('claude,codex')
+  assert.deepEqual(other.asked, [[null, null], [null, null], [null, null]])
+  assert.deepEqual(other.seen, other.asked.map(() => ({ live: 0, projects: [] })))
+  assert.ok((await opens('claude,codex,grok')).seen.some(({ projects }) => projects.length === 1))
+})
+
 test('a write the server answers 401 for, as it does when the browser session belongs to another account, leaves for the sign-in page', async () => {
   fresh()
   const server = backend({ mutations: 401 })

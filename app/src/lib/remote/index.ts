@@ -161,10 +161,12 @@ let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> =
 let pageAccount: string | null = null
 const PAGE_ACCOUNT = 'x-legan-account'
 const PAGE_AGENTS = 'x-legan-agents'
+const COPY_AGENTS = 'x-legan-copy-agents'
 const knownAgents = AGENT_IDS.join()
 const naming = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
   const headers = new Headers(init.headers)
   headers.set(PAGE_AGENTS, knownAgents)
+  if (headers.has('if-none-match')) headers.set(COPY_AGENTS, knownAgents)
   if (pageAccount) headers.set(PAGE_ACCOUNT, pageAccount)
   return send(url, { ...init, headers })
 }
@@ -225,7 +227,7 @@ export async function startRemote({
   const askSession = () => fetch(`${base}/auth/session`, { headers: { 'x-legan-page-session': 'open' }, credentials: 'same-origin', cache: 'no-store' })
   const asked = askSession()
   const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
-  const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
+  const hinted = indexedDB?.open ? lastSeq(knownAgents, indexedDB) : null
   const snapshot: PrefetchedSnapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
   snapshot.catch(() => {})
   let res: SyncResponse | null = null
@@ -314,7 +316,7 @@ export async function startRemote({
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
 
-  const copy = snapshotCache(account.id, indexedDB, left)
+  const copy = snapshotCache(account.id, knownAgents, indexedDB, left)
   let keeper: Keeper | null = null
   let keeping: Promise<unknown> | null = null
   const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {

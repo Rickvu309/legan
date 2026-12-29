@@ -3,6 +3,7 @@ import type { MaybeIndexedDB } from './device.ts'
 
 export interface CachedSnapshot {
   seq: number
+  agents?: string
   [field: string]: unknown
 }
 
@@ -12,7 +13,7 @@ export interface SnapshotCache {
   clear(): Promise<void>
 }
 
-export function snapshotCache(key: string | null | undefined, indexedDB: MaybeIndexedDB = globalThis.indexedDB, left: () => boolean = () => false): SnapshotCache | null {
+export function snapshotCache(key: string | null | undefined, agents: string, indexedDB: MaybeIndexedDB = globalThis.indexedDB, left: () => boolean = () => false): SnapshotCache | null {
   if (!key || !indexedDB?.open) return null
   let db: Promise<IDBDatabase> | null = null
   const connect = () => (db ??= openSnapshots(indexedDB).catch((error: unknown) => {
@@ -24,13 +25,16 @@ export function snapshotCache(key: string | null | undefined, indexedDB: MaybeIn
     return s.delete(key)
   }))
   return {
-    read: async () => ((await runSnapshots<CachedSnapshot | undefined>(await connect(), 'readonly', s => s.get(key))) ?? null),
+    async read() {
+      const kept = await runSnapshots<CachedSnapshot | undefined>(await connect(), 'readonly', s => s.get(key))
+      return kept?.agents === agents ? kept : null
+    },
     async write(snap) {
       const open = await connect()
       if (left()) return
       await runSnapshots(open, 'readwrite', s => {
-        s.put({ seq: snap.seq }, LAST)
-        return s.put(snap, key)
+        s.put({ seq: snap.seq, agents }, LAST)
+        return s.put({ ...snap, agents }, key)
       })
       if (left()) await clear()
     },
@@ -38,13 +42,13 @@ export function snapshotCache(key: string | null | undefined, indexedDB: MaybeIn
   }
 }
 
-export async function lastSeq(indexedDB: MaybeIndexedDB = globalThis.indexedDB): Promise<number> {
+export async function lastSeq(agents: string, indexedDB: MaybeIndexedDB = globalThis.indexedDB): Promise<number> {
   if (!indexedDB?.open) return 0
   try {
     const db = await openSnapshots(indexedDB)
-    const last = await runSnapshots<{ seq?: unknown } | undefined>(db, 'readonly', s => s.get(LAST))
+    const last = await runSnapshots<{ seq?: unknown; agents?: unknown } | undefined>(db, 'readonly', s => s.get(LAST))
     db.close()
-    return Number.isSafeInteger(last?.seq) && typeof last?.seq === 'number' && last.seq > 0 ? last.seq : 0
+    return last?.agents === agents && Number.isSafeInteger(last?.seq) && typeof last?.seq === 'number' && last.seq > 0 ? last.seq : 0
   } catch {
     return 0
   }
