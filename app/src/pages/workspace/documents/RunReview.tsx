@@ -306,6 +306,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     },
     lead: span?.before && !(kept && entries && !steps.length) && <p className="ws-review-lead"><span className="ds-changes-mark" aria-hidden="true" /><span className="ws-review-lead-text"><span className="ws-review-lead-wide">{kept ? `How Legan’s version ${span.after.n} differs from the current text` : `What Legan changed since version ${span.before.n}`}</span><span className="ws-review-lead-narrow">{kept ? `How Legan’s version ${span.after.n} differs` : `Changed since version ${span.before.n}`}</span></span></p>,
     kept,
+    pictureVersion: span?.kept && ready && !local && doc ? { documentId: doc.id, version: span.after.n } : undefined,
     shows: kept && ready ? changes.afterContent : null,
     use: canUse ? use : null,
     layer: ready && <ReviewLayer col={col} deck={deck} steps={steps} at={at} onGo={go} />,

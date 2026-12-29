@@ -43,7 +43,9 @@ registerIcons({
   fileDownload: '<svg viewBox="0 0 14 14"><g fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M7 2.25v7M4.25 6.5 7 9.25 9.75 6.5M2.25 9.25v1.5c0 .55.45 1 1 1h7.5c.55 0 1-.45 1-1v-1.5"/></g></svg>',
 })
 
-export const fileHref = (fileId: FileId, entry?: string): string | null => fileId && !available('localFiles') ? api().files.downloadUrl(fileId, entry) : null
+type FileSource = Parameters<ReturnType<typeof api>['files']['downloadUrl']>[1]
+
+export const fileHref = (fileId: FileId, source?: FileSource): string | null => fileId && !available('localFiles') ? api().files.downloadUrl(fileId, source) : null
 
 export function downloadFile({ fileId, name }: { fileId?: FileId; name: string }): void {
   const href = fileHref(fileId)
