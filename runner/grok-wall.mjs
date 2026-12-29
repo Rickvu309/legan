@@ -1,8 +1,8 @@
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
-import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
-import { everyBuildReads, grokHomes, holds, landing, real } from './reach.mjs'
+import { everyBuildReads, grokFile, grokHomes, holds, landing, real } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
 
 const SHOWN_ON_MAC = false
@@ -20,8 +20,6 @@ const NOT_STARTED = 'Legan works with Grok Build only inside the safety sandbox 
 
 const problem = (error, reason) => Object.assign(new Error(error), { reason })
 const PLACES = ['HOME', 'TMPDIR', 'GROK_HOME', 'GROK_AUTH_PATH']
-const isProgram = path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
-const whole = (file, path = process.env.PATH ?? '') => file.includes('/') ? [resolve(file)].find(isProgram) ?? null : path.split(delimiter).filter(Boolean).map(folder => join(folder, file)).find(isProgram) ?? null
 
 const COMPANY = '/etc/grok'
 const entries = folder => { try { return readdirSync(folder).map(name => join(folder, name)) } catch { return [] } }
@@ -58,7 +56,7 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   if (standIn !== undefined && (own.length || !env.GROK_AUTH_PATH || !madeUp(env.GROK_AUTH_PATH))) throw new Error('A stand-in is only for a check with a made-up sign-in in a temporary home.')
   if (standIn === undefined && env.XAI_API_KEY) throw problem('Legan uses Grok Build only with a grok.com account, so the work didn’t start. Choose an account that is signed in with grok.com, or another agent.', 'sandbox_unavailable')
   const ports = standIn === undefined ? own : [standIn]
-  const program = whole(file)
+  const program = grokFile(file)
   if (!program) throw new Error('Couldn’t start Grok Build: it isn’t installed on this computer in a way Legan can start.')
   if (!MADE.every(name => existsSync(join(home, name)))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
   if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')

@@ -141,7 +141,7 @@ function Address({ email }: { email: string }) {
 }
 
 export function CodeStep({
-  email = '', code = '', error = '', status = '', busy = false, focus = 0, wait = 0, resending = false,
+  email = '', code = '', error = '', retryCode = false, status = '', busy = false, focus = 0, wait = 0, resending = false,
   onCodeChange, onSubmit, onResend, onChangeEmail,
 }: CodeProps) {
   const ref = useFocus(focus, true)
@@ -179,7 +179,7 @@ export function CodeStep({
           ))}
         </div>
         {error && <Text as="p" size="sm" tone="error" role="alert" id="code-error">{error}</Text>}
-        {code.length === 6 && !error && <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Checking…' : 'Continue'}</Button>}
+        {code.length === 6 && (!error || retryCode) && <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Checking…' : 'Continue'}</Button>}
         <Button kind="ghost" id="resend" onClick={onResend} disabled={busy || wait > 0} loading={resending}>{resendLabel}</Button>
         <Text as="p" size="xs" tone="muted" role="status" id="code-status">{status}</Text>
       </Stack>

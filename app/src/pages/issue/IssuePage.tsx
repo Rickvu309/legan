@@ -636,11 +636,12 @@ function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }: Build
   const menu = usePopover()
   const { shown, model, offered, rows, needsSetup } = runTarget.buildMenu(agent, value)
   const ready = shown.includes(agent)
-  const name = !ready ? 'No agent ready' : offered || !knowsAgent(agent) ? model.label : `${AGENTS[agent].label} default`
+  const unready = runTarget.away === agent ? `${AGENTS[agent].label} not ready` : null
+  const name = !ready ? 'No agent ready' : unready ?? (offered || !knowsAgent(agent) ? model.label : `${AGENTS[agent].label} default`)
   const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
   const setup: MenuItem = { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer!() : () => navigate(COMPUTER_LINK) }
   const items: MenuItem[] = shown.length ? [...usesHeader(runTarget.uses), ...shown.flatMap(id => [
-    { header: AGENTS[id].label },
+    { header: id === runTarget.away ? `${AGENTS[id].label}, not ready` : AGENTS[id].label },
     ...rows(id).map(m => ({
       id: `${id}-${m.value}`, label: m.label, disabled: !knowsAgent(id), iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: agent === id && model.value === m.value,
       onSelect: () => onPick(id, m.value),
@@ -652,7 +653,7 @@ function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }: Build
         <Button ref={menu.ref} kind="ghost" size="sm" icon={ready ? undefined : 'asModel'} className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
           aria-label={`Build model: ${name}`} onClick={menu.toggle}>
           {ready && <ModelLogo model={offered ? model.value : undefined} agent={agent} />}
-          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value, agent) ?? model.label : AGENTS[agent].label}</span>}
+          {!iconOnly && <span className="iss-model-name">{!ready || unready ? name : offered ? modelShortName(model.value, agent) ?? model.label : AGENTS[agent].label}</span>}
           {!iconOnly && <Icon name="chevronDown" className="iss-model-caret" />}
         </Button>
       </Tooltip>

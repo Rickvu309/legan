@@ -3,12 +3,16 @@ import { DocsContainer } from '@storybook/addon-docs/blocks'
 import { create } from 'storybook/theming'
 import settings from 'virtual:legan-themes'
 import { addons } from 'storybook/preview-api'
+import { expect } from 'storybook/test'
 import { CURRENT_STORY_WAS_SET, GLOBALS_UPDATED, SET_GLOBALS } from 'storybook/internal/core-events'
 import './preview.css'
 import { DesignSystemProvider, OverlayHost } from '../src/design-system'
 import { PartDocs } from './PartDocs.jsx'
 import { demo as rows } from '../src/data/demo.ts'
 import { seed } from '../src/data/seed.ts'
+import { toBeVisible } from './visible.mjs'
+
+expect.extend({ toBeVisible })
 
 const demo = { ...seed(), ...rows.seeded.data() }
 const themes = { light: create(settings.light), dark: create(settings.dark) }

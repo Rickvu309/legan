@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
 import { UNREACHED } from './grok-door.mjs'
 import { keep, resolveCommand } from './launch.mjs'
 import { grokLimits, limitFields, limitOf } from './limits.mjs'
-import { grokSignIn, openEnv } from './reach.mjs'
+import { grokFile, grokSignIn, openEnv } from './reach.mjs'
 import { newer } from './update.mjs'
 
 export const OLDEST_GROK = '1.0.121'
@@ -83,9 +83,14 @@ export async function grokSettled(ms = SETTLE_MS) {
   if (checks.size) await within(ms, null, Promise.all(checks.keys()))
 }
 
-const programOf = file => file.includes('/') ? existsSync(file) && file : (process.env.PATH ?? '').split(delimiter).filter(Boolean).map(dir => join(dir, file)).find(path => existsSync(path))
+export function grokProgram(command) {
+  if (process.platform === 'win32') return resolveCommand(command)
+  const file = grokFile(command)
+  return file && { file, prefix: [] }
+}
 
-export const grokThere = command => { try { return !!programOf(resolveCommand(command).file) } catch { return false } }
+export const grokThere = command => { try { return !!grokProgram(command) } catch { return false } }
+export const GROK_MISSING = { reason: 'agent_missing', error: 'Grok Build is not installed on this computer.' }
 
 function stampOf(path) {
   const { dev, ino, size, mtimeNs } = statSync(path, { bigint: true })
@@ -106,7 +111,7 @@ export function grokStamp(command) {
 }
 
 function programStamp(command) {
-  try { return stampOf(programOf(resolveCommand(command).file)) } catch { return null }
+  try { return stampOf(grokProgram(command).file) } catch { return null }
 }
 
 async function saidBy(command, args, scratch, { use, renews = ONLY_ENDED, ...alone }) {
@@ -114,8 +119,8 @@ async function saidBy(command, args, scratch, { use, renews = ONLY_ENDED, ...alo
   const key = JSON.stringify([command, args, scratch, grokSignIn(), renews, use?.kind])
   const known = running.get(key)
   if (known) return known
-  const found = resolveCommand(command)
-  if (!found || !programOf(found.file)) return null
+  const found = grokProgram(command)
+  if (!found) return null
   const { ended, leave } = keep({ file: found.file, args: [...found.prefix, ...args], cwd: grokEmptyFolder(scratch), env: { ...grokCheckEnv(scratch), ...renews }, use, alone, clears: use && grokTraces(scratch) })
   const said = ended.finally(() => { running.delete(key); checks.delete(said) })
   running.set(key, said)

@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { ASKS_LITTLE, GROK_GREETING, LAST_MS, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokState, grokTraces, grokUse } from './grok-account.mjs'
+import { ASKS_LITTLE, GROK_GREETING, LAST_MS, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokProgram, grokState, grokTraces, grokUse } from './grok-account.mjs'
 import { isBusy, layIn } from './in-use.mjs'
 import { startKept } from './launch.mjs'
 
@@ -132,7 +132,8 @@ async function ask({ command, scratch, seal, signal, limitMs, againMs, lastMs, s
     child.stdin.end()
   })()
   try {
-    launched = grokLeaves() ? null : startKept(command, ['agent', 'stdio'], { onKept: () => { began = performance.now() }, cwd, env: streamEnv(receiver, scratch), use: grokUse('ask', limitMs), clears: grokTraces(scratch) })
+    const program = grokLeaves() ? null : grokProgram(command)
+    launched = program && startKept(program.file, [...program.prefix, 'agent', 'stdio'], { onKept: () => { began = performance.now() }, cwd, env: streamEnv(receiver, scratch), use: grokUse('ask', limitMs), clears: grokTraces(scratch) })
     if (!launched) return { state: 'unclear' }
     const { child, closed } = launched
     const answers = new Map()

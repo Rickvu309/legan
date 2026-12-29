@@ -1,4 +1,4 @@
-import { closeSync, existsSync, mkdirSync, openSync, readSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, closeSync, constants, existsSync, mkdirSync, openSync, readSync, readdirSync, readlinkSync, realpathSync, statSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { OWN_KEY, SHARED_KEY } from './account-keys.mjs'
@@ -96,10 +96,11 @@ export function toolFolders(added = []) {
   return [...new Set(places.filter(mayOpen))]
 }
 
-export function programFile(command) {
-  const places = isAbsolute(command) ? [command] : [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), join(homedir(), '.local/bin')].map(folder => join(folder, command))
-  return places.map(real).find(Boolean)
-}
+const placesOf = (command, own = ['.local/bin']) => isAbsolute(command) ? [command] : [...(process.env.PATH ?? '').split(delimiter).filter(Boolean), ...own.map(folder => join(homedir(), folder))].map(folder => join(folder, command))
+export const programFile = command => placesOf(command).map(real).find(Boolean)
+const GROK_PLACES = ['.local/bin', '.grok/bin']
+const canStart = path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
+export const grokFile = command => placesOf(command.includes('/') ? resolve(command) : command, GROK_PLACES).map(real).find(path => path && canStart(path)) ?? null
 
 export function installOf(command) {
   const file = programFile(command)

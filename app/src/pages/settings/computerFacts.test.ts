@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { whenAble } from '../../lib/testing/whenAble.test.ts'
+import * as facts from './computerFacts.ts'
 import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
@@ -290,4 +292,10 @@ test('the computer list names the computer whose Grok Build sign-in needs attent
   const why = (whose: NonNullable<AgentAccount['whose']>) => unusedSignIn(here, 'grok', [{ ...own, whose }])?.why
   assert.equal(why('team'), 'Grok Build on Laptop is signed in as a team or an organization. Legan doesn’t support that yet. Sign in there with your own account, or choose another agent.')
   assert.equal(why('unclear'), 'Legan can’t tell if Grok Build on Laptop is signed in with your own account, or as a team or an organization. Sign in there again with your own account, or choose another agent.')
+})
+
+test('adding a computer names the agents available to install', () => {
+  whenAble('documents', () => facts.installAdvice(),
+    'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.',
+    'Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
 })

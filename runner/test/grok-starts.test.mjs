@@ -58,8 +58,8 @@ function isLook({ folder, holds, home, own, trust, asked, ...start }, legans) {
 }
 
 test('outside the sandbox Grok Build only tells its version, its models and its account, and what is on the list', UNIX, async t => {
-  const { dir, home, commands, start, run } = await withGrok(t)
-  const { program, starts, renew } = watched(dir, commands.grok)
+  const { dir, home, commands, program: installed, start, run } = await withGrok(t)
+  const { program, starts, renew } = watched(dir, installed.file)
   commands.grok = program
   withEnv(t, { GROK_FOLDER_TRUST: '0' })
   start({ wall: marked })

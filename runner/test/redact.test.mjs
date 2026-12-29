@@ -476,3 +476,27 @@ test('an error that a person sees hides the keys that Legan knows, and a very lo
   assert.ok(performance.now() - started < MOMENT_MS)
   for (let into = 0; into <= OWN.length + 6; into++) assert.doesNotMatch(shownError(`${'y '.repeat(2000 - 3)}${'z'.repeat(into)} key=${OWN} ${'y '.repeat(900)}`), /made|9f3a|Zq7/)
 })
+
+const upTo = size => 'ordinary words '.repeat(size / 15 + 1).slice(0, size)
+const ofLength = (start, length) => `${start}${mixed(length / 4 + 1)}`.slice(0, length)
+for (const length of [3999, 4000, 4001, LONG]) for (const [name, key, secrets] of [
+  ['of a known form', ofLength('sk-', length), []],
+  ['that Legan knows', ofLength('device ', length), [ofLength('device ', length)]],
+  ['after Bearer', ofLength(HEAD, length), []],
+]) test(`an error that a person sees says where a key ${name} of ${length} characters stood`, () => {
+  const lead = name === 'after Bearer' ? 'Bearer ' : ''
+  for (const [before, after] of [['', ''], ['It failed: ', ''], ['', ' was refused.'], ['It failed: ', ' was refused.']]) assert.equal(shownError(`${before}${lead}${key}${after}`, { secrets }), `${before}${lead}${MARK}${after}`)
+})
+
+test('an error that a person sees says that a key stood where a long text is cut, and shows no half of a word', () => {
+  const known = 'open the made-up door'
+  assert.equal(shownError(`${upTo(3975)}${known} ${upTo(900)}`, { secrets: [known] }), `${upTo(3975)}${MARK} ordinary …`)
+  assert.equal(shownError(`${upTo(3960)}x-${ofLength('sk-', 900)}/${'z'.repeat(900)}`), `${upTo(3960)}${MARK}…`)
+  assert.equal(shownError(`${upTo(3960)}'/srv/made up/${ofLength('sk-', 900)}/${'z'.repeat(900)}`), `${upTo(3960)}'[path]…`)
+})
+
+test('an error that a person sees and that holds no key is cut after a whole word', () => {
+  assert.equal(shownError(`${upTo(3990)}${'z'.repeat(900)}`), `${upTo(3990)}…`)
+  assert.equal(shownError(upTo(3999)), upTo(3999))
+  assert.equal(shownError(upTo(4000)), upTo(4000))
+})

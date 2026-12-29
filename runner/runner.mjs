@@ -750,7 +750,7 @@ export function createRunner({
       const { problem, kept: found } = await run.checked
       kept = found
       if (lifetime.signal.aborted) return
-      if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
+      if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'agent_missing' ? problem : problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
@@ -796,7 +796,7 @@ export function createRunner({
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-        outer = await wall({ file: commands[run.agent], args: given, env, ...reach.place, onSignInEnded() { ended = true; hearEnded() } })
+        outer = await wall({ args: given, env, ...reach.place, onSignInEnded() { ended = true; hearEnded() } })
         if (!going()) return drop()
       }
       const start = outer?.start ?? { file: commands[run.agent], args: given, cwd: run.cwd, env }

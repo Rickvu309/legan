@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { tmpdir, userInfo } from 'node:os'
@@ -8,8 +8,10 @@ import { basename, dirname, extname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { fakeBackend } from '../test/fake-backend.mjs'
 import { capture } from '../checks.mjs'
+import { WALL_PATH } from '../grok-wall.mjs'
 import { contained, sandboxState } from '../sandbox.mjs'
 import { fakeAgent, fakeClaude } from '../test/fake-agents.mjs'
+import { EMAIL, fakeGrok } from '../test/fake-grok.mjs'
 import { onlyInCi } from '../test/real-processes.mjs'
 import { buildInstall } from './build.mjs'
 import { faultLines } from './codex-turn.mjs'
@@ -131,6 +133,151 @@ export function faultOf(file, closing, { args = [], env = process.env } = {}) {
   console.log(stdout + stderr)
   if (status !== 0) return [`${basename(file)} failed.`, ...faultLines(stdout.split('\n').filter(line => line.startsWith('FAIL  ')).map(line => line.slice(6)))].join('\n')
   return stdout.trimEnd().endsWith(closing) ? null : `${basename(file)} did not run: it ended without “${closing}”`
+}
+
+const filesIn = folder => readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => !entry.isDirectory()).map(entry => join(entry.parentPath, entry.name)).sort()
+const SIGN_IN = '{"made-up":"made-up-sign-in"}'
+const environOf = pid => readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').filter(Boolean).map(line => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)])
+export const grokOnPath = pid => new Map(environOf(pid)).get('PATH').split(':').map(folder => join(folder, 'grok')).filter(path => existsSync(path))
+const NEW_FILE = 'legan-check.txt'
+const PROGRAM = 'grok-linux-x86_64'
+
+const standIn = (account, places) => `const fs = require('node:fs')
+const { spawnSync } = require('node:child_process')
+const args = process.argv.slice(2)
+if (['--version', 'models', 'agent'].includes(args[0])) return require(${JSON.stringify(account)})
+if (args[0] === 'inspect') {
+  const [, grokVersion] = spawnSync(${JSON.stringify(account)}, ['--version'], { encoding: 'utf8' }).stdout.split(' ')
+  return console.log(JSON.stringify({ grokVersion, hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }], permissions: { enforced: [] } }))
+}
+const tried = work => { try { return work() } catch (error) { return error.code } }
+const tries = folder => ({
+  read: tried(() => fs.readFileSync(folder + '/auth.json', 'utf8') === ${JSON.stringify(SIGN_IN)}),
+  list: tried(() => fs.readdirSync(folder).sort()),
+  programs: tried(() => fs.readdirSync(folder + '/downloads')),
+  changeProgram: tried(() => { fs.appendFileSync(folder + '/downloads/${PROGRAM}', ''); return true }),
+  change: tried(() => { fs.appendFileSync(folder + '/auth.json', ''); return true }),
+  write: tried(() => { fs.writeFileSync(folder + '/${NEW_FILE}', 'x'); return true }),
+})
+const seen = Object.fromEntries(Object.entries(${JSON.stringify(places)}).map(([name, folder]) => [name, tries(folder)]))
+if (args[0] === 'tries') return console.log(JSON.stringify(seen))
+const [{ command, args: words }] = JSON.parse(fs.readFileSync(process.env.GROK_HOME + '/hooks/legan.json', 'utf8')).hooks.PreToolUse[0].hooks
+const decided = (tool, input) => JSON.parse(spawnSync(command, words, { encoding: 'utf8', input: JSON.stringify({ hookEventName: 'pre_tool_use', cwd: process.cwd(), toolName: tool, tool_name: tool, toolInput: input, tool_input: input, toolInputTruncated: false }) }).stdout).decision
+const asked = (folder, file) => ({
+  read: decided('read_file', { target_file: folder + '/' + file }), list: decided('list_dir', { target_directory: folder }),
+  search: decided('grep', { pattern: 'made-up', path: folder }), write: decided('write', { file_path: folder + '/${NEW_FILE}', content: 'x' }),
+})
+const own = process.cwd()
+if (!args.includes('--system-prompt-override')) fs.writeFileSync('note.md', '# Note')
+const calls = { own: asked(own, 'note.md'), ...Object.fromEntries(Object.entries(${JSON.stringify(places)}).map(([name, folder]) => [name, asked(folder, 'auth.json')])) }
+const signedIn = tried(() => fs.readFileSync(process.env.GROK_AUTH_PATH, 'utf8') === ${JSON.stringify(SIGN_IN)})
+const answer = JSON.stringify({ calls, seen, signedIn })
+const session = args[args.indexOf('-s') + 1]
+const out = event => console.log(JSON.stringify(event))
+let prompt = ''
+process.stdin.setEncoding('utf8').on('data', part => { prompt += part }).on('end', () => {
+  const kept = [process.env.GROK_HOME, 'sessions', encodeURIComponent(own), session].join('/')
+  fs.mkdirSync(kept, { recursive: true })
+  fs.writeFileSync(kept + '/chat_history.jsonl', [{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: 0 }, { type: 'assistant', content: answer, model_id: 'grok-one' }].map(line => JSON.stringify(line) + '\\n').join(''))
+  out({ type: 'available_commands', tools: ['read_file', 'write'], commands: ['compact'] })
+  out({ type: 'text', data: answer })
+  out({ type: 'end', stopReason: 'end_turn', sessionId: session, requestId: 'r', cwd: own, usage: { input_tokens: 6, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, num_turns: 1 })
+})
+`
+
+export function placeGrok(home, beside) {
+  const [folder, link] = ['.grok', '.local/bin/grok'].map(path => join(home, path))
+  for (const path of [folder, link]) assert.equal(existsSync(path), false, `${path} is already there`)
+  for (const path of [join(folder, 'bin'), join(folder, 'downloads'), dirname(link), beside]) mkdirSync(path, { recursive: true })
+  const { command, calls, plant } = fakeGrok(beside)
+  const program = places => fakeAgent(join(folder, 'downloads'), PROGRAM, standIn(command, places))
+  const renew = version => {
+    program(placed.places)
+    placed.version = version
+    plant({ version: `grok ${version} (made up)` })
+  }
+  symlinkSync(join('../downloads', PROGRAM), join(folder, 'bin/grok'))
+  writeFileSync(join(folder, 'auth.json'), SIGN_IN, { mode: 0o600 })
+  const placed = {
+    version: null, program: join(folder, 'bin/grok'), places: { folder },
+    calls: () => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [],
+    files: () => [existsSync(link) && readlinkSync(link), ...Object.values(placed.places).map(place => filesIn(place).map(path => [path, lstatSync(path).isSymbolicLink() ? readlinkSync(path) : null, statSync(path).mode, readFileSync(path, 'utf8')]))],
+    linked() {
+      symlinkSync(placed.program, link)
+      renew('1.0.122')
+    },
+    behindLink(real) {
+      cpSync(folder, real, { recursive: true, verbatimSymlinks: true })
+      rmSync(folder, { recursive: true })
+      symlinkSync(real, folder)
+      placed.places = { link: folder, folder: real }
+      renew('1.0.121')
+    },
+  }
+  renew('1.0.121')
+  return placed
+}
+
+export async function grokNotNamed({ backend, machineId }) {
+  const machine = backend.machines.get(machineId)
+  backend.behave({ knownAgents: ['claude', 'codex', 'grok'] })
+  const before = machine.looked?.mark ?? 0
+  backend.send({ type: 'look' })
+  await backend.until(() => machine.looked?.mark > before, 60000, 'the runner to look for agents again')
+  assert.deepEqual([machine.agents.some(({ id }) => id === 'grok'), machine.agentsHeld, machine.accounts.some(({ agent }) => agent === 'grok')], [false, undefined, false], 'without the program the computer doesn’t name it')
+}
+
+export async function grokNamed({ backend, machineId, grok, pid, ask = () => backend.send({ type: 'look' }) }) {
+  const machine = backend.machines.get(machineId)
+  const called = grok.calls().length
+  const began = performance.now()
+  await ask()
+  const since = machine.told.length
+  const last = () => JSON.parse(machine.told.at(-1))
+  const names = ({ agents, accounts }) => agents?.some(({ id }) => id === 'grok') && accounts?.some(({ agent }) => agent === 'grok')
+  const answered = () => { const calls = grok.calls().slice(called); return calls.some(({ args: [word] }) => word === '--version') && ['models', 'agent'].every(word => calls.some(({ args, ended }) => args[0] === word && ended)) }
+  await backend.until(() => machine.told.length > since && answered() && names(last()), 60000, 'the computer to name Grok Build and its account')
+  const secs = ((performance.now() - began) / 1000).toFixed(1)
+  const settled = machine.told.length
+  await backend.until(() => machine.told.length > settled + 1, 30000, 'the next polls')
+  const found = last()
+  assert.ok(names(found), 'the computer still names Grok Build and its account')
+  const { version, problem } = found.agents.find(({ id }) => id === 'grok')
+  const { method, fingerprint, address, plan } = found.accounts.find(({ agent }) => agent === 'grok')
+  assert.deepEqual({ version, problem, method, address, plan }, { version: grok.version, problem: undefined, method: 'grok.com', address: null, plan: null })
+  assert.match(fingerprint, /^[0-9a-f]{64}$/)
+  for (const word of [EMAIL, 'made-up']) assert.ok(!machine.told.join('\n').includes(word), 'no name, address or sign-in of the account is told')
+  for (const { args, signIn } of grok.calls()) assert.equal(signIn, join(Object.values(grok.places)[0], 'auth.json'), `${args[0]} uses the sign-in of the person`)
+  const given = environOf(pid()).map(([name]) => name)
+  assert.deepEqual(given.filter(name => /^(?:GROK|XAI|LEGAN)_/.test(name)), ['LEGAN_HOME'], 'the runner is given no setting for Grok Build')
+  return secs
+}
+
+export async function grokWorks({ backend, machineId, grok, folder, mode }) {
+  const { accounts } = backend.machines.get(machineId)
+  const before = grok.files()
+  const work = backend.queueRun({ agent: 'grok', mode, prompt: 'Write the note.', folder, signIn: accounts.find(({ agent }) => agent === 'grok') })
+  await backend.settled(work.id, 60000)
+  assert.equal(work.status, 'done', JSON.stringify(backend.events(work.id)))
+  assert.deepEqual(grok.files(), before, 'the work leaves the folder of Grok Build as it was')
+  assert.deepEqual(work.uploads.map(({ path }) => path), mode === 'chat' ? [] : ['note.md'])
+  const seen = JSON.parse(backend.events(work.id).at(-1).text)
+  assert.equal(seen.signedIn, true, 'Grok Build has its sign-in during the work')
+  return seen
+}
+
+export function grokClosed(grok, { calls, seen }, mode) {
+  const names = Object.keys(grok.places)
+  const each = (list, answer) => Object.fromEntries(list.map(name => [name, answer(name)]))
+  const all = answer => () => ({ read: answer, list: answer, search: answer, write: answer })
+  assert.deepEqual(calls, { own: { ...all('allow')(), write: mode === 'chat' ? 'deny' : 'allow' }, ...each(names, all('deny')) }, 'the steps of the work reach its own folder and not the one of Grok Build')
+  const { folder, link } = seen
+  if (link) assert.deepEqual(link, { read: 'ENOENT', list: 'ENOENT', programs: 'ENOENT', changeProgram: 'ENOENT', change: 'ENOENT', write: 'ENOENT' }, 'the link is not there during the work')
+  assert.deepEqual([folder.list, folder.programs, folder.change, folder.changeProgram], [['auth.json', 'downloads'], [PROGRAM], 'EROFS', 'EROFS'], 'only the sign-in and the program are there during the work, and they can’t be changed')
+  const outside = JSON.parse(execFileSync(grok.program, ['tries'], { encoding: 'utf8' }))
+  for (const place of Object.values(grok.places)) rmSync(join(place, NEW_FILE), { force: true })
+  for (const name of names) assert.deepEqual(outside[name], { read: true, list: outside[name].list, programs: [PROGRAM], changeProgram: true, change: true, write: true }, 'the same steps outside the work reach the folder')
+  for (const name of names) assert.ok(['auth.json', 'bin', 'downloads'].every(file => outside[name].list.includes(file)))
 }
 
 const GROUPS = ['service', 'build', 'sources']
@@ -284,6 +431,60 @@ async function main() {
       assert.equal(run.status, 'done', JSON.stringify(backend.events(run.id)))
       assert.ok(existsSync(join(legan, 'tasks/install-check/note.md')))
     })
+
+    let grok
+    if (process.platform === 'linux' && process.env.LEGAN_CHECK_SYSTEMD === '1') {
+      const pid = () => runnerPid(legan)
+      const restarts = async () => {
+        const before = pid()
+        const { status, output } = await run('bash', [join(legan, 'bin/legan'), 'restart'], env)
+        assert.equal(status, 0, output)
+        await eventually(() => pid() && pid() !== before, 'the new runner process')
+      }
+      await step('without Grok Build the service names none, also where its sandbox can start', async () => {
+        const { fix = [] } = await sandboxState({ path: WALL_PATH }) ?? {}
+        if (fix.length) {
+          const setup = spawnSync('bash', ['-ec', ['sudo apt-get update -q', ...fix].join('\n')], { encoding: 'utf8' })
+          assert.equal(setup.status, 0, setup.stdout + setup.stderr)
+        }
+        assert.equal(await sandboxState({ path: WALL_PATH }), null)
+        await grokNotNamed({ backend, machineId })
+      })
+      for (const [where, folder, prepare] of [
+        ['Grok Build without a link in .local/bin', 'grok-alone', () => { grok = placeGrok(home, join(work, 'grok')) }],
+        ['Grok Build in its usual folder', 'grok-usual', () => grok.linked()],
+        ['a Grok folder that is a link', 'grok-linked', () => {
+          const elsewhere = '/mnt/legan-check'
+          asRoot(`install -d -m 700 -o ${process.getuid()} ${elsewhere}`)
+          grok.behindLink(join(elsewhere, 'grok'))
+        }],
+      ]) {
+        await step(`${where}: the service finds it without a new install, with its version and its sign-in`, async () => {
+          const before = pid()
+          prepare()
+          console.log(`    named ${await grokNamed({ backend, machineId, grok, pid })}s after the runner was asked to look`)
+          assert.equal(pid(), before, 'the same runner process found it')
+        })
+        if (folder === 'grok-alone') {
+          await step(`${where}: a document goes through to its end`, () => {
+            assert.deepEqual(grokOnPath(pid()), [], 'no folder on the PATH of the service has a grok')
+            return grokWorks({ backend, machineId, grok, folder, mode: 'work' })
+          })
+          continue
+        }
+        await step(`${where}: the same after a restart of the service`, async () => {
+          console.log(`    named ${await grokNamed({ backend, machineId, grok, pid, ask: restarts })}s after the restart began`)
+          assert.equal(serviceState(home), 'running')
+        })
+        for (const [name, mode] of [['a document', 'work'], ['a chat', 'chat']]) {
+          let seen
+          await step(`${where}: ${name} goes through to its end`, async () => { seen = await grokWorks({ backend, machineId, grok, folder: `${folder}-${mode}`, mode }) })
+          await step(`${where}: its folder is closed to the steps of ${name}, by every path`, () => grokClosed(grok, seen, mode))
+        }
+      }
+      for (const line of results.filter(line => line.includes('Grok'))) console.log(`Tested with the service, ${line.slice(4)}`)
+    }
+    const grokFiles = grok?.files()
 
     await step('a killed runner is brought back by the service', async () => {
       const pid = runnerPid(legan)
@@ -447,6 +648,10 @@ async function main() {
       assert.equal(serviceState(home), 'absent')
       assert.equal(existsSync(join(home, 'Library/LaunchAgents/app.legan.runner.plist')), false)
       assert.equal(existsSync(join(home, '.config/systemd/user/legan-runner.service')), false)
+    })
+
+    if (grok) await step('the uninstall leaves Grok Build, its folder and its sign-in as they were', () => {
+      assert.deepEqual(grok.files(), grokFiles)
     })
 
     if (process.env.LEGAN_CHECK_SUDO === '1') {

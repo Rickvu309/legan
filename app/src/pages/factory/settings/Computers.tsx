@@ -32,7 +32,7 @@ export function Computers({ project, computer }: { project: Project; computer: s
   const mayBuild = useBuildAnswer()
   const at = useMemo((): ComputersAt => ({
     mayBuild, list: computersPath(project.id), one: id => computersPath(project.id, id), show, may: MAY, add: 'primary',
-    defaults: { title: 'Defaults', description: 'Used for new work unless you choose another setup.' }, says: SAYS, ready: id => <Ready project={project.id} computer={id} />,
+    defaults: { title: 'Defaults', description: 'Used for new work unless you choose another setup.' }, says: SAYS, ready: id => <Ready project={project.id} computer={id} mayBuild={mayBuild} />,
     sub: { list: 'These computers are yours. You can use them in every project.', one: 'This computer is yours. You can use it in every project.' },
   }), [project.id, show, mayBuild])
   useEffect(() => {

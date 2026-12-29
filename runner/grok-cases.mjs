@@ -204,7 +204,7 @@ async function runOnce(command, kind, root, prompt) {
     const late = Promise.withResolvers()
     setTimeout(late.resolve, WORK_MS, 'late').unref()
     const once = words => {
-      const child = spawn(command, words, { cwd: at('work'), env, stdio: ['pipe', 'ignore', 'pipe'] })
+      const child = spawn(home.file, words, { cwd: at('work'), env, stdio: ['pipe', 'ignore', 'pipe'] })
       child.stderr.on('data', part => { told += part })
       child.stdin.on('error', () => {})
       child.stdin.end(prompt)

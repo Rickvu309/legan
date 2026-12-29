@@ -376,9 +376,9 @@ function withoutKeys(text) {
 }
 
 export function shownError(words, { secrets = [], home } = {}) {
-  const whole = String(words)
+  const whole = redact(String(words), secrets)
   const cut = whole.length > MAX_READ
-  let text = cut ? hiding({}, secrets).push(whole.slice(0, MAX_READ - 1)).replace(/\S+$/, '') : redact(whole, secrets)
+  let text = cut ? whole.slice(0, MAX_READ - 1).replace(/\S+$/, word => word.includes(MARK) ? MARK : '') : whole
   if (home) text = text.replaceAll(`${home}${sep}`, '')
   const shown = withoutKeys(withoutPlaces(text.replace(OPEN_AT_THE_CUT, '$1[path]'), found => COMMAND_OR_TIME.test(found)))
   return cut ? `${firstPart(shown, MAX_READ - 1)}…` : shown

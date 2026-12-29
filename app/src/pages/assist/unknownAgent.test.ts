@@ -8,7 +8,7 @@ import { waitingOf } from '../../lib/waiting/waiting.ts'
 import { whyOf } from '../../lib/why/why.ts'
 import { modelStill, sentTo } from './pick.ts'
 import { agentsShown, chosenModel, modelRows, needsSetup, onComputer, picksModel, runModel, sentModel, touched } from './runModel.ts'
-import { heldPick, severalOf, toAnswer } from './workTarget.ts'
+import { agentsWith, severalOf, toAnswer } from './workTarget.ts'
 
 const QUILL = 'quill' as AgentId
 const LAPTOP: Computer = {
@@ -44,7 +44,7 @@ test('a pick saved on an issue or in the box for new work is not changed to the 
     assert.equal(runModel({ target, agentIds, pick: { agent: QUILL, model: null } }).agent, QUILL, how)
     assert.equal(runModel({ target, agentIds, issue: { id: 'ADV-1', build } }).model, 'quill-large', how)
     assert.deepEqual(touched(runModel({ target, agentIds, pick: { agent: QUILL, model: null } })), { agent: QUILL, model: null }, how)
-    assert.deepEqual(heldPick({ agent: QUILL }, own, computers, []), { agent: QUILL }, how)
+    assert.equal(agentsWith(workTarget(own, computers), QUILL).includes(QUILL), true, how)
     assert.equal(runModel({ target, agentIds, issue: { id: 'ADV-1' } }).agent, 'claude', how)
   })
 })

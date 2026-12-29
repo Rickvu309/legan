@@ -778,7 +778,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   if (!grew && !stored && liveDeck) setGrew(true)
   const newest = grew ? (slides?.findLast(s => !isPainted(s) || s.ready !== false) ?? slides?.[0])?.id ?? null : null
   const slide = picked ?? newest
-  const setSlide = (next: string) => setPicked(next === newest ? null : next)
+  const lost = !slides?.some(s => s.id === slide)
+  const setSlide = (next: string) => setPicked(next === newest && (!stored || lost) ? null : next)
   const [presenting, setPresenting] = useState(false)
   const [flagged, setFlagged] = useState(false)
   const showHistory = history && !!doc && !prebuiltDeck(doc) && preferences?.history !== false
@@ -860,7 +861,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         {lock.line}
       </>
     )
-    const presenter = presenting && slides && <Presenter slides={slides} start={Math.max(0, slides.findIndex(s => s.id === slide))} onClose={() => setPresenting(false)} />
+    const presenter = presenting && slides && <Presenter slides={slides} start={Math.max(0, slides.findIndex(s => s.id === picked))} onClose={() => setPresenting(false)} />
     if (view === 'reading') {
       return children({
         bodyClassName: '',

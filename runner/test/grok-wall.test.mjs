@@ -2,11 +2,11 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { hash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { connect, createServer as plain } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { HOSTS, onInternet, openGrokDoor, proxyFor } from '../grok-door.mjs'
 import { WALL_PATH, grokWallLines, grokWallProblem, openGrokWall } from '../grok-wall.mjs'
@@ -287,6 +287,37 @@ test('nothing can be added to the home of a run while it runs, whatever its name
   symlinkSync(at('me'), join(home, 'sessions'))
   await assert.rejects(run('return 1'), { reason: 'computer_folder' })
 })
+
+async function onlyTheProgram(t, linked) {
+  const { at, run } = await walled(t)
+  const [own, elsewhere] = ['me/.grok', 'store/grok'].map(at)
+  if (linked) {
+    mkdirSync(at('store'))
+    renameSync(own, elsewhere)
+    symlinkSync(elsewhere, own)
+  }
+  for (const folder of ['me/.grok/bin', 'me/.grok/versions', 'me/.local/bin']) mkdirSync(at(folder), { recursive: true })
+  const file = fakeAgent(at('me/.grok/versions'), 'grok-2', PROGRAM)
+  for (const path of ['me/.grok/versions/grok-1', 'me/.grok/bin/other', 'me/.local/bin/other']) writeFileSync(at(path), path)
+  symlinkSync(file, at('me/.grok/bin/grok'))
+  symlinkSync(at('me/.grok/bin/grok'), at('me/.local/bin/grok'))
+  withEnv(t, { PATH: `/usr/bin:/bin:${at('me/.local/bin')}` })
+  const real = realpathSync(file)
+  const folders = [own, ...(linked ? [elsewhere] : [])]
+  const kept = [...folders.flatMap(folder => ['other.txt', 'versions/grok-1', 'bin/other', 'bin/grok'].map(name => join(folder, name))), at('me/.local/bin/other'), at('me/.local/bin/grok')]
+  assert.deepEqual(kept.map(path => existsSync(path)), kept.map(() => true))
+  const seen = await run(`return { program: process.argv[1], runs: tried(() => { fs.accessSync(${JSON.stringify(real)}, fs.constants.X_OK) }), changes: tried(() => fs.appendFileSync(${JSON.stringify(real)}, 'x')),
+    beside: fs.readdirSync(${JSON.stringify(dirname(real))}), kept: ${JSON.stringify(kept)}.filter(path => fs.existsSync(path)) }`, { file: 'grok' })
+  assert.deepEqual(seen, { program: real, runs: 'yes', changes: 'no', beside: ['grok-2'], kept: [] })
+  const places = [...folders.map(folder => join(folder, 'bin')), dirname(real), at('me/.local/bin')]
+  const before = places.map(place => readdirSync(place))
+  await run(`for (const place of ${JSON.stringify(places)}) tried(() => { fs.mkdirSync(place, { recursive: true }); fs.writeFileSync(place + '/planted', 'x') }); return 1`, { file: 'grok' })
+  assert.deepEqual(places.map(place => readdirSync(place)), before)
+}
+
+test('only the one file of the program is there inside the wall when it lies in the person’s folder of Grok Build', WALL, t => onlyTheProgram(t, false))
+
+test('only the one file of the program is there inside the wall when that folder is a link to a place elsewhere', WALL, t => onlyTheProgram(t, true))
 
 test('a start with a key of the person’s own is refused', WALL, async t => {
   const { env, open } = await walled(t)
