@@ -1282,9 +1282,8 @@ const stored = (saved: Saved) => Object.keys(saved).sort()
 
 test('an address counts the text of every workspace of the person, without its words, and a logout takes all of it along', async () => {
   const box = storageOf({ ...JOINED, ...NOTHING, ...PERSONAL, ...STRANGERS })
-  const kept = keptPage(box, { at: NEW, from: FACTORY, tags: { 'legan-places': PLACES, 'legan-other-address': FACTORY }, held: [`legan.drafts.changes.${ME}.9-9`] })
-  await kept.ask({ type: 'visit', account: ME, tab: '1-2' } as never)
-  const answer = await kept.ask({ type: 'all', account: ME } as never) as { drafts: unknown[]; unread: boolean; unreadable: { place: string }[] }
+  const kept = keptPage(box, { at: NEW, from: FACTORY, tags: { 'legan-places': PLACES, 'legan-other-address': FACTORY } })
+  const answer = await kept.ask({ type: 'list', account: ME }) as { drafts: unknown[]; unread: boolean; unreadable: { place: string }[] }
   assert.deepEqual([answer.drafts, answer.unread, answer.unreadable.map(({ place }) => (JSON.parse(place) as string[])[1]).sort()], [[], true, stored(JOINED)])
   assert.doesNotMatch(JSON.stringify(kept.said), /Joined|Recovered|acc-10/)
   assert.deepEqual(await kept.ask({ type: 'forget', account: ME, places: answer.unreadable.map(({ place }) => place) }), { gone: answer.unreadable.map(({ place }) => place), left: false })
