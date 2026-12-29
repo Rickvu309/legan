@@ -524,7 +524,13 @@ export function createRunner({
     return source
   }
 
-  const askAccount = (run, signal) => accounts.before(run.agent, run.signIn, signal, { address: !!(run.source || run.hub) })
+  const undoubted = run => run.source || run.hub ? null : accounts.steady(run.agent, AbortSignal.any([run.work.signal, lifetime.signal]))
+
+  async function askAccount(run) {
+    await undoubted(run)
+    if (run.work.signal.aborted) return {}
+    return accounts.before(run.agent, run.signIn, run.work.signal, { address: !!(run.source || run.hub) })
+  }
 
   const modelOf = run => run.model ?? run.near?.model ?? null
 
@@ -534,7 +540,9 @@ export function createRunner({
     return error !== null && (source.refused() || signInRefused(run.agent, error) || /API Error: 403\b|unexpected status 403\b/.test(error)) ? { error: 'The AI address refused its key. Check the key on that computer, then try again.', reason: 'source_refused' } : null
   }
 
-  async function signInProblem({ agent, signIn, source, hub, work }) {
+  async function signInProblem(run) {
+    const { agent, signIn, source, hub, work } = run
+    await undoubted(run)
     return await accounts.problem(agent, signIn, work.signal) ?? (agent === 'claude' && !source && !hub ? buildSignInProblem({ command: commands[agent], home, sent: signIn }) : null)
   }
 
@@ -628,7 +636,7 @@ export function createRunner({
     try {
       await run.after
       if (!preparing(run)) return
-      run.checked = askAccount(run, run.work.signal)
+      run.checked = askAccount(run)
       run.checked.catch(() => {})
       await mkdir(run.cwd, { recursive: true })
       if (run.chat && run.state !== 'preparing') return removeChatFolder(run)
@@ -733,7 +741,7 @@ export function createRunner({
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId, model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
+      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
     }
