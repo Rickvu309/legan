@@ -260,7 +260,16 @@ export const AssigneeInputs: Story = {
   ...page('/issue/ADV-87', { setup: withDocs(SHORT), beforeEach: withHostedWork }),
   name: 'The assignee menu shows the files and documents Legan gets',
   play: async () => {
-    await userEvent.click(await screen.findByRole('button', { name: /^Assignee:/ }))
+    const assignee = await waitFor(() => {
+      const button = screen.getByRole('button', { name: /^Assignee:/ })
+      const body = button.closest<HTMLElement>('.iss-body')!
+      if (body.clientWidth < 900) expect(button.closest('.iss-inline')).toBeInTheDocument()
+      expect(button).toBeInTheDocument()
+      expect(button).toBeVisible()
+      return button
+    })
+    await userEvent.click(assignee)
+    await waitFor(() => expect(assignee).toHaveAttribute('aria-expanded', 'true'))
     await waitFor(() => expect(screen.getByRole('menuitemcheckbox', { name: 'Legan, 2 files, 2 documents' })).toBeVisible())
   },
 }
