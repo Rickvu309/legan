@@ -21,13 +21,18 @@ type UploadedRef = { id: string; name?: string; size?: number; text?: { status?:
 
 type Refusal = { name?: string; code?: string; message?: string; wordless?: boolean } | null | undefined
 
-const TOO_LARGE = `It’s larger than ${MAX_FILE.size}.`
+const TOO_LARGE = `It’s larger than ${MAX_FILE.size}. Choose a smaller file.`
+const FAILED = 'The upload failed. Attach the file again.'
 
 const REFUSED: Record<string, string> = {
   file_too_large: TOO_LARGE,
-  file_empty: 'The file is empty.',
-  file_type_unsupported: 'Legan can’t take this kind of file.',
-  too_many_files: 'Too many files at once.',
+  file_empty: 'The file is empty. Choose another one.',
+  file_type_unsupported: 'Legan can’t take this kind of file. Try a PDF.',
+  too_many_files: FAILED,
+  file_missing: FAILED,
+  multipart_invalid: FAILED,
+  multipart_required: FAILED,
+  idempotency_key_invalid: FAILED,
 }
 
 const failedOf = (list: Upload[], name: string): [number, number] => {
@@ -76,7 +81,7 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
         },
         (failure: unknown) => {
           const error = failure as Refusal
-          return error?.name !== 'AbortError' && change(key, { state: 'failed', error: REFUSED[error?.code as string] ?? ((!error?.wordless && error?.message) || 'The upload failed.') })
+          return error?.name !== 'AbortError' && change(key, { state: 'failed', error: REFUSED[error?.code as string] ?? ((!error?.wordless && error?.message) || FAILED) })
         },
       ).finally(() => stops.current.delete(key))
     }
