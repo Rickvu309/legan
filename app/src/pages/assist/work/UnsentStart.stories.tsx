@@ -545,6 +545,25 @@ export const IssueCommentStartRefused: Story = {
   },
 }
 
+const ADDED = 'Only the hours of this year.'
+
+export const IssueCommentStartReplied: Story = {
+  ...onIssue(COMMENT, refuses),
+  name: 'A reply under a refused start can be read there when the start is refused again',
+  play: async ({ canvasElement }) => {
+    const chat = await oneChat(canvasElement)
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    await expect(within(chat).queryByText(COMMENT), 'the thread does not repeat the comment above it').toBeNull()
+    const reply = within(chat.closest<HTMLElement>('.iss-cm')!)
+    await userEvent.type(reply.getByPlaceholderText('Leave a reply…'), ADDED)
+    await userEvent.click(reply.getByRole('button', { name: 'Reply' }))
+    await waitFor(() => expect(server.calls.map(call => call.message)).toEqual([COMMENT, COMMENT + '\n\n' + ADDED]))
+    await waitFor(() => expect(within(chat).getByText(NOT_READY)).toBeVisible())
+    await waitFor(() => expect(within(chat).getByText(ADDED, { exact: false })).toBeVisible())
+    await expect(await oneChat(canvasElement)).toBe(chat)
+  },
+}
+
 function reloadIssue() {
   const { activity } = getState()
   reloadPage()
