@@ -92,6 +92,13 @@ const offered = (places: readonly SourcePlace[]): SourcePlace | undefined => pla
 
 export const hubBecause = (named: string | null): HubBecause => (named === null ? 'no_sign_in' : 'no_sign_in_there')
 
+function checkedAt({ agent, only, prefer, repository }: Bound, { computers, home, starter }: RuleFacts): WaitsFor | null {
+  if (repository !== null) return null
+  const checking = computers.filter(c => c.state === 'ready' && mayUse(c, starter) && (only === null || c.id === only) && c.checking?.includes(agent))
+  const computer = checking.find(c => c.id === prefer) ?? checking.find(c => c.id === home) ?? checking[0]
+  return computer ? { state: 'agent_not_ready', computer: computer.name, unchecked: true } : null
+}
+
 export function placeFor(asked: Bound, all: RuleFacts): Placed {
   const facts = mine(all)
   const removed = asked.repository === null && !facts.computers.some(c => c.id === asked.only)
@@ -112,7 +119,8 @@ export function placeFor(asked: Bound, all: RuleFacts): Placed {
   if (!chosen) {
     const nearest = ranked.find(place => place.state !== 'windows') ?? ranked[0]
     const near = nearest ?? here[0]
-    const waits: WaitsFor = nearest ? waitAt(nearest) : { state: near ? 'no_repository' : 'no_place', computer: near?.machineName ?? facts.computers.find(c => c.id === bound.only)?.name ?? null }
+    const checked = near || known !== null ? null : checkedAt(bound, facts)
+    const waits: WaitsFor = nearest ? waitAt(nearest) : checked ?? { state: near ? 'no_repository' : 'no_place', computer: near?.machineName ?? facts.computers.find(c => c.id === bound.only)?.name ?? null }
     return { source: known, label, machine: bound.only, lender: null, because: null, waits, ...why }
   }
   const because = chosen.machine === bound.only ? 'picked'
