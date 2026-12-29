@@ -88,5 +88,6 @@ test('a real runner names Grok Build only to a server that says it knows it, and
   for (const { agentsHeld: _held, ...said } of older.polls) assert.ok(!JSON.stringify(said).includes('grok'), JSON.stringify(said))
   assert.deepEqual(await newer.agents(), ['claude', 'grok'])
   const at = newer.polls.findIndex(({ agents }) => agents?.some(({ id }) => id === 'grok'))
-  assert.ok(at > 0 && newer.polls[at - 1]?.agentsHeld?.includes('grok') && !newer.polls[at]?.agentsHeld)
+  const held = newer.polls.flatMap(({ agentsHeld }, n) => (agentsHeld?.includes('grok') ? [n] : []))
+  assert.ok(held.length === 1 && held[0]! < at, `held back at the polls ${held}, named at ${at}`)
 })
