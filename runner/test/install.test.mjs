@@ -362,7 +362,7 @@ for (const system of ['Linux', 'Darwin']) for (const [way, args] of Object.entri
   assert.equal(existsSync(join(here.legan, 'background.pid')), false)
 })
 
-async function serviceOf(t, system, { written = null, edit = text => text, runs = null } = {}) {
+async function serviceOf(t, system, { written = null, edit = text => text, runs = null, goesOn = false } = {}) {
   const here = computer(t, { system })
   const at = place => join(here.dir, place)
   const [second, managers, shown, signals] = ['home/a $c 100% <d> & e', 'managers', 'shown', 'calls.signals'].map(at)
@@ -381,13 +381,16 @@ async function serviceOf(t, system, { written = null, edit = text => text, runs 
   const child = runs && await running(t, join(place(runs), 'runner/current/cli.mjs'), ['service'])
   for (const path of [managers, signals]) writeFileSync(path, '')
   writeFileSync(shown, child ? String(child.pid) : '')
+  const ends = `if [ -s '${shown}' ]; then kill "$(cat '${shown}')"; fi; : >'${shown}'`
   const tool = (name, body) => writeFileSync(at(`tools/${name}`), `#!/bin/bash\n${body}\n`, { mode: 0o755 })
-  tool('systemctl', `case "$*" in *hub*) exit 1 ;; *show-environment*|*daemon-reload*) exit 0 ;; *MainPID*) echo "MainPID=$(cat '${shown}')"; exit 0 ;; *' stop '*) : >'${shown}' ;; esac; echo "$*" >>'${managers}'`)
-  tool('launchctl', `case "$*" in *hub*) exit 1 ;; print*) [ -s '${shown}' ] || exit 1; printf '\\tpid = %s\\n' "$(cat '${shown}')"; exit 0 ;; bootout*) : >'${shown}' ;; esac; echo "$*" >>'${managers}'`)
+  tool('systemctl', `case "$*" in *hub*) exit 1 ;; *show-environment*|*daemon-reload*) exit 0 ;; *MainPID*) echo "MainPID=$(cat '${shown}')"; exit 0 ;; *' stop '*) ${ends} ;; esac; echo "$*" >>'${managers}'`)
+  tool('launchctl', `case "$*" in *hub*) exit 1 ;; print*) [ -s '${shown}' ] || exit 1; printf '\\tpid = %s\\n' "$(cat '${shown}')"; exit 0 ;; bootout*) ${ends} ;; esac; echo "$*" >>'${managers}'`)
+  if (goesOn) tool('sleep', 'exec /bin/sleep 0.01')
   const before = filesIn(second)
   const { status, output } = here.main(['--uninstall'], {}, REAL_STOP)
   assert.equal(status, 0, output)
-  assert.deepEqual([existsSync(here.legan), filesIn(second)], [false, before])
+  assert.deepEqual([existsSync(here.legan) && readdirSync(here.legan), filesIn(second)], [goesOn && ['grok'], before])
+  assert.equal(output.includes(`Work that Legan started may still be going on, so ${join(here.legan, 'grok')} is still there.`), goesOn, output)
   return { file, output, managers: readFileSync(managers, 'utf8'), signals: readFileSync(signals, 'utf8'), kept: existsSync(file) && readFileSync(file, 'utf8') === text }
 }
 const byHand = text => text.replace(/^ExecStart=.*$/m, 'ExecStart=/bin/sh -c "exec node $HOME/runner/current/cli.mjs service"').replace(/<string>.*(?=\/runner\/current)/, '<string>~')
@@ -399,7 +402,7 @@ for (const system of ['Linux', 'Darwin']) {
       'only its file': { written: 'second' },
       'a file changed by hand, and its process': { written: 'second', edit: byHand, runs: 'second' },
       'only its process': { runs: 'second' },
-      'a file of the other, and a process of this one': { written: 'second', runs: 'home/.legan' },
+      'a file of the other, and a process of this one': { written: 'second', runs: 'home/.legan', goesOn: true },
       'a file of this one, and its process': { written: 'home/.legan', runs: 'second' },
     })) {
       const { file, output, managers, signals, kept } = await serviceOf(t, system, options)
