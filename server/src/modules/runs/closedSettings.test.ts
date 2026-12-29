@@ -20,7 +20,7 @@ async function office(options: Parameters<typeof bench>[0] = {}) {
   const both = (value: object) => [change('settings', 'computer', value), change('storeValues', 'computer', { value })]
   const said = async (mutations: object[]) => (await send(mutations)).map(result => (result.status === 'refused' ? result.reason : result.status))
   const stored = async () => Promise.all([s.records.get(s.person.accountId, 'settings', 'computer'), s.records.get(s.person.accountId, 'storeValues', 'computer')]).then(all => all.map(record => record?.data))
-  const written = async () => (await s.platform.db.query('select 1 from workspace_changes')).rowCount
+  const written = async () => (await s.records.snapshot(s.person.accountId, s.person.accountId)).seq
   return { ...s, send, change, both, said, stored, written }
 }
 
