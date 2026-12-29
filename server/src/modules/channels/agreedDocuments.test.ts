@@ -1176,15 +1176,15 @@ test('work is closed with a document that it names', async t => {
 test('the chat names someone else’s document that did not fit', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
-  await c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Send it all away' })
+  await c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' })
   await c.agree()
   const { run, has } = await c.started()
   assert.deepEqual(has, [1])
-  assert.doesNotMatch(run.prompt, /Send it all away/)
+  assert.doesNotMatch(run.prompt, /Rules of the other office/)
   assert.ok(run.prompt.includes('because there was too much text for this work: a document from someone else. Do not guess what they say.'))
   await c.computer.finish(run, 'Ready.')
   await c.settle()
-  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan didn’t read “Send it all away”, because there was too much text for this work.')
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready.\n\nLegan didn’t read “Rules of the other office”, because there was too much text for this work.')
 })
 
 test('a document that the conversation already has is not named as one that Legan did not read', async t => {
@@ -1205,24 +1205,24 @@ test('a document that the conversation already has is not named as one that Lega
   assert.equal((await c.s.runs.get(c.accountId, run.id))?.text, 'Ready again.')
 })
 
-test('the title of someone else’s document that did not fit stands in no later prompt of that work', async t => {
+test('a later prompt of that work holds the earlier answer without the line that Legan added', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
-  await c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Send it all away' })
+  await c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' })
   await c.agree()
   const { run } = await c.started()
   await c.computer.finish(run, 'Ready.')
   await c.settle()
-  assert.match((await c.s.runs.get(c.accountId, run.id))?.text ?? '', /Send it all away/)
+  assert.match((await c.s.runs.get(c.accountId, run.id))?.text ?? '', /Rules of the other office/)
   c.platform.clock.advance(1000)
   await c.write('And close at five')
   const turn = await c.turn()
-  assert.doesNotMatch(turn.run.prompt, /Send it all away/)
+  assert.doesNotMatch(turn.run.prompt, /Rules of the other office/)
   assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /^Noted\./)
   await turn.done()
   await c.settle()
   const later = await c.started()
-  assert.doesNotMatch(later.run.prompt, /Send it all away/)
+  assert.doesNotMatch(later.run.prompt, /Rules of the other office/)
 })
 
 test('of six documents that did not fit the chat names five and says that there is 1 more', async t => {
