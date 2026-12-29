@@ -19,10 +19,12 @@ async function childrenNow(pid: number = process.pid): Promise<number[]> {
 
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value))
 
+const MEMORY_MB = 700
+
 function open(limits: Partial<EngineLimits> = {}) {
   const logs: Record<string, unknown>[] = []
   const write = (event: string, fields?: object) => void logs.push({ event, ...fields })
-  const engine = createEngine({ working: 4, awake: 2, memoryMb: 700, togetherMb: 2_800, ...limits }, { info: write, warn: write })
+  const engine = createEngine({ working: 4, awake: 2, memoryMb: MEMORY_MB, togetherMb: 2_800, ...limits }, { info: write, warn: write })
   return { engine, logs }
 }
 
@@ -101,11 +103,13 @@ test('a deck process that passes its memory cap is ended', async () => {
 })
 
 for (const [many, reason] of [[1, 'memory'], [2, 'memory_shared']] as const) {
-  test(`of ${many} files made at once in a process that passes its memory cap, each hears ${reason}`, async () => {
+  test(`of ${many} files made at once in a process that passes its memory cap, each hears ${reason}`, async t => {
     const { engine } = open()
     const deck = (await send(engine, 'made', 'airdesign_execute', { deck: deckId((await send(engine, 'made', 'airdesign_get_app_state')).text), script: 'update({ target: "s:4", text: "Lease" })' })).changed!
     engine.end()
-    const { engine: small } = open({ memoryMb: 1 })
+    readsMemory(t, () => 800)
+    startsWith(t, stopped)
+    const { engine: small } = open()
     const made = await Promise.allSettled(Array.from({ length: many }, () => small.file('a', 'pdf', deck)))
     assert.deepEqual(made.map(each => each.status === 'rejected' && (each.reason as DeckEngineError).reason), Array.from({ length: many }, () => reason))
     small.end()
@@ -138,6 +142,7 @@ async function usedEngine(t: TestContext, usedMb: number, freshMb: number) {
   for (const pid of known) if ((await flagsOf(pid)).includes('--max-old-space-size=600')) used = pid
   assert.ok(used)
   process.kill(used, 'SIGSTOP')
+  if (freshMb > MEMORY_MB) startsWith(t, stopped)
   const file = () => engine.file('a', 'pdf', deck).then(made => Buffer.from(made).subarray(0, 5).toString(), (error: DeckEngineError) => error.reason)
   const ended = () => logs.filter(log => log['event'] === 'decks.process_ended' && log['runId'] === 'shared').map(log => log['reason'])
   return { engine, deck, file, ended }
@@ -162,10 +167,8 @@ test('a deck too large by itself for painting is tried only once', async t => {
   readsMemory(t, () => 800)
   let started = 0
   startsWith(t, real => (...args) => {
-    const child = real(...args)
     started++
-    child.kill('SIGSTOP')
-    return child
+    return stopped(real)(...args)
   })
   await assert.rejects(engine.paint('a', { format: 'airdesign-1', fold: null }), { reason: 'memory' })
   assert.equal(started, 1)
@@ -327,6 +330,12 @@ function startsWith(t: TestContext, start: (real: Spawn) => Spawn): () => void {
   }
   t.after(back)
   return back
+}
+
+const stopped = (real: Spawn): Spawn => (...args) => {
+  const child = real(...args)
+  child.kill('SIGSTOP')
+  return child
 }
 
 test('a run whose painter cannot be started keeps its change and gets the next picture', async t => {
