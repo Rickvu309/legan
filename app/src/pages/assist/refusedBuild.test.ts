@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import test from 'node:test'
+import { setImmediate as settled } from 'node:timers/promises'
+import type { AppState } from '../../lib/store.ts'
+
+const standIns = new Map([
+  ['/design-system/index.ts', 'export const statusLabel = id => id, toast = () => {}'],
+  ['/lib/available.ts', 'export const available = feature => feature !== "localRunner", hiddenPath = () => false'],
+  ['/lib/router.ts', 'export const getRoute = () => ({ path: "" }), navigate = () => {}'],
+  ['/lib/agent/agentTransport.ts', 'export const transport = {}'],
+  ['/lib/remote/index.ts', 'export const remote = () => null, newRequestId = () => crypto.randomUUID(), api = () => { throw Error() }, flushDocument = () => null'],
+  ['/workspace/documents/index.ts', 'export const flushOpenEdits = () => {}'],
+  ['/workspace/documents/documentBlocks.ts', 'export const blockLines = () => []'],
+  ['/assist/keptUploads.ts', 'export const fileGone = () => false, filesKey = key => key, putBackFiles = () => {}, savedFiles = () => []'],
+  ['/assist/AccountLine.tsx', 'export const AccountLine = null, usesHeader = () => false'],
+])
+const hooks = registerHooks({
+  load(url, context, next) {
+    for (const [path, source] of standIns) {
+      if (url.endsWith(path)) return { format: 'module', shortCircuit: true, source }
+    }
+    return next(url, context)
+  },
+})
+const { getState, update } = await import('../../lib/store.ts')
+const { startWork } = await import('./sessions.ts')
+const { scriptRuns } = await import('./replies.ts')
+const { scriptLocks } = await import('./sendLock.ts')
+hooks.deregister()
+
+type Sent = { requestId: string; sessionId: string; agent: string; model: string | null; machineId: string; message: string | null; insteadOf?: string[] }
+
+const ISSUE = 'ADV-1'
+const computer = (id: string, status: string) => ({ id, name: id, status, agents: [{ id: 'claude' }, { id: 'codex' }] })
+
+async function refusedOnce(t: { after: (fn: () => void) => void }, ask?: string) {
+  const sent: Sent[] = []
+  scriptLocks(null)
+  scriptRuns({ start: (input: Sent) => { sent.push(input); return Promise.reject(Object.assign(new Error('Not ready.'), { code: 'machine_offline', status: 409 })) } } as unknown as Parameters<typeof scriptRuns>[0])
+  t.after(() => { scriptRuns(null); scriptLocks(undefined) })
+  update({
+    session: { me: 'mv' }, settings: {}, people: [{ id: 'mv', role: 'Admin', teams: ['mkt'] }], teams: [{ id: 'mkt', name: 'Marketing' }],
+    issues: [{ id: ISSUE, title: 'Lease', team: 'mkt', status: 'todo', assignee: 'mv' }], projects: [], documents: [], agentSessions: [], activity: {}, pendingWork: {}, stoppedWork: {}, composerDrafts: {},
+    computers: [computer('one', 'online'), computer('two', 'offline')], computer: { agent: 'claude', machine: 'one' },
+  } as unknown as Partial<AppState>)
+  assert.ok(startWork({ issue: ISSUE, agent: 'claude', prompt: ask }))
+  await settled()
+  return sent
+}
+
+const entries = () => getState().activity[ISSUE]!.filter(entry => entry.kind === 'session').map(entry => entry.session)
+const waiting = () => Object.keys(getState().pendingWork ?? {})
+
+test('Build pressed again after a refusal sends the same start and leaves one entry on the issue', async t => {
+  const sent = await refusedOnce(t)
+  assert.ok(startWork({ issue: ISSUE, agent: 'claude' }))
+  await settled()
+  assert.equal(sent.length, 2)
+  assert.equal(sent[1]!.requestId, sent[0]!.requestId)
+  assert.deepEqual(entries(), [sent[0]!.sessionId])
+  assert.deepEqual(waiting(), [sent[0]!.sessionId])
+})
+
+for (const [what, agent, model, machine] of [['agent', 'codex', null, 'one'], ['model', 'claude', 'opus', 'one'], ['computer', 'claude', null, 'two']] as const) {
+  test(`Build pressed again with another ${what} carries it, in place of the refused start`, async t => {
+    const sent = await refusedOnce(t)
+    if (machine === 'two') update({ computers: [computer('one', 'offline'), computer('two', 'online')] } as unknown as Partial<AppState>)
+    assert.ok(startWork({ issue: ISSUE, agent, model }))
+    await settled()
+    const [first, second] = sent
+    assert.deepEqual([second?.agent, second?.model, second?.machineId], [agent, model, machine])
+    assert.notEqual(second!.requestId, first!.requestId)
+    assert.deepEqual(second!.insteadOf, [first!.requestId])
+    assert.deepEqual(entries(), [first!.sessionId])
+    assert.deepEqual(waiting(), [first!.sessionId])
+  })
+}
+
+test('Build after a refused question in a comment starts by itself and keeps the question', async t => {
+  const sent = await refusedOnce(t, 'What does the lease say?')
+  assert.ok(startWork({ issue: ISSUE, agent: 'claude' }))
+  await settled()
+  assert.deepEqual(sent.map(({ message }) => message), ['What does the lease say?', null])
+  assert.equal(waiting().length, 2)
+  assert.equal(new Set(entries()).size, 2)
+})
