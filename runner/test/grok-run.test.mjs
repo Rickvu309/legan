@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { watchAccounts } from '../accounts.mjs'
 import { grokArgs, runProblem } from '../agents.mjs'
+import { grokHome } from '../grok-home.mjs'
 import { NOT_CHECKED, answerIn, keptAnswer, troubleIn } from '../grok-session.mjs'
 import { calls, fakeGrok } from './fake-agents.mjs'
-import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, setup, types, withEnv } from './harness.mjs'
+import { CACHED, NO_TAILSCALE, WIDE, alive, eventually, gated, setup, sleep, types, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Grok Build is not offered on Windows' }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -183,6 +184,35 @@ test('a run whose runner is killed ends with it, is reported and not started aga
   const next = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'go on', folder: 'killed', resumeSessionId: backend.events(run.id)[0].sessionId })
   await backend.settled(next.id)
   assert.equal(next.status, 'done')
+})
+
+test('a conversation without use for a month is removed while the runner works, but not one that a waiting run goes on with', UNIX, async t => {
+  const { dir, backend, start, run } = await withGrok(t)
+  withEnv(t, { LEGAN_HOME: join(dir, 'grok-place') })
+  const { lines } = start({ probeEveryMs: 100 })
+  const [unused, needed] = [await run({ prompt: 'one', folder: 'k1' }), await run({ prompt: 'two', folder: 'k2' })].map(({ events }) => events[0].sessionId)
+  const place = id => join(grokHome(), 'conversations', id)
+  const noted = id => join(grokHome(), 'used', id)
+  const month = 31 * 24 * 60 * 60 * 1000
+  const old = id => writeFileSync(noted(id), JSON.stringify({ used: Date.now() - month, old: Date.now() - month / 10 }))
+  const release = backend.holdTransfers('input')
+  const next = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'go on', folder: 'k2', resumeSessionId: needed, inputs: [{ fileId: backend.addFile('brief.md', 'brief\n'), path: 'inputs/brief.md' }] })
+  await eventually(() => backend.downloads() === 1, 'the waiting run')
+  for (const id of [needed, unused]) old(id)
+  await eventually(() => !existsSync(place(unused)) && !('old' in JSON.parse(readFileSync(noted(needed), 'utf8'))), 'both conversations to be looked at')
+  assert.ok(existsSync(place(needed)))
+  release()
+  await backend.settled(next.id)
+  assert.equal(next.status, 'done')
+  chmodSync(join(grokHome(), 'conversations'), 0o500)
+  t.after(() => chmodSync(join(grokHome(), 'conversations'), 0o700))
+  old(needed)
+  const said = () => lines.filter(line => /unused conversations/.test(line))
+  await eventually(() => said().length, 'the line about the removal that failed')
+  await sleep(400)
+  assert.equal(said().length, 1)
+  assert.match(said()[0], /Couldn't remove the unused conversations with Grok Build \(EACCES\)\. Legan tries again later\.$/)
+  assert.ok(existsSync(place(needed)))
 })
 
 test('every end that is not a finished answer is a failure with a sentence, and sends no file', UNIX, async t => {

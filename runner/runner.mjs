@@ -12,6 +12,7 @@ import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatF
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
+import { removeUnused } from './grok-home.mjs'
 import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { hubProblem, openHub } from './hub-job.mjs'
@@ -1140,6 +1141,18 @@ export function createRunner({
     await forgetOld(home.work, [...runs.keys()], { olderThanMs: keepWorkMs, log })
   }
 
+  let toldOfTalks = false
+  async function tidyTalks() {
+    if (lifetime.signal.aborted) return
+    try {
+      await removeUnused({ busy: () => [...runs.values(), ...saving].flatMap(run => [run.sessionId, run.resumeSessionId]) })
+      toldOfTalks = false
+    } catch (error) {
+      if (!toldOfTalks) log(`Couldn't remove the unused conversations with Grok Build (${error.code ?? error.name}). Legan tries again later.`)
+      toldOfTalks = true
+    }
+  }
+
   const changedAt = file => {
     try {
       return statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0
@@ -1333,6 +1346,8 @@ export function createRunner({
       firstLook().catch(() => {})
       await Promise.race([Promise.all([learned, hub.start()]), pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
+      void tidyTalks()
+      setInterval(() => void tidyTalks(), probeEveryMs).unref()
       await forgetSources(home.sources, endAgent, log).catch(error => log(`Couldn't look for folders of ended runs (${error.code ?? error.name}).`))
       watchForWake()
       void sendHubUsage({ home, api, log, signal: lifetime.signal })
