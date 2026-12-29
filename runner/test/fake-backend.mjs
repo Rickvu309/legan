@@ -14,7 +14,7 @@ const allNamed = () => {
 subscribe('legan.report.unnamed', path => unnamed.add(path))
 process.on('exit', allNamed)
 
-export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000, knownAgents = null } = {}) {
+export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000, leaseMs = 60000, transferMs = 0, cutUploads = 0, cutInputs = 0, cutDraft = null, newest, sameAccount = true, signs = true, me = {}, joins = true, hears = true, stopAgainMs = 10_000, knownAgents = null, refusesAgent = null, answersHeld = false } = {}) {
   const hub = fakeHub(() => { wake(); changed() })
   const codes = new Map()
   const tokens = new Map()
@@ -30,6 +30,7 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
   const pollModes = []
   const unlisted = []
   const pollTimes = []
+  const naming = []
   const given = []
   let lookGivenAt = null
   const log = []
@@ -150,6 +151,8 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       if (!isDeepStrictEqual(pollReport(json(), []), json())) unlisted.push(json())
       machine.told = [...(machine.told ?? []), JSON.stringify({ agents, accounts })]
       const names = agentsHeld?.length && knownAgents ? { agents: knownAgents } : {}
+      const refused = !!agents?.some(({ id }) => id === refusesAgent)
+      if (agentsHeld?.length || refused) naming.push({ pollNo: pollTimes.length, agentsHeld, refused })
       Object.assign(machine, { agents, accounts, running, version, repos, runsCommands, closes, proxy, github, looked, left, network, checking, hub: hubNow, sources, sourcesHeld, agentsHeld, stopping, looking, notTaken, polls: machine.polls + 1, seenAt: Date.now() })
       if (sources?.length) machine.named = [...(machine.named ?? []), ...sources.map(({ name }) => name)]
       changed()
@@ -172,13 +175,14 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       if (tellsHeard && lookGivenAt !== null) commands.push({ type: 'look' })
       const mode = pollModes.shift()
       if (mode === 'silent') return
+      if (refused) return send(res, 400, error('invalid', 'Not this agent.'))
       if (mode?.status) return send(res, mode.status, error('gap', 'Not now.'))
       if (beatMs) res.setHeader('x-legan-poll-beat', String(beatMs))
       let beating
       const mine = ({ run, runId = run?.id }) => (runs.get(runId)?.target ?? machineId) === machineId
       const due = () => [...asked.values()].filter(({ check }) => !checking?.includes(check))
       const hubNews = () => (joins && hubNow && hub.wanted(machine).rev !== hubNow.rev ? { hub: hub.wanted(machine).rev } : {})
-      if (!commands.some(mine) && !due().length && !hubNews().hub && !agentsHeld?.some(id => knownAgents?.includes(id))) {
+      if (!commands.some(mine) && !due().length && !hubNews().hub && !agentsHeld?.some(id => answersHeld || knownAgents?.includes(id))) {
         if (beatMs && !buffered) {
           res.writeHead(200, { 'content-type': 'application/json' })
           res.write(' ')
@@ -351,13 +355,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       return resolve
     },
     dropEvents(when) { drops.push(when) },
-    pollModes, pollTimes, given,
+    pollModes, pollTimes, naming, given,
     holdForget() {
       const { promise, resolve } = Promise.withResolvers()
       forgetting = promise
       return resolve
     },
-    behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount, knownAgents } = { beatMs, holdMs, newest, cutUploads, sameAccount, knownAgents, ...next }) },
+    behave(next) { ({ beatMs, holdMs, newest, cutUploads, sameAccount, knownAgents, refusesAgent } = { beatMs, holdMs, newest, cutUploads, sameAccount, knownAgents, refusesAgent, ...next }) },
     events: runId => [...runs.get(runId).events.values()].sort((a, b) => a.seq - b.seq),
     until,
     settled: (runId, ms) => until(() => ['done', 'failed', 'stopped', 'waiting_input'].includes(runs.get(runId).status) && runs.get(runId), ms, `run ${runId} to settle`),
