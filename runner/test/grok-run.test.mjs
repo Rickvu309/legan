@@ -206,11 +206,14 @@ test('a conversation without use for a month is removed while the runner works, 
   await backend.settled(next.id)
   assert.equal(next.status, 'done')
   chmodSync(join(grokHome(), 'conversations'), 0o500)
-  t.after(() => chmodSync(join(grokHome(), 'conversations'), 0o700))
-  old(needed)
   const said = () => lines.filter(line => /unused conversations/.test(line))
-  await eventually(() => said().length, 'the line about the removal that failed')
-  await sleep(400)
+  try {
+    old(needed)
+    await eventually(() => said().length, 'the line about the removal that failed')
+    await sleep(400)
+  } finally {
+    chmodSync(join(grokHome(), 'conversations'), 0o700)
+  }
   assert.equal(said().length, 1)
   assert.match(said()[0], /Couldn't remove the unused conversations with Grok Build \(EACCES\)\. Legan tries again later\.$/)
   assert.ok(existsSync(place(needed)))
