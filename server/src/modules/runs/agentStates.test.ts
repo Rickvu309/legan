@@ -35,14 +35,14 @@ test('a report without a version is taken for an agent that is missing or still 
 const CHECKING = { ...GROK_BUILD, version: null, problem: 'unchecked' }
 const STILL_CHECKING = 'Grok Build on “Desk” isn’t ready yet. Legan is still checking it there, and then the work begins.'
 
-async function whileChecked(before: object[] | null) {
+async function whileChecked(before: object[] | null, picksComputer = false) {
   const s = await grokBench()
   const desk = await s.pair(s.person.accountId, 'Desk')
   const beat = async (accounts: object[], program: object) => (await s.poll(desk, accounts, [], [program])).flatMap(command => (command.type === 'run' ? [command.run.id] : []))
   const known = async () => (await s.records.snapshot(s.person.accountId)).records.filter(({ collection }) => collection === 'agentAccounts').map(({ data }) => data?.['method'])
   if (before) await beat(before, GROK_BUILD)
   assert.deepEqual(await beat([], CHECKING), [])
-  const { id } = await s.start(choosing(true))
+  const { id } = await s.start(picksComputer ? { pick: { agent: GROK, ...CLICKED, machine: desk.machineId } } : choosing(true))
   assert.deepEqual(await beat([], CHECKING), [])
   await s.settled()
   const { state, agent, queuedCause, queuedReason } = await s.run(id)
@@ -54,8 +54,8 @@ test('work waits for the check of an agent whose account was known before, and b
   assert.deepEqual([known, waits, begins], [['grok.com'], ['queued', GROK, 'chosen_not_ready', STILL_CHECKING], [id]])
 })
 
-test('work waits for the check of an agent while no account is known, and begins once the check has its answer', async () => {
-  const { id, known, waits, begins } = await whileChecked(null)
+for (const picksComputer of [false, true]) test(`work waits for the check of an agent while no account is known${picksComputer ? ', also on the computer the person picked,' : ','} and begins once the check has its answer`, async () => {
+  const { id, known, waits, begins } = await whileChecked(null, picksComputer)
   assert.deepEqual([known, waits, begins], [[], ['queued', GROK, 'chosen_not_ready', STILL_CHECKING], [id]])
 })
 
@@ -88,4 +88,19 @@ for (const open of [false, true]) test(`where Grok Build is ${open ? 'open, its 
     assert.ok(changed.length > 0)
     for (const said of changed) assert.match(said, new RegExp(`^(?!build|test)\\w+ ${GROK} 200 .*${STILL_CHECKING}`))
   } else assert.deepEqual(changed, [])
+})
+
+test('work for a picked computer says what is missing there once the check ends without an account, and begins when it is there', async () => {
+  for (const end of [{ ...GROK_BUILD, problem: 'signed_out' }, { ...GROK_BUILD, version: null, problem: 'missing' }]) {
+    const s = await grokBench()
+    const [desk, laptop] = [await s.pair(s.person.accountId, 'Desk'), await s.pair(s.person.accountId, 'Laptop')]
+    await s.poll(laptop, [grokAccount()], [], [GROK_BUILD])
+    await s.poll(desk, [], [], [CHECKING])
+    const { id } = await s.start({ pick: { agent: GROK, ...CLICKED, machine: desk.machineId } })
+    await s.poll(desk, [], [], [end])
+    await s.settled()
+    const { state, queuedCause, queuedReason } = await s.run(id)
+    assert.deepEqual([state, queuedCause, queuedReason], ['queued', 'chosen_not_ready', 'Grok Build isn’t ready on “Desk”. Check that it’s installed and signed in there, and the work begins.'], end.problem)
+    assert.deepEqual((await s.poll(desk, [grokAccount()], [], [GROK_BUILD])).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [id])
+  }
 })

@@ -121,6 +121,7 @@ export function saysWaiting({ state, computer, version = null, unchecked, unname
   if (source !== null) return { cause: 'source_gone', text: `The ${nameOf(agent)} account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in ${page}, or ${builds ? 'choose another account, then build again' : 'send this to another account'}.` }
   if (computers.every(c => c.state === 'offline')) return { cause: 'all_offline', text: `None of your computers is online. Wake one up. If one is on already, start Legan again there, and the work begins.` }
   if (computers.every(c => c.state !== 'ready')) return { cause: 'all_paused', text: `Your online computers are paused. Resume one in ${page}, and the work begins.` }
+  if (computer && !NEEDS[kind]) return { cause: 'chosen_not_ready', text: `${nameOf(agent)} isn’t ready on “${computer}”. Check that it’s installed and signed in there, and the work begins.` }
   const offer = toChoose?.()
   if (offer && unsent && PICKS_ON_SENDING.has(kind)) return saysChooseToSend(offer)
   if (offer && kind === 'message') return saysChoose(offer)
