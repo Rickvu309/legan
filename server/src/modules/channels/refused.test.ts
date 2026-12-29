@@ -116,8 +116,7 @@ for (const [code, status, one] of [
   })
   const answers = await c.answers()
   assert.equal(answers.length, 1, answers.join('\n'))
-  if (late) assert.match(answers[0] ?? '', /your messages/i)
-  else assert.deepEqual(answers, [one])
+  assert.deepEqual(answers, [late ? one.replace('Your message is', 'Your messages are') : one])
 })
 
 test('two files of one album, the second one late, get one answer that counts both when the two files are gone', async t => {
