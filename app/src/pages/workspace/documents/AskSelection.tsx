@@ -115,7 +115,7 @@ export function AskSelection({ root, onAsk }: Props) {
         e.preventDefault()
         e.stopPropagation()
         back()
-      } else if (!onButton() && e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (!onButton() && !(e.target as Element).closest('[contenteditable=plaintext-only]') && e.key === 'Tab' && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         button.current?.focus()
       }

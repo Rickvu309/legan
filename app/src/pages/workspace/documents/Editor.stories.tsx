@@ -1,8 +1,8 @@
 import { useState, type ComponentProps } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
-import { Button, Inline } from '../../../design-system/index.ts'
+import { expect, fireEvent, fn, screen, userEvent, waitFor, within } from 'storybook/test'
+import { Button, Inline, Sheet } from '../../../design-system/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
 import { Editor } from './Editor.tsx'
@@ -33,6 +33,10 @@ function caretAt(el: HTMLElement, offset: number) {
   el.focus()
   getSelection()!.collapse(el.firstChild ?? el, offset)
 }
+
+const insertText = (text: string) => document.execCommand('insertText', false, text)
+
+const drawn = () => new Promise(resolve => requestAnimationFrame(resolve))
 
 const caret = () => {
   const s = getSelection()!
@@ -94,7 +98,9 @@ export const ShortcutsUndoAndSlash: Story = {
     await userEvent.keyboard('- ')
     await expect(shape()).toEqual([['li', ''], ['p', 'Keep me!'], ['p', '']])
     await userEvent.keyboard('{Control>}z{/Control}')
-    await expect(latest().map(b => b.type)).toEqual(['p', 'p', 'p'])
+    await expect(shape()).toEqual([['p', '- '], ['p', 'Keep me!'], ['p', '']])
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await expect(shape(), 'a second undo does not bring the list back').toEqual([['p', ''], ['p', 'Keep me!'], ['p', '']])
 
     caretAt(at(canvasElement, 'c'), 0)
     await userEvent.keyboard('/head')
@@ -251,6 +257,183 @@ export const LinkStaysWithItsCell: Story = {
     await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 2, column 1' })).toHaveTextContent('Bến Lức'))
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Link' }), 'the link box closes when its table changes').toBeNull())
     await expect(canvasElement.querySelectorAll('.ed-table a')).toHaveLength(0)
+  },
+}
+
+const SNIPPET = Array.from({ length: 50 }, (_, i) => `\t</pre><item> ${i} &lt; 50\n`).join('\n')
+
+function pasteText(el: HTMLElement, value: string) {
+  const clipboardData = new DataTransfer()
+  clipboardData.setData('text/plain', value)
+  clipboardData.setData('text/html', '<b>formatted</b>')
+  el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }))
+}
+
+async function pastesCodeOnce(canvasElement: HTMLElement) {
+  const code = at(canvasElement, 'code')
+  caretAt(code, 5)
+  getSelection()!.extend(code.firstChild!, 8)
+  pasteText(code, SNIPPET.replaceAll('\n', '\r\n'))
+  const text = 'left ' + SNIPPET + ' right'
+  await waitFor(() => expect(code.textContent).toBe(text))
+  await expect(saved, 'one paste is one edit').toHaveBeenCalledTimes(1)
+  await expect(shape()).toEqual([['code', text]])
+  await expect(code.childElementCount, 'the field holds only text').toBe(0)
+  await expect(caret(), 'the caret stands after the pasted code').toEqual(['code', 5 + SNIPPET.length])
+  const last = code.previousElementSibling!.lastElementChild!.getBoundingClientRect()
+  await expect(last.top, 'the line of the caret is in the window').toBeGreaterThanOrEqual(0)
+  await expect(last.bottom, 'the line of the caret is in the window').toBeLessThanOrEqual(innerHeight + 0.5)
+  await userEvent.keyboard('{Control>}z{/Control}')
+  await waitFor(() => expect(code.textContent).toBe('left old right'))
+  await userEvent.keyboard('{Control>}y{/Control}')
+  await waitFor(() => expect(code.textContent).toBe(text))
+}
+
+export const PasteCodeOnce: Story = {
+  name: 'Document editor, pasted code replaces the selection in one edit and one undo',
+  args: { initial: [{ id: 'code', type: 'code', text: 'left old right' }] },
+  render: args => <WithControls {...args} />,
+  play: ({ canvasElement }) => pastesCodeOnce(canvasElement),
+}
+
+export const PasteCodeOnceWithoutABar: Story = {
+  name: 'Document editor without a bar, pasted code replaces the selection in one edit and one undo',
+  args: { initial: [{ id: 'code', type: 'code', text: 'left old right' }] },
+  play: ({ canvasElement }) => pastesCodeOnce(canvasElement),
+}
+
+export const IndentSelectedCode: Story = {
+  name: 'Document editor, Tab and Shift+Tab move the selected lines of code and keep the focus',
+  args: { initial: [{ id: 'code', type: 'code', text: 'one\ntwo\n\nthree\nfour' }] },
+  render: args => <WithControls {...args} />,
+  play: async ({ canvasElement }) => {
+    const code = at(canvasElement, 'code')
+    const plain = 'one\ntwo\n\nthree\nfour', moved = 'one\n  two\n\n  three\nfour'
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Bold' })).toBeEnabled())
+    caretAt(code, 5)
+    getSelection()!.extend(code.firstChild!, 15)
+    await within(canvasElement).findByRole('button', { name: 'Ask Legan' })
+    let left = 0
+    const leaves = () => { left += 1 }
+    code.addEventListener('blur', leaves)
+    try {
+      await userEvent.keyboard('{Tab}')
+      await waitFor(() => expect(shape()).toEqual([['code', moved]]))
+      await waitFor(() => expect(getSelection()!.toString()).toBe('wo\n\n  three\n'))
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}')
+      await waitFor(() => expect(shape()).toEqual([['code', plain]]))
+      await expect(saved).toHaveBeenCalledTimes(2)
+      await userEvent.keyboard('{Control>}z{/Control}')
+      await waitFor(() => expect(code.textContent).toBe(moved))
+      await userEvent.keyboard('{Control>}y{/Control}')
+      await waitFor(() => expect(code.textContent).toBe(plain))
+      await expect(left, 'the focus never leaves the code').toBe(0)
+    } finally {
+      code.removeEventListener('blur', leaves)
+    }
+  },
+}
+
+export const UndoWithoutABar: Story = {
+  name: 'Document editor without a bar, undo goes back step by step to the first letter and stops there',
+  args: { initial: [{ id: 'a', type: 'p', text: '' }] },
+  play: async ({ canvasElement }) => {
+    caretAt(at(canvasElement, 'a'), 0)
+    await userEvent.keyboard('Notes{Enter}')
+    await userEvent.keyboard('```')
+    await waitFor(() => expect(shape()).toEqual([['p', 'Notes'], ['code', '']]))
+    insertText('total')
+    await expect(shape()).toEqual([['p', 'Notes'], ['code', 'total']])
+    const back = [
+      [['p', 'Notes'], ['code', '']],
+      [['p', 'Notes'], ['p', '```']],
+      [['p', 'Notes'], ['p', '']],
+      [['p', 'Notes']],
+      [['p', '']],
+      [['p', '']],
+      [['p', '']],
+    ]
+    for (const step of back) {
+      await userEvent.keyboard('{Control>}z{/Control}')
+      await waitFor(() => expect(shape()).toEqual(step))
+    }
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', 'Notes']]))
+  },
+}
+
+export const ComposingNothing: Story = {
+  name: 'Document editor, a composition that is given up leaves no step to undo and keeps the redo',
+  args: { initial: [{ id: 'a', type: 'p', text: '' }, { id: 'code', type: 'code', text: 'only' }] },
+  play: async ({ canvasElement }) => {
+    const write = async (el: HTMLElement, ...texts: string[]) => {
+      await fireEvent.compositionStart(el)
+      for (const text of texts) {
+        el.textContent = text
+        getSelection()!.collapse(el.firstChild ?? el, text.length)
+        await fireEvent.input(el, { inputType: 'insertCompositionText', data: text, isComposing: true })
+        await drawn()
+      }
+      await fireEvent.compositionEnd(el)
+    }
+    const text = at(canvasElement, 'a'), code = at(canvasElement, 'code')
+    caretAt(text, 0)
+    await userEvent.keyboard('x')
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(text.textContent).toBe(''))
+    await write(text, 'n', 'ni', '')
+    caretAt(code, 4)
+    await write(code, 'only', 'onlyn', 'only')
+    await userEvent.keyboard('{Control>}y{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only']]))
+    await write(code, 'onlyn', 'only你')
+    await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only你']]))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', 'x'], ['code', 'only']]))
+    await userEvent.keyboard('{Control>}z{/Control}')
+    await waitFor(() => expect(shape()).toEqual([['p', ''], ['code', 'only']]))
+  },
+}
+
+export const LeaveCodeByKeyboard: Story = {
+  name: 'Document editor, Escape leaves a code block without changing it',
+  args: { initial: [{ id: 'code', type: 'code', text: 'only block' }] },
+  play: async ({ canvasElement }) => {
+    const code = at(canvasElement, 'code')
+    caretAt(code, 4)
+    fireEvent.keyDown(code, { key: 'Escape', isComposing: true })
+    await expect(code, 'Escape first belongs to the word that is being composed').toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await expect(code).not.toHaveFocus()
+    await expect(saved).not.toHaveBeenCalled()
+    await expect(code.textContent).toBe('only block')
+  },
+}
+
+const closed = fn<() => void>()
+
+export const LeaveCodeInASheet: Story = {
+  name: 'Document editor in a side sheet, Escape leaves the code, a second Escape closes the sheet',
+  args: { initial: [{ id: 'code', type: 'code', text: 'only block' }] },
+  beforeEach: () => { closed.mockClear() },
+  render: args => (
+    <div style={{ height: '100dvh' }}>
+      <Sheet id="code-sheet" label="Test case" onClose={closed} record={<><Editor {...args} /><Button>After the text</Button></>}>{null}</Sheet>
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const code = await waitFor(() => { const el = at(canvasElement, 'code'); expect(el).not.toBeNull(); return el })
+    caretAt(code, 4)
+    fireEvent.keyDown(code, { key: 'Escape', isComposing: true })
+    await expect(code, 'Escape first belongs to the word that is being composed').toHaveFocus()
+    await expect(closed).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Escape}')
+    await expect(code).not.toHaveFocus()
+    await expect(closed, 'the first Escape leaves the sheet open').not.toHaveBeenCalled()
+    await expect(document.activeElement, 'the focus does not jump to the top of the sheet, so Tab goes on from the code').toBe(document.body)
+    await userEvent.keyboard('{Escape}')
+    await expect(closed).toHaveBeenCalledTimes(1)
+    await expect(saved).not.toHaveBeenCalled()
   },
 }
 
