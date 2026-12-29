@@ -11,7 +11,7 @@ import { readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { actions } from '../../shell/actions.ts'
 import { AgentList as UntypedAgentList, ComputerList as UntypedComputerList } from '../settings/lists.tsx'
-import { workList } from './workList.ts'
+import { ownSessions, workList } from './workList.ts'
 import { COMPUTER_LINK } from './sessions.ts'
 
 type ComputerRows = { computers: ReturnType<typeof useComputers>; empty?: string }
@@ -47,7 +47,7 @@ function useRecent() {
   const issues = useStore(s => s.issues) ?? NONE
   const agentRuns = useStore(s => s.agentRuns) ?? NONE
   return useMemo(() => {
-    const list = workList({ sessions, chats, issues, agentRuns, grouping: 'none' })
+    const list = workList({ sessions: ownSessions(sessions), chats, issues, agentRuns, grouping: 'none' })
     const flat: WorkItem[] = []
     const walk = (items: WorkItem[]) => items.forEach(i => { flat.push(i); walk(i.children) })
     walk([...list.groups.flatMap(g => g.items), ...list.loose, ...list.running, ...list.done])

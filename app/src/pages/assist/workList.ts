@@ -1,5 +1,5 @@
 import { SESSION_MARK, STATE_LABEL, firstLine, isLive, isUnread, latestRun, sessionMark, sessionState, statusLine } from '../../lib/agent/agentSession.ts'
-import { isOwnChat } from '../../lib/rights/rights.ts'
+import { besideOthers, isOwnChat } from '../../lib/rights/rights.ts'
 import { waitingOf } from '../../lib/waiting/waiting.ts'
 import { checkingOn, waitingForComputer, withConfirmation } from './waiting.ts'
 import { askedText } from './kit/quote.ts'
@@ -95,6 +95,9 @@ export function threadDocumentId(session: Pick<AgentSession, 'document' | 'docum
 }
 
 export const sessionName = (s: Pick<AgentSession, 'title' | 'activities'>, issue?: { title?: string } | null): string => s.title?.trim() || issue?.title || firstLine(askedText(s.activities.find(a => a.type === 'prompt')?.body)) || 'Untitled chat'
+
+export const ownSessions = <S extends { agent?: unknown; runs: readonly { agent?: unknown }[] }>(sessions: readonly S[], beside = besideOthers()): readonly S[] =>
+  beside ? sessions.filter(one => one.agent || one.runs.some(run => run.agent)) : sessions
 
 function lookupById<T extends { id: string }>(items: readonly T[]): (id: string) => T | undefined {
   let searched = false

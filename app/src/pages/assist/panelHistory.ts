@@ -1,5 +1,5 @@
 import { norm } from './snippet.ts'
-import { itemFor } from './workList.ts'
+import { itemFor, ownSessions } from './workList.ts'
 
 type HistoryState = Parameters<typeof itemFor>[0]
 
@@ -25,7 +25,8 @@ export function panelHistory(state: HistoryState, { issue = null, document = nul
   const about = (s: { issue?: string | null; document?: string | null; documents?: readonly string[]; project?: string | null }): boolean =>
     issue || document ? (!!issue && s.issue === issue) || (!!document && (s.document === document || !!s.documents?.includes(document))) : s.project === project
   const rows: Row[] = []
-  for (const s of state.agentSessions ?? []) {
+  const sessions = state.agentSessions ?? []
+  for (const s of item ? sessions : ownSessions(sessions)) {
     if (s.id === current || s.archivedAt || (item && !about(s))) continue
     const row = itemFor(state, s.id)
     if (row) rows.push({ ...row, icon: 'server' })

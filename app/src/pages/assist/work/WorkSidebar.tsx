@@ -11,7 +11,7 @@ import { isUnread } from '../../../lib/agent/agentSession.ts'
 import { available } from '../../../lib/available.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
-import { chatCount, holdOrder, projectLabel, visibleIds, workList } from '../workList.ts'
+import { chatCount, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
 import { runFacts } from '../../../lib/waiting/waiting.ts'
 import { computerList } from '../waiting.ts'
 import { useListNavigation } from '../useListNavigation.ts'
@@ -116,7 +116,9 @@ function intoView(item: Element) {
 const holds = (items: readonly WorkItem[], id: string | null) => items.some(function has(i: WorkItem): boolean { return (!i.faded && i.id === id) || i.children.some(has) })
 
 export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs']; selectedId: string | null }) {
-  const sessions = useStore(s => s.agentSessions)
+  const all = useStore(s => s.agentSessions)
+  const beside = useStore(s => s.workspace.isShared === true)
+  const sessions = useMemo(() => ownSessions(all, beside), [all, beside])
   const rerunning = useStore(s => s.rerunning)
   const deckKey = useStore(s => s.documents.filter(d => d.kind === 'deck').map(d => d.id).join(' '))
   const decks = useMemo(() => new Map(deckKey.split(' ').filter(Boolean).map(id => [id, { id, kind: 'deck' }])), [deckKey])
