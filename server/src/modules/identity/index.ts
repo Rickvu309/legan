@@ -593,7 +593,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         await db.query(`delete from identity_sessions where account_id = $1`, [accountId])
       },
       signIn: 'select id as account_id, email as address from identity_accounts',
+      lockFirst: ["select pg_advisory_xact_lock(hashtextextended('identity:erasing:' || (select id from erasing), 0))"],
+      empties: [{ table: 'identity_invitations', where: 'inviter = (select id from erasing) and ended_at is not null', set: { inviter: null } }],
       rows: {
+        identity_invitations: '(inviter = (select id from erasing) and ended_at is null) or email in (select unnest(addresses) from erasing)',
         identity_members: 'person_id = (select id from erasing)',
         identity_reader_revisions: 'person_id = (select id from erasing) or account_id = (select id from erasing)',
         identity_accounts: 'id = (select id from erasing)',
