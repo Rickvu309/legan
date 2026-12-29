@@ -129,10 +129,13 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
     if (!absent(after['parent']) && after['parent'] !== before?.['parent'] && !await open(after['parent'])) return missing
     if (before ? !same(before['creator'], after['creator']) : !absent(after['creator']) && !actor.mine(after['creator'])) return forbidden
     if (!ownReactions(before, after, actor)) return forbidden
-    const previous = reviewers(before)
-    const next = reviewers(after)
-    if (!next) return forbidden
-    const added: unknown[] = [...next].filter(id => !previous?.has(id))
+    const added: unknown[] = []
+    if (!same(before?.['reviewers'], after['reviewers'])) {
+      const previous = reviewers(before)
+      const next = reviewers(after)
+      if (!next) return forbidden
+      for (const id of next) if (!previous?.has(id)) added.push(id)
+    }
     if (!absent(after['assignee']) && after['assignee'] !== before?.['assignee']) added.push(after['assignee'])
     for (const id of added) if (!await reads(id, after)) return refuse(m, 'Choose someone who can read this item.')
     return { m: before ? m : { ...m, data: { ...after, creator: actor.name } } as Mutation }

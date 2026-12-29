@@ -406,3 +406,15 @@ test('a whole item still needs a readable place when the team field is left out'
   assert.equal(answer?.status, 'refused')
   assert.equal((await stored('issues', id))?.data['team'], null)
 })
+
+test('an older reviewer list can stay through a title edit but must be valid when changed', async () => {
+  const id = await holds({ team: 'studio', reviewers: ['first'] })
+  const answers = await s.ways[1]!.send(member, [
+    change('patch', 'issues', id, { title: 'New title' }),
+    change('patch', 'issues', id, { reviewers: ['second'] }),
+  ])
+  assert.deepEqual(answers.map(one => one.status), ['applied', 'refused'])
+  const saved = await stored('issues', id)
+  assert.equal(saved?.data['title'], 'New title')
+  assert.deepEqual(saved?.data['reviewers'], ['first'])
+})
