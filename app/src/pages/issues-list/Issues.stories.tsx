@@ -465,7 +465,7 @@ export const BoardMovesSelection: Story = {
   name: 'Board, dragging one of several selected cards moves them all',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    const ids = ['ADV-84', 'ADV-91']
+    const ids = ['ADV-84', 'ADV-93']
     const statuses = () => ids.map(id => getState().issues.find(i => i.id === id)!.status)
     const card = (id: string) => c.getByRole('button', { name: new RegExp(`^${id} `) })
     await waitFor(() => { for (const id of ids) expect(card(id)).toBeVisible() })
@@ -485,9 +485,9 @@ export const BoardMovesSelection: Story = {
     await waitFor(() => expect(statuses()).toEqual(['in-progress', 'in-progress']))
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(statuses()).toEqual(['todo', 'todo']))
-    fireEvent.click(card('ADV-91'), { ctrlKey: true })
-    await waitFor(() => expect(card('ADV-91')).not.toHaveAccessibleDescription('Selected'))
-    await drag('ADV-91', 'In Progress')
+    fireEvent.click(card('ADV-93'), { ctrlKey: true })
+    await waitFor(() => expect(card('ADV-93')).not.toHaveAccessibleDescription('Selected'))
+    await drag('ADV-93', 'In Progress')
     await waitFor(() => expect(statuses()).toEqual(['todo', 'in-progress']))
   },
 }

@@ -22,7 +22,7 @@ const meta = {
     tone: { control: 'radio', options: ['success', 'error'] },
     action: { control: 'text', description: 'Optional follow-up action. Omit to show just the message.' },
     onAction: { description: 'Called before the toast leaves.' },
-    undo: { description: 'Takes the action back. Adds Undo beside the follow-up action.' },
+    undo: { table: { type: { summary: 'function' } }, description: 'Takes the action back. Adds Undo beside the follow-up action.' },
   },
   render: function Notice({ message, onAction, ...options }) {
     const [result, setResult] = useState('')
