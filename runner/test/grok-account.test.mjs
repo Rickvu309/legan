@@ -251,10 +251,11 @@ test('work that ends without a model says the sign-in wasn’t confirmed, only w
   g.plant({ models: [listed(OUT)] })
   await g.accounts.problem('grok', { method: 'grok.com', fingerprint: null })
   for (const error of [raw, said]) assert.equal(g.accounts.ended('grok', error).reason, 'account_unasked')
-  assert.equal(g.accounts.report()[0].refused, false)
+  assert.deepEqual(g.accounts.report(), [], 'while it isn’t known, no sign-in is reported')
   g.plant({})
   await g.accounts.problem('grok', { method: 'grok.com', fingerprint: null })
   assert.equal(g.accounts.ended('grok', raw), null)
+  assert.equal(g.accounts.report()[0].refused, false)
 })
 
 test('a refused sign-in is marked as expired, by the program’s words and by Legan’s', UNIX, async t => {
