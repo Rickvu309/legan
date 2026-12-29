@@ -461,6 +461,17 @@ for (const earlier of [false, true]) for (const [what, place, files, reads] of [
   })
 }
 
+test('an address with pdf in it does not count as a message that names a PDF', async t => {
+  const read = reading(t)
+  const asked = await byMail(t, 'Send a PDF.')
+  await alsoSaid(asked, Array.from({ length: ASK_LIMITS.messages + 5 }, () => 'Add the deposit.'))
+  await asked.s.platform.db.query(`update channels_inbound set payload = jsonb_set(jsonb_set(payload, '{envelope,to}', '"task+4pdf7@in.legan.app"'), '{parsed,messageId}', '"<9pdf2@mail.khachhang.vn>"') where run_id = $1`, [asked.run.id])
+  await finished(asked)
+  assert.deepEqual(mailed(asked.s).map(m => m.files), [[WORD, PDF]])
+  assert.equal(mailed(asked.s)[0]?.text.includes(NOT_SEARCHED), false)
+  assert.equal(read.length, 1)
+})
+
 test('the messages of the answered work are looked at before those of earlier work, and share one limit', async t => {
   const read = reading(t)
   const asked = await byMail(t, 'Send a PDF.')
