@@ -1,8 +1,10 @@
+import { useRef } from 'react'
 import { ActionMenu, Avatar, Button, EmptyChord, EmptyState, Textarea } from '../../design-system/index.ts'
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { getState, update, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
+import { DefaultOffer } from '../../lib/defaultAgent/DefaultOffer.tsx'
 import { Health } from './common.tsx'
 import { HomePage } from './home/HomePage.tsx'
 import { HomeSection } from './home/Section.tsx'
@@ -79,6 +81,7 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
   const factory = useStore(factoryOn)
   const needs = useNeeds()
   const start = useStart()
+  const today = useRef<HTMLButtonElement>(null)
   const quiet = start.showing && needs.status !== 'error' && !needs.needs.some(one => one.reason !== 'working')
   const admin = useStore(s => s.people.find(p => p.id === s.session.me)?.role === 'Admin')
   const options = (
@@ -95,7 +98,7 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
   return (
     <HomePage tab={query.tab === 'documents' ? 'documents' : 'overview'} options={options} description={description}
       restore={start.hidden ? [{ id: 'show-start', icon: 'home', label: 'Show get started', onSelect: start.show }] : []}
-      first={<>{!quiet && <Today {...needs} />}{start.showing && <Start onHide={start.hide} />}</>}>
+      first={<>{!quiet && <Today {...needs} heading={today} />}{start.showing ? <Start onHide={start.hide} /> : <DefaultOffer focusAfter={today} />}</>}>
       <ProjectUpdates />
       {factory && <FactoryProjects />}
     </HomePage>

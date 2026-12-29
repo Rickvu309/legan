@@ -1,10 +1,12 @@
 metadata:
-  purpose: The kinds of work a person sees in What goes where, and what each is set to.
+  purpose: Which agents are ready to take work, the kinds of work a person sees in What goes where and what each is set to, the offer to use a ready agent when the default agent isn't, and the one press that changes the default.
 layer: platform
-public: [workRows.ts]
+public: [readyOn.ts, pickDefault.ts, workRows.ts, DefaultOffer.tsx]
 dependencies:
+  - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/accounts
+  - app/src/lib/firstPick
   - app/src/lib/hubs
   - app/src/lib/why
-max_public_names: 5
+max_public_names: 8
