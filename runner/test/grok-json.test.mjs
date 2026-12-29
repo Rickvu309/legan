@@ -97,7 +97,7 @@ test('a cost is given only when the program names one', () => {
 })
 
 test('every end other than the end of a turn is a failure with a sentence, also when the program exits well', () => {
-  for (const [reason, said] of [['cancelled', /stopped before it finished/], ['max_tokens', /longest answer/], ['max_turn_requests', /steps/], ['refusal', /declined/], ['something_new', /something_new/]]) {
+  for (const [reason, said] of [['cancelled', /stopped before it finished/], ['max_tokens', /got too long/], ['max_turn_requests', /steps/], ['refusal', /declined/], ['something_new', /something_new/]]) {
     const failed = last([text('Half'), end(reason)])
     assert.equal(failed.type, 'failed', reason)
     assert.match(failed.error, said)
@@ -118,7 +118,7 @@ test('an error is told in the program’s own sentence without the lines around 
   assert.deepEqual(reads([{ type: 'error', message: 'It broke.' }]), [{ type: 'failed', error: 'It broke.' }])
   assert.equal(last([wrapped('API error (status 500 Internal Server Error): boom', 500)]).error, 'API error (status 500 Internal Server Error): boom')
   assert.equal(last([wrapped('It is not there\n\n  Model:     grok-one\n  Auth:      ApiKey\n  Version:   1.0.121\n  Available: grok-one', 418)]).error, 'It is not there')
-  assert.equal(last([{ type: 'error' }]).error, 'Grok Build stopped with an error.')
+  assert.equal(last([{ type: 'error' }]).error, 'Grok Build stopped with an error. Try again.')
 })
 
 test('a reason that is known by its words travels with the failure, and gets the whole message', () => {

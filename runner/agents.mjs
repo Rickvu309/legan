@@ -118,7 +118,7 @@ const grokParser = ({ source, ...options }) => createGrokParser({ ...options, re
 
 const GROK_UNHELD = {
   words: /^(?:warning: Deny rule .* matches no path|Error: --deny )/m,
-  failure: { error: 'Legan can’t keep Grok Build inside the folder of its work on this computer, so it stopped it. Choose another agent.', reason: 'sandbox_unavailable' },
+  failure: { error: 'Legan can’t keep Grok Build inside the folder of this work on this computer, so Legan stopped the work. Choose another agent.', reason: 'sandbox_unavailable' },
 }
 
 function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
@@ -196,7 +196,7 @@ const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 export function runProblem({ agent, version, cwd, grants, chat = false }) {
   const { name } = AGENTS[agent]
   if (chat && agent !== 'claude') return `${name} can't answer a chat without reading files on this computer. Choose Claude Code, then send it again.`
-  if (agent === 'grok' && process.platform === 'win32') return `Legan can’t keep ${name} inside the folder of its work on Windows yet. Choose Claude Code or Codex, then start it again.`
+  if (agent === 'grok' && process.platform === 'win32') return `${name} doesn’t work with Legan on Windows yet.`
   if (tooOld(agent, version)) return `${name} ${version ?? ''} is too old to be kept inside the folder of its work. Update it to ${oldestOf(agent)} or newer on this computer.`.replace('  ', ' ')
   if (agent !== 'claude') return null
   const { unheld, added } = grants ?? personalGrants()
