@@ -30,7 +30,7 @@ class Silent {
 
 const answer = (status: number, body: unknown) => ({ status, ok: status < 400, json: async () => body })
 
-async function opened(refusal: { status?: number; reason?: string }, defaults: Record<string, unknown> = {}, hear: (change: { collection: string; id: string }) => void = () => {}) {
+async function opened(refusal: { status?: number; reason?: string; accepts?: boolean }, defaults: Record<string, unknown> = {}, hear: (change: { collection: string; id: string }) => void = () => {}) {
   let state: Record<string, unknown> = structuredClone({ ...ROWS, session: { me: 'mv', signedIn: true }, route: '/x', activity: {}, settings: { theme: 'light' }, favorites: [] })
   const listeners = new Set<() => void>()
   const store = {
@@ -52,7 +52,8 @@ async function opened(refusal: { status?: number; reason?: string }, defaults: R
   const fetch = async (url: string, init: { body?: unknown } = {}) => {
     if (!url.endsWith('/sync/mutations')) return answer(200, { seq: 1, records })
     if (refusal.status) return answer(refusal.status, { error: { code: 'x' } })
-    const { mutations } = JSON.parse(String(init.body)) as { mutations: { mutationId: string }[] }
+    const { mutations } = JSON.parse(String(init.body)) as { mutations: { mutationId: string; op: string; collection: string; id: string; data?: unknown }[] }
+    if (refusal.accepts) return answer(200, { results: mutations.map(({ mutationId, op, collection, id, data }) => ({ mutationId, status: 'applied', seq: 2, record: { collection, id, data: data ?? null, rev: 2, deleted: op === 'delete' } })) })
     return answer(200, { results: mutations.map(({ mutationId }) => ({ mutationId, status: 'refused', reason: refusal.reason })) })
   }
   const client = createClient({ store, fetch, EventSource: Silent, sleep: async () => {}, random: () => 0.5, defaults: () => defaults } as unknown as ClientOptions)
@@ -141,6 +142,20 @@ test('a new record and a deletion say what did not happen', async () => {
   assert.deepEqual([page.rows('labels'), page.rows('savedViews')], [ROWS['labels'], ROWS['savedViews']])
   page.stop()
 })
+
+for (const [collection, words] of [['issues', 'The issue “Fix the door” wasn’t saved.'], ['projects', 'The project “Harbour” wasn’t saved.']] as const) {
+  test(`${collection}: a deleted one that the server refuses to take back is told once`, async () => {
+    for (const refused of [{ reason: 'forbidden' }, { status: 403 }]) {
+      const refusal: Parameters<typeof opened>[0] = { accepts: true }
+      const page = await opened(refusal)
+      await page.change(collection, () => [])
+      Object.assign(refusal, { accepts: false, ...refused })
+      await page.change(collection, () => ROWS[collection])
+      assert.deepEqual([page.rows(collection), page.said], [[], [words]])
+      page.stop()
+    }
+  })
+}
 
 test('several refused changes of one moment are told in one sentence', async () => {
   const said: string[] = []

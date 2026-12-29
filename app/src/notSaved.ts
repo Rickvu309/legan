@@ -1,6 +1,6 @@
 import { wasTold } from './lib/told/told.ts'
 
-export type RefusedChange = { op: 'put' | 'patch' | 'delete'; collection: string; id: string; data?: Record<string, unknown> | null }
+export type RefusedChange = { op: 'put' | 'patch' | 'delete'; collection: string; id: string; data?: Record<string, unknown> | null; baseRev?: number }
 
 export type RefusingClient = { onRefused(fn: (change: RefusedChange, reason?: string, quiet?: boolean) => void): () => void }
 
@@ -36,10 +36,10 @@ const why = (reason: string | undefined, collection: string): string => {
   return kind && (reason === 'deleted' || reason === 'not_found') ? `The ${kind} was deleted.` : ''
 }
 
-const isToldElsewhere = ({ op, collection, data }: RefusedChange): boolean => {
+const isToldElsewhere = ({ op, collection, data, baseRev }: RefusedChange): boolean => {
   const fields = TOLD_ELSEWHERE.get(collection)
   if (!fields || op === 'delete') return false
-  return op === 'put' ? collection !== 'documents' : fields.some(field => field in (data ?? {}))
+  return op === 'put' ? collection !== 'documents' && !baseRev : fields.some(field => field in (data ?? {}))
 }
 
 const isByLegan = ({ op, collection, data }: RefusedChange): boolean =>
