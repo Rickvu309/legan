@@ -1,8 +1,9 @@
 import type { AccountId, Db } from '../../platform/index.ts'
 import { checkBatch } from './grammar.ts'
-import type { Mutation, MutationResult, Policy } from './index.ts'
+import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
 import { LIMITS } from './limits.ts'
 import { isTooDeep } from './mutate.ts'
+import { replayKey } from './replay.ts'
 
 type Sizes = { known: ReadonlyMap<string, number>; conflicts: ReadonlyMap<string, string>; records: ReadonlyMap<string, number> }
 
@@ -45,15 +46,15 @@ export function inParts(mutations: readonly Mutation[], { known, conflicts, reco
   return parts
 }
 
-async function readSizes(db: Db, accountId: AccountId, mutations: readonly Mutation[]): Promise<Sizes> {
+async function readSizes(db: Db, accountId: AccountId, mutations: readonly Mutation[], growing: readonly MutationResult['status'][]): Promise<Sizes> {
   const wellFormed = mutations.filter(m => [m.collection, m.id].every(text => typeof text === 'string' && text.isWellFormed() && !text.includes('\0')))
   const [known, records] = await Promise.all([
-    db.query<{ mutation: string; status: string; collection: string; id: string; bytes: number }>(
+    db.query<{ mutation: string; status: MutationResult['status']; collection: string; id: string; bytes: number }>(
       `select m.mutation_id as mutation, m.status, m.collection, m.id, coalesce(octet_length(c.data::text), octet_length(r.data::text), 0) as bytes
        from workspace_mutations m left join workspace_changes c on c.seq = m.seq
-       left join workspace_records r on m.status = 'conflict' and r.account_id = m.account_id and r.collection = m.collection and r.id = m.id
+       left join workspace_records r on m.status = any($3::text[]) and r.account_id = m.account_id and r.collection = m.collection and r.id = m.id
        where m.account_id = $1 and m.mutation_id = any($2::text[])`,
-      [accountId, mutations.map(m => m.mutationId)],
+      [accountId, mutations.map(m => m.mutationId), growing],
     ),
     db.query<{ collection: string; id: string; bytes: number }>(
       `select r.collection, r.id, coalesce(octet_length(r.data::text), 0) as bytes
@@ -64,15 +65,19 @@ async function readSizes(db: Db, accountId: AccountId, mutations: readonly Mutat
   ])
   return {
     known: new Map(known.rows.map(row => [row.mutation, row.bytes])),
-    conflicts: new Map(known.rows.filter(row => row.status === 'conflict').map(row => [row.mutation, keyOf(row.collection, row.id)])),
+    conflicts: new Map(known.rows.filter(row => growing.includes(row.status)).map(row => [row.mutation, keyOf(row.collection, row.id)])),
     records: new Map(records.rows.map(row => [keyOf(row.collection, row.id), row.bytes])),
   }
 }
 
-export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, accountId: AccountId, mutations: readonly Mutation[], apply: (part: readonly Mutation[]) => Promise<MutationResult[]>): Promise<MutationResult[] | null> {
+export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, writer: AccountId | Reader, mutations: readonly Mutation[], apply: (part: readonly Mutation[]) => Promise<MutationResult[]>): Promise<MutationResult[] | null> {
   if (mutations.length * LIMITS.recordBytes <= LIMITS.partBytes) return apply(mutations)
   checkBatch('browser', mutations, rules, null)
-  const parts = inParts(mutations, await readSizes(db, accountId, mutations), LIMITS.partBytes, isAddedTo(rules))
+  const isAccount = typeof writer === 'string'
+  const keyed = isAccount ? mutations : mutations.map(m => ({ ...m, mutationId: replayKey(writer, m.mutationId).key }))
+  const sizes = await readSizes(db, isAccount ? writer : writer.workspace, keyed, isAccount ? ['conflict'] : ['conflict', 'refused'])
+  let at = 0
+  const parts = inParts(keyed, sizes, LIMITS.partBytes, isAddedTo(rules)).map(part => mutations.slice(at, at += part.length))
   let results: MutationResult[] | null = []
   let answered = 0
   for (const part of parts) {

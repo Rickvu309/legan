@@ -10,6 +10,7 @@ type Data = Readonly<Record<string, unknown>>
 type Revision = { data: Data | null; rev: number; deleted: boolean }
 type Stored = { row: Revision | null; last: () => Promise<Data | null>; pending: readonly Revision[] }
 type Ruled = { m: Mutation } | { refused: 'forbidden' | 'not_found' | 'deleted' } | { conflict: true }
+export type Rule = (m: Mutation, stored: Stored) => Promise<Ruled>
 type Writer = { reader: Reader; role: PersonRole | 'Owner'; members: ReadonlySet<string>; now: number }
 
 const SHARING = ['owner', 'access', 'draft', 'visibility', 'team', 'project'] as const
@@ -76,7 +77,7 @@ export async function documentWritesIn(tx: Tx, { reader, role, members, now }: W
       return start && fields.every(field => field in from && same(start[field], here[field])) ? { data: here, intervening: [] } : null
     }
     const revision = ({ data, rev, deleted }: Revision) => ({ workspace, collection: 'documents', id: m.id, rev, deleted, data: data && sharingOf(data) })
-    return sharingHistory(tx, { ...revision(row), workspaceOwner: workspace }, m.baseRev, pending.map(revision))
+    return sharingHistory(tx, { ...revision(row), workspaceOwner: workspace }, m.baseRev, pending.filter(one => one.rev >= m.baseRev! && one.rev < row.rev).map(revision))
   }
 
   async function changed(m: Mutation, data: Data, row: Revision, current: Data, isOwner: boolean, pending: readonly Revision[]): Promise<Ruled> {
@@ -112,7 +113,7 @@ export async function documentWritesIn(tx: Tx, { reader, role, members, now }: W
     } as Mutation }
   }
 
-  async function rule(m: Mutation, { row, last, pending }: Stored): Promise<Ruled> {
+  const rule: Rule = async (m, { row, last, pending }) => {
     const data = isData(m.data) ? m.data : null
     if (!row) {
       if (m.op !== 'put' || m.baseRev || !data) return { refused: 'not_found' }

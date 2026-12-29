@@ -1,6 +1,7 @@
 import type { DataOf } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
+import { WorkspaceError } from './grammar.ts'
 import { LIMITS } from './limits.ts'
 import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPlace } from './mutate.ts'
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
@@ -8,9 +9,10 @@ import { applyInParts } from './parts.ts'
 import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
+import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
-export { WorkspaceError } from './grammar.ts'
+export { WorkspaceError }
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
 export { ACTIVITY_COLLECTION, type ActivityEntry, type Issue, type RunOutcome } from './work.ts'
 
@@ -39,12 +41,12 @@ export type WorkspaceRecord<C extends string = string> = {
   deleted: boolean
 }
 
-export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out'
+export type RefusalReason = 'invalid_mutation' | 'invalid_collection' | 'invalid_id' | 'too_deep' | 'too_large' | 'not_found' | 'deleted' | 'server_owned' | 'switched_off' | 'taken_out' | 'forbidden'
 
 export type Outcome =
   | { status: 'applied'; seq: number; record: WorkspaceRecord }
   | { status: 'conflict'; record: WorkspaceRecord | null }
-  | { status: 'refused'; reason: RefusalReason; message: string }
+  | { status: 'refused'; reason: RefusalReason; message: string; record?: WorkspaceRecord }
 
 type Taken = Extract<Outcome, { status: 'applied' }> | { status: 'refused'; reason: RefusalReason }
 
@@ -73,8 +75,8 @@ type Options = { tx?: Tx }
 type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
-  mutate<C extends string>(accountId: AccountId, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
-  mutateInParts(accountId: AccountId, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
+  mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
+  mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
   get<C extends string>(reader: AccountId | Reader, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(reader: AccountId | Reader, collection: string, options?: Reading): Promise<string[]>
@@ -139,17 +141,23 @@ export const workspace: Module<WorkspaceHandle> = {
       return result
     }
     const handle: WorkspaceHandle = {
-      mutate: async (accountId, origin, mutations, options = {}) => {
+      mutate: async (writer, origin, mutations, options = {}) => {
+        const accountId = typeof writer === 'string' ? writer : writer.workspace
+        const onDeleted = async (tx: Tx, issues: readonly { id: string; isPrivate: boolean }[]) => {
+          for (const handler of deletedHandlers) await handler(tx, accountId, issues)
+        }
+        if (typeof writer !== 'string') {
+          if (origin !== 'browser') throw new WorkspaceError('invalid_origin', 'A person writes only as browser.')
+          return inTx(platform.db, options.tx, tx => writeAs(tx, platform.clock, rules, signedIn, writer, mutations, issues => onDeleted(tx, issues)))
+        }
         if (origin !== 'browser') {
           for (const m of mutations) {
             if (personCollections.includes(m.collection) && m.op !== 'delete' && !m.person) platform.log.warn('workspace.person_missing', { collection: m.collection })
           }
         }
-        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, async issues => {
-          for (const handler of deletedHandlers) await handler(tx, accountId, issues)
-        }))
+        return inTx(platform.db, options.tx, tx => applyMutations(tx, platform.clock, rules, signedIn, accountId, origin, mutations, issues => onDeleted(tx, issues)))
       },
-      mutateInParts: (accountId, mutations) => applyInParts(platform.db, rules, accountId, mutations, part => handle.mutate(accountId, 'browser', part)),
+      mutateInParts: (writer, mutations) => applyInParts(platform.db, rules, writer, mutations, part => handle.mutate(writer, 'browser', part)),
       snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
       get: async (reader, collection, id, options = {}) => typeof reader === 'string'
         ? readOne(options.tx ?? platform.db, reader, collection, id)

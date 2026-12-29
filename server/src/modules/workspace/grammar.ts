@@ -14,6 +14,7 @@ export class WorkspaceError extends Error {
 }
 
 const REFUSALS: Record<RefusalReason, string> = {
+  forbidden: 'You can’t make this change.',
   invalid_mutation: 'The change is not a put, patch or delete with an object for its data.',
   invalid_collection: 'The collection name is not allowed.',
   invalid_id: 'The record id is not allowed.',

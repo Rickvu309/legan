@@ -171,6 +171,7 @@
     "`workspace:web:${requestId}`": ["requestId"]
   },
   "workspace/mutate.ts": {
-    "`workspace:left:${newId('mut', clock.now().getTime())}`": []
+    "`workspace:left:${newId('mut', clock.now().getTime())}`": [],
+    "by.keyOf(m.mutationId)": ["mutationId"]
   }
 }

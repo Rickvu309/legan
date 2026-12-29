@@ -28,7 +28,7 @@ async function changesNothing(s: Setup, person: AccountId, id: string, writes: r
   }
 }
 
-test('a person who can view a document changes nothing in it', async t => {
+test('a person who can view a document changes nothing in it and hears its current value', async t => {
   const s = await setup(t)
   await s.holds('d', { access: [s.own, entry(s.colleague, V)] })
   const id = 'd'
@@ -40,6 +40,8 @@ test('a person who can view a document changes nothing in it', async t => {
     [s.colleague, 'patch', 'documents', id, { visibility: 'Workspace' }, { baseRev: 1 }],
     [s.colleague, 'delete', 'documents', id],
   ])
+  const answer = await s.one(s.colleague, 'patch', 'documents', id, { title: 'Two' })
+  assert.deepEqual('record' in answer && [answer.record?.rev, answer.record?.data?.['title']], [1, 'd'])
   await s.one(s.member, 'patch', 'documents', id, { access: [s.own, entry(s.colleague, E)] }, { baseRev: 1 })
   assert.equal((await s.one(s.colleague, 'patch', 'documents', id, { title: 'Two' })).status, 'applied')
   assert.equal((await s.stored(id))?.data?.['title'], 'Two')
@@ -114,21 +116,17 @@ test('of two changes to one person the smaller right holds in both orders', asyn
   assert.deepEqual(await s.listOf('three'), without)
 })
 
-test('two additions from one starting point are both kept, also when the first is not written yet', async t => {
+test('two additions from one starting point are both kept, also within one batch', async t => {
   const s = await setup(t)
   const list = [s.own, entry(s.colleague, E)]
   const [one, two] = [[...list, entry(s.admin, V)], [...list, entry(s.guest, V)]]
   await s.holds('d', { access: list })
   await s.one(s.member, 'patch', 'documents', 'd', { access: one }, { baseRev: 1 })
   assert.equal((await s.one(s.colleague, 'patch', 'documents', 'd', { access: two }, { baseRev: 1 })).status, 'applied')
-  assert.deepEqual(await s.listOf('d'), [...one, entry(s.guest, V)])
-  await s.db.tx(async tx => {
-    const { rule } = await s.rulesIn(tx, s.member)
-    const [m = assert.fail()] = s.mutations([['patch', 'documents', 'e', { access: two }, { baseRev: 1 }]])
-    const at = (rev: number, access: unknown) => ({ rev, deleted: false, data: { owner: s.member, visibility: 'Restricted', access } })
-    const ruled = await rule(m, { row: at(2, one), last: async () => null, pending: [at(1, list)] })
-    assert.deepEqual('m' in ruled && ruled.m.data, { access: [...one, entry(s.guest, V)] })
-  })
+  await s.holds('e', { access: list })
+  const answers = await s.send(s.member, ['patch', 'documents', 'e', { access: one }, { baseRev: 1 }], ['patch', 'documents', 'e', { access: two }, { baseRev: 1 }])
+  assert.deepEqual(answers.map(({ status }) => status), ['applied', 'applied'])
+  for (const id of ['d', 'e']) assert.deepEqual(await s.listOf(id), [...one, entry(s.guest, V)])
 })
 
 test('a change of the list names the state it started from', async t => {
@@ -140,7 +138,7 @@ test('a change of the list names the state it started from', async t => {
   for (const [more, status] of tries) {
     const answer = await s.one(s.member, 'patch', 'documents', 'd', { access: wider }, more)
     assert.equal(answer.status, status)
-    if (status === 'conflict') assert.deepEqual(await s.listOf('d'), list)
+    if (status === 'conflict') assert.deepEqual('record' in answer && answer.record?.data?.['access'], list)
   }
   assert.deepEqual(await s.listOf('d'), wider)
   const mixed = await s.one(s.member, 'patch', 'documents', 'd', { title: 'Two', access: [s.own] }, { baseRev: 1 })
@@ -240,6 +238,14 @@ test('the stored id of the workspace owner stays as it is when the list changes'
   assert.deepEqual([(await s.stored('d'))?.data?.['owner'], await s.listOf('d')], ['mv', [mine, entry(s.admin, V)]])
 })
 
+test('a right is read as it stands after the changes of teams and projects before it in the batch', async t => {
+  const s = await setup(t)
+  await s.put('teams', 'quiet', { name: 'Quiet', access: 'invite', members: [s.owner] })
+  await s.holds('d', { visibility: 'Quiet', team: 'quiet' })
+  const [team, words] = await s.send(s.owner, ['patch', 'teams', 'quiet', { members: [] }], ['patch', 'documents', 'd', { title: 'Two' }])
+  assert.deepEqual([team && told(team), words && told(words)], [['applied', null], ['refused', 'not_found']])
+})
+
 test('every write to a closed or deleted document is answered like one to an id that is nowhere', async t => {
   const s = await setup(t)
   for (const id of ['closed', 'gone']) await s.holds(id)
@@ -265,4 +271,25 @@ test('a guest makes a closed document of their own and shares it with nobody', a
   }
   assert.equal((await s.one(s.guest, 'put', 'documents', 'd', { visibility: 'Restricted' })).status, 'applied')
   assert.equal((await s.stored('d'))?.data?.['owner'], s.guest)
+})
+
+test('a removal and a smaller role sent at the same moment end in the removal', async t => {
+  const s = await setup(t)
+  const lowered = [s.own, entry(s.colleague, V)]
+  await Promise.all(Array.from({ length: 6 }, async (_, at) => {
+    const id = `d${at}`
+    await s.holds(id, { access: [s.own, entry(s.colleague, E)] })
+    const lists = at % 2 ? [[s.own], lowered] : [lowered, [s.own]]
+    await Promise.all(lists.map(access => s.one(s.member, 'patch', 'documents', id, { access }, { baseRev: 1 })))
+    assert.deepEqual(await s.listOf(id), [s.own])
+  }))
+})
+
+test('a change of the list can start from a state written earlier in its batch', async t => {
+  const s = await setup(t)
+  const [first, second] = [[s.own, entry(s.admin, V)], [s.own, entry(s.admin, V), entry(s.guest, V)]]
+  await s.holds('d', { access: [s.own] })
+  const answers = await s.send(s.member, ['patch', 'documents', 'd', { access: first }, { baseRev: 1 }], ['patch', 'documents', 'd', { title: 'Two' }], ['patch', 'documents', 'd', { access: second }, { baseRev: 2 }])
+  assert.deepEqual(answers.map(({ status }) => status), ['applied', 'applied', 'applied'])
+  assert.deepEqual(await s.listOf('d'), second)
 })
