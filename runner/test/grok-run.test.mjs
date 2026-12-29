@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
@@ -47,10 +47,11 @@ test('a run gets the prompt on its input and only the tools its work may use', (
   assert.deepEqual([closed.includes('--allow'), closed.includes('--disable-web-search')], [false, true])
 })
 
-test('a version older than the one Legan knows, and a chat without files, start nothing and say what to do', UNIX, () => {
+test('a version older than the one Legan knows starts nothing and says what to do', UNIX, () => {
   assert.equal(runProblem({ agent: 'grok', version: '1.0.121' }), null)
   assert.match(runProblem({ agent: 'grok', version: '1.0.120' }), /Grok Build 1\.0\.120 is too old .* Update it to 1\.0\.121 or newer/)
-  assert.match(runProblem({ agent: 'grok', version: '1.0.121', chat: true }), /Grok Build can't answer a chat .* Choose Claude Code/)
+  assert.equal(runProblem({ agent: 'grok', version: '1.0.121', chat: true }), null)
+  assert.match(runProblem({ agent: 'codex', version: '1.0.121', chat: true }), /Codex can't answer a chat .* Choose Claude Code/)
 })
 
 test('a run reads its file, writes a document, and reports text, steps, thinking, tokens and the file', UNIX, async t => {
@@ -239,14 +240,27 @@ test('a conversation that is gone is reported as its own reason', UNIX, async t 
 test('work that Grok Build can’t do yet starts nothing and names what to choose', UNIX, async t => {
   const { dir, start, run } = await withGrok(t)
   start()
-  const chat = await run({ prompt: 'Hi', folder: 'c1', mode: 'chat' })
   const build = await run({ prompt: 'Build', folder: 'b1', work: { action: 'build', key: 'LEG-1', repository: 'example.com/a/b' } })
   const hub = await run({ prompt: 'Write', folder: 'h1', hub: { join: 'j1', name: 'desk', kind: 'chat' } })
-  for (const { events } of [chat, build, hub]) {
+  for (const { events } of [build, hub]) {
     assert.equal(events.at(-1).type, 'failed')
     assert.match(events.at(-1).error, /Choose Claude Code/)
   }
   assert.deepEqual(calls(dir, 'grok'), [])
+})
+
+test('an answer in a chat opens no file and no page, and keeps nothing on the computer', UNIX, async t => {
+  const { dir, home, start, run } = await withGrok(t)
+  withEnv(t, { LEGAN_HOME: join(dir, 'grok-place') })
+  start()
+  const { queued, events } = await run({ prompt: '[broken]', folder: 'c1', mode: 'chat', web: true })
+  const [{ args }] = calls(dir, 'grok')
+  assert.deepEqual([queued.status, events.at(-1).text], ['done', 'Whole answer.'])
+  assert.deepEqual([after(args, '--tools'), args.includes('--disable-web-search'), args.includes('--allow')], ['todo_write', true, false])
+  assert.ok(after(args, '--disallowed-tools').split(',').includes('todo_write'))
+  assert.equal(after(args, '-s'), events[0].sessionId)
+  await eventually(() => !existsSync(join(home.tasks, 'c1')), 'the folder of the chat to go')
+  assert.deepEqual([readdirSync(join(grokHome(), 'runs')), existsSync(join(grokHome(), 'conversations'))], [[], false])
 })
 
 test('a server that knows Grok Build hears of it at once, and one that doesn’t never gets it and keeps the others', UNIX, async t => {

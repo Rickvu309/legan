@@ -698,12 +698,13 @@ export function createRunner({
   async function spawnAgent(run) {
     const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld } = AGENTS[run.agent]
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
+    const tools = toolsOf(run, api.origin)
     let reach
     try {
       const problem = await run.checked
       if (lifetime.signal.aborted) return
       if (problem) return preparing(run) && dispatch(run, { type: 'fail', ...problem })
-      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId: run.resumeSessionId, web: run.web, closed: run.closed, signal: run.work.signal })
+      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId: run.resumeSessionId, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
     } catch (error) {
       return preparing(run) && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
     }
@@ -730,7 +731,6 @@ export function createRunner({
     }
     if (!preparing(run)) return drop()
     const model = modelOf(run) ?? defaultModel
-    const tools = toolsOf(run, api.origin)
     let launched
     const since = clock()
     try {
