@@ -715,12 +715,14 @@ export function createRunner({
   }
 
   async function spawnAgent(run, before = null) {
-    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, silentMs: mostSilentMs } = AGENTS[run.agent]
+    const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs } = AGENTS[run.agent]
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
     const sessionId = again ? run.sessionId : run.resumeSessionId
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     const tools = toolsOf(run, api.origin)
+    const elsewhere = !!(run.source || run.hub)
+    let usual = null
     let reach
     let kept
     try {
@@ -729,7 +731,9 @@ export function createRunner({
       if (lifetime.signal.aborted) return
       if (problem && before) return going() && dispatch(run, { type: 'fail', ...(problem.reason === 'account_signed_out' ? { ...before.refused ? goesOn.refusal : goesOn.failure, reason: problem.reason } : grokChanged({ mark: problem.reason === 'account_changed' })) })
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
-      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
+      if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
+      if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
+      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId, model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
     }
@@ -759,7 +763,7 @@ export function createRunner({
       return going() && dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
     if (!going()) return drop()
-    const model = modelOf(run) ?? defaultModel
+    const model = modelOf(run) ?? usual ?? defaultModel
     let launched
     const began = Promise.withResolvers()
     const since = clock()
@@ -826,6 +830,7 @@ export function createRunner({
       kill(run)
     }
     function cutHere(refused = false) {
+      outer?.close()
       const soFar = parse.soFar()
       if (run.goneOn || (run.chat && soFar.stepped)) {
         differs = refused ? goesOn.refusal : goesOn.failure

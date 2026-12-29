@@ -14,7 +14,7 @@ export const grokChatArgs = ({ newSession, model, tools }) => [
   '--system-prompt-override', RULES, '-s', newSession, ...(model ? ['--model', model] : []),
 ]
 
-export async function grokChatReach({ command, cwd, tools, signal }) {
-  const { env, close, args: _fence, ...place } = await openGrokHome({ command, cwd, closed: true, tools: given(tools), signal })
+export async function grokChatReach({ command, cwd, model, tools, signal }) {
+  const { env, close, args: _fence, ...place } = await openGrokHome({ command, cwd, model, closed: true, tools: given(tools), signal })
   return { newSession: randomUUID(), env, close, place }
 }
