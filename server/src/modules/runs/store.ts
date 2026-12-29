@@ -1358,7 +1358,20 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean }: { without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
+function agentsOwn(text: string, added: string | null | undefined): string | null {
+  if (added === null) return text
+  return added && text.endsWith(added) ? text.slice(0, -added.length).trimEnd() : null
+}
+
+const wordsIn = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+
+function isPassageOf(quote: string, own: string | null): boolean {
+  if (own === null) return false
+  const [label = '', ...lines] = quote.split('\n').map(line => line.replace(/^> ?/, ''))
+  return [label, lines.join('\n')].every(part => wordsIn(own).includes(wordsIn(part)))
+}
+
+async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean, notes }: { without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null; notes: ReadonlyMap<string, string | null> }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
@@ -1378,8 +1391,11 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 
       dropped += 1
       return []
     }
-    const text = !asks && a.runId && questions.has(a.runId) ? lastPart(a.body, MESSAGE_CHARS) : a.body
-    return [{ from: 'legan', text, asks, ...(clean && !(a.runId && clean.has(a.runId)) && { quoted: [[0, text.length]] }) }]
+    const own = asks ? a.body : agentsOwn(a.body, notes.get(a.runId ?? ''))
+    if (own === '') return []
+    const body = own ?? a.body
+    const text = !asks && a.runId && questions.has(a.runId) ? lastPart(body, MESSAGE_CHARS) : body
+    return [{ from: 'legan', text, asks, ...((own === null || (clean && !(a.runId && clean.has(a.runId)))) && { quoted: [[0, text.length]] }) }]
   })
   const quoted = input.quoted ?? activities[asked]?.quoted
   const answer = input.answer ?? activities[asked]?.answer
@@ -2376,9 +2392,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const clean = cleanRuns(earlier)
       const wrote = from[0]?.run
       const single = from.length === 1 && quotes.length === 1 && quotes[0]![0] === 0
-      const plain = single && !pages.outside && (wrote ? clean.has(wrote) : pages.ids.length > 0)
+      const notes = new Map<string, string | null>(earlier.map(run => [run.id, run.note]))
+      const isOwn = async (run: string) => {
+        if (!clean.has(run)) return false
+        const line = notes.get(run)
+        if (!line) return true
+        const { rows: [answered] } = await tx.query<Pick<RunRow, 'result_text' | 'question'>>('select result_text, question from runs_runs where account_id = $1 and id = $2', [accountId, run])
+        const words = answered?.result_text ? agentsOwn(answered.result_text, line) : answered?.question ?? null
+        return isPassageOf(input.message.slice(...quotes[0]!), words)
+      }
+      const plain = single && !pages.outside && (wrote ? await isOwn(wrote) : pages.ids.length > 0)
       const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
-      const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null })
+      const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null, notes })
       const message = omitQuote ? withoutQuotes(input.message, said.quoted) : { text: input.message, quoted: said.quoted }
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,

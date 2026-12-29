@@ -113,6 +113,61 @@ test('a channel’s file and a marked note in a project are left out of work wit
   assert.equal(await finish(await claimOne()), 'Xong.')
 })
 
+test('an earlier answer goes into the next prompt as the agent wrote it, without the line that Legan added', async () => {
+  const { issue, file, project, run, finish } = await begin()
+  await project([{ file: await file('mail.txt', 'channel'), name: 'mail.txt' }])
+  await issue('MKT-1', { project: 'p-1' })
+  const { spec } = await run({ sessionId: 'ses-1', issueId: 'MKT-1' })
+  assert.match(await finish(spec), /^Xong\.\n\nLegan did not use “mail\.txt”/)
+  const { spec: next } = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message: 'Go on' })
+  assert.match(next.prompt, /Xong\./)
+  assert.doesNotMatch(next.prompt, /mail\.txt|Legan did not use/)
+})
+
+const LINE_ADDED = 'Legan did not use “plan.txt” from this project, because it comes from someone else and this work can use the web. To use it, attach it to MKT-1 and ask again.'
+
+async function answeredWithLine() {
+  const all = await begin()
+  await all.project([{ file: await all.file('plan.txt', 'channel'), name: 'plan.txt' }])
+  await all.issue('MKT-1', { project: 'p-1' })
+  const { started, spec } = await all.run({ sessionId: 'ses-1', issueId: 'MKT-1' })
+  return { ...all, started, spec }
+}
+
+test('an earlier answer keeps marks from beginning to end when it does not end with its whole added line, or its run is not among the runs that were read', async () => {
+  for (const [from, to] of [[' and ask again.', ''], [null, 'run_other']] as const) {
+    const { s, accountId, started, run, finish, spec } = await answeredWithLine()
+    await finish(spec)
+    await s.platform.db.query('update runs_sessions set activities = replace(activities::text, $2, $3)::jsonb where account_id = $1', [accountId, from ?? started.id, to])
+    const { spec: next } = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message: 'Go on' })
+    assert.deepEqual(blocksOf(next.prompt).map(words => words?.split(/\s*\n\s*/)), [['Xong.', from ? LINE_ADDED.replace(from, to) : LINE_ADDED]])
+  }
+})
+
+test('a quoted passage is plain when the agent wrote all of it, and has marks when it takes in the added line', async () => {
+  const answer = 'The plan has **three** parts.\n\nThe annex is short.'
+  const cases: Array<[quote: string, marked: boolean]> = [
+    ['> **The annex is short.**', false],
+    ['> **The plan has three parts.**\n> The plan has three parts.\n>\n> The annex is short.', false],
+    [`> **${LINE_ADDED}**`, true],
+    ['> **The annex is short.**\n> The annex is short.\n>\n> Legan did not use “plan.txt”', true],
+    ['> **“plan.txt” from this project**\n> The annex is short.', true],
+  ]
+  for (const [quote, marked] of cases) {
+    const { run, finish, started, spec } = await answeredWithLine()
+    await finish(spec, { text: answer })
+    const { spec: next } = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message: `${quote}\n\nMake it shorter`, quote: [{ run: started.id, document: null }] })
+    assert.deepEqual(blocksOf(next.prompt).map(words => words?.replace(/\n */g, '\n')), marked ? [quote] : [], quote)
+  }
+})
+
+test('a quoted question is plain also when a line would have been added to the answer', async () => {
+  const { s, token, run, started, spec } = await answeredWithLine()
+  await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Which month?' }])
+  const { spec: next } = await run({ sessionId: 'ses-1', issueId: 'MKT-1', message: '> **Which month?**\n\nMay', quote: [{ run: started.id, document: null }] })
+  assert.deepEqual(blocksOf(next.prompt), [])
+})
+
 test('a start whose files keep their marks reads those marks once more, and does the rest once', async t => {
   const { s, issue, file, project, run } = await begin()
   const [own, second, mail] = [await file('own.txt'), await file('second.txt'), await file('mail.txt', 'channel')]
