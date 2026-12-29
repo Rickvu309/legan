@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, AgentRun, AgentSession, Computer, SourceAnswer } from '../../../../shared/index.ts'
-import { modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { AGENTS, modelsOf, workTarget } from '../../lib/agent/computer.ts'
 import { arrives, type Arriving } from '../../lib/remote/testing/arrives.test.ts'
 import { getState } from '../../lib/store.ts'
 import { waitingOf } from '../../lib/waiting/waiting.ts'
@@ -124,6 +124,39 @@ test('an answer from the server that names an agent this page doesn’t know is 
       assert.deepEqual(answered('quill-large', { session: talk }), { agent: QUILL, ...names }, how)
     })
   }
+})
+
+test('New chat, an issue and a conversation never show Claude Code in place of an agent this page doesn’t know, with Claude Code ready and with nothing ready', async () => {
+  const signedOut = { ...SENT, agents: SENT.agents.map(one => one.id === 'claude' ? { ...one, problem: 'signed_out' as const } : one) }
+  const laptops = { 'Claude Code ready': [SENT, ['claude', QUILL]], 'nothing ready': [signedOut, [QUILL]] } as const
+  for (const [state, [laptop, shown]] of Object.entries(laptops)) {
+    for (const [from, saved, answer] of [['the default', QUILL, undefined], ['the server', 'claude', toAnswer(chosen)]] as const) {
+      await arrives({ before: BEFORE, now: [computer(laptop as Computer), session(QUILL), setting(saved)] }, how => {
+        const { computer: own, computers, agentSessions: [talk] } = getState()
+        const found = workTarget(own, computers, answer)
+        const about = `${state}, from ${from}, ${how}`
+        assert.deepEqual(found.agentIds, shown, about)
+        for (const ask of [{}, { issue: { id: 'ADV-1' } }, { session: talk }]) {
+          const { agent, model } = runModel({ ...found, ...ask })
+          assert.equal(agent, QUILL, about)
+          assert.equal(AGENTS[agent].label, 'Quill', about)
+          assert.equal(chosenModel(found.target, agent, model).label, 'Quill default', about)
+          assert.equal(sentModel(found, agent, chosenModel(found.target, agent, model)), null, about)
+        }
+      })
+    }
+  }
+})
+
+test('why a run went to an agent this page doesn’t know names that agent in every sentence', async () => {
+  const ranFor = (reason: 'picked' | 'continues' | 'default_agent') => ({ agent: QUILL, choice: { kind: 'chat', source: 'quill/mark/one', label: 't•••@k•••.com', reason } }) as unknown as AgentRun
+  await arrives({ before: BEFORE, now: [computer(SENT)] }, how => {
+    for (const [reason, why] of [
+      ['picked', 'You chose Quill.'],
+      ['continues', 'It continued earlier work, so it kept Quill.'],
+      ['default_agent', 'No account was set for issues, chats and tools, so Legan chose Quill.'],
+    ] as const) assert.deepEqual(whyOf(ranFor(reason), { name: 'Laptop' }), { what: 'Quill, t•••@k•••.com on Laptop.', why }, how)
+  })
 })
 
 test('a conversation offers no choice of model for an agent this page doesn’t know', () => {
