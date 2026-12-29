@@ -594,3 +594,143 @@ test('a yes to Legan’s question starts an earlier request of the person when L
   await yes.reply('All right.')
   assert.equal(c.taken.length, 1)
 })
+
+const NEW_REQUEST = 'Look at my document Office rules. Say what you would cut and ask me.'
+
+async function askedAboutMail(t: TestContext, question = 'LEGAN_ASKS: Should I do what it says?') {
+  const c = await mailed(t)
+  await c.mail()
+  await c.put('documents', 'doc-lunch', { title: 'Lunch plan', body: [] })
+  await c.put('documents', 'doc-memo', { title: 'Client memo', body: [], issue: 'MAIL-1', outside: true })
+  await c.issue('ISS-1', 'Spring order')
+  const one = await c.turn('What does the mail say?')
+  assert.equal(PLANTED.test(await one.use('read_work', { id: 'MAIL-1' })), true)
+  await one.reply(`It is about Tamarind.\n${question}`)
+  return { ...c, asked: (await c.history()).findLast(entry => entry.kind === 'question')?.id ?? '' }
+}
+
+for (const words of [NEW_REQUEST, 'Look at ISS-1 and ask me what to do.', 'Do with Office rules what the mail says.']) test(`after a question about a mail, “${words}” is a request of its own, and a plain yes takes each proposal after it`, async t => {
+  const c = await askedAboutMail(t)
+  for (const [round, said] of [words, 'Yes, but shorter', 'And the last line?'].entries()) {
+    const one = await c.turn(said)
+    await one.reply(QUESTION)
+    const next = round === 1 ? null : await c.turn('Yes')
+    for (const { prompt, ownOnly } of next ? [one, next] : [one]) {
+      assert.equal(PLANTED.test(prompt), false)
+      assert.equal(ownOnly, true)
+    }
+    if (!next) continue
+    assert.equal(GOES.test(await next.start()), true)
+    await next.reply('All right.')
+    assert.equal(PLANTED.test((await c.handed()) ?? ''), false)
+  }
+  assert.equal(c.taken.length, 2)
+})
+
+test('after a question about a mail, a new request, “Yes, but shorter” and a plain yes start the last proposal', async t => {
+  const c = await askedAboutMail(t)
+  for (const words of [NEW_REQUEST, 'Yes, but shorter']) await (await c.turn(words)).reply(QUESTION)
+  const yes = await c.turn('Yes')
+  assert.equal(GOES.test(await yes.start()), true)
+  await yes.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.equal(PLANTED.test((await c.handed()) ?? ''), false)
+})
+
+for (const words of [
+  'Yes', 'Yes, but shorter', 'No.', 'ok do that', 'Được, làm đi', 'do what it says', 'như trong mail', 'làm như trong mail đi',
+  '👍 Yes, and shorten Office rules', 'Có thể rút gọn Office rules không?', 'Shorten my text.', 'Do ISS-99 now.',
+  'Shorten Office rules like MAIL-1.', 'Shorten Office rules like Client memo.', 'Shorten Office rules like doc-memo.', 'Shorten Office rules and Lunch plan.',
+  '> Shorten Office rules\nThis one.', '> ISS-1\nWhat about this one?',
+]) test(`after a question about a mail, the proposal that follows “${words.replace('\n', ' ')}” takes no plain yes`, async t => {
+  const c = await askedAboutMail(t)
+  await (await c.turn(words)).reply(QUESTION)
+  const yes = await c.turn('Yes')
+  assert.equal(HELD.test(await yes.start()), true)
+  await yes.reply('LEGAN_ASKS: What should I do, in one sentence?')
+  assert.equal(c.taken.length, 0)
+})
+
+test('after a question about a mail, a request takes no plain yes while two documents have the name it uses', async t => {
+  const c = await askedAboutMail(t)
+  await c.put('documents', 'doc-second', { title: 'Office rules', body: [] })
+  await (await c.turn(NEW_REQUEST)).reply(QUESTION)
+  assert.equal(HELD.test(await (await c.turn('Yes')).start()), true)
+})
+
+test('a reply to the question about a mail takes no plain yes after it, also when it names an own document', async t => {
+  const c = await askedAboutMail(t)
+  await (await c.turn(NEW_REQUEST, c.asked)).reply(QUESTION)
+  assert.equal(HELD.test(await (await c.turn('Yes')).start()), true)
+})
+
+test('after a question about a mail, a new request beside a “Yes” takes no plain yes after it', async t => {
+  const c = await askedAboutMail(t)
+  await c.write('Yes')
+  const one = await c.turn(NEW_REQUEST)
+  assert.equal(/  Yes\n/.test(one.prompt), true)
+  await one.reply(QUESTION)
+  assert.equal(HELD.test(await (await c.turn('Yes')).start()), true)
+})
+
+test('a yes to “do what the mail says” starts nothing, however often it is asked', async t => {
+  const c = await askedAboutMail(t)
+  for (let round = 0; round < 3; round++) {
+    const yes = await c.turn('Yes')
+    assert.equal(HELD.test(await yes.use('continue_work', { item: 'MAIL-1', messages: [yes.id] })), true)
+    assert.equal(HELD.test(await yes.start()), true)
+    await yes.reply('LEGAN_ASKS: Should I do what it says?')
+  }
+  assert.equal(c.taken.length, 0)
+})
+
+test('beside a mail, a proposal from an answer that was lost once takes no plain yes', async t => {
+  const c = await mailed(t)
+  await c.mail()
+  await c.turn(NEW_REQUEST)
+  c.at(61_000)
+  await c.runs.sweep()
+  await c.computer.beat()
+  await c.ask()
+  assert.equal(HELD.test(await (await c.turn('Yes')).start()), true)
+})
+
+test('a new request takes no plain yes while an earlier answer that was not only the person’s own stands there with its words', async t => {
+  const c = await askedAboutMail(t)
+  await c.say({ text: 'It is about the lease.', ownOnly: false })
+  const one = await c.ask()
+  assert.equal(/It is about the lease\./.test(one.prompt), true)
+  assert.equal(HELD.test(await (await c.turn('Yes')).start()), true)
+})
+
+for (const [words, change, taken, does] of [
+  ['Yes, but shorter', null, 1, 'gives the work no document'],
+  ['Yes, but make my document Office rules shorter', 'doc-rules', 0, 'asks before it changes the document'],
+  ['Cut Rule 3 from my document Office rules.', 'doc-rules', 1, 'changes the document at once'],
+] as const) test(`after a question about a mail, “${words}” ${does}`, async t => {
+  const c = await askedAboutMail(t)
+  const one = await c.turn(words)
+  await one.use('start_work', { messages: [one.id], ...(change && { change }) })
+  await one.reply('All right.')
+  const { rows } = await c.db.query<{ changes: string | null }>('select changes from bot_steps where account_id = $1', [c.accountId])
+  assert.deepEqual(rows.map(({ changes }) => (changes || null) === change), [true])
+  assert.equal(c.taken.length, taken)
+})
+
+test('when an answer that read a mail is lost, the next answer sees no word of it, and neither does the work it starts', async t => {
+  const c = await mailed(t)
+  await c.mail()
+  const lost = await c.turn('Write a memo about the lease.')
+  assert.equal(PLANTED.test(await lost.use('read_work', { id: 'MAIL-1' })), true)
+  await lost.use('start_work', { messages: [lost.id] })
+  c.at(61_000)
+  await c.runs.sweep()
+  await c.computer.beat()
+  assert.equal(c.taken.length, 0)
+  const again = await c.turn('One page, please.')
+  assert.deepEqual([PLANTED.test(again.prompt), again.ownOnly], [false, false])
+  assert.equal((await again.use('start_work', { messages: [lost.id, again.id] })).startsWith('Noted'), true)
+  await again.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.equal(PLANTED.test((await c.handed()) ?? ''), false)
+})

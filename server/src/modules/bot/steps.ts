@@ -4,7 +4,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Shown } from './documentIds.ts'
-import { outsideAmong } from './context.ts'
+import { isOwnNow, outsideAmong } from './context.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
 import { titleOfProposal, type AgreedTitle } from './agreed.ts'
 import { readsOf, stillRecalled } from './controls.ts'
@@ -12,7 +12,7 @@ import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries
 import { readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
-import { firstWords, fit, givenIn, idsIn, oneLine, onlyAgrees, safeTitle } from './words.ts'
+import { beginsWithYes, firstWords, fit, givenIn, idsIn, oneLine, onlyAgrees, safeTitle } from './words.ts'
 
 const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
@@ -36,6 +36,7 @@ type Place = { turnId: string; channel: string; belongsTo: string | null }
 
 export type Steps = {
   plainAnswer(tx: Tx, accountId: AccountId, turnId: string, answering: readonly { id: string; text: string }[]): Promise<{ message: string; question: string } | null>
+  asksAnew(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
   propose(tx: Tx, accountId: AccountId, turnId: string, item: string | null, messages: readonly string[], change?: string): Promise<string>
   documentsForWork(accountId: AccountId, keys: string[], quoted: boolean): Promise<{ sources: string[]; chosen: string[] | null; tooLong: NonNullable<StartInput['tooLong']>; missing?: (tx: Tx, actual: string[]) => Promise<void> }>
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
@@ -418,11 +419,26 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     return { id: doc.id, title: safeTitle(doc.title) }
   }
 
+  async function documentTitles(tx: Tx, accountId: AccountId) {
+    const listed = await records.list(accountId, 'documents', { fields: ['title'], tx })
+    return { listed, titles: listed.map(({ data }) => sameLetters(oneLine(String(data?.title ?? '')))) }
+  }
+
+  async function namesOnlyOwn(tx: Tx, accountId: AccountId, entry: string, text: string): Promise<boolean> {
+    const ids = idsIn(text)
+    if (await isOutside(tx, accountId, ids)) return false
+    const { listed, titles } = await documentTitles(tx, accountId)
+    const named = titlesNamed(text, titles)
+    const documents = listed.filter(({ id }, i) => ids.includes(id) || named.has(titles[i]!))
+    if (documents.length) return documents.length === 1 && (await documentNamed(tx, accountId, [entry]))?.id === documents[0]!.id
+    for (const id of ids) if (await isOwnNow({ records, documents: written }, tx, accountId, id)) return true
+    return false
+  }
+
   async function documentNamed(tx: Tx, accountId: AccountId, entries: string[]) {
     const { rows } = await tx.query<{ text: string }>("select text from bot_entries where account_id = $1 and id = any($2) and author = 'person' and origin = 'own' and text is not null and content->'files' = '[]'", [accountId, entries])
     if (!rows.length) return null
-    const listed = await records.list(accountId, 'documents', { fields: ['title'], tx })
-    const titles = listed.map(({ data }) => sameLetters(oneLine(String(data?.title ?? ''))))
+    const { listed, titles } = await documentTitles(tx, accountId)
     const hits = rows.map(row => namesIn(row.text, titles))
     const ids = listed.filter(({ id }, i) => hits.some(hit => hit.ids.includes(id) || hit.names.has(titles[i]!))).map(row => row.id)
     const [id] = ids
@@ -537,6 +553,16 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       if (!last || last.why || elsewhere.length || !plain.some(({ id }) => id === last.answer)) return null
       if (!(await atHand(tx, turnId)).includes(last.answer)) return null
       return { message: last.answer, question: last.id }
+    },
+
+    async asksAnew(tx, accountId, turnId) {
+      const { rows } = await tx.query<{ id: string; text: string | null; stands: boolean }>(
+        `select e.id, e.text, e.author = 'person' and e.origin = 'own' and e.content->'files' = '[]' and ${repliedTo('e', 'e.belongs_to')} is null as stands
+         from bot_turn_entries m join bot_entries e on e.id = m.entry_id where m.turn_id = $1`,
+        [turnId],
+      )
+      for (const { id, text, stands } of rows) if (!stands || !text || /^\s*>/m.test(text) || beginsWithYes(text) || !(await namesOnlyOwn(tx, accountId, id, text))) return false
+      return rows.length > 0
     },
 
     async propose(tx, accountId, turnId, item, messages, given) {

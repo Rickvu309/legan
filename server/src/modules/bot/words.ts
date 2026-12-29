@@ -79,8 +79,12 @@ const ONLY_AGREES = new Set(('yes yep yeah yup ok okay sure agreed please thanks
   + 'đồng ý dong y vâng vang dạ ừ ừm được duyệt có co làm sửa cắt đổi đi nhé nha ạ a rồi luôn ngay giúp cho em anh chị bạn mình tôi cảm ơn như vậy thế hết cả cứ triển khai theo đó đấy lam di').split(' '))
 const MOST_WORDS_OF_YES = 8
 
+const asSaid = (text: string): string => nfc(text.trim()).toLowerCase()
+
+export const beginsWithYes = (text: string): boolean => AGREES.test(asSaid(text.replace(/^[^\p{L}\p{N}]+/u, '')))
+
 export function onlyAgrees(text: string): boolean {
-  const said = nfc(text.trim()).toLowerCase()
+  const said = asSaid(text)
   const words = said.match(/[\p{L}\p{N}]+/gu) ?? []
   return AGREES.test(said) && !/[?？]/u.test(said) && words.length <= MOST_WORDS_OF_YES && words.every(word => ONLY_AGREES.has(word))
 }
