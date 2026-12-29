@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import type { AgentId, AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { agentBlock, buildBlock, computerBlock, needingNoSignIn, warningFor } from './availability.ts'
@@ -57,7 +57,7 @@ export function readableSources(value: unknown): ReportedSource[] | null {
   const found = new Map<string, ReportedSource>()
   for (const item of value.slice(0, MOST)) {
     const source = sourceSchema.safeParse(item)
-    if (source.success && !found.has(source.data.id)) found.set(source.data.id, source.data)
+    if (source.success && can(source.data.agent, 'addresses') && !found.has(source.data.id)) found.set(source.data.id, source.data)
   }
   return [...found.values()]
 }
