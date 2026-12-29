@@ -96,7 +96,7 @@ export const SharedPartsStayInTheFactory: Story = {
 const blockedOrder = (computers: Computer[], accounts: AgentAccount[]) => () => {
   fleet(computers, accounts)()
   const order = data().workOrders.find(one => one.key === 'WO-11')!
-  update({ workOrders: [{ ...order, parent: null, blockedBy: [], target: { machine: 'mach_studio', account: accounts[0]!.id, model: null } }] })
+  update({ workOrders: [{ ...order, parent: null, blockedBy: [], target: accounts[0] ? { machine: 'mach_studio', account: accounts[0].id, model: null } : null }] })
 }
 
 const answering = (block: WorkBlock | null) => () => {
@@ -212,7 +212,7 @@ const onLook = (answer: () => void) => () => {
   return () => { machines.look = look }
 }
 
-const ready = (canvasElement: HTMLElement) => within(inPage(canvasElement).getByRole('region', { name: 'Ready to build' }))
+const ready = (canvasElement: HTMLElement, name = 'Build setup') => within(inPage(canvasElement).getByRole('region', { name }))
 const rowOf = (inside: { getByText: (text: string, options: { selector: string }) => HTMLElement }, label: string) => inside.getByText(label, { selector: '.setlist-label' }).closest<HTMLElement>('.setlist-row')!
 
 export const ReadyChecksAreAdvice: Story = {
@@ -220,7 +220,7 @@ export const ReadyChecksAreAdvice: Story = {
     setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(6) })]),
     beforeEach: onLook(() => update({ computers: [studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(0) })] })),
   }),
-  name: 'Ready to build: no checks is advice, and the repository leads to General',
+  name: 'Build setup: no checks is advice, and the repository leads to General',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(ready(canvasElement).getByText('You can build. The review will show no checks.')).toBeVisible())
     const set = ready(canvasElement).getByRole('button', { name: 'Set checks, Checks' })
@@ -240,7 +240,7 @@ export const ReadyChecksAreAdvice: Story = {
 
 export const ReadyPaused: Story = {
   ...page(STUDIO_PAGE, { setup: fleet([studio({ pausedAt: ago(5) })], [account('mach_studio', { state: 'signed_out' })]) }),
-  name: 'Ready to build: Resume resumes the computer there, and signing in shows its command',
+  name: 'Build setup: Resume resumes the computer there, and signing in shows its command',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(ready(canvasElement).getByText('Two things to fix.')).toBeVisible())
     const { machines } = api()
@@ -263,9 +263,9 @@ export const ReadyGitHub: Story = {
     setup: fleet([studio({ github: { host: 'github.com', state: 'signed_in' } })]),
     beforeEach: onLook(() => update({ computers: [studio({ github: { host: 'github.com', state: 'signed_in' }, lookedAt: ago(0) })] })),
   }),
-  name: 'Ready to build: the GitHub row says what the computer reports, and never stops a build',
+  name: 'Build setup: the GitHub row says what the computer reports, and never stops a build',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(ready(canvasElement).getByText('Everything is set up.')).toBeVisible())
+    await waitFor(() => expect(ready(canvasElement, 'Ready to build').getByText('Everything is set up.')).toBeVisible())
     update({ computers: [studio({ github: { host: 'github.com', state: 'no_cli' } })] })
     await waitFor(() => expect(ready(canvasElement).getByText('Legan can’t find the GitHub CLI on this computer.')).toBeVisible())
     update({ computers: [studio({ github: { host: 'github.com', state: 'signed_out' } })] })
@@ -274,7 +274,7 @@ export const ReadyGitHub: Story = {
     await expect(how.getByText(/gh auth login/)).toBeInTheDocument()
     await userEvent.click(how.getByRole('button', { name: 'Check again' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-    await waitFor(() => expect(ready(canvasElement).getByText('Everything is set up.')).toBeVisible())
+    await waitFor(() => expect(ready(canvasElement, 'Ready to build').getByText('Everything is set up.')).toBeVisible())
   },
 }
 
@@ -283,7 +283,7 @@ export const ReadyNoAnswer: Story = {
     setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(6) })]),
     beforeEach: onLook(() => { throw new Error('No answer') }),
   }),
-  name: 'Ready to build: a computer that doesn’t answer leaves the time of its last look',
+  name: 'Build setup: a computer that doesn’t answer leaves the time of its last look',
   play: async ({ canvasElement }) => {
     await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Set checks, Checks' }))
     const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
@@ -303,7 +303,7 @@ export const ReadySecondAsk: Story = {
     setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(6) })]),
     beforeEach: secondAsk(() => update({ computers: [studio({ lookedAt: ago(0) })] })),
   }),
-  name: 'Ready to build: a computer that missed the first ask gets a second one',
+  name: 'Build setup: a computer that missed the first ask gets a second one',
   play: async ({ canvasElement }) => {
     await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Set checks, Checks' }))
     const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
@@ -318,7 +318,7 @@ export const ReadyNoRepository: Story = {
     fleet([studio({ repos: [], commands: null, agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.100', model: 'sonnet' }] })])()
     update({ workOrders: [] })
   }, beforeEach: blockedAccount('agent_outdated') }),
-  name: 'Ready to build: no repository hands out the command, an old Claude Code is to fix, and what isn’t known says so',
+  name: 'Build setup: no repository hands out the command, an old Claude Code is to fix, and what isn’t known says so',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(ready(canvasElement).getByText('Two things to fix.')).toBeVisible())
     await expect(rowOf(ready(canvasElement), 'Agent account')).toHaveTextContent('Claude Code is too old')
@@ -332,7 +332,7 @@ export const ReadyNoRepository: Story = {
 
 export const ReadyNoComputer: Story = {
   ...page(LIST, { setup: fleet([], []) }),
-  name: 'Ready to build: with no computer there is one Add computer, and the rest waits',
+  name: 'Build setup: with no computer there is one Add computer, and the rest waits',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(ready(canvasElement).getByText('Connect a computer to start.')).toBeVisible())
     await expect(inPage(canvasElement).getAllByRole('button', { name: /Add computer/ })).toHaveLength(1)
@@ -340,6 +340,8 @@ export const ReadyNoComputer: Story = {
     await expect(inPage(canvasElement).queryByRole('region', { name: 'Defaults' })).toBeNull()
   },
 }
+
+export const ReadyNoComputerDark: Story = { ...ReadyNoComputer, name: 'Build setup with no computer, dark', globals: { theme: 'dark' } }
 
 const CHECKED = ['Types', 'Tests', 'Lint'].map(name => ({ name, command: `npm run ${name.toLowerCase()}` }))
 
@@ -378,12 +380,23 @@ export const SharingNotOpen: Story = {
   },
 }
 
-export const ReadyFromAnOrder: Story = {
-  ...page('/work-order/WO-11', { setup: fresh([studio({ commands: false, repos: [repo(PORTAL, { checks: [] })] })]) }),
-  name: 'Ready to build opens from a work order, and advice leaves Build on',
+export const OrderWithoutComputer: Story = {
+  ...page('/work-order/WO-11', { setup: fresh([], []) }),
   play: async ({ canvasElement }) => {
     await userEvent.click((await inPage(canvasElement).findAllByRole('button', { name: 'Check setup' }))[0]!)
-    const list = within(await screen.findByRole('dialog', { name: 'Ready to build' }))
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
+    await waitFor(() => expect(list.getByRole('status')).toHaveTextContent('Connect a computer to start.'))
+  },
+}
+
+export const OrderWithoutComputerDark: Story = { ...OrderWithoutComputer, globals: { theme: 'dark' } }
+
+export const ReadyFromAnOrder: Story = {
+  ...page('/work-order/WO-11', { setup: fresh([studio({ commands: false, repos: [repo(PORTAL, { checks: [] })] })]) }),
+  name: 'Build setup opens from a work order, and advice leaves Build on',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await inPage(canvasElement).findAllByRole('button', { name: 'Check setup' }))[0]!)
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
     await waitFor(() => expect(list.getByText(/^You can build\./)).toBeVisible())
     await expect(rowOf(list, 'Safety sandbox')).toHaveTextContent('Can’t start on Studio Mac')
     await expect(list.getByRole('button', { name: /^Build/ })).toBeEnabled()
@@ -415,12 +428,12 @@ const readyOrder = () => update(s => ({
 
 export const ReadyFromAgents: Story = {
   ...page('/factory/invoices/agents?show=review', { setup: readyOrder }),
-  name: 'Ready to build opens beside a chat, for the build that is shown',
+  name: 'Build setup opens beside a chat, for the build that is shown',
   play: async ({ canvasElement }) => {
     const work = within(await inPage(canvasElement).findByRole('region', { name: 'Workspace' }))
     await userEvent.click(work.getByRole('button', { name: /Count how many days late each client pays/ }))
     await userEvent.click(await work.findByRole('button', { name: 'Check setup' }))
-    const list = within(await screen.findByRole('dialog', { name: 'Ready to build' }))
+    const list = within(await screen.findByRole('dialog', { name: 'Build setup' }))
     await waitFor(() => expect(list.getByText('Count how many days late each client pays')).toBeVisible())
     await waitFor(() => expect(rowOf(list, 'Checks'), 'the same checks as the attempt behind it').toHaveTextContent('Types, Tests, Lint'))
     await userEvent.click(await list.findByRole('button', { name: 'Choose, Agent account' }))

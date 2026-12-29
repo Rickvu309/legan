@@ -12,14 +12,14 @@ const account = (more: Partial<AgentAccount> = {}): AgentAccount => ({ id: 'a1',
 const CHOSEN: Choice = { machine: 'm1', account: 'a1', model: null }
 const NOTHING: Choice = { machine: null, account: null, model: null }
 
-type Case = { computer?: Partial<Computer>; block?: WorkBlock['reason'] | null; about?: WorkBlock['about']; choice?: Choice; repository?: string | null; facts?: Partial<Facts>; mayBuild?: boolean }
+type Case = { computer?: Partial<Computer>; block?: WorkBlock['reason'] | null; about?: WorkBlock['about']; choice?: Choice; repository?: string | null; facts?: Partial<Facts>; mayBuild?: boolean | null; checking?: boolean }
 
-function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN, repository = REPO, facts = {}, mayBuild = true }: Case) {
+function read({ computer = {}, block = null, about = 'computer', choice = CHOSEN, repository = REPO, facts = {}, mayBuild = true, checking = false }: Case) {
   const refused = (side: WorkBlock['about']) => ({ block: block && about === side ? { reason: block, about: side, text: 'No.' } : null, warning: null })
   const answer: WorkTargets = { repository, computers: [{ id: 'm1', ...refused('computer'), accounts: { a1: refused('account') } }], accounts: { a1: refused('account') } }
   const all: Facts = { computers: [studio(computer)], accounts: [account()], answer, failed: false, ...facts }
   const state = readTarget(all, repository, choice)
-  const found = readinessOf({ facts: all, repository, choice, state }, mayBuild)
+  const found = readinessOf({ facts: all, repository, choice, state }, mayBuild, checking)
   return { ...found, blocked: state.blocked, fixes: found.rows.filter(one => one.state === 'fix').map(one => one.id), states: Object.fromEntries(found.rows.map(one => [one.id, one.state])), value: (id: string) => found.rows.find(one => one.id === id)?.value }
 }
 
@@ -187,4 +187,23 @@ test('a Grok Build account can’t build yet, whatever its sign-in says, and the
     }
   }
   for (const agent of ['claude', 'codex'] as const) assert.equal(at({ agent }).states['account'], 'good')
+})
+
+test('Ready to build requires permission and every setup row to be ready', () => {
+  const computer: Partial<Computer> = { github: { host: 'github.com', state: 'signed_in' } }
+  const incomplete: Case[] = [
+    { facts: { computers: [], accounts: [] }, choice: NOTHING },
+    { computer, facts: { answer: null } },
+    { computer, facts: { failed: true } },
+    { computer, checking: true },
+    { computer, mayBuild: null },
+    { computer, mayBuild: false },
+    { computer, block: 'machine_paused' },
+    { computer: { ...computer, repos: [held({ checks: [] })] } },
+    { computer: { ...computer, commands: null } },
+    {},
+  ]
+  for (const setup of incomplete) assert.equal(read(setup).title, 'Build setup', JSON.stringify(setup))
+  assert.equal(read({ computer }).title, 'Ready to build')
+  assert.equal(read({ computer: { repos: [held({ host: 'other' })] } }).title, 'Ready to build')
 })
