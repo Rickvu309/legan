@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import type { TestCase, TestRun, WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
 import { setStarter } from '../runs/testing/kept.ts'
-import { REPO, setupBuilds } from './testing/builds.ts'
+import { HEAD, REPO, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
 import { setupPresses } from './testing/presses.ts'
-import { everythingOf, giveDeskTo, jobsOf, saidBy, setupBuilt, somebodyElse, theirsAndGone } from './testing/twoPeople.ts'
+import { everythingOf, giveDeskTo, jobsOf, removeDesk, saidBy, setupBuilt, somebodyElse, theirsAndGone } from './testing/twoPeople.ts'
 
 type Action = WorkSpec['action']
 type Answer = { status: number; body: object }
@@ -37,17 +37,68 @@ async function setupAsked() {
   return { ...s, build }
 }
 
-const WAYS: Record<string, Way> = {
-  'a build, with the rule on': way('build', () => setupBuilds({}, { router: true }), (s, id) => s.press(id)),
-  'a build, with ROUTER=off': way('build', () => setupBuilds({}, { router: false }), (s, id) => s.press(id)),
-  'a build that names a computer and no account': way('build', () => setupBuilds({}, { router: true }), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: id, pick: { agent: 'claude', machine: s.desk.machineId } }))),
+const SAVED: Record<string, Way> = {
   'the answer to a build that asks': way('build', setupAsked, s => s.settle(s.call(s.person, 'POST', `/runs/${s.build.id}/answer`, { requestId: 'answer', text: 'The first.' }))),
   'a test by the agent, with the rule on': way('test', () => setupTests(true), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/test-runs/${s.testRun}/agent`, { requestId: id, act: 'start' }))),
   'a test by the agent, with ROUTER=off': way('test', () => setupTests(false), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/test-runs/${s.testRun}/agent`, { requestId: id, act: 'start' }))),
   'the online checks of a build': way('checks', setupBuilt, (s, id) => s.settle(s.call(s.person, 'POST', `/factory/attempts/${s.attemptId}/checks`, { requestId: id }))),
-  'a try of the checks': way('checks', setupBuilds, (s, id) => s.settle(s.call(s.person, 'POST', '/factory/checks', { requestId: id, machine: s.desk.machineId, repository: REPO }))),
   'a delivery': way('deliver', setupDeliveries, (s, id) => s.settle(s.deliver(id))),
   'a check of the pull request': way('deliver', setupDelivered, (s, id) => s.settle(s.refresh(s.delivered, id))),
+}
+
+for (const [name, { action, make, ask }] of Object.entries(SAVED)) {
+  const refused = async (s: Base) => {
+    const before = await everythingOf(s)
+    const said = saidBy(await ask(s))
+    assert.deepEqual([said.status, said.code], [409, 'machine_revoked'])
+    assert.deepEqual(await everythingOf(s), before)
+    return said
+  }
+
+  test(`Legan sends ${name} to the same computer after it is linked again`, async () => {
+    const s = await make()
+    const next = await s.computer(s.person, 'New desk', s.desk.token)
+    assert.notEqual(next.machineId, s.desk.machineId)
+    const before = (await jobsOf(s, action)).length
+    assert.equal((await ask(s)).status, 200)
+    const [job, ...more] = (await jobsOf(s, action)).slice(before)
+    assert.deepEqual([job?.person, more], [s.person.accountId, []])
+    const [run, ...others] = await next.claim()
+    assert.deepEqual([run?.id, run?.work?.action, others], [job?.id, action, []])
+    if (action === 'build') assert.match(run?.prompt ?? '', /Which mail\?[^]*The first\.$/)
+    assert.equal((await s.attempt(1)).target.machine, s.desk.machineId)
+  })
+
+  test(`Legan gives the same reason for refusing ${name} when the computer is removed or its new entry belongs to someone else`, async () => {
+    const gone = await make()
+    await removeDesk(gone)
+    const expected = await refused(gone)
+    if (action === 'checks' || action === 'test') assert.equal(expected.message, 'The computer this build ran on was removed from Legan. Build again on another computer, or try again once that computer is connected to your account.')
+    const s = await make()
+    const next = await s.computer(s.person, 'New desk', s.desk.token)
+    await giveDeskTo(s, somebodyElse(), next.machineId)
+    assert.deepEqual(await refused(s), expected)
+    assert.deepEqual(await next.claim(), [])
+  })
+}
+
+test('a new attempt on the same computer uses the reviewed commit after linking again', async () => {
+  const s = await setupDeliveries({ decision: 'changes_requested' })
+  const next = await s.computer(s.person, 'New desk', s.desk.token)
+  const { status, body } = await s.press('again')
+  assert.equal(status, 200)
+  assert.deepEqual(body.attempt.builtOn, { attempt: 1, how: 'commit' })
+  const [run] = await next.claim()
+  assert.ok(run?.work?.action === 'build')
+  assert.equal(run.work.from, HEAD)
+})
+
+const WAYS: Record<string, Way> = {
+  'a build, with the rule on': way('build', () => setupBuilds({}, { router: true }), (s, id) => s.press(id)),
+  'a build, with ROUTER=off': way('build', () => setupBuilds({}, { router: false }), (s, id) => s.press(id)),
+  'a build that names a computer and no account': way('build', () => setupBuilds({}, { router: true }), (s, id) => s.settle(s.call(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: id, pick: { agent: 'claude', machine: s.desk.machineId } }))),
+  'a try of the checks': way('checks', setupBuilds, (s, id) => s.settle(s.call(s.person, 'POST', '/factory/checks', { requestId: id, machine: s.desk.machineId, repository: REPO }))),
+  ...SAVED,
 }
 
 for (const [name, { action, make, ask }] of Object.entries(WAYS)) {
