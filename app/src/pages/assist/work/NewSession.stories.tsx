@@ -1354,14 +1354,14 @@ function RuledElsewhere({ Story }: { Story: StoryFn }) {
 }
 
 export const WorkHomePickedComputerGone: Story = {
-  ...page('/workbench', { setup: () => update(s => ({ computers: [STUDIO, { ...UBUNTU, agents: ready }], computer: { ...s.computer, agent: 'claude', machine: UBUNTU.id, routes: { chat: chatRoute } }, workView: { ...s.workView, runWith: { machine: STUDIO.id, model: null } } })) }),
+  ...page('/workbench', { setup: () => update(s => ({ computers: [STUDIO, { ...UBUNTU, agents: ready }, THINKPAD], computer: { ...s.computer, agent: 'claude', machine: UBUNTU.id, routes: { chat: chatRoute } }, workView: { ...s.workView, runWith: { machine: STUDIO.id, model: null } } })) }),
   decorators: Story => <RuledElsewhere Story={Story} />,
   name: 'Work home, new work goes to the computer the chip shows after the picked one was removed',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Studio Mac' })).toBeVisible())
     await waitFor(() => expect(askedPick).toMatchObject({ machine: STUDIO.id }))
-    update({ computers: [{ ...UBUNTU, agents: ready }] })
+    update({ computers: [{ ...UBUNTU, agents: ready }, THINKPAD] })
     await waitFor(() => expect(c.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible())
     await waitFor(() => expect(askedPick?.machine ?? null).toBeNull())
   },

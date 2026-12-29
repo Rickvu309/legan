@@ -63,7 +63,9 @@ const rowOf = (canvas: HTMLElement, label: RegExp) => within(within(canvas).getB
 
 const stacked = async (canvas: HTMLElement) => {
   for (const row of canvas.querySelectorAll('.setlist-row')) {
-    const boxes = [...row.querySelectorAll('.pc-line, .pc-run')].map(line => line.getBoundingClientRect())
+    const boxes = [...row.querySelectorAll('.pc-line, .pc-run')]
+      .filter(line => !line.parentElement!.closest('.pc-line, .pc-run'))
+      .map(line => line.getBoundingClientRect())
     for (let i = 1; i < boxes.length; i++) await expect(boxes[i]!.top).toBeGreaterThanOrEqual(boxes[i - 1]!.bottom)
   }
 }
