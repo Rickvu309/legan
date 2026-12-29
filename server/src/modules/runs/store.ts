@@ -7,6 +7,7 @@ import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type M
 import type { Mutation, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
+import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { compactEvents } from './compact.ts'
@@ -115,6 +116,7 @@ export type QuoteSource = { run: string | null; document: string | null }
 export type Chosen = 'by the person in the app' | readonly string[]
 
 export type StartInput = {
+  knows?: Knows
   openBuilds?: OpenBuild[]
   sessionId: string
   requestId?: string | null
@@ -1148,6 +1150,7 @@ export type WorkInput = {
 export type WorkAttemptRef = Pick<BuildSpec, 'order' | 'attempt'>
 
 export type QueueInput = {
+  knows?: Knows
   sessionId: string
   requestId: string | null
   insteadOf?: readonly string[]
@@ -2386,6 +2389,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const latest = await latestOf(tx, accountId, input.sessionId, true)
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
+      mustKnow(input.knows, latest?.agent, latest ? null : await buildsWith(tx, accountId, { id: input.issueId, data: issue }))
       if (!input.previous && latest?.state === 'waiting_input') requireStarter(latest.started_by, input.startedBy, 'answer')
       if (input.previous && latest?.id !== input.previous) throw superseded()
       if (input.previous && latest && latest.started_by !== input.startedBy) {
@@ -2415,6 +2419,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
+      mustKnow(input.knows, agent)
       const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: settings.settings }, agent, input.pick ?? (!chosen && input.agent ? { agent: input.agent, chosen: true } : null))
       if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
       const model = chosen ? chosen.model : named.model

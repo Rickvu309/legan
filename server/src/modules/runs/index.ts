@@ -73,7 +73,7 @@ import {
 } from './store.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
-import { answerForPage, weekForPage } from './forPage.ts'
+import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { BuildHold, HeldFor } from './holds.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
@@ -87,8 +87,8 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen']; addedByHand?: string[] }
-export type RerunInput = { startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
+export type AnswerInput = { knows?: Knows; startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen']; addedByHand?: string[] }
+export type RerunInput = { knows?: Knows; startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string }): Promise<RunView>
@@ -380,6 +380,7 @@ export const runs: Module<RunsHandle> = {
       if (!message && !input.issueId && !input.documentId) throw new HttpError(400, 'message_required', 'Say what Legan should do.')
       const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
+        ...(input.knows && { knows: input.knows }),
         sessionId: input.sessionId,
         requestId: input.requestId ?? null,
         insteadOf: input.insteadOf ?? [],
@@ -417,6 +418,7 @@ export const runs: Module<RunsHandle> = {
       const person = input.startedBy ?? accountId
       const { run, starter } = await store.forAction(accountId, runId)
       requireStarter(starter, person, 'answer')
+      mustKnow(input.knows, run.agent)
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
       if (run.work && input.inputs?.length) throw new HttpError(422, 'build_takes_no_files', 'A build can’t read files with an answer. Write the answer as text.')
       if (run.work && input.sources?.length) throw new HttpError(422, 'build_takes_no_sources', 'A build can’t read documents or issues with an answer. Write the answer as text.')
@@ -425,6 +427,7 @@ export const runs: Module<RunsHandle> = {
       const { message, shift } = withoutEdges(input.text)
       const inputs = await ownInputs(accountId, input.inputs)
       return store.queue(accountId, {
+        ...(input.knows && { knows: input.knows }),
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
         issueId: run.issueId,
@@ -460,6 +463,7 @@ export const runs: Module<RunsHandle> = {
     const rerun = async (accountId: AccountId, runId: RunId, input: RerunInput = {}): Promise<RunView> => {
       const person = input.startedBy ?? accountId
       const { run, starter } = await store.forAction(accountId, runId)
+      mustKnow(input.knows, run.agent)
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')
       const busy = run.state === 'queued' || run.state === 'running' || run.state === 'stopping'
@@ -474,6 +478,7 @@ export const runs: Module<RunsHandle> = {
       if (starter !== person) {
         if (!run.issueId) throw new HttpError(409, 'issue_required', 'Only the person who started this work can try it again. You can send a new request instead.')
         return start(accountId, {
+          ...(input.knows && { knows: input.knows }),
           sessionId: randomUUID(), issueId: run.issueId, startedBy: person, requestId: input.requestId ?? null,
           pick: input.pick ?? null, ...(input.agent && { agent: input.agent }), model: input.model ?? null, startedFrom: input.startedFrom ?? null,
         }, { restart: run.id, unlessMoved: !!input.unlessMoved })
@@ -511,6 +516,7 @@ export const runs: Module<RunsHandle> = {
         tool: run.tool,
         startedBy: person,
         startedFrom: input.startedFrom ?? null,
+        ...(input.knows && { knows: input.knows }),
       })
     }
 
@@ -683,6 +689,7 @@ export const runs: Module<RunsHandle> = {
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
           const page = pageAgents(c)
           const run = await start(accountId, {
+            knows: page.knows,
             requestId: body.requestId,
             insteadOf: body.insteadOf ?? [],
             sessionId: body.sessionId,
@@ -740,13 +747,13 @@ export const runs: Module<RunsHandle> = {
           const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
           const page = pageAgents(c)
-          return c.json({ run: page.run(await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs })) })
+          return c.json({ run: page.run(await answer(accountId, runParam(c), { ...body, knows: page.knows, chosen: 'by the person in the app', inputs })) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)
           const body = rerunBody.parse(whole(await c.req.json()))
           const page = pageAgents(c)
-          return c.json({ run: page.run(await rerun(accountId, runParam(c), body)) })
+          return c.json({ run: page.run(await rerun(accountId, runParam(c), { ...body, knows: page.knows })) })
         })
         app.get('/runner/runs/:id/inputs/:fileId', async c => {
           const machine = await computers.requireMachine(c)

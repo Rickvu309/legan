@@ -220,7 +220,7 @@ export const documents: Module<DocumentsHandle> = {
           const body = askBody.parse(whole(await c.req.json()))
           await agentRuns.checkStart(accountId, body)
           const page = pageAgents(c)
-          const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
+          const run: RunView = await work.ask(accountId, id, { ...body, knows: page.knows, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
           return c.json({ run: page.run(run) })
         })
         app.get('/documents/:id/export', async c => {
