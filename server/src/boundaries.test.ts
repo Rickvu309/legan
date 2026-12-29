@@ -115,10 +115,16 @@ test('a file URL stays inside its own pack, so no module reads another one\'s fi
   assert.deepEqual(found, [], 'Read another pack\'s files through its public interface, not by path.')
 })
 
+const startsRunner = Object.entries(FILE_URLS_OUTSIDE_PACK).filter(([, target]) => target === 'runner/cli.mjs').map(([file]) => file)
+
 test('every test that starts the runner gives it a home folder of its own', () => {
-  const starts = Object.entries(FILE_URLS_OUTSIDE_PACK).filter(([, target]) => target === 'runner/cli.mjs').map(([file]) => file)
-  const without = starts.filter(file => !/\bHOME: [a-z]/.test(readFileSync(join(ROOT, file), 'utf8')))
+  const without = startsRunner.filter(file => !/\bHOME: [a-z]/.test(readFileSync(join(ROOT, file), 'utf8')))
   assert.deepEqual(without, [], 'Add HOME, set to a folder this test made, to the variables the runner starts with.')
+})
+
+test('every test that starts the runner says which Grok Build it has, so none looks for the one of the computer', () => {
+  const without = startsRunner.filter(file => !/\bLEGAN_GROK: [a-z]|`LEGAN_\$\{name\.toUpperCase\(\)\}`/.test(readFileSync(join(ROOT, file), 'utf8')))
+  assert.deepEqual(without, [], 'Add LEGAN_GROK, set to a program this test made or to a file that isn’t there, to the variables the runner starts with.')
 })
 
 const platform = await testPlatform()
