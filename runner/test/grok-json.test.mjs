@@ -197,6 +197,14 @@ test('a conversation that is gone is known by its words', () => {
   parse(JSON.stringify({ type: 'error', message: `No session found with ID: ${SESSION}. Sessions saved to the session registry weren't searched.` }))
   assert.equal(conversationGone(SESSION, parse.trouble()), true)
   assert.equal(conversationGone('70052d2a-a5eb-4681-9f1c-3d1e605a4176', parse.trouble()), false)
+  const words = 'Session does not exist locally (session registry is disabled by GROK_SESSION_REGISTRY)'
+  const here = parser()
+  here(JSON.stringify({ type: 'error', message: words }))
+  assert.deepEqual([here.trouble(), `\nwarning\nError: ${words}\n`, `It said: ${words}`].map(text => conversationGone(SESSION, text)), [true, true, false])
+  assert.equal(conversationGone(null, words), false)
+  const answers = parser()
+  for (const event of [text(words), text(`\nNo session found with ID: ${SESSION}\n`), { type: 'error', message: 'It broke.' }]) answers(JSON.stringify(event))
+  assert.equal(conversationGone(SESSION, answers.trouble()), false)
 })
 
 test('an event it does not know is passed over, and a broken line ends nothing', () => {
