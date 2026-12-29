@@ -59,10 +59,7 @@ const whyNot = (reason: string, messages: number): string => {
   if (reason === ONLY_STARTER) return reason
   if (reason === STOPPED) return whyStopped(messages)
   if ([...OF_THE_AGENT.values()].includes(reason)) return `${reason} ${messages === 1 ? 'Your message is' : 'Your messages are'} kept in the issue. For new issues, you can also choose another default agent.`
-  if (messages === 1) return `${reason} Your message is kept in the issue.`
-  if (reason === FILE_GONE) return `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
-  const again = reason.replace('your message again', 'your messages again')
-  return `${again} ${again === reason ? 'Your messages' : 'They'} are kept in the issue.`
+  return messages === 1 ? `${reason} Your message is kept in the issue.` : `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
 }
 
 const FILES_ONLY = 'See the attached files.'

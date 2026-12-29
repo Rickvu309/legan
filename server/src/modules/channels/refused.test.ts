@@ -87,6 +87,26 @@ for (const [how, other, large] of [['', false, false], [', also when this server
   assert.equal((await c.computer.claim()).length, other ? 1 : 0)
 })
 
+for (const [code, status] of [['document_over_limit', 422], ['document_not_ready', 503]] as const) test(`two files sent together get one answer that counts both when their work can’t start because of ${code}`, async t => {
+  const c = await working(t)
+  await c.post({ caption: 'Use both', ...FILE, media_group_id: 'album' })
+  await c.post({ document: { ...FILE.document, file_id: 'F2', file_unique_id: 'U2', file_name: 'plans.txt' }, media_group_id: 'album' }, 0)
+  await c.said()
+  t.mock.method(c.s.runs, 'start', async () => {
+    throw new HttpError(status, code, 'internal words')
+  })
+  await c.computer.finish(c.memo, 'Done.')
+  const said: string[] = []
+  for (let look = 0; look < 6; look++) {
+    said.push(...await c.said())
+    c.s.platform.clock.advance(61_000)
+  }
+  const [answer, ...more] = said.filter(text => /kept in the issue/.test(text))
+  assert.match(answer ?? '', /your messages/i)
+  assert.deepEqual(more, [])
+  assert.deepEqual(await c.computer.claim(), [])
+})
+
 test('a message refused right after it was promised a start still hears why', async t => {
   const c = await working(t)
   await c.post({ caption: 'Use this', ...FILE })
