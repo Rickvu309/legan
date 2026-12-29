@@ -37,11 +37,11 @@ test('edits to several server tests run just those files together, once each', (
 })
 
 test('editing runner tests alongside a server test keeps both focused on the edited files', () => {
-  const runner = 'runner/test/builds.test.mjs'
+  const runner = 'runner/test/builds-1.test.mjs'
   const select = (...more) => quickPlan([first, runner, ...more], { files: [...files, runner], packs, read: () => withDatabase })
   const run = select()
   assert.deepEqual(step(run), step(plan(first)))
-  assert.equal(run.steps.find(s => s.name === 'runner tests').cmd, 'node --test test/builds.test.mjs')
+  assert.equal(run.steps.find(s => s.name === 'runner tests').cmd, 'node --test test/builds-1.test.mjs')
   assert.deepEqual(step(select(direct)), shared(first, direct))
   for (const path of ['runner/test/removed.test.mjs', 'runner/test/only-made-up.cjs', 'runner/api.mjs', 'shared/router.ts', `${base}/a.ts`, `${base}/gone.test.ts`]) {
     assert.deepEqual(step(select(path)), shared(first, second, direct, transitive), path)

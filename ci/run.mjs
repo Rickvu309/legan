@@ -31,15 +31,16 @@ const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'serv
 const PARALLEL_LANES = new Set(['static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
-const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest']
+const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds-1', 'tests-builds-2', 'tests-builds-3', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest']
 const INSTALL_TESTS = {
-  'tests-builds': ['builds'],
+  'tests-builds-1': ['builds-1'],
+  'tests-builds-2': ['builds-2'],
+  'tests-builds-3': ['builds-3'],
   'tests-hub-job': ['hub-job'],
   'tests-proxy': ['proxy'],
   'tests-deliver': ['deliver'],
   'tests-rest': ['hub-run', 'keeper', 'real-gh', 'run-machine', 'wiring'],
 }
-
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--part runner|rest] [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
   process.exit(2)
@@ -428,7 +429,7 @@ const STEPS = {
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
     ...(!only?.startsWith('tests') ? [atRoot('install:check', `node runner/install/check.mjs${only ? ` --part ${only}` : ''}`)] : []),
-    ...(mode === 'install' && (only?.startsWith('tests') || (!only && process.platform === 'darwin')) ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${(only ? INSTALL_TESTS[only] : Object.values(INSTALL_TESTS).flat()).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+    ...(mode === 'install' && (only?.startsWith('tests') || (!only && process.platform === 'darwin')) ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${(only ? INSTALL_TESTS[only] : ['builds-1', 'builds-2', 'builds-3', 'hub-job', 'proxy', 'deliver', 'hub-run', 'keeper', 'real-gh', 'run-machine', 'wiring']).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
     atRoot('runner:test', shard ? `node ci/runner-tests.mjs ${shard}` : 'bun run --cwd runner test'),
@@ -597,6 +598,10 @@ for (const name of order) {
   const laneSteps = name === 'cli' && order.includes('cli-unit') ? STEPS['cli:stories'] : STEPS[name]
   const { results, ms } = await (together[name] ?? runLane(name, laneSteps))
   const elapsed = formatSecs(ms)
+  if (name === 'install') for (const r of results) if (r.ok && r.name === 'runner:test:builds' && !/\btests [1-9]/.test(r.output)) {
+    r.ok = false
+    r.output = `${r.output.trimEnd()}\nThe builds tests ran none of the tests.`
+  }
   for (const r of results) recorded.push({ lane: name, ...r })
   const failures = results.filter(r => !r.ok)
   const breakdown = results.length > 1
@@ -604,7 +609,7 @@ for (const name of order) {
     : ''
   if (!failures.length) {
     console.log(`pass  ${tag}  ${elapsed}${breakdown}`)
-    if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2}|The (build|escape) check passed\.$)/.test(l))) console.log('      ' + line)
+    if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2}|The (build|escape) check passed\.|ℹ tests )/.test(l))) console.log('      ' + line)
     if (name === 'server' && process.env.CI) for (const r of results) for (const line of r.output.split('\n').filter(l => /^ran [\d.]+s src\//.test(l))) console.log('      ' + line)
     if (name === 'windows' || name === 'runner') for (const r of results) for (const line of r.output.split('\n').filter(l => /^Part \d+\/\d+ runs |^ℹ (tests|skipped) /.test(l))) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)

@@ -117,7 +117,7 @@ test('the runner lane runs whenever the server lane does, and without it only fo
 })
 
 test('a runner test file and a journey steps file start only the lanes that read them', () => {
-  for (const path of ['runner/test/poll.test.mjs', 'runner/test/builds.test.mjs']) assertSelects([path], runnerTests)
+  for (const path of ['runner/test/poll.test.mjs', 'runner/test/builds-1.test.mjs']) assertSelects([path], runnerTests)
   for (const path of ['ci/verify/journeys/sign-in.steps', 'ci/verify/journeys/move-split.steps']) assertSelects([path], journeySteps)
   assertSelects(['runner/test/poll.test.mjs', 'server/src/ownership.test.ts'], { lanes: ['static', 'server', 'runner', 'install', 'windows'], stories: null })
   assertSelects(['runner/test/poll.test.mjs', 'runner/cli.mjs'], { lanes: ['static', ...runner.lanes], stories: null })

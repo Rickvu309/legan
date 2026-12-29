@@ -86,12 +86,12 @@ test('each group of steps of the install check runs in one job on every system, 
   const check = read('../runner/install/check.mjs')
   const groups = names(check, /const GROUPS = \[(.+)\]/)
   const parts = Object.fromEntries([...check.match(/const PARTS = \{ (.+) \}/)[1].matchAll(/(\w+): \[(.+?)\]/g)].map(m => [m[1], m[2].split(', ').map(name => name.replaceAll("'", ''))]))
-  assert.deepEqual(names(read('run.mjs'), /const INSTALL_PARTS = \[(.+)\]/), [...Object.keys(parts), 'tests-builds', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest'])
+  assert.deepEqual(names(read('run.mjs'), /const INSTALL_PARTS = \[(.+)\]/), [...Object.keys(parts), 'tests-builds-1', 'tests-builds-2', 'tests-builds-3', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest'])
   const linux = names(job, /\n {8}part: \[(.+)\]/)
   const mac = [...job.matchAll(/- os: macos-latest\n {12}part: (.+)/g)].map(m => m[1])
   assert.deepEqual(names(job, /\n {8}os: \[(.+)\]/), ['ubuntu-latest', 'ubuntu-24.04'])
   assert.deepEqual(linux.flatMap(part => parts[part]).sort(), [...groups].sort())
-  assert.deepEqual(mac.flatMap(part => parts[part] ?? part).sort(), [...groups, 'tests-builds', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest'].sort())
+  assert.deepEqual(mac.flatMap(part => parts[part] ?? part).sort(), [...groups, 'tests-builds-1', 'tests-builds-2', 'tests-builds-3', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest'].sort())
   const builds = [...new Set([...linux, ...mac])].filter(part => parts[part]?.includes('build'))
   const needsPrompt = builds.map(part => `matrix.part == '${part}'`).join(' || ')
   for (const step of ['uses: oven-sh/setup-bun@', 'run: bun install --frozen-lockfile --cwd server', 'run: |\n          node server/src/modules/factory/testing/secondPrompt.ts']) {
@@ -99,6 +99,12 @@ test('each group of steps of the install check runs in one job on every system, 
   }
   assert.equal(job.match(/macos/g).length, mac.length)
   assert.ok(job.includes('node ci/run.mjs install --only ${{ matrix.part }}\n'))
+  const run = read('run.mjs')
+  assert.ok(run.includes("'tests-builds-1': ['builds-1']"))
+  assert.ok(run.includes("'tests-builds-2': ['builds-2']"))
+  assert.ok(run.includes("'tests-builds-3': ['builds-3']"))
+  assert.equal(run.includes('--test-shard'), false)
+  for (const name of ['builds-1', 'builds-2', 'builds-3']) assert.match(read(`../runner/test/${name}.test.mjs`), /^test\(/m)
 })
 
 test('a note about main leads the error, so the annotation carries it, and its lines are printed', () => {
