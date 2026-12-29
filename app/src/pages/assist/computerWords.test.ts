@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { AgentId, Computer, WorkKind } from '../../../../shared/index.ts'
+import { noAccountView } from '../../lib/accounts/accountStates.ts'
 import { withComputers } from '../../lib/testing/whenAble.test.ts'
 import { noAgentBody } from './computerWords.ts'
 
@@ -22,4 +24,21 @@ test('a chosen agent open for documents alone gets the build requirement', () =>
     assert.equal(noAgentBody(here, 'build', 'grok'), expected)
     assert.equal(noAgentBody(here, 'build', 'codex'), noAgentBody(here, 'build'))
   })
+})
+
+const reports = (os: string | null, ...agents: { id: string; name: string; problem?: string }[]) => ({ id: 'laptop', name: 'Laptop', os, status: 'online', lastSeenAt: '2026-12-24T10:00:00Z', runnerVersion: '0.3.0', updateAvailable: false, agents: agents.map(agent => ({ version: '1.0.121', model: null, ...agent })) }) as Computer
+const QUILL = { id: 'quill', name: 'Quill' }
+const GROK = { id: 'grok', name: 'Grok Build' }
+
+test('a Mac that reports an agent the page doesn’t know names neither it nor Grok Build, whatever the work', () => {
+  const kinds = ['chat', 'document', 'message', 'thread', 'factory_chat', 'build', 'test', 'delivery', 'checks', 'a-new-kind'] as WorkKind[]
+  for (const os of ['macOS 16.2', 'Darwin 24', null]) for (const kind of kinds) for (const chosen of ['quill' as AgentId, undefined, 'grok'] as const) {
+    assert.match(noAgentBody(reports(os, QUILL), kind, chosen), /^No agent on this computer can run this yet\. Turn on Claude Code( or Codex)? in Router, or fix the one that has a problem\.$/, `${os} ${kind} ${chosen}`)
+  }
+  assert.match(noAgentBody(reports('macOS 16.2', GROK), 'chat'), /Turn on Claude Code or Codex in Router/)
+})
+
+test('a Mac where an agent the page doesn’t know and Grok Build are both missing asks for Claude Code or Codex', () => {
+  const missing = [QUILL, GROK].map(agent => ({ ...agent, problem: 'missing' }))
+  for (const os of ['macOS 16.2', 'Darwin 24']) assert.equal(noAccountView(reports(os, ...missing), ['claude', 'codex']).line, 'Get Claude Code or Codex working on Laptop, then sign in there.', os)
 })
