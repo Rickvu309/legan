@@ -267,13 +267,13 @@ export const machines: Module<MachinesHandle> = {
       }
       const machine = await store.byToken(token)
       if (!machine) throw unauthorized()
-      return { machineId: machine.machineId, accountId: machine.accountId, os: machine.os }
+      return { machineId: machine.machineId, accountId: machine.accountId, owner: machine.owner, os: machine.os }
     }
 
     async function poll(c: Context<Env>) {
-      const { machineId, accountId, os } = await requireMachine(c)
+      const { machineId, accountId, owner, os } = await requireMachine(c)
       const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
-      const body = { ...told, agents: told.agents.filter(isInstalled).map(agent => withMinimum(agent, os)), missing: told.agents.filter(agent => !isInstalled(agent)) }
+      const body = { ...told, agents: told.agents.filter(isInstalled).map(agent => withMinimum(agent, os)), missing: told.agents.filter(agent => !isInstalled(agent)), open: await accounts.openAgents({ workspace: accountId, person: owner }) }
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {

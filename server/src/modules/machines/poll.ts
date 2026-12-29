@@ -99,4 +99,4 @@ export const pollBody = (loopback: boolean) => z.object({
   proxy: z.unknown().optional().transform(value => proxySchema(loopback).parse(value ?? null)),
 })
 
-export type Report = z.output<ReturnType<typeof pollBody>> & { missing?: ComputerAgent[] }
+export type Report = z.output<ReturnType<typeof pollBody>> & { missing?: ComputerAgent[]; open: (agent: string) => boolean }
