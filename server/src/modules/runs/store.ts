@@ -1146,7 +1146,7 @@ export type SlidesReady = (accountId: AccountId, runId: RunId) => Promise<void>
 
 export type PromptRules = (accountId: AccountId, run: PromptRulesRun) => Promise<{ instructions: string; narrow?: (tx: Tx) => Promise<void>; context?: string | null; opened?: readonly string[]; inputs?: RunFile[]; check?: string | null; slidesCheck?: string | null; note?: string | null } | null>
 type RunTools = NonNullable<RunSpec['tools']>
-export type ToolsRun = { runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; mode: RunMode; tool: RunTool | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
+export type ToolsRun = { readDocument(id: string, rev: number): Promise<void>; runId: RunId; accountId: AccountId; sessionId: string; issueId: string | null; documentId: string | null; projectId: string | null; factory: FactoryPlace | null; mode: RunMode; tool: RunTool | null; message: string; agent: Agent; agentVersion: string | null; runnerVersion: string | null }
 type Requested = { accountId: AccountId; runId: RunId; requestId: string }
 export type Material = (tx: Tx, run: Requested) => Promise<{ text: string; given: string[] } | 'gone' | 'alone' | null>
 export type StartedIn = (tx: Tx, run: Requested) => Promise<string | null>
@@ -1606,6 +1606,20 @@ function ownCost(cost: number | null, reported: Reported | null, before: readonl
   return cost < earlier ? cost : Number((cost - earlier).toFixed(8))
 }
 
+async function markedResults(tx: Tx, accountId: AccountId, runs: string[], files: FileId[]) {
+  if (!runs.length && !files.length) return false
+  const { rows } = await tx.query<{ marked: boolean }>(
+    `with sources as (
+       select session_id, max(n) as last from runs_runs where account_id = $1 and claimed_by is not null
+         and id in (select unnest($2::text[]) union all select run_id from runs_artifacts where file_id = any($3)) group by session_id
+     )
+     select exists(select 1 from sources s join runs_runs r on r.session_id = s.session_id and r.n <= s.last
+       where r.account_id = $1 and r.claimed_by is not null and r.used_web) as marked`,
+    [accountId, runs, files],
+  )
+  return rows[0]?.marked === true
+}
+
 const usedWebIn = (row: Pick<RunRow, 'given_again'>, event: IncomingEvent | undefined): boolean | null => {
   const said = event?.['usedWeb']
   return said === true || (said === false && !row.given_again) ? said : null
@@ -2038,7 +2052,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at'> & Based & { inputs: RunFile[] | null }>(`select id, chosen, ${STARTER}, stop_requested_at, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at'> & Based & { inputs: RunFile[] | null; marked: boolean }>(`select id, claimed_by is not null and used_web is true as marked, chosen, ${STARTER}, stop_requested_at, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2319,8 +2333,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function quotedPages(accountId: AccountId, from: readonly QuoteSource[]) {
     const pages = [...new Set(from.flatMap(({ document }) => document ?? []))]
-    const read = (await Promise.all(pages.map(id => records.get(accountId, 'documents', id)))).flatMap(record => (record?.data ? [{ id: record.id, outside: records.isOutside(record.data) }] : []))
-    return { ids: read.map(({ id }) => id), outside: read.some(({ outside }) => outside) }
+    const read = (pages.length ? await records.list(accountId, 'documents', { ids: pages, fields: ['source', 'outside'] }) : []).flatMap(record => (record?.data ? [{ id: record.id, rev: record.rev, outside: records.isOutside(record.data) }] : []))
+    return { read, ids: read.map(({ id }) => id), outside: read.some(({ outside }) => outside) }
   }
 
   async function wouldReach(accountId: AccountId, { kind, latest, quote = [], issueId, documentId, projectId, sources = [], inputs = [] }: Omit<ResolveAsk, 'sessionId'> & { latest: RunRow | null }) {
@@ -2381,7 +2395,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { factory, earlier, chat, read, context, issue } = gathered
     const { rewrite } = input
     const revisions = new Map<string, number>()
-    const readDocument = ({ id, rev }: { id: string; rev: number }) => revisions.set(id, Math.max(rev, revisions.get(id) ?? 0))
+    const readDocument = ({ id: document, rev }: { id: string; rev: number }) => revisions.set(document, Math.max(rev, revisions.get(document) ?? 0))
     const about: PromptRulesRun = { readDocument, ...(rewrite && { retained: { inputs: input.inputs, removed: rewrite.removed } }), runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, projectId: context.projectId, sources: input.sources, given: gathered.given, chosen: mayChange, factory, tool: input.tool, hasSources, message: input.message }
     const added = chat ? null : await firstOf(rules.providers, provider => provider(accountId, about))
     const fresh = added?.inputs ?? []
@@ -2394,6 +2408,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const from = omitQuote ? [] : input.quote ?? []
     const quotes = from.length > 0 ? quoteSpans(input.message, from.some(({ run, document }) => run || document)) : []
     const pages = await quotedPages(accountId, quotes.length > 0 ? from : [])
+    if (!rewrite) for (const page of pages.read) readDocument(page)
     const { marked, reach } = await judge(accountId, gathered, asked, !!input.quoted?.length || pages.outside)
     if (rewrite && (rewrite.outside || reach.mode === 'outside')) {
       reach.mode = 'outside'
@@ -2473,8 +2488,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
       for (const record of read) if (record.collection === 'documents' && shown.has(record.id)) readDocument(record)
-      const usedWeb = revisions.size && await rules.webBehind?.(tx, accountId, revisions) ? true : null
-      return { asking, prompt, freshPrompt, usedWeb }
+      const quotedRuns = quotes.length ? from.flatMap(place => place.run ?? []) : []
+      const results = inputs.filter(file => !file.document).map(file => file.fileId)
+      const fromWeb = earlier.some(run => run.marked) || (revisions.size && await rules.webBehind?.(tx, accountId, revisions)) || await markedResults(tx, accountId, quotedRuns, results)
+      return { asking, prompt, freshPrompt, snapshot: fromWeb ? true : null }
     }
     return { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes }
   }
@@ -2582,7 +2599,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         )
       ).rows[0]?.agent_session_id ?? null
       await tx.query(`update runs_runs set ${KEEP_LATE}, lease_hash = null, fresh_prompt = null where id in (select id from runs_runs where account_id = $1 and session_id = $2 and state = 'lost' order by n for update)`, [accountId, input.sessionId, clock.now().toISOString(), input.retry])
-      const { asking, prompt, freshPrompt, usedWeb } = await prompts(tx, resume)
+      const { asking, prompt, freshPrompt, snapshot } = await prompts(tx, resume)
       const now = clock.now()
       const target = targetOf(computers, chosen ? chosen.bound?.only as MachineId | null : input.machineId)
       const next: Job = { id, machine: chosen?.machine ?? null, lender: null, counts: !TAKES_NO_PLACE.has(kind), turn: kind === 'thread' ? input.startedBy : null }
@@ -2596,7 +2613,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
          on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
         [id, accountId, input.sessionId, input.requestId, input.issueId, input.documentId, context.projectId, JSON.stringify(input.sources),
           agent, model, input.message, prompt, JSON.stringify(inputs), resume, folder, target.machineId,
-          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web && !repository, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, without, noted, input.repeats ?? null, repository && JSON.stringify({ repository }), quotes.length > 0 ? JSON.stringify(from) : null, JSON.stringify(mayChange), input.insteadOf?.length ? input.insteadOf : null, usedWeb],
+          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web && !repository, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, without, noted, input.repeats ?? null, repository && JSON.stringify({ repository }), quotes.length > 0 ? JSON.stringify(from) : null, JSON.stringify(mayChange), input.insteadOf?.length ? input.insteadOf : null, snapshot],
       )
       if (!inserted) {
         const first = await byRequest(tx, accountId, input)
@@ -3035,7 +3052,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     await save(tx, row)
     if (row.claimed_by && platform.config.router) await wake.notify(tx, row.account_id)
     await tx.query('select pg_notify($1, $2)', [EVENTS_CHANNEL, row.id])
-    const heard = (await rules.turns?.ended(tx, row.account_id, turn, outcome, row.agent)) ?? false
+    const heard = (await rules.turns?.ended(tx, row.account_id, turn, outcome, row.agent, row.used_web === true)) ?? false
     logFor(row).info('runs.turn_ended', { turn, state: row.state, heard, ...(row.reason && { reason: row.reason }) })
   }
 
@@ -3047,6 +3064,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function toolsFor(tx: Tx, row: RunRow, poll: PollRequest): Promise<RunTools | null> {
     if (row.work) return null
     const run: ToolsRun = {
+      async readDocument(id, rev) {
+        if (!row.used_web && await rules.webBehind?.(tx, row.account_id, new Map([[id, rev]]))) {
+          row.used_web = true
+          await tx.query('update runs_runs set used_web = true where id = $1', [row.id])
+        }
+      },
       runId: row.id,
       accountId: row.account_id,
       sessionId: row.session_id,
@@ -3983,12 +4006,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         const issues = [...gathered.earlier, row].flatMap(run => run.issue_id ? [{ id: run.issue_id, at: run.created_at }] : [])
         if ((await records.closedRefs(account, issues, { tx })).length) return
         const resume = without.length > row.without.length ? null : row.resume_session_id
-        const { prompt, freshPrompt, usedWeb } = await prompts(tx, resume)
+        const { prompt, freshPrompt, snapshot } = await prompts(tx, resume)
         const updated = await one(tx,
           `update runs_runs set prompt = $2, fresh_prompt = $3, inputs = $4, mode = $5, web = $6, sources = $7, chosen = $8,
            given = $9, without = $10, folder = $11, resume_session_id = $12, check_rules = $13, slides_check = $14, note = $15, used_web = coalesce($16, used_web) where id = $1 returning ${COLUMNS}`,
           [row.id, prompt, freshPrompt, JSON.stringify(inputs), reach.mode, reach.web && row.web, JSON.stringify(sources), JSON.stringify(chosen),
-            noted.filter(keep), without, folder, resume, added?.check ?? null, added?.slidesCheck ?? null, note, usedWeb])
+            noted.filter(keep), without, folder, resume, added?.check ?? null, added?.slidesCheck ?? null, note, snapshot])
         if (!updated) return
         await added?.narrow?.(tx)
         await show(tx, updated, true)

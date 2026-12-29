@@ -987,7 +987,7 @@ test('a short yes waits for the full request when the proposal used a web result
   assert.match(run.prompt, /Count the chairs/)
 })
 
-for (const item of [false, true]) test(`a short yes waits when the ${item ? 'item result' : 'memo'} used a web source in another conversation`, async t => {
+for (const item of [false, true]) test(`a short yes waits after ${item ? 'an item result' : 'a memo'} whose work was given a marked document`, async t => {
   const c = await writtenRules(t, true)
   if (item) await c.put('issues', 'SHOP-2', { title: 'The chairs', project: null })
   await c.runs.start(c.accountId, { sessionId: 'ses-other', startedBy: c.accountId, agent: 'claude', sources: [SHOP], message: 'Summarize the rules.', ...(item && { issueId: 'SHOP-2' }) })
@@ -1000,6 +1000,19 @@ for (const item of [false, true]) test(`a short yes waits when the ${item ? 'ite
   const turn = await c.request('What would you change?')
   assert.match(await turn.use('read_work', { id: item ? 'SHOP-2' : 'doc-' + run.id }), /chair count/)
   await turn.done('LEGAN_ASKS: Shall I cut Rule 3 from Shop rules?')
+  await c.settle()
+  c.platform.clock.advance(2000)
+  const yes = await c.request('Yes, do exactly that.')
+  assert.match(await yes.useStep(SHOP), /^REFUSED: The person’s short answer/)
+  await yes.done('Please write the whole request in one sentence.')
+  await c.settle()
+  assert.equal((await c.work()).length, 0)
+})
+
+test('a short yes waits when the run making the proposal reports web use', async t => {
+  const c = await shop(t)
+  const turn = await c.request('What would you change?')
+  assert.equal(await turn.end({ type: 'done', usedWeb: true, text: 'LEGAN_ASKS: Shall I cut Rule 3 from Shop rules?' }), 200)
   await c.settle()
   c.platform.clock.advance(2000)
   const yes = await c.request('Yes, do exactly that.')

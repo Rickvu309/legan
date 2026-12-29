@@ -1030,7 +1030,10 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     if (!target) return null
     if (!tool && target.doc && 'design' in target.doc.content) {
       const { id, rev, title, content } = target.doc
-      return { deck: content.design, title, opened: async opening => void (await opening.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])) }
+      return { deck: content.design, title, opened: async opening => {
+        await run.readDocument(id, rev)
+        await opening.query('update documents_runs set base_rev = $4, base_sha256 = $5 where account_id = $1 and run_id = $2 and document_id = $3', [accountId, run.runId, id, rev, contentHash(content)])
+      } }
     }
     if (!tool && target.doc && target.creates !== 'deck') return null
     if (!tool && !wantsSlides(run, target)) return null
