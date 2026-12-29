@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, AgentSession, SessionActivity } from '../../../../../shared/index.ts'
+import { reduced } from '../../../design-system/index.ts'
 import { update } from '../../../lib/store.ts'
 import { scriptLive } from '../../../lib/remote/testing/liveScript.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
@@ -287,9 +288,23 @@ const paused = (name: string, action: 'ask' | 'notSaved', note: string): Story =
       deck.show(2)
       const pane = await paneOf(canvasElement)
       await pane.findByText('Slide 2 of 2')
-      deck[action]()
-      await waitFor(() => expect(pane.getByText(note)).toBeVisible())
-      await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+      const strip = canvasElement.querySelector<HTMLElement>('.ds-working')!
+      const line = strip.querySelector('.ds-working-long')!.textContent
+      await expect(line).toBe('Legan is making this deck. 2 slides so far.')
+      const leaving: (string | null | undefined)[] = []
+      const watch = new MutationObserver(() => {
+        if (strip.isConnected && strip.hasAttribute('data-leaving')) leaving.push(strip.querySelector('.ds-working-long')?.textContent)
+      })
+      watch.observe(strip, { attributes: true, subtree: true, characterData: true, childList: true })
+      try {
+        deck[action]()
+        await waitFor(() => expect(pane.getByText(note)).toBeVisible())
+        await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+      } finally {
+        watch.disconnect()
+      }
+      await expect(leaving.length > 0).toBe(!reduced())
+      await expect(leaving.every(text => text === line)).toBe(true)
       await expect(pane.queryByLabelText('Legan is working on it')).toBeNull()
       await expect(pane.getByText('Slide 2 of 2')).toBeVisible()
     },

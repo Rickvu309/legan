@@ -17,7 +17,7 @@ const CUT_SHORT: Partial<Record<string, string>> = {
 export function previewStatus(run: Pick<SessionRun, 'state' | 'saving'> | undefined, progress: string) {
   if (run?.state === 'done' && run.saving) return { line: 'Saving the deck…', note: undefined }
   const note = CUT_SHORT[run?.state ?? '']
-  return { line: note ? '' : progress, note }
+  return { line: progress, note }
 }
 
 export function previewId(run: string, docs: readonly { id: string }[], linked: readonly string[]) {
