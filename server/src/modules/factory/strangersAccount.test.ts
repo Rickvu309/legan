@@ -49,9 +49,9 @@ test('with ROUTER=off: a build with somebody else’s account hears the same whe
   }
 })
 
-test('with the rule on: before a build, somebody else’s account is answered like one that doesn’t exist, whether its agent is open, closed or not chosen', async t => {
+for (const router of [true, false]) test(`with ROUTER=${router ? 'on' : 'off'}: before a build, somebody else’s account is answered like one that doesn’t exist, whether its agent is open, closed or not chosen`, async t => {
   listSays(t, 'codex', { byChoice: true })
-  const { s, account, theirs, opens } = await bench(true)
+  const { s, account, theirs, opens } = await bench(router)
   const pickOf = (id: string, clicked: boolean) => ({ source: `${id}/1`, machine: s.desk.machineId, model: null, ...(clicked && { chosen: true }) })
   const pressed = async (pick: object, blockedBy: string[]) => {
     const { started, waiting, refused } = (await s.pressAll([await s.add(blockedBy)], { pick })).body.press
@@ -68,6 +68,18 @@ test('with the rule on: before a build, somebody else’s account is answered li
       const said = JSON.stringify(await preview({ ...stranger, machine }, 'build'))
       for (const secret of [/codex/i, new RegExp(account), new RegExp(theirs.machineId), /Theirs/]) assert.doesNotMatch(said, secret, now)
     }
+  }
+})
+
+for (const router of [true, false]) test(`with ROUTER=${router ? 'on' : 'off'}: a build asked for with an account and an agent together hears the same about somebody else’s account as about one that doesn’t exist`, async t => {
+  listSays(t, 'codex', { byChoice: true })
+  const { s, account, opens } = await bench(router)
+  const said = (id: string, clicked: boolean) => s.inTx(tx => s.runs.resolve(s.person.accountId, { kind: 'build', repository: REPO, pick: { source: `${id}/1`, agent: 'codex', machine: s.desk.machineId, model: null, ...(clicked && { chosen: true }) } }, { tx, person: s.person.accountId }))
+  for (const isOpen of [true, false]) for (const clicked of [true, false]) {
+    opens(isOpen)
+    const unknown = await said('gone', clicked)
+    assert.deepEqual(await said(account, clicked), unknown, `open: ${isOpen}, chosen: ${clicked}`)
+    if (!isOpen) assert.equal(unknown.refused?.reason, 'agent_not_open')
   }
 })
 

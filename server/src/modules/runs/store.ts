@@ -1782,7 +1782,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function askedAhead(accountId: AccountId, person: AccountId, { pick, starts }: Pick<BuildAsk, 'pick' | 'starts'>, tx?: Tx, signIns = () => machines.signIns(tx ?? db, accountId)): Promise<SourceAnswer> {
     if (!pick || starts) return NO_CHOICE
     const [first] = pick.source?.split('/') ?? []
-    const account = first && !isAgent(first) ? (await signIns()).find(signIn => signIn.id === first) : null
+    const found = first && !isAgent(first) ? (await signIns()).find(signIn => signIn.id === first) : null
+    if (![found?.agent, pick.agent].some(agent => listedAgent(agent)?.byChoice)) return NO_CHOICE
+    const account = found && (await machines.list(accountId, tx)).some(computer => computer.id === found.machine && mayUse(computer, person)) ? found : null
     const agent = account?.agent ?? pick.agent ?? null
     if (!listedAgent(agent)?.byChoice) return NO_CHOICE
     const { settings } = await settingsOf(accountId, tx)
