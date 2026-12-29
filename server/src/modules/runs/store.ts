@@ -22,7 +22,7 @@ import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
-import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
+import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, unreadWithoutNames, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { linkRuns, type RunLink } from './runLinks.ts'
@@ -137,6 +137,7 @@ export type StartInput = {
   whenHeld?: Program | null
   machineId?: MachineId | null
   sources?: string[]
+  tooLong?: readonly { id: string; title: string; outside: boolean }[]
   chosen?: Chosen
   addedByHand?: readonly string[]
   inputs?: RunFile[]
@@ -1200,6 +1201,7 @@ export type QueueInput = {
   machineId: MachineId | null
   sources: string[]
   replyToRun?: string
+  tooLong?: StartInput['tooLong']
   chosen?: Chosen
   addedByHand?: readonly string[]
   stillChosen?: readonly string[]
@@ -1260,6 +1262,14 @@ function leftByFailed(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'chose
   if (!before || input.previous || isList(input.chosen) || !canContinue(before, input.replyToRun)) return []
   if (before.started_by !== input.startedBy || before.issue_id !== input.issueId || input.quoted?.length) return []
   return (before.chosen ?? []).filter(id => input.kind === 'message' || !input.sources.includes(id))
+}
+
+function unfinishedOf<R extends EndedRun & Pick<RunRow, 'sources'>>(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'startedBy' | 'issueId' | 'sources' | 'tooLong'>, earlier: readonly R[]): R | undefined {
+  if (input.tooLong?.length || input.sources.some(id => !earlier.some(run => run.sources.includes(id)))) return undefined
+  const known = input.previous ?? input.replyToRun
+  if (known) return earlier.find(run => run.id === known)
+  const last = earlier.at(-1)
+  return last && last.started_by === input.startedBy && last.issue_id === input.issueId && (last.state === 'waiting_input' || canContinue(last)) ? last : undefined
 }
 
 type WaitingRow = RunRow & { given: string[] | null; quote: QuoteSource[] | null }
@@ -1358,7 +1368,20 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean }: { without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
+function agentsOwn(text: string, added: string | null | undefined): string | null {
+  if (added === null) return text
+  return added && text.endsWith(added) ? text.slice(0, -added.length).trimEnd() : null
+}
+
+const wordsIn = (text: string): string => text.replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+
+function isPassageOf(quote: string, own: string | null): boolean {
+  if (own === null) return false
+  const [label = '', ...lines] = quote.split('\n').map(line => line.replace(/^> ?/, ''))
+  return [label, lines.join('\n')].every(part => wordsIn(own).includes(wordsIn(part)))
+}
+
+async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 'sessionId' | 'ask' | 'message' | 'quoted' | 'answer'>, { without, groundless, clean, notes }: { without: readonly string[]; groundless: ReadonlySet<string>; clean: ReadonlySet<string> | null; notes: ReadonlyMap<string, string | null> }): Promise<{ earlier: PromptMessage[]; groundless: number } & Pick<Activity, 'quoted' | 'answer'>> {
   const { rows } = await tx.query<{ activities: Activity[] }>('select activities from runs_sessions where account_id = $1 and session_id = $2', [accountId, input.sessionId])
   const activities = rows[0]?.activities ?? []
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
@@ -1378,8 +1401,11 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 
       dropped += 1
       return []
     }
-    const text = !asks && a.runId && questions.has(a.runId) ? lastPart(a.body, MESSAGE_CHARS) : a.body
-    return [{ from: 'legan', text, asks, ...(clean && !(a.runId && clean.has(a.runId)) && { quoted: [[0, text.length]] }) }]
+    const own = asks ? a.body : agentsOwn(a.body, notes.get(a.runId ?? ''))
+    if (own === '') return []
+    const body = own ?? a.body
+    const text = !asks && a.runId && questions.has(a.runId) ? lastPart(body, MESSAGE_CHARS) : body
+    return [{ from: 'legan', text, asks, ...((own === null || (clean && !(a.runId && clean.has(a.runId)))) && { quoted: [[0, text.length]] }) }]
   })
   const quoted = input.quoted ?? activities[asked]?.quoted
   const answer = input.answer ?? activities[asked]?.answer
@@ -2330,7 +2356,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return false
   }
 
-  type PrepareInput = About & Pick<QueueInput, 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
+  type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'startedBy' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
   async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>, limit: () => AbortSignal) {
     const { factory, earlier, chat, read, context, issue } = gathered
@@ -2364,11 +2390,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const leftBehind = omitted ? 'Something attached to this work was deleted or is private now, so Legan worked without it.' : null
     const news = [told, added?.note, leftBehind].filter(text => text && !heard(earlier).includes(text))
     const missing = rewrite ? !!rewrite.row.note?.split('\n\n').includes(MISSING_MENTION) : !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
-    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION].filter(Boolean).join('\n\n') || null
+    const shut = await records.closedDocuments(accountId, (input.tooLong ?? []).map(({ id: long }) => long))
+    const tooLong = (input.tooLong ?? []).filter(({ id: long }) => !shut.has(long) && !read.some(record => record.id === long))
+    const unread = unreadWithoutNames(rewrite ? rewrite.row.note : unfinishedOf(input, earlier)?.note ?? null)
+    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
     const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
-    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
+    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
     const instructions = added?.instructions ?? null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
@@ -2376,9 +2405,18 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const clean = cleanRuns(earlier)
       const wrote = from[0]?.run
       const single = from.length === 1 && quotes.length === 1 && quotes[0]![0] === 0
-      const plain = single && !pages.outside && (wrote ? clean.has(wrote) : pages.ids.length > 0)
+      const notes = new Map<string, string | null>(earlier.map(run => [run.id, run.note]))
+      const isOwn = async (run: string) => {
+        if (!clean.has(run)) return false
+        const line = notes.get(run)
+        if (!line) return true
+        const { rows: [answered] } = await tx.query<Pick<RunRow, 'result_text' | 'question'>>('select result_text, question from runs_runs where account_id = $1 and id = $2', [accountId, run])
+        const words = answered?.result_text ? agentsOwn(answered.result_text, line) : answered?.question ?? null
+        return isPassageOf(input.message.slice(...quotes[0]!), words)
+      }
+      const plain = single && !pages.outside && (wrote ? await isOwn(wrote) : pages.ids.length > 0)
       const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
-      const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null })
+      const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null, notes })
       const message = omitQuote ? withoutQuotes(input.message, said.quoted) : { text: input.message, quoted: said.quoted }
       const promptFor = async (session: string | null) => buildPrompt({
         issue: context.issue,
@@ -2387,6 +2425,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         sources: context.sources,
         inFolder: new Set(asked.flatMap(f => f.document ?? [])),
         leftOut: gathered.leftOut,
+        tooLong,
+        unreadWithoutNames: !!unread,
         omitted,
         attached: input.sources,
         held: session ? (await runsRead(tx, accountId, input.sessionId, session)).map(run => run.prompt) : [],
@@ -3900,7 +3940,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const sources = row.sources.filter(keep)
     const chosen = (row.chosen ?? []).filter(keep)
     const input: PrepareInput = {
-      rewrite: change, title: null, sessionId: row.session_id, requestId: row.request_id, issueId: row.issue_id, documentId: row.document_id, projectId: row.project_id,
+      rewrite: change, title: null, sessionId: row.session_id, requestId: row.request_id, issueId: row.issue_id, documentId: row.document_id, projectId: row.project_id, startedBy: row.started_by,
       sources, inputs, previous: null, quote: row.quote, factory: row.factory, chat: row.mode === 'chat', tool: row.tool, message: row.message,
       quoted: null, answer: null, ask: false, retry: !!row.repeats,
     }
