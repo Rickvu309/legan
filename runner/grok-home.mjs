@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { bootOf, startOf, startOfLiving } from './family.mjs'
 import { fence } from './grok-fence.mjs'
+import { macCompanyProblem } from './grok-mac.mjs'
 import { grokUse } from './grok-account.mjs'
 import { allowVersion, refuseOld } from './grok-versions.mjs'
 import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
@@ -256,6 +257,8 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
   if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
   if (model != null && !(typeof model === 'string' && MODEL_NAME.test(model))) throw problem('Legan can’t give the name of this model to Grok Build, so the work didn’t start. Choose another model, then try again.', 'model')
   if (process.platform === 'win32') throw problem('Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder')
+  const company = process.platform === 'darwin' && macCompanyProblem()
+  if (company) throw problem(company.error, company.reason)
   const wrong = folderProblem('grok')
   if (wrong) throw problem(wrong.error, 'account_folder')
   if (!grokHomes().flatMap(place => SET_FOR_THE_PERSON.map(name => join(place, name))).every(isMissing)) throw problem('Your Grok Build folder on this computer has rules that Legan’s work would leave out, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')

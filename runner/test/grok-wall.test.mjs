@@ -173,10 +173,13 @@ test('the way out is gone when the runner is killed', LINUX, async t => {
   await assert.rejects(asking(folder, 'example.com:443'))
 })
 
-test('Grok Build doesn’t start on a Mac yet, nor where no sandbox starts, and each says what to do', async () => {
+test('Grok Build doesn’t start on a Mac yet, nor where no sandbox starts, and each says what to do', async t => {
   const ready = async () => null
   assert.match((await grokWallProblem({ mac: true, sandboxState: ready })).error, /Mac yet\. Choose another agent/)
-  assert.equal(await grokWallProblem({ mac: true, shownOnMac: true, sandboxState: ready }), null)
+  const root = folderOf(t)
+  const person = join(root, 'Users/me')
+  mkdirSync(person, { recursive: true })
+  assert.equal(await grokWallProblem({ mac: true, shownOnMac: true, sandboxState: ready, root, person }), null)
   const state = { mac: false, sandboxState: async () => ({ problem: 'It is not there.', fix: ['install it'] }) }
   const { error, reason } = await grokWallProblem(state)
   assert.equal(reason, 'sandbox_unavailable')

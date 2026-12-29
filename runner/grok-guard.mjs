@@ -91,7 +91,7 @@ function leadsThroughSystem(path, links = 40) {
 function placeRefused(at, kind, { folder, reads, writes, closed, never, signIn }) {
   if (kind.writes && writes !== true) return SAID.readOnly
   const roots = (kind.writes ? [folder] : [folder, ...reads]).map(root => landing(root))
-  const around = roots.filter(root => holds(root, at))
+  const around = roots.filter(root => root === '/' || at === root || at.startsWith(`${root}/`))
   if (!around.length) return kind.writes ? SAID.write : SAID.outside
   if (kind.writes && KEPT.test(at.slice(landing(folder).length))) return SAID.settings
   const shut = never.map(place => landing(place))

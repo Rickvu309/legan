@@ -1,6 +1,7 @@
 import { accessSync, constants, existsSync, lstatSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
+import { macGrokProblem } from './grok-mac.mjs'
 import { openGrokDoor } from './grok-door.mjs'
 import { everyBuildReads, grokHomes, holds, landing, real } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
@@ -34,8 +35,10 @@ function madeUp(signIn) {
   return basename(root).startsWith(CHECK_FOLDER) && home !== landing(userInfo().homedir) && holds(root, at) && !grokHomes().some(place => holds(landing(place), at))
 }
 
-export async function grokWallProblem({ sandboxState = sandbox.sandboxState, mac = MAC, shownOnMac = SHOWN_ON_MAC } = {}) {
+export async function grokWallProblem({ sandboxState = sandbox.sandboxState, mac = MAC, shownOnMac = SHOWN_ON_MAC, root, person } = {}) {
   if (mac && !shownOnMac) return { error: 'Legan can’t start Grok Build on a Mac yet. Choose another agent on this computer.', reason: 'sandbox_unavailable', problem: NOT_ON_MAC }
+  const refusal = mac && macGrokProblem({ root, person })
+  if (refusal) return { ...refusal, problem: NO_SANDBOX }
   const state = await sandboxState()
   return state && { error: `${NOT_STARTED} ${sandbox.told(state)}`, reason: 'sandbox_unavailable', problem: NO_SANDBOX }
 }
@@ -47,7 +50,8 @@ n=0; until socat -u OPEN:/dev/null TCP:127.0.0.1:${port} 2>/dev/null; do n=$((n+
 export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, onAsked, reach }, { contained = sandbox.contained, state, company = COMPANY } = {}) {
   const missing = await grokWallProblem(state)
   if (missing) throw problem(missing.error, missing.reason)
-  if (outOfReach(company)) throw problem('The company settings for Grok Build on this computer are in a place that Legan keeps closed during its work, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
+  const mac = state?.mac ?? MAC
+  if (!mac && outOfReach(company)) throw problem('The company settings for Grok Build on this computer are in a place that Legan keeps closed during its work, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
   if (standIn !== undefined && (own.length || !env.GROK_AUTH_PATH || !madeUp(env.GROK_AUTH_PATH))) throw new Error('A stand-in is only for a check with a made-up sign-in in a temporary home.')
   if (standIn === undefined && env.XAI_API_KEY) throw problem('Legan uses Grok Build only with a grok.com account for now, so the work didn’t start. Choose an account that is signed in with grok.com, or another agent.', 'sandbox_unavailable')
   const ports = standIn === undefined ? own : [standIn]
@@ -58,14 +62,18 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
   const writes = [...WRITABLE, LOCK].map(name => join(landing(home), name))
   for (const path of writes) {
     if (!path.endsWith(LOCK)) mkdirSync(path, { recursive: true, mode: 0o700 })
-    else if (!lstatSync(path, { throwIfNoEntry: false })) writeFileSync(path, '', { mode: 0o600, flag: 'wx' })
+    else {
+      const entry = lstatSync(path, { throwIfNoEntry: false })
+      if (!entry) writeFileSync(path, '', { mode: 0o600, flag: 'wx' })
+      else if (!entry.isFile() || entry.nlink !== 1) throw problem(`${NOT_STARTED} The lock file must belong to this run alone. Start the work again.`, 'computer_folder')
+    }
     if (landing(path) !== path) throw problem(`${NOT_STARTED} ${path} is a link. Remove it and start the work again.`, 'computer_folder')
   }
   const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)).map(([name, value]) => [name, PLACES.includes(name) && value ? landing(value) : value]))
-  const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
+  const door = await openGrokDoor({ folder: mac ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, onAsked, reach })
   try {
-    const at = MAC ? door.port : INNER
-    const ways = MAC ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
+    const at = mac ? door.port : INNER
+    const ways = mac ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
     const start = contained(`${ways}exec "$@"`, {
       words: [program, ...args],
       folder, temp, ownHome: join(home, 'home'), writes, online: false, ports: [at, ...ports],
