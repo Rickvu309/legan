@@ -126,6 +126,15 @@ test('where the person’s computer uses a proxy, the way out goes through it, a
   assert.equal(seen.length, 2)
 })
 
+test('a proxy of the person’s computer that never answers, breaks off or refuses in any way ends the call with a sentence', LINUX, async t => {
+  for (const answer of [null, '', 'no words of a proxy\r\n\r\n', 'HTTP/1.1 407 No\r\nContent-Length: 2\r\n\r\nno', 'HTTP/1.1 302 No\r\nLocation: /\r\n\r\n']) {
+    const port = await listening(t, plain(socket => { socket.on('error', () => {}); t.after(() => socket.destroy()); socket.once('data', () => { if (answer !== null) socket.end(answer) }) }))
+    const { ask, trouble } = await doorOf(t, { env: { HTTPS_PROXY: `127.0.0.1:${port}` }, connectMs: 300 })
+    assert.equal((await ask(TARGET)).status, 502, answer)
+    assert.match(trouble(), /through the proxy that this computer is set to use/)
+  }
+})
+
 test('the settings for a proxy are read as other programs read them, and a kind Legan can’t use says so', () => {
   assert.equal(proxyFor(SERVICE, {}), null)
   assert.equal(proxyFor(SERVICE, { https_proxy: 'proxy.example:3128' }).host, 'proxy.example:3128')

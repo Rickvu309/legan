@@ -33,27 +33,32 @@ export function proxyFor(host, env) {
   throw Object.assign(new Error('This computer is set to reach the internet through a proxy of a kind that Legan can’t use for Grok Build. Set HTTPS_PROXY to an http or https proxy where the Legan runner starts, or choose another agent.'), { reason: 'sandbox_unavailable' })
 }
 
-const within = (stream, done, failed) => {
-  const timer = setTimeout(() => stream.destroy(new Error('No answer in time.')), CONNECT_MS)
-  stream.once('error', error => { clearTimeout(timer); failed(error) })
-  return value => { clearTimeout(timer); done(value) }
+const within = (stream, done, failed, ms = CONNECT_MS) => {
+  const fail = error => { clearTimeout(timer); failed(error); stream.destroy() }
+  const timer = setTimeout(() => fail(new Error('No answer in time.')), ms)
+  stream.on('error', fail)
+  return { ready: value => { clearTimeout(timer); done(value) }, fail }
 }
 
-const through = (proxy, target, ask) => new Promise((done, failed) => {
+const through = (proxy, target, ms) => new Promise((done, failed) => {
   const { protocol, hostname, port, username, password } = proxy
   const sign = username && { 'Proxy-Authorization': `Basic ${Buffer.from(`${decodeURIComponent(username)}:${decodeURIComponent(password)}`).toString('base64')}` }
-  const asked = (ask ?? (protocol === 'https:' ? secureRequest : request))({ host: hostname.replace(/^\[|\]$/g, ''), port: port || (protocol === 'https:' ? 443 : 80), method: 'CONNECT', path: target, headers: { Host: target, ...sign }, agent: false })
-  const ready = within(asked, done, failed)
+  const asked = (protocol === 'https:' ? secureRequest : request)({ host: hostname.replace(/^\[|\]$/g, ''), port: port || (protocol === 'https:' ? 443 : 80), method: 'CONNECT', path: target, headers: { Host: target, ...sign }, agent: false })
+  const { ready, fail } = within(asked, done, failed, ms)
   asked.once('connect', ({ statusCode }, socket, head) => {
-    if (statusCode !== 200) return asked.destroy(new Error(`The proxy answered ${statusCode}.`))
+    socket.on('error', () => socket.destroy())
+    if (statusCode !== 200) {
+      socket.destroy()
+      return fail(new Error(`The proxy answered ${statusCode}.`))
+    }
     if (head.length) socket.unshift(head)
     ready(socket)
   })
-  asked.once('response', ({ statusCode }) => asked.destroy(new Error(`The proxy answered ${statusCode}.`)))
+  asked.once('response', ({ statusCode }) => fail(new Error(`The proxy answered ${statusCode}.`)))
   asked.end()
 })
 
-async function direct(host, resolve) {
+async function direct(host, resolve, ms) {
   const found = await resolve(host)
   if (!found.length || !found.every(({ address }) => onInternet(address))) throw new Error('The name leads to an address that is not on the internet.')
   let last
@@ -61,7 +66,7 @@ async function direct(host, resolve) {
     try {
       return await new Promise((done, failed) => {
         const socket = connect({ host: address, port: PORT })
-        const ready = within(socket, done, failed)
+        const { ready } = within(socket, done, failed, ms)
         socket.once('connect', () => ready(socket))
       })
     } catch (error) { last = error }
@@ -82,9 +87,9 @@ const join = (one, other) => {
   }
 }
 
-export async function openGrokDoor({ folder, ports = [], serves = true, env = process.env, onSignInEnded = () => {}, onAsked, resolve = host => lookup(host, { all: true }), reach }) {
+export async function openGrokDoor({ folder, ports = [], serves = true, env = process.env, onSignInEnded = () => {}, onAsked, resolve = host => lookup(host, { all: true }), connectMs, reach }) {
   const proxies = new Map((serves ? HOSTS : []).map(host => [host, proxyFor(host, env)]))
-  const onward = reach ?? (host => proxies.get(host) ? through(proxies.get(host), `${host}:${PORT}`) : direct(host, resolve))
+  const onward = reach ?? (host => proxies.get(host) ? through(proxies.get(host), `${host}:${PORT}`, connectMs) : direct(host, resolve, connectMs))
   const held = new Set()
   const servers = []
   let closed = false
