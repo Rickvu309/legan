@@ -18,7 +18,7 @@ import { createCodexParser } from './codex-json.mjs'
 import { openGrokHome } from './grok-home.mjs'
 import { NOT_CHECKED, keptAnswer, keptTrouble } from './grok-session.mjs'
 import { createGrokParser, grokTrouble } from './grok-json.mjs'
-import { grokPrompt } from './grok-prompt.mjs'
+import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { QUESTION, withoutNoQuestion } from './limits.mjs'
 import { hiding, redact } from './redact.mjs'
 import { createStreamParser } from './stream-json.mjs'
@@ -109,9 +109,9 @@ export function grokArgs({ model, sessionId, newSession, closed = false, web = t
   ]
 }
 
-async function grokReach({ command, cwd, sessionId, model, web, closed, signal }) {
+async function grokReach({ command, cwd, sessionId, prompt, model, web, closed, signal }) {
   const newSession = randomUUID()
-  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, model, web: web && !closed, closed, signal })
+  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, signed: isSigned(prompt), model, web: web && !closed, closed, signal })
   return { newSession, env, fence, close, clears, place }
 }
 

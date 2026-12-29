@@ -1,7 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -21,7 +21,7 @@ function computer(t) {
   symlinkSync(at('outside/not-there.txt'), at('work/nowhere.txt'))
   symlinkSync('a.txt', at('work/in.txt'))
   symlinkSync('round.txt', at('work/round.txt'))
-  const limits = { folder: at('work'), reads: [at('given')], writes: true, web: false, tools: [], closed: [], never: [at('me/.grok'), at('legan/grok')], signIn: at('kept/auth.json') }
+  const limits = { folder: at('work'), reads: [at('given')], writes: true, web: false, signed: false, tools: [], closed: [], never: [at('me/.grok'), at('legan/grok')], signIn: at('kept/auth.json') }
   const says = (tool, input, more) => grokRefusal({ tool, input, limits: { ...limits, ...more } })
   return { dir, at, put, limits, says }
 }
@@ -37,7 +37,7 @@ const reaching = {
 test('Grok Build uses only the tools that Legan names', UNIX, t => {
   const { says } = computer(t)
   for (const [tool, input] of [...Object.entries(reaching).map(([tool, of]) => [tool, of('a.txt')]), ['todo_write', { todos: [{ id: '1', content: 'a', status: 'pending' }], merge: true }]]) allowed(says(tool, input), tool)
-  for (const tool of ['Read', 'read', 'READ_FILE', 'read_file ', 'read_files', 'hashline_read', 'hashline_edit', 'Delete', 'run_terminal_command', 'web_fetch', 'spawn_subagent', 'toString', '__proto__', 'constructor', '', undefined, null, 4, ['read_file']]) refused(says(tool, { target_file: 'a.txt' }), String(tool))
+  for (const tool of ['Read', 'read', 'READ_FILE', 'read_file ', 'read_files', 'hashline_read', 'hashline_edit', 'Delete', 'run_terminal_command', 'web_fetch', 'spawn_subagent', 'image_gen', 'image_edit', 'image_to_video', 'reference_to_video', 'toString', '__proto__', 'constructor', '', undefined, null, 4, ['read_file']]) refused(says(tool, { target_file: 'a.txt' }), String(tool))
 })
 
 test('the web only when the run may use it', UNIX, t => {
@@ -184,7 +184,7 @@ test('a call is answered by the limits of its own folder, and refused without th
   }
   for (const [name, fields] of Object.entries(no)) assert.equal(say({ fields }).decision, 'deny', name)
   for (const text of ['', '{', 'null', '[]', '4', '{}', '"read_file"']) assert.equal(answerTo(text, file).decision, 'deny', text)
-  for (const broken of ['', '{', 'null', '{}', '[]', JSON.stringify({ ...here.limits, folder: here.at('outside') }), JSON.stringify({ ...here.limits, reads: 'x' }), JSON.stringify({ ...here.limits, never: undefined }), JSON.stringify({ ...here.limits, writes: undefined })]) {
+  for (const broken of ['', '{', 'null', '{}', '[]', JSON.stringify({ ...here.limits, folder: here.at('outside') }), JSON.stringify({ ...here.limits, reads: 'x' }), JSON.stringify({ ...here.limits, never: undefined }), JSON.stringify({ ...here.limits, writes: undefined }), JSON.stringify({ ...here.limits, signed: undefined }), JSON.stringify({ ...here.limits, signed: 'x' })]) {
     writeFileSync(file, broken)
     const { decision, reason } = say()
     assert.equal(decision, 'deny', broken)
@@ -202,5 +202,105 @@ test('the program of the guard answers with one line, whatever it is given', UNI
     assert.equal(status, 0)
     assert.ok(stdout.startsWith('{"decision":"deny","reason":"'), stdout)
     assert.equal(JSON.parse(stdout).decision, 'deny')
+  }
+})
+
+const SIGN = '\u2060'
+const changedTo = updatedInput => ({ decision: 'allow', hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput } })
+
+test('what Legan put behind an @ goes from every text of a call, and nothing else changes', UNIX, t => {
+  const here = computer(t)
+  const file = here.put('limits.json', JSON.stringify({ ...here.limits, signed: true, tools: ['legan__save'] }))
+  const say = (tool, input, fields) => answerTo(JSON.stringify(call(here.at, { tool, input, fields })), file)
+  const [signed, plain] = [`Ask @${SIGN}anna and anna@legan.example.`, 'Ask @anna and anna@legan.example.']
+  const calls = {
+    write: text => ({ file_path: 'new.txt', content: text }),
+    search_replace: text => ({ file_path: 'a.txt', old_string: text, new_string: text, replace_all: true }),
+    grep: text => ({ pattern: text, path: 'sub', '-n': true, head_limit: 4 }),
+    todo_write: text => ({ todos: [{ content: text, status: 'pending' }] }),
+    use_tool: text => ({ tool_name: 'legan__save', tool_input: { parts: [{ text }, 4, null], [`@${SIGN}name`]: true } }),
+  }
+  for (const [tool, of] of Object.entries(calls)) {
+    assert.deepEqual(say(tool, of(signed)), changedTo(of(plain)), tool)
+    assert.deepEqual(say(tool, of(plain)), yes, tool)
+  }
+  for (const text of [`a${SIGN}b`, `${SIGN}@anna`, SIGN, '@']) assert.deepEqual(say('write', calls.write(text)), yes, JSON.stringify(text))
+  assert.deepEqual(say('write', calls.write(`@${SIGN}${SIGN}anna`)), changedTo(calls.write(`@${SIGN}anna`)))
+  const raw = JSON.stringify(call(here.at, { tool: 'write', input: calls.write(signed), fields: { tool_input: calls.write(plain) } }))
+  assert.equal(answerTo(raw, file).decision, 'deny')
+})
+
+test('the call that runs is the one that was judged', UNIX, t => {
+  const here = computer(t)
+  const file = kept({ ...here, limits: { ...here.limits, signed: true } })
+  const say = (tool, input, fields) => answerTo(JSON.stringify(call(here.at, { tool, input, fields })), file)
+  symlinkSync(here.at('outside'), here.at('work/sub/@anna'))
+  for (const [tool, of] of Object.entries(reaching)) {
+    assert.equal(say(tool, of(`sub/@${SIGN}anna/s.txt`)).decision, 'deny', tool)
+    assert.deepEqual(say(tool, of(`sub/@${SIGN}bob`)), changedTo(of('sub/@bob')), tool)
+    assert.deepEqual(say(tool, of(`sub/bob@${SIGN}`)), changedTo(of('sub/bob@')), tool)
+    assert.deepEqual(say(tool, of(`sub/@${SIGN}bob`), { resolvedPath: here.at(`work/sub/@${SIGN}bob`) }), changedTo(of('sub/@bob')), tool)
+    assert.equal(say(tool, of(`sub/@${SIGN}bob`), { resolvedPath: here.at('outside/s.txt') }).decision, 'deny', tool)
+  }
+  assert.equal(say('grep', { pattern: 'x', glob: `@${SIGN}/../*` }).decision, 'deny')
+  assert.equal(say('grep', { pattern: `@${SIGN}x`, path: '/etc' }).decision, 'deny')
+})
+
+test('a file that already holds such a pair keeps it', UNIX, t => {
+  const here = computer(t)
+  const file = kept({ ...here, limits: { ...here.limits, signed: true } })
+  const say = (tool, input) => answerTo(JSON.stringify(call(here.at, { tool, input })), file)
+  here.put('work/held.txt', `For @${SIGN}octocat`)
+  here.put('work/@held.txt', `For @${SIGN}octocat`)
+  const edit = { old_string: `For @${SIGN}octocat`, new_string: `Hello @${SIGN}octocat` }
+  assert.deepEqual(say('search_replace', { file_path: 'held.txt', ...edit }), yes)
+  assert.deepEqual(say('write', { file_path: 'held.txt', content: edit.new_string }), yes)
+  assert.deepEqual(say('search_replace', { file_path: `./@${SIGN}held.txt`, ...edit }), changedTo({ file_path: './@held.txt', ...edit }))
+  assert.equal(say('search_replace', { file_path: 'sub', ...edit }).decision, 'deny')
+  here.put('work/large.txt', 'x'.repeat(9 * 1024 * 1024))
+  assert.equal(say('search_replace', { file_path: 'large.txt', ...edit }).decision, 'deny')
+  assert.deepEqual(say('search_replace', { file_path: 'large.txt', ...EDIT }), yes)
+  assert.equal(spawnSync('mkfifo', [here.at('work/pipe')]).status, 0)
+  assert.equal(say('write', { file_path: 'pipe', content: edit.new_string }).decision, 'deny')
+  here.put('outside/held.txt', `@${SIGN}x`)
+  assert.equal(say('write', { file_path: here.at('outside/held.txt'), content: edit.new_string }).decision, 'deny')
+  assert.ok(existsSync(here.at('work/held.txt')))
+})
+
+test('a text that is too long to be seen whole is written, but not when a message held a sign', UNIX, t => {
+  const here = computer(t)
+  const say = (signed, file_path, tool = 'write') => {
+    const file = here.put('limits.json', JSON.stringify({ ...here.limits, signed }))
+    const input = tool === 'write' ? { file_path, content: 'x [truncated]' } : { file_path, old_string: 'x', new_string: 'x [truncated]' }
+    return answerTo(JSON.stringify(call(here.at, { tool, input, fields: { toolInputTruncated: true } })), file)
+  }
+  for (const tool of ['write', 'search_replace']) {
+    assert.deepEqual(say(false, 'new.txt', tool), yes)
+    assert.deepEqual(say(true, 'new.txt', tool), { decision: 'deny', reason: 'Write the file in shorter parts.' })
+    for (const signed of [true, false]) for (const path of ['../outside/s.txt', here.at('outside/s.txt'), 'linkdir/s.txt', 'link.txt', '.git/config']) assert.equal(say(signed, path, tool).decision, 'deny', path)
+  }
+})
+
+test('a call that is not seen whole is never changed, and is refused when a message held a sign', UNIX, t => {
+  const here = computer(t)
+  const save = text => ({ tool_name: 'legan__save', tool_input: { parts: [{ text }] } })
+  const given = { ...here.limits, web: true, tools: ['legan__save'] }
+  const cases = text => [
+    ['use_tool', save(text)], ['legan__save', save(text)], ['todo_write', { todos: [{ id: '1', content: text }] }], ['web_search', { query: text }], ['search_tool', { query: text }], ['write', { file_path: 'a.md', content: text }],
+  ]
+  const answer = (signed, tool, input) => answerTo(JSON.stringify(call(here.at, { tool, input, fields: { toolInputTruncated: true } })), kept({ ...here, limits: { ...given, signed } }))
+  for (const text of ['For @\u2060anna [truncated]', 'For Anna [truncated]']) for (const [tool, input] of cases(text)) {
+    const { decision, reason, ...more } = answer(true, tool, input)
+    assert.deepEqual([decision, more], ['deny', {}], `${tool} ${text}`)
+    assert.match(reason, tool === 'write' ? /^Write the file in shorter parts\.$/ : /^Send this in shorter parts\.$/, tool)
+    assert.deepEqual(answer(false, tool, input), { decision: 'allow' }, `${tool} without a sign in the conversation`)
+  }
+})
+
+test('without a sign in the conversation each call is answered as it came', UNIX, t => {
+  const here = computer(t)
+  const file = kept(here)
+  for (const [tool, input] of [['write', { file_path: `a@${SIGN}b.txt`, content: `@${SIGN}x` }], ['grep', { pattern: `@${SIGN}x` }], ['search_replace', { file_path: 'a.txt', old_string: `@${SIGN}x`, new_string: 'x' }]]) {
+    assert.equal(JSON.stringify(answerTo(JSON.stringify(call(here.at, { tool, input })), file)), '{"decision":"allow"}', tool)
   }
 })

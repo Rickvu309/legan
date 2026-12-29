@@ -114,6 +114,9 @@ test('the words of a prompt come back in the answer as they were', UNIX, async t
   }
   assert.ok(first.events.at(-1).text.includes('@minh lan@example.com'))
   assert.equal(calls(dir, 'grok').length, 2)
+  const other = await run({ prompt: '[copy] lan@example.com', folder: 'p1' })
+  const signed = ({ events }) => JSON.parse(readFileSync(join(grokHome(), 'used', events[0].sessionId), 'utf8')).signed
+  assert.deepEqual([signed(first), signed(other)], [true, false])
 })
 
 test('a question waits for the person, and the answer goes on in the same conversation', UNIX, async t => {

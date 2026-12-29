@@ -23,9 +23,16 @@ export const UNUSED_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
 const ONLY_AN_ANSWER = `said=$("$1" "$2" "$3") || exit 2
 case "$said" in
-'{"decision":"allow"}' | '{"decision":"deny","reason":"'*'"}') printf %s "$said" ;;
-*) echo 'Legan could not check this call, so it was not run. Go on without it.' >&2; exit 2 ;;
-esac`
+'{"decision":"allow"}' | '{"decision":"deny","reason":"'*'"}') printf %s "$said"; exit 0 ;;
+'{"decision":"allow","hookSpecificOutput":'*) printf %s "$said" | "$1" -e "$4" && exit 0 ;;
+esac
+echo 'Legan could not check this call, so it was not run. Go on without it.' >&2
+exit 2`
+const ONLY_A_CHANGE = `const text = require('node:fs').readFileSync(0, 'utf8')
+const changed = JSON.parse(text).hookSpecificOutput.updatedInput
+const exact = JSON.stringify({ decision: 'allow', hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: changed } })
+if (text !== exact || changed === null || typeof changed !== 'object' || Array.isArray(changed)) process.exit(2)
+process.stdout.write(text)`
 
 const PARTS = ['skills', 'rules', 'agents', 'mcps', 'hooks']
 const VENDORS = ['claude', 'cursor']
@@ -81,20 +88,22 @@ function note(file, times) {
   writeFileSync(file, JSON.stringify(times), { mode: 0o600, flag: 'wx' })
 }
 
-function using(id, home) {
+function using(id, home, isSigned) {
   const file = join(folderAt(join(grokHome(), 'used')), id)
+  const last = lastUse(file)
+  const signed = isSigned || (existsSync(join(home, RECORDS)) && last?.signed !== false)
   running.set(id, (running.get(id) ?? 0) + 1)
-  note(file, { used: Date.now() })
+  note(file, { used: Date.now(), signed })
   let over = false
-  return () => {
+  return { signed, ended() {
     if (over) return
     over = true
     const others = running.get(id) - 1
     if (others) running.set(id, others)
     else running.delete(id)
-    if (existsSync(home)) note(file, { used: Date.now() })
+    if (existsSync(home)) note(file, { used: Date.now(), signed: signed || lastUse(file)?.signed !== false })
     else rmSync(file, { force: true })
-  }
+  } }
 }
 
 const isOwnFolder = folder => { try { return realpathSync(folder) === folder } catch { return false } }
@@ -108,15 +117,15 @@ export async function removeUnused({ busy = () => [], now = Date.now() } = {}) {
     const last = lastUse(file)
     if (!Number.isFinite(last?.used)) continue
     if (now - last.used < UNUSED_DAYS * DAY_MS) {
-      if (last.old !== undefined) note(file, { used: last.used })
+      if (last.old !== undefined) note(file, { used: last.used, signed: last.signed })
       continue
     }
     if (!(last.old <= now - DAY_MS)) {
-      if (!(last.old <= now)) note(file, { used: last.used, old: now })
+      if (!(last.old <= now)) note(file, { used: last.used, signed: last.signed, old: now })
       continue
     }
     if (running.has(name) || busy().includes(name)) {
-      note(file, { used: last.used })
+      note(file, { used: last.used, signed: last.signed })
       continue
     }
     const away = join(runs, `${process.pid}-${randomUUID()}`)
@@ -147,14 +156,14 @@ function makeHome(conversation, limits, model) {
   const runs = folderAt(join(all, 'runs'))
   removeLeft(runs)
   const home = folderAt(conversation === undefined ? join(runs, `${process.pid}-${randomUUID()}`) : join(folderAt(join(all, 'conversations')), conversation))
-  const ended = conversation === undefined ? () => {} : using(conversation, home)
+  const { signed, ended } = conversation === undefined ? { signed: limits.signed, ended() {} } : using(conversation, home, limits.signed)
   if (conversation !== undefined) clear(home)
   for (const name of ['', 'home', 'hooks', 'tmp']) folderAt(join(home, name))
   const put = (name, text) => writeFileSync(join(home, name), text, { mode: 0o600, flag: 'wx' })
   const empty = conversation === undefined ? remove : clear
-  const mine = JSON.stringify(limits)
+  const mine = JSON.stringify({ ...limits, signed })
   const isMine = () => { try { return readFileSync(join(home, 'limits.json'), 'utf8') === mine } catch (error) { return error.code === 'ENOENT' } }
-  const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits.json')], timeout: GUARD_MS / 1000, failClosed: true }
+  const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits.json'), ONLY_A_CHANGE], timeout: GUARD_MS / 1000, failClosed: true }
   put('limits.json', mine)
   put('config.toml', model ? `${CONFIG}[model."${model}"]\nmodel = "${model}"\n` : CONFIG)
   put(join('hooks', HOOK_FILE), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [guard] }] } }))
@@ -212,7 +221,7 @@ const isMissing = path => { try { lstatSync(path); return false } catch (error) 
 const MOST_FOR_RULES = 450_000
 const onTheLine = args => args.reduce((all, one) => all + Buffer.byteLength(one) + 9, 0)
 
-export async function openGrokHome({ command, cwd, conversation, model, web = false, closed = false, reads = [], tools = [], checking = false, prove, signal }) {
+export async function openGrokHome({ command, cwd, conversation, model, web = false, closed = false, reads = [], tools = [], signed = false, checking = false, prove, signal }) {
   signal?.throwIfAborted()
   if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
   if (model != null && !(typeof model === 'string' && MODEL_NAME.test(model))) throw problem('Legan can’t give the name of this model to Grok Build, so the work didn’t start. Choose another model, then try again.', 'model')
@@ -229,7 +238,7 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
     .filter((place, _, all) => !all.some(other => place.startsWith(`${other}.`) || (other !== place && holds(other, place))))
   const args = fence({ read, write: closed ? [] : [folder], never: shut }).flatMap(rule => ['--deny', rule])
   if (onTheLine(args) > MOST_FOR_RULES) throw problem('The path to the folder of this work is too long for Grok Build, so the work didn’t start. Move or rename the folder so that its path is shorter, set LEGAN_HOME to a shorter path if it is Legan’s own, or choose another agent.', 'computer_folder')
-  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }, model)
+  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, signed: signed === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }, model)
   try {
     const env = grokEnv(home)
     const inspected = await printed(command, ['inspect', '--json'], { cwd: folder, env, signal })
