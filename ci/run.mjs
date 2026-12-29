@@ -13,7 +13,7 @@ import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { DEV_TESTS, selectTests, testFiles } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
-import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
+import { GROUPS as JOURNEY_GROUPS, groupsFor, runnable as journeyRuns } from './journeys-lane.mjs'
 import { HALVED as STATIC_HALVES, filesOf as staticFiles, partsOf as staticParts, runnable as staticRuns } from './static-lane.mjs'
 import { HALF as STACK_HALF, PARTS as SITE_PARTS, runnable as siteRuns } from './site-lane.mjs'
 import { UI_SLOW, UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
@@ -197,10 +197,10 @@ if (mode === 'quick') {
   quick()
 }
 
-let selection, header, picked, baseText
+let selection, header, picked, baseText, paths = null
 let ciTests = process.env.LEGAN_CI_TESTS ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
 if (mode === 'changed' || mode === 'preflight') {
-  let paths = null
+  paths = null
   ciTests = { tests: 'all', why: ['the diff could not be read'] }
   try {
     const diff = changedPaths()
@@ -253,7 +253,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: mode === 'all' ? Object.keys(JOURNEY_GROUPS) : groupsFor(paths, path => changes([path]).lanes.includes('journeys')), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
