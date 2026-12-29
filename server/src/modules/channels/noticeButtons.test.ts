@@ -66,6 +66,37 @@ test('a notice opens the item with a button, and only failed work can be tried a
   assert.deepEqual((await c.fails()).buttons, [OPEN], 'without presses only the link is there')
 })
 
+for (const updates of [2, 3]) {
+  test(`a bot with registration version ${updates} takes presses and is left alone, also when its address is looked at`, async t => {
+    const c = await told(t)
+    const { db, clock } = c.s.platform
+    const row = async () => (await db.query<{ updates: number; look_at: Date | null }>('select updates, look_at from channels_telegram_bots')).rows
+    const asked = () => c.s.telegramCalls.flatMap(call => (call.method === 'setWebhook' || call.method === 'getWebhookInfo' ? [call.method] : []))
+    await db.query('update channels_telegram_bots set updates = $1, look_at = null', [updates])
+    const { buttons, less, message } = await c.fails()
+    assert.deepEqual(labels(buttons), ['Open', 'Try again', 'Less of this'])
+    c.s.telegramCalls.length = 0
+    assert.equal(await c.press(less, { on: message }), '“Failed” notices now come only in the morning message.')
+    assert.equal(await c.s.renewNext(), false)
+    assert.deepEqual([asked(), await row()], [[], [{ updates, look_at: null }]])
+    await db.query('update channels_telegram_bots set look_at = $1', [clock.now()])
+    assert.equal(await c.s.renewNext(), true)
+    assert.deepEqual([asked(), await row()], [['getWebhookInfo'], [{ updates, look_at: null }]])
+  })
+
+  test(`a bot with registration version ${updates} and another secret goes back to 1, shows no buttons and is registered again`, async t => {
+    const c = await told(t)
+    const { db } = c.s.platform
+    await db.query("update channels_telegram_bots set updates = $1, look_at = null, secret_hash = 'another'", [updates])
+    assert.deepEqual((await c.fails()).buttons, [OPEN])
+    assert.deepEqual((await db.query('select updates, look_at from channels_telegram_bots')).rows, [{ updates: 1, look_at: null }])
+    c.s.telegramCalls.length = 0
+    assert.equal(await c.s.renewNext(), true)
+    assert.equal(c.s.telegramCalls.filter(call => call.method === 'setWebhook').length, 1)
+    assert.deepEqual(labels((await c.fails()).buttons), ['Open', 'Try again', 'Less of this'])
+  })
+}
+
 test('a notice about an issue that was imported as private opens Legan itself, can’t be tried again and gives no title when it is pressed', async t => {
   const c = await told(t)
   const put = (more: object) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: `secret:${Object.keys(more)}`, collection: 'issues', id: 'SEC-1', op: 'put', data: { title: 'Salary of HR', status: 'todo', team: null, priority: 'none', assignee: null, creator: null, labels: [], importedPrivate: true, ...more } }])
