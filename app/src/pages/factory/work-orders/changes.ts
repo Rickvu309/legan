@@ -94,7 +94,9 @@ function stageDrop(row: OrderRow, to: string): Drop {
   const byItself = ONLY_BY_ITSELF[to]
   if (byItself) return { refused: byItself(key) }
   if (to === 'Canceled') {
-    return stageIs(stage, 'cannotCancel') ? { refused: `${key} is ${stage === 'delivered' ? 'already delivered' : 'being delivered'}, so it can’t be canceled.` } : { do: () => changeStage(row, 'cancel') }
+    if (!stageIs(stage, 'cannotCancel')) return { do: () => changeStage(row, 'cancel') }
+    const why = { delivered: 'already delivered', delivering: 'being delivered' }[stage as string]
+    return { refused: why ? `${key} is ${why}, so it can’t be canceled.` : `${key} can’t be canceled at this stage.` }
   }
   if (stage === 'canceled') {
     const back = order.attempts ? null : order.ready ? 'Ready' : 'Draft'

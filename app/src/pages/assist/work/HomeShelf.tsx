@@ -3,7 +3,7 @@ import { Button, Icon, LeganLogo } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { ago } from '../../../lib/triage.ts'
 import { recentResults } from '../recentResults.ts'
-import { KIND } from '../resultCard.ts'
+import { kindOf } from '../resultCard.ts'
 
 const STARTS = [
   { icon: 'docRow', label: 'Write a report from my files', prompt: 'Write a report from the files I attach. It is for ' },
@@ -48,7 +48,7 @@ export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
         ? STARTS.map(start => <Button key={start.label} kind="ghost" className="as-shelf-row" onClick={() => onStart(start.prompt)}><span className="as-shelf-icon"><Icon name={start.icon} /></span><span className="as-shelf-name">{start.label}</span></Button>)
         : results.map(result => (
           <Button key={result.id} kind="ghost" className="as-shelf-row" to={`/workbench/${result.session}`}>
-            <span className="as-shelf-icon"><Icon name={KIND[result.kind].icon} /></span><span className="as-shelf-name">{result.title}</span><span className="as-shelf-meta">{KIND[result.kind].label}, {ago(result.at)}</span>
+            <span className="as-shelf-icon"><Icon name={kindOf(result.kind).icon} /></span><span className="as-shelf-name">{result.title}</span><span className="as-shelf-meta">{kindOf(result.kind).label}, {ago(result.at)}</span>
           </Button>
         ))}
     </section>
