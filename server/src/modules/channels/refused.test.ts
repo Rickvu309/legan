@@ -87,24 +87,46 @@ for (const [how, other, large] of [['', false, false], [', also when this server
   assert.equal((await c.computer.claim()).length, other ? 1 : 0)
 })
 
-for (const [code, status] of [['document_over_limit', 422], ['document_not_ready', 503]] as const) test(`two files sent together get one answer that counts both when their work can’t start because of ${code}`, async t => {
+const SECOND = { document: { ...FILE.document, file_id: 'F2', file_unique_id: 'U2', file_name: 'plans.txt' } }
+
+async function album(t: TestContext, late: boolean) {
   const c = await working(t)
-  await c.post({ caption: 'Use both', ...FILE, media_group_id: 'album' })
-  await c.post({ document: { ...FILE.document, file_id: 'F2', file_unique_id: 'U2', file_name: 'plans.txt' }, media_group_id: 'album' }, 0)
+  await c.post({ caption: 'Use this', ...FILE, media_group_id: 'album' })
+  if (late) await c.said()
+  await c.post({ caption: 'And this', ...SECOND, media_group_id: 'album' }, 0)
   await c.said()
+  const answers = async () => {
+    await c.computer.finish(c.memo, 'Done.')
+    const said: string[] = []
+    for (let look = 0; look < 6; look++) {
+      said.push(...await c.said())
+      c.s.platform.clock.advance(61_000)
+    }
+    assert.deepEqual(await c.computer.claim(), [])
+    return said.filter(text => /kept in the issue/.test(text))
+  }
+  return { ...c, answers }
+}
+
+for (const [code, status, one] of [
+  ['document_over_limit', 422, 'This document is too large for Legan to work on. Split it into two documents. Your message is kept in the issue.'],
+  ['document_not_ready', 503, 'Legan could not open the document just now. Send your message again. Your message is kept in the issue.'],
+] as const) for (const late of [false, true]) test(`two files of one album${late ? ', the second one late,' : ''} get one answer when their work can’t start because of ${code}`, async t => {
+  const c = await album(t, late)
   t.mock.method(c.s.runs, 'start', async () => {
     throw new HttpError(status, code, 'internal words')
   })
-  await c.computer.finish(c.memo, 'Done.')
-  const said: string[] = []
-  for (let look = 0; look < 6; look++) {
-    said.push(...await c.said())
-    c.s.platform.clock.advance(61_000)
-  }
-  const [answer, ...more] = said.filter(text => /kept in the issue/.test(text))
-  assert.match(answer ?? '', /your messages/i)
-  assert.deepEqual(more, [])
-  assert.deepEqual(await c.computer.claim(), [])
+  const answers = await c.answers()
+  assert.equal(answers.length, 1, answers.join('\n'))
+  if (late) assert.match(answers[0] ?? '', /your messages/i)
+  else assert.deepEqual(answers, [one])
+})
+
+test('two files of one album, the second one late, get one answer that counts both when the two files are gone', async t => {
+  const c = await album(t, true)
+  await c.loseFile('Use this')
+  await c.loseFile('And this')
+  assert.deepEqual(await c.answers(), ['Files in 2 of your messages are gone. Send those messages again with their files. They are kept in the issue.'])
 })
 
 test('a message refused right after it was promised a start still hears why', async t => {
