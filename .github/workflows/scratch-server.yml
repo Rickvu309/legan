@@ -5,13 +5,15 @@ on:
 permissions:
   contents: read
 jobs:
-  spent:
+  pair:
+    name: ${{ matrix.try }} (${{ matrix.part }})
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        try: [cache, nojit, copy, keep, all]
+        part: [3, 7, 11]
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -24,18 +26,19 @@ jobs:
       - working-directory: server
         run: |
           grep -m1 "model name" /proc/cpuinfo
-          (while sleep 1; do for p in /proc/[0-9]*/stat; do read -r l < $p 2>/dev/null || continue; case "$l" in *"(postgres)"*) r=${l##*) }; set -- $r; [ "$2" != "$PPID" ] && echo "$2 $((${12}+${13}+${14}+${15}))"; esac; done | awk '{s+=$2} END{print "PG", s/100}' ; done > /tmp/pg.txt 2>/dev/null) & w=$!
-          NODE_OPTIONS="--import=$PWD/scripts/spent.mjs" node scripts/test.mjs --shard ${{ matrix.part }}/8 > out.txt 2>&1; code=$?
-          kill $w || true
-          sort -k2 -n /tmp/pg.txt | tail -1
-          cat > sum.mjs <<'EOF'
-          import { readFileSync } from 'node:fs'
-          const rows = readFileSync('/tmp/spent.jsonl', 'utf8').trim().split('\n').map(line => JSON.parse(line))
-          const sum = key => rows.reduce((s, r) => s + r[key], 0).toFixed(0)
-          const kinds = {}
-          for (const r of rows) for (const [k, v] of Object.entries(r.kinds)) { const o = kinds[k] ??= { count: 0, inParent: 0, lived: 0 }; for (const f in o) o[f] += v[f] }
-          console.log(`SPENT files ${rows.length} wall ${sum('wall')} own ${sum('own')} children ${sum('children')}`)
-          for (const [k, v] of Object.entries(kinds)) if (v.count > 5) console.log(`SPENT ${k} ${v.count} starts, ${(v.inParent / v.count).toFixed(1)} ms each in the test, ${(v.lived / v.count).toFixed(0)} ms alive each`)
-          for (const r of rows.sort((a, b) => b.children - a.children).slice(0, 6)) console.log(`SPENT file ${r.file} wall ${r.wall.toFixed(0)} own ${r.own.toFixed(0)} children ${r.children.toFixed(0)}`)
-          EOF
-          node sum.mjs; [ $code = 0 ] || tail -20 out.txt
+          one() {
+            rm -rf /tmp/cc; head -1 /proc/stat > before; s=$(date +%s%N)
+            env "$@" node scripts/test.mjs --shard ${{ matrix.part }}/24 > out.txt 2>&1; code=$?
+            e=$(date +%s%N); head -1 /proc/stat > after
+            busy=$(paste -d' ' before after | awk '{print (($13-$2)+($15-$4))/100}')
+            echo "PAIR ${{ matrix.try }} ${{ matrix.part }} [$*] wall $(( (e-s)/1000000 )) busy $busy code $code $(grep -E '^ℹ (pass|fail|skipped)' out.txt | tr '\n' ' ') disk $(df -m / | awk 'END{print $4}')"
+            [ $code = 0 ] || grep -E "✖" out.txt | head -5
+          }
+          case ${{ matrix.try }} in
+            cache) v=(NODE_COMPILE_CACHE=/tmp/cc);;
+            nojit) v=(TRY_PG=jit=off);;
+            copy) v=(TRY_COPY=file_copy);;
+            keep) v=(TRY_KEEP=1);;
+            all) v=(NODE_COMPILE_CACHE=/tmp/cc TRY_PG=jit=off TRY_KEEP=1);;
+          esac
+          one X=warm; one X=0; one "${v[@]}"; one X=0; one "${v[@]}"

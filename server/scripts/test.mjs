@@ -79,6 +79,7 @@ if ((inPart || !userArgs.length) && !process.env.CI && !process.env.LEGAN_HEAVY_
         '-c', 'checkpoint_timeout=1h',
         '-c', 'max_wal_size=2GB',
         '-c', 'max_connections=400',
+        ...(process.env.TRY_PG ?? '').split(' ').filter(Boolean).flatMap(x => ['-c', x]),
       ],
       onLog: () => {},
     })

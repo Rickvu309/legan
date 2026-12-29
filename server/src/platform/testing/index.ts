@@ -116,6 +116,7 @@ async function leaveNothing(s: Server): Promise<void> {
 
 async function dropDatabase(s: Server, database: string): Promise<void> {
   s.made.delete(database)
+  if (process.env['TRY_KEEP']) return
   try {
     await s.admin.query(`drop database if exists ${database} with (force)`)
   } catch (error) {
@@ -124,6 +125,7 @@ async function dropDatabase(s: Server, database: string): Promise<void> {
 }
 
 function dropClosed(s: Server): void {
+  if (process.env['TRY_KEEP']) return
   for (const [database, users] of s.made) {
     if (users > 0) continue
     const drop = dropDatabase(s, database).finally(() => s.dropping.delete(drop))
@@ -182,7 +184,7 @@ async function boot(): Promise<Server> {
 }
 
 async function createDatabase(admin: pg.Pool, database: string, template?: string): Promise<void> {
-  const clause = template ? ` template ${template}` : ''
+  const clause = (template ? ` template ${template}` : '') + (process.env['TRY_COPY'] ? ` strategy ${process.env['TRY_COPY']}` : '')
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
       await admin.query(`create database ${database}${clause}`)
