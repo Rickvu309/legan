@@ -1,6 +1,7 @@
 import type { AccountId, Platform } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import type { SendKit } from '../channel.ts'
+import { ASKS_FOR_REQUEST } from '../new.ts'
 import { telegramRef } from '../refs.ts'
 import { recordOnce, sendBegan } from '../store.ts'
 import type { Bots } from './bots.ts'
@@ -14,7 +15,7 @@ const SAY = {
   linked: 'Linked. Send a message here and Legan makes it a new task. While Legan works on a task or waits for your answer, your next messages add to it. To add to an earlier task, reply to a Legan message about it. To start a new task at any time, begin with /new.',
   unlinked: 'This bot is not linked to Legan yet. If it is yours, open Bot settings in Legan, choose Telegram and press the Start link there.',
   private: 'This bot is private. It only works for the person who connected it to Legan.',
-  armed: 'Send your request in the next message and Legan starts a new task.',
+  armed: ASKS_FOR_REQUEST,
 }
 
 export type Say = { accountId: AccountId; botId: number; chatId: number; what: keyof typeof SAY | Unsupported; conversation?: true; replyTo?: number | null }

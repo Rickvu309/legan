@@ -33,6 +33,7 @@ export type Tool = {
   rules: string[]
   checks: string
   proposes?: string
+  onePage?: true
 }
 
 export const TOOLS: readonly Tool[] = list as Tool[]

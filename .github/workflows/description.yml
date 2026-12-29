@@ -31,6 +31,8 @@ jobs:
           sparse-checkout: &recheck-sparse-checkout |
             ci/recheck.mjs
             ci/title.mjs
+            ci/fail-artifacts.mjs
+            ci/failing-lines.mjs
             .node-version
           sparse-checkout-cone-mode: false
       - if: steps.checkout.outcome == 'failure'

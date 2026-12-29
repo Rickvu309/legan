@@ -437,7 +437,7 @@ test('Telegram: a bare /new makes no item and starts no run, and the next messag
   await drain(s)
   assert.equal((await issues(s, accountId)).length, 1)
   assert.equal((await agentRuns(s, accountId)).length, runsBefore)
-  assert.deepEqual(s.telegramCalls.map(c => c.body['text']), ['Send your request in the next message and Legan starts a new task.'])
+  assert.deepEqual(s.telegramCalls.map(c => c.body['text']), ['Send your request in the next message and Legan starts a new issue.'])
 
   await postUpdate(s, privateMessage(an, { text: 'Soạn slide giới thiệu' }, 903))
   await s.handle.processNext()

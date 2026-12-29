@@ -1,4 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
+import { useState } from 'react'
 import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
 import { Input, Textarea } from './Input.tsx'
 
@@ -155,6 +156,64 @@ export const NoEmptyLine: Story = {
       const text = same.scrollHeight
       same.remove()
       await expect(field.getBoundingClientRect().height, field.getAttribute('aria-label')!).toBeLessThanOrEqual(text + 1)
+    }
+  },
+}
+
+const LONG_TEXT = Array.from({ length: 30 }, (_, i) => `${i + 1}. Báo cáo quý`).join('\n')
+
+function AtTheEnd({ label, maxHeight, pane = false }: { label: string; maxHeight?: string; pane?: boolean }) {
+  const [text, setText] = useState(LONG_TEXT)
+  const field = <Textarea bare autoSize rows={1} aria-label={`${label} text`} style={{ display: 'block', width: '100%', maxHeight, overflowY: 'auto' }} value={text} onChange={e => setText(e.target.value)} />
+  return (
+    <div role="region" aria-label={label} style={{ width: 'min(320px, 80vw)', height: 320, overflow: 'auto' }}>
+      <div style={{ height: 400 }} />
+      {pane ? <div role="region" aria-label={`${label} pane`} style={{ height: 200, overflow: 'auto' }}><div style={{ height: 120 }} />{field}</div> : field}
+    </div>
+  )
+}
+
+const toTheEnd = (pages: HTMLElement[]) => pages.map(page => {
+  page.scrollTop = page.scrollHeight
+  return page.scrollTop
+})
+
+export const TypingKeepsThePlace: Story = {
+  name: 'Textarea, typing in a long text at the end of a page leaves the page where it was',
+  render: () => <><AtTheEnd label="Description" /><AtTheEnd label="Comment" maxHeight="12lh" /><AtTheEnd label="Notes" pane /></>,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const label of ['Description', 'Comment', 'Notes']) {
+      const page = within(canvasElement).getByRole('region', { name: label })
+      const pages = [page, ...within(page).queryAllByRole('region')]
+      const field = within(page).getByRole<HTMLTextAreaElement>('textbox')
+      await userEvent.click(field)
+      field.setSelectionRange(field.value.length, field.value.length)
+      const places = toTheEnd(pages)
+      await expect(places.every(place => place > 0), label).toBe(true)
+      await userEvent.keyboard('a')
+      await expect(field.value.endsWith('a'), label).toBe(true)
+      await expect(pages.map(one => one.scrollTop), `${label}, a letter`).toEqual(places)
+    }
+  },
+}
+
+export const ShorterTextStaysAtTheEnd: Story = {
+  name: 'Textarea, deleting the last line at the end of a page leaves the page at its new end',
+  render: () => <><AtTheEnd label="Description" /><AtTheEnd label="Notes" pane /></>,
+  play: async ({ canvasElement }) => {
+    await document.fonts.ready
+    for (const label of ['Description', 'Notes']) {
+      const page = within(canvasElement).getByRole('region', { name: label })
+      const pages = [page, ...within(page).queryAllByRole('region')]
+      const field = within(page).getByRole<HTMLTextAreaElement>('textbox')
+      await userEvent.click(field)
+      field.setSelectionRange(field.value.lastIndexOf('\n'), field.value.length)
+      toTheEnd(pages)
+      const tall = field.clientHeight
+      await userEvent.keyboard('{Backspace}')
+      await expect(field.clientHeight, label).toBeLessThan(tall)
+      await expect(pages.map(one => one.scrollTop), `${label}, a line less`).toEqual(toTheEnd(pages))
     }
   },
 }
