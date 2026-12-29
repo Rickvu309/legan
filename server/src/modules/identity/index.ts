@@ -34,6 +34,7 @@ const PAGE_ALONE = `(w.account_id is null or exists (
 ))`
 
 export type IdentityHandle = {
+  isShared(tx: Tx, accountId: AccountId): Promise<boolean>
   requireAccount(c: Context<Env>): Promise<AccountId>
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
@@ -599,6 +600,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
+    isShared: async () => false,
     async requireReader(c) {
       const person = await requireAccount(c)
       return { workspace: person, person }
