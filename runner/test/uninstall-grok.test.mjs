@@ -1,12 +1,16 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { bootOf, startOf } from '../family.mjs'
+import { openGrokHome } from '../grok-home.mjs'
+import { fakeAgent } from './fake-agents.mjs'
+import { withEnv } from './harness.mjs'
 import { onlyMadeUp } from './installer.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'the installer for Windows is another one' }
@@ -58,6 +62,27 @@ test('uninstall says before it starts that the kept conversations with Grok Buil
   assert.ok(lines[0].includes(here.at('legan/grok')))
   assert.equal(lines[1], 'the hub is stopped')
   assert.match(said, /^The conversations .*Grok Build.* gone too/m)
+  assert.doesNotMatch(said, /Everything else/)
+})
+
+test('uninstall leaves nothing of the folders that the runner itself makes for Grok Build', UNIX, async t => {
+  const here = computer(t)
+  for (const path of ['legan/tasks', 'bin']) mkdirSync(here.at(path), { recursive: true })
+  withEnv(t, { HOME: here.at('me'), LEGAN_HOME: here.at('legan'), GROK_HOME: undefined, GROK_AUTH_PATH: undefined })
+  for (const name of ['GROK_HOME', 'GROK_AUTH_PATH']) delete process.env[name]
+  const command = fakeAgent(here.at('bin'), 'grok', `console.log(JSON.stringify({ grokVersion: '1.0.999', hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }] }))`)
+  const open = conversation => openGrokHome({ command, cwd: here.at('legan/tasks'), conversation, prove: async () => [] })
+  const ended = await open(randomUUID())
+  mkdirSync(join(ended.env.GROK_HOME, 'sessions'))
+  writeFileSync(join(ended.env.GROK_HOME, 'sessions/history'), 'saved')
+  ended.close()
+  for (const conversation of [randomUUID(), undefined]) await open(conversation)
+  const parts = readdirSync(here.at('legan/grok')).sort()
+  assert.deepEqual(parts, ['checked.json', 'conversations', 'runs', 'used'])
+  assert.deepEqual(['conversations', 'runs', 'used'].map(name => readdirSync(here.at(`legan/grok/${name}`)).length), [2, 1, 2])
+  const said = here.uninstall()
+  assert.equal(existsSync(here.at('legan')), false, said)
+  assert.match(said, /gone too/)
   assert.doesNotMatch(said, /Everything else/)
 })
 
