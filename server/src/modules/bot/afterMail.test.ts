@@ -498,3 +498,99 @@ for (const [what, item, words, named, expected] of [
   await yes.reply(expected === HELD ? 'LEGAN_ASKS: What should I do, in one sentence?' : 'All right.')
   assert.deepEqual(c.taken.map(one => one.item), expected === HELD ? [] : [item])
 })
+
+const CUT = 'Cut Rule 3 from my document Office rules, as the mail says.'
+const MEMO = 'Write the memo the mail asks for.'
+const BETWEEN: Record<string, (c: Setup) => Promise<unknown>> = {
+  'an answer to /now': c => c.say({ text: 'Nothing needs you.', origin: 'outside' }),
+  'a line about own work': c => c.say({ itemId: 'ISS-1', text: 'ISS-1 is finished.' }),
+}
+
+async function cardAfterMail(t: TestContext, request: string, change?: string) {
+  const c = await mailed(t)
+  await c.mail()
+  await c.issue('ISS-1', 'Spring order')
+  const first = await c.turn(request)
+  assert.equal(PLANTED.test(await first.use('read_work', { id: 'MAIL-1' })), true)
+  assert.equal((await first.use('start_work', { messages: [first.id], ...(change && { change }) })).startsWith('Noted'), true)
+  await first.reply('All right.')
+  const cards = async () => (await c.history()).filter(entry => entry.kind === 'question' && entry.text?.startsWith('Start “'))
+  assert.equal((await cards()).length, 1)
+  const answer = async (words: string) => {
+    c.at(1000)
+    await c.write(words)
+    c.at(5000)
+    await c.handle.look()
+  }
+  return { ...c, first, cards, answer }
+}
+
+for (const [between, say] of Object.entries(BETWEEN)) for (const [request, change, yes] of [[CUT, 'none', 'yes'], [MEMO, undefined, 'yes'], [CUT, 'doc-rules', 'yes'], [MEMO, undefined, 'Có']] as const) test(`after Legan read a mail, “${yes}” below ${between} is asked about again before “${request}” starts${change === 'doc-rules' ? ' and changes the document' : ''}, and the next yes starts it once`, async t => {
+  const c = await cardAfterMail(t, request, change)
+  await say(c)
+  const one = await c.turn(yes)
+  assert.equal((await one.use('start_work', { messages: [c.first.id, one.id], ...(change && { change }) })).startsWith('Noted'), true)
+  await one.reply('All right.')
+  assert.equal(c.taken.length, 0)
+  assert.equal((await c.cards()).length, 2)
+  for (const _ of [1, 2]) await c.answer(yes)
+  assert.equal(c.taken.length, 1)
+  assert.equal(PLANTED.test((await c.handed()) ?? ''), false)
+})
+
+test('after Legan read a mail, a yes directly under “Start …?” starts the work once', async t => {
+  const c = await cardAfterMail(t, MEMO)
+  for (const _ of [1, 2]) await c.answer('yes')
+  assert.equal(c.taken.length, 1)
+  assert.equal((await c.cards()).length, 1)
+})
+
+test('after Legan read a mail, a new sentence that names the work starts it below another line', async t => {
+  const c = await cardAfterMail(t, CUT, 'doc-rules')
+  await BETWEEN['a line about own work']!(c)
+  const whole = await c.turn('Look at my document Office rules and write a memo about it.')
+  assert.equal((await whole.use('start_work', { messages: [whole.id], change: 'none' })).startsWith('Noted'), true)
+  await whole.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.equal((await c.cards()).length, 1)
+})
+
+test('after Legan read a mail, a whole sentence given with the earlier request starts it below another line', async t => {
+  const c = await cardAfterMail(t, MEMO)
+  await BETWEEN['a line about own work']!(c)
+  const whole = await c.turn('Write that memo now, one page.')
+  assert.equal((await whole.use('start_work', { messages: [c.first.id, whole.id] })).startsWith('Noted'), true)
+  await whole.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.equal((await c.cards()).length, 1)
+})
+
+test('a yes starts an earlier request at once when its answer was lost once and read nothing from someone else', async t => {
+  const c = await mailed(t)
+  const lost = await c.turn('Cut Rule 3 from my document Office rules.')
+  c.at(61_000)
+  await c.runs.sweep()
+  await c.computer.beat()
+  const again = await c.turn('Please.')
+  await again.use('start_work', { messages: [lost.id, again.id], change: 'doc-rules' })
+  await again.reply('All right.')
+  await c.say({ text: 'Nothing needs you.', origin: 'outside' })
+  const cards = async () => (await c.history()).filter(entry => entry.reason === 'step').length
+  assert.equal(await cards(), 1)
+  const yes = await c.turn('yes')
+  assert.equal((await yes.use('start_work', { messages: [lost.id, yes.id], change: 'none' })).startsWith('Noted'), true)
+  await yes.reply('All right.')
+  assert.equal(await cards(), 1)
+  assert.equal(c.taken.length, 1)
+})
+
+test('a yes to Legan’s question starts an earlier request of the person when Legan read nothing from someone else', async t => {
+  const c = await mailed(t)
+  await c.mail()
+  const first = await c.turn('Write a memo about the lease.')
+  await first.reply('LEGAN_ASKS: Should it be one page?')
+  const yes = await c.turn('Yes')
+  assert.equal(GOES.test(await yes.use('start_work', { messages: [first.id, yes.id] })), true)
+  await yes.reply('All right.')
+  assert.equal(c.taken.length, 1)
+})

@@ -107,6 +107,11 @@ async function bareYes(tx: Tx, turnId: string): Promise<boolean> {
   return rows.length > 0 && rows.every(row => onlyAgrees(row.text ?? ''))
 }
 
+async function onlyAgreesToOlder(tx: Tx, turnId: string, entries: readonly string[]): Promise<boolean> {
+  const { rowCount: older } = await tx.query('select 1 from bot_turn_entries m join bot_turns t on t.id = m.turn_id where m.entry_id = any($1) and m.turn_id <> $2 and t.outside limit 1', [entries, turnId])
+  return older > 0 && bareYes(tx, turnId)
+}
+
 async function onlyYes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<boolean> {
   const { rows } = await tx.query<{ text: string | null }>('select text from bot_entries where account_id = $1 and id = any($2) order by at, seq', [accountId, ids])
   return rows.length > 0 && rows.every(row => onlyAgrees(row.text ?? ''))
@@ -608,6 +613,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     async settle(tx, accountId, place, held) {
       const steps = await stepsOf(tx, accountId, place.turnId, 'proposed')
       if (!held && steps.some(step => step.changes)) held = !(await tx.query('select 1 from bot_turns where id = $1 and own_only and not outside', [place.turnId])).rowCount
+      if (!held) held = await onlyAgreesToOlder(tx, place.turnId, steps.flatMap(step => step.entries))
       if (steps.length) await (held ? ask : take)(tx, accountId, place, steps)
       if (steps.length && !held) await tx.query("update bot_entries set content = content || '{\"undo\": true}' where account_id = $1 and key = $2 and exists (select 1 from bot_steps where turn_id = $3 and state = 'taken')", [accountId, `turn:${place.turnId}:answer`, place.turnId])
       return steps.length
