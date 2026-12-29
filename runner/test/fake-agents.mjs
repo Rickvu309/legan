@@ -501,6 +501,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     fs.writeFileSync('half.md', '# Half\\n')
     say('Working on it.'); setInterval(() => {}, 1000); return
   }
+  if (prompt.includes('[signs-in')) { fs.writeFileSync(${JSON.stringify(join(dir, 'grok-sign-in', 'auth.json'))}, '{"another":true}'); write('c1', 'note.md', '# Note\\n'); say('Whole answer.'); end('end_turn'); return prompt.includes('-stays') ? hangs() : undefined }
   if (prompt.includes('[ask]')) { write('c1', 'draft.md', '# Draft\\n'); say('I drafted it.\\nLEGAN_QUESTION: Which year?'); return end('end_turn') }
   if (prompt.includes('[cancelled]')) { step('c1', 'write', { file_path: 'note.md', content: 'x' }, 'failed'); console.error('permission required: Write was not run'); return end('cancelled') }
   if (prompt.includes('[broken]')) { if (given('--tools') !== 'todo_write') write('c1', 'note.md', '# Note\\n'); say('Half an '); say('Whole answer.'); return end('end_turn', { whole: 'Whole answer.' }) }

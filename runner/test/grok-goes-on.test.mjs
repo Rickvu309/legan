@@ -11,7 +11,7 @@ import { grokUse } from '../grok-account.mjs'
 import { keptLastAsked, keptRequest, lastAskedIn, requestIn } from '../grok-session.mjs'
 import { calls } from './fake-agents.mjs'
 import { OUT, fakeGrok as account, listed, named } from './fake-grok.mjs'
-import { eventually, sleep, types } from './harness.mjs'
+import { alive, eventually, sleep, types } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
 async function walled(t, { atWall = () => {}, door, ...options } = {}) {
@@ -377,6 +377,95 @@ test('a doubt that nobody clears ends the working run with its files still there
   assert.equal(readFileSync(join(home.tasks, 'one', 'note.md'), 'utf8'), '# Note\n')
   const asked = (await over(second)).at(-1)
   assert.deepEqual([asked.reason, types(backend.events(second.id)), calls(dir, 'grok').length], ['account_unnamed', ['failed'], 1])
+})
+
+const OTHER = { account: named('another-user') }
+const SAME = {}
+const SILENT = { greeting: null }
+const KINDS = [{ folder: 'one' }, { folder: 'c0', mode: 'chat' }]
+const QUICK = { lookMs: 1000, laterMs: 100, limitMs: 2000, againMs: 50 }
+
+async function handed(t, options = {}) {
+  const ctx = await walled(t, { grokMs: QUICK, ...options })
+  const [prompts, asked] = [join(ctx.dir, 'grok.prompts'), join(ctx.dir, 'account', 'grok.calls')]
+  writeFileSync(prompts, '')
+  const looks = () => readFileSync(asked, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(({ args, ended }) => args[0] === 'agent' && ended).length
+  return { ...ctx, looks, words: () => readFileSync(prompts, 'utf8').split('\n').filter(Boolean).length, queue: spec => ctx.backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'Write', ...spec }) }
+}
+const signsIn = plan => ({ dir, signedInAt }) => {
+  account(join(dir, 'account'), plan)
+  writeFileSync(signedInAt, '{"another":true}')
+}
+const endOf = events => { const { type, reason } = events.at(-1); return [type, reason, events.some(event => ['text', 'done', 'question'].includes(event.type))] }
+
+test('when the account changes while an input loads, no words go to the other one', UNIX, async t => {
+  const ctx = await handed(t)
+  const { backend, looks, words, queue, over } = ctx
+  assert.equal((await over(queue({ folder: 'zero' }))).at(-1).type, 'done')
+  const before = looks()
+  backend.stranger.now = { only: /\/inputs\//, status: 503 }
+  const run = queue({ folder: 'one', inputs: [{ fileId: backend.addFile('brief.md', 'brief\n'), path: 'brief.md' }] })
+  await eventually(() => looks() > before && backend.stranger.sent.length, 'the account to be asked while the input loads')
+  await sleep(200)
+  signsIn(OTHER)(ctx)
+  backend.stranger.now = null
+  assert.deepEqual([endOf(await over(run)), words(), run.uploads], [['failed', 'account_changed', false], 1, []])
+})
+
+test('when the account changes before the words are handed over, none go to the other one, in a document and in a chat', UNIX, async t => {
+  for (const kind of KINDS) {
+    const { words, queue, over } = await handed(t, { atWall: signsIn(OTHER) })
+    const run = queue(kind)
+    assert.deepEqual([endOf(await over(run)), words(), run.uploads], [['failed', 'account_changed', false], 0, []])
+  }
+})
+
+test('a renewed sign-in of the same person before the words are handed over lets the work go on', UNIX, async t => {
+  const { looks, words, queue, over } = await handed(t, { atWall: signsIn(SAME) })
+  const before = looks()
+  assert.deepEqual([endOf(await over(queue({ folder: 'one' }))), words(), looks() - before >= 2], [['done', undefined, true], 1, true])
+})
+
+test('when nobody can say who is signed in before the words are handed over, the work ends at the limit and none go out', UNIX, async t => {
+  const { words, queue, over } = await handed(t, { atWall: signsIn(SILENT), grokMs: { ...QUICK, giveUpMs: 1500 } })
+  assert.deepEqual([endOf(await over(queue({ folder: 'one' }))), words()], [['failed', 'account_unnamed', false], 0])
+})
+
+test('an answer that is there before the account was looked at again goes out only for the same account, in a document and in a chat', UNIX, async t => {
+  for (const kind of KINDS) for (const [plan, end, files] of [[OTHER, ['failed', 'account_changed', false], []], [SAME, ['done', undefined, true], ['note.md']]]) {
+    const { dir, words, queue, over } = await handed(t, { atWall: ({ dir }) => account(join(dir, 'account'), plan) })
+    const run = queue({ ...kind, prompt: '[signs-in]' })
+    assert.deepEqual([endOf(await over(run)), words(), run.uploads.map(({ path }) => path), calls(dir, 'grok').length], [end, 1, files, 1])
+  }
+})
+
+test('an answer whose program is still open when another account is found does not go out', UNIX, async t => {
+  const { dir, words, queue, over } = await handed(t, { atWall: ({ dir }) => account(join(dir, 'account'), OTHER), grokMs: { ...QUICK, lookMs: 50 } })
+  const run = queue({ folder: 'one', prompt: '[signs-in-stays]' })
+  assert.deepEqual([endOf(await over(run)), words(), run.uploads, calls(dir, 'grok').length], [['failed', 'account_changed', false], 1, [], 1])
+})
+
+test('a run that goes on after its sign-in ran out hands over no words when the account changes before that', UNIX, async t => {
+  let walls = 0
+  const { opened, words, begins, over } = await handed(t, { atWall: ctx => { if (++walls === 2) signsIn(OTHER)(ctx) } })
+  const run = await begins('[hangs]')
+  opened[0].over()
+  assert.deepEqual([(await over(run)).at(-1).reason, words(), walls], ['account_changed', 1, 2])
+})
+
+test('a stop while the account is looked at ends the work at once and leaves no program, before the words and before the answer', UNIX, async t => {
+  for (const [prompt, atWall, sent] of [['Write', signsIn(SILENT), 0], ['[signs-in]', ({ dir }) => account(join(dir, 'account'), SILENT), 1]]) {
+    const { dir, backend, looks, words, queue, over } = await handed(t, { atWall, grokMs: { ...QUICK, giveUpMs: 60_000 } })
+    const before = looks()
+    const run = queue({ folder: 'one', prompt })
+    await eventually(() => looks() > before + 1 && calls(dir, 'grok').length, 'the account to be asked again')
+    assert.ok(!['done', 'failed'].some(type => types(backend.events(run.id)).includes(type)))
+    const began = performance.now()
+    backend.askStop(run.id)
+    assert.deepEqual([(await over(run)).at(-1).type, words(), run.uploads], ['stopped', sent, []])
+    assert.ok(performance.now() - began < 10_000)
+    await eventually(() => !alive(calls(dir, 'grok')[0].pid), 'the program to be gone')
+  }
 })
 
 test('a run without a line from the program for the longest time ends, but not while a step is open', UNIX, async t => {

@@ -404,6 +404,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const left = {}
   const unsure = new Set()
   const watches = new Set()
+  const certain = async (some, signal) => { while (!signal?.aborted && [...some].some(watch => watch.doubts())) await sleep(STEADY_MS, null, { signal }).catch(() => {}) }
   const tidied = grokTidied(home.grok)
   let looked = grokLook()
   let healthy = null
@@ -525,16 +526,13 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       return problem ? { problem } : { kept }
     },
     during(agent, held, onChanged) {
-      if (agent !== 'grok' || !held) return () => {}
+      if (agent !== 'grok' || !held) return { stop() {}, doubts: () => false }
       const { lookMs, laterMs, giveUpMs } = grokMs
       const watch = watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs, laterMs, giveUpMs })
       watches.add(watch)
-      return () => { watch.stop(); watches.delete(watch) }
+      return { stop() { watch.stop(); watches.delete(watch) }, doubts: watch.doubts, certain: signal => certain([watch], signal) }
     },
-    async steady(agent, signal) {
-      const waits = () => agent === 'grok' && !signal?.aborted && [...watches].some(watch => watch.doubts())
-      while (waits()) await sleep(STEADY_MS, null, { signal }).catch(() => {})
-    },
+    steady: async (agent, signal) => { if (agent === 'grok') await certain(watches, signal) },
     async problem(agent, sent, signal, { address = false, hold } = {}) {
       if (!sent && (agent !== 'grok' || address)) return null
       const closed = await shut(agent)

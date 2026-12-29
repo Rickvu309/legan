@@ -861,11 +861,19 @@ export function createRunner({
       cut = { ...soFar, told: !!run.sessionId, sessionId: sessionId ?? reach.newSession, refused }
       sendRest(run)
     }
-    unwatch = accounts.during(run.agent, kept, found => {
-      if (differs || cut || ending.outcome || run.state !== 'running') return
+    let moved = false
+    const account = accounts.during(run.agent, kept, found => {
+      if (differs || cut || run.state !== 'running') return
       differs = found
+      moved = true
       kill(run)
     })
+    unwatch = account.stop
+    async function nameAgain() {
+      const over = new AbortController()
+      run.stop = () => over.abort()
+      await account.certain(AbortSignal.any([over.signal, lifetime.signal]))
+    }
     hearEnded = signInEnded
     if (ended) signInEnded()
     const differsIn = keyCheck(run)
@@ -922,11 +930,14 @@ export function createRunner({
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
     const said = promptOf(again ? goesOn.prompt : run.prompt + copyNote(run.seen))
-    child.stdin.end(said)
+    const hand = () => { if (!differs && !cut && run.state === 'running') child.stdin.end(said) }
+    if (account.doubts()) void account.certain().then(hand)
+    else child.stdin.end(said)
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
       clearTimeout(lingering)
       clearInterval(listening)
+      if (!differs && !cut && run.state === 'running' && account.doubts()) await nameAgain()
       const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
       if (request === 'unclear') differs = goesOn.unclear
       else if (cut && run.state === 'running' && !lifetime.signal.aborted) {
@@ -936,7 +947,7 @@ export function createRunner({
         return dispatch(run, { type: 'closed' })
       }
       const settled = settles?.({ outcome: ending.outcome, parse, reach, sessionId: run.sessionId, source: !!source, since })
-      if (held) emit(run, { ...held, text: settled ?? held.text })
+      if (held && !moved && !account.doubts()) emit(run, { ...held, text: settled ?? held.text })
       const dropped = drop()
       if (reach.close) await dropped
       if (saving.delete(run)) {

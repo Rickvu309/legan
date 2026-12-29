@@ -171,7 +171,7 @@ async function working(t, times) {
   await g.accounts.check()
   const { kept } = await g.accounts.before('grok', sentOf(g.accounts.report()[0]))
   const ended = []
-  const stop = g.accounts.during('grok', kept, problem => ended.push(problem))
+  const { stop } = g.accounts.during('grok', kept, problem => ended.push(problem))
   t.after(stop)
   return { ...g, ended, stop, questions: () => g.calls().filter(({ args, ended: over, authenticate }) => args[0] === 'agent' && !over && !authenticate).length }
 }
@@ -189,7 +189,7 @@ test('Legan never opens the file of the sign-in, for the report, before work or 
   const sent = sentOf(g.accounts.report()[0])
   const { kept } = await g.accounts.before('grok', sent)
   const ended = []
-  t.after(g.accounts.during('grok', kept, problem => ended.push(problem)))
+  t.after(g.accounts.during('grok', kept, problem => ended.push(problem)).stop)
   const before = g.calls().length
   assert.equal(opened(g.signIn), false)
   unread(g.signIn)
