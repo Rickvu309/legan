@@ -37,6 +37,20 @@ for (const words of ['Do it but shorter', 'Leave it to Mara', 'What does that me
   assert.equal(await c.answer(), await c.idOf(words))
 })
 
+test('“Yes, but shorter” to “Start …?” starts nothing of it, and the agent gets the words as an ordinary message', async t => {
+  const c = await asked(t)
+  const before = await c.items()
+  await c.write('Yes, but shorter')
+  assert.deepEqual(await c.settle(), [])
+  const turn = await c.turn()
+  assert.match(turn.run.prompt, /Answer these now[^\n]*\nPerson, [^\n]*:\n  Yes, but shorter$/)
+  assert.doesNotMatch(await turn.use('start_work', { messages: turn.ids.slice(-1) }), /what you proposed/)
+  await turn.done('How short?\nLEGAN_ASKS: One page?')
+  await c.settle()
+  assert.deepEqual([await c.work(), await c.items()], [[], before])
+  assert.equal(await c.answer(), null)
+})
+
 test('/stop closes “Start …?”, and the question keeps /stop as its answer', async t => {
   const c = await asked(t)
   await c.write('/stop')
