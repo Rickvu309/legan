@@ -34,7 +34,7 @@ test('a file that Legan stores names no uploader, and one stored before says not
   assert.deepEqual(await storedAs('file_old'), { uploader: null, ever_held: null, made_from: null, idempotency_key: null })
 })
 
-test('an upload keeps neither the file nor its row when membership ends during the transfer', async t => {
+for (const when of ['before', 'after'] as const) test(`a large keyed upload ends with no file or row when membership ends ${when} the transfer`, { timeout: 15_000 }, async t => {
   const { app: site, platform: local } = await testApp([identity, workspace, files])
   t.after(() => local.close())
   const owner = await testSignIn(site, local)
@@ -44,12 +44,19 @@ test('an upload keeps neither the file nor its row when membership ends during t
   const members = membersFor(local.db, owner.accountId)
   await members.allowSeveral()
   await members.join(accountId, 'Member')
+  const { tx } = local.db
+  let first = true
+  local.db.tx = async (run, limits) => {
+    if (first && when === 'before') await members.leave(accountId)
+    first = false
+    return tx(run, limits)
+  }
   const { put } = local.files
   let key = ''
   t.mock.method(local.files, 'put', async (...args: Parameters<typeof put>) => {
     const stored = await put(...args)
     key = args[0]
-    await members.leave(accountId)
+    if (when === 'after') await members.leave(accountId)
     return stored
   })
   const sent = new Headers(headers)
@@ -57,12 +64,16 @@ test('an upload keeps neither the file nor its row when membership ends during t
   sent.set('x-legan-workspace', owner.accountId)
   sent.set('idempotency-key', 'late')
   const body = new FormData()
-  body.set('file', new Blob(['Whitby']), 'whitby.txt')
+  body.set('file', new Blob(['a'.repeat(8 * 1024 * 1024)]), 'whitby.txt')
   const response = await site.request('/api/files', { method: 'POST', headers: sent, body })
-  assert.ok(key.startsWith(owner.accountId + '/'))
+  assert.equal(first, false)
   const { rowCount } = await local.db.query('select 1 from files_files where account_id = $1', [owner.accountId])
   assert.deepEqual([response.status, rowCount], [404, 0])
-  await assert.rejects(buffer(local.files.open(key)), { code: 'ENOENT' })
+  if (when === 'before') assert.equal(key, '')
+  else {
+    assert.ok(key.startsWith(owner.accountId + '/'))
+    await assert.rejects(buffer(local.files.open(key)), { code: 'ENOENT' })
+  }
 })
 
 test('an upload can finish during a workspace save and holds only its own membership against changes', async t => {
