@@ -8,15 +8,12 @@ import type { ApiError } from '../../lib/remote/index.ts'
 import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
 import { ON_WINDOWS, isWindows } from './computerFacts.ts'
+import { watchPairing, type Pairing } from './pairing.ts'
 
 const SYSTEMS = [
   { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
   { id: 'windows', label: 'Windows', caption: `Paste into PowerShell and press Enter. Open it normally, not as administrator. ${ON_WINDOWS}.` },
 ]
-type PairingCode = { expiresAt: string; commands: Record<string, string> }
-
-type Pairing = PairingCode & { until: number }
-
 type PairingState = { pairing: Pairing | null; error: ApiError | null; retry: () => void }
 
 const BY_ID = Object.fromEntries(SYSTEMS.map(s => [s.id, s]))
@@ -26,34 +23,12 @@ const ownSystem = (): string => {
 }
 const NONE: Computer[] = []
 const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
-const CODE_LIFE = 600_000
 
-function usePairing(): PairingState {
+function usePairing(joined = false): PairingState {
   const [pairing, setPairing] = useState<Pairing | null>(null)
   const [error, setError] = useState<ApiError | null>(null)
   const [attempt, setAttempt] = useState(0)
-  useEffect(() => {
-    let live = true
-    let timer: ReturnType<typeof setTimeout> | undefined
-    let due = true
-    const ask = () => {
-      if (!due || document.visibilityState !== 'visible') return
-      due = false
-      void api().machines.pairingCode().then(got, (failure: ApiError) => { if (live) setError(failure) })
-    }
-    const got = (fields: unknown) => {
-      if (!live) return
-      const next: PairingCode = fields as PairingCode
-      const left = Date.parse(next.expiresAt) - Date.now()
-      const life = left > 0 && left <= CODE_LIFE ? left : CODE_LIFE
-      setPairing({ ...next, until: Date.now() + life })
-      setError(null)
-      timer = setTimeout(() => { due = true; ask() }, life)
-    }
-    ask()
-    document.addEventListener('visibilitychange', ask)
-    return () => { live = false; clearTimeout(timer); document.removeEventListener('visibilitychange', ask) }
-  }, [attempt])
+  useEffect(() => joined ? undefined : watchPairing(document, () => api().machines.pairingCode(), setPairing, setError), [attempt, joined])
   return { pairing, error, retry: () => { setError(null); setAttempt(n => n + 1) } }
 }
 
@@ -108,9 +83,9 @@ export function AddComputer({ close }: { close: () => void }) {
   const listed = useStore(s => s.computers) ?? NONE
   const [known] = useState(() => new Set(listed.map(c => c.id)))
   const [system, setSystem] = useState(ownSystem)
-  const pairing = usePairing()
   const subId = useId()
   const joined = listed.find(c => !known.has(c.id))
+  const pairing = usePairing(!!joined)
   const joinedId = joined?.id
   const takesWork = !!joined && !isWindows(joined)
   const done = useRef<HTMLElement>(null)
