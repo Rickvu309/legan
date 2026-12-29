@@ -5,6 +5,7 @@ import { getRoute, navigate } from '../../../../lib/router.ts'
 import { getState } from '../../../../lib/store.ts'
 import { arrived, factoryApi } from '../../api.ts'
 import { KINDS, recordPath } from '../../kit/kinds.ts'
+import { unanswered } from '../../kit/refusal.ts'
 import type { DocKind } from '../../kit/spec.ts'
 import { endOrder } from './place.ts'
 import { COLLECTION, placed } from './sections.ts'
@@ -44,8 +45,8 @@ export async function addSpec(place: AddSpec): Promise<void> {
     await new Promise(resolve => setTimeout(resolve, DOUBLE_PRESS_MS))
   } catch (error) {
     refused.set(spot, input)
-    const why = error instanceof ApiError && !error.network && error.status < 500 ? ` ${error.message}` : ''
-    toast(`Nothing was created${why && `.${why}`}`, { tone: 'error', action: 'Try again', onAction: () => void addSpec(place), replaceKey: `add:${list}` })
+    const refusal = error instanceof ApiError && !error.network && error.status < 500 ? error.message : null
+    toast(refusal === null ? `${unanswered(error)}, so it may not be created` : `Nothing was created. ${refusal}`, { tone: 'error', action: 'Try again', onAction: () => void addSpec(place), replaceKey: `add:${list}` })
   } finally {
     working.delete(list)
   }
