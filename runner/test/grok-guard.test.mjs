@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { answerTo, grokRefusal, limitsFile } from '../grok-guard.mjs'
+import { answerTo, grokRefusal } from '../grok-guard.mjs'
 
 const UNIX = { skip: process.platform === 'win32' }
 const GUARD = join(import.meta.dirname, '../grok-guard.mjs')
@@ -120,6 +120,21 @@ test('a path is taken only in its plain form', UNIX, t => {
   refused(says('read_file', { target_file: 'a/'.repeat(3000) }))
 })
 
+test('what the system shows of a running program is closed, also through a link in the folder', { skip: process.platform !== 'linux' }, t => {
+  const { at, limits, says, put } = computer(t)
+  const views = { cwd: '/proc/self/cwd', own: '/proc/self', thread: '/proc/thread-self/cwd', number: `/proc/${process.pid}/cwd`, handles: '/dev/fd', stdin: '/dev/stdin' }
+  for (const [name, view] of Object.entries(views)) symlinkSync(view, at(`work/${name}`))
+  symlinkSync('cwd', at('work/twice'))
+  symlinkSync('cwd/a.txt', at('work/through.txt'))
+  const paths = ['/proc/self/environ', '/proc/thread-self/environ', '/proc/1/environ', `/proc/${process.pid}/environ`, '/dev/fd/0', '/dev/stdin', 'own/environ', 'cwd/a.txt', 'cwd/new.txt', 'thread/a.txt', 'number/a.txt', 'handles/0', 'stdin', 'twice/a.txt', 'through.txt']
+  for (const [tool, of] of Object.entries(reaching)) for (const path of paths) refused(says(tool, of(path)), `${tool} ${path}`)
+  const file = put('limits.json', JSON.stringify(limits))
+  for (const [path, decision] of [['a.txt', 'allow'], ...['cwd/a.txt', 'thread/a.txt', 'twice/a.txt', 'through.txt', 'own/cwd/a.txt'].map(path => [path, 'deny'])]) {
+    const { stdout } = spawnSync(process.execPath, [GUARD, file], { cwd: at('work'), input: JSON.stringify(call(at, { input: { target_file: path } })), encoding: 'utf8', env: {} })
+    assert.equal(JSON.parse(stdout).decision, decision, path)
+  }
+})
+
 test('a search without a path looks in the folder of the run', UNIX, t => {
   const { says } = computer(t)
   for (const path of [undefined, null, '', '.']) allowed(says('grep', { pattern: 'x', ...(path !== undefined && { path }) }), String(path))
@@ -131,7 +146,7 @@ test('a search without a path looks in the folder of the run', UNIX, t => {
 test('the sign-in, its lock and the places of Grok Build stay closed to each tool, also inside an open folder', UNIX, t => {
   const { at, put, says } = computer(t)
   const open = { folder: at('.'), reads: [at('.')] }
-  const names = ['me/.grok', 'me/.grok/auth.json', 'me/.grok/new', 'legan/grok/config.toml', 'legan/grok/hooks/legan.json', 'legan/grok/limits/a.json', 'kept/auth.json', 'kept/auth.json.lock', 'kept/auth.json.commit.lock', 'kept/auth.json.tmp-1', 'kept/AUTH.JSON']
+  const names = ['me/.grok', 'me/.grok/auth.json', 'me/.grok/new', 'legan/grok/config.toml', 'legan/grok/hooks/legan.json', 'legan/grok/runs/1-a/limits.json', 'legan/grok/conversations/a/sessions/b', 'kept/auth.json', 'kept/auth.json.lock', 'kept/auth.json.commit.lock', 'kept/auth.json.tmp-1', 'kept/AUTH.JSON']
   symlinkSync(at('kept/auth.json'), at('work/way.txt'))
   for (const [tool, of] of Object.entries(reaching)) {
     for (const name of [...names, 'work/way.txt']) for (const path of [name, at(name)]) refused(says(tool, of(path), open), `${tool} ${path}`)
@@ -150,17 +165,14 @@ const call = (at, more = {}) => {
   return { hookEventName: 'pre_tool_use', cwd: at('work'), toolName: tool, tool_name: tool, toolInput: input, tool_input: input, toolInputTruncated: false, ...more.fields }
 }
 function kept(here) {
-  const folder = here.at('limits')
-  mkdirSync(folder, { recursive: true })
-  writeFileSync(limitsFile(folder, here.at('work')), JSON.stringify(here.limits))
-  return folder
+  return here.put('limits.json', JSON.stringify(here.limits))
 }
 const yes = { decision: 'allow' }
 
 test('a call is answered by the limits of its own folder, and refused without them', UNIX, t => {
   const here = computer(t)
-  const folder = kept(here)
-  const say = more => answerTo(JSON.stringify(call(here.at, more)), folder)
+  const file = kept(here)
+  const say = more => answerTo(JSON.stringify(call(here.at, more)), file)
   assert.deepEqual(say(), yes)
   assert.deepEqual(say({ fields: { cwd: `${here.at('work')}/` } }), yes)
   assert.deepEqual(say({ tool: 'write', input: { file_path: 'a.txt', content: 'cut [truncated]' }, fields: { toolInputTruncated: true } }), yes)
@@ -171,9 +183,9 @@ test('a call is answered by the limits of its own folder, and refused without th
     'another event': { hookEventName: 'post_tool_use' }, 'another resolved path': { resolvedPath: here.at('outside/s.txt') }, 'a resolved path of another kind': { resolvedPath: 4 },
   }
   for (const [name, fields] of Object.entries(no)) assert.equal(say({ fields }).decision, 'deny', name)
-  for (const text of ['', '{', 'null', '[]', '4', '{}', '"read_file"']) assert.equal(answerTo(text, folder).decision, 'deny', text)
+  for (const text of ['', '{', 'null', '[]', '4', '{}', '"read_file"']) assert.equal(answerTo(text, file).decision, 'deny', text)
   for (const broken of ['', '{', 'null', '{}', '[]', JSON.stringify({ ...here.limits, folder: here.at('outside') }), JSON.stringify({ ...here.limits, reads: 'x' }), JSON.stringify({ ...here.limits, never: undefined }), JSON.stringify({ ...here.limits, writes: undefined })]) {
-    writeFileSync(limitsFile(folder, here.at('work')), broken)
+    writeFileSync(file, broken)
     const { decision, reason } = say()
     assert.equal(decision, 'deny', broken)
     refused(reason, broken)
@@ -182,8 +194,8 @@ test('a call is answered by the limits of its own folder, and refused without th
 
 test('the program of the guard answers with one line, whatever it is given', UNIX, t => {
   const here = computer(t)
-  const folder = kept(here)
-  const run = (input, args = [folder]) => spawnSync(process.execPath, [GUARD, ...args], { input, encoding: 'utf8', env: {} })
+  const file = kept(here)
+  const run = (input, args = [file]) => spawnSync(process.execPath, [GUARD, ...args], { input, encoding: 'utf8', env: {} })
   assert.equal(run(JSON.stringify(call(here.at))).stdout, '{"decision":"allow"}')
   for (const [input, args] of [[JSON.stringify(call(here.at, { input: { target_file: '/etc/passwd' } }))], ['{'], [''], [JSON.stringify(call(here.at)), []], [JSON.stringify(call(here.at)), [here.at('nowhere')]]]) {
     const { stdout, status } = run(input, args)

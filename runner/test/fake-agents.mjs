@@ -363,7 +363,7 @@ export function fakeGrok(dir) {
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('grok 1.0.121 (0000000)'); process.exit(0) }
 if (args[0] === 'models') { console.log('You are logged in with grok.com.\\n\\nDefault model: grok-one\\n\\nAvailable models:\\n  * grok-one (default)'); process.exit(0) }
-if (args[0] === 'inspect') { console.log(JSON.stringify({ hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }], permissions: { enforced: [] } })); process.exit(0) }
+if (args[0] === 'inspect') { console.log(JSON.stringify({ grokVersion: '1.0.121', hooks: [{ event: 'pre_tool_use', target: '/bin/sh', source: { path: process.env.GROK_HOME + '/hooks' } }], permissions: { enforced: [] } })); process.exit(0) }
 const given = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : null
 const resume = given('-r')
 const session = resume ?? given('-s')

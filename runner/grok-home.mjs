@@ -1,18 +1,21 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fence } from './grok-fence.mjs'
-import { limitsFile } from './grok-guard.mjs'
 import { resolveCommand } from './launch.mjs'
-import { closedPlaces, folderProblem, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv, tempForRuns } from './reach.mjs'
+import { closedPlaces, folderProblem, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
+import { newer } from './update.mjs'
+
+export const PROVEN = ['1.0.121']
 
 const GUARD = join(import.meta.dirname, 'grok-guard.mjs')
 const GUARD_MS = 10000
 const LOOK_MS = 20000
 const SHELL = '/bin/sh'
 const HOOK_FILE = 'legan.json'
-const GRANTS = ['disabled-hooks', 'trusted_folders.toml', 'trusted-hook-projects', 'trusted-plugins', 'hooks-paths']
+const RECORDS = 'sessions'
+const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/
 const ONLY_AN_ANSWER = `said=$("$1" "$2" "$3") || exit 2
 case "$said" in
 '{"decision":"allow"}' | '{"decision":"deny","reason":"'*'"}') printf %s "$said" ;;
@@ -41,29 +44,51 @@ const NOT_CLOSED = 'Legan can’t keep Grok Build inside the folder of its work 
 
 export const grokHome = () => join(landing(leganHomes()[0]), 'grok')
 
-function put(file, text) {
-  try { if (readFileSync(file, 'utf8') === text) return } catch {}
-  const temp = `${file}.${randomUUID()}.tmp`
-  try {
-    writeFileSync(temp, text, { mode: 0o600, flag: 'wx' })
-    renameSync(temp, file)
-  } catch (error) {
-    rmSync(temp, { force: true })
-    throw error
+export function versionProblem(version) {
+  if (typeof version !== 'string' || !version) return 'missing'
+  if (PROVEN.includes(version)) return null
+  return /^\d+\.\d+\.\d+$/.test(version) && newer(PROVEN[0], version) ? 'outdated' : 'unchecked'
+}
+
+const gone = pid => { try { process.kill(pid, 0); return false } catch (error) { return error.code === 'ESRCH' } }
+const remove = path => rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+
+function removeLeft(runs) {
+  for (const name of readdirSync(runs)) {
+    const pid = Number(/^(\d+)-/.exec(name)?.[1])
+    if (pid && gone(pid)) try { remove(join(runs, name)) } catch {}
   }
 }
 
-function makeHome(home) {
-  for (const folder of [home, ...['home', 'hooks', 'limits'].map(name => join(home, name))]) {
-    mkdirSync(folder, { recursive: true, mode: 0o700 })
-    if (realpathSync(folder) !== folder) throw problem(`${NOT_CLOSED} ${folder} is a link. Remove it and start the work again.`, 'computer_folder')
-    chmodSync(folder, 0o700)
-  }
-  for (const name of GRANTS) rmSync(join(home, name), { recursive: true, force: true })
-  for (const name of readdirSync(join(home, 'hooks'))) if (name !== HOOK_FILE && !name.startsWith(`${HOOK_FILE}.`)) rmSync(join(home, 'hooks', name), { recursive: true, force: true })
-  put(join(home, 'config.toml'), CONFIG)
-  const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits')], timeout: GUARD_MS / 1000, failClosed: true }
-  put(join(home, 'hooks', HOOK_FILE), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [guard] }] } }))
+function clear(home) {
+  const kept = readdirSync(home).filter(name => name !== RECORDS)
+  for (const name of kept) remove(join(home, name))
+  if (!existsSync(join(home, RECORDS))) remove(home)
+}
+
+function folderAt(folder) {
+  mkdirSync(folder, { recursive: true, mode: 0o700 })
+  if (realpathSync(folder) !== folder) throw problem(`${NOT_CLOSED} ${folder} is a link. Remove it and start the work again.`, 'computer_folder')
+  chmodSync(folder, 0o700)
+  return folder
+}
+
+function makeHome(conversation, limits) {
+  const all = folderAt(grokHome())
+  const runs = folderAt(join(all, 'runs'))
+  removeLeft(runs)
+  const home = folderAt(conversation === undefined ? join(runs, `${process.pid}-${randomUUID()}`) : join(folderAt(join(all, 'conversations')), conversation))
+  if (conversation !== undefined) clear(home)
+  for (const name of ['', 'home', 'hooks', 'tmp']) folderAt(join(home, name))
+  const put = (name, text) => writeFileSync(join(home, name), text, { mode: 0o600, flag: 'wx' })
+  const empty = conversation === undefined ? remove : clear
+  const mine = JSON.stringify(limits)
+  const isMine = () => { try { return readFileSync(join(home, 'limits.json'), 'utf8') === mine } catch { return false } }
+  const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits.json')], timeout: GUARD_MS / 1000, failClosed: true }
+  put('limits.json', mine)
+  put('config.toml', CONFIG)
+  put(join('hooks', HOOK_FILE), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [guard] }] } }))
+  return { home, close() { if (isMine()) try { empty(home) } catch {} } }
 }
 
 function proxiesOf(env) {
@@ -77,7 +102,7 @@ function proxiesOf(env) {
 export function grokEnv(home, env = process.env) {
   return {
     ...Object.fromEntries(Object.entries(openEnv([], env)).filter(([name]) => KEPT.test(name))), ...proxiesOf(env),
-    PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: join(home, 'home'), TMPDIR: tempForRuns(), GROK_HOME: home, GROK_AUTH_PATH: grokSignIn(), ...SWITCHES,
+    PATH: '/usr/bin:/bin:/usr/sbin:/sbin', HOME: join(home, 'home'), TMPDIR: join(home, 'tmp'), GROK_HOME: home, GROK_AUTH_PATH: grokSignIn(), ...SWITCHES,
   }
 }
 
@@ -87,9 +112,10 @@ const printed = (command, args, options) => new Promise((done, failed) => {
   execFile(found.file, [...found.prefix, ...args], { ...options, encoding: 'utf8', timeout: LOOK_MS, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => options.signal?.aborted ? failed(options.signal.reason) : done(error ? '' : stdout))
 })
 
+const parsed = text => { try { return JSON.parse(text) } catch { return null } }
+
 export function guardInForce(inspected, home) {
-  let seen
-  try { seen = JSON.parse(inspected) } catch { return false }
+  const seen = parsed(inspected)
   if (!Array.isArray(seen?.hooks) || seen.hookLoadErrors?.length) return false
   const enforced = seen.permissions?.enforced ?? []
   if (!Array.isArray(enforced) || enforced.some(({ setting }) => setting === 'nonManagedHooks')) return false
@@ -97,30 +123,36 @@ export function guardInForce(inspected, home) {
   return own.length === 1 && own[0].event === 'pre_tool_use' && own[0].target === SHELL && (own[0].matcher ?? null) === null
 }
 
-export async function openGrokHome({ command, cwd, web = false, closed = false, reads = [], tools = [], signal }) {
+function notProven(version) {
+  const wrong = versionProblem(version)
+  if (wrong === 'outdated') return problem(`Grok Build ${version} is too old to be kept inside the folder of its work. Update it on this computer to ${PROVEN.at(-1)}.`, 'agent_outdated')
+  if (wrong === 'unchecked') return problem(`Legan hasn’t checked Grok Build ${version} yet, so it didn’t start it. Update Legan on this computer, or choose another agent.`, 'sandbox_unavailable')
+  return null
+}
+
+export async function openGrokHome({ command, cwd, conversation, web = false, closed = false, reads = [], tools = [], signal }) {
   signal?.throwIfAborted()
+  if (conversation !== undefined && !(typeof conversation === 'string' && CONVERSATION.test(conversation))) throw new Error('The conversation has an id that is not valid.')
   if (process.platform === 'win32') throw problem('Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder')
   const wrong = folderProblem('grok')
   if (wrong) throw problem(wrong.error, 'account_folder')
-  const home = grokHome()
   const folder = realpathSync(cwd)
-  const never = [...new Set([...grokHomes(), home])]
+  const never = [...new Set([...grokHomes(), grokHome()])]
   if ([...never, grokSignIn()].map(place => landing(place)).some(place => holds(place, folder) || holds(folder, place))) throw problem(`${NOT_CLOSED} The folder of the work holds a sign-in or lies beside one.`, 'computer_folder')
   const given = reads.map(path => landing(resolve(path)))
   const read = [folder, ...given]
   const shut = [...new Set([...never, ...closedPlaces(), grokSignIn()].map(place => landing(place)))].filter(place => given.some(open => holds(open, place)))
     .filter((place, _, all) => !all.some(other => place.startsWith(`${other}.`) || (other !== place && holds(other, place))))
   const args = fence({ read, write: closed ? [] : [folder], never: shut }).flatMap(rule => ['--deny', rule])
-  makeHome(home)
-  const limits = { folder, reads: given, writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn() }
-  const file = limitsFile(join(home, 'limits'), folder)
-  const mine = JSON.stringify({ ...limits, run: randomUUID() })
-  const close = () => { try { if (readFileSync(file, 'utf8') === mine) rmSync(file, { force: true }) } catch {} }
-  put(file, mine)
+  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() })
   try {
     const env = grokEnv(home)
-    if (!guardInForce(await printed(command, ['inspect', '--json'], { cwd: folder, env, signal }), home)) throw problem(`${NOT_CLOSED} The settings of Grok Build here, or of your company, leave out the check that Legan adds. Choose another agent, or ask whoever looks after this computer.`, 'sandbox_unavailable')
-    return { env, args, close }
+    const inspected = await printed(command, ['inspect', '--json'], { cwd: folder, env, signal })
+    const version = parsed(inspected)?.grokVersion
+    const refused = notProven(version)
+    if (refused) throw refused
+    if (!version || !guardInForce(inspected, home)) throw problem(`${NOT_CLOSED} The settings of Grok Build here, or of your company, leave out the check that Legan adds. Choose another agent, or ask whoever looks after this computer.`, 'sandbox_unavailable')
+    return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, close }
   } catch (error) {
     close()
     throw error
