@@ -111,8 +111,8 @@ export function grokArgs({ model, sessionId, newSession, closed = false, web = t
 
 async function grokReach({ command, cwd, sessionId, model, web, closed, signal }) {
   const newSession = randomUUID()
-  const { env, args: fence, close, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, model, web: web && !closed, closed, signal })
-  return { newSession, env, fence, close, place }
+  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, model, web: web && !closed, closed, signal })
+  return { newSession, env, fence, close, clears, place }
 }
 
 const grokParser = ({ source, ...options }) => createGrokParser({ ...options, source, reasonOf: message => grokReason(message, { source }) })
