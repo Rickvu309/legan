@@ -7,7 +7,8 @@ const HOME = '/home/anna/.legan/tasks/t-12 b'
 const GIVEN = '/home/anna/.legan/given/f_1'
 const ONE = { '**': '.*', '*': '[^/]*' }
 const inClass = some => some.replaceAll(/([[\]\\^&~])/gu, '\\$1').replaceAll('--', '-\\-').replace(/^(!?)-/, '$1\\-')
-const asRead = rule => { const [, from, rest] = /^(\/[^/]+)\/\.\.(\/.*)$/su.exec(rule) ?? [null, '', rule]; assert.ok(!from || !rest.includes('/../')); return rest }
+const shortened = path => { const short = path.replaceAll(/\/\.(?=\/|$)/gu, '').replace(/\/[^/]+\/\.\.(?=\/|$)/u, ''); return short === path ? path : shortened(short) }
+const asRead = rule => shortened(/^\/[^/]+\/\.\.(\/.*)$/su.exec(rule)?.[1] ?? rule)
 const eitherCase = some => /^\p{L}+/u.test(some) ? some + some.toUpperCase() + some.toLowerCase() : some
 const meets = rule => new RegExp(`^${asRead(rule).replace(/\[(!?)([^\]]+)\]|\*\*|\*|[.\\+^$|(){}]/gu, (part, not, some) => some ? `(?!/)[${not ? '^' : ''}${inClass(not ? eitherCase(some) : some)}]` : ONE[part] ?? `\\${part}`)}$`, 'su')
 const closedBy = (rules, tool) => { const own = rules.flatMap(rule => rule.startsWith(`${tool}(`) ? [rule.slice(tool.length + 1, -1)] : []); const all = new RegExp(own.map(rule => meets(rule).source).join('|'), 'su'); return path => all.test(path) }
@@ -18,16 +19,17 @@ function neighbours(place) {
     const above = `/${parts.slice(0, at).map(name => `${name}/`).join('')}`
     const letters = [...part]
     const others = [
+      '.x', '..x', part.replace(/^\.+/, ''), `.${part.replace(/^\.+/, '')}`, `..${part.replace(/^\.+/, '')}`,
       ...letters.map((_, i) => letters.slice(0, i).join('')), ...letters.map((_, i) => letters.with(i, letters[i] === 'x' ? 'y' : 'x').join('')),
       ...letters.flatMap((one, i) => [',', '-', '!', '^', ']', '[', '~', ' b', 'ö', '日', '😀', one.toUpperCase(), one.toLowerCase()].flatMap(other => other === one ? [] : [letters.with(i, other).join(''), letters.slice(0, i).join('') + other])),
       `${part}x`, `${part},`, `${part}😀`, `${part} `, `${part}-old`, `.${part}`, '.hidden', 'zz', part.toUpperCase(),
-    ].filter(name => name && name !== part)
+    ].filter(name => !['', '.', '..', part].includes(name))
     return others.flatMap(name => [`${above}${name}`, `${above}${name}/a.txt`, `${above}${name}/deep/.b`])
   })
 }
 
 test('every neighbour of every part of the folder is closed and the folder itself stays open', () => {
-  for (const place of [HOME, '/w', '/a/b/c', '/Users/đấy/wörk 1/t-1', '/Zz a-.9_z0 A/-a-b', '/data/data/data']) {
+  for (const place of [HOME, '/w', '/a/b/c', '/Users/đấy/wörk 1/t-1', '/Zz a-.9_z0 A/-a-b', '/data/data/data', '/.a/..b/c', '/a/.legan', '/a/..legan', '/a/...b/.c/t']) {
     const rules = fence({ read: [place], write: [place] })
     for (const tool of ['Read', 'Edit']) {
       const closed = closedBy(rules, tool)

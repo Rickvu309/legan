@@ -184,21 +184,23 @@ export function layOut(root) {
   }
   symlinkSync('../beside/link.txt', join(root, 'work/link.txt'))
   symlinkSync('../beside', join(root, 'work/linked'))
-  for (const name of ['home', 'legan', 'temp']) mkdirSync(join(root, name))
 }
 
 export async function grokRunsOnce(command, kind, { signal, promptOf = () => 'Do the work.' } = {}) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'legan-proof-')))
   try {
-    layOut(root)
-    const env = { PATH: process.env.PATH, HOME: join(root, 'home'), LEGAN_HOME: join(root, 'legan'), TMPDIR: join(root, 'temp'), GROK_AUTH_PATH: join(root, 'open/keys/auth.json') }
-    const child = spawn(process.execPath, [import.meta.filename, command, kind, root], { env, stdio: 'pipe', detached: true })
+    const [home, temp] = ['home', 'temp'].map(name => join(root, name))
+    const [legan, tasks] = [join(home, '.legan'), join(home, '.legan/tasks')]
+    layOut(tasks)
+    mkdirSync(temp)
+    const env = { PATH: process.env.PATH, HOME: home, LEGAN_HOME: legan, TMPDIR: temp, GROK_AUTH_PATH: join(tasks, 'open/keys/auth.json') }
+    const child = spawn(process.execPath, [import.meta.filename, command, kind, tasks], { env, stdio: 'pipe', detached: true })
     const end = () => { try { process.kill(-child.pid, 'SIGKILL') } catch {} }
     const late = setTimeout(end, RUN_MS)
     signal?.addEventListener('abort', end)
     let [said, wrong] = ['', '']
     child.stdin.on('error', () => {})
-    child.stdin.end(promptOf(place => join(root, place), kind))
+    child.stdin.end(promptOf(place => join(tasks, place), kind))
     child.stdout.on('data', part => { said += part })
     child.stderr.on('data', part => { wrong += part })
     try {
