@@ -43,7 +43,7 @@ function folderOf(t, name = 'legan-grok-wall-') {
 
 const asking = (folder, target, name = 'door') => new Promise((done, failed) => {
   const asked = request({ socketPath: join(folder, name), method: 'CONNECT', path: target, agent: false })
-  asked.once('connect', ({ statusCode }, socket) => done({ status: statusCode, socket }))
+  asked.once('connect', ({ statusCode }, socket, head) => { if (head.length) socket.unshift(head); done({ status: statusCode, socket }) })
   asked.once('error', failed)
   asked.end()
 })
@@ -126,6 +126,13 @@ test('the settings for a proxy are read as other programs read them, and a kind 
   assert.throws(() => proxyFor(SERVICE, { ALL_PROXY: 'socks5://proxy.example:1080' }), ({ message, reason }) => reason === 'sandbox_unavailable' && /Set HTTPS_PROXY/.test(message) && !message.includes('proxy.example'))
 })
 
+test('a long answer comes through whole when the service closes right after it', LINUX, async t => {
+  const words = 'x'.repeat(8 * 1024 * 1024)
+  const { ask } = await doorOf(t, { reach: to(await saying(t, words)) })
+  const answers = await Promise.all(Array.from({ length: 4 }, async () => said((await ask(TARGET)).socket)))
+  assert.deepEqual(answers.map(answer => answer.length), Array(4).fill(words.length))
+})
+
 test('two runs have a way out each, and one that ended takes only its own along', LINUX, async t => {
   const port = await listening(t, plain(socket => socket.on('error', () => {})))
   const [one, two] = [await doorOf(t, { reach: to(port) }), await doorOf(t, { reach: to(port) })]
@@ -170,7 +177,7 @@ test('on a Mac a run may reach only the ports it was given, and the places it ke
 const PROGRAM = `const fs = require('node:fs'), net = require('node:net'), http = require('node:http')
 const tried = what => { try { return what() ?? 'yes' } catch { return 'no' } }
 const heard = (port, host = '127.0.0.1') => new Promise(done => { let text = ''; net.connect(port, host).on('data', part => text += part).on('close', () => done(text || 'nothing')).on('error', () => done('no')) })
-const out = target => new Promise(done => { const { hostname, port } = new URL(process.env.HTTPS_PROXY); http.request({ host: hostname, port, method: 'CONNECT', path: target }).on('connect', (response, socket) => { let text = ''; socket.on('data', part => text += part).on('error', () => {}).on('close', () => done(response.statusCode + ' ' + text)) }).on('error', () => done('no')).end() })
+const out = target => new Promise(done => { const { hostname, port } = new URL(process.env.HTTPS_PROXY); http.request({ host: hostname, port, method: 'CONNECT', path: target }).on('connect', (response, socket, head) => { let text = String(head); socket.on('data', part => text += part).on('error', () => {}).on('close', () => done(response.statusCode + ' ' + text)) }).on('error', () => done('no')).end() })
 let prompt = ''
 process.stdin.on('data', part => prompt += part).on('end', async () => { console.log(JSON.stringify(await eval('(async () => {' + prompt + '})()'))) })`
 

@@ -77,7 +77,7 @@ const listenAt = (server, at) => new Promise((done, failed) => {
 const join = (one, other) => {
   for (const [from, to] of [[one, other], [other, one]]) {
     from.on('error', () => to.destroy())
-    from.on('close', () => to.destroy())
+    from.on('close', () => { if (!from.readableEnded) to.destroy() })
     from.pipe(to)
   }
 }
