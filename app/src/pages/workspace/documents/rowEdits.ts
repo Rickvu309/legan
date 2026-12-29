@@ -37,7 +37,11 @@ export function numberFrom(text: string | number, locale = 'vi-VN') {
   return Number.isFinite(value) ? value : null
 }
 
-export const numberText = (value: number, locale = 'vi-VN') => value.toLocaleString(locale, { useGrouping: false, maximumFractionDigits: 20 })
+const formats = new Map<string, Intl.NumberFormat>()
+export function numberText(value: number, locale = 'vi-VN') {
+  if (!formats.has(locale)) formats.set(locale, new Intl.NumberFormat(locale, { useGrouping: false, maximumFractionDigits: 20 }))
+  return formats.get(locale)!.format(value)
+}
 
 const MOST_ROOM = 24
 type AmountStyle = CSSProperties & { '--amount': string }

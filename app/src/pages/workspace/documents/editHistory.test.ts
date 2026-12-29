@@ -42,3 +42,27 @@ test('a change of kind is its own step, and typing after an undo forgets the red
   assert.equal(history.canRedo, false)
   assert.equal(history.undo(again)!.blocks, typedOnce)
 })
+
+test('a number typed in a chart is one step, and another cell or a pause starts the next', () => {
+  let time = 0
+  type Chart = { id: string; chartKind: string; rows: string[][] }
+  const history = createEditHistory<Chart>(() => time)
+  const chart = (...cells: string[]): Chart[] => [{ id: 'c', chartKind: 'column', rows: [['', 'Plan', 'Real'], ['Q1', ...cells]] }]
+  const steps = [chart('7', ''), chart('', ''), chart('1', ''), chart('12', ''), chart('12', '5')]
+  steps.slice(1).forEach((after, i) => history.note(steps[i]!, after))
+  time += TYPING_PAUSE_MS
+  const last = chart('12', '56')
+  history.note(steps[4]!, last)
+  const undone = [last]
+  while (history.canUndo) undone.push(history.undo(undone.at(-1)!)!.blocks)
+  assert.deepEqual(undone.map(([block]) => block!.rows[1]!.slice(1)), [['12', '56'], ['12', '5'], ['12', ''], ['7', '']])
+})
+
+test('typing in an ordinary table keeps a step for each change', () => {
+  const history = createEditHistory<{ id: string; rows: string[][] }>(() => 0)
+  const [a, b, c] = ['', 'x', 'xy'].map(cell => [{ id: 't', rows: [[cell]] }])
+  history.note(a!, b!)
+  history.note(b!, c!)
+  assert.equal(history.undo(c!)!.blocks, b)
+  assert.equal(history.undo(b!)!.blocks, a)
+})
