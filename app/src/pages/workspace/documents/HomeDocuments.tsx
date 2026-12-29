@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Doc, DocumentFilter, HomeDocumentView, ParagraphBlock, Person, Team } from '../../../../../shared/index.ts'
-import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover, findsIn } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
@@ -279,7 +279,7 @@ export function useHomeDocuments(documents: Doc[], team: Team | undefined, activ
 
   const rows = useMemo<Row[]>(() => {
     if (!active || !documents.length) return []
-    return sortBy(filterDocuments(documents, filters, fields), sort, {
+    return sortBy(filterDocuments(documents, filters, fields, findsIn), sort, {
       name: d => d.title, updated: lastEdit, created: createdSort,
       owner: d => owner(d)?.name || '', project: d => project(d)?.name || '',
     }).map(doc => ({ ...doc, name: doc.title }))
