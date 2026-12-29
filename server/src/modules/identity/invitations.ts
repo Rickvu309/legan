@@ -10,7 +10,7 @@ type Name = (tx: Tx, reader: Reader) => Promise<string | null>
 type Person = { person: AccountId; role: Role | 'Owner' | 'Guest' }
 const manager = (role: Person['role'] | undefined) => role === 'Admin' || role === 'Owner'
 
-export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>, normalize: (address: string) => string | undefined) {
+export function invitationService({ db, clock, every, shutdown, log }: Pick<Platform, 'db' | 'clock' | 'every' | 'shutdown' | 'log'>, normalize: (address: string) => string | undefined) {
   async function revoke(tx: Tx, { workspace, person }: Reader) {
     await tx.query(
       `update identity_invitations set ended_at = least(expires_at, $3), state = case when expires_at <= $3 then 'expired' else 'revoked' end
@@ -37,6 +37,18 @@ export function invitationService({ db, clock }: Pick<Platform, 'db' | 'clock'>,
      order by coalesce(ended_at, expires_at), id limit 100 for update skip locked)
      delete from identity_invitations where id in (select id from old)`, [new Date(clock.now().getTime() - 30 * DAY)],
   )).rowCount
+
+  every(DAY, () => db.tx(async tx => {
+    const { rows } = await tx.query<{ free: boolean }>("select pg_try_advisory_xact_lock(hashtextextended('identity:invitation-cleanup', 0)) as free")
+    if (!rows[0]?.free) return
+    let count = 0
+    for (let round = 0; round < 10 && !shutdown.aborted; round++) {
+      const removed = await prune()
+      count += removed
+      if (removed < 100) break
+    }
+    log.info('identity.invitations_removed', { count })
+  }))
 
   let inviterName: Name | undefined
   const openInvitations = ({ workspace, person }: Reader) => db.tx(async tx => {
