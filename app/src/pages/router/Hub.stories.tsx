@@ -81,17 +81,23 @@ export const NoHub: Story = {
   },
 }
 
-let reached = false
+const connection = { back: false, failed: 0 }
 export const SetupAfterALostRequest: Story = {
-  ...shows([], { path: '/router', computers: [DESKTOP, LAPTOP], calls: { open: async () => { if (!reached) throw new ApiError({ code: 'network', message: '', status: 0 }); return true } } }),
+  ...shows([], { path: '/router', computers: [DESKTOP, LAPTOP], calls: { open: async () => {
+    if (connection.back) return true
+    connection.failed++
+    throw new ApiError({ code: 'network', message: '', status: 0 })
+  } } }),
   name: 'The hub setup shows once the connection is back',
   play: async ({ canvasElement }) => {
-    reached = false
-    await within(canvasElement).findByRole('region', { name: 'My AI' })
-    reached = true
+    const c = within(canvasElement)
+    await c.findByRole('region', { name: 'My AI' })
+    await waitFor(() => expect(connection.failed).toBeGreaterThan(0))
+    await expect(c.queryByRole('button', { name: 'Show setup' })).toBeNull()
+    connection.back = true
     window.dispatchEvent(new Event('online'))
-    await expect(await within(canvasElement).findByRole('button', { name: 'Show setup' })).toBeVisible()
-    reached = false
+    await expect(await c.findByRole('button', { name: 'Show setup' })).toBeVisible()
+    Object.assign(connection, { back: false, failed: 0 })
   },
 }
 
