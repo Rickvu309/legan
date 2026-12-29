@@ -13,6 +13,7 @@ import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, cop
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
 import { removeUnused } from './grok-home.mjs'
+import { isBusy } from './in-use.mjs'
 import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
 import { hubProblem, openHub } from './hub-job.mjs'
@@ -81,7 +82,7 @@ export function createRunner({
   home, api, commands = { claude: 'claude', codex: 'codex', grok: 'grok' }, log: print = line => console.log(line),
   killGraceMs = 3000, codexEndsMs = 8000, failedEndsMs = 5000, heartbeatMs = 20000, beatTimeoutMs = 5000, retryMs = [250, 500, 1000, 2000, 5000], pollRetryMs = [1000, 2000, 5000, 10000, 30000], gapRetryMs = [500, 1000, 2000, 3000], wakeCheckMs = 2000, wokeAfterMs = 10000, quickAnswerMs = 1000, clock = Date.now, steady = () => performance.now(),
   probeEveryMs = 10 * 60 * 1000, probeWaitMs = 20000, modelListMs, compactBytes = 1 << 20, version, notTaken = () => null, saveDelayMs = 250, transfers = 4, checkMs = 3 * 60 * 1000, draftWaitMs = 2000, onNewest = () => {},
-  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = null, silentMs = null, grokMs,
+  buildMs = 60 * 60 * 1000, buildCheckMs = 15 * 60 * 1000, keepWorkMs = 7 * 24 * 60 * 60 * 1000, networkMs, compareFetchMs, sandbox = { problem: sandboxProblem, codexProblem, contained, arrangedState }, network = tailnetOf(api.origin), managed = managedFor, hubLimits, wall = null, silentMs = null, useWaitMs = 6 * 60 * 1000, grokMs,
 } = {}) {
   const log = line => print(redact(line, secrets))
   const state = home.readState()
@@ -760,6 +761,7 @@ export function createRunner({
     if (!going()) return drop()
     const model = modelOf(run) ?? defaultModel
     let launched
+    const began = Promise.withResolvers()
     const since = clock()
     try {
       const given = args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach })
@@ -770,13 +772,26 @@ export function createRunner({
         if (!going()) return drop()
       }
       const start = outer?.start ?? { file: commands[run.agent], args: given, cwd: run.cwd, env }
-      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record) }, env: start.env, ...(useOf && !source && { use: useOf() }) })
+      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
     }
     if (!launched) void drop()
     if (!launched) return dispatch(run, { type: 'fail', error: `Couldn't start ${name}: it isn't installed on this computer in a way Legan can start.` })
+    if (useOf && !source) {
+      const leave = () => launched.stop()
+      run.work.signal.addEventListener('abort', leave, { once: true })
+      if (run.work.signal.aborted) leave()
+      const busy = await Promise.race([began.promise, launched.closed.then(end => end.busy)])
+      run.work.signal.removeEventListener('abort', leave)
+      if (busy || !going()) {
+        launched.stop()
+        await launched.closed
+        await drop()
+        return going() && dispatch(run, { type: 'fail', ...grokUnnamed(isBusy(busy) ? 'busy' : 'unclear') })
+      }
+    }
     const { child, identity: command, stop } = launched
     Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     if (before) save(run, true)
@@ -877,7 +892,7 @@ export function createRunner({
     })
     child.stdin.end(promptOf(again ? goesOn.prompt : run.prompt + copyNote(run.seen)))
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
-    void launched.closed.then(async ({ code, error, left, busy }) => {
+    void launched.closed.then(async ({ code, error, left }) => {
       clearTimeout(lingering)
       clearInterval(listening)
       if (cut && run.state === 'running' && !lifetime.signal.aborted) {
@@ -896,7 +911,6 @@ export function createRunner({
       }
       if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
-      if (busy && run.state === 'running') return dispatch(run, { type: 'fail', ...grokUnnamed('busy') })
       if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${error}` })
       if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
       if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
