@@ -5,7 +5,7 @@ type Leads = readonly ['Owner', 'Admin']
 type Owner = readonly ['Owner']
 type Nobody = readonly []
 
-type Row = { by: 'role' | 'record' | 'person' | 'server' | 'open'; create: Everybody | Leads | Owner | Nobody; change: Everybody | Leads | Owner | Nobody; delete: Everybody | Leads | Owner | Nobody }
+type Row = { by: 'role' | 'record' | 'person' | 'server'; create: Everybody | Leads | Owner | Nobody; change: Everybody | Leads | Owner | Nobody; delete: Everybody | Leads | Owner | Nobody }
 type Each<By extends Row['by'], Roles extends Row['create']> = { by: By; create: Roles; change: Roles; delete: Roles }
 type Part = 'subscriptions' | 'teamHome' | 'region'
 type Exactly<T> = Record<SyncedKey | Part, Row> & Record<Exclude<keyof T, SyncedKey | Part>, never>
@@ -72,30 +72,30 @@ export type Writers = Complete<{
   workDeliveries: Each<'server', Nobody>
   checkTries: Each<'server', Nobody>
   factorySuggestions: Each<'server', Nobody>
-  updates: Each<'open', Nobody>
-  deletedDocuments: Each<'open', Nobody>
-  library: Each<'open', Nobody>
-  channelMessages: Each<'open', Nobody>
-  requirements: Each<'open', Nobody>
-  blueprints: Each<'open', Nobody>
-  workOrders: Each<'open', Nobody>
-  factoryPhases: Each<'open', Nobody>
-  factoryComments: Each<'open', Nobody>
-  testCases: Each<'open', Nobody>
-  testRuns: Each<'open', Nobody>
-  testResults: Each<'open', Nobody>
-  feedback: Each<'open', Nobody>
-  feedbackThemes: Each<'open', Nobody>
-  agent: Each<'open', Owner>
-  computer: Each<'open', Owner>
-  channels: Each<'open', Owner>
-  orgPeople: Each<'open', Owner>
-  invites: Each<'open', Owner>
-  automations: Each<'open', Owner>
-  automationRuns: Each<'open', Owner>
-  sessions: Each<'open', Owner>
-  connections: Each<'open', Owner>
-  invoices: Each<'open', Owner>
-  documentGuidelines: Each<'open', Owner>
-  deckTemplates: Each<'open', Owner>
+  updates: Each<'record', Everybody>
+  deletedDocuments: Each<'record', Everybody>
+  library: Each<'record', Everybody>
+  channelMessages: Each<'role', Nobody>
+  requirements: { by: 'record'; create: Nobody; change: Everybody; delete: Nobody }
+  blueprints: { by: 'record'; create: Nobody; change: Everybody; delete: Nobody }
+  workOrders: { by: 'record'; create: Nobody; change: Everybody; delete: Nobody }
+  factoryPhases: Each<'record', Everybody>
+  factoryComments: Each<'record', Everybody>
+  testCases: { by: 'record'; create: Nobody; change: Everybody; delete: Nobody }
+  testRuns: { by: 'record'; create: Nobody; change: Everybody; delete: Nobody }
+  testResults: { by: 'record'; create: Everybody; change: Nobody; delete: Everybody }
+  feedback: { by: 'role'; create: Nobody; change: Owner; delete: Nobody }
+  feedbackThemes: { by: 'role'; create: Nobody; change: Owner; delete: Nobody }
+  agent: Each<'role', Owner>
+  computer: Each<'role', Owner>
+  channels: Each<'role', Owner>
+  orgPeople: Each<'role', Owner>
+  invites: Each<'role', Owner>
+  automations: Each<'role', Owner>
+  automationRuns: Each<'role', Owner>
+  sessions: Each<'role', Owner>
+  connections: Each<'role', Owner>
+  invoices: Each<'role', Owner>
+  documentGuidelines: Each<'role', Leads>
+  deckTemplates: Each<'role', Leads>
 }>
