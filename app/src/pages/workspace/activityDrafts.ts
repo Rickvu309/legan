@@ -65,3 +65,9 @@ export function savedUpdate({ form, source }: Editor): string {
     form.links.length === source.links.length && form.links.every((link, i) => link.type === source.links[i]?.type && link.id === source.links[i]?.id)) return ''
   return writeUpdate({ ...form, lines })
 }
+
+export function confirmDiscard(editor: Editor, draft?: UpdateDraft): boolean {
+  const { form } = editor
+  if (form.lines.some(line => line.text.trim()) || form.links.length) return true
+  return !!draft && !remainingDraft(editor, draft) && (draft.lines.some(text => text.trim()) || draft.links.length > 0)
+}

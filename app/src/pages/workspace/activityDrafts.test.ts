@@ -103,3 +103,15 @@ test('an update drafted by Legan keeps its suggested health through edits unless
   const own = activity.openUpdate(writeUpdate(mine), suggestion)
   assert.equal(activity.updateDetails(own.form, 'On track', 'me').health, 'On track')
 })
+
+test('discard asks only about words and links that will be removed', () => {
+  const empty = { ...activity.openUpdate(''), touched: true }
+  for (const draft of [{ ...suggestion, links: [] }, { ...suggestion, lines: [''] }]) {
+    const later = activity.receiveUpdate(empty, draft)
+    assert.equal(activity.confirmDiscard(later, draft), false)
+    assert.equal(activity.remainingDraft(later, draft), draft)
+    assert.equal(activity.confirmDiscard({ ...empty, source: draft }, draft), true)
+    assert.equal(activity.confirmDiscard(activity.openUpdate(writeUpdate(mine)), draft), true)
+    assert.equal(activity.confirmDiscard(activity.openUpdate(writeUpdate({ ...blank, links })), draft), true)
+  }
+})

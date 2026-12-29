@@ -1,4 +1,4 @@
-import { commentKey, openUpdate, receiveUpdate, remainingDraft, savedUpdate, updateDetails, updateKey } from './activityDrafts.ts'
+import { commentKey, confirmDiscard, openUpdate, receiveUpdate, remainingDraft, savedUpdate, updateDetails, updateKey } from './activityDrafts.ts'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
 import type { ActivityNote, HealthLabel, Person, Project, Update, UpdateLink } from '../../../../shared/index.ts'
 import { HealthBadge, Avatar, Button, confirmDialog, Icon, IconButton, Menu, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
@@ -241,7 +241,7 @@ function Composer({ kind, target, record, compose, prev, people }: UpdatesTabPro
     })
   }
   const askToDiscard = (e: MouseEvent<HTMLButtonElement>) => {
-    if (![...u.lines.map(l => l.text), ...(draft?.lines ?? [])].some(text => text.trim()) && !u.links.length && !draft?.links.length) return discard()
+    if (!confirmDiscard(editor, draft)) return discard()
     const composer = e.currentTarget.closest('.ws-composer')
     void confirmDialog({ title: 'Discard this draft?', body: 'This can’t be undone.', confirm: 'Discard draft', tone: 'danger', onConfirm: discard })
       .then(sure => { if (sure) composer?.querySelector<HTMLElement>('[role=textbox]')?.focus() })
