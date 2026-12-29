@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, HubReport } from '../../../../shared/index.ts'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import { agentsStored, asGrok, beatWithGrok, buildWith, choosing, CLICKED, GROK, grokAccount, grokBench, outcomeOf, putIssue, saysPlainly, WITH_GROK } from './testing/grok.ts'
 import { account, MARK, SHARED, type Paired } from './testing/router.ts'
 
@@ -104,7 +105,8 @@ for (const router of [true, false]) {
     assert.match(error, /hub/)
   })
 
-  test(`${name}: a build with a lent account that waits for Grok Build ends with a sentence, and no computer gets it`, async () => {
+  test(`${name}: a build with a lent account that waits for Grok Build ends with a sentence, and no computer gets it`, async t => {
+    t.mock.property(AGENTS.grok.can, 'builds', true)
     const s = await grokBench({ router })
     const proxy = { proxy: { address: '100.64.0.9:47810', name: null } }
     const studio = await s.computer('Studio')
