@@ -9,6 +9,7 @@ import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
 import { agentChoice, recordAgents } from '../../lib/agent/computer.ts'
 import { startComputer } from './workTarget.ts'
+import { noAgentBody } from './computerWords.ts'
 import { clock, updateInbox } from './runs.ts'
 import { nowIso } from '../../lib/feed.ts'
 import { api, flushDocument, newRequestId, remote } from '../../lib/remote/index.ts'
@@ -191,11 +192,6 @@ function delegate(issue: Issue, sessionId: string): void {
 
 export const COMPUTER_LINK = '/router'
 
-const NO_AGENT = {
-  link: { label: 'Open Router', to: COMPUTER_LINK },
-  body: 'No agent on this computer can run this yet. Turn on Claude Code or Codex in Router, or fix the one that has a problem.',
-}
-
 async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Promise<string | null | undefined | void> {
   const asked = sessionById(getState(), id)
   if (asked) flushOpenEdits([asked.document, ...(asked.sources ?? [])])
@@ -206,8 +202,9 @@ async function begin(id: string, { ask, attach, agent }: BeginOptions = {}): Pro
   const at = now()
   if (ask) session = addActivity(session, promptActivity(uid('act'), at, ask, attach))
   const last = session.activities.at(-1)
-  if (last?.type === 'elicitation' && last.body === NO_AGENT.body) return change(id, () => session!)
-  session = addActivity(session, { id: uid('act'), at, type: 'elicitation', ...NO_AGENT })
+  const noAgent = { link: { label: 'Open Router', to: COMPUTER_LINK }, body: noAgentBody() }
+  if (last?.type === 'elicitation' && last.body === noAgent.body) return change(id, () => session!)
+  session = addActivity(session, { id: uid('act'), at, type: 'elicitation', ...noAgent })
   change(id, () => session!)
   notify(session, 'awaitingInput')
   return null

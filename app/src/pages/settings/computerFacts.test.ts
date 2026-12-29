@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { whenAble } from '../../lib/testing/whenAble.test.ts'
+import * as facts from './computerFacts.ts'
 import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
@@ -279,4 +281,10 @@ test('a Mac keeps a quiet Grok Build detail and leaves it out of the list and si
   assert.equal(line(here, false), 'macOS 16.2, Claude Code and Codex ready')
   assert.equal(firstShowing([here], 'grok'), undefined)
   assert.equal(firstShowing([here, linux], 'grok'), linux)
+})
+
+test('adding a computer names the agents available to install', () => {
+  whenAble(() => facts.installAdvice(),
+    'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.',
+    'Legan works through Claude Code, Codex or Grok Build on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
 })

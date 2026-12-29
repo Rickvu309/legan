@@ -4,7 +4,7 @@ import type { AgentAccount, AgentId, Computer, MachineRepository } from '../../.
 import { AGENT_STATE } from '../../lib/agent/fixes.ts'
 import { accountView } from '../../lib/accounts/accountStates.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, can, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, can, isWindows } from '../../lib/agent/computer.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
@@ -160,3 +160,8 @@ export const givenName = (repo: Pick<MachineRepository, 'key' | 'name'>): string
   repo.name === repositoryName(repo) || repo.key.endsWith('/' + repo.name) ? null : repo.name
 
 export const problemsFirst = (repos: readonly MachineRepository[]): MachineRepository[] => [...repos].sort((a, b) => Number(!!b.problem) - Number(!!a.problem))
+
+export function installAdvice(): string {
+  const more = anyAgent({ ability: 'builds', withoutChoice: '' })
+  return `Legan works through ${more || anyAgent('builds')} on a computer that stays on. Install ${more ? 'one' : 'either one'}, sign in, then run this command. Pair only your own computer login.`
+}

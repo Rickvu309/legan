@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { whenAble } from '../testing/whenAble.test.ts'
 import { test } from 'node:test'
 import type { AgentAccount, AgentAccountState, AgentId, Computer } from '../../../../shared/index.ts'
 import { accountRefusal, accountView, installedView, noAccountView, sourcesOf, keyExpired } from './accountStates.ts'
@@ -311,4 +312,11 @@ test('an account of Claude Code or Codex that Legan can’t check says so, whate
   }
   const [grok, old] = [{ id: 'grok', name: 'Grok Build', version: '1.0.99', model: null }, { problem: 'outdated' }]
   assert.equal(accountView({ ...computer, agents: [{ ...grok, ...old }] }, 'grok', { ...account, agent: 'grok', method: 'grok.com', state: 'unknown' }).state, 'Needs an update')
+})
+
+test('account setup names the agents available when none works', () => {
+  const line = (agents: Computer['agents']) => noAccountView({ ...computer, agents }, BOTH).line
+  const after = 'Get Claude Code, Codex or Grok Build working on Studio Mac, then sign in there.'
+  whenAble(() => line([]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.', after)
+  whenAble(() => line([{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }]), 'Get an agent working on Studio Mac, then sign in there.', after)
 })

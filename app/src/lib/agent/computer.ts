@@ -72,10 +72,11 @@ export { AGENT_IDS, can, firstAble, mayPick }
 export const knowsAgent: (id: string | null | undefined) => id is AgentId = isAgent
 export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
 const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
-export function anyAgent(forWork: AgentAbility | Report = 'documents'): string {
-  const ability = typeof forWork === 'string' ? forWork : 'documents'
-  const computers = typeof forWork === 'string' ? getState()?.computers ?? [] : [forWork]
+export function anyAgent(forWork: AgentAbility | Report | { ability: AgentAbility; withoutChoice: string } = 'documents'): string {
+  const ability = typeof forWork === 'string' ? forWork : 'ability' in forWork ? forWork.ability : 'documents'
+  const computers = typeof forWork === 'string' || 'ability' in forWork ? getState()?.computers ?? [] : [forWork]
   const ids = AGENT_IDS.filter(id => mayPick(id, ability) || (can(id, ability) && computers.some(computer => AGENTS[id].on(computer).reported)))
+  if (typeof forWork !== 'string' && 'ability' in forWork && !ids.some(id => LIST[id].byChoice)) return forWork.withoutChoice
   return EITHER.format(ids.map(id => LIST[id].name))
 }
 
