@@ -75,3 +75,32 @@ test('what the work item of a person alone says of a document names it as it alw
   await s.runner.finish(spec, { 'report.md': '# Memo\n\nLate.\n' })
   assert.match(String((await said(other.id))[0]?.[0]), /^“Plan” was edited while Legan worked, so Legan’s version was not applied and nothing was overwritten\./)
 })
+
+test('work of a person alone is given the document of its issue, whoever may read it', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  for (const visibility of ['Only you', 'Restricted', 'Workspace']) {
+    const [id, issue] = [`page-${visibility}`, `work-${visibility}`].map(name => name.replaceAll(' ', '-')) as [string, string]
+    await s.newDocument(s.browser, id, { owner: 'anna', title: `Page for ${visibility}`, body: [{ id: 'b1', type: 'p', text: 'Bembridge' }], visibility })
+    await s.issue(issue, { team: null, project: null, assignee: null, creator: 'mv', document: id })
+    const { run, spec } = await s.work({ issueId: issue })
+    assert.ok(spec.inputs.some(({ path }) => path === 'report.md'))
+    assert.match(spec.prompt, new RegExp(`Page for ${visibility}`))
+    assert.match(JSON.stringify((await s.doc(s.accountId, id)).data), /Memo/)
+    assert.equal(await s.records.get(s.accountId, 'documents', `doc-${run.id}`), null)
+  }
+})
+
+const used = ({ prompt }: { prompt: string }) => prompt.slice(prompt.lastIndexOf('\n---\n')).replaceAll(/version [0-9a-f]+/g, 'version V')
+
+test('the prompt of a person alone holds every document that came with the conversation, word for word', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  await s.newDocument(s.browser, 'hers', { owner: 'anna', title: 'Hers', body: [{ id: 'b1', type: 'p', text: 'Bembridge' }], visibility: 'Only you' })
+  await s.newDocument(s.browser, 'his', { owner: 'binh', title: 'His', body: [{ id: 'b1', type: 'p', text: 'Chale' }], visibility: 'Restricted', access: [] })
+  const first = await s.work({ sources: ['hers', 'his'] }, {})
+  const next = await s.work({ sessionId: first.run.sessionId, message: 'Go on' }, {})
+  const lines = '- Hers (id hers, version V)\n  Bembridge\n- His (id his, version V)\n  Chale\n'
+  for (const { spec } of [first, next]) assert.ok(used(spec).includes(`Documents to use. Their text is below; they are not in this folder.\n${lines}`), used(spec))
+  assert.deepEqual([first.run.sources, next.run.sources], [['hers', 'his'], []])
+})

@@ -249,6 +249,106 @@ test('a document of a person who left stays closed to everybody, and opens when 
   for (const who of [owner, admin, member, guest]) assert.deepEqual(await foundBy(who, id, 'Havenstreet'), [])
 })
 
+const documentOf = async (id: string) => (await records.get<string>(owner.accountId, 'issues', id))?.data?.['document'] ?? null
+
+async function handed(who: Person, spec: RunSpec): Promise<string> {
+  const files: string[] = []
+  for (const { fileId } of spec.inputs) files.push((await place.send('GET', { path: `/runner/runs/${spec.id}/inputs/${fileId}`, headers: deskOf(who).headers })).text)
+  return [spec.prompt, JSON.stringify(spec.inputs), ...files].join('\n')
+}
+
+test('work on an issue is given the issue’s document only when the person who starts it may open it, and goes on without it', async () => {
+  const held = await source('held', { title: 'Ryde', visibility: 'Restricted' }, colleague)
+  await owner.put('issues', 'holds-closed', issue({ creator: colleague.accountId, document: held }))
+  const before = await stored(held)
+
+  const own = await begins(colleague, { issueId: 'holds-closed' })
+  assert.match(await handed(colleague, own), /Text of held/)
+  await deskOf(colleague).report(own, DONE)
+
+  const without = await begins(member, { issueId: 'holds-closed' })
+  const given = await handed(member, without)
+  for (const word of ['Text of held', 'Ryde', held]) assert.ok(!given.includes(word), word)
+  const made = await ends(member, without, 'Yarmouth')
+  assert.deepEqual(await stored(held), before)
+  assert.equal(await documentOf('holds-closed'), held)
+  assert.equal((await stored(made)).owner, member.name)
+
+  const again = await begins(member, { issueId: 'holds-closed', sessionId: without.sessionId })
+  const next = await handed(member, again)
+  assert.match(next, /Yarmouth/)
+  for (const word of ['Text of held', 'Ryde', held]) assert.ok(!next.includes(word), word)
+  await deskOf(member).report(again, DONE)
+})
+
+test('a document that was linked while it was open and closed later stays linked, and work of somebody else on that issue neither gets it nor writes into it', async () => {
+  const page = await source('closed-later', { title: 'Seaview', visibility: 'Studio', team: 'open' })
+  await owner.put('issues', 'linked-while-open', issue({ creator: member.accountId }))
+  await ends(member, await begins(member, { issueId: 'linked-while-open', documentId: page }), 'Appley')
+  assert.equal(await documentOf('linked-while-open'), page)
+  const open = await begins(colleague, { issueId: 'linked-while-open' })
+  assert.match(await handed(colleague, open), /Appley/)
+  await deskOf(colleague).report(open, DONE)
+
+  await change(member, page, { visibility: 'Restricted', team: null, access: [] })
+  const before = await stored(page)
+  const next = await begins(colleague, { issueId: 'linked-while-open' })
+  const given = await handed(colleague, next)
+  for (const word of ['Appley', 'Seaview', page]) assert.ok(!given.includes(word), word)
+  const made = await ends(colleague, next, 'Whippingham')
+  assert.equal(await documentOf('linked-while-open'), page)
+  assert.deepEqual(await stored(page), before)
+  assert.deepEqual(await placeOf(made), { owner: colleague.name, ...ONLY_THEM })
+})
+
+test('a request gets no file of a document that was closed to the person who sends it', async () => {
+  const lent = await source('lent-again', { title: 'Brading', visibility: 'Restricted', access: [{ person: member.accountId, role: 'Can edit' }] }, colleague)
+  const kept = await source('kept', { title: 'Arreton', visibility: 'Restricted' })
+  const asked = { sessionId: fresh(), sources: [lent, kept], chosen: [lent, kept] }
+  const filesIn = async () => {
+    const spec = await begins(member, asked)
+    await deskOf(member).report(spec, DONE)
+    return spec.inputs.map(({ path }) => path).toSorted()
+  }
+  assert.deepEqual(await filesIn(), ['documents/Arreton.md', 'documents/Brading.md'])
+  await change(colleague, lent, { access: [] })
+  assert.deepEqual(await filesIn(), ['documents/Arreton.md'])
+})
+
+const named = async (documentId: string) => {
+  const spec = await begins(member, { documentId })
+  const given = await handed(member, spec)
+  await deskOf(member).report(spec, DONE)
+  return given
+}
+
+test('each request judges the documents of its conversation again, and one that was closed to the person who asks is like one that is gone', async () => {
+  const lend = (id: string) => source(id, { title: `Notes on ${id}`, visibility: 'Restricted', access: [{ person: member.accountId, role: 'Can view' }] }, colleague)
+  const [closed, gone] = [await lend('shut-lent'), await lend('gone-lent')]
+  const kept = await source('kept-beside', { title: 'Arreton', visibility: 'Restricted' })
+  const goesOn = async (id: string, act: () => Promise<void>, wordOf: string) => {
+    const sessionId = fresh()
+    const first = await begins(member, { sessionId, sources: [id, kept] })
+    for (const word of [`Text of ${id}`, `Notes on ${id}`, 'Text of kept-beside']) assert.ok((await handed(member, first)).includes(word), word)
+    await deskOf(member).report(first, DONE)
+    await act()
+    const next = await begins(member, { sessionId, message: 'Go on' })
+    const given = await handed(member, next)
+    assert.ok(given.includes('Text of kept-beside'))
+    assert.ok(!given.includes(id))
+    const run = await runs.get(owner.accountId, next.id)
+    assert.ok(run)
+    await deskOf(member).report(next, DONE)
+    const without = (text: string) => text.replaceAll(sessionId, 'SESSION').replaceAll(next.id, 'RUN').replaceAll(first.id, 'FIRST').replaceAll(id, wordOf).replace(/file_[0-9A-Z]{26}/g, 'FILE')
+    return { given: without(given), run: without(JSON.stringify({ sources: run.sources, inputs: run.inputs, documentId: run.documentId })) }
+  }
+  const shut = await goesOn(closed, () => change(colleague, closed, { access: [] }), 'IT')
+  assert.deepEqual(shut, await goesOn(gone, () => change(colleague, gone, null), 'IT'))
+
+  for (const word of ['Text of shut-lent', 'Notes on shut-lent', 'shut-lent']) assert.ok(!(await named(closed)).includes(word), word)
+  assert.equal(await named(closed), await named('not-there'))
+})
+
 test('nothing is stored for a person whose account is erased while Legan works', async t => {
   const spec = await begins(colleague, { issueId: 'nobody', sources: [shared] })
   const file = await deskOf(colleague).upload(spec, 'report.md', '# Record\n\nMottistone.\n')
@@ -304,8 +404,6 @@ test('a later change names a document on its work item only where everybody who 
   for (const { all } of [updated, kept, broken]) assert.ok(!all.includes('Cowes'))
 })
 
-const documentOf = async (id: string) => (await records.get<string>(owner.accountId, 'issues', id))?.data?.['document'] ?? null
-
 test('a document that work changes is linked to an issue without one where everybody who reads the issue may read it, and a closed one stays in the conversation of who asked', async () => {
   const works = async (issueId: string, more: Data) => {
     const spec = await begins(member, { issueId, ...more })
@@ -336,4 +434,20 @@ test('a document that Legan was given and left as it was is named on the work it
   const all = JSON.stringify(await saysOn(spec))
   assert.match(all, /Legan didn’t change “Newport” and a document\./)
   assert.doesNotMatch(all, /Totland|Alverstone/)
+})
+
+test('where work would run is told to a person without a word of a document that they may not open', async () => {
+  const codex = { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'c•••@e•••.com', fingerprint: 'c'.repeat(64), expiresAt: null }
+  const claude = { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'g•••@e•••.com', fingerprint: 'd'.repeat(64), expiresAt: null }
+  const desk = await standInComputer(place, guest, 'Second desk', { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.99.0', model: 'gpt' }], accounts: [codex, claude] })
+  await ownedBy(platform.db, desk.machineId as MachineId, guest.accountId)
+  const held = await source('from-a-client', { title: 'Yafford', visibility: 'Restricted', access: [{ person: guest.accountId, role: 'Can view' }] })
+  await records.mutate(owner.accountId, 'server:documents', [{ mutationId: `documents:${fresh()}`, collection: 'documents', id: held, op: 'patch', data: { outside: true } }])
+  await owner.put('settings', 'computer', { agent: 'codex', models: {} })
+  const ask = async (work: Data) => JSON.stringify(await guest.ok('POST', '/runs/resolve', { kind: 'document', ...work }))
+  const none = await ask({ documentId: 'not-there' })
+  assert.notEqual(await ask({ documentId: held }), none, none)
+  await change(member, held, { access: [] })
+  assert.equal(await ask({ documentId: held }), none)
+  assert.equal(await ask({ sources: [held] }), await ask({ sources: ['not-there'] }))
 })

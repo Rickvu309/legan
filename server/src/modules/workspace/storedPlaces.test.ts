@@ -140,3 +140,17 @@ test('for a person alone who has not named their workspace every document is ope
     assert.ok(made && made !== 'erased' && !made.keepsPlace)
   })
 })
+
+test('a document is open to a person only by its own rights, and nothing is open to somebody outside the workspace', async t => {
+  const { records, db, owner, member, together, write } = await setup(t)
+  const stranger = 'acct_nobody' as typeof owner
+  const open = async (person: typeof owner, ...ids: string[]) => [...await records.openTo({ workspace: owner, person }, ids)]
+  assert.deepEqual(await open(owner, 'closed', 'nowhere'), ['closed', 'nowhere'])
+  assert.deepEqual(await open(member, 'closed', 'shared'), [])
+  await together()
+  await write(['put', 'issues', 'closed', { title: 'An issue with the id of a document', team: 'open', project: null }])
+  assert.deepEqual(await open(member, 'closed', 'shared', 'nowhere'), ['shared'])
+  assert.deepEqual([...await db.tx(tx => records.openTo({ workspace: owner, person: member }, ['shared', 'closed'], { tx }))], ['shared'])
+  assert.deepEqual(await open(stranger, 'shared'), [])
+  assert.deepEqual(await open(member), [])
+})

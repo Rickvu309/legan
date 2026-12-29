@@ -3,6 +3,8 @@ import { test } from 'node:test'
 import type { WorkSpec } from '../../../../shared/index.ts'
 import type { AccountId, HttpError, Tx } from '../../platform/index.ts'
 import { outboxMessages } from '../../platform/testing/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { setPollHold } from '../machines/index.ts'
 import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
 import type { StartInput } from './index.ts'
@@ -426,10 +428,16 @@ test('an answer and “Try again” run on the computers and hubs of the person 
   assert.deepEqual([result?.id, result?.hub?.join], [continued.id, starter.mark])
 })
 
-async function atIssue(router: boolean) {
+async function atIssue(router: boolean, { isMember = false } = {}) {
   const s = await bench({ router })
   const { accountId } = s.person
-  const starter = newAccount()
+  const starter = isMember ? (await testSignIn(s.app, s.platform)).accountId : newAccount()
+  if (isMember) {
+    assert.equal((await s.post('/api/auth/workspace', { name: 'Studio' })).status, 201)
+    const members = membersFor(s.platform.db, accountId)
+    await members.allowSeveral()
+    await members.join(starter, 'Member')
+  }
   const mine = await s.computer('Mine')
   const theirs = await theirsIn(s, starter, [account('claude', OTHER)])
   const [created] = await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'create', collection: 'issues', id: issueId, op: 'put', data: { title: 'Original plan' } }])
@@ -539,12 +547,12 @@ for (const router of [true, false]) {
   })
 
   test(`${named}: another person starts from the current issue in a conversation of their own`, async () => {
-    const { s, accountId, mine, theirs, start, take, press } = await atIssue(router)
+    const { s, accountId, mine, theirs, start, take, press } = await atIssue(router, { isMember: true })
     const doc = 'doc-orchard'
     const quotation = 'doc-river'
     const file = await s.files.put(accountId, { name: 'cedar.txt', body: new TextEncoder().encode('Cedar figures'), source: 'channel' })
     const rows = await s.records.mutate<string>(accountId, 'browser', [
-      { mutationId: 'orchard', collection: 'documents', id: doc, op: 'put', data: { title: 'Orchard figures', body: [] } },
+      { mutationId: 'orchard', collection: 'documents', id: doc, op: 'put', data: { title: 'Orchard figures', body: [], owner: accountId, visibility: 'Workspace' } },
       { mutationId: 'river', collection: 'documents', id: quotation, op: 'put', data: { title: 'River notes', body: [] } },
     ])
     assert.deepEqual(rows.map(row => row.status), ['applied', 'applied'])

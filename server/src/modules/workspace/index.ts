@@ -13,6 +13,7 @@ import { soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { openBeside, sourcesOpenIn, type Sources } from './visible.ts'
+import { openTo } from './openTo.ts'
 import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
@@ -118,6 +119,7 @@ export type WorkspaceHandle = {
   trueSince(accountId: AccountId, collection: string, id: string, path: readonly string[], since: number | null, options?: Options): Promise<{ rev: number; now: boolean; from: number } | null>
   changedByOthers(accountId: AccountId, origin: ServerOrigin, collection: string, id: string, fields: readonly string[], options?: Options): Promise<ReadonlySet<string>>
   madeFor(tx: Tx, asker: Reader, place: Readonly<Record<string, unknown>>, sources: () => Promise<Sources | null>): Promise<{ owner: string; keepsPlace: boolean } | 'erased' | null>
+  openTo(reader: Reader, documentIds: readonly string[], options?: Options): Promise<ReadonlySet<string>>
   openBeside(tx: Tx, accountId: AccountId, issueId: string, documentIds: readonly string[]): Promise<ReadonlySet<string>>
   fileHolders(tx: Tx, reader: Reader, fileIds: readonly string[]): Promise<ReadonlyMap<string, FileHolder[]>>
   onFilesLinked(files: LinkedFiles): void
@@ -239,6 +241,14 @@ export const workspace: Module<WorkspaceHandle> = {
         const owner = storedPerson(accountId, person)
         const given = member && await sources()
         return { owner, keepsPlace: !!given && await sourcesOpenIn(tx, accountId, signedIn, { ...place, owner }, given) }
+      },
+      openTo: async (reader, documentIds, { tx } = {}) => {
+        if (!documentIds.length) return new Set()
+        if (tx) return openTo(tx, signedIn, reader, documentIds)
+        return platform.db.tx(async current => {
+          await current.query('set transaction isolation level repeatable read, read only')
+          return openTo(current, signedIn, reader, documentIds)
+        })
       },
       openBeside: (tx, accountId, issueId, documentIds) => openBeside(tx, accountId, signedIn, issueId, documentIds),
       fileHolders: (tx, reader, fileIds) => fileHoldersIn(tx, reader, signedIn, fileIds),
