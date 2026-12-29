@@ -64,6 +64,18 @@ test('an agent that can’t build is refused with its own reason, before anybody
 
 const blockOn = (agent: AgentId, over: Partial<Computer>) => agentBlock(agent, computer(over))
 
+test('Grok Build doesn’t build yet, and once it can, it needs a working sandbox and a Legan that knows how', t => {
+  const { grok } = AGENTS
+  const { buildsFrom } = grok
+  assert.ok(buildsFrom)
+  const asked = (over: Partial<Computer> = {}) => agentBlock('grok', computer({ agents: [program('grok')], runnerVersion: buildsFrom, ...over }))
+  assert.deepEqual(asked(), { reason: 'agent_not_for_builds', about: 'account', text: 'Legan can’t build with Grok Build yet. Choose another account.' })
+  t.mock.property(grok.can, 'builds', true)
+  assert.equal(asked(), null)
+  assert.deepEqual(asked({ commands: false }), { reason: 'sandbox_unavailable', about: 'account', text: 'Studio can’t start its sandbox, so builds can’t use its Grok Build account.' })
+  assert.deepEqual(asked({ runnerVersion: oneBefore(buildsFrom) }), { reason: 'runner_outdated', about: 'account', text: 'Legan on Studio is too old to build with Grok Build. It updates itself when it is idle, or you can update it there.' })
+})
+
 test('without a working sandbox no agent builds that needs one, and the refusal has its name', () => {
   const expected = { reason: 'sandbox_unavailable', about: 'account', text: 'Studio can’t start its sandbox, so builds can’t use its Codex account.' }
   assert.deepEqual([blockOn('codex', { commands: false }), blockOn('codex', { agents: [program('codex', NEW, 'no_sandbox')] })], [expected, expected])
