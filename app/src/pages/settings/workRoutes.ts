@@ -28,6 +28,11 @@ export const defaultAgents = (saved: AgentId): Option[] => [
 
 export const savedComputer = (computer: Pick<ThisComputer, 'machine'> | undefined, list: readonly Computer[]): Computer | null => list.find(one => one.id === computer?.machine) ?? null
 
+export function takesDefault(computer: Pick<ThisComputer, 'machine'> | undefined, list: readonly Computer[]): boolean {
+  const saved = savedComputer(computer, list)
+  return !saved || isWindows(saved)
+}
+
 export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: readonly Computer[]): { chosen: string | null; computers: Computer[] } | null {
   const chosen = savedComputer(computer, list)?.id ?? null
   const computers = list.filter(one => !isWindows(one) || one.id === chosen)

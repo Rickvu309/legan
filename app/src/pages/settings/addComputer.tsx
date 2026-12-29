@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Button, Dialog, Icon, SegmentedControl, SettingsCard, SettingsRow, Spinner, Stack, Text, openDialog } from '../../design-system/index.ts'
-import { useStore } from '../../lib/store.ts'
+import { getState, useStore } from '../../lib/store.ts'
 import { setComputer } from '../../lib/agent/computer.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
@@ -10,6 +10,7 @@ import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
 import { ON_WINDOWS, installAdvice, isWindows } from './computerFacts.ts'
 import { alreadyThere, firstComputers, joinEnds, noticeNew, watchPairing, type Arrivals, type Pairing } from './pairing.ts'
+import { takesDefault } from './workRoutes.ts'
 
 const SYSTEMS = [
   { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
@@ -93,7 +94,7 @@ export function AddComputer({ close }: { close: () => void }) {
   const showJoined = () => body.current?.querySelector('.pc-join')?.scrollIntoView({ block: 'nearest' })
   useEffect(() => {
     if (!joinedId) return
-    if (takesWork) setComputer({ machine: joinedId })
+    if (takesWork && takesDefault(getState().computer, getState().computers ?? NONE)) setComputer({ machine: joinedId })
     showJoined()
     done.current?.focus()
   }, [joinedId, takesWork])

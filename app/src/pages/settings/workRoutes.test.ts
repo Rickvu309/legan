@@ -5,7 +5,7 @@ import type { AgentAccount, AiSource, Computer, SourceSetting } from '../../../.
 import type { AppState } from '../../lib/store.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { settingOf, withRoute } from './savedRoutes.ts'
-import { WORK_ROWS, accountOf, defaultChoices, lineOf, optionsFor, routeOf, valueOf } from './workRoutes.ts'
+import { WORK_ROWS, accountOf, defaultChoices, lineOf, optionsFor, routeOf, takesDefault, valueOf } from './workRoutes.ts'
 
 const LAPTOP: Computer = {
   id: 'laptop', name: 'Laptop', os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-24T10:00:00.000Z', runnerVersion: '0.2.42', updateAvailable: false,
@@ -141,4 +141,15 @@ test('what the page saves is the record the server’s own test reads', () => {
   assert.deepEqual(all, recorded)
   assert.deepEqual(withRoute(all, 'chat', null), { message: all.message, factory_chat: all.factory_chat })
   assert.equal(settingOf(mine, undefined).model, null)
+})
+
+test('a computer that connects becomes the default only when none is saved or the saved one runs Windows', () => {
+  const asleep: Computer = { ...LAPTOP, status: 'offline' }
+  const windows: Computer = { ...LAPTOP, os: 'Windows 11' }
+  const takes = (machine: string | undefined, list: Computer[]) => takesDefault({ ...(machine && { machine }) }, list)
+  assert.equal(takes(undefined, [DESKTOP]), true)
+  assert.equal(takes('laptop', [LAPTOP, DESKTOP]), false)
+  assert.equal(takes('laptop', [asleep, DESKTOP]), false)
+  assert.equal(takes('removed', [LAPTOP, DESKTOP]), true)
+  assert.equal(takes('laptop', [windows, DESKTOP]), true)
 })
