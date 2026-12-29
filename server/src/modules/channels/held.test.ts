@@ -35,7 +35,7 @@ test('a real stranger writing to the shared address gets one short reply a day t
   await drain(s)
   const [reply] = strangerReplies(s)
   assert.equal(reply?.to, 'ban@khachhang.vn')
-  assert.equal(reply?.text, 'Legan takes requests only from addresses you have added. Add this address in Legan under Bot settings, Email, then send your request again.\n\nOpen Email: https://legan.test/app/bot/email')
+  assert.equal(reply?.text, 'Legan takes requests by mail only from addresses that a Legan account allows. If you have an account, add this address in Legan under Bot settings, Email, then send your request again.\n\nOpen Email: https://legan.test/app/bot/email')
   assert.ok(!reply?.text.includes('hợp đồng') && !reply?.subject.includes('hợp đồng'))
   assert.ok(!String(reply?.idempotencyKey).includes('ban@'))
 

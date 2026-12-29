@@ -19,7 +19,7 @@ export function answerStrangers(platform: Platform): void {
       to: message.payload.address,
       from,
       subject: 'Legan did not take your request',
-      text: `Legan takes requests only from addresses you have added. Add this address in Legan under Bot settings, Email, then send your request again.\n\nOpen Email: ${platform.config.taskOrigin}${EMAIL_SETTINGS_PAGE}`,
+      text: `Legan takes requests by mail only from addresses that a Legan account allows. If you have an account, add this address in Legan under Bot settings, Email, then send your request again.\n\nOpen Email: ${platform.config.taskOrigin}${EMAIL_SETTINGS_PAGE}`,
       idempotencyKey: `channels:stranger:${sha256(message.key)}`,
     }, { topic: STRANGER_TOPIC })
     if (!refused) platform.log.info('channels.stranger_replied', {})
