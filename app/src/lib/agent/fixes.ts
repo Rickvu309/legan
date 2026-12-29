@@ -1,5 +1,5 @@
 import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, agentOf } from './computer.ts'
+import { AGENTS, AGENT_IDS, agentOf, can } from './computer.ts'
 import { olderThan, oldestOf } from './minimum.ts'
 
 type AgentStep = { title: string; text: string; command?: string }
@@ -70,7 +70,7 @@ function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
 
 export function sandboxSteps({ os, commands }: { os: Os; commands?: boolean | null | undefined }, codexOnly = false): AgentStep[] {
   if (!codexOnly) return buildSteps(os)
-  return isUbuntu(os) && commands === true ? [] : agentSandboxSteps(os, 'codex')
+  return isUbuntu(os) && commands === true ? [] : AGENT_IDS.filter(id => can(id, 'builds') && !can(id, 'buildsWithoutCommands')).flatMap(id => agentSandboxSteps(os, id))
 }
 
 const sandboxText = (os: Os, label: string): string => {
@@ -96,7 +96,7 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
     title: `${a.label} ${st.version} is too old`,
     text: `Legan needs ${a.label} ${oldest} or newer.`,
     needs: oldest,
-    steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.install + '@latest' }, check],
+    steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.update }, check],
   }
   if (st.state === 'sandbox') return {
     title: `${a.label} can’t write files on this computer`,

@@ -1,10 +1,18 @@
-import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun, nextPrompt, sessionFor } from '../../lib/agent/agentSession.ts'
+import { TERMINAL, addRun, applyEvent, folderOf, isLive, latestRun } from '../../lib/agent/agentSession.ts'
 import type { transport as liveTransport } from '../../lib/agent/agentTransport.ts'
 import type { AgentId, AgentSession } from '../../../../shared/index.ts'
 
 type RunStart = Parameters<typeof addRun>[2]
 
 type StartOptions = Pick<RunStart, 'ask' | 'attach' | 'agent'> & { model?: string | null | undefined }
+
+export const sessionFor = (session: Pick<AgentSession, 'runs' | 'agent'>, agent: AgentId = session.agent): string | null => session.runs.findLast(r => r.agent === agent && r.sessionId)?.sessionId ?? null
+
+export function nextPrompt(session: Pick<AgentSession, 'runs' | 'agent' | 'activities'>, ask: string | null | undefined, agent: AgentId = session.agent, request = ''): string {
+  const message = ask ?? session.activities.findLast(a => a.type === 'prompt')?.body
+  if (!message) return request
+  return sessionFor(session, agent) ? message : [request, message].filter(Boolean).join('\n\n')
+}
 
 type RunnerDeps = {
   transport: Pick<typeof liveTransport, 'start' | 'subscribe' | 'stop'>

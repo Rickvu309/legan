@@ -818,7 +818,6 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
-const HOLDS_FROM: Record<Agent, readonly number[]> = { claude: [0, 2, 30], codex: [0, 2, 34] }
 const MODES_FROM = [0, 2, 40]
 const READS_FROM = [0, 2, 105]
 export const FACTORY_CHARS = 160_000
@@ -835,8 +834,13 @@ type Held = { runnerVersion?: string | null; os: string | null }
 
 const startsWork = (computer: Pick<Held, 'os'>, triesWindows: boolean): boolean => computer.os !== null && (triesWindows || !/^windows/i.test(computer.os))
 
+function runsIt(agent: Agent, version: string | null): boolean {
+  const from = listedAgent(agent)?.runsFrom
+  return from !== undefined && isAtLeast(version, from.split('.').map(Number))
+}
+
 export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
-  isAgent(agent) && isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
+  runsIt(agent, computer.runnerVersion ?? null) && startsWork(computer, triesWindows)
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
@@ -1523,7 +1527,7 @@ async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
   if (row.cost_usd === null && !reported) return
   const before = await jobsBefore(tx, row)
   const goesOn = row.resume_session_id !== null && (row.agent_session_id ?? row.resume_session_id) === row.resume_session_id
-  row.cost_usd = ownCost(row.cost_usd, reported, before, goesOn)
+  if (listedAgent(row.agent)?.tokens !== 'of_one_run') row.cost_usd = ownCost(row.cost_usd, reported, before, goesOn)
   if (reported) row.tokens = { total: reported.total, own: ownTokens(reported, { agent: row.agent, resumed: row.resume_session_id !== null, before }) }
 }
 
@@ -1954,7 +1958,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
       sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
       const read = text ?? meta?.text
-      if (read?.damaged) damaged.push(input.path)
+      if (read?.damaged && read.status !== 'failed') damaged.push(input.path)
       if (read?.truncated) cutShort.push(input.path)
       if (!meta || !isCopied || text?.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')

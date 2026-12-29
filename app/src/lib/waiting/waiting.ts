@@ -8,17 +8,17 @@ type Run = { id: string; state?: string; agent?: AgentId | undefined }
 
 export type Waiting = { cause: string | null; label: string; reason: string | null }
 
-const LABEL: Partial<Record<string, (name: string) => string>> = {
+const LABEL: Partial<Record<string, (name: string | null) => string>> = {
   no_computer: () => 'Waiting for a computer',
   all_offline: () => 'Waiting for a computer to come online',
-  agent_not_ready: name => `Waiting for ${name} to be ready`,
+  agent_not_ready: name => `Waiting for ${name ?? 'the agent'} to be ready`,
   chosen_removed: () => 'Waiting for another computer',
   chosen_offline: () => 'Waiting for its computer to come online',
   all_paused: () => 'Waiting for a paused computer',
   chosen_paused: () => 'Waiting for its computer to resume',
-  chosen_not_ready: name => `Waiting for ${name} on its computer`,
-  sign_in: name => `Waiting for a ${name} account`,
-  source_gone: name => `Waiting for its ${name} account`,
+  chosen_not_ready: name => `Waiting for ${name ?? 'the agent'} on its computer`,
+  sign_in: name => name ? `Waiting for a ${name} account` : 'Waiting for an account',
+  source_gone: name => `Waiting for its ${name ? `${name} ` : ''}account`,
   hub_off: () => 'Waiting for the hub',
   hub_limit: () => 'Waiting for your limit to start again',
   computer_full: () => 'Waiting for its turn',
@@ -29,7 +29,8 @@ export function waitingOf(run: Run | null | undefined, agentRuns: readonly RunRe
   if (run?.state !== 'queued') return null
   const record = agentRuns?.find(r => r.id === run.id)
   if (!record || (!record.queuedCause && !record.queuedReason)) return null
-  const label = LABEL[String(record.queuedCause)]?.(AGENT_NAME[run.agent!] ?? 'the agent') ?? 'Waiting to start'
+  const called = AGENT_NAME[run.agent!]
+  const label = LABEL[String(record.queuedCause)]?.(called === 'Another agent' ? null : called) ?? 'Waiting to start'
   return { cause: record.queuedCause ?? null, label, reason: record.queuedReason ?? null }
 }
 

@@ -15,7 +15,7 @@ import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
 import { askedFor, channelsAsking, howItWent, readThread, runsNotSearched, wasClosed } from './store.ts'
-import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
+import { namesInSentence, namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
@@ -108,6 +108,8 @@ type MadeFile = Extract<PdfSource, { fileId: FileId }> & { title: string }
 
 type Made = { file: ReplyFile; made: MadeFile }
 
+const isPdf = ({ path }: RunView['files'][number]) => path.toLowerCase().endsWith('.pdf')
+
 const replaced = (results: AgentOutcome['results'], working: RunView['files']): string[] => {
   const named = results.flatMap(r => (r.file ? [r.file] : []))
   return named.length ? named : working.length === 1 && working[0] ? [working[0].path] : []
@@ -163,9 +165,9 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     const ended = run.state === 'stopped' ? `The work on ${item} was stopped` : `Legan could not finish ${item}`
     return { text: `${ended}, but the file was already written. ${UNCHECKED}${result.note}${later}${attached(result.files)}${open}`, files: result.files }
   }
-  if (run.state === 'stopped') return { text: `The work on ${item} was stopped. ${again} to start it again.${later}${open}`, files: [] }
+  if (run.state === 'stopped') return { text: `The work on ${item} was stopped. ${again} to start it again.${result?.note ?? ''}${later}${open}`, files: [] }
   const why = run.error?.trim() ? `: ${shortened(run.error.trim(), 300)}` : '.'
-  return { text: `Legan could not finish ${item}${atLimit(run)}${why}\n\n${again} to try again, or open ${item} in Legan.${later}${open}`, files: [] }
+  return { text: `Legan could not finish ${item}${atLimit(run)}${why}\n\n${again} to try again, or open ${item} in Legan.${result?.note ?? ''}${later}${open}`, files: [] }
 }
 
 const LIMITS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven_day: 'weekly ', seven_day_opus: 'weekly Opus ', seven_day_sonnet: 'weekly Sonnet ' }
@@ -305,7 +307,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
 
   async function withPdf(accountId: AccountId, run: RunView, result: Result | null, tried: Tried, until: number): Promise<Result | null> {
     if (result?.made) return withPdfBeside(accountId, run, result, result.made, tried, until)
-    if (!result?.changedNothing || run.files.some(file => file.path.toLowerCase().endsWith('.pdf')) || !(await lookedUp(saysPdf, accountId, run, tried))) return result
+    if (!result?.changedNothing || run.files.some(isPdf) || !(await lookedUp(saysPdf, accountId, run, tried))) return result
     const own = await docs.ownDocument(accountId, run.id)
     const pdf = own && (await pdfOf(accountId, run, { kind: 'unchanged', ...own, version: null }, tried, until))
     if (!pdf || !(await docs.ownDocument(accountId, run.id))) return result
@@ -413,6 +415,34 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files: [...othersOf(run, taken.results), made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks, made: made.made }
   }
 
+  async function brokenPdfs(accountId: AccountId, run: RunView, until: number): Promise<RunView['files']> {
+    const limit = AbortSignal.timeout(Math.max(0, Math.ceil(until - performance.now())))
+    const read = await Promise.all(run.files.filter(isPdf).map(async file => ({ file, text: (await stored.meta(accountId, file.fileId as FileId, { until: limit }))?.text })))
+    return read.flatMap(({ file, text }) => (text?.status === 'failed' && text.damaged ? [file] : []))
+  }
+
+  async function ownFile(accountId: AccountId, run: RunView, result: Result, tried: Tried, until: number): Promise<Result> {
+    const own = await docs.ownDocument(accountId, run.id)
+    const saved = own && (await exported(accountId, run, { document: own.document, version: null }, tried, until))
+    if (!saved || !(await docs.ownDocument(accountId, run.id))) return result
+    return 'note' in saved ? { ...result, note: result.note + saved.note } : { ...result, files: [...result.files, saved.file], made: saved.made }
+  }
+
+  async function filesToSend(accountId: AccountId, run: RunView, tried: Tried): Promise<Result | null> {
+    const until = docs.messageDeadline()
+    const broken = await brokenPdfs(accountId, run, until)
+    const others = broken.length ? { ...run, files: run.files.filter(file => !broken.includes(file)) } : run
+    const isDone = run.state === 'done'
+    let made = await resultFiles(accountId, others, tried, until)
+    if (broken.length && isDone && made?.changedNothing) made = await ownFile(accountId, others, made, tried, until)
+    if (isDone) made = await withPdf(accountId, others, made, tried, until)
+    if (!broken.length) return made
+    const result = made ?? { files: others.files.map(fileOf), note: '', renamed: [] }
+    const instead = result.made && !result.further?.length && !result.onlyWith ? { fileId: result.made.fileId, text: PDF_LINES.instead[result.made.kind] } : null
+    const rest = instead?.text ?? PDF_LINES.notAttached(broken.length === 1, isDone && (await work.issueOf(accountId, run)) !== null)
+    return { ...result, note: `\n\n${PDF_LINES.cantOpen(namesInSentence(broken.map(file => fileOf(file).name)), rest)}${result.note}`, ...(instead && { onlyWith: instead }) }
+  }
+
   async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
     const row = await readThread(db, accountId, workItemId)
     if (!row) return []
@@ -471,13 +501,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
     const isHidden = async () => (await isDeleted()) || (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
-    const filesOf = async () => {
-      const until = docs.messageDeadline()
-      const made = await resultFiles(accountId, run, tried, until)
-      return run.state === 'done' ? withPdf(accountId, run, made, tried, until) : made
-    }
     const read = async () => ({
-      files: run.state === 'done' || run.unchecked ? await filesOf() : null,
+      files: run.state === 'done' || run.unchecked ? await filesToSend(accountId, run, tried) : null,
       above: (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || '',
     })
     let own: Awaited<ReturnType<typeof read>> | null = null

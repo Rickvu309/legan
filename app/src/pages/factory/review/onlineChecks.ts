@@ -21,9 +21,13 @@ function decidingFiles({ checks, files, touched = [], packages }: WorkEvidence, 
   const runs = install ? checks : checks.slice(checks.findIndex(check => check.online))
   const named = new Set([...runs.map(check => check.command), install ?? ''].flatMap(wordsOf))
   const decides = touched.filter(({ how }) => how === 'decides').map(({ path }) => path)
-  const changed = files.map(({ path }) => path)
-  const installs = install ? [...packages?.changed ?? [], ...changed.filter(path => INSTALL_SETTINGS.has(path.slice(path.lastIndexOf('/') + 1)))] : []
-  return [...new Set([...decides, ...changed.filter(path => named.has(path)), ...installs])]
+  const changedBy = (holds: (name: string) => boolean) => files.filter(({ path, from }) => holds(path) || (from && holds(from))).map(({ path }) => path)
+  const listed = (packages?.changed ?? []).flatMap(name => {
+    const now = changedBy(one => one === name)
+    return now.length ? now : [name]
+  })
+  const installs = install ? [...listed, ...changedBy(name => INSTALL_SETTINGS.has(name.slice(name.lastIndexOf('/') + 1)))] : []
+  return [...new Set([...decides, ...changedBy(name => named.has(name)), ...installs])]
 }
 
 const waitsForYes = ({ online, status, waits }: WorkCheck): boolean => !!waits || (!!online && status === 'not_run')

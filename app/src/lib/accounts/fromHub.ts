@@ -1,11 +1,11 @@
-import type { AgentId, Computer } from '../../../../shared/index.ts'
-import { AGENTS } from '../agent/computer.ts'
+import type { Computer } from '../../../../shared/index.ts'
+import { AGENTS, firstAble } from '../agent/computer.ts'
 import { capital, throughHub, type HubPlace } from '../hubs/hubs.ts'
 import { whenText } from '../when.ts'
 import type { Account } from './accounts.ts'
 import { runsWithoutSignIn } from './states.ts'
 
-const AGENT: AgentId = 'claude'
+const AGENT = firstAble('hub')
 
 export function fromHub(hub: HubPlace, computers: readonly Computer[]): Omit<Account, 'on'> {
   const { source, label: name, guest, machine, users: ids, state, until, serves, cost, price } = hub

@@ -1,13 +1,13 @@
 import type { AgentId } from '../../../../shared/index.ts'
 
-export const LATEST_RUNNER_VERSION = '0.2.207'
+export const LATEST_RUNNER_VERSION = '0.2.209'
 
 export const TRIES_CHECKS_FROM = '0.2.86'
 
 export const CHECKS_BUILDS_FROM = '0.2.111'
 
 export const LENDS_CODEX_FROM = '0.2.135'
-export const LENDS_FROM: Readonly<Record<AgentId, string | null>> = { claude: null, codex: LENDS_CODEX_FROM }
+export const LENDS_FROM: Readonly<Record<AgentId, string | null>> = { claude: null, codex: LENDS_CODEX_FROM, grok: null }
 
 export const TESTS_FROM = '0.2.148'
 
@@ -19,7 +19,7 @@ export const HUB_JOBS_FROM = '0.2.82'
 export const HUB_GUESTS_FROM = '0.2.178'
 export const SAYS_UNSURE_FROM = '0.2.167'
 export const CODEX_ADDRESS_FROM = '0.2.199'
-export const ADDRESS_FROM: Readonly<Record<AgentId, string | null>> = { claude: null, codex: CODEX_ADDRESS_FROM }
+export const ADDRESS_FROM: Readonly<Record<AgentId, string | null>> = { claude: null, codex: CODEX_ADDRESS_FROM, grok: null }
 export const SOURCES_FROM = '0.2.59'
 export const CONNECT_FROM = '0.2.181'
 

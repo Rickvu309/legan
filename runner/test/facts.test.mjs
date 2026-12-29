@@ -299,3 +299,49 @@ test('a test that could not be read, before or after, is one to look at', async 
   assert.deepEqual([await looked(null, null), await looked('', null)], [unread, unread])
   assert.deepEqual((await looked(null, '')).map(({ how }) => how), ['decides', 'decides', 'deleted', 'added'])
 })
+
+const OFF = 'it.skip("a")'
+const MOVES = {
+  'out of the test folder, to a name that a check names': [['test/old.sh', 'check.sh', ['sh check.sh']], [['check.sh', 'decides'], ['test/old.sh', 'deleted']]],
+  'out of the test folder, with its content changed too': [['test/old.sh', 'check.sh', ['sh check.sh'], { before: 'false', after: 'true' }], [['check.sh', 'decides'], ['test/old.sh', 'deleted']]],
+  'out of the test folder, from a name that a check names': [['test/old.sh', 'check.sh', ['sh test/old.sh']], [['check.sh', 'decides'], ['test/old.sh', 'deleted']]],
+  'out of the test folder, to a name with spaces': [['test/old.sh', 'my check.sh', ['sh "my check.sh"']], [['my check.sh', 'decides'], ['test/old.sh', 'deleted']]],
+  'out of the test folder, to a name that no check names': [['test/old.sh', 'src/old.sh', ['sh check.sh']], [['test/old.sh', 'deleted']]],
+  'into the test folder, from a name that a check names': [['check.sh', 'test/check.sh', ['sh check.sh']], [['test/check.sh', 'decides']]],
+  'into the test folder, with a test in it switched off': [['check.js', 'test/check.js', ['node check.js'], { before: 'it("a")', after: OFF }], [['test/check.js', 'decides'], ['test/check.js', 'switched_off']]],
+  'into the test folder, from a name that no check names': [['src/a.js', 'test/a.js', ['sh check.sh']], [['test/a.js', 'changed']]],
+  'inside the test folder': [['test/a.js', 'test/b.js', ['node --test'], { before: 'it("a")', after: OFF }], [['test/b.js', 'switched_off']]],
+  'between two names that a check names': [['a.sh', 'b.sh', ['test -e a.sh && sh a.sh || sh b.sh']], [['b.sh', 'decides']]],
+  'from a name with spaces': [['my check.sh', 'verify.sh', ['sh my\\ check.sh']], [['verify.sh', 'decides']]],
+  'to a name with spaces': [['a.sh', 'my check.sh', ["sh './my check.sh'"]], [['my check.sh', 'decides']]],
+  'of the file that holds the package scripts': [['package.json', 'old.json', ['npm test'], { before: '{}', after: '{}' }], [['old.json', 'decides']]],
+}
+
+for (const [what, [[from, path, commands, { before = 'true', after = before } = {}], expected]] of Object.entries(MOVES)) test(`a rename ${what} is listed with all it does`, async () => {
+  const touched = await touchedBy([{ path, from, change: 'renamed' }], rulesOf(commands), { before: async () => before, after: async () => after })
+  assert.deepEqual(touched.map(item => [item.path, item.how]), expected)
+})
+
+test('a renamed file that could not be read stands once, at its new name', async () => {
+  const touched = await touchedBy([{ path: 'test/check.sh', from: 'check.sh', change: 'renamed' }], rulesOf(['sh check.sh']), { before: async () => 'true', after: async () => null })
+  assert.deepEqual(touched, [{ path: 'test/check.sh', how: 'decides', unread: true }])
+})
+
+test('a file whose name has spaces is known in a command, in quotes or with backslashes, and a part of a name is not', () => {
+  const named = (command, path = 'my check.sh') => rulesOf([command]).decides(path)
+  assert.deepEqual(['sh "my check.sh"', "sh './my check.sh' && true", 'sh my\\ check.sh'].map(command => named(command)), [true, true, true])
+  assert.deepEqual(['sh "not my check.sh.txt"', 'sh "my check.sh.txt"', 'sh "other/my check.sh"', 'sh my check'].map(command => named(command)), [false, false, false, false])
+  assert.deepEqual([named('sh a+b(1).sh', 'a+b(1).sh'), named('sh aab1.sh', 'a+b(1).sh')], [true, false])
+})
+
+test('a check that runs a renamed file says so at the new name, with the old one beside it', UNIX, async t => {
+  const b = await builder(t, { files: { ...files, 'verify.sh': 'grep -q "a + b" src/sum.js\n' }, checks: ['sh check.sh', 'test -e "my verify.sh" || sh verify.sh', 'true'] })
+  const { evidence } = await b.last(b.order(`git('mv', 'test/old.sh', 'check.sh'); git('mv', 'verify.sh', 'my verify.sh'); ${FIX}`))
+  assert.deepEqual(evidence.files.filter(({ from }) => from).map(({ path, from }) => [from, path]), [['test/old.sh', 'check.sh'], ['verify.sh', 'my verify.sh']])
+  assert.deepEqual(evidence.touched, [{ path: 'check.sh', how: 'decides' }, { path: 'my verify.sh', how: 'decides' }, { path: 'test/old.sh', how: 'deleted' }])
+  assert.deepEqual(evidence.checks.map(({ status, reason }) => [status, reason]), [
+    ['passed', 'The agent changed check.sh (renamed from test/old.sh), which this check runs.'],
+    ['passed', 'The agent changed my verify.sh (renamed from verify.sh), which this check runs.'],
+    ['passed', undefined],
+  ])
+})

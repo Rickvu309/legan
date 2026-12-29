@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { failingLines, plain } from './failing-lines.mjs'
 
 export const MARK = "Not this change's failure"
+export const HALT_STEP = 'Stop if the title or body failed'
 const DESCRIPTION_JOBS = ['title', 'pr-body']
 const RED = ['failure', 'timed_out', 'cancelled']
 const FINISHED = ['success', 'failure', 'timed_out']
@@ -89,10 +90,11 @@ export const gh = (...args) => {
   return r.stdout
 }
 const json = (api, route) => JSON.parse(api(route))
+const halted = job => (job.steps ?? []).some(step => step.name === HALT_STEP && step.conclusion === 'failure')
 const jobsOf = (api, run, attempt) => json(api, attempt ? `repos/{owner}/{repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=100` : `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
 
 export function failuresOf(api, run, attempt) {
-  const red = jobsOf(api, run, attempt).filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
+  const red = jobsOf(api, run, attempt).filter(job => RED.includes(job.conclusion) && job.name !== 'ci' && !halted(job))
   const description = red.filter(job => DESCRIPTION_JOBS.includes(job.name)).map(job => job.name)
   const tests = []
   const unnamed = []
