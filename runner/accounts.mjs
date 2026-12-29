@@ -364,8 +364,8 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const unsure = new Set()
   const heed = (agent, { state }) => state === 'unclear' ? unsure.add(agent) : unsure.delete(agent)
 
-  const report = () => {
-    const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean)
+  const report = (told = () => true) => {
+    const list = Object.keys(SIGN_IN).map(agent => shown(kept[agent])).filter(Boolean).filter(told)
     return settled || list.length ? list : null
   }
 
@@ -429,9 +429,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       .catch(error => log(`Couldn't check the accounts on this computer: ${error.message}`))
       .finally(() => {
         checking = null
-        const unknown = report() === null
+        const first = !settled
         settled = true
-        if (unknown) onChange()
+        if (first) onChange()
       })
     return checking
   }
