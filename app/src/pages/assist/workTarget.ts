@@ -131,7 +131,7 @@ export function useWorkPick(kind: PickKind) {
   const uses = useStore(s => s.hubUses)
   const places = isHubSource(computer.routes?.[kind]?.source, 'guest') ? hubPlaces(hubs, uses, listed) : []
   const usual = usualFor(kind, computer, places)
-  return workPick(saved, usual.agent, thereFor(computer, listed, saved?.machine, usual.agent), usual.model)
+  return workPick(saved, usual.agent, thereFor(computer, listed, saved?.machine, usual.agent), usual.model, listed)
 }
 
 export function useWorkTarget(ask: RunsAsk) {
