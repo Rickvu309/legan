@@ -24,6 +24,7 @@ const KEY_MS = 5_000
 const KEY_AGAIN_MS = 30_000
 const LEFT_AGAIN_MS = 5 * 60_000
 const SETTINGS_AGAIN_MS = 60_000
+const UNANSWERED_AGAIN_MS = [1, 2, 5].map(minutes => minutes * 60_000)
 const ADDRESS_TURN_MS = 1000
 const ADDRESS_MS = 4000
 const OUT = { state: 'out' }
@@ -411,7 +412,15 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const tidied = grokTidied(home.grok)
   let looked = grokLook()
   let healthy = null
-  const heed = (agent, { state }) => state === 'unclear' ? unsure.add(agent) : unsure.delete(agent)
+  let unanswered = 0
+  let againAt = null
+  const missed = ({ state, why }) => state === 'unclear' && why !== 'outdated'
+  function heed(agent, seen) {
+    if (seen.state === 'unclear') unsure.add(agent)
+    else unsure.delete(agent)
+    if (agent === 'grok' && !missed(seen)) [unanswered, againAt] = [0, null]
+  }
+  const again = () => againAt !== null && ticks() >= againAt
 
   const report = (told = () => true) => {
     const list = Object.keys(SIGN_IN).filter(agent => agent !== 'grok' || !unsure.has(agent)).map(agent => shown(kept[agent])).filter(Boolean).filter(told)
@@ -474,7 +483,12 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     await Promise.all([read(asked.filter(agent => agent !== 'grok')).then(take), asked.includes('grok') && readGrokNow(read).then(take)])
   }
 
-  async function readGrokNow(read) {
+  let looking = null
+  const readGrokNow = read => looking ??= lookAtGrok(read).finally(() => { looking = null })
+
+  async function lookAtGrok(read) {
+    const planned = againAt
+    againAt = null
     await tidied
     if (await shut('grok')) {
       looked = grokLook()
@@ -485,9 +499,11 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     const now = commands.grok ? grokStamp(commands.grok) : null
     if (now && healthy?.now === now) return healthy.found
     const found = await read(['grok'])
-    const [[, { state, look, account }]] = found
+    const [[, seen]] = found
+    const { state, look, account } = seen
     looked = look ?? grokLook()
     healthy = state === 'in' && account.fingerprint ? { now: grokStamp(commands.grok), found } : null
+    if (missed(seen)) againAt = planned > ticks() ? planned : unanswered < UNANSWERED_AGAIN_MS.length ? ticks() + UNANSWERED_AGAIN_MS[unanswered++] : null
     return found
   }
 
@@ -566,7 +582,7 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       doubted = true
       return seen.state === 'out' ? signedOut(agent) : signedInElse(agent)
     },
-    due: () => markedAt(home) !== marked || (open('grok') && grokLook() !== looked) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
+    due: () => markedAt(home) !== marked || (open('grok') && (grokLook() !== looked || again())) || doubted || (!key && ticks() - askedKey > KEY_AGAIN_MS) || (ticks() - settingsAt >= SETTINGS_AGAIN_MS && settingsStamp() !== settings),
     ended(agent, error) {
       const now = kept[agent]
       if (error === null) {
