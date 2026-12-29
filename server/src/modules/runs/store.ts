@@ -2410,7 +2410,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const named = (held.mode === 'work' ? null : input.whenHeld) ?? (input.agent ? { agent: input.agent, model: input.model } : own)
       const agent = chosen?.agent ?? named.agent
       if (!isAgent(agent) || (!chosen && !input.agent && latest && !isAgent(latest.agent))) throw agentUnknown()
-      const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: settings.settings }, agent, input.pick ?? (!chosen && input.agent ? { agent: input.agent } : null))
+      const unasked = await asksFirst(tx, { accountId, person: input.startedBy, settings: settings.settings }, agent, input.pick ?? (!chosen && input.agent ? { agent: input.agent, chosen: true } : null))
       if (unasked) throw new HttpError(409, unasked.reason, unasked.text)
       const model = chosen ? chosen.model : named.model
       const resume = chat || (input.retry && latest?.state === 'lost') ? null : (
