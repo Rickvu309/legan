@@ -15,12 +15,6 @@ export function flushOpenEdits(ids: readonly (string | null | undefined)[]): voi
   for (const entry of [...open]) if (wanted.has(entry.id())) entry.flush()
 }
 
-export function askBeforeClosing(unsaved: () => boolean) {
-  const ask = (event: BeforeUnloadEvent) => { if (unsaved()) event.preventDefault() }
-  addEventListener('beforeunload', ask)
-  return () => removeEventListener('beforeunload', ask)
-}
-
 export async function settleOpenEdits(id: string) {
   flushOpenEdits([id])
   await Promise.all([...open].filter(entry => entry.id() === id).map(entry => entry.settled?.()))

@@ -31,6 +31,7 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/access
+  - app/src/lib/closing
   - app/src/lib/docs
   - app/src/lib/files
   - app/src/lib/remote
