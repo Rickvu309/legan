@@ -22,8 +22,11 @@ const CLI = RUNNER.pathname
 const PROVIDER_KEY = 'made-up-provider-key'
 const TOKENS = 12
 const LOOK_EVERY_MS = 50
-const STEPS = process.env['REMOTE_OUT']
-const tell = (line: string) => { console.log(line); if (STEPS) { mkdirSync(STEPS, { recursive: true }); appendFileSync(join(STEPS, 'steps.txt'), `${line}\n`) } }
+const STEPS = new URL('../../../../remote-out/', import.meta.url).pathname
+function tell(line: string) {
+  mkdirSync(STEPS, { recursive: true })
+  appendFileSync(join(STEPS, 'steps.txt'), `${line}\n`)
+}
 const MINUTE_S = 60
 const PEOPLE = { '127.0.0.1': 8, '127.0.0.2': 7 }
 
@@ -208,6 +211,10 @@ else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(st
   silentFor = null
   const from = performance.now()
   let answers = 0
-  const seen = setInterval(() => { void use().then(one => { if (one?.state === 'answers' && !answers) answers = performance.now() - from }) }, 100)
+  const look = async () => {
+    const one = await use()
+    if (one?.state === 'answers' && !answers) answers = performance.now() - from
+  }
+  const seen = setInterval(() => void look(), 100)
   await served(waiting, 3).finally(() => { clearInterval(seen); tell(`LAST STEP ${Math.round(performance.now() - from)} ms, the laptop reported the hub after ${Math.round(answers)} ms`) })
 })
