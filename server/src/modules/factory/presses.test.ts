@@ -89,6 +89,23 @@ test('a press starts the orders whose texts are ready, and says of each other on
   assert.deepEqual((await s.pressAll([long, changed])).body.press.started, [long, changed])
 })
 
+test('a waiting order that took too long to read says why while the next order in the same press starts', async () => {
+  const s = await setupPresses()
+  const slow = await s.add([s.id], { body: [{ id: 'slow', type: 'p', text: 'Send a reminder.' }] })
+  const next = await s.add([s.id])
+  assert.deepEqual((await s.pressAll([slow, next])).body.press.waiting, [slow, next])
+  const delivery = await s.open()
+  const { markdown } = s.documents
+  s.documents.markdown = async (accountId, bodies) => {
+    if (bodies[0]?.[0]?.id === 'slow') throw new HttpError(503, 'document_open_timeout', 'Document timeout.')
+    return markdown(accountId, bodies)
+  }
+  await s.see(delivery, 'merged')
+  assert.deepEqual(await s.why(slow), { kind: 'refused', reason: 'document_open_timeout', text: 'It took too long to read WO-2 with its blueprint and requirements. Try again. If it happens again, make them shorter.' })
+  assert.deepEqual([await s.stage(slow), await s.attemptOf(slow)], ['ready', undefined])
+  assert.deepEqual([await s.stage(next), (await s.desk.claim()).map(orderIn)], ['queued', [next]])
+})
+
 for (const [code, status] of [['document_not_ready', 503], ['work_order_changed', 409]] as const) {
   test(`an order in line whose texts say ${code} keeps its reason, and a look a minute later starts it`, async () => {
     const s = await setupPresses()

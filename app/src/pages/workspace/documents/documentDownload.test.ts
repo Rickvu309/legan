@@ -12,8 +12,8 @@ const seen: { toasts: string[]; dialog: Dialog | null } = { toasts: [], dialog: 
 Object.assign(globalThis, { seenByDownload: seen })
 
 const STUBS: [string, string][] = [
-  ['/design-system/index.ts', 'export const Button = null, Textarea = null, copyWithToast = null, toast = text => { seenByDownload.toasts.push(text) }, openDialog = render => { seenByDownload.dialog = render(() => {}) }'],
-  ['/lib/remote/index.ts', 'export const api = null, flushDocument = null, remote = null, newRequestId = null, saveDocument = null, same = null'],
+  ['/design-system/index.ts', 'export const Button = null, Textarea = null, copyWithToast = null, confirmDialog = null, toast = text => { seenByDownload.toasts.push(text) }, openDialog = render => { seenByDownload.dialog = render(() => {}) }'],
+  ['/lib/remote/index.ts', 'export const api = null, ApiError = null, flushDocument = null, remote = null, newRequestId = null, saveDocument = null, same = null'],
   ['/lib/docs/docs.ts', 'export const openDocs = null'],
   ['/documents/openEdits.ts', 'export const settleOpenEdits = null, leftOpen = null'],
   ['/shell/AgentButton.tsx', 'export const AgentButton = null'],
@@ -55,6 +55,7 @@ const ID = 'cong-van-gia-han'
 
 test('the demo downloads a letter with its letterhead', async t => {
   const { names, words } = savedFiles(t)
+  t.mock.getter(globalThis, 'navigator', () => ({ onLine: false }))
   addCongVan()
   await downloadDocument(ID)
   assert.deepEqual(names, [getState().documents.find(d => d.id === ID)!.title + '.docx'])

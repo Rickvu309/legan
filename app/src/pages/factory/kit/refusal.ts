@@ -23,6 +23,7 @@ export class NotSent extends ApiError {
 export const isRefusal = (error: unknown): error is ApiError => error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && !error.code.startsWith('http_')
 
 export function refusalOf(error: unknown, look = ''): string {
+  if (error instanceof ApiError && error.status === 503 && error.code === 'document_open_timeout' && !error.wordless) return error.message
   if (isRefusal(error)) return error.message
   if (error instanceof NotSent) return look ? UNREACHED : NOT_SENT
   const trouble = onOurSide(error)

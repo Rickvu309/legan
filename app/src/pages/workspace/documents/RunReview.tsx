@@ -9,9 +9,10 @@ import { localHeader, saveLocalDocument } from './DeckDoc.tsx'
 import { restoreLocalBody } from './DocHistory.tsx'
 import { ChangeSteps } from './HistoryParts.tsx'
 import { restoreVersion, saveVersion } from './deckModel.ts'
-import { blockText } from './docDiff.ts'
+import { blockText, hasMoved } from './docDiff.ts'
 import { keptHere, type AnySlide, type ShownDoc } from './anySlide.ts'
 import { insertedSpans, reviewSteps } from './runChanges.ts'
+import { diffTables } from './tableChange.ts'
 import { markReviewed, useRunChanges } from './runReview.ts'
 import { restoreServerVersion } from './serverVersions.ts'
 import { adoptKept, localDocumentHeader, refusalText } from './versionHistory.ts'
@@ -133,6 +134,17 @@ function insertedRanges(el: Element, parts: WordPart[]) {
   })
 }
 
+function cellRanges(table: HTMLTableElement, { block, was }: ChangedBlockStep['entry']) {
+  if (block.type !== 'table' || !was) return []
+  return diffTables(was.rows, block.rows).flat().flatMap(({ kind, row, column, text, parts }) => {
+    const el = kind === 'added' || kind === 'changed' ? table.rows[row]?.cells[column] : null
+    if (!text || el?.textContent !== text) return []
+    return kind === 'added' ? [wholeRange(el)] : insertedRanges(el, parts)
+  })
+}
+
+const stepMoved = (step: Step | undefined) => !!step?.entry && hasMoved(step.entry)
+
 const goneText = (items: (AnySlide | Block)[]) => {
   const text = items.map(item => ((item as Partial<AnySlide>).title ?? blockText(item as Block)).trim()).filter(Boolean).join(' ')
   const short = cutText(text, 140)
@@ -233,8 +245,11 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     const ranges = steps.flatMap(step => {
       if (step.kind === 'removed') return []
       const el = root.querySelector(selector(false, step.id))
-      if (!el?.textContent || el.querySelector('table')) return []
+      const table = el?.querySelector('table')
+      if (table) return step.kind === 'changed' ? cellRanges(table, (step as ChangedBlockStep).entry) : []
+      if (!el?.textContent) return []
       if (step.kind === 'added') return [wholeRange(el)]
+      if (step.kind !== 'changed') return []
       const { block, parts } = (step as ChangedBlockStep).entry
       return el.textContent === blockText(block) ? insertedRanges(el, parts) : []
     })
@@ -313,7 +328,7 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
       <div className="ws-review-dock">
         <div className="ws-vh-bar" role="toolbar" aria-label={LABEL} ref={dock}>
           {state ?? <>
-            <ChangeSteps total={steps.length} at={Math.max(at, 0)} onGo={go} />
+            <ChangeSteps total={steps.length} at={Math.max(at, 0)} moved={stepMoved(steps[Math.max(at, 0)])} onGo={go} />
             <i />
             {canUse && <Button size="sm" aria-label="Use Legan’s version" onClick={use}><span>Use<span className="ws-review-use-more"> Legan’s version</span></span></Button>}
             {canRestore && <Button size="sm" disabled={restoring} aria-label="Restore previous version" onClick={restore}><span>Restore<span className="ws-review-restore-more"> previous version</span></span></Button>}

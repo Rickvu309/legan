@@ -1,12 +1,13 @@
-import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
-import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import type { ClipboardEvent, DragEvent, FocusEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
 import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
-import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
+import { ActionMenu, Button, Checkbox, ContextMenu, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
+import { askBeforeClosing } from '../../../lib/closing/askBeforeClosing.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
 import {
-  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
+  ZWSP, blockHtml, blockRuns, concatRuns, hasMark, hasMarkdown, holdsOtherPictures, htmlToBlocks, inlineMarkdown, inlineRule, linkAt, markdownToBlocks,
   marksAt, normalizeHref, parseInline, safeHref, setMark, sliceRuns, textOf, toHtml, withRuns, withText,
 } from './richText.ts'
 import { indentLines, replaceText } from './codeEdit.ts'
@@ -14,18 +15,22 @@ import type { CodeEdit } from './codeEdit.ts'
 import { nextNumber, numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
+import { asSlideTable, documentTableActions, opensCellMenu } from './documentTable.ts'
+import type { Press } from './documentTable.ts'
+import { cellItems } from './tableActions.ts'
 import { canOpen, documentRole, linkedName } from './documentState.ts'
 import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
 import { AskSelection } from './AskSelection.tsx'
-import { createEditHistory } from './editHistory.ts'
+import { createEditHistory, historyAction, type HistoryStep } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
 import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
 import { ReportChart } from './ReportChart.tsx'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import { looksLikePicture } from './pictureFile.ts'
-import { filled, isLocal, pictureWords, sentOf, withWaiting } from './pictures.ts'
+import { filled, isLocal, isUnkept, isWaiting, pictureWords, sentOf, withWaiting } from './pictures.ts'
+import { holdEdits } from './openEdits.ts'
 import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
@@ -43,6 +48,7 @@ type Handlers = {
   paste: (e: ClipboardEvent<HTMLDivElement>, b: EdBlock) => void
   blur: (b: EdBlock, el: HTMLDivElement) => void
   replace: (b: EdBlock) => void
+  reshape: (table: EdBlock, row: number, column: number) => void
   remove: (id: string) => void
   openPage: (path: string) => void
 }
@@ -260,16 +266,29 @@ const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: T
   const table = b as EdBlock & Table
   const runs = cellRuns(table)
   const numeric = numericColumns(b.rows!)
+  const press = useRef<Press | null>(null)
+  const [stood, setStood] = useState<{ row: number; column: number } | null>(null)
+  const selected = (cell: HTMLElement) => selectionIn(cell)?.collapsed === false
+  const itemsAt = (row: number, column: number) => cellItems(asSlideTable(table), documentTableActions(table, on.reshape), row - 1, column)
+  const itemsOver = (e: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>, row: number, column: number) => opensCellMenu({
+    keyboard: e.type === 'keydown', pointer: (e.nativeEvent as Partial<PointerEvent>).pointerType, press: press.current,
+    selected: selected(e.currentTarget), link: !!(e.target as Element).closest('a'),
+  }) ? itemsAt(row, column) : null
+  const leave = (e: FocusEvent<HTMLElement>) => {
+    const to = e.relatedTarget as HTMLElement | null
+    if (to && !e.currentTarget.contains(to) && (to.isContentEditable || to.matches('input:not([type="checkbox"], [type="radio"], [type="file"]), textarea'))) setStood(null)
+  }
   return (
-    <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
+    <div data-block={b.id} onBlur={leave} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
       <div className="ed-table-scroll table-fade">
         <table className="ed-table" style={{ minWidth: table.rows[0]!.length * 91 }}>
           <tbody>
             {b.rows!.map((row, r) => (
               <tr key={r}>{row.map((_, c) => (
-                <td key={c} className={r === 0 ? 'wx-head' : undefined} data-number={numeric[c] ? '' : undefined}>
+                <ContextMenu as="td" key={c} disabled={!!readOnly} className={r === 0 ? 'wx-head' : ''} data-number={numeric[c] ? '' : undefined} items={e => itemsOver(e, r, c)}
+                  onFocus={() => setStood({ row: r, column: c })} onPointerDown={e => { press.current = { pointer: e.pointerType, selected: selected(e.currentTarget) } }}>
                   <Cell id={cellId(b.id, r, c)} html={toHtml(runs(r, c))} head={r === 0} label={`Row ${r + 1}, column ${c + 1}`} reg={reg} readOnly={readOnly} on={on} />
-                </td>
+                </ContextMenu>
               ))}</tr>
             ))}
           </tbody>
@@ -279,6 +298,9 @@ const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: T
         <div className="ed-table-tools">
           <button onClick={() => on.replace(withRow(table))}>Add row</button>
           <button onClick={() => on.replace(withColumn(table))}>Add column</button>
+          <ActionMenu label="Row and column" align="start" width={220} items={() => (stood ? itemsAt(Math.min(stood.row, table.rows.length - 1), Math.min(stood.column, table.rows[0]!.length - 1)) : [])}>
+            <Button kind="ghost" size="sm" disabled={!stood}>Row and column<Icon name="caretDown" /></Button>
+          </ActionMenu>
           <button onClick={() => on.remove(b.id)}>Remove table</button>
         </div>
       )}
@@ -335,6 +357,7 @@ function LinkField({ at, onApply, onClose }: LinkFieldProps) {
 }
 
 type Props = {
+  documentId?: RefObject<string | null | undefined>
   initial: Block[]
   incoming?: Block[] | undefined
   pressed?: RefObject<boolean> | undefined
@@ -351,7 +374,7 @@ type Props = {
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
+export function Editor({ documentId, initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -373,6 +396,16 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const fileInput = useRef<HTMLInputElement>(null)
   const pictureAt = useRef<string | null>(null)
   const pictures = usePictureUploads(() => latest.current.arrived())
+  const unkept = isUnkept(blocks, pictures.uploads)
+  useEffect(() => (unkept ? askBeforeClosing(() => true) : undefined), [unkept])
+  const missing = blocks.filter(isWaiting)
+  const picture = !missing.length ? null : missing.some(block => pictures.uploads[block.id]?.state === 'failed') ? 'failed' : 'uploading'
+  useLayoutEffect(() => {
+    if (!documentId || !picture) return undefined
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const release = holdEdits({ id: () => documentId.current, flush() {}, picture: picture === 'failed' ? null : promise })
+    return () => { release(); resolve() }
+  }, [documentId, picture])
   const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
   const commit = (next: EdBlock[], separate = false, from = blocks, composition: number | null = null) => {
     history.note(from, next, separate, composition)
@@ -449,13 +482,26 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     return blocks.map(b => (at && b.id === at.table ? withCell(b as EdBlock & Table, at.row, at.column, blockRuns(nb)) : b.id === id ? nb : b))
   }
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
+  const reshape = (table: EdBlock, row: number, column: number) => {
+    commit(blocks.map(b => (b.id === table.id ? table : b)), true)
+    focus(cellId(table.id, row, column), 'end')
+  }
   const editCode = (b: EdBlock, { text, start, end }: CodeEdit) => {
     const from = visible(text.slice(0, start)), to = visible(text.slice(0, end))
     if (text === (b.text || '')) return select(refs.current[b.id], from, to)
     commit(withField(b.id, { ...b, text }), true)
     focus(b.id, from, { end: to, reveal: start === end })
   }
-  const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
+  const remove = (id: string) => {
+    const i = idx(id)
+    const rest = blocks.filter(b => b.id !== id)
+    const next: EdBlock[] = rest.length ? rest : [newBlock()]
+    const writable = (b: EdBlock) => TEXTUAL.includes(b.type)
+    const near = (fits: (b: EdBlock) => boolean) => next.slice(i).find(fits) ?? next.slice(0, i).findLast(fits)
+    const to = near(writable) ?? near(b => b.type === 'table' && !b.chartKind)
+    commit(next)
+    if (to) focus(writable(to) ? to.id : cellId(to.id, 0, 0), next.indexOf(to) < i ? 'end' : 'start')
+  }
 
   const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && (onAskLegan || s.id !== 'legan') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
   const slashActive = slash ? Math.min(slash.i ?? 0, Math.max(0, slashItems.length - 1)) : 0
@@ -504,27 +550,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     made.forEach((block, n) => pictures.start(block.id, picked[n]!))
   }
 
-  const removePicture = (id: string) => {
-    const i = idx(id)
-    const near = blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type)) ?? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type))
-    remove(id)
-    if (near) focus(near.id, blocks.indexOf(near) > i ? 'start' : 'end')
-  }
-
   const leavePicture = (id: string, way: 'up' | 'down') => {
     const i = idx(id)
     const to = way === 'up' ? blocks.slice(0, i).findLast(b => TEXTUAL.includes(b.type)) : blocks.slice(i + 1).find(b => TEXTUAL.includes(b.type))
     if (to) placeCaret(refs.current[to.id], way === 'up' ? 'end' : 'start')
-  }
-
-  const historyKey = (e: KeyboardEvent): boolean => {
-    if (!(e.metaKey || e.ctrlKey) || e.altKey) return false
-    const key = e.key.toLowerCase()
-    const back = key === 'z' && !e.shiftKey
-    if (!back && !(key === 'z' && e.shiftKey) && !(key === 'y' && !e.shiftKey)) return false
-    e.preventDefault()
-    goBack(back ? 'undo' : 'redo')
-    return true
   }
 
   const convert = (b: EdBlock, to: Kind) => {
@@ -553,15 +582,59 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     setLink({ id: b.id, text: b.text ?? '', start, end, href: around?.[2] || '', rect: rangeOf(el, start, end).getBoundingClientRect() })
   }
 
-  const goBack = (way: 'undo' | 'redo') => {
+  const goBack = (way: HistoryStep) => {
     const to = history[way](blocks)
     if (!to) return
     lastRule.current = null
     setSlash(null)
     show(to.blocks)
     const at = to.id && refs.current[to.id] ? selectionIn(refs.current[to.id]) : null
-    if (to.id) focus(to.id, at ? at.end : 'end')
+    const table = to.blocks.find(b => b.id === to.id && b.rows && !b.chartKind)
+    if (!table) { if (to.id) focus(to.id, at ? at.end : 'end'); return }
+    const active = Object.keys(refs.current).find(id => refs.current[id] === document.activeElement) ?? ''
+    const cell = cellAt(active), inside = to.blocks.find(b => b.id === (cell?.table ?? active))
+    if (inside && (!cell || inside.rows?.[cell.row]?.[cell.column] !== undefined)) return
+    const { row, column } = cell?.table === table.id ? cell : { row: 0, column: 0 }
+    focus(cellId(table.id, Math.min(row, table.rows!.length - 1), Math.min(column, table.rows![0]!.length - 1)), 'end')
   }
+
+  const composing = useRef<EventTarget | null>(null)
+  const shortcut = useRef<HistoryStep | null>(null)
+  const takeStep = (way: HistoryStep, target: EventTarget | null) => {
+    const rule = lastRule.current
+    goBack(way)
+    if (way === 'undo' && rule && (rule.table ? rule.made === blocks : refs.current[rule.id] === target)) focus(rule.before.id, rule.caret)
+  }
+  const historyKey = (e: KeyboardEvent): boolean => {
+    composing.current = null
+    const action = historyAction(e.nativeEvent, true)
+    if (!action || action === 'cancel') return false
+    e.preventDefault()
+    shortcut.current = action
+    takeStep(action, e.currentTarget)
+    return true
+  }
+  useLayoutEffect(() => {
+    const editor = root.current
+    if (!editor || readOnly) return
+    const beforeInput = (event: InputEvent) => {
+      const field = event.target instanceof Element && event.target.matches('.ws-b[contenteditable], .ed-picture-words input')
+      const action = historyAction(event, field, composing.current === event.target, shortcut.current)
+      if (!action) return
+      event.preventDefault()
+      shortcut.current = null
+      if (action !== 'cancel') latest.current.takeStep(action, event.target)
+    }
+    const release = () => { shortcut.current = null }
+    editor.addEventListener('beforeinput', beforeInput)
+    window.addEventListener('keyup', release)
+    window.addEventListener('blur', release)
+    return () => {
+      editor.removeEventListener('beforeinput', beforeInput)
+      window.removeEventListener('keyup', release)
+      window.removeEventListener('blur', release)
+    }
+  }, [readOnly])
 
   const caret = useRef<{ id: string; sel: Sel } | null>(null)
   const place = (): { b: EdBlock; sel: Sel } | null => {
@@ -685,16 +758,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       if ((e.key === 'Enter' || e.key === 'Tab') && slashItems.length) { e.preventDefault(); pick(slashItems[slashActive], b); return }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setSlash(null); return }
     }
+    if (historyKey(e)) return
     const rule = lastRule.current
     if (!rule?.table && !['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) lastRule.current = null
     const mod = e.metaKey || e.ctrlKey
-    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && rule && (rule.table ? rule.made === blocks : rule.id === b.id)) {
-      e.preventDefault()
-      goBack('undo')
-      focus(rule.before.id, rule.caret)
-      return
-    }
-    if (historyKey(e)) return
     const code = b.type === 'code'
     const i = idx(b.id)
     const length = (b.text || '').length
@@ -715,6 +782,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     if (b.type === 'cell') {
       if (e.key === 'Enter') { e.preventDefault(); if (!mod) document.execCommand('insertLineBreak') }
+      if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const { table, row, column } = cellAt(b.id)!
+        e.preventDefault()
+        documentTableActions(blocks.find(x => x.id === table) as EdBlock & Table, reshape).moveRow(row - 1, row + (e.key === 'ArrowUp' ? -2 : 0), column)
+        return
+      }
       const step = { ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowRight: [0, 1] }[e.key]
       if (!step || !sel.collapsed || mod || e.shiftKey || e.altKey || sel.start !== (step[0]! + step[1]! < 0 ? 0 : length)) return
       const at = cellAt(b.id)!
@@ -811,8 +884,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       return
     }
     const html = e.clipboardData.getData('text/html')
+    const blocksIn = html ? htmlToBlocks(html) : []
+    const goesIn = (p: PastedBlock) => p.type !== 'picture' || (b.type !== 'cell' && takesPictures && (!isLocal(p.file) || available('localFiles')))
+    if (holdsOtherPictures(html) || !blocksIn.every(goesIn)) toast('Pictures were left out')
     if (b.type === 'cell') {
-      const blocksIn = html ? htmlToBlocks(html) : []
       const only = blocksIn.length === 1 ? blocksIn[0]! : null
       const grid = only?.type === 'table' ? cellsOf(only) : blocksIn.length ? null : tabbedCells(plain)
       if (grid && (grid.length > 1 || grid[0]!.length > 1)) {
@@ -830,14 +905,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       focus(b.id, sel.start + textOf(added).length)
       return
     }
-    let pasted = html ? htmlToBlocks(html) : []
+    let pasted = blocksIn
     if (!pasted.length) {
       if (!plain) return
       if (!plain.includes('\n') && !hasMarkdown(plain)) { document.execCommand('insertText', false, plain); return }
       pasted = markdownToBlocks(plain)
       if (!pasted.length) return
     }
-    pasted = pasted.filter(p => p.type !== 'picture' || (takesPictures && (!isLocal(p.file) || available('localFiles'))))
+    pasted = pasted.filter(goesIn)
     if (!pasted.length) return
     const left = sliceRuns(runs, 0, sel.start), right = sliceRuns(runs, sel.end)
     const made = pasted.map((p): EdBlock => {
@@ -904,27 +979,26 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   let count = 0
   const numbers = blocks.map(b => (count = nextNumber(count, b)))
   const firstEmpty = blocks.length === 1 && blocks[0]!.type === 'p' && !blocks[0]!.text
-  const latest = useRef<Handlers & PictureHandlers & { arrived: () => void }>(null!)
+  const latest = useRef<Handlers & PictureHandlers & { arrived: () => void; takeStep: typeof takeStep }>(null!)
   useLayoutEffect(() => {
-    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), remove, openPage: onOpenPage,
-      arrived, again: pictures.again, leave: leavePicture, back: historyKey,
+    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), reshape, remove, openPage: onOpenPage,
+      arrived, takeStep, again: pictures.again, leave: leavePicture, back: historyKey,
       words: (id, alt) => { const b = blocks.find(x => x.id === id); if (b) replace(id, { ...b, alt }) },
     }
   })
   const [on] = useState((): Handlers => ({
     input: (...args) => latest.current.input(...args),
     key: (...args) => latest.current.key(...args),
-    paste: (...args) => latest.current.paste(...args),
+    paste: (...args) => history.paste(() => latest.current.paste(...args)),
     blur: (...args) => latest.current.blur(...args),
     replace: b => latest.current.replace(b),
+    reshape: (...args) => latest.current.reshape(...args),
     remove: id => latest.current.remove(id),
     openPage: path => latest.current.openPage(path),
   }))
-  const picturing = useRef(removePicture)
-  useLayoutEffect(() => { picturing.current = removePicture })
   const [onPicture] = useState((): PictureHandlers => ({
     words: (...args) => latest.current.words(...args),
-    remove: id => picturing.current(id),
+    remove: id => latest.current.remove(id),
     leave: (...args) => latest.current.leave(...args),
     again: id => latest.current.again(id),
     back: e => { latest.current.back(e) },
@@ -968,7 +1042,9 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   return (
-    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onCompositionStart={() => { compositions.current += 1 }} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
+    <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick}
+      onCompositionStart={e => { compositions.current += 1; composing.current = e.target }} onCompositionEnd={() => { composing.current = null }}
+      onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}

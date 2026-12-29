@@ -31,6 +31,7 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/access
+  - app/src/lib/closing
   - app/src/lib/docs
   - app/src/lib/files
   - app/src/lib/remote
@@ -41,6 +42,7 @@ dependencies:
   - app/src/lib/waiting
   - app/src/shell
   - app/src/shell/wait
+  - app/src/pages/assist/kit
   - app/src/pages/workspace/kit
   - app/src/pages/web-access
 max_public_names: 39

@@ -380,6 +380,19 @@ function classStyles(html: string) {
   }
   return (names: string | undefined) => (names ?? '').split(/\s+/).map(name => styles.get(name) ?? '').join(';')
 }
+const DOT = 2
+const UNSEEN = /(?:^|[;\s])(?:display:\s*none|(?:width|height):\s*[0-2](?:\.\d+)?(?:px)?\s*(?:;|$))/i
+export function holdsOtherPictures(html: string) {
+  let skip = 0
+  for (const t of tokens(html)) {
+    if (t.text != null) continue
+    if (SKIP.has(t.tag)) { if (t.close) skip = Math.max(0, skip - 1); else if (!t.selfClosing) skip++; continue }
+    if (skip || t.close || t.tag !== 'img' || pictureIn(t)) continue
+    const dot = [t.attrs['width'], t.attrs['height']].some(side => side && Number.parseFloat(side) <= DOT)
+    if (!dot && !UNSEEN.test(t.attrs['style'] ?? '')) return true
+  }
+  return false
+}
 export function htmlToBlocks(html: string) {
   const out: PastedBlock[] = [], beside: PastedPicture[] = [], open = openTags<{ tag: string; marks: Marks; near: Near }>()
   let cur: (Kind & { runs: Run[] }) | null = null, skip = 0, table: { rows: Run[][][]; until: number[] } | null = null, cell: number | null = null, ended = ''

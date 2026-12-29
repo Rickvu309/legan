@@ -17,6 +17,7 @@ import { availableTeam } from '../../../lib/teamState.ts'
 import { available } from '../../../lib/available.ts'
 import { flushDocument, remote, same } from '../../../lib/remote/index.ts'
 import { holdEdits } from './openEdits.ts'
+import { leavesField } from './oneLineKeys.ts'
 import { Editor, newBlock } from './Editor.tsx'
 import { createLiveHeadings } from './liveHeadings.ts'
 import { DocRail, rememberPosition, restorePosition } from './DocViews.tsx'
@@ -643,7 +644,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
 
   const latest = useRef(flush)
   latest.current = flush
-  useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current(), left: () => refused.current ? [] : null }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, headings, addPage }
 }
@@ -937,7 +938,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   }
 
   const leaveField = (e: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !((e.target as HTMLElement).isContentEditable || (e.target as HTMLElement).matches('textarea, input'))) return
+    if (!leavesField(e) || !((e.target as HTMLElement).isContentEditable || (e.target as HTMLElement).matches('textarea, input'))) return
     e.preventDefault()
     ;(e.target as HTMLElement).blur()
   }
@@ -968,7 +969,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc!} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) flush() }}>
-              <Editor key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows} language={language}
+              <Editor documentId={idRef} key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows} language={language}
                 changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} controls={formatControls} />
             </div>
             {review.layer}

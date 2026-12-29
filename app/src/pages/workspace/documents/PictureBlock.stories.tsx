@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, screen, spyOn, userEvent, waitFor, within } from 'storybook/test'
 import type { Block, PictureBlock } from '../../../../../shared/index.ts'
+import { OverlayHost } from '../../../design-system/index.ts'
 import { reset } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
 import { ChangedText } from './ChangedText.tsx'
@@ -318,5 +319,53 @@ export const NotesHoldTogether: Story = {
     for (const button of buttons) await expect(button.getBoundingClientRect().top).toBeGreaterThanOrEqual(bottom)
     await check()
     narrow.style.width = '390px'
+  },
+}
+
+export const LeavingBeforeItIsKept: Story = {
+  name: 'Document picture, closing the page asks first while one is not kept yet',
+  args: { initial: [p('a', 'Sơ đồ phòng họp')] },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const asks = () => {
+      const close = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(close)
+      return close.defaultPrevented
+    }
+    await expect(asks(), 'nothing waits yet').toBe(false)
+    const upload = spyOn(URL, 'createObjectURL').mockImplementationOnce(() => { throw new Error('No connection') })
+    try {
+      await userEvent.upload(canvas.getByLabelText('Pictures'), fileOf('room.png'))
+      await expect(await canvas.findByRole('alert')).toHaveTextContent('Check your connection, then try again.')
+      await expect(asks(), 'the browser asks before the picture is lost').toBe(true)
+    } finally {
+      upload.mockRestore()
+    }
+    await userEvent.click(canvas.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(canvas.queryByRole('alert')).toBeNull())
+    await waitFor(() => expect(asks(), 'the picture is kept').toBe(false))
+  },
+}
+
+export const PastedFromOutside: Story = {
+  name: 'Document picture, one inside text pasted from another program is named as left out',
+  args: { initial: [p('a', '')] },
+  render: args => <OverlayHost><div style={{ width: 'min(640px, 90vw)', padding: 40 }}><Editor {...args} /></div></OverlayHost>,
+  play: async ({ canvasElement }) => {
+    const line = canvasElement.querySelector<HTMLElement>('[data-block="a"]')!
+    const paste = async (html: string, text: string) => {
+      const pasted = new DataTransfer()
+      pasted.setData('text/html', html)
+      pasted.setData('text/plain', text)
+      await fireEvent(line, new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pasted }))
+    }
+    line.focus()
+    await paste('<p>Biên bản họp</p><p>Phòng họp tầng 3</p>', 'Biên bản họp\nPhòng họp tầng 3')
+    await waitFor(() => expect(types()).toEqual(['p', 'p']))
+    await expect(screen.queryByText('Pictures were left out')).toBeNull()
+    await paste(`<p>Sơ đồ phòng họp</p><p><img src="${drawn(320, 200)}" width="320" height="200"></p><p>Bàn đặt gần cửa sổ.</p>`, 'Sơ đồ phòng họp\nBàn đặt gần cửa sổ.')
+    await waitFor(() => expect(screen.getByText('Pictures were left out')).toBeVisible())
+    await expect(canvasElement.querySelector('.ed-picture')).toBeNull()
+    await expect(canvasElement).toHaveTextContent('Bàn đặt gần cửa sổ.')
   },
 }

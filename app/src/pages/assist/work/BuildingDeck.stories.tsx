@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentRun, AgentSession, SessionActivity } from '../../../../../shared/index.ts'
+import { reduced } from '../../../design-system/index.ts'
 import { update } from '../../../lib/store.ts'
 import { scriptLive } from '../../../lib/remote/testing/liveScript.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
@@ -23,7 +24,9 @@ let failing = false
 const nineSlides = Array.from({ length: 9 }, (_, i) => ({ ...paintedSample.slides[i % paintedSample.slides.length]!, id: `slide-${i + 1}` }))
 
 const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: number; planned?: boolean; held?: number } = {}) => {
-  const session = 'story-' + name, run = 'run-' + name, id = 'deck-' + run
+  const session = 'story-' + name, run = 'run-' + name, id = had ? 'deck-before-' + name : 'deck-' + run
+  const earlier = run + '-earlier'
+  const next = run + '-next'
   const step = (n: number): SessionActivity => ({ id: `${run}:s${n}`, runId: run, at: ago(60 - n), type: 'action', action: { tool: 'mcp__legan__airdesign_execute', label: `Made slide ${n}`, detail: '', state: 'done' } })
   const prompt: SessionActivity = { id: run + '-ask', runId: run, at: ago(60), type: 'prompt', body: 'Make a short board deck from the Q3 files.' }
   const change = (fn: (session: AgentSession) => AgentSession) => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === session ? fn(x) : x)) }))
@@ -48,9 +51,18 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
     ask: () => end('waiting_input'),
     notSaved: () => end('done'),
     finish() {
-      addPaintedDeck(id, [paintedVersion(id, 1, { run })])
+      if (had) update(s => ({ documentVersions: [paintedVersion(id, 2, { run }), ...s.documentVersions ?? []] }))
+      else addPaintedDeck(id, [paintedVersion(id, 1, { run })])
       change(x => ({ ...x, document: id, documents: [id], runs: x.runs.map(r => { const { saving: _, ...rest } = r; return rest }) }))
     },
+    another() {
+      const action = step(1)
+      change(x => ({
+        ...x, runs: [...x.runs, { id: next, state: 'running', startedAt: ago(0), agent: 'claude' }],
+        activities: [...x.activities, { ...prompt, id: next + '-ask', runId: next, at: ago(0) }, { ...action, id: next + '-step', runId: next, at: ago(0) }],
+      }))
+    },
+    remove: () => update(s => ({ documents: s.documents.filter(d => d.id !== id) })),
     stop: () => end('stopped'),
     fail: (on: boolean) => { failing = on },
     lose: () => {
@@ -61,20 +73,21 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
       setup: () => {
         ready = held
         failing = false
-        if (had) addPaintedDeck(id)
+        if (had) addPaintedDeck(id, [paintedVersion(id, 1, { run: earlier })])
         scriptLive({ api: { runs: { events: async () => ({ events: [], lastSeq: 0 }) } } })
         update(s => ({
           remote: { status: 'live' },
           agentRuns: [{ id: run, session, state: 'running', agent: 'claude', events: 0, ...(had && { document: id }) } as AgentRun],
           agentSessions: [{
             id: session, issue: null, document: had ? id : null, ...(had && { documents: [id] }), project: 'q1-launch', title: 'Q3 board deck', creator: s.session.me, createdAt: ago(60), seenAt: ago(1),
-            agent: 'claude', sessionId: null, plan: null, folder: 'work-' + name, activities: [prompt, ...Array.from({ length: held }, (_, i) => step(i + 1))], runs: [{ id: run, state: 'running', startedAt: ago(60), agent: 'claude', model: 'sonnet' }],
+            agent: 'claude', sessionId: null, plan: null, folder: 'work-' + name, activities: [prompt, ...Array.from({ length: held }, (_, i) => step(i + 1))], runs: [...(had ? [{ id: earlier, state: 'done' as const, startedAt: ago(120), endedAt: ago(90), agent: 'claude' as const }] : []), { id: run, state: 'running', startedAt: ago(60), agent: 'claude', model: 'sonnet' }],
           } satisfies AgentSession, ...s.agentSessions],
         }))
       },
       beforeEach: () => {
         localStorage.removeItem('legan.split.work-session')
         const server = serve({
+          [`/decks/runs/${next}`]: () => ({ body: { ...paintedSample, slides: paintedSample.slides.slice(0, 1) } }),
           [`/decks/runs/${run}`]: () => (failing ? { status: 503, body: { error: { code: 'unavailable', message: 'Try again.' } } } : ready ? { body: { ...paintedSample, rev: ready, slides: planned ? (held ? nineSlides : paintedSample.slides).map((slide, i) => ({ ...slide, ready: i < ready })) : paintedSample.slides.slice(0, ready) } } : { status: 404 }),
           [`/documents/${id}/slides`]: () => ({ body: had ? { ...paintedSample, slides: paintedSample.slides.slice(0, had) } : paintedSample, wait: new Promise(done => setTimeout(done, 300)) }),
         })
@@ -237,6 +250,35 @@ export const PresentedFromChosenSlide: Story = {
   },
 }
 
+const deleted = deckRun('deck-deleted')
+
+export const Deleted: Story = {
+  ...deleted.story,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('button', { name: 'Chat details' })
+    deleted.show(2)
+    const pane = await paneOf(canvasElement)
+    await pane.findByText('Slide 2 of 2')
+    deleted.saving()
+    await pane.findByText('Saving the deck…')
+    deleted.finish()
+    await pane.findByRole('button', { name: 'Download' })
+    const reply = canvas.getByRole('textbox', { name: 'Reply' })
+    await userEvent.type(reply, 'Keep this')
+    deleted.remove()
+    await waitFor(() => expect(canvas.queryByRole('complementary', { name: 'Document pane' })).toBeNull())
+    await expect(canvas.getByRole('button', { name: 'Chat details' })).toHaveAttribute('aria-expanded', 'false')
+    await expect(canvas.queryByText('These slides weren’t saved. Check the chat.')).toBeNull()
+    await new Promise(requestAnimationFrame)
+    await expect(reply).toHaveFocus()
+    await expect(reply).toHaveValue('Keep this')
+    deleted.another()
+    const second = await paneOf(canvasElement)
+    await waitFor(() => expect(second.getByText('Slide 1 of 1')).toBeVisible())
+  },
+}
+
 const paused = (name: string, action: 'ask' | 'notSaved', note: string): Story => {
   const deck = deckRun(name)
   return {
@@ -246,9 +288,23 @@ const paused = (name: string, action: 'ask' | 'notSaved', note: string): Story =
       deck.show(2)
       const pane = await paneOf(canvasElement)
       await pane.findByText('Slide 2 of 2')
-      deck[action]()
-      await waitFor(() => expect(pane.getByText(note)).toBeVisible())
-      await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+      const strip = canvasElement.querySelector<HTMLElement>('.ds-working')!
+      const line = strip.querySelector('.ds-working-long')!.textContent
+      await expect(line).toBe('Legan is making this deck. 2 slides so far.')
+      const leaving: (string | null | undefined)[] = []
+      const watch = new MutationObserver(() => {
+        if (strip.isConnected && strip.hasAttribute('data-leaving')) leaving.push(strip.querySelector('.ds-working-long')?.textContent)
+      })
+      watch.observe(strip, { attributes: true, subtree: true, characterData: true, childList: true })
+      try {
+        deck[action]()
+        await waitFor(() => expect(pane.getByText(note)).toBeVisible())
+        await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+      } finally {
+        watch.disconnect()
+      }
+      await expect(leaving.length > 0).toBe(!reduced())
+      await expect(leaving.every(text => text === line)).toBe(true)
       await expect(pane.queryByLabelText('Legan is working on it')).toBeNull()
       await expect(pane.getByText('Slide 2 of 2')).toBeVisible()
     },
@@ -284,8 +340,15 @@ export const Changing: Story = {
     changing.show(4)
     await waitFor(() => expect(pane.getByText('Slide 1 of 4')).toBeVisible())
     await expect(pane.getByTitle('Legan is changing this deck. Slides update as it works.')).toBeInTheDocument()
-    changing.stop()
+    changing.saving()
+    await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-saving')).toBeInTheDocument())
     await waitFor(() => expect(pane.getByText('Slide 1 of 3')).toBeVisible())
+    await expect(canvasElement.querySelectorAll('.ses-doc.is-saving .ps')).toHaveLength(4)
+    changing.finish()
+    await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-saving')).toBeNull())
     await expect(pane.getByRole('button', { name: 'Ask Legan about slide 1' })).toBeVisible()
+    changing.remove()
+    await waitFor(() => expect(within(canvasElement).getByRole('button', { name: 'Chat details' })).toHaveAttribute('aria-expanded', 'false'))
+    await expect(within(canvasElement).queryByText('These slides weren’t saved. Check the chat.')).toBeNull()
   },
 }
