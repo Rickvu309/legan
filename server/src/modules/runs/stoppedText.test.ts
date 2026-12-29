@@ -475,4 +475,17 @@ for (const where of ['A', 'B']) {
     assert.ok(prompt.endsWith(`\n> ${change}\n${leave}\n\nThe new request:\nContinue\n\n${AGREED_UNKNOWN}`), prompt)
     assert.doesNotMatch(prompt, /do it now|Go ahead/)
   })
+
+  test(`a yes to a proposal leaves a cancelled request with an unusual line break undone on ${where}`, async () => {
+    const s = await conversation()
+    await s.begin()
+    const words = `${change}\u2028and Rule 4`
+    await s.stop(words)
+    s.runs.material(async (_tx, run) => (run.requestId === 'channels:inb_9' ? { text: PROPOSAL, given: [] } : null))
+    const computer = where === 'A' ? s.a : s.b
+    await s.send('Go ahead', { requestId: 'channels:inb_9', machineId: computer.machineId })
+    const { prompt } = await s.take(computer)
+    assert.ok(prompt.includes(`${leave}\n\nThe new request:\nGo ahead\n\n${PROPOSAL}`), prompt)
+    assert.doesNotMatch(prompt, /do it now/)
+  })
 }

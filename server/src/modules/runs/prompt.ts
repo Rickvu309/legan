@@ -238,7 +238,7 @@ export function withoutGoingOn(prompt: string, message: string): string {
     const parts = prompt.split(line)
     const at = parts.length - message.split(line).length
     const request = parts.slice(at).join(line)
-    if (at > 0 && /(^|\n)> .*$/.test(parts[at - 1] ?? '') && (request === message.trim() || request.includes(MARK))) return `${parts.slice(0, at).join(line)}\n${leaveLine(plural)}${NEW_REQUEST}${request}`
+    if (at > 0 && /(^|\n)> [^\n]*$/.test(parts[at - 1] ?? '') && (request === message.trim() || request.includes(MARK))) return `${parts.slice(0, at).join(line)}\n${leaveLine(plural)}${NEW_REQUEST}${request}`
   }
   return prompt
 }
