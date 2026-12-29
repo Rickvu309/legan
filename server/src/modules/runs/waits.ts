@@ -1,5 +1,5 @@
 import type { AgentId, ComputersPages, QueuedCause, SourceComputer, WorkKind } from '../../../../shared/index.ts'
-import { can, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, can, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { parseId } from '../../platform/index.ts'
 import { isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
@@ -30,6 +30,12 @@ export const waitsForClosed = (agent: string, kind: WorkKind): Said => ({
 export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} only with a ${listed(agent)?.planSignIn.label} for now.` : `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
 
 export const saysChoose = ({ agent, computer }: ToChoose, next = 'stop this work and send a new message'): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then ${next}.` })
+
+const isOneAgent = (names: string): boolean => AGENT_IDS.some(id => nameOf(id) === names)
+
+export const onlyWith = (names: string, work = 'This'): string => isOneAgent(names)
+  ? `${work} works with ${names} only. Choose ${names}, then send it again.`
+  : `${work} works only with ${names}. Choose one of them, then send it again.`
 
 export const isAddress = (source: string | null) => parseId('asrc', source?.split('/')[0] ?? '') !== null
 

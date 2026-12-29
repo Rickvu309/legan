@@ -7,7 +7,7 @@ import { modelName } from '../machines/index.ts'
 import { decide, mayUse, NEEDS, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
 import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
-import { AGENT_UNKNOWN, isAddress, notForBuilds, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
+import { AGENT_UNKNOWN, isAddress, notForBuilds, onlyWith, saysWaiting, waitsForAgent, type ToChoose } from './waits.ts'
 
 export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
@@ -96,8 +96,7 @@ function refusal(asked: Asked, { refused, waits, source = null, agent: named }: 
     if (why === 'only_its_own_account') return `An agent tests only with the ${nameOf(pickedAgent ?? settingFor(asked.kind, known.settings, asked.outside, known.ended).agent)} account of the computer that built the attempt. Sign in to it there, then try again.`
     if (why !== 'needs_claude') return REFUSED[why]
     if (asked.kind === 'test') return `Only ${namesOf('agentTests')} can test an attempt for now.${pickedAgent ? ` ${nameOf(pickedAgent)} can’t yet.` : ''}`
-    const names = namesOf(USES[asked.kind] ?? 'documents')
-    return `This works with ${names} only. Choose ${names}, then send it again.`
+    return onlyWith(namesOf(USES[asked.kind] ?? 'documents'))
   }
   if (refused !== 'cannot_start') return { reason: refused, text: textOf(refused), machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
   const own = known.computers.filter(c => mayUse(c, asked.starter))
