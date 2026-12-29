@@ -172,7 +172,7 @@ test('the way out is gone when the runner is killed', LINUX, async t => {
   await assert.rejects(asking(folder, 'example.com:443'))
 })
 
-test('Grok Build doesn’t start on a Mac yet, nor where no sandbox starts, and each says what to do', async t => {
+test('Grok Build doesn’t start on a Mac yet, nor where no sandbox starts, and each says what to do', async () => {
   const ready = async () => null
   assert.match((await grokWallProblem({ mac: true, sandboxState: ready })).error, /Mac yet\. Choose another agent/)
   assert.equal(await grokWallProblem({ mac: true, shownOnMac: true, sandboxState: ready }), null)
