@@ -4,7 +4,7 @@ import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
 import { AGENT_IDS } from '../agent/computer.ts'
-import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
+import { LOGIN, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi, refusedForNow } from './api.ts'
@@ -95,6 +95,10 @@ const SESSION_WITHIN_MS = 5000
 const COVERED_WITHIN_MS = 13_000
 const FREE_WITHIN_MS = 2000
 const leavePart = () => import('./leave.ts')
+
+function loginAddress({ pathname = '/', search = '' }: { pathname?: string, search?: string } = {}): string {
+  return pathname === '/' || pathname === LOGIN ? LOGIN : `${LOGIN}?next=${encodeURIComponent(pathname + search)}`
+}
 
 const pageApp = (): string => Object.entries(tagged().places).find(([, origin]) => origin === location.origin)?.[0] ?? ''
 
