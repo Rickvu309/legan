@@ -374,6 +374,20 @@ export const SettingsPageCantBeShown: Story = {
   },
 }
 
+export const FactoryPageCantBeShown: Story = {
+  name: 'A page of the Factory that can’t be shown leaves the sidebar of the Factory',
+  ...page('/factory/onboarding/settings/phases', { beforeEach: expectedErrors }),
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('heading', { name: 'Phases' })
+    update({ factoryPhases: UNREADABLE })
+    await expect(within(await c.findByRole('alert')).getByRole('heading', { name: 'This page can’t be shown' })).toBeVisible()
+    await userEvent.click(c.getByRole('link', { name: 'Labels' }))
+    await waitFor(() => expect(c.queryByRole('alert')).toBeNull())
+    await expect(getRoute().path).toBe('/factory/onboarding/settings/labels')
+  },
+}
+
 const brokenFrame = () => update(s => ({ settings: { ...s.settings, preferences: null as never } }))
 
 export const LeganCantBeShown: Story = {
