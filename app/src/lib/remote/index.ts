@@ -15,7 +15,7 @@ import type { Unsaved, createLeave } from './leave.ts'
 import type { TabChannel, TabLocks, Tabs } from './tabs.ts'
 import type { Handover } from './takeover.ts'
 import type { DraftStore } from './drafts.ts'
-import { lastSeq, snapshotCache } from './cache.ts'
+import { copyHeaders, lastCopy, snapshotCache } from './cache.ts'
 import { KEPT_PREFIX } from './stored.ts'
 import { EXIT, keysOf, LEADS_FOR_MS, LEFT_MARK, NEW_TAB, PLACE, clearSnapshots, isLeft, leadOf, markLeft, startUnmarked, unlessLeft } from './device.ts'
 import { browserStorage, draftedOn, flushDrafts, hasAside, keepDrafts, ownerOf, storedDrafts } from './drafts.ts'
@@ -162,10 +162,12 @@ let pageAccount: string | null = null
 const PAGE_ACCOUNT = 'x-legan-account'
 let pendingExit: (() => void) | null = null
 const PAGE_AGENTS = 'x-legan-agents'
+const COPY_AGENTS = 'x-legan-copy-agents'
 const knownAgents = AGENT_IDS.join()
 const naming = <R extends { ok: boolean }>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
   const headers = new Headers(init.headers)
   headers.set(PAGE_AGENTS, knownAgents)
+  if (headers.has('if-none-match')) headers.set(COPY_AGENTS, knownAgents)
   if (pageAccount) headers.set(PAGE_ACCOUNT, pageAccount)
   const pending = pageAccount ? pendingExit : null
   const reply = send(url, { ...init, headers })
@@ -229,9 +231,9 @@ export async function startRemote({
   const clear = (drafts: (part: typeof import('./leave.ts')) => unknown) => Promise.all([leavePart().then(drafts), clearSnapshots(indexedDB)]).catch(() => {})
   const askSession = () => fetch(`${base}/auth/session`, { headers: { 'x-legan-page-session': 'open' }, credentials: 'same-origin', cache: 'no-store' })
   const asked = askSession()
-  const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
-  const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
-  const snapshot: PrefetchedSnapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
+  const askSnapshot = (seq: number, closed: string[] = []) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: copyHeaders(seq, closed) } : { credentials: 'same-origin' })
+  const hinted = indexedDB?.open ? lastCopy(knownAgents, indexedDB) : null
+  const snapshot: PrefetchedSnapshot = hinted ? hinted.then(({ seq, closed }) => askSnapshot(seq, closed).then(res => ({ res, seq, closed }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
   snapshot.catch(() => {})
   let res: SyncResponse | null = null
   for (let attempt = 0; ; attempt++) {
@@ -324,7 +326,7 @@ export async function startRemote({
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
 
-  const copy = snapshotCache(account.id, indexedDB, left)
+  const copy = snapshotCache(account.id, knownAgents, indexedDB, left)
   let keeper: Keeper | null = null
   let keeping: Promise<unknown> | null = null
   const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {
