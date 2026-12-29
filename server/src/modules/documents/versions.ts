@@ -6,6 +6,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { DocumentBody, Slide } from './model.ts'
 
 export const VERSIONS_COLLECTION = 'documentVersions'
+export const PROPOSAL_SOURCE = { origin: 'server:documents', mutation: 'documents:proposal:', activity: 'act-proposal-', versions: VERSIONS_COLLECTION } as const
 export const SAVED_GROUP_MS: number = 10 * 60_000
 
 export type DocumentKind = 'document' | 'deck'
@@ -128,7 +129,7 @@ export type Versions = {
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
   origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null; usedWeb: boolean | null; rev: number | null } | null>
   unjudged(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<string[]>
-  webBehind(q: Queryable, accountId: AccountId, documents: ReadonlyMap<string, number>): Promise<boolean>
+  webBehind(q: Queryable, accountId: AccountId, documents: ReadonlyMap<string, number>, issues: readonly string[]): Promise<boolean>
   usedWeb(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<ReadonlyMap<string, boolean | null>>
 }
 
@@ -242,11 +243,21 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
       const { rows } = await q.query<{ id: string }>('select distinct document_id as id from documents_versions where account_id = $1 and document_id = any($2) and outside is null', [accountId, documentIds])
       return rows.map(row => row.id)
     },
-    async webBehind(q, accountId, documents) {
+    async webBehind(q, accountId, documents, issues) {
+      const proposals = await records.proposalVersions(accountId, issues, PROPOSAL_SOURCE, { tx: q })
+      if (!documents.size && !proposals.length) return false
       const { rows } = await q.query<{ marked: boolean }>(
-        `select exists(select 1 from documents_versions v join unnest($2::text[], $3::bigint[]) as d(id, rev) on v.document_id = d.id
-         where v.account_id = $1 and v.doc_rev <= d.rev and v.used_web and ${APPLIED}) as marked`,
-        [accountId, [...documents.keys()], [...documents.values()]],
+        `with proposals as (
+           select p.document, p.live, v.n, v.used_web from jsonb_to_recordset($4::jsonb) as p(document text, n int, live boolean)
+           left join documents_versions v on v.account_id = $1 and v.document_id = p.document and v.n = p.n
+         ), sources as (
+           select * from unnest($2::text[], $3::bigint[]) as d(id, rev)
+           union all select document, null from proposals where n is null and live
+         )
+         select exists(select 1 from proposals where used_web) or exists(
+           select 1 from documents_versions v join sources s on v.document_id = s.id
+           where v.account_id = $1 and (s.rev is null or v.doc_rev <= s.rev) and v.used_web and ${APPLIED}) as marked`,
+        [accountId, [...documents.keys()], [...documents.values()], JSON.stringify(proposals)],
       )
       return rows[0]?.marked === true
     },

@@ -30,11 +30,11 @@ export type Reader = {
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged' | 'usedWeb'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
+export type ReaderDeps = { db: Queryable; records: Pick<WorkspaceHandle, 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged' | 'usedWeb' | 'markedProposal'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
-type Opened = { text: string; outside: boolean; files: Named[]; hasAttached: boolean; runs?: string[]; given: string[]; document?: string }
+type Opened = { text: string; outside: boolean; files: Named[]; hasAttached: boolean; runs?: string[]; description?: boolean; given: string[]; document?: string }
 
 const filesOf = (given: readonly unknown[] | undefined): Named[] =>
   (given ?? []).flatMap(file => (typeof file === 'object' && file !== null && 'fileId' in file && typeof file.fileId === 'string' ? [{ id: file.fileId, name: 'name' in file ? safeTitle(String(file.name)) : '' }] : []))
@@ -102,6 +102,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
     const document = issue.document && !hidden.has(issue.document) ? [issue.document] : []
     const ran = shown.flatMap(comment => (isMadeFromOpen(comment) ? comment.run ?? [] : []))
     return {
+      description: !!issue.description?.trim(),
       runs: [...new Set([...ran, ...(end?.run ? [end.run] : [])])],
       given: [issue.id, ...document, ...shown.flatMap(comment => comment.document ?? []), ...(ran.length ? await work.givenTo(accountId, ran) : []), ...(end?.given ?? [])],
       outside: isOutside(issue) || comments.some(isOutside) || end?.outside === true,
@@ -173,7 +174,8 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
       const next = from + part.length
       const usedWeb = opened.document
         ? (await documents.usedWeb(accountId, [opened.document])).get(opened.document) === true
-        : !!opened.runs?.length && [...(await work.usedWeb(accountId, opened.runs as RunId[])).values()].includes(true)
+        : (file === null && opened.description && await documents.markedProposal(accountId, id)) ||
+          (!!opened.runs?.length && [...(await work.usedWeb(accountId, opened.runs as RunId[])).values()].includes(true))
       return { text: [isDamaged && '[A part of this file could not be read, so this text is not complete.]', mark(`${id}${file === null ? '' : ` ${file}`}`, part), next < words.length && `[Cut here, after ${next} of ${words.length} characters. Ask again with from ${next} for more.]`].filter(Boolean).join('\n'), outside, usedWeb, ownOnly: !outside && !opened.hasAttached, given: opened.given, ...(opened.document && { opened: [opened.document] }) }
     },
 

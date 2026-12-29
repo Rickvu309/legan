@@ -1131,7 +1131,7 @@ async function answersOf(q: Queryable, accountId: AccountId, order: string, pers
   })
 }
 
-export type WebBehind = (tx: Tx, accountId: AccountId, documents: ReadonlyMap<string, number>) => Promise<boolean>
+export type WebBehind = (tx: Tx, accountId: AccountId, documents: ReadonlyMap<string, number>, issues: readonly string[]) => Promise<boolean>
 export type PromptRulesRun = { readDocument?: (doc: { id: string; rev: number }) => void; retained?: { inputs: readonly RunFile[]; removed: readonly string[] }; runId: RunId; sessionId: string; requestId: string | null; issueId: string | null; documentId: string | null; projectId: string | null; sources: readonly string[]; given: readonly string[]; chosen: readonly string[]; factory: FactoryPlace | null; tool: RunTool | null; hasSources: boolean; message: string }
 export type Written = (tx: Tx, accountId: AccountId, runIds: readonly RunId[]) => Promise<string[]>
 export type Handed = (accountId: AccountId, runIds: readonly RunId[], tx: Queryable) => Promise<{ run: string; id: string }[]>
@@ -2454,7 +2454,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const asking = quotes.length > 0 && !plain ? { ...input, quoted: quotes } : input
       const said = await saidBefore(tx, accountId, asking, { without, groundless, clean: outsideRules.on ? clean : null, notes })
       const message = omitQuote ? withoutQuotes(input.message, said.quoted) : { text: input.message, quoted: said.quoted }
-      const shown = new Set<string>()
+      const shown = { documents: new Set<string>(), issues: new Set<string>() }
       const promptFor = async (session: string | null) => buildPrompt({
         shown,
         issue: context.issue,
@@ -2487,10 +2487,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       })
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
-      for (const record of read) if (record.collection === 'documents' && shown.has(record.id)) readDocument(record)
+      for (const record of read) if (record.collection === 'documents' && shown.documents.has(record.id)) readDocument(record)
       const quotedRuns = quotes.length ? from.flatMap(place => place.run ?? []) : []
       const results = inputs.filter(file => !file.document).map(file => file.fileId)
-      const fromWeb = earlier.some(run => run.marked) || (revisions.size && await rules.webBehind?.(tx, accountId, revisions)) || await markedResults(tx, accountId, quotedRuns, results)
+      const fromWeb = earlier.some(run => run.marked) || ((revisions.size || shown.issues.size) && await rules.webBehind?.(tx, accountId, revisions, [...shown.issues])) || await markedResults(tx, accountId, quotedRuns, results)
       return { asking, prompt, freshPrompt, snapshot: fromWeb ? true : null }
     }
     return { marked, reach, held, folder, inputs, note, added, without, noted, prompts, from, quotes }
@@ -3065,7 +3065,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (row.work) return null
     const run: ToolsRun = {
       async readDocument(id, rev) {
-        if (!row.used_web && await rules.webBehind?.(tx, row.account_id, new Map([[id, rev]]))) {
+        if (!row.used_web && await rules.webBehind?.(tx, row.account_id, new Map([[id, rev]]), [])) {
           row.used_web = true
           await tx.query('update runs_runs set used_web = true where id = $1', [row.id])
         }

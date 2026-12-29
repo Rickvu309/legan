@@ -48,6 +48,7 @@ export type DocumentsHandle = {
   markdown(accountId: AccountId, bodies: readonly Block[][]): Promise<string[]>
   dayFrom(read: (accountId: AccountId) => Promise<string>): void
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
+  markedProposal(accountId: AccountId, issue: string): Promise<boolean>
   usedWeb(accountId: AccountId, ids: readonly string[], options?: { tx?: Tx }): Promise<ReadonlyMap<string, boolean | null>>
   blocks(accountId: AccountId, markdown: string, previous: Block[], until?: number): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
@@ -160,7 +161,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults(engine.hasDraft)
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, usedWeb: (accountId, ids, { tx } = {}) => store.versions.usedWeb(tx ?? platform.db, accountId, ids), blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, markedProposal: (accountId, issue) => store.versions.webBehind(platform.db, accountId, new Map(), [issue]), usedWeb: (accountId, ids, { tx } = {}) => store.versions.usedWeb(tx ?? platform.db, accountId, ids), blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,

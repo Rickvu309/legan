@@ -16,7 +16,7 @@ export type PromptInput = {
   document: PromptDocument | null
   project: PromptProject | null
   sources: PromptSources
-  shown?: Set<string>
+  shown?: { documents: Set<string>; issues: Set<string> }
   inFolder?: ReadonlySet<string>
   leftOut?: number
   omitted?: boolean
@@ -174,7 +174,10 @@ function contextParts({ shown, issue, project, sources, inFolder, leftOut = 0, t
   const aboutText = about && unread(about) && [about.label, text(project?.description)].filter(Boolean).join('\n')
   const [toUse, items, ofProject] = [keep(documents), keep(issues), keep(notes)]
   const included = new Set(toUse.filter(unread).map(part => part.id))
-  for (const doc of sources.documents) if (included.has(doc.id) && doc.lines.some(line => line.trim())) shown?.add(doc.id)
+  for (const doc of sources.documents) if (included.has(doc.id) && doc.lines.some(line => line.trim())) shown?.documents.add(doc.id)
+  if (workText && issue?.description?.trim()) shown?.issues.add(issue.id)
+  const described = new Set(items.filter(unread).map(part => part.id))
+  for (const other of sources.issues) if (described.has(other.id) && other.description?.trim()) shown?.issues.add(other.id)
   return {
     versions: [work, about, ...toUse, ...items, ...ofProject].some(p => p && unread(p)),
     work: workText,

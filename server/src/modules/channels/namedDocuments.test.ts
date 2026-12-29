@@ -1004,7 +1004,7 @@ for (const item of [false, true]) test(`a short yes waits after ${item ? 'an ite
   c.platform.clock.advance(2000)
   const yes = await c.request('Yes, do exactly that.')
   assert.match(await yes.useStep(SHOP), /^REFUSED: The person’s short answer/)
-  await yes.done('Please write the whole request in one sentence.')
+  await yes.done('LEGAN_ASKS: Could you write the whole request in one sentence? Say what to do, and name the issue or document if there is one.')
   await c.settle()
   assert.equal((await c.work()).length, 0)
 })
@@ -1017,7 +1017,54 @@ test('a short yes waits when the run making the proposal reports web use', async
   c.platform.clock.advance(2000)
   const yes = await c.request('Yes, do exactly that.')
   assert.match(await yes.useStep(SHOP), /^REFUSED: The person’s short answer/)
-  await yes.done('Please write the whole request in one sentence.')
+  await yes.done('LEGAN_ASKS: Could you write the whole request in one sentence? Say what to do, and name the issue or document if there is one.')
   await c.settle()
   assert.equal((await c.work()).length, 0)
+})
+
+async function acceptedItem(t: TestContext) {
+  const c = await shop(t)
+  await c.put('teams', 'shop', { name: 'Shop', key: 'SHOP', joined: true, defaultStatus: 'todo' })
+  await c.put('issues', 'SHOP-1', { team: 'shop', status: 'todo' }, 'patch')
+  await c.runs.start(c.accountId, { sessionId: 'ses-record', startedBy: c.accountId, agent: 'claude', message: 'Record the meeting.', issueId: 'SHOP-1', tool: { id: 'meeting-record' } })
+  const { run } = await c.started()
+  const files = [await c.computer.upload(run, 'report.md', '# Record\n\nCount the chairs.\n'), await c.computer.upload(run, 'checks.json', JSON.stringify({ checks: [], issues: [{ title: 'Chairs', description: 'Count the chairs.' }] }))]
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'Done.', files, usedWeb: true }])).status, 200)
+  await c.settle()
+  const id = 'doc-' + run.id
+  const response = await c.app.request('/api/documents/' + id + '/versions/1/proposals/p1', { method: 'POST', headers: { ...c.headers, 'content-type': 'application/json' }, body: JSON.stringify({ decision: 'accept', person: 'mv' }) })
+  assert.equal(response.status, 200, await response.clone().text())
+  const activity = (await c.records.list(c.accountId, 'activity', { issue: 'SHOP-2' })).find(row => row.id.startsWith('act-proposal-'))
+  assert.ok(activity)
+  await c.put('activity', activity.id, {}, 'delete')
+  await c.put('issues', 'SHOP-2', { description: 'Count every chair.' }, 'patch')
+  const readItem = async (sessionId: string, own = false) => {
+    const work = await c.runs.start(c.accountId, { sessionId, startedBy: c.accountId, agent: 'claude', message: 'Summarize', ...(own ? { issueId: 'SHOP-2' } : { sources: ['SHOP-2'] }) })
+    const { run: current } = await c.started()
+    assert.match(current.prompt, /Count every chair/)
+    assert.equal((await c.computer.events(current, [{ seq: 1, type: 'done', text: 'Count all.', usedWeb: false }])).status, 200)
+    await c.settle()
+    return (await c.runs.usedWeb(c.accountId, [work.id])).get(work.id)
+  }
+  return { ...c, readItem }
+}
+
+test('a short yes waits after Legan reads the description from a marked proposal', async t => {
+  const c = await acceptedItem(t)
+  const turn = await c.request('What would you change?')
+  assert.match(await turn.use('read_work', { id: 'SHOP-2' }), /Count every chair/)
+  await turn.done('LEGAN_ASKS: Shall I cut Rule 3 from Shop rules?')
+  await c.settle()
+  c.platform.clock.advance(2000)
+  const yes = await c.request('Yes, do exactly that.')
+  assert.match(await yes.useStep(SHOP), /^REFUSED: The person’s short answer/)
+  await yes.done('LEGAN_ASKS: Could you write the whole request in one sentence? Say what to do, and name the issue or document if there is one.')
+  await c.settle()
+  assert.equal((await c.work()).length, 0)
+})
+
+test('work keeps the mark of the proposal that supplied an item description', async t => {
+  const c = await acceptedItem(t)
+  assert.equal(await c.readItem('ses-own', true), true)
+  assert.equal(await c.readItem('ses-source'), true)
 })
