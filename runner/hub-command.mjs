@@ -487,6 +487,11 @@ export async function hubCommand(home, argv, print, options = {}) {
     return null
   }
 
+  const callerNamed = name => one => [one.name, one.computer].some(own => own?.toLowerCase() === name.toLowerCase())
+  const endedWithLimits = named => {
+    const limited = new Set(store.limits().filter(({ limit: one }) => one).map(({ guest }) => guest))
+    return store.guests().filter(one => one.left && named(one) && limited.has(one.id))
+  }
   const takenNames = () => [...everyone(), ...openInvitations(store)].flatMap(({ name, computer }) => [name, computer ?? name])
 
   const costs = name => `You can read every prompt they send through it, and you pay for what they use. Tell ${name} so.`
@@ -577,9 +582,21 @@ export async function hubCommand(home, argv, print, options = {}) {
       choices()
       return 1
     }
+    const forgetCommand = (name, callers, current) => {
+      const entry = /^[\w.-]+$/.test(name) ? name : `'${name.replaceAll("'", `'\\''`)}'`
+      const matches = callerNamed(name)
+      const others = callers.some(one => one !== current && matches(one)) || openInvitations(store).some(matches) || endedWithLimits(matches).length > 0
+      return { run: command(`forget ${entry}`), others }
+    }
     const check = () => {
       if (person) readPerson(person, takenNames())
-      if (everyone().some(caller => caller.device.id === device.id)) throw new Error(`${device.name} can already use this hub. For a new key, run ${command(`forget ${device.name}`)} first.`)
+      const callers = everyone()
+      const current = callers.find(caller => caller.device.id === device.id)
+      if (!current) return callers
+      const already = `${device.name} can already use this hub.`
+      const { run, others } = forgetCommand(current.name, callers, current)
+      if (others) throw new Error(`${already} For a new key, its old one must end first, but ${run} would also end others with that name. See them with ${command('list')}.`)
+      throw new Error(`${already} For a new key, run ${run} first.`)
     }
     check()
     const known = await asked(() => network.whois(device.addresses[0]))
@@ -588,8 +605,9 @@ export async function hubCommand(home, argv, print, options = {}) {
     if (!live) return 1
     const { key, hash } = newKey()
     const caller = { id: randomUUID(), name: person ?? device.name, hash, device: { id: device.id, user: device.user }, addedAt: new Date().toISOString() }
+    let ending
     const add = one => list => {
-      check()
+      ending = forgetCommand(device.name, check())
       return [...list, one]
     }
     if (person) store.changeGuests(add({ ...caller, computer: device.name, by: 'command' }))
@@ -599,12 +617,15 @@ export async function hubCommand(home, argv, print, options = {}) {
     print(`  ${key}`)
     print(`The address of the hub is http://${live.address}.`)
     print(`Give the key and the address to ${person ? 'the tool' : 'Claude Code or Codex'} on ${device.name}. The steps: ${GUIDE}`)
-    print(`The key works only from ${device.name}. To end it, run: ${command(`forget ${device.name}`)}`)
+    const from = `The key works only from ${device.name}.`
+    print(ending.others
+      ? `${from} ${ending.run} would end it, but also others with that name. See them with ${command('list')}.`
+      : `${from} To end it, run: ${ending.run}`)
     return 0
   }
 
   async function limit({ name, set, none }) {
-    const named = one => [one.name, one.computer].some(own => own?.toLowerCase() === name.toLowerCase())
+    const named = callerNamed(name)
     const people = guests()
     const person = people.find(named)
     if (!person) {
@@ -645,17 +666,14 @@ export async function hubCommand(home, argv, print, options = {}) {
         return otherwise
       }
     }
-    const named = one => [one.name, one.computer].some(own => own?.toLowerCase() === name.toLowerCase())
+    const named = callerNamed(name)
     const allowed = trying(store.callers)
     const [byPress, byCodes] = [trying(joined), trying(guests)]
     const callers = [...allowed, ...byPress, ...byCodes]
     const found = callers.filter(named)
     const open = trying(() => openInvitations(store).filter(named))
     const left = byCodes.filter(named)
-    const ended = trying(() => {
-      const limited = new Set(store.limits().filter(({ limit: one }) => one).map(({ guest }) => guest))
-      return store.guests().filter(one => one.left && named(one) && limited.has(one.id))
-    })
+    const ended = trying(() => endedWithLimits(named))
     const codes = [...open.map(({ id }) => id), ...left.flatMap(({ invite }) => invite ?? [])]
     const marks = [...[...byPress.filter(named), ...left, ...ended].map(({ id }) => id), ...codes]
     const byName = allowed.filter(named).map(({ id }) => id)

@@ -949,6 +949,71 @@ test('a hub that is told to stop while it moves stays off', POSIX, async t => {
   }
 })
 
+test('allow names the joined computer in the command to end its key', POSIX, async t => {
+  const caller = (id, name) => ({ id, name, hash: newKey().hash, device: { id, user: '1' }, addedAt: new Date().toISOString() })
+  const laptop = caller('n2', 'Studio')
+  for (const others of [[], [caller('n1', 'Laptop')], [caller('n1', 'studio')]]) {
+    const here = await desk(t)
+    here.store.saveJoined([laptop, ...others])
+    const { code, said } = await here.run(['allow', 'laptop'])
+    assert.equal(code, 1)
+    if (others[0]?.name === 'studio') {
+      assert.equal(said.trim(), 'laptop can already use this hub. For a new key, its old one must end first, but legan hub forget Studio would also end others with that name. See them with legan hub list.')
+      continue
+    }
+    const command = said.match(/hub (forget .+) first\./)?.[1]
+    assert.ok(command)
+    assert.equal((await here.run(command.split(' '))).code, 0)
+    assert.deepEqual(here.store.forgotten(), ['n2'])
+  }
+})
+
+function shellWords(here, command) {
+  const words = spawnSync('sh', ['-c', `printf '%s\\0' ${command}`], { cwd: here.dir, encoding: 'utf8' })
+  assert.equal(words.status, 0, words.stderr)
+  return words.stdout.split('\0').slice(0, -1)
+}
+
+test('forget keeps a quoted computer name together as one argument', POSIX, async t => {
+  const here = await desk(t)
+  const name = "a'; echo x"
+  here.store.saveJoined([name, 'a'].map((label, i) => ({
+    id: `join-${i}`, name: label, hash: newKey().hash, device: { id: i ? 'n1' : 'n2', user: '1' }, addedAt: new Date().toISOString(),
+  })))
+  const { code, said } = await here.run(['allow', 'laptop'])
+  assert.equal(code, 1)
+  const command = said.match(/hub (forget .+) first\./)?.[1]
+  assert.ok(command)
+  const args = shellWords(here, command)
+  assert.deepEqual(args, ['forget', name])
+  assert.equal((await here.run(args)).code, 0)
+  assert.deepEqual(here.store.forgotten(), ['join-0'])
+})
+
+test('allow warns when ending the new key would also cancel an invitation', POSIX, async t => {
+  const here = await desk(t)
+  assert.equal((await here.run(['on'])).code, 0)
+  assert.equal((await here.run(['invite', 'Laptop'], answers('An'))).code, 0)
+  const { code, said } = await here.run(['allow', 'laptop'])
+  assert.equal(code, 0)
+  assert.equal(said.trim().split('\n').at(-1), 'The key works only from laptop. legan hub forget laptop would end it, but also others with that name. See them with legan hub list.')
+})
+
+test('allow gives the command to end a teammate’s key by the quoted device name', POSIX, async t => {
+  const tailscale = status()
+  const name = "An's phone"
+  Object.assign(tailscale.Peer.phone, { DNSName: '', HostName: name })
+  const here = await desk(t, { tailscale })
+  assert.equal((await here.run(['on'])).code, 0)
+  const { code, said } = await here.run(['allow', name, '--for', 'An'])
+  assert.equal(code, 0)
+  const command = said.match(/To end it, run: .*hub (forget .+)/)?.[1]
+  assert.ok(command)
+  const args = shellWords(here, command)
+  assert.deepEqual(args, ['forget', name])
+  assert.equal((await here.run(args)).code, 0)
+})
+
 test('allow offers only the person’s own devices, and says why another can’t be allowed', POSIX, async t => {
   const here = await desk(t)
   assert.match((await here.run(['allow', 'laptop'])).said, /isn’t running. Turn it on/)
