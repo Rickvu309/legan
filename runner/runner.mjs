@@ -12,7 +12,7 @@ import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatF
 import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, copyDraft, forgetCheck, holds, inOrder, inside, promised, validFolder, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
-import { removeUnused } from './grok-home.mjs'
+import { clearLeft, removeUnused } from './grok-home.mjs'
 import { isBusy } from './in-use.mjs'
 import { createVisit } from './hub-guest.mjs'
 import { createHubJoin } from './hub-join.mjs'
@@ -784,7 +784,7 @@ export function createRunner({
         if (!going()) return drop()
       }
       const start = outer?.start ?? { file: commands[run.agent], args: given, cwd: run.cwd, env }
-      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
+      launched = startKept(start.file, start.args, { cwd: start.cwd, stopSignal: stopSignal ?? 'SIGTERM', graceMs: killGraceMs, onKept(record) { source?.usedBy(record.child.pid); keptBy(run)(record); began.resolve() }, env: start.env, ...(reach.clears && { clears: reach.clears }), ...(useOf && !source && { use: useOf('run', useWaitMs) }) })
     } catch (error) {
       void drop()
       return dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
@@ -1303,6 +1303,7 @@ export function createRunner({
   async function tidyTalks() {
     if (lifetime.signal.aborted) return
     try {
+      await clearLeft()
       await removeUnused({ busy: () => [...runs.values(), ...saving].flatMap(run => [run.sessionId, run.resumeSessionId]) })
       toldOfTalks = false
     } catch (error) {

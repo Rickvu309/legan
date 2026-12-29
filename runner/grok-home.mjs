@@ -4,7 +4,9 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fence } from './grok-fence.mjs'
+import { grokUse } from './grok-account.mjs'
 import { allowVersion, refuseOld } from './grok-versions.mjs'
+import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
 import { resolveCommand } from './launch.mjs'
 import { closedPlaces, folderProblem, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
 
@@ -14,6 +16,7 @@ const LOOK_MS = 20000
 const SHELL = '/bin/sh'
 const HOOK_FILE = 'legan.json'
 const RECORDS = 'sessions'
+const OTHERS_END_MS = 60 * 1000
 const MODEL_NAME = /^(?=.{1,100}$)[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i
 const OF_THE_RUNNER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 export const UNUSED_DAYS = 30
@@ -56,9 +59,10 @@ function removeLeft(runs) {
   }
 }
 
+const cleared = home => ({ folder: home, keeps: [RECORDS] })
+
 function clear(home) {
-  const kept = readdirSync(home).filter(name => name !== RECORDS)
-  for (const name of kept) remove(join(home, name))
+  clearAllBut(cleared(home))
   if (!existsSync(join(home, RECORDS))) remove(home)
 }
 
@@ -122,6 +126,22 @@ export async function removeUnused({ busy = () => [], now = Date.now() } = {}) {
   }
 }
 
+export async function clearLeft() {
+  const [conversations, runs] = ['conversations', 'runs'].map(name => join(grokHome(), name))
+  if (![conversations, runs].some(isOwnFolder)) return
+  const [use, mark] = [grokUse('check', OTHERS_END_MS), randomUUID()]
+  if (await takeUse(use, mark)) return
+  try {
+    if (isOwnFolder(runs)) removeLeft(runs)
+    for (const name of isOwnFolder(conversations) ? readdirSync(conversations) : []) {
+      const home = join(conversations, name)
+      if (!OF_THE_RUNNER.test(name) || running.has(name) || !isOwnFolder(home)) continue
+      clear(home)
+      if (!existsSync(home)) rmSync(join(grokHome(), 'used', name), { force: true })
+    }
+  } finally { dropUse(use, mark) }
+}
+
 function makeHome(conversation, limits, model) {
   const all = folderAt(grokHome())
   const runs = folderAt(join(all, 'runs'))
@@ -133,7 +153,7 @@ function makeHome(conversation, limits, model) {
   const put = (name, text) => writeFileSync(join(home, name), text, { mode: 0o600, flag: 'wx' })
   const empty = conversation === undefined ? remove : clear
   const mine = JSON.stringify(limits)
-  const isMine = () => { try { return readFileSync(join(home, 'limits.json'), 'utf8') === mine } catch { return false } }
+  const isMine = () => { try { return readFileSync(join(home, 'limits.json'), 'utf8') === mine } catch (error) { return error.code === 'ENOENT' } }
   const guard = { type: 'command', command: SHELL, args: ['-c', ONLY_AN_ANSWER, 'sh', process.execPath, GUARD, join(home, 'limits.json')], timeout: GUARD_MS / 1000, failClosed: true }
   put('limits.json', mine)
   put('config.toml', model ? `${CONFIG}[model."${model}"]\nmodel = "${model}"\n` : CONFIG)
@@ -218,7 +238,7 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
     if (othersControl(inspected, home)) throw problem('Another program or a company setting on this computer also controls the steps of Grok Build, so Legan can’t keep it in the folder of its work. The work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
     if (!version || !guardInForce(inspected, home)) throw problem('The settings of Grok Build on this computer, or of your company, don’t let Legan add its check, so the work didn’t start. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
     await allowVersion(version, { command, record: join(grokHome(), 'checked.json'), checking, prove, signal })
-    return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close }
+    return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close, clears: cleared(home) }
   } catch (error) {
     close()
     throw error

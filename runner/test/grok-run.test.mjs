@@ -144,15 +144,17 @@ test('a stop ends the program and is reported as stopped after it has closed, al
   }
 })
 
+const besideTalks = () => readdirSync(join(grokHome(), 'conversations')).flatMap(id => readdirSync(join(grokHome(), 'conversations', id))).filter(name => name !== 'sessions')
+
 function programs(t, { home, commands }) {
   return () => {
-    const child = spawn(process.execPath, [fileURLToPath(new URL('../cli.mjs', import.meta.url)), 'start'], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex, LEGAN_GROK: commands.grok }, stdio: 'ignore' })
+    const child = spawn(process.execPath, [fileURLToPath(new URL('./grok-starter.mjs', import.meta.url))], { env: { ...process.env, LEGAN_TAILSCALE: NO_TAILSCALE, LEGAN_HOME: home.home, LEGAN_CLAUDE: commands.claude, LEGAN_CODEX: commands.codex, LEGAN_GROK: commands.grok }, stdio: 'ignore' })
     t.after(() => child.kill('SIGKILL'))
     return child
   }
 }
 
-test('a run whose runner and keeper are both killed is ended by the next runner before anything is said or started', UNIX, async t => {
+test('a run whose runner and keeper are both killed is ended by the next runner before anything is said or started, and only its conversation stays', UNIX, async t => {
   const ctx = await withGrok(t)
   const { dir, home, backend } = ctx
   const cli = programs(t, ctx)
@@ -169,12 +171,14 @@ test('a run whose runner and keeper are both killed is ended by the next runner 
   process.kill(keeper, 'SIGKILL')
   await eventually(() => !alive(keeper), 'the keeper to end')
   assert.ok(alive(pid), 'the program is still there')
+  assert.ok(besideTalks().includes('experiments_remote.json'))
   cli()
   await backend.settled(run.id)
   assert.deepEqual([backend.events(run.id).at(-1).reason, alive(pid), calls(dir, 'grok').length], ['runner_restarted', false, 1])
+  await eventually(() => !besideTalks().length, 'the next runner to leave only the conversation')
 })
 
-test('a run whose runner is killed ends with it, is reported and not started again, and its conversation goes on afterwards', UNIX, async t => {
+test('a run whose runner is killed ends with it and leaves only its conversation, which goes on afterwards, and is reported and not started again', UNIX, async t => {
   const ctx = await withGrok(t)
   const { dir, home, backend } = ctx
   const cli = programs(t, ctx)
@@ -186,6 +190,7 @@ test('a run whose runner is killed ends with it, is reported and not started aga
   first.kill('SIGKILL')
   await once(first, 'exit')
   await eventually(() => !alive(pid), 'the program to end with its runner')
+  await eventually(() => !besideTalks().length, 'the keeper to leave only the conversation')
   cli()
   await backend.settled(run.id)
   const events = backend.events(run.id)

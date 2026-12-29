@@ -5,7 +5,9 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { UNUSED_DAYS, openGrokHome, removeUnused } from '../grok-home.mjs'
+import { bootOf, startOf } from '../family.mjs'
+import { grokUse } from '../grok-account.mjs'
+import { UNUSED_DAYS, clearLeft, openGrokHome, removeUnused } from '../grok-home.mjs'
 import { fakeAgent } from './fake-agents.mjs'
 import { withEnv } from './harness.mjs'
 
@@ -155,4 +157,30 @@ test('nothing goes when a folder on the way is a link or is not there', UNIX, as
     renameSync(at(`apart/${folder}`), at(`legan/grok/${folder}`))
     assert.equal(readFileSync(at(`legan/grok/conversations/${id}/sessions/history`), 'utf8'), id, folder)
   }
+})
+
+test('what an ended runner left beside its conversations goes, but nothing while a living program may use it', UNIX, async t => {
+  const { at, open, kept, talk, stays } = computer(t)
+  const ids = [await talk(), await talk(), randomUUID()]
+  const [, , empty] = ids
+  for (const id of ids) {
+    mkdirSync(join(kept(id), 'logs'), { recursive: true })
+    writeFileSync(join(kept(id), 'logs/unified.jsonl'), 'made-up-user')
+  }
+  const chat = at(`legan/grok/runs/999999999-${randomUUID()}`)
+  mkdirSync(join(chat, 'logs'), { recursive: true })
+  const { folder } = grokUse()
+  mkdirSync(folder, { recursive: true })
+  const note = join(folder, randomUUID())
+  writeFileSync(note, JSON.stringify({ kind: 'run', pid: process.pid, started: startOf(process.pid), boot: bootOf() }))
+  await clearLeft()
+  assert.deepEqual([...ids.map(id => existsSync(join(kept(id), 'logs'))), existsSync(chat)], [true, true, true, true])
+  rmSync(note)
+  const { close } = await open(ids[1])
+  await clearLeft()
+  assert.deepEqual(readdirSync(kept(ids[0])), ['sessions'])
+  assert.ok(existsSync(join(kept(ids[1]), 'limits.json')))
+  assert.deepEqual([existsSync(kept(empty)), existsSync(chat), readdirSync(folder)], [false, false, []])
+  close()
+  assert.deepEqual([readdirSync(kept(ids[1])), stays(ids.slice(0, 2))], [['sessions'], [true, true]])
 })

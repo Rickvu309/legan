@@ -15,6 +15,6 @@ export const grokChatArgs = ({ newSession, model, tools }) => [
 ]
 
 export async function grokChatReach({ command, cwd, model, tools, signal }) {
-  const { env, close, args: _fence, ...place } = await openGrokHome({ command, cwd, model, closed: true, tools: given(tools), signal })
-  return { newSession: randomUUID(), env, close, place }
+  const { env, close, clears, args: _fence, ...place } = await openGrokHome({ command, cwd, model, closed: true, tools: given(tools), signal })
+  return { newSession: randomUUID(), env, close, clears, place }
 }
