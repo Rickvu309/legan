@@ -1529,7 +1529,7 @@ async function launch() {
       state.waiters.clear()
     }
     if (m.method === 'Fetch.requestPaused') state.fonts.hold(m.params.requestId)
-    if (m.method === 'Page.lifecycleEvent' && m.params.name === 'firstContentfulPaint' && m.params.frameId === state.page) state.fonts.shown()
+    if (m.method === 'Page.lifecycleEvent' && m.params.name === 'firstContentfulPaint' && m.params.frameId === state.page) state.fonts.shown(m.params.loaderId)
     if (m.method === 'Runtime.exceptionThrown') state.errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') state.errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
     if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') state.errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
@@ -1552,23 +1552,25 @@ async function launch() {
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
     const tabSend = (method, params = {}) => send(method, params, sessionId)
     const fonts = {
-      painted: false,
+      load: null,
+      painted: new Set(),
       held: new Map(),
       hold(requestId) {
         fonts.held.set(requestId, setTimeout(fonts.go, PAINT_TIMEOUT, requestId))
-        if (fonts.painted) fonts.release()
+        fonts.release()
       },
       go(requestId) {
         clearTimeout(fonts.held.get(requestId))
         fonts.held.delete(requestId)
         tabSend('Fetch.continueRequest', { requestId }).catch(() => {})
       },
-      shown() {
-        tabSend('Runtime.evaluate', { expression: PAINTED, awaitPromise: true }).catch(() => {}).then(fonts.release)
+      async shown(load) {
+        const seen = await tabSend('Runtime.evaluate', { expression: PAINTED, awaitPromise: true }).then(() => true, () => false)
+        if (seen) fonts.painted.add(load)
+        fonts.release()
       },
       release() {
-        fonts.painted = true
-        for (const requestId of fonts.held.keys()) fonts.go(requestId)
+        if (fonts.painted.has(fonts.load)) for (const requestId of fonts.held.keys()) fonts.go(requestId)
       },
     }
     const state = { errors: [], waiters: new Set(), fonts, page: targetId }
@@ -1610,10 +1612,11 @@ async function launch() {
       async open(url, { width, height }, features = []) {
         await tabSend('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
         await tabSend('Emulation.setEmulatedMedia', { features })
-        fonts.painted = false
+        fonts.load = null
         const loaded = waitForLoad(url)
         try {
-          await tabSend('Page.navigate', { url })
+          fonts.load = (await tabSend('Page.navigate', { url })).loaderId
+          fonts.release()
         } catch (error) {
           loaded.cancel()
           throw error
@@ -1650,7 +1653,7 @@ async function launch() {
       async holdFonts(on) {
         await tabSend('Page.setLifecycleEventsEnabled', { enabled: on })
         if (on) return tabSend('Fetch.enable', { patterns: [{ urlPattern: '*.woff2' }] })
-        fonts.release()
+        for (const requestId of fonts.held.keys()) fonts.go(requestId)
         await tabSend('Fetch.disable')
       },
       takeErrors: () => [...new Set(state.errors.splice(0))],
