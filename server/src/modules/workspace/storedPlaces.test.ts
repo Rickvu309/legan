@@ -31,8 +31,25 @@ async function setup(t: TestContext) {
     ['put', 'documents', 'closed', { owner: 'mv', visibility: 'Restricted' }],
   )
   const beside = async (issue: string, ...documents: string[]) => [...await db.tx(tx => records.openBeside(tx, owner, issue, documents))].toSorted()
-  return { db, records, owner, member, together, write, beside }
+  const keepsPlace = async (place: Record<string, unknown>, ids: string[], project: string | null = null) => {
+    const made = await db.tx(tx => records.madeFor(tx, { workspace: owner, person: member }, place, async () => ({ ids, project })))
+    assert.ok(made && made !== 'erased')
+    assert.equal(made.owner, member)
+    return made.keepsPlace
+  }
+  return { db, records, owner, member, together, write, beside, keepsPlace }
 }
+
+test('a document made from a project everybody reads keeps its place, also when a file of the project has text', async t => {
+  const { together, write, keepsPlace } = await setup(t)
+  await together()
+  await write(['put', 'projects', 'plans', { name: 'Plans', team: 'open', members: ['mv'], files: [{ id: 'one', name: 'plan.txt', text: 'The plan', excerpt: 'The' }] }])
+  const place = { visibility: 'Studio', team: 'open', project: 'plans' }
+  assert.equal(await keepsPlace(place, ['shared'], 'plans'), true)
+  assert.equal(await keepsPlace(place, ['shared', 'closed'], 'plans'), false)
+  assert.equal(await keepsPlace(place, ['shared'], 'nowhere'), false)
+  assert.equal(await keepsPlace({ visibility: 'Only you' }, ['shared'], 'plans'), true)
+})
 
 test('beside a work item or a document that is not there, no document is open', async t => {
   const { together, write, beside } = await setup(t)

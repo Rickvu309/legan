@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from 'node:util'
 import type { Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
@@ -161,7 +160,7 @@ export async function sourcesOpenIn(tx: Tx, workspace: Reader['workspace'], peop
   const roleIn = await documentRolesIn(tx, workspace)
   for (const { person, role } of await people.membersIn(tx, workspace)) {
     const reader = { workspace, person }
-    if (roleIn(reader, role)(place) && !isDeepStrictEqual(await visibleIn(tx, reader, people.membershipIn, rows), rows)) return false
+    if (roleIn(reader, role)(place) && (await visibleIn(tx, reader, people.membershipIn, rows)).length !== rows.length) return false
   }
   return true
 }
