@@ -417,6 +417,22 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   }
   if (prompt.includes('[hangs]')) { write('c1', 'note.md', '# Note\\n'); cost(); say('Half an '); return hangs() }
   if (prompt.includes('[refused]')) { write('c1', 'note.md', '# Note\\n'); cost(); return refused() }
+  const refuses = (id, file, words) => {
+    out({ type: 'tool_call', toolCallId: id, title: 'write', status: 'pending', toolName: 'write', rawInput: { file_path: file, content: 'x' }, content: [], locations: [] })
+    out({ type: 'tool_call_update', toolCallId: id, status: 'failed', content: [{ type: 'content', content: { type: 'text', text: words } }], locations: [] })
+  }
+  if (prompt.includes('[shut-out')) {
+    refuses('c1', prompt.includes('-beside') ? '../beside/note.md' : 'note.md', 'Tool \`write\` was not executed: Denied by permission policy: deny rule on edit matching "/x/**"')
+    if (prompt.includes('-once')) write('c2', 'note.md', '# Note\\n')
+    if (prompt.includes('-changed')) fs.writeFileSync('other.md', 'x')
+    say('Here is the answer.'); return end('end_turn')
+  }
+  if (prompt.includes('[service-500]') || prompt.includes('[last-words]')) {
+    const message = 'Internal error: ' + JSON.stringify({ message: 'API error (status 500 Internal Server Error): boom at https://ai.example/v1 for person@mail.example', http_status: 500 })
+    if (prompt.includes('[last-words]')) console.error('thread main stopped at /home/person/place')
+    else out({ type: 'error', message })
+    process.exitCode = 1; return
+  }
   if (prompt.includes('[tool-401]')) {
     out({ type: 'tool_call', toolCallId: 'c1', title: 'use_tool', status: 'pending', toolName: 'use_tool', rawInput: { tool_name: 'legan__read_page', tool_input: {} }, content: [], locations: [] })
     out({ type: 'tool_call_update', toolCallId: 'c1', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'Internal error: {"http_status": 401}' } }], rawOutput: { http_status: 401 }, http_status: 401, locations: [] })

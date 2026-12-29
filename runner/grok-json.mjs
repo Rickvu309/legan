@@ -1,5 +1,7 @@
 import { resolve } from 'node:path'
+import { grokRefusal, placeOf } from './grok-guard.mjs'
 import { readLine } from './grok-prompt.mjs'
+import { grokSignIn } from './reach.mjs'
 import { livePieces, stepLabels, taskPaths } from './stream-json.mjs'
 import { claudeTokens } from './tokens.mjs'
 
@@ -13,6 +15,8 @@ const TOOLS = {
   grep: ['Grep', input => ({ pattern: input.pattern, glob: input.glob })],
   web_search: ['WebSearch', input => ({ query: input.query })],
 }
+const WRITES = new Set(['write', 'search_replace'])
+const REFUSED = /^(?:Hook denied: |Tool `[^`]*` was not executed: Denied by permission policy\b|Tool `[^`]*` failed: IO Error: .*\(os error (?:1|13|30)\)$)/
 const WEB = new Set(['web_search', 'web_fetch'])
 const STATE = { pending: 'pending', in_progress: 'inProgress', completed: 'completed' }
 const ENDS_TEXT = new Set(['thought', 'tool_call', 'end', 'error'])
@@ -54,10 +58,18 @@ function sentenceOf(message) {
   return message.replace(/\n\s*\n\s+Model:[\s\S]*$/, '').trim()
 }
 
+const toldIn = content => Array.isArray(content) ? words(content[0]?.content?.text) : ''
+const mayBeWritten = (path, folder) => !grokRefusal({ tool: 'write', input: { file_path: placeOf(path, folder), content: '' }, limits: { folder, reads: [], writes: true, web: false, tools: [], closed: [], never: [], signIn: grokSignIn() } })
+
 function statusOf(message) {
   try {
     return JSON.parse(message.slice(message.indexOf('{'))).http_status
   } catch {}
+}
+
+export function grokTrouble(message, source = false) {
+  if (!(statusOf(message) >= 500)) return `${NAME} stopped with an error that Legan doesn’t know. If it changed files, they were not sent. Start the work again. If it happens again, choose another agent.`
+  return source ? 'The AI address had a problem, so this work ended. If it changed files, they were not sent. Start the work again in a few minutes, or choose another account.' : `${NAME}’s service had a problem, so this work ended. If it changed files, they were not sent. Start the work again in a few minutes.`
 }
 
 const NONE = { fresh: 0, cached: 0, written: 0, output: 0 }
@@ -72,11 +84,11 @@ function withEarlier(found, earlier, model) {
   return { tokens: { total: { ...total, [name]: sum(total[name] ?? NONE, earlier) }, turn: sum(turn, earlier) } }
 }
 
-export function createGrokParser({ cwd, sessionId, model, now = Date.now, streams = [], secrets = [], reasonOf = () => null, before = {} }) {
+export function createGrokParser({ cwd, sessionId, model, now = Date.now, streams = [], secrets = [], reasonOf = () => null, source = false, before = {} }) {
   const { clean, file, folder, short } = taskPaths(cwd, secrets)
   const describe = stepLabels({ file, short })
   const flush = livePieces({ streams, now, secrets, clean, folder })
-  const open = new Set()
+  const open = new Map()
   let started = false
   let texts = before.texts ?? 0
   let live = null
@@ -89,6 +101,9 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
   let counts = NONE
   let ended = false
   let refused = false
+  let trouble = null
+  let shutOut = before.shutOut ?? false
+  let wrote = before.wrote ?? false
 
   const thoughtOver = () => {
     const text = clean(thinking)
@@ -105,7 +120,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     return [...rest, { type: 'text', ...(streams.includes('textDelta') && { id: block.id }), text: clean(text) }]
   }
   const stranded = () => {
-    const left = [...open].map(id => ({ type: 'stepDone', id, ok: false }))
+    const left = [...open.keys()].map(id => ({ type: 'stepDone', id, ok: false }))
     open.clear()
     return left
   }
@@ -114,7 +129,8 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
   const spent = message => ({ ...(costOf(message) > 0 && { costUsd: message.total_cost_usd }), ...tokens(message) })
   const failed = (message, more) => {
     const known = reasonOf(message)
-    return { type: 'failed', error: clean(known?.error ?? (sentenceOf(message) || `${NAME} stopped with an error. Try again.`)), ...(known?.reason && { reason: known.reason }), ...(known?.limit && { limit: known.limit }), ...more }
+    if (!known) trouble = sentenceOf(message) || 'an error without words'
+    return { type: 'failed', error: known?.error ?? grokTrouble(message, source), ...(known?.reason && { reason: known.reason }), ...(known?.limit && { limit: known.limit }), ...more }
   }
 
   const called = ({ toolCallId: id, toolName, rawInput }) => {
@@ -124,7 +140,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     if (WEB.has(toolName)) web = true
     else if (tool === toolName && toolName !== 'todo_write') unclear = true
     if (toolName === 'todo_write' || open.has(id)) return []
-    open.add(id)
+    open.set(id, WRITES.has(toolName) ? words(input.file_path) : null)
     const [label, detail] = describe(tool, given)
     return [{ type: 'step', id, tool, label, detail }]
   }
@@ -160,7 +176,16 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
         thinking += words(message.data)
         return []
       case 'tool_call': return called(message)
-      case 'tool_call_update': return ['completed', 'failed'].includes(message.status) && open.delete(message.toolCallId) ? [{ type: 'stepDone', id: message.toolCallId, ok: message.status === 'completed' }] : []
+      case 'tool_call_update': {
+        const { toolCallId: id, status } = message
+        if (!['completed', 'failed'].includes(status) || !open.has(id)) return []
+        const path = open.get(id)
+        open.delete(id)
+        const ok = status === 'completed'
+        if (path && ok) wrote = true
+        if (path && !ok && REFUSED.test(toldIn(message.content)) && mayBeWritten(path, cwd)) shutOut = true
+        return [{ type: 'stepDone', id, ok }]
+      }
       case 'plan': return planned(message)
       case 'usage': {
         const { turn } = claudeTokens({ modelUsage: { [model ?? '']: asModel(message.usage ?? {}) }, usage: message.usage }).tokens ?? {}
@@ -175,9 +200,9 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     }
   }
 
-  const soFar = () => ({ texts: live ? texts - 1 : texts, web, unclear, counts: sum(earlier, counts) })
+  const soFar = () => ({ texts: live ? texts - 1 : texts, web, unclear, shutOut, wrote, counts: sum(earlier, counts) })
 
-  return Object.assign(parse, { soFar, working: () => open.size > 0, refused: () => refused, rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined), whole })
+  return Object.assign(parse, { soFar, working: () => open.size > 0, refused: () => refused, trouble: () => trouble, shutOut: () => shutOut && !wrote, rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined), whole })
 
   function whole(kept) {
     const text = words(kept).trim()
