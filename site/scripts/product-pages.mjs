@@ -15,13 +15,13 @@ export const PAGES = {
     path: '/office',
     docs: 'https://docs.legan.app/get-started/quickstart',
     shot: { name: 'pages--session-with-document-light.webp', caption: 'A request and its document', alt: 'A chat that asks for a Risks section in a land rights memo. Legan answers that the section is in. The memo is open beside the chat, with its changes marked.', phoneShows: 'end' },
-    needs: ({ on }) => [COMPUTER, agent(on), 'Claude Code for emails, forwarded messages and attached files.'],
+    needs: ({ on }) => [COMPUTER, agent(on), 'Or Grok Build on a Linux computer, for documents and chats in the app.', 'Claude Code for emails, forwarded messages and attached files.'],
     notYet: () => [
       'Read your mailbox or calendar. It sees only what you send or forward.',
       'Open a spreadsheet for editing. It can read the ones you attach.',
       'Share a workspace with a second person.',
       'Work while all your computers are off. New requests wait until one is on.',
-      'Make the newest decks with Codex. They need Claude Code.',
+      'Make the newest decks with Codex or Grok Build. They need Claude Code.',
     ],
     tasks: [
       {
@@ -80,9 +80,9 @@ export const PAGES = {
     path: '/router',
     docs: 'https://docs.legan.app/get-started/connect-your-computer',
     shot: { name: 'pages-router--one-computer-light.webp', caption: 'One computer and two AI accounts', alt: 'Router with the line Ready for work, one computer that is online, and the Claude Code and Codex accounts on it.' },
-    needs: ({ on }) => [both(on), `Tailscale on both computers, to build on one with the AI of the other${on.HUB ? ' or to use a hub' : ''}. Building is by invitation for now.`],
+    needs: ({ on }) => [both(on), 'Or Grok Build on Linux, not in Factory.', `Tailscale on both computers, to build on one with the AI of the other${on.HUB ? ' or to use a hub' : ''}. Building is by invitation for now.`],
     notYet: ({ on }) => [
-      on.HUB ? 'Send Codex work through a hub.' : 'Serve a team. Only you can use your accounts.',
+      on.HUB ? 'Use hubs without Claude Code.' : 'Serve a team. Only you can use your accounts.',
       'Use a Google AI plan.',
       'Move a job to another AI account by itself.',
     ],
