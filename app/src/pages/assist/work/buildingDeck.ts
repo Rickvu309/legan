@@ -1,21 +1,15 @@
-import { previewSteps, type SlideCount } from './deckPreview.ts'
 import { useEffect, useMemo, useSyncExternalStore, type ComponentProps } from 'react'
 import type { AgentSession, Doc, Issue, PaintedDeck } from '../../../../../shared/index.ts'
 import { api, useLiveSession } from '../../../lib/remote/index.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { useStore } from '../../../lib/store.ts'
 import { slideSteps } from '../resultDraft.ts'
+import { previewStatus, previewSteps, type SlideCount } from './deckPreview.ts'
 import type { DocumentSurface } from '../../workspace/documents/index.ts'
 
 export type Building = NonNullable<ComponentProps<typeof DocumentSurface>['liveDeck']>
 
 type Session = Pick<AgentSession, 'id' | 'runs' | 'activities'> & Partial<AgentSession>
-
-const CUT_SHORT: Partial<Record<string, string>> = {
-  failed: 'Legan couldn’t finish this deck. These slides aren’t saved.',
-  stopped: 'You stopped this deck. These slides aren’t saved.',
-  lost: 'Legan lost contact with the computer making this deck. It goes on when the computer is back.',
-}
 
 type Loaded = { deck: PaintedDeck | null; steps: number; asking: Promise<void> | null; readers: number; again?: ReturnType<typeof setTimeout> | undefined }
 
@@ -118,10 +112,10 @@ export function useBuildingDeck(session: Session, count: SlideCount | null, issu
     if (docs.some(d => d.id === id)) return null
     const project = session.project ?? issue?.project
     return {
-      deck, session, line: progress(deck), note: CUT_SHORT[state ?? ''],
+      deck, session, ...previewStatus(run, progress(deck)),
       doc: { id, kind: 'deck', title: deck.slides[0]?.title || 'New deck', owner: null, createdBy: 'legan', updatedBy: 'legan', updatedAt: new Date().toISOString(), ...(project && { project }), ...(session.issue && { issue: session.issue }) },
     }
-  }, [made, changed, state, docs, session, issue])
+  }, [made, changed, state, run, docs, session, issue])
   const title = building?.doc.title
   const listed = useMemo(() => (building && !docs.some(d => d.id === building.doc.id) ? [...docs, building.doc] : docs), [docs, building?.doc.id, title]) // eslint-disable-line react-hooks/exhaustive-deps
   return { building, docs: listed }
