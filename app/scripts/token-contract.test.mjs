@@ -151,3 +151,16 @@ test('line numbers, carets, step marks and hints are read in both themes, faded 
   }
   assert.deepEqual(faint, [])
 })
+
+test('Factory review reasons wrap inside the card', () => {
+  const review = readFileSync(new URL('../src/pages/factory/review/review.css', import.meta.url), 'utf8')
+  const reason = review.match(/\.fac-rv-extra\.is-card (?:p > )?span \{([^}]+)\}/)[1]
+  assert.match(reason, /overflow-wrap: anywhere;/)
+  assert.doesNotMatch(reason, /nowrap|ellipsis|(?:^|\s)height:/)
+})
+
+test('Factory phase names keep a full button target for mouse and touch', () => {
+  const settings = readFileSync(new URL('../src/pages/factory/settings/settings.css', import.meta.url), 'utf8')
+  assert.match(settings, /\.btn\.fac-set-name \{[^}]*min-width: var\(--control-md\)/)
+  assert.match(settings, /@media \(pointer: coarse\) \{[^@]*\.btn\.fac-set-name \{[^}]*min-width: var\(--control-touch\)/)
+})
