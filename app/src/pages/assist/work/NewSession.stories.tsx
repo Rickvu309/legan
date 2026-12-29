@@ -1851,7 +1851,7 @@ export const WorkHomeFoldedTabLongPress: Story = {
 }
 
 const THREE_AGENTS: Computer = {
-  ...STUDIO,
+  ...UBUNTU, id: 'mach_linux', name: 'Linux desktop',
   agents: [
     { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null },
     { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6-luna'] },
@@ -1987,7 +1987,7 @@ export const NewOutsideWorkOnAnotherComputer: Story = {
     const canvas = await home(canvasElement)
     await expect(await canvas.findByText(attached)).toBeVisible()
     await expect(await canvas.findByRole('button', { name: /^Model: Claude/ })).toBeVisible()
-    await userEvent.click(canvas.getByRole('button', { name: 'Computer: Studio Mac' }))
+    await userEvent.click(canvas.getByRole('button', { name: 'Computer: Linux desktop' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
     await waitFor(() => expect(answerSwitch).not.toBeNull())
     await expect(askedPick).toEqual({ agent: 'codex', machine: UBUNTU.id, model: null })
@@ -2044,8 +2044,8 @@ const waitsFor = (agent: 'codex' | 'grok', model: string, problem: 'unchecked' |
   },
 })
 const chosenRequest = 'Write a one-page summary of the client call.'
-const GROK_CHECKED = 'Grok Build on “Studio Mac” isn’t ready yet. Legan is still checking it there, and then the work begins.'
-const CODEX_SIGNED_OUT = 'Codex is signed out on “Studio Mac”. Run ~/.legan/bin/legan account login codex there, and the work begins.'
+const GROK_CHECKED = 'Grok Build on “Linux desktop” isn’t ready yet. Legan is still checking it there, and then the work begins.'
+const CODEX_SIGNED_OUT = 'Codex is signed out on “Linux desktop”. Run ~/.legan/bin/legan account login codex there, and the work begins.'
 
 export const ChosenAgentBeingChecked: Story = {
   ...waitsFor('grok', 'model-one', 'unchecked', GROK_CHECKED),
