@@ -1,9 +1,23 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { newId } from '../../platform/index.ts'
+import { copiesIn, keepCopy } from './copies.ts'
 import { LIMITS } from './model.ts'
 import { outsideSetup } from './testing/documents.ts'
 
 type Data = Record<string, unknown>
+
+test('a private copy with a digest starting in underscore can be found without storing the person’s id', async () => {
+  const { accountId: workspace, records, platform: { db, clock } } = await outsideSetup()
+  const person = newId('acct')
+  const session = 'copy-session'
+  const document = 'page-49'
+  await db.tx(tx => keepCopy(tx, records, { workspace, person }, session, document, 'private-copy', clock.now()))
+  const copies = await copiesIn(db, records, workspace, person, session, [document])
+  assert.deepEqual(copies.get(document), ['private-copy'])
+  const { rows } = await db.query('select key, response from documents_requests where account_id = $1', [workspace])
+  assert.ok(!JSON.stringify(rows).includes(person))
+})
 
 test('what Legan makes for a person alone is stored where it always was', async () => {
   const s = await outsideSetup()

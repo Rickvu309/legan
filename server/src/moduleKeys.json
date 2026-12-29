@@ -43,6 +43,9 @@
     "givenKey(run.id, given)": [],
     "givenKey(run.id, row)": []
   },
+  "documents/copies.ts": {
+    "`copy:${requestId}`": []
+  },
   "documents/proposals.ts": {
     "`documents:proposal:${key}:${id}`": ["key"],
     "`documents:proposal:${key}:activity`": ["key"]
