@@ -200,7 +200,7 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
 
 const invitationResult = (c: Context<Env>, status: string) => {
   if (status === 'missing') return c.notFound()
-  if (status === 'forbidden') throw new HttpError(403, 'forbidden', 'Only the Owner and Admins can manage invitations.')
+  if (status === 'forbidden') throw new HttpError(403, 'forbidden', 'Only the owner and admins can manage invitations.')
   return c.json({ status }, 200, { 'cache-control': 'no-store' })
 }
 
@@ -679,7 +679,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         const result = await connected.send(await this.requireReader(c), address, role, invitationLimit)
         if (typeof result === 'string') return invitationResult(c, result)
         const wait = result.retryAfter
-        return c.json({ error: { code: 'auth_rate_limited', message: `Too many invitations. Try again in ${wait} seconds.`, retryAfter: wait } }, 429, { 'retry-after': String(wait) })
+        const amount = wait < 60 ? wait : Math.ceil(wait / 60)
+        const unit = wait < 60 ? 'second' : 'minute'
+        const message = `Too many invitations. Try again in ${amount} ${unit}${amount === 1 ? '' : 's'}.`
+        return c.json({ error: { code: 'auth_rate_limited', message, retryAfter: wait } }, 429, { 'retry-after': String(wait) })
       })
       app.delete('/members/invitations/:id', async c => {
         if (!connected) return c.notFound()

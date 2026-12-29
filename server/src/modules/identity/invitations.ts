@@ -54,7 +54,7 @@ export function invitationService({ db, clock, every, shutdown, log }: Pick<Plat
   const openInvitations = ({ workspace, person }: Reader) => db.tx(async tx => {
     const [member] = (await tx.query<Person>('select role from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])).rows
     if (!member || member.role === 'Guest') throw new HttpError(404, 'not_found', 'Nothing is here.')
-    if (!manager(member.role)) throw new HttpError(403, 'forbidden', 'Only the Owner and Admins can see invitations.')
+    if (!manager(member.role)) throw new HttpError(403, 'forbidden', 'Only the owner and admins can see invitations.')
     const { rows } = await tx.query<Invitation & { sent_at: Date }>(
       `select id, email, role, inviter, sent_at, expires_at from identity_invitations
        where account_id = $1 and ended_at is null and expires_at > $2 order by sent_at, id`, [workspace, clock.now()],

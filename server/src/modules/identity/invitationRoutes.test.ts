@@ -148,3 +148,28 @@ test('thirty stored invitations per sender in an hour count across workspaces ev
   clock.advance(3_590_000)
   assert.equal((await send(address, admin)).status, 200)
 })
+
+test('invitation refusals explain who can see and manage invitations', async t => {
+  const { call, member, send, withdraw } = await setup(t)
+  const list = await reply(await call(member, 'GET', path))
+  assert.equal(list.status, 403)
+  assert.deepEqual(list.body, { error: { code: 'forbidden', message: 'Only the owner and admins can see invitations.' } })
+  for (const res of [await send(address, member), await withdraw('any', member)]) {
+    assert.equal(res.status, 403)
+    assert.deepEqual(await res.json(), { error: { code: 'forbidden', message: 'Only the owner and admins can manage invitations.' } })
+  }
+})
+
+test('the invitation limit rounds up to whole minutes and keeps retry times in seconds', async t => {
+  const { send, clock } = await setup(t)
+  for (let i = 0; i < 30; i++) assert.equal((await send('person' + i + '@example.test')).status, 200)
+  let remaining = 3600
+  for (const [seconds, words] of [[3600, '60 minutes'], [61, '2 minutes'], [60, '1 minute'], [59, '59 seconds'], [1, '1 second']] as const) {
+    clock.advance((remaining - seconds) * 1000)
+    remaining = seconds
+    const response = await send()
+    assert.equal(response.status, 429)
+    assert.equal(response.headers.get('retry-after'), String(seconds))
+    assert.deepEqual(await response.json(), { error: { code: 'auth_rate_limited', message: `Too many invitations. Try again in ${words}.`, retryAfter: seconds } })
+  }
+})
