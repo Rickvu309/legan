@@ -54,6 +54,10 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | It isn't installed, or it's too old to build | Run the command the page shows, on that computer |
 | Claude Code keeps its settings in a folder that also holds other files, so Legan doesn't use it there | Set `CLAUDE_CONFIG_DIR`, or `CODEX_HOME` for Codex, to a folder of its own. Then run `~/.legan/bin/legan restart` on that computer |
 | Claude Code isn't signed in for builds | A build doesn't load your own Claude Code settings. Run `~/.legan/bin/legan account login claude` on that computer. If those settings hold a key, a token or a model address, see [Your own Claude Code settings](/software-factory/what-a-build-can-do#your-own-claude-code-settings) |
+| The agent can't use the model you chose, or its default model | Choose another model on the work order, then build again. With an account on a hub, choose another account |
+| The agent can't build on the computer with the account | Choose an account of another agent on the work order, then build again |
+| The computer couldn't reach the AI service | Check that it's connected to the internet, then build again. If it is, wait a few minutes first |
+| Legan on the computer with the account is too old to build with this agent | Wait. It updates by itself when no Legan work runs on it. To update it sooner, select **Open computer**. If its page shows a command, run it on that computer. Then build again |
 
 ## With an account on another computer
 
@@ -78,6 +82,7 @@ If the runner itself is the problem, see [Troubleshooting](/your-computer/troubl
 | The project was deleted | Make the work order again in another project. Nothing more can be built in this one |
 | The agent finished without changing a file | Say more clearly in the work order what should change |
 | The build ran out of time | Split the work order into smaller ones |
+| The build got too long for its agent | Split the work order into smaller ones, then build those |
 | The changes didn't apply | Build again. Your files are untouched |
 
 ## A check didn't pass
