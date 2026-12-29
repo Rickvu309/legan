@@ -16,7 +16,7 @@ const without = forms => {
   return value => value.replace(sign, (_, kept = '') => kept)
 }
 const [inPlain, inWords, inJson] = [without([]), without(AS_WORDS), without([AS_JSON, ...AS_WORDS])]
-const CHARTS = /legan-chart[\s\S]*?(?:```|~~~|$)/g
+const CHARTS = /(?:```|~~~)[ \t]*legan-chart[\s\S]*?(?:```|~~~|$)/g
 const READ_AS = { '.json': inJson, '.md': value => inWords(value.replace(CHARTS, inJson)), '.markdown': inWords, '.html': inWords, '.htm': inWords, '.xml': inWords, '.svg': inWords }
 const LEGANS = /^legan__[a-z0-9_]+$/
 const AT_THE_EDGE = String.raw`[\s\p{Z}\p{Cc}\p{Cf}\p{Pi}\p{Pf}"'\u0060]`
@@ -173,16 +173,18 @@ function textsWithout(texts, path, folder) {
   return anywhere(held) !== held || (texts.old_string && !bare.old_string) ? named : bare
 }
 
-function asKept(input, clean, kind, folder) {
-  if (kind.must === LEGAN_CALL.must) return { ...input, tool_input: eachText(input.tool_input, one => inJson(behindAt(one))) }
-  if (!kind.path || clean[kind.path] === undefined) return clean
-  const path = nameWithout(clean[kind.path], folder)
-  const { [kind.path]: _, ...texts } = input
-  return { ...input, ...(kind.writes ? textsWithout(texts, path, folder) : clean), [kind.path]: path }
-}
-
 function asWritten(whole, clean, tool, limits) {
-  const runs = asKept(whole, clean, kindOf(tool), limits.folder)
+  const kind = kindOf(tool)
+  let runs = clean
+  if (kind.must === LEGAN_CALL.must) runs = { ...whole, tool_input: eachText(whole.tool_input, one => inJson(behindAt(one))) }
+  else if (kind.path && clean[kind.path] !== undefined) {
+    const path = nameWithout(clean[kind.path], limits.folder)
+    runs = { ...clean, [kind.path]: path }
+    const reason = grokRefusal({ tool, input: runs, limits })
+    if (reason) return { reason }
+    const { [kind.path]: _, ...texts } = whole
+    if (kind.writes) runs = { ...runs, ...textsWithout(texts, path, limits.folder) }
+  }
   const reason = grokRefusal({ tool, input: runs, limits })
   if (reason) return { reason }
   return isDeepStrictEqual(runs, whole) ? {} : { changed: runs }

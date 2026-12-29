@@ -1,7 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -309,6 +309,8 @@ test('a sign that no longer stands behind an @ goes where the kind of file reads
     assert.equal(written(`new.${kind}`, text), signs.includes(sign) ? '"For anna: "' : text, `${kind} ${sign}`)
   }
   assert.equal(written('NEW.JSON', '"\\u2060anna"'), '"anna"')
+  const about = 'A legan-chart holds \\u2060 as text.'
+  assert.equal(written('about.md', about), about)
   const report = sign => `Text \\u2060 here.\n\n\`\`\`legan-chart\n{"categories":["${sign}anna"]}\n\`\`\`\n\nText \\u2060 there.\n`
   assert.equal(written('report.md', report('\\u2060')), report(''))
 })
@@ -344,6 +346,21 @@ test('a new name loses the sign, and a name that is there keeps it', UNIX, t => 
     assert.equal(say(tool, of(`an${SIGN}na/s.txt`)).decision, 'deny', tool)
     assert.equal(say(tool, of(`.g${SIGN}it/config`)).decision, tool === 'write' || tool === 'search_replace' ? 'deny' : 'allow', tool)
   }
+})
+
+test('a file is looked into only once its new name is judged', UNIX, t => {
+  const { put, at, say } = inSigned(t)
+  symlinkSync(at('outside'), at('work/anna'))
+  const small = put('outside/small.txt', `a${SIGN}b`)
+  put('outside/large.txt', 'x'.repeat(9 * 1024 * 1024))
+  utimesSync(small, 1000, 2000)
+  const texts = { write: { content: `a${SIGN}b` }, search_replace: { old_string: `a${SIGN}b`, new_string: 'c' } }
+  for (const [tool, input] of Object.entries(texts)) {
+    const plain = say(tool, { file_path: 'anna/small.txt', ...input })
+    assert.equal(plain.decision, 'deny')
+    for (const name of ['small', 'large', 'none']) assert.deepEqual(say(tool, { file_path: `an${SIGN}na/${name}.txt`, ...input }), plain, `${tool} ${name}`)
+  }
+  assert.equal(statSync(small).atimeMs, 1_000_000)
 })
 
 test('a long text is looked through in time', UNIX, t => {
