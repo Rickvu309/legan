@@ -23,6 +23,8 @@ async function working(t: TestContext) {
   return { ...c, run, state: async () => (await c.s.runs.get(c.accountId, run.id))?.state }
 }
 
+const inAlbum = (n: number) => ({ document: { file_id: `F${n}`, file_unique_id: `U${n}`, file_name: `${n}.txt`, file_size: 19 }, media_group_id: 'album-1' })
+
 const heardOf = async (c: Written) => (await c.entries()).filter(entry => entry.author === 'person').map(entry => entry.text)
 
 test('changed words are answered once for each message, as a reply to it, and nothing else happens', async t => {
@@ -95,13 +97,12 @@ test('a new caption under a file changes nothing on its issue', async t => {
 
 test('the caption of an album is compared with the message it belongs to', async t => {
   const c = await talking(t)
-  const file = (n: number) => ({ document: { file_id: `F${n}`, file_unique_id: `U${n}`, file_name: `${n}.txt`, file_size: 19 }, media_group_id: 'album-1' })
-  await c.write('Read both', file(1))
-  await c.write('And this one', file(2))
+  await c.write('Read both', inAlbum(1))
+  await c.write('And this one', inAlbum(2))
   await c.settle()
-  await postUpdate(c.s, changed(102, { ...file(2), caption: 'And this one' }))
+  await postUpdate(c.s, changed(102, { ...inAlbum(2), caption: 'And this one' }))
   assert.deepEqual(await c.settle(), [])
-  await postUpdate(c.s, changed(102, { ...file(2), caption: 'Not this one' }))
+  await postUpdate(c.s, changed(102, { ...inAlbum(2), caption: 'Not this one' }))
   assert.deepEqual(await c.settle(), [SAID])
   assert.deepEqual(c.replies, [102])
 })
