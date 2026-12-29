@@ -245,7 +245,7 @@ const editedBefore = () => Promise.reject(Object.assign(new Error('Legan already
 
 export const UnsentStartEditedElsewhere = unsentStory('A first message waits for the chat of its edited version', undefined, async ({ canvasElement }) => {
   const c = within(canvasElement)
-  await expect(await c.findByText(ASK, { selector: '.as-bubble *, .as-bubble' })).toBeVisible()
+  await waitFor(() => expect(c.getByText(ASK, { selector: '.as-bubble *, .as-bubble' })).toBeVisible())
   await waitFor(() => expect(c.queryByText('Sending…', { selector: '.ses-status *' })).toBeNull())
   await expect(c.queryByText('Legan couldn’t start')).toBeNull()
   for (const name of ['Try again', 'Discard']) await expect(c.queryByRole('button', { name })).toBeNull()
