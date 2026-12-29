@@ -9,7 +9,7 @@ const TOOLS = ['find_work', 'read_work', 'find_messages', 'start_work', 'continu
 for (const agent of ['claude', 'grok'] as const) test(`the Bot grants the same six tools to the runner for ${AGENTS[agent].name}`, async t => {
   t.after(() => Object.assign(AGENTS.grok.can, { botConversation: false }))
   Object.assign(AGENTS.grok.can, { botConversation: true })
-  const c = await chat(t, { ownRuns: true })
+  const c = await chat(t, { ownRuns: true, grokBuild: 'open' })
   const desk = await c.computer('Desk', agent === 'claude' ? [CLAUDE] : [GROK], AGENTS.grok.runsFrom, 'Ubuntu 24.04', c.accountId, agent === 'claude' ? undefined : [
     { agent: 'grok', method: 'grok.com', plan: null, label: null, fingerprint: 'b'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null },
   ])

@@ -2793,11 +2793,19 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { agent, routed: savedFor('thread', settings)?.agent === agent }
   }
 
+  async function checkTurnAgent(accountId: AccountId, agent: AgentId, tx?: Tx): Promise<void> {
+    if (!listedAgent(agent)?.byChoice) return
+    const { settings } = await settingsOf(accountId, tx)
+    const refused = await asksFirst(tx ?? db, { accountId, person: accountId, settings, door }, agent, null)
+    if (refused) throw new HttpError(409, refused.reason, refused.text)
+  }
+
   async function placeTurn(accountId: AccountId): Promise<{ agent: AgentId; waits: TurnWait; chosen: null } | { agent: AgentId; waits: null; chosen: Choice | null }> {
     const computers = (await machines.list(accountId)).filter(c => mayUse(c, accountId))
     const settings = await settingsOf(accountId)
     const agent = talksWith(settings)
     if (!platform.config.router && !namesItsOwn({ kind: 'thread' }, settings.settings)) {
+      await checkTurnAgent(accountId, agent)
       const own = ownOnly(computers, await machines.hubs.places(db, accountId, computers), await machines.signIns(db, accountId))
       const through = standIns(own.places, own.signIns, null)
       const all = asSignedIn(computers, own.signIns, through, own.places.some(place => place.hub !== undefined))
@@ -2812,6 +2820,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const chosen = choose({ kind: 'thread', starter: accountId, modes: true }, await chooserFacts(db, accountId, computers, settings))
     const by = chosen.agent ?? agent
+    await checkTurnAgent(accountId, by)
     return chosen.waits ? { agent: by, waits: turnWait(chosen.waits, by), chosen: null } : { agent: by, waits: null, chosen }
   }
 
@@ -2819,6 +2828,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const { agent, waits, chosen } = await placeTurn(accountId)
     if (waits) return waits
     await db.tx(async tx => {
+      await checkTurnAgent(accountId, agent, tx)
       await tx.query('update runs_runs set request_id = null where account_id = $1 and request_id = $2 and turn is not null and not (state = any($3))', [accountId, turn, LIVE])
       const inserted = await one(
         tx,

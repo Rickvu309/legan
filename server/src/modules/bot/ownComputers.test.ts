@@ -43,7 +43,7 @@ test('a waiting turn gives the name and last connection time of the person’s o
 })
 
 test('a person with only Grok Build hears how to connect Claude Code and has no turn waiting', async t => {
-  const c = await chat(t, { ownRuns: true })
+  const c = await chat(t, { ownRuns: true, grokBuild: 'open' })
   const desk = await c.computer('Desk', [{ id: 'grok', name: 'Grok Build', version: '1.0.121' }], AGENTS.grok.runsFrom)
   await c.write('Hello')
   c.at(1000)
