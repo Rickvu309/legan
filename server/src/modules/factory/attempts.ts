@@ -7,6 +7,7 @@ import { modelName } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { allAnswers, answersToPass } from './answers.ts'
+import { errorOf } from './attemptWords.ts'
 import { recordId, requestId } from './content.ts'
 import type { Factory, Lane } from './context.ts'
 import { firstPart } from './firstPart.ts'
@@ -61,7 +62,7 @@ function saidOf({ said }: RunView, asked: readonly Criterion[]): WorkSaid | null
 }
 
 const outcomeOf = (run: RunView, said: WorkSaid | null = null): Outcome => ({
-  run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: run.error, reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }),
+  run: run.id, state: run.state, evidence: run.evidence, summary: run.text === null ? null : firstPart(run.text, MAX_SUMMARY), error: errorOf(run), reason: run.reason, limit: run.limit, endedAt: run.endedAt, ...(said && { said }),
 })
 
 export type StartAsk = Omit<z.output<typeof startBody>, 'requestId'>
