@@ -600,6 +600,7 @@ for (const name of order) {
     if (name === 'install') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(Tested with |pass {2}|The (build|escape) check passed\.$)/.test(l))) console.log('      ' + line)
     if (name === 'server' && process.env.CI) for (const r of results) for (const line of r.output.split('\n').filter(l => /^ran [\d.]+s src\//.test(l))) console.log('      ' + line)
     if (name === 'windows' || name === 'runner') for (const r of results) for (const line of r.output.split('\n').filter(l => /^Part \d+\/\d+ runs |^ℹ (tests|skipped) /.test(l))) console.log('      ' + line)
+    if (name === 'journeys') for (const r of results) for (const line of r.output.split('\n').filter(l => /^(stack |pass |FAIL )/.test(l))) console.log('      ' + line)
     if (STORYBOOK.includes(name)) for (const r of results) for (const line of r.output.split('\n').filter(l => / ran \d+ of \d+ entries\.| to the stories lane, /.test(l))) console.log('      ' + line)
     continue
   }
