@@ -181,7 +181,7 @@ function quick() {
     console.log(blockLines((r.stdout || r.error?.message || '').split('\n').map(l => l.trim())).map(l => '    ' + l).join('\n'))
   }
   for (const line of skipped) console.log(`skip  ${line}`)
-  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. quick is not the bar: before you push, run node ci/run.mjs changed.`)
+  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. CI runs the lanes this change selects.`)
   process.exit(failed ? 1 : 0)
 }
 
