@@ -609,6 +609,29 @@ export const OneComputersPage: Story = {
   },
 }
 
+const lost = (id: string, minutes: number, stopRequested: boolean) => past(id, minutes, { state: 'lost', endedAt: null, lostAt: ago(minutes - 1), stopRequested, lostWhile: stopRequested ? 'stopping' : 'running', ...chosen() }, 'studio')
+const LOST: Shown = { ...FLEET, jobs: [[lost('leaflet', 65, false), 'Summer leaflet'], [lost('stopped', 70, true), 'Opening checklist']] }
+
+export const LostJobs: Story = {
+  ...shows(LOST, '/router/computer/studio'),
+  name: 'Jobs on a computer that lost contact, one of them stopped',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Waiting for this computer')).toBe('Summer leafletWaiting for Studio to come back.Stop\nOpening checklistIt stops when Studio is back.')
+  },
+}
+
+export const WhatHappenedStopped: Story = {
+  ...shows(LOST),
+  name: 'What happened, a job stopped after contact was lost',
+  play: async ({ canvasElement }) => {
+    await part(canvasElement, 'What happened')
+    const [open, stopped] = (await rows(canvasElement, 'What happened')).split('\n')
+    await expect(open).toMatch(/^Summer leaflet1 hour ago\. Claude Code, .+Lost contact$/)
+    await expect(stopped).toMatch(/^Opening checklist1 hour ago\. It stops when Studio is back\. Claude Code, .+Lost contact$/)
+    canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
+  },
+}
+
 export const Models: Story = {
   ...shows(FLEET),
   name: 'Models and permissions',

@@ -66,7 +66,7 @@ function toChoose(kind: WorkKind, outside: boolean, known: Known, own: Known['co
 }
 
 const says = (kind: WorkKind, bound: Bound, { source, waits }: Placed, known: Visible, { outside = false, unsent = false }: { outside?: boolean | undefined; unsent?: boolean } = {}) =>
-  waits && saysWaiting(waits, { kind, agent: bound.agent, source, computers: known.ownComputers, left: leftAt(known, source), toChoose: () => toChoose(kind, outside, known, known.ownComputers), unsent })
+  waits && saysWaiting(waits, { kind, agent: bound.agent, source, computers: known.ownComputers, left: leftAt(known, source), byItself: !!bound.hubBecause, toChoose: () => toChoose(kind, outside, known, known.ownComputers), unsent })
 
 export type Look = Placed & { bound: Bound; hubEnded: boolean; ended?: { model: string | null; source_reason: 'default_agent' }; waiting: { cause: QueuedCause; text: string } | null }
 

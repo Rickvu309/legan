@@ -20,7 +20,7 @@ function picker(tab: Tab, draft: Draft = DRAFT) {
   return uploads
 }
 
-type Draft = 'comment:ENG-1' | 'issue:eng' | 'issue:ops' | 'issue:hr' | 'session:ses-1'
+type Draft = 'comment:ENG-1' | 'issue:eng' | 'issue:ops' | 'issue:hr' | 'session:ses-1' | 'work'
 type Lists = typeof import('./keptList.ts')
 type Tab = Lists & { page: Page; store: typeof import('../store.ts') }
 
@@ -650,4 +650,36 @@ test('a new attachment saves with the chosen team', async () => {
   picker(tab, 'issue:eng').moveTo('issue:ops')
   await browser.clock.run(SETTLED)
   assert.deepEqual(await reloaded(browser, 'issue:ops'), ['report ready'])
+})
+
+test('a cut-off file moved with a follow-up is named in the running chat alone, also after a reload, until it is removed', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  start(one!, 'slow', 'work')
+  await settle()
+  one!.page.close()
+  const two = await open(browser)
+  picker(two, 'work').moveTo('session:ses-1', { unfinished: true })
+  assert.deepEqual([shown(two, 'work'), shown(two, 'session:ses-1')], [[], ['slow failed']])
+  await settle()
+  two.page.close()
+  const later = await open(browser)
+  assert.deepEqual([shown(later, 'work'), shown(later, 'session:ses-1')], [[], ['slow failed']])
+  const [cut] = files(later, 'session:ses-1')
+  picker(later, 'session:ses-1').remove(cut!.key)
+  await settle()
+  assert.deepEqual(await reloaded(browser, 'session:ses-1'), [])
+})
+
+test('a file still uploading in another tab lands there when a follow-up takes its name to a running chat', async () => {
+  const { browser, all: [one], settle } = await tabs(1)
+  start(one!, 'slow', 'work')
+  await settle()
+  const two = await open(browser)
+  picker(two, 'work').moveTo('session:ses-1', { unfinished: true })
+  await settle()
+  const third = await open(browser)
+  assert.deepEqual([shown(one!, 'work'), shown(third, 'session:ses-1')], [['slow uploading'], ['slow failed']])
+  finish(one!, 'slow', 'work')
+  await settle()
+  assert.deepEqual([shown(one!, 'work'), await reloaded(browser, 'work')], [['slow ready'], ['slow ready']])
 })

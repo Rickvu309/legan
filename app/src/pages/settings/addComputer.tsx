@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Button, Dialog, SegmentedControl, Spinner, Stack, Text, openDialog } from '../../design-system/index.ts'
+import { Button, Dialog, Icon, SegmentedControl, SettingsCard, SettingsRow, Spinner, Stack, Text, openDialog } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { setComputer } from '../../lib/agent/computer.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
+import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 import type { Computer } from '../../../../shared/index.ts'
 import { ComputerList, CopyMark, useCopy } from './computerList.tsx'
 import { ON_WINDOWS, installAdvice, isWindows } from './computerFacts.ts'
-import { watchPairing, type Pairing } from './pairing.ts'
+import { alreadyThere, firstComputers, joinEnds, noticeNew, watchPairing, type Arrivals, type Pairing } from './pairing.ts'
 
 const SYSTEMS = [
   { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
@@ -114,19 +115,41 @@ export function AddComputer({ close }: { close: () => void }) {
   )
 }
 
+const NO_ARRIVALS: Arrivals = new Map()
+
+function useFirstComputers() {
+  const computers = useStore(s => s.computers)
+  const [known, setKnown] = useState<Arrivals | null>(null)
+  const arrivals = !computers ? known : known ? noticeNew(known, computers, Date.now()) : alreadyThere(computers)
+  if (arrivals !== known) setKnown(arrivals)
+  const now = useTimePassed(joinEnds(arrivals ?? NO_ARRIVALS))
+  return firstComputers(computers ?? NONE, arrivals ?? NO_ARRIVALS, now.getTime())
+}
+
 export function ConnectComputer({ children }: { children: (connected: boolean, computer: ReactNode) => ReactNode }) {
   const listed = useStore(s => s.computers) ?? NONE
-  const ready = listed.find(c => !isWindows(c))
-  const windows = listed.find(isWindows)
-  const readyId = ready?.id
-  const [had] = useState(!!ready)
-  useEffect(() => { if (readyId && !had) setComputer({ machine: readyId }) }, [readyId, had])
-  return children(!!ready, ready ? <ComputerList joining joined={ready} /> : (
+  const { ready, joining, windows, waiting } = useFirstComputers()
+  const shown = ready ?? joining
+  const joinedId = (shown ?? waiting.find(c => !isWindows(c)))?.id
+  const [had] = useState(!!joinedId)
+  useEffect(() => { if (joinedId && !had) setComputer({ machine: joinedId }) }, [joinedId, had])
+  return children(!!ready, shown ? <ComputerList joining joined={shown} /> : (
     <Stack gap={4}>
+      {waiting.length > 0 && <NotConnectedYet computers={waiting} />}
       {windows && <ComputerList joining joined={windows} />}
-      <CommandToJoin key={windows?.id ?? 'first'} />
+      <CommandToJoin key={listed.length} />
     </Stack>
   ))
+}
+
+function NotConnectedYet({ computers }: { computers: Computer[] }) {
+  return (
+    <div role="status">
+      <SettingsCard flush className="pc-list">
+        {computers.map(c => <SettingsRow key={c.id} className="pc-device" icon={<Icon name="computer" size={16} />} label={c.name} description="Not connected yet. Start Legan on it, or run this new command there." />)}
+      </SettingsCard>
+    </div>
+  )
 }
 
 function CommandToJoin() {

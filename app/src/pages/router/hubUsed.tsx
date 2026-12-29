@@ -2,21 +2,25 @@ import type { HubUse } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection } from '../../design-system/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { useStore } from '../../lib/store.ts'
+import { newestOf } from './countsLater.ts'
 import { offersOf, usedView, type UsedView } from './hubFacts.ts'
 import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { HUB_WORDS, OWN_GROUPINGS, thisWeek, weekLine } from './hubTokens.ts'
-import { Tokens, useHubWeek, type WeekRead } from './hubUsage.tsx'
+import { Tokens, useCountsAfter, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { useMyComputers } from './mine.ts'
 import { ROUTER, usedHubPath } from './moved.ts'
 import { useTimePassed } from '../../lib/timePassed/useTimePassed.ts'
 
 const withRequests = ({ state, line }: UsedView, { answer }: WeekRead): string => (state === 'answers' || state === 'limited') && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
 
+const useCountsOf = ({ machine, mark }: HubUse): string =>
+  `${useCountsAfter(useStore(s => newestOf((s.agentRuns ?? []).filter(run => run.machine === machine && run.choice?.source === `claude/hub/${mark}`).map(({ endedAt }) => endedAt))))}`
+
 export function UsedHubRow({ use }: { use: HubUse }) {
   const computers = useMyComputers()
   const time = useTime()
   const view = usedView(use, computers, useTimePassed([use.limited?.until]))
-  const week = useHubWeek(use.machine, thisWeek(), 'used')
+  const week = useHubWeek(use.machine, thisWeek(), 'used', useCountsOf(use))
   return <SettingsRow className="pc-row" to={usedHubPath(use.machine)} label={view.title} description={time(withRequests(view, week))}><State tone={view.tone} label={view.label} /><Icon name="chevronRight" /></SettingsRow>
 }
 
@@ -66,7 +70,8 @@ function UsedHub({ use, view }: { use: HubUse; view: UsedView }) {
   const { title, tone, label, computer, state } = view
   const current = thisWeek()
   const time = useTime()
-  const now = useHubWeek(use.machine, current, 'used')
+  const newest = useCountsOf(use)
+  const now = useHubWeek(use.machine, current, 'used', newest)
   return (
     <SettingsPage className="s-page" title={title} above={<BackToRouter />} description={<Inline gap={3} wrap><State tone={tone} label={label} /><span className="pc-line">{time(withRequests(view, now))}</span></Inline>}>
       <SettingsSection className="s-section" aria-label="Using this hub">
@@ -77,7 +82,7 @@ function UsedHub({ use, view }: { use: HubUse; view: UsedView }) {
         {state !== 'refused' && <UsedFor source={`claude/hub/${use.mark}`} none="No kind of work is set to use this hub. Choose it there for the work you want to send through it." />}
       </SettingsSection>
       {state !== 'refused' && <Offers use={use} view={view} />}
-      <Tokens key={current} id={use.machine} call="used" groupings={OWN_GROUPINGS} words={HUB_WORDS} current={current} now={now} description={<span className="pc-line">{`This counts requests from ${computer} through another person’s hub, also those from your own tools.`}</span>} />
+      <Tokens key={current} id={use.machine} call="used" groupings={OWN_GROUPINGS} words={HUB_WORDS} current={current} now={now} newest={newest} description={<span className="pc-line">{`This counts requests from ${computer} through another person’s hub, also those from your own tools.`}</span>} />
       {state !== 'refused' && (
         <SettingsSection className="s-section" title="Stop using this hub">
           <SettingsCard flush>

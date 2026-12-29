@@ -81,6 +81,26 @@ export const NoHub: Story = {
   },
 }
 
+const connection = { back: false, failed: 0 }
+export const SetupAfterALostRequest: Story = {
+  ...shows([], { path: '/router', computers: [DESKTOP, LAPTOP], calls: { open: async () => {
+    if (connection.back) return true
+    connection.failed++
+    throw new ApiError({ code: 'network', message: '', status: 0 })
+  } } }),
+  name: 'The hub setup shows once the connection is back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('region', { name: 'My AI' })
+    await waitFor(() => expect(connection.failed).toBeGreaterThan(0))
+    await expect(c.queryByRole('button', { name: 'Show setup' })).toBeNull()
+    connection.back = true
+    window.dispatchEvent(new Event('online'))
+    await expect(await c.findByRole('button', { name: 'Show setup' })).toBeVisible()
+    Object.assign(connection, { back: false, failed: 0 })
+  },
+}
+
 export const NotOpen: Story = {
   ...shows([], { path: '/router', calls: { open: async () => false } }),
   name: 'A workspace without hubs sees nothing about them',
@@ -213,6 +233,21 @@ export const NeverUsed: Story = {
   },
 }
 
+let arrived = false
+export const FirstCountsArrive: Story = {
+  ...shows([hubOn('desktop', [caller('laptop')])], { calls: { countsAfterMs: 0, usage: async (hub, from) => arrived ? usage(hub, from) : neverUsed(hub, from) } }),
+  name: 'The first counts show while the page is open',
+  play: async ({ canvasElement }) => {
+    arrived = false
+    await expect(await within(canvasElement).findByText('Counts show here a few minutes after a computer first uses the hub.')).toBeVisible()
+    arrived = true
+    put([caller('laptop', { lastUsedAt: ago(0) })])
+    await expect(await within(canvasElement).findByText('Used in the last half hour.')).toBeVisible()
+    await waitFor(async () => expect((await table(canvasElement)).at(-1)).toBe(WEEK))
+    arrived = false
+  },
+}
+
 let answers = false
 export const TokensFail: Story = {
   ...shows([FULL], { calls: { usage: async (hub, from) => { if (!answers) throw new ApiError({ code: 'network', message: '', status: 0 }); return usage(hub, from) } } }),
@@ -331,7 +366,7 @@ export const StopUsing: Story = {
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Stop using: Laptop' }))
     const box = within(await screen.findByRole('dialog', { name: 'Stop Laptop from using this hub?' }))
-    await waitFor(() => expect(box.getByText('Its key ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.')).toBeVisible())
+    await waitFor(() => expect(box.getByText('Its key ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress. Work that waits for the hub then goes on only on another computer that uses it, or after you send it to another account.')).toBeVisible())
     await userEvent.click(box.getByRole('button', { name: 'Stop using' }))
     await waitFor(async () => expect((await rows(canvasElement, 'Computers'))[0]).toBe('LaptopDoesn’t use this hub.Use the hub on Desktop'))
   },

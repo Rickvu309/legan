@@ -15,6 +15,7 @@ dependencies:
   - app/src/lib/places
   - app/src/lib/remote
   - app/src/lib/remote#testing
+  - app/src/lib/stopping
   - app/src/lib/why
   - app/src/lib/titles
   - app/src/lib/uploads

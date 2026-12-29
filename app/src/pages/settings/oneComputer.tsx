@@ -357,7 +357,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
     <Page title={computer.name} crumbs={crumbs} sub={<>{sub && `${sub.one} `}<Freshness computer={computer} /></>}>
       <SameComputer computer={computer} />
       <Use computer={computer} />
-      {jobs?.(id, rows => <SettingsSection className="s-section" title="Running now"><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}
+      {jobs?.(id, rows => <SettingsSection className="s-section" title={computer.status === 'online' ? 'Running now' : 'Waiting for this computer'}><SettingsCard flush>{rows}</SettingsCard></SettingsSection>)}
       {computer.lastSeenAt && builds && ready?.(computer.id)}
       {computer.lastSeenAt ? <Readable computer={computer} instead={<Unreadable />}><CanRun computer={computer} builds={builds} /></Readable> : <NothingYet />}
       {computer.lastSeenAt && (builds ? BUILD_SECTIONS : SECTIONS).map((Section, i) => <Readable key={i} computer={computer} instead={<Unreadable />}><Section computer={computer} /></Readable>)}

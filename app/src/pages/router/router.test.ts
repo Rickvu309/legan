@@ -147,3 +147,20 @@ test('a computer lists what runs on it now, and a delivery has no Stop', () => {
   assert.equal(runningNow([LAPTOP, STUDIO], runs), 3)
   assert.equal(jobsOn(STUDIO, runs, [])[0]!.says, 'Waiting for Studio to come back.')
 })
+
+test('a job that was asked to stop says when it stops while its computer is offline', () => {
+  const run = { id: 'one', session: 'one', state: 'stopping', agent: 'claude', machine: 'studio', stopRequested: true } as AgentRun
+  assert.deepEqual(jobsOn(STUDIO, [run], []).map(({ says, stops }) => [says, stops]), [['It stops when Studio is back.', false]])
+})
+
+test('a job that lost contact stays listed with Stop while its computer is offline and no newer job of its chat exists', () => {
+  const run = (id: string, more: Partial<AgentRun> = {}) => ({ id, session: 'chat', state: 'lost', agent: 'claude', machine: 'studio', stopRequested: false, createdAt: '2026-12-24T10:00:00.000Z', ...more }) as AgentRun
+  const listed = (runs: AgentRun[], on = STUDIO) => jobsOn(on, runs, []).map(({ run: id, says, stops }) => [id, says, stops])
+  const newer = { createdAt: '2026-12-24T11:00:00.000Z', state: 'done' } as const
+  assert.deepEqual(listed([run('one')]), [['one', 'Waiting for Studio to come back.', true]])
+  assert.deepEqual(listed([run('one', { stopRequested: true })]), [['one', 'It stops when Studio is back.', false]])
+  assert.deepEqual(listed([run('one'), run('two', { ...newer, machine: 'laptop' })]), [])
+  assert.deepEqual(listed([run('one'), run('two', { ...newer, session: 'other' })]).map(([id]) => id), ['one'])
+  assert.deepEqual(listed([run('one')], { ...STUDIO, status: 'online' }), [])
+  assert.equal(runningNow([STUDIO], [run('one')]), 0)
+})

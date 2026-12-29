@@ -75,6 +75,7 @@ async function hubBench({ router = true, laptop: own = SIGNED_OUT, open = new Se
 
 const OFF = 'The hub on “Desktop” doesn’t answer. Check that its computer is awake and the hub is on, and the work begins.'
 const GONE = 'The hub this work was sent to can’t be used for Claude Code now. Choose where it runs, then send it again.'
+const TAKEN_GONE = 'Legan chose a hub for this work, but that hub can’t be used for Claude Code now. Choose where it runs, then send it again.'
 
 for (const router of [true, false]) for (const [what, stop] of [
   ['sleeps', async () => {}],
@@ -338,7 +339,7 @@ for (const router of [true, false]) {
     s.open.clear()
     s.platform.clock.advance(5_000)
     assert.deepEqual(await s.beat(s.laptop), [])
-    assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', GONE])
+    assert.deepEqual(await s.why(run.id), ['queued', 'source_gone', TAKEN_GONE])
     s.open.add(s.person.accountId)
     await s.beat(s.desktop)
     assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub?.name]), [[run.id, 'Desktop']])
@@ -434,7 +435,7 @@ for (const router of [true, false]) {
     await s.runs.sweep()
     await s.leave()
     for (const each of [s.desktop, s.theirs, s.laptop]) assert.deepEqual(await s.beat(each), [])
-    for (const { id } of [run, build]) assert.deepEqual(await s.why(id), ['queued', 'source_gone', GONE])
+    for (const [{ id }, why] of [[run, TAKEN_GONE], [build, GONE]] as const) assert.deepEqual(await s.why(id), ['queued', 'source_gone', why])
     assert.deepEqual(await s.beat(s.theirs), [])
     await s.join()
     await s.beat(s.desktop)
@@ -582,6 +583,17 @@ test('with ROUTER=off a conversation that took a hub by itself goes back to the 
   await s.side(s.laptop, SIGNED_IN)
   const next = await s.start({ sessionId: 'ses-hub', agent: 'claude' })
   assert.deepEqual((await s.beat(s.laptop)).map(spec => [spec.id, spec.hub]), [[next.id, undefined]])
+})
+
+test('work that waits for a hub that is gone says whether the person sent it there or Legan chose the hub', async () => {
+  const s = await hubBench()
+  await s.join()
+  await s.turn(false)
+  const [taken, sent] = [await s.start(DOCUMENT), await s.start({ pick: { source: s.HUB } })]
+  for (const { id } of [taken, sent]) assert.deepEqual(await s.why(id), ['queued', 'hub_off', OFF])
+  await s.leave()
+  assert.deepEqual(await s.why(taken.id), ['queued', 'source_gone', TAKEN_GONE])
+  assert.deepEqual(await s.why(sent.id), ['queued', 'source_gone', GONE])
 })
 
 test('a job through the hub goes on when the computer’s own account signs out or changes', async () => {
@@ -788,7 +800,7 @@ for (const router of [true, false]) {
     const studio = await s.pair(s.person.accountId, 'Studio')
     for (const on of [studio, s.laptop]) assert.deepEqual(await s.side(on, SIGNED_IN), [])
     await s.beat(desktop)
-    for (const id of [sent.id, build.id]) assert.deepEqual(await s.why(id), ['queued', 'source_gone', GONE])
+    for (const [id, why] of [[sent.id, TAKEN_GONE], [build.id, GONE]] as const) assert.deepEqual(await s.why(id), ['queued', 'source_gone', why])
     for (const on of [studio, s.laptop]) assert.deepEqual(await s.beat(on), [])
     await s.ask()
     assert.deepEqual(await s.beat(s.laptop), [])
@@ -1368,7 +1380,7 @@ test('work follows the person’s own hub when its computer is connected again, 
   assert.deepEqual(await routesOf(s), { chat: kept, document: { ...kept, source: HUB } })
   assert.deepEqual((await s.beat()).map(spec => [spec.id, spec.hub?.join]), [[theirs.id, 'guest_anna']])
   assert.deepEqual(await s.beat(), [])
-  assert.deepEqual(await s.why(own.id), ['queued', 'source_gone', GONE])
+  assert.deepEqual(await s.why(own.id), ['queued', 'source_gone', TAKEN_GONE])
   assert.deepEqual(await sources(), [HUB, THEIRS])
 })
 
