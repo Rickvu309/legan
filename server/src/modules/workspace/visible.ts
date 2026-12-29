@@ -45,22 +45,26 @@ async function readableIn(tx: Tx, reader: Reader, ids: Set<string>, reading: Rea
   return readable
 }
 
-const keyOf = ({ collection, id }: Pick<WorkspaceRecord, 'collection' | 'id'>) => JSON.stringify([collection, id])
+const isBare = ({ data }: WorkspaceRecord) => !data || !PLACE_FIELDS.some(field => Object.hasOwn(data, field))
 
-async function closedSince(tx: Tx, reader: Reader, rows: readonly WorkspaceRecord[], reading: Reading): Promise<ReadonlySet<string>> {
+async function closedNow(tx: Tx, reader: Reader, rows: readonly WorkspaceRecord[], reading: Reading): Promise<ReadonlySet<WorkspaceRecord>> {
   const placed = rows.filter(row => !row.deleted && PLACED_BY_DATA.includes(row.collection))
   if (!placed.length) return new Set()
-  const { rows: later } = await tx.query<{ collection: string; id: string; data: Record<string, unknown> | null }>(
-    `select asked.collection, asked.id, now.data
-     from unnest($2::text[], $3::text[], $4::bigint[]) as asked(collection, id, rev)
+  const { rows: stored } = await tx.query<{ at: string; same: boolean; data: Record<string, unknown> | null }>(
+    `select asked.at, now.rev is not distinct from asked.rev as same, now.data
+     from unnest($2::text[], $3::text[], $4::bigint[], $5::boolean[]) with ordinality as asked(collection, id, rev, bare, at)
      left join lateral (
-       select rev, ${fieldsSql(5)} as data from workspace_records
+       select rev, ${fieldsSql(6)} as data from workspace_records
        where account_id = $1 and collection = asked.collection and id = asked.id and not deleted
      ) as now on true
-     where now.rev is distinct from asked.rev`,
-    [reader.workspace, placed.map(row => row.collection), placed.map(row => row.id), placed.map(row => row.rev), PLACE_FIELDS],
+     where asked.bare or now.rev is distinct from asked.rev`,
+    [reader.workspace, placed.map(row => row.collection), placed.map(row => row.id), placed.map(row => row.rev), placed.map(isBare), PLACE_FIELDS],
   )
-  return new Set(later.filter(row => !reading.recordFor({ ...row, rev: 0, deleted: false })).map(keyOf))
+  return new Set(stored.flatMap(({ at, same, data }) => {
+    const row = placed[Number(at) - 1]!
+    const isIncomplete = same && !!data && Object.keys(data).length > 0
+    return isIncomplete || !reading.recordFor({ ...row, data }) ? [row] : []
+  }))
 }
 
 type Positioned = { ordinal: number; record: WorkspaceRecord }
@@ -99,7 +103,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       }
     }
     const readable = await readableIn(tx, reader, ids, reading)
-    const closed = alone ? new Set<string>() : await closedSince(tx, reader, rows, reading)
+    const closed = alone ? new Set<WorkspaceRecord>() : await closedNow(tx, reader, rows, reading)
     const files = new Set<string>()
     const visible: Positioned[] = []
     for (const [ordinal, record] of rows.entries()) {
@@ -110,7 +114,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       }
       if (alone || policy === 'workspace' || (policy === 'owner' && membership.role === 'Owner')) visible.push({ ordinal, record })
       else if (policy === 'place' || policy === 'projectFiles') {
-        const shown = closed.has(keyOf(record)) ? null : reading.recordFor(record)
+        const shown = closed.has(record) ? null : reading.recordFor(record)
         if (shown) visible.push({ ordinal, record: policy === 'projectFiles' && shown.data ? { ...shown, data: projectFiles(shown.data, files) } : shown })
       } else if (required.get(record)?.every(id => readable.has(id))) visible.push({ ordinal, record })
     }

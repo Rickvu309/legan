@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import { workspace, type Mutation } from './index.ts'
+import { workspace, type Mutation, type WorkspaceRecord } from './index.ts'
+import { visibleIn } from './visible.ts'
 
 async function setup(t: TestContext) {
   const { app, platform } = await testApp([identity, workspace])
@@ -37,7 +39,7 @@ async function setup(t: TestContext) {
     assert.equal(made.owner, member)
     return made.keepsPlace
   }
-  return { db, records, owner, member, together, write, beside, keepsPlace }
+  return { db, people, records, owner, member, together, write, beside, keepsPlace }
 }
 
 test('beside a work item a colleague in its team reads, only the documents they read are open', async t => {
@@ -95,6 +97,25 @@ test('beside a work item or a document that is not there, no document is open', 
   await write(['put', 'issues', 'gone', { title: 'Gone', team: 'open', project: null }], ['delete', 'issues', 'gone'], ['put', 'documents', 'deleted', { owner: 'mv', visibility: 'Studio', team: 'open' }], ['delete', 'documents', 'deleted'])
   assert.deepEqual(await beside('call', 'shared', 'deleted', 'nowhere'), ['shared'])
   for (const issue of ['gone', 'nowhere', 'shared']) assert.deepEqual(await beside(issue, 'shared'), [], issue)
+})
+
+test('a row that comes without the place its record has is closed to everybody but a person alone', async t => {
+  const { db, people, records, owner, member, together, write } = await setup(t)
+  await write(
+    ['put', 'templates', 'placed', { name: 'Placed', team: 'open' }],
+    ['put', 'templates', 'general', { name: 'General' }],
+  )
+  const asked = [['issues', 'call'], ['templates', 'placed'], ['templates', 'general']] as const
+  const rows = await Promise.all(asked.map(async ([collection, id]) => (await records.get(owner, collection, id))!))
+  const empty = rows.map(row => ({ ...row, data: {} }))
+  const read = async (person: AccountId, given: WorkspaceRecord[]) => (await db.tx(tx => visibleIn(tx, { workspace: owner, person }, people.membershipIn, given))).map(({ id }) => id)
+  assert.deepEqual(await read(owner, empty), ['call', 'placed', 'general'])
+  await together()
+  for (const person of [owner, member]) {
+    assert.deepEqual(await read(person, rows), ['call', 'placed', 'general'])
+    assert.deepEqual(await read(person, empty), ['general'])
+    assert.deepEqual(await read(person, [empty[1]!, rows[1]!]), ['placed'])
+  }
 })
 
 test('for a person alone every document is open beside a work item', async t => {
