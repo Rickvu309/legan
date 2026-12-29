@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url'
+import { LimitError, limitLine, pullText } from './ask-github.mjs'
 import { reportLaneFailure } from './fail-artifacts.mjs'
 
 export const TYPES = ['feat', 'fix', 'perf', 'refactor', 'test', 'docs', 'build', 'chore', 'revert']
@@ -21,10 +22,20 @@ export function checkTitle(title) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const title = process.argv.slice(2).join(' ')
-  if (!title) {
-    console.error('Usage: node ci/title.mjs "<type(scope): subject>"')
+  const args = process.argv.slice(2)
+  const pr = args[0] === '--pr' ? args[1] : null
+  if (!args.length || (args[0] === '--pr' && !/^\d+$/.test(pr ?? ''))) {
+    console.error('Usage: node ci/title.mjs "<type(scope): subject>" | --pr <number>')
     process.exit(2)
+  }
+  let title
+  try {
+    title = pr ? await pullText(pr, 'title') : args.join(' ')
+  } catch (error) {
+    if (!(error instanceof LimitError)) throw error
+    console.log(limitLine(error))
+    reportLaneFailure('title', [{ name: 'GitHub limit', cmd: 'node ci/title.mjs', output: error.message }])
+    process.exit(1)
   }
   const problems = checkTitle(title)
   for (const p of problems) console.log(p)

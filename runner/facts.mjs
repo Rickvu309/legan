@@ -16,15 +16,22 @@ const SWITCHES_OFF = new RegExp([
 const WEIGHT = ['decides', 'switched_off', 'deleted', 'changed', 'added']
 const AT_ONCE = 200
 
-const words = command => command.split(/[\s;&|()<>"'`=]+/).map(word => word.replace(/^\.\//, '')).filter(Boolean)
+const EDGE = String.raw`[\s;&|()<>"'\x60=]`
+const HERE = String.raw`(?:\.|\$PWD|\$\{PWD\}|\$\(pwd\))/`
+
+export function holds(command, path) {
+  const name = path.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')
+  return [command, command.replace(/\\(.)/g, '$1')].some(text => text.includes(path) && new RegExp(`(?<=(?:^|${EDGE})(?:${HERE})?)${name}(?=$|${EDGE}|::)`).test(text))
+}
 
 export function rulesOf(commands, patterns = []) {
-  const named = new Set(commands.flatMap(words))
   return {
     isTest: path => TEST_FOLDER.test(path) || TEST_FILE.test(path) || patterns.some(pattern => matchesGlob(path, pattern)),
-    decides: path => named.has(path) || DECIDES.test(path),
+    decides: path => DECIDES.test(path) || commands.some(command => holds(command, path)),
   }
 }
+
+export const namesOf = ({ path, from }) => from ? [from, path] : [path]
 
 const scriptsOf = text => {
   try {
@@ -49,25 +56,37 @@ export function withinRoom(touched, room) {
 
 export async function touchedBy(files, { isTest, decides }, { before, after }) {
   async function scriptsChanged(file) {
-    const { path, from, change } = file
-    const [old, now] = await Promise.all([change === 'added' ? '{}' : before(from ?? path, file), change === 'deleted' ? '{}' : after(path, file)])
+    const { path, change } = file
+    const [old, now] = await Promise.all([change === 'added' ? '{}' : before(path, file), change === 'deleted' ? '{}' : after(path, file)])
     return old === null || now === null || scriptsOf(old) !== scriptsOf(now)
+  }
+
+  function decidesHere(file) {
+    if (file.from) return namesOf(file).some(name => decides(name) || basename(name) === 'package.json')
+    return basename(file.path) === 'package.json' ? scriptsChanged(file) : decides(file.path)
+  }
+
+  async function testHere(file) {
+    const { path, from, change } = file
+    const [then, now] = (await Promise.all([change === 'added' ? '' : before(from ?? path, file), after(path, file)])).map(offIn)
+    if (now === null || then === null) return { path, how: 'decides', unread: true }
+    return { path, how: now > then ? 'switched_off' : change === 'added' ? 'added' : 'changed' }
   }
 
   async function howOf(file) {
     const { path, from, change } = file
     const old = from ?? path
-    if (isTest(old) && (change === 'deleted' || (from && !isTest(path)))) return { path: old, how: 'deleted' }
+    if (isTest(old) && change === 'deleted') return [{ path: old, how: 'deleted' }]
     if (isTest(path)) {
-      const [then, now] = (await Promise.all([change === 'added' ? '' : before(old, file), after(path, file)])).map(offIn)
-      if (now === null || then === null) return { path, how: 'decides', unread: true }
-      return { path, how: now > then ? 'switched_off' : change === 'added' ? 'added' : 'changed' }
+      const test = await testHere(file)
+      const decidesToo = from && !isTest(from) && !test.unread && await decidesHere(file)
+      return [...(decidesToo ? [{ path, how: 'decides' }] : []), ...(decidesToo && test.how !== 'switched_off' ? [] : [test])]
     }
-    return (basename(path) === 'package.json' ? await scriptsChanged(file) : decides(path) || decides(old)) ? { path, how: 'decides' } : null
+    return [...(isTest(old) ? [{ path: old, how: 'deleted' }] : []), ...(await decidesHere(file) ? [{ path, how: 'decides' }] : [])]
   }
 
   const touched = []
-  for (let at = 0; at < files.length; at += AT_ONCE) touched.push(...(await Promise.all(files.slice(at, at + AT_ONCE).map(howOf))).filter(Boolean))
+  for (let at = 0; at < files.length; at += AT_ONCE) touched.push(...(await Promise.all(files.slice(at, at + AT_ONCE).map(howOf))).flat())
   return touched.sort((a, b) => WEIGHT.indexOf(a.how) - WEIGHT.indexOf(b.how))
 }
 
