@@ -44,6 +44,23 @@ const LATE_FONT = 1500
 const HOME_WEIGHT = 460
 const PRODUCT_PATHS = PRODUCTS.map(({ key }) => pathOf(key))
 const LICENCES = '/assets/app/licences.txt'
+const WHEN = `(test, act = () => {}) => new Promise(done => {
+  const finish = seen => {
+    watch.disconnect()
+    clearTimeout(timer)
+    done(seen)
+  }
+  const take = () => {
+    if (!test()) return
+    act()
+    finish(true)
+  }
+  const watch = new MutationObserver(take)
+  watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+  const timer = setTimeout(finish, 15000, false)
+  take()
+})`
+
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
   await new Promise(ok => setTimeout(ok, 400))
@@ -299,6 +316,16 @@ function shown(id) {
   return `document.getElementById('${id}').checkVisibility({ visibilityProperty: true })`
 }
 
+async function listenFor(selector, text) {
+  await cdp.evaluate(`window.said = (${WHEN})(() => document.querySelector(${JSON.stringify(selector)}).textContent === ${JSON.stringify(text)}); true`)
+}
+
+async function heard(where, text) {
+  const said = await cdp.evaluate('window.said')
+  if (!said) fail(where, `never said ${text}`)
+  return said
+}
+
 function hasFocus(selector) {
   return `document.activeElement === document.querySelector('${selector}')`
 }
@@ -338,8 +365,9 @@ async function checkHomeDemos(width) {
   await cdp.type(typed)
   await expect(where, 'an edit does not show', `document.getElementById('summary').innerText.includes(${JSON.stringify(typed.trim())}) && document.querySelector('.history [role="status"]').textContent === 'Edited by you'`)
   await cdp.press('.edit')
+  await listenFor('.toolbar > [role="status"]', 'Downloaded')
   await cdp.press('.export')
-  if (await until(where, "document.querySelector('.toolbar > [role=\"status\"]').textContent === 'Downloaded'", 10000)) {
+  if (await heard(where, 'Downloaded')) {
     if (!await cdp.evaluate(hasFocus('.export'))) fail(where, 'the download takes the focus away from its button')
     const bytes = await cdp.evaluate("window.saved.arrayBuffer().then(b => { let text = ''; for (const byte of new Uint8Array(b)) text += String.fromCharCode(byte); return btoa(text) })")
     if (!textInZip(Buffer.from(bytes, 'base64'), 'word/document.xml').includes(typed.trim())) fail(where, 'the Word file does not hold the edited text')
@@ -629,27 +657,22 @@ async function withLateFont(check) {
 
 async function checkAutoplay(where) {
   await cdp.evaluate("document.querySelector('.stage--inbox').scrollIntoView({ block: 'center', behavior: 'instant' })")
-  const selected = id => `document.getElementById('${id}').getAttribute('aria-selected') === 'true'`
-  const focused = await cdp.evaluate(`new Promise(done => {
+  const fault = await cdp.evaluate(`(async () => {
+    const when = ${WHEN}
     const version = document.getElementById('v1')
-    const take = () => {
-      if (version.getAttribute('aria-selected') !== 'true') return
-      version.focus({ preventScroll: true })
-      watch.disconnect()
-      done(true)
-    }
-    const watch = new MutationObserver(take)
-    watch.observe(version, { attributeFilter: ['aria-selected'] })
-    setTimeout(() => { watch.disconnect(); done(false) }, 15000)
-    take()
-  })`)
-  if (!focused) return fail(where, 'Drafts did not show its first version')
-  await until(where, selected('email'))
-  if (!await cdp.evaluate(selected('v1'))) fail(where, 'Drafts changed while a version had keyboard focus')
+    const email = document.getElementById('email')
+    const selected = tab => tab.getAttribute('aria-selected') === 'true'
+    if (!await when(() => selected(version), () => version.focus({ preventScroll: true }))) return 'Drafts did not show its first version'
+    const [changed] = await Promise.all([when(() => selected(email)), new Promise(ok => setTimeout(ok, 2500))])
+    if (!changed) return 'Inbox did not move on to Email'
+    return selected(version) ? '' : 'Drafts changed while a version had keyboard focus'
+  })()`)
+  if (fault) fail(where, fault)
   if (await cdp.evaluate("document.querySelector('.task').hasAttribute('aria-busy')")) fail(where, 'an offscreen run started')
 }
 
 async function checkDemos(where) {
+  await listenFor('.export [role="status"]', 'Exported')
   const errors = await cdp.evaluate(`(() => {
     const errors = []
     const get = selector => document.querySelector(selector)
@@ -717,8 +740,8 @@ async function checkDemos(where) {
     return errors
   })()`)
   for (const error of errors) fail(where, error)
-  await until(where, `document.querySelector('.export [role="status"]').textContent === 'Exported'`, 10000)
-  await until(where, `document.querySelector('.as-done:not([hidden])') && document.querySelector('.checks span').textContent === 'Passed'`)
+  await heard(where, 'Exported')
+  await until(where, `document.querySelector('.as-done:not([hidden])') && document.querySelector('.checks span').textContent === 'Passed'`, 15000)
   const linked = await cdp.evaluate(`(() => {
     document.querySelector('.review-draft').click()
     const file = document.querySelector('[aria-controls="proposal"]')
