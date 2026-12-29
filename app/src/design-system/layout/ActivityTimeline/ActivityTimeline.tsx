@@ -48,7 +48,7 @@ export function ActivityItem({ label, actor, actorName, icon, action, time, chil
   const [nameRef, nameCut] = useCut<HTMLSpanElement>()
   const lead = icon
     ? <span className="actfeed-glyph">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
-    : actor && <span className="actfeed-glyph"><Avatar id={actor} size={children ? 18 : 14} /></span>
+    : actor && <span className="actfeed-glyph" aria-hidden={name ? true : undefined}><Avatar id={actor} size={children ? 18 : 14} /></span>
   if (children == null) {
     return (
       <Text as="li" variant="caption" tone="muted" className={'actfeed-event ' + className}>
