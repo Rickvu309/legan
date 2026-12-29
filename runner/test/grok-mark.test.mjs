@@ -370,6 +370,19 @@ test('rules of a company that arrive with the check are seen before they are cle
   assert.match((await g.accounts.problem('grok', sent)).error, /A company’s rules apply to Grok Build with this account\./)
 })
 
+test('a check whose end isn’t seen gives no mark, with or without rules of a company', UNIX, async t => {
+  const g = place(t, { closesLate: 500 })
+  const asks = closesMs => g.marks({ working: true, closesMs })
+  assert.equal((await asks(20_000)).mark, 'sealed ["grok","made-up-user","made-up-team"]')
+  g.plant({ closesLate: 30_000 })
+  assert.deepEqual(await asks(300), { state: 'unclear' })
+  g.plant({ closesLate: 30_000, rules: 'managed_config.toml' })
+  assert.deepEqual(await asks(300), { state: 'rules' })
+  g.plant({ rules: 'managed_config.toml', leavesOpen: 5000 })
+  for (const closesMs of [0, 300, 600]) assert.ok(['rules', 'unclear'].includes((await asks(closesMs)).state), `${closesMs} ms`)
+  assert.deepEqual(await asks(20_000), { state: 'rules' })
+})
+
 test('a program that is too old is never asked about its sign-in', UNIX, async t => {
   const g = place(t, { version: 'grok 1.0.100 (made-up)' })
   assert.deepEqual(await g.marks(), { state: 'outdated' })
