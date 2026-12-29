@@ -416,6 +416,11 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     say('Whole answer.'); return end('end_turn')
   }
   if (prompt.includes('[hangs]')) { write('c1', 'note.md', '# Note\\n'); cost(); say('Half an '); return hangs() }
+  if (prompt.includes('[early-401]')) {
+    const been = ${JSON.stringify(join(dir, 'been'))}
+    if (!fs.existsSync(been)) { fs.writeFileSync(been, ''); return refused() }
+    say('Answered: ' + prompt); return end('end_turn')
+  }
   if (prompt.includes('[refused]')) { write('c1', 'note.md', '# Note\\n'); cost(); return refused() }
   const refuses = (id, file, words) => {
     out({ type: 'tool_call', toolCallId: id, title: 'write', status: 'pending', toolName: 'write', rawInput: { file_path: file, content: 'x' }, content: [], locations: [] })

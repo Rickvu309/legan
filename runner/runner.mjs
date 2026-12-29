@@ -822,12 +822,16 @@ export function createRunner({
     function signInEnded() {
       ended = true
       if (differs || cut || parse.working() || ending.outcome || run.state !== 'running') return
-      if (run.goneOn) differs = goesOn.failure
-      else cutHere()
+      cutHere()
       kill(run)
     }
     function cutHere(refused = false) {
-      cut = { ...parse.soFar(), heard: !!run.sessionId, refused }
+      const soFar = parse.soFar()
+      if (run.goneOn || (run.chat && soFar.stepped)) {
+        differs = refused ? goesOn.refusal : goesOn.failure
+        return
+      }
+      cut = { ...soFar, told: !!run.sessionId, heard: !!run.sessionId && !run.chat, refused }
       sendRest(run)
     }
     unwatch = accounts.during(run.agent, kept, found => {
@@ -848,9 +852,7 @@ export function createRunner({
         lingering = setTimeout(kill, failedEndsMs, run)
         accounts.ended(run.agent, events.find(({ type }) => type === 'failed').error)
         for (const event of events) if (event.type !== 'failed' && event.type !== 'started') emit(run, event)
-        if (run.goneOn) differs = goesOn.refusal
-        else cutHere(true)
-        return
+        return cutHere(true)
       }
       const answered = settles && events.find(({ type }) => type === 'done')?.text
       held ??= events.find(({ type, text }) => answered && type === 'text' && text === answered) ?? null
@@ -872,7 +874,7 @@ export function createRunner({
         }
         else {
           if (event.type === 'started') run.sessionId = event.sessionId
-          if (event.type === 'started' && again) continue
+          if (event.type === 'started' && before?.told) continue
           const shown = watchCheck(run, named(event))
           if (shown) emit(run, shown)
         }

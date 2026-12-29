@@ -76,6 +76,16 @@ test('a run whose sign-in the service refused goes on once, after the account wa
   assert.deepEqual([!!kept.grok.account, kept.grok.refusedAt], [true, undefined])
 })
 
+test('an answer in a chat starts again with its own question, and not after a tool was used', UNIX, async t => {
+  const { dir, run: does } = await walled(t)
+  const { events } = await does({ mode: 'chat', prompt: 'the question [early-401]', folder: 'c1' })
+  assert.deepEqual([types(events), calls(dir, 'grok').length], [['started', 'text', 'done'], 2])
+  assert.match(events.at(-1).text, /^Answered: the question/)
+  assert.ok(calls(dir, 'grok').every(({ args }) => args.includes('-s') && !args.includes('-r')))
+  const used = await does({ mode: 'chat', prompt: '[refused]', folder: 'c2' })
+  assert.deepEqual([used.events.at(-1).reason, calls(dir, 'grok').length], ['account_expired', 3])
+})
+
 test('a refused and an ended sign-in share the one new start', UNIX, async t => {
   const { dir, opened, begins, over } = await walled(t)
   writeFileSync(join(dir, 'refused-again'), '')
