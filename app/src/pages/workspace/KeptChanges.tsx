@@ -46,6 +46,7 @@ const pair = (ask: Ask, field: string) => {
 const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
   issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved`, description: () => 'Description wasn’t saved', priority: id => `Priority of ${id} wasn’t saved`, assignee: id => `Assignee of ${id} wasn’t saved`, project: id => `Project of ${id} wasn’t saved`, dueDate: id => `Due date of ${id} wasn’t saved` },
   projects: { name: () => 'Project name wasn’t saved', status: () => 'Project status wasn’t saved' },
+  factoryPhases: { name: () => 'Phase name wasn’t saved' },
   documents: { title: () => 'Document title wasn’t saved' },
 }
 const NOT_CREATED: Record<string, string> = { issues: 'New issue wasn’t saved', projects: 'New project wasn’t saved', documents: 'New document wasn’t saved' }

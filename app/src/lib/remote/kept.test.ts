@@ -15,7 +15,7 @@ import type { Data } from './records.ts'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
 type Row = Data & { id: string }
-type State = { issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
+type State = { factoryPhases: Row[]; issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
 type Fate = 'answered' | 'cut' | 'late, 503' | 'landed' | 'landed, 503' | 'turned down'
 
 const turn = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => globalThis.setImmediate(resolve)) }
@@ -105,7 +105,7 @@ type Browser = ReturnType<typeof makeBrowser>
 
 const keeps = (browser: Browser, word: string) => browser.keep().some(([, text]) => text.includes(JSON.stringify(word)))
 
-const base = (): State => ({ issues: [], projects: [], documents: [], activity: {}, auditLog: [] })
+const base = (): State => ({ factoryPhases: [], issues: [], projects: [], documents: [], activity: {}, auditLog: [] })
 let tabs = 0
 let clock = Date.now()
 const ticking = () => ++clock
@@ -167,7 +167,7 @@ async function openPage(server: Server, browser: Browser, { account = 'acct_1', 
   await client.start()
   if (restore) await keep()
   await turn()
-  const change = (key: 'issues' | 'projects' | 'documents', id: string, data: Data) => store.update({ [key]: state[key].map(x => (x.id === id ? { ...x, ...data } : x)) })
+  const change = (key: 'issues' | 'projects' | 'documents' | 'factoryPhases', id: string, data: Data) => store.update({ [key]: state[key].map(x => (x.id === id ? { ...x, ...data } : x)) })
   const add = (key: 'issues' | 'projects' | 'documents' | 'auditLog', row: Row) => store.update({ [key]: [row, ...state[key]] })
   const drop = (key: 'issues' | 'projects' | 'documents', id: string) => store.update({ [key]: state[key].filter(x => x.id !== id) })
   const say = (issue: string, text: string) => store.update({ activity: { ...state.activity, [issue]: [...(state.activity[issue] ?? []), { id: `act-${text}`, text }] } })
@@ -296,6 +296,55 @@ test('changes to a kept new work item, its activity and its sub-item wait for it
   assert.deepEqual(batches.find(list => list.some(x => x.startsWith('issues/')))?.filter(x => !x.startsWith('store')), ['issues/ISS-2:put'])
   assert.deepEqual([server.get('issues', 'ISS-2')?.['status'], server.get('issues', 'ISS-3')?.['parent'], saidOn(server, 'ISS-2')], ['done', 'ISS-2', ['created']])
 })
+
+const NAMES = [['factoryPhases', 'name'], ['projects', 'name'], ['documents', 'title']] as const
+for (const [key, field] of NAMES) for (const when of ['both online', 'back online', 'Undo after another rename', 'after seeing the new name'] as const) {
+  test(`${key}: two people rename the same item, ${when}`, async () => {
+    const server = makeServer()
+    const id = 'item-1'
+    server.put(key, { id, [field]: 'Original' })
+    const first = await openPage(server, makeBrowser())
+    const browser = makeBrowser()
+    const second = await openPage(server, browser, { account: 'acct_2' })
+    const undo = when === 'Undo after another rename'
+    const offline = when === 'back online'
+    const seen = when === 'after seeing the new name'
+    const mine = undo ? 'Original' : 'Mine'
+    if (undo) {
+      second.change(key, id, { [field]: 'Earlier' })
+      await turn()
+      first.hear(key, id)
+      await turn()
+    }
+    if (offline) {
+      second.net.offline = true
+      second.change(key, id, { [field]: mine })
+      await turn()
+      second.close()
+    }
+    first.change(key, id, { [field]: 'Current' })
+    if (seen) {
+      await turn()
+      second.hear(key, id)
+      await turn()
+    }
+    if (!offline) second.change(key, id, { [field]: mine })
+    await turn()
+    assert.deepEqual(first.questions(), [])
+    const page = offline ? await openPage(server, browser, { account: 'acct_2' }) : second
+    await turn()
+    assert.equal(server.get(key, id)?.[field], seen ? mine : 'Current')
+    assert.deepEqual(page.questions().map(q => [q.kind, q.mine[field], q.theirs?.[field]]), seen ? [] : [['changed', mine, 'Current']])
+    if (!seen) {
+      page.answer(page.questions()[0]!.id, offline)
+      await turn()
+      assert.equal(server.get(key, id)?.[field], offline ? mine : 'Current')
+      assert.deepEqual(page.questions(), [])
+    }
+    first.close()
+    page.close()
+  })
+}
 
 test('newer data in the same field stays, the person is asked, and only “use mine” puts theirs in its place', async () => {
   for (const use of [false, true]) {
