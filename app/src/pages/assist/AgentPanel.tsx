@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, confirmDialog, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -9,6 +9,7 @@ import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
+import { deleteChat } from './deleteChat.ts'
 import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
@@ -597,7 +598,12 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWorkbench', path: '/workbench' }
   const workPath = shown ? inWork.path + '/' + shown.id : inWork.path
   const rename = () => openDialog(close => <RenameChat title={title} onSave={(title: string) => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
-  const del = () => { remove('runs', chat!.id); if (onOpen) onOpen(null); else closeAgentPanel(); toast('Chat deleted') }
+  const del = () => chat && deleteChat(confirmDialog, () => {
+    remove('runs', chat.id)
+    if (onOpen) onOpen(null)
+    else closeAgentPanel()
+    toast('Chat deleted')
+  })
   const openInWork = (e: ReactMouseEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
