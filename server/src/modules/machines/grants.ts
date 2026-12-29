@@ -5,6 +5,7 @@ import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
 import type { WorkFailure, WorkProxy } from '../../../../shared/index.ts'
 import { HttpError, newId, type AccountId, type Env, type MachineId, type RunId, type Tx } from '../../platform/index.ts'
 import { isUnclear, UNREAD, usesPlanOnly, type AccountNow } from './accounts.ts'
+import { notOwnAccount } from './whose.ts'
 import { LEGAN, neverLends, tooOldToLend } from './availability.ts'
 import { freshness } from './freshness.ts'
 import { isBehind, SAYS_UNSURE_FROM } from './install.ts'
@@ -77,6 +78,7 @@ const ENDS_BUILDS: Partial<Record<AccountNow['state'], WorkFailure>> = { changed
 
 function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment): Refusal | null {
   const agent = account ? nameOf(account.agent) : 'the agent'
+  const notOwn = (so: string, changed: boolean) => account && notOwnAccount(account.unnamed, { agent: account.agent, computer: holder.name, so, next: ' there, then run the work order again', changed })
   const which = `The ${account ? `${agent} account` : 'account'} on ${holder.name}`
   const words: Partial<Record<WorkFailure, string>> = {
     account_disconnected: `${which} is disconnected in Legan. Connect it again, or choose another account.`,
@@ -84,7 +86,7 @@ function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment
     account_expired: `${which} has expired. Sign in again on that computer, then run the work order again.`,
     account_signed_out: `${which} is signed out. Sign in again on that computer, then run the work order again.`,
     account_unasked: `Legan couldn’t check which account ${agent} on ${holder.name} uses, so this build did not start. Run the work order again.`,
-    account_unnamed: moment === 'beat' ? `${agent} on ${holder.name} no longer says which account it uses, so the run was ended. Check the sign-in there, then run the work order again.` : account?.unnamed === 'key' ? usesPlanOnly(account.agent) : `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
+    account_unnamed: moment === 'beat' ? notOwn(', so the run was ended', true) ?? `${agent} on ${holder.name} no longer says which account it uses, so the run was ended. Check the sign-in there, then run the work order again.` : account?.unnamed === 'key' ? usesPlanOnly(account.agent) : notOwn(', so this build did not start', false) ?? `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
   }
   const reason = !account ? 'account_disconnected' : moment === 'beat' ? ENDS_BUILDS[account.state] ?? (account.lostName ? 'account_unnamed' : null) : account.refusal
   if (!reason || reason === 'machine_offline') return null
