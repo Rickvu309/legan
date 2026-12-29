@@ -1389,7 +1389,7 @@ function isPassageOf(quote: string, own: string | null): boolean {
   return [label, lines.join('\n')].every(part => wordsIn(own).includes(wordsIn(part)))
 }
 
-type Attempt = Pick<RunRow, 'id' | 'repeats' | 'state' | 'stop_requested_at' | 'reason'> & { began: boolean }
+type Attempt = Pick<RunRow, 'id' | 'repeats' | 'state' | 'stop_requested_at' | 'reason'> & { began: boolean; never: boolean }
 
 function beforeStart(runs: readonly Attempt[]) {
   const latest = new Map<string, Attempt>()
@@ -1400,7 +1400,7 @@ function beforeStart(runs: readonly Attempt[]) {
   return (id: string | undefined): PromptMessage['unstarted'] => {
     const run = id && latest.get(id)
     if (!run || run.began || !ENDED_UNDONE.has(run.state)) return
-    if (run.state === 'lost') return run.stop_requested_at ? 'lost' : undefined
+    if (run.state === 'lost') return run.stop_requested_at ? 'lost' : run.never ? 'other' : undefined
     return run.stop_requested_at && !endedByIssue(run) ? 'stopped' : 'other'
   }
 }
@@ -1467,7 +1467,8 @@ function documentPaths(inputs: readonly RunFile[], removed?: readonly string[]) 
   return new Set(inputs.flatMap(({ document, path }) => document && (!removed || removed.includes(document)) ? [path, path + '.txt'] : []))
 }
 
-const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or coalesce((late->>'seq')::int > 0 or late ? 'end', false))"
+const BEGAN = "claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or coalesce(late ? 'session' or late ? 'began' or late->'end'->>'type' in ('done', 'question'), false))"
+const NEVER_BEGAN = "coalesce((late->>'seq')::int = 1 and late->'end'->>'type' in ('failed', 'stopped'), false)"
 
 type SessionRow = { activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }
 
@@ -2056,7 +2057,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2436,7 +2437,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function stoppedWords(tx: Tx, row: RunRow): Promise<PromptMessage[]> {
     const { rows } = await tx.query<Attempt>(
-      `select id, repeats, state, stop_requested_at, reason, ${BEGAN} as began from runs_runs
+      `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${BEGAN} as began from runs_runs
        where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n`,
       [row.account_id, row.session_id, row.repeats ?? row.id],
     )
@@ -3676,6 +3677,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const started = heard.find(e => e.type === 'started')
     const session = str(started?.['sessionId'], 64)
     if (session && AGENT_SESSION.test(session)) next.session = session
+    else if (started) next.began = true
     const read = heardRead(row.read, started?.['read'])
     if (read) next.read = read
     row.late = next
