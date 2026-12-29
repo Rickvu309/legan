@@ -80,7 +80,7 @@ function inTurns(part: readonly Mutation[]): Mutation[][] {
   return Array.from({ length: Math.ceil(runs.length / LIMITS.partRuns) }, (_, at) => runs.slice(at * LIMITS.partRuns, (at + 1) * LIMITS.partRuns).flat())
 }
 
-export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, writer: AccountId | Reader, mutations: readonly Mutation[], apply: (part: readonly Mutation[]) => Promise<MutationResult[]>): Promise<MutationResult[] | null> {
+export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, writer: AccountId | Reader, mutations: readonly Mutation[], apply: (part: readonly Mutation[], whenShared?: () => readonly Mutation[]) => Promise<MutationResult[]>): Promise<MutationResult[] | null> {
   if (mutations.length * LIMITS.recordBytes <= LIMITS.partBytes) return apply(mutations)
   checkBatch('browser', mutations, rules, null)
   const isAccount = typeof writer === 'string'
@@ -92,8 +92,13 @@ export async function applyInParts(db: Db, rules: ReadonlyMap<string, Policy>, w
   const parts = personal ? bySize.flatMap(inTurns) : bySize
   let results: MutationResult[] | null = []
   let answered = 0
-  for (const part of parts) {
-    const applied = await apply(part)
+  for (const [index, part] of parts.entries()) {
+    const whenShared = () => {
+      const [first, ...rest] = inTurns(part)
+      parts.splice(index + 1, 0, ...rest)
+      return first ?? part
+    }
+    const applied = await apply(part, isAccount || personal ? undefined : whenShared)
     if (mutations.length > LIMITS.answeredInFull && parts.length > 1) answered += applied.reduce((sum, result) => sum + bytesOf(result), 0)
     results = results && answered <= LIMITS.answerBytes ? [...results, ...applied] : null
   }

@@ -5,13 +5,13 @@ import { documentWritesIn } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
 import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceRecord } from './index.ts'
 import { isItem, isNewItem, itemWritesIn, webAfterEdit } from './itemWrites.ts'
-import { applyMutations, lockAccount } from './mutate.ts'
+import { applyMutations, isRecordId, lockAccount } from './mutate.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
 import { holdsOwnKinds, isOwn, isOwnKind, ownId, plainId } from './own.ts'
 import { FEED, isRuled, placeWritesIn, PROJECTS, TEAMS, VIEWS } from './placeWrites.ts'
 import { readLastData } from './read.ts'
-import { soleOwner } from './reading.ts'
+import { soleOwner, withWritePlaces } from './reading.ts'
 import { replayKey } from './replay.ts'
 import { identifierRuns } from './teamIdentifier.ts'
 import { activitySources, gateIn } from './visible.ts'
@@ -23,7 +23,7 @@ type Row = Pick<WorkspaceRecord, 'data' | 'rev' | 'deleted'>
 const DOCUMENTS = 'documents'
 const READ_FROM: Readonly<Record<string, readonly string[]>> = {
   [ISSUES_COLLECTION]: [TEAMS, PROJECTS, DOCUMENTS],
-  [ACTIVITY_COLLECTION]: [TEAMS, PROJECTS, DOCUMENTS, ISSUES_COLLECTION, 'agentSessions'],
+  [ACTIVITY_COLLECTION]: [TEAMS, PROJECTS, DOCUMENTS, 'agentSessions'],
   [DOCUMENTS]: [TEAMS, PROJECTS, PEOPLE_COLLECTION, ISSUES_COLLECTION],
   [TEAMS]: [PROJECTS, ISSUES_COLLECTION],
   [PROJECTS]: [TEAMS, ISSUES_COLLECTION],
@@ -37,19 +37,28 @@ const keyOf = ({ collection, id }: Pick<Mutation, 'collection' | 'id'>) => `${co
 const outcomeOf = (result: MutationResult): Outcome => (result.status === 'duplicate' ? result.first : result)
 const isAbout = (outcome: Outcome, ...reasons: readonly RefusalReason[]) => outcome.status === 'refused' && reasons.includes(outcome.reason)
 
-export function inRuns(mutations: readonly Mutation[]): Mutation[][] {
+export function inRuns(mutations: readonly Mutation[], previous?: ReadonlyMap<string, unknown>): Mutation[][] {
   const runs: Mutation[][] = []
   const written = new Set<string>()
+  const items = new Set<string>()
   for (const m of mutations) {
     const readBy = (from: typeof READ_FROM) => (Object.hasOwn(from, m.collection) ? from[m.collection]! : [])
     const reads = [...readBy(READ_FROM), ...(m.op === 'put' ? readBy(MADE_FROM) : [])]
-    if (m.collection === ISSUES_COLLECTION && m.data?.['parent']) reads.push(ISSUES_COLLECTION)
+    const changed = (id: unknown) => typeof id === 'string' && items.has(id)
+    if (m.collection === ISSUES_COLLECTION && changed(m.data?.['parent'])) reads.push(ISSUES_COLLECTION)
+    if (m.collection === ACTIVITY_COLLECTION && items.size) {
+      const before = previous?.get(m.id)
+      const issue = m.data?.['issue']
+      if (typeof issue !== 'string' || changed(issue) || before === null || changed(before)) reads.push(ISSUES_COLLECTION)
+    }
     if (!runs.length || reads.some(collection => written.has(collection))) {
       runs.push([])
       written.clear()
+      items.clear()
     }
     runs.at(-1)!.push(m)
     written.add(m.collection)
+    if (m.collection === ISSUES_COLLECTION) items.add(m.id)
   }
   return runs
 }
@@ -64,7 +73,24 @@ async function rowsOf(tx: Tx, { workspace }: Reader, targets: readonly Mutation[
   return new Map(rows.map(row => [keyOf(row), { data: row.data, rev: Number(row.rev), deleted: row.deleted }]))
 }
 
-export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[]): Promise<MutationResult[]> {
+async function writeRuns(tx: Tx, reader: Reader, allowed: readonly Mutation[]) {
+  const runs = inRuns(allowed)
+  const lines = runs.flatMap(run => {
+    const first = run.findIndex(m => m.collection === ISSUES_COLLECTION)
+    return first < 0 ? [] : run.slice(first + 1).filter(m => m.collection === ACTIVITY_COLLECTION && isRecordId(m.id))
+  })
+  if (!lines.length) return runs
+  const stored = await rowsOf(tx, reader, lines)
+  const previous = new Map<string, unknown>()
+  for (const m of allowed) {
+    if (m.collection !== ACTIVITY_COLLECTION) continue
+    const row = stored.get(keyOf(m))
+    previous.set(m.id, previous.has(m.id) || row?.deleted ? null : row?.data?.['issue'])
+  }
+  return runs.flatMap(run => inRuns(run, previous))
+}
+
+export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, people: People, reader: Reader, sent: readonly Mutation[], onDeleted: Parameters<typeof applyMutations>[7], files: readonly LinkedFiles[], whenShared?: () => readonly Mutation[]): Promise<MutationResult[]> {
   checkBatch('browser', sent, rules, null)
   const { workspace } = reader
   await lockAccount(tx, workspace)
@@ -77,6 +103,9 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   }
   if (membership && soleOwner(membership)) return apply(sent)
 
+  sent = whenShared?.() ?? sent
+  const transaction = tx
+  tx = withWritePlaces(transaction, workspace)
   const issues = rules.get(ISSUES_COLLECTION)
   if (issues) policies.set(ISSUES_COLLECTION, { ...issues, rewrite: webAfterEdit(reader) })
   const role = membership?.role
@@ -89,9 +118,9 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const messages = new Map<string, string>()
   const documentsNow = () => documentWritesIn(tx, { reader, membership, members, now: clock.now().getTime() })
 
-  const links = fileLinksIn(tx, reader, files)
+  const links = fileLinksIn(transaction, reader, files)
   const results: MutationResult[] = []
-  for await (const { run, claim } of identifierRuns(tx, workspace, inRuns(allowed))) {
+  for await (const { run, claim } of identifierRuns(transaction, workspace, await writeRuns(tx, reader, allowed))) {
     const itemRule = itemWritesIn(tx, reader, role, roster, messages)
     const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
     const places = placeWritesIn(tx, reader, membership, run, claim)
@@ -110,6 +139,10 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
       own: { person: reader.person, idOf },
     })
     await places.writeEntries(clock, people, written)
+    if (written.some(result => result.status === 'applied' && (
+      [TEAMS, PROJECTS, PEOPLE_COLLECTION].includes(result.record.collection) ||
+      (result.record.collection === ISSUES_COLLECTION && result.record.deleted)
+    ))) tx = withWritePlaces(transaction, workspace)
     results.push(...written)
   }
   const answers = await answersFor(tx, reader, membership, allowed.map(m => ({ ...m, id: idOf(m) ?? m.id })), results, documentsNow)

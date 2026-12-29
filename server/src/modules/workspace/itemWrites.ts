@@ -106,7 +106,13 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
   const actor = { mine: (id: unknown) => personIn(workspace, id) === person, name: storedPerson(workspace, person), moderator: role === 'Owner' || role === 'Admin' }
   let places: ReturnType<typeof placeRolesIn> | undefined
   const load = () => (places ??= placeRolesIn(tx, workspace))
-  const read = async (collection: string, id: unknown) => isRecordId(id) ? (await readOne(tx, workspace, collection, id))?.data : null
+  const loaded = new Map<string, Data | null>()
+  const read = async (collection: string, id: unknown) => {
+    if (!isRecordId(id)) return null
+    const key = collection + '\0' + id
+    if (!loaded.has(key)) loaded.set(key, (await readOne(tx, workspace, collection, id))?.data ?? null)
+    return loaded.get(key)
+  }
   const reads = async (id: unknown, data: Data) => {
     if (typeof id !== 'string') return false
     const member = roles.get(personIn(workspace, id))
