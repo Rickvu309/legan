@@ -8,7 +8,7 @@ type Mailing = Awaited<ReturnType<typeof mailing>>
 
 const OPENS = /\n\nOpen ISS-1 in Legan: \S+$/
 const STOPPED = 'Stopped ISS-1 (Hợp đồng thuê). Reply with what to do next.'
-const NOTHING = 'Nothing is running on ISS-1 (Hợp đồng thuê). Reply with what to do next.'
+const NOTHING = 'Nothing you started is running on ISS-1 (Hợp đồng thuê). Reply with what to do next.'
 const STOPS = /^stopp(?:ed|ing)$/
 
 const replyTo = (c: Mailing, item = 'ISS-1') => c.s.handle.replyAddress(c.accountId, item)
@@ -87,7 +87,7 @@ test('stop by mail when nothing runs starts nothing and says so, each time', asy
   assert.deepEqual(told(c).slice(before), [NOTHING, NOTHING])
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'shut', op: 'patch', collection: 'issues', id: 'ISS-1', data: { importedPrivate: true } }])
   await c.post('m4', 'Stop', { to })
-  assert.equal(c.mails.at(-1)?.text.split('\n')[0], 'Nothing is running on one of your issues. Open Legan to see it.')
+  assert.equal(c.mails.at(-1)?.text.split('\n')[0], 'Nothing you started is running on one of your issues. Open Legan to see it.')
 })
 
 test('the same stop sent again by mail once the work has stopped starts nothing', async t => {

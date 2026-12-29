@@ -543,7 +543,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const isHowFar = n.busy && n.quiet === true && !n.bare
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
-      const text = hasStopped ? 'Stopped the work on one of your issues. Open Legan to see it.' : isNothing ? 'Nothing is running on one of your issues. Open Legan to see it.' : isHowFar ? 'Legan has not finished your request yet. Open Legan to see it.' : n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
+      const text = hasStopped ? 'Stopped the work on one of your issues. Open Legan to see it.' : isNothing ? 'Nothing you started is running on one of your issues. Open Legan to see it.' : isHowFar ? 'Legan has not finished your request yet. Open Legan to see it.' : n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
       await sender.send(key, t, { text: text + (await home(t)), files: [], closed: true }, 'legan')
       return
     }
@@ -562,7 +562,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     if (hasStopped) {
       text = `Stopped ${item}. Reply with what to do next.`
     } else if (isNothing) {
-      text = `Nothing is running on ${item}. Reply with what to do next.`
+      text = `Nothing you started is running on ${item}. Reply with what to do next.`
     } else if (n.repeat) {
       text = `You already sent this. It is ${item}.`
     } else if (n.refused) {
