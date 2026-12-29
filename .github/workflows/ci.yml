@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
@@ -72,7 +73,7 @@ jobs:
           git update-ref refs/remotes/origin/main HEAD^1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - id: map
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
@@ -119,6 +120,12 @@ jobs:
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: *fetch
+      - &halt-watch
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node ci/halt.mjs start
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}
@@ -146,10 +153,12 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
+          save-cache: ${{ matrix.part == 'slow' && 'true' || 'false' }}
       - run: exec node ci/run.mjs "ui:$PART"
         env:
           PART: ${{ matrix.part }}
@@ -177,20 +186,9 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
-      - id: storybook-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: app/node_modules/.cache
-          key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
-          restore-keys: |
-            ${{ runner.os }}-storybook-
       - run: exec node ci/run.mjs storybook
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.storybook-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
-        with:
-          path: app/node_modules/.cache
-          key: ${{ steps.storybook-cache.outputs.cache-primary-key }}
       - if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'stories')
         run: cp -RL app/node_modules/axe-core app/storybook-static/ci-axe-core
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -260,6 +258,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           SPARSE: *stories-sparse-checkout
         run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -303,6 +302,7 @@ jobs:
       - *clean-checkout
       - *retry-stories
       - *fallback-stories
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -337,6 +337,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: exec node ci/run.mjs cli-unit
         env:
@@ -345,7 +346,7 @@ jobs:
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          name: shaky-${{ github.job }}-0
           path: ci-shaky
           retention-days: 1
 
@@ -359,6 +360,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -367,7 +369,7 @@ jobs:
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          name: shaky-${{ github.job }}-0
           path: ci-shaky
           retention-days: 1
 
@@ -386,13 +388,13 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - id: bun-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -437,6 +439,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - id: content
         run: |
           trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:server/src/modules/runs/index.ts HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
@@ -454,7 +457,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - if: steps.passed.outputs.cache-hit != 'true' && hashFiles('runner/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd runner
       - if: steps.passed.outputs.cache-hit != 'true'
@@ -480,34 +482,33 @@ jobs:
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
-      - &checkout-history
-        id: checkout
+      - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         continue-on-error: true
-        with: &history-options
-          fetch-depth: 0
+        with: &site-options
+          fetch-depth: &site-fetch-depth ${{ matrix.part == 'stack' && '0' || '1' }}
       - *clean-checkout
-      - &retry-history
-        id: retry
+      - id: retry
         continue-on-error: true
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
-        with: *history-options
-      - &fallback-history
-        if: steps.retry.outcome == 'failure'
+        with: *site-options
+      - if: steps.retry.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          DEPTH: 0
+          DEPTH: *site-fetch-depth
         run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
-          browser: 'true'
+          browser: ${{ matrix.part == 'pages' && 'true' || 'false' }}
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server-site
+          save-cache: ${{ matrix.part == 'pages' && 'true' || 'false' }}
       - run: exec node ci/run.mjs site --only "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -537,17 +538,32 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
+      - id: docs-cache
+        if: hashFiles('docs-site/bun.lock') != ''
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-app-docs-${{ hashFiles('app/bun.lock', 'docs-site/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-app-docs-
+            ${{ runner.os }}-bun-app-
       - if: hashFiles('docs-site/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd docs-site
+      - if: hashFiles('docs-site/bun.lock') != '' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.docs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.docs-cache.outputs.cache-primary-key }}
       - run: exec node ci/run.mjs docs
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          name: shaky-${{ github.job }}-0
           path: ci-shaky
           retention-days: 1
       - if: failure()
@@ -575,11 +591,13 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
+          save-cache: ${{ matrix.group == 'group-1' && 'true' || 'false' }}
       - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
@@ -608,6 +626,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
@@ -625,13 +644,13 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - id: bun-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -679,6 +698,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -686,9 +706,21 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+      - id: bun-cache
+        if: matrix.part == 'programs' || matrix.part == 'build'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-server-${{ hashFiles('server/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-server-
       - if: matrix.part == 'programs' || matrix.part == 'build'
         run: bun install --frozen-lockfile --cwd server
+      - if: runner.os == 'macOS' && matrix.part == 'build' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
       - if: matrix.part == 'programs' || matrix.part == 'build'
         run: |
           node server/src/modules/factory/testing/secondPrompt.ts > "$RUNNER_TEMP/second-prompt.json"
@@ -729,24 +761,48 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - run: node ci/run.mjs windows --shard ${{ matrix.part }}/${{ strategy.job-total }}
 
   comments:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - *checkout-history
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: *changes-options
       - *clean-checkout
-      - *retry-history
-      - *fallback-history
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *changes-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          DEPTH: *changes-fetch-depth
+        run: *fetch
+      - *halt-watch
+      - *tested-main
+      - if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: |
+          if [ "$(git rev-parse --is-shallow-repository)" = true ] && [ -n "$(git diff --name-only --diff-filter=A origin/main -- 'server/src/platform/migrations/*.sql' 'server/src/modules/*/migrations/*.sql')" ]; then
+            git fetch --unshallow
+          fi
       - uses: ./.github/actions/setup-app
+        with:
+          save-cache: 'true'
       - run: node ci/comments.mjs
       - run: node ci/checks.mjs
 
@@ -765,6 +821,7 @@ jobs:
         with: &title-options
           sparse-checkout: &title-sparse-checkout |
             ci/title.mjs
+            .node-version
           sparse-checkout-cone-mode: false
       - *clean-checkout
       - id: retry
@@ -782,7 +839,7 @@ jobs:
         run: *fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -806,6 +863,7 @@ jobs:
             ci/pr-body.mjs
             ci/diff.mjs
             .github/pull_request_template.md
+            .node-version
           sparse-checkout-cone-mode: false
       - *clean-checkout
       - id: retry
@@ -825,11 +883,31 @@ jobs:
       - *tested-main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - run: node ci/pr-body.mjs --pr "$PR"
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+
+  halt:
+    if: always() && github.event_name == 'pull_request' && (needs.title.result == 'failure' || needs.pr-body.result == 'failure')
+    needs: [title, pr-body]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
+      - *fallback-default
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/halt.mjs report
 
   ci:
     if: always()
@@ -842,13 +920,86 @@ jobs:
       actions: read
       issues: read
     steps:
-      - *checkout-default
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &verdict-options
+          sparse-checkout: &verdict-sparse-checkout |
+            .github/workflows/ci.yml
+            .github/workflows/remote.yml
+            .github/workflows/shaky.yml
+            .node-version
+            app/.storybook/PartDocs.jsx
+            app/.storybook/preview.jsx
+            app/bun.lock
+            app/choose.html
+            app/index.html
+            app/lint/outtrue-baseline.json
+            app/login.html
+            app/oxlint.config.ts
+            app/package.json
+            app/scripts/a11y-width.mjs
+            app/src/demoRows.ts
+            app/src/design-system/tokens/tokens.css
+            app/src/pagePacks.lazy.ts
+            app/src/pagePacks.ts
+            app/src/pages/factory/review/OnlineChecks.tsx
+            app/src/pages/workspace/countedAs.ts
+            app/unsent.html
+            app/vite.config.js
+            ci/acceptance.mjs
+            ci/acceptance.test.mjs
+            ci/changes.mjs
+            ci/dev.mjs
+            ci/failing-lines.mjs
+            ci/local-site.mjs
+            ci/not-yours.mjs
+            ci/nx/projects.json
+            ci/shaky.mjs
+            ci/smoke.mjs
+            ci/smoke.test.mjs
+            ci/stories.mjs
+            ci/verdict.mjs
+            docs-site/public/shots/pages-factory--blueprint-approved-light.webp
+            docs-site/scripts/ask-wrangler.mjs
+            docs-site/scripts/routing.mjs
+            docs-site/src/products.mjs
+            nx.json
+            packwerk.yml
+            runner/install/check.mjs
+            runner/package.json
+            runner/report.mjs
+            runner/test/whole-report.mjs
+            server/src/modules/documents/promptReads.json
+            server/src/modules/documents/tools.json
+            server/src/modules/factory/testing/homeCases.json
+            server/src/modules/runs/promptReads.json
+            server/src/modules/workspace/countedAs.ts
+            server/src/platform/config.ts
+            server/src/platform/products.json
+            shared/factory.ts
+            site/package.json
+            site/products.js
+            site/scripts/check-browser.mjs
+          sparse-checkout-cone-mode: false
       - *clean-checkout
-      - *retry-default
-      - *fallback-default
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *verdict-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SPARSE: *verdict-sparse-checkout
+        run: *fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: shaky-*

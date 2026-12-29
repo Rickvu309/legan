@@ -91,7 +91,7 @@ export function skeleton({ branch, paths, stories = [] }) {
     '',
     '## Verification',
     '',
-    '- `node ci/run.mjs changed`: TODO what it ran and which lanes it left to CI.',
+    '- `node ci/run.mjs quick`: TODO what it ran. CI runs the lanes that check selects.',
     ...(issue ? ['', `Part of ${issue}.`] : []),
     '',
   ].join('\n')

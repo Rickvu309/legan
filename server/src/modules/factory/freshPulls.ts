@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import { HttpError, type AccountId, type RunId, type Tx } from '../../platform/index.ts'
 import type { PullRequest, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
+import type { Computer } from '../machines/index.ts'
 import type { RunView } from '../runs/index.ts'
 import type { Factory } from './context.ts'
 import { finish, follow, keepSeen, LATER_MS, letGo, plan, postpone, pullOf, SOON_MS, type Pull } from './pulls.ts'
@@ -57,7 +58,7 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     return found?.data && !found.deleted ? { ...found.data, id: found.id } : null
   }
 
-  const ask = (accountId: AccountId, { order_id: id, machine }: Pull, computer: { owner: AccountId; away: boolean } | undefined) => db.tx(async tx => {
+  const ask = (accountId: AccountId, { order_id: id, machine }: Pull, computers: ReadonlyMap<string, Computer>) => db.tx(async tx => {
     await store.lock(tx, accountId)
     const now = clock.now()
     const pull = await pullOf(tx, accountId, id)
@@ -70,12 +71,15 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
     }
     const delivery = await deliveryOf(tx, accountId, pull.delivery)
     const starter = delivery ? (await runs.buildStarters(tx, accountId, [delivery.attempt])).get(delivery.attempt) ?? accountId : null
+    const current = starter && !computers.has(machine) ? await machines.followed(tx, accountId, starter, { machine }) : { machine }
+    const computer = computers.get(current.machine)
+    if (!computer && current.machine !== machine) return false
     if (!computer || computer.owner !== starter) {
       if (delivery) await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { ...removed, at: now.toISOString() } } })
       await finish(tx, accountId, id)
       return false
     }
-    if (computer.away) return false
+    if (computer.status !== 'online' || computer.pausedAt) return false
     const run = await check(tx, accountId, starter, pull.delivery, `timer:${pull.delivery}:${pull.next_at.getTime()}`)
     await planNext(tx, accountId, pull, { run: run.id, misses: pull.misses })
     return true
@@ -99,9 +103,8 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       if (platform.shutdown.aborted) return
       try {
         if (await stillOut(accountId, pull)) continue
-        const computer = computers.get(pull.machine)
         if (asked >= AT_ONCE) continue
-        if (await ask(accountId, pull, computer && { owner: computer.owner, away: computer.status !== 'online' || !!computer.pausedAt })) asked++
+        if (await ask(accountId, pull, computers)) asked++
       } catch (error) {
         if (!(error instanceof HttpError)) log.warn('factory.pull_not_asked', { accountId, order: pull.order_id, error })
         await postpone(db, accountId, pull.order_id, clock.now(), error instanceof HttpError ? SOON_MS : LATER_MS)

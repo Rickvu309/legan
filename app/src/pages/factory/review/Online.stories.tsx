@@ -3,7 +3,8 @@ import { expect, userEvent, waitFor, within } from 'storybook/test'
 import type { CheckPress, Computer, WorkAttempt, WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { standIn } from '../api.ts'
+import { factoryApi, standIn } from '../api.ts'
+import { refusal } from '../demoStore.ts'
 import { attempt, evidence, PASSED, showReview } from './fixtures.ts'
 
 export default { title: 'Pages/Factory online checks', id: 'pages-factory-online', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -94,9 +95,22 @@ export const Paused: Story = {
 
 export const Removed: Story = {
   ...story(() => show({ computer: null })),
-  name: 'The computer that built it is gone',
+  name: 'Online checks can be tried again after Legan reports a removed computer',
   play: async ({ canvasElement }) => {
-    await expect(await (await block(canvasElement)).findByText('Studio Mac is no longer in Legan, and this work is only there.')).toBeVisible()
+    const found = await block(canvasElement)
+    const button = await found.findByRole('button', { name: 'Run the online checks' })
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
+    const calls = factoryApi()
+    const before = calls.checkAttempt
+    const message = 'The computer this build ran on was removed from Legan. Build again on another computer, or try again once that computer is connected to your account.'
+    calls.checkAttempt = async () => { throw refusal(409, 'machine_revoked', message) }
+    try {
+      await userEvent.click(button)
+      await expect(await found.findByText(message)).toBeVisible()
+      await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+    } finally {
+      calls.checkAttempt = before
+    }
   },
 }
 

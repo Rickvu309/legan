@@ -91,7 +91,7 @@ test('Git fetches the exact pushed commit at depth one even when the branch has 
 
 test('Git preserves full history and origin/main for comparisons', t => {
   const { run, head, base, git } = fixture(t)
-  run(jobs.site, head)
+  run(jobs.site, head, { DEPTH: 0 })
   assert.equal(git('rev-parse', '--is-shallow-repository'), 'false')
   assert.equal(git('merge-base', 'origin/main', 'HEAD'), base)
 })
