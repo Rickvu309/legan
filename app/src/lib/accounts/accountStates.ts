@@ -66,6 +66,7 @@ function planName(plan: string | null | undefined): string | null {
   return plan?.split(/[\s_-]+/).filter(Boolean).map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ') || null
 }
 
+export const checksByItself = ({ name }: Pick<Computer, 'name'>): string => `Legan checks the sign-in on ${name} by itself.`
 const outOfDate = (computer: Seen): string => `Legan on ${computer.name} is out of date. It updates by itself when it isn’t working, then its accounts show here.`
 const signInThere = (computer: Seen): string => `Sign in on ${computer.name}, and it shows here within a minute.`
 

@@ -166,7 +166,28 @@ export const UncheckedAgentFirst: Story = {
   name: 'The only agent couldn’t be checked, and no account is known yet',
   play: async ({ canvasElement }) => {
     await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
-    await expect(within(canvasElement).getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    await expect(ai.queryByText(/account login/)).toBeNull()
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getByText('~/.legan/bin/legan account login grok')).toBeVisible()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.queryByText(/account login/)).toBeNull()
+  },
+}
+
+export const UncheckedAgentMixed: Story = {
+  ...shows({ computers: [{ ...DESK, agents: [{ ...LAPTOP.agents[0]!, problem: 'signed_out' }, { id: 'codex', name: 'Codex', version: '', model: null, problem: 'missing' }, ...DESK.agents] }], accounts: [signIn('desk', { state: 'signed_out' }), GROK_SIGNED_OUT] }),
+  name: 'One agent is signed out, and another that was signed out before isn’t checked yet',
+  play: async ({ canvasElement }) => {
+    const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('~/.legan/bin/legan account login claude')).toBeVisible()
+    await expect(ai.getAllByText(/account login/)).toHaveLength(1)
+    await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
+    await expect(ai.getAllByText(/account login/)).toHaveLength(2)
+    await expect(ai.getByText('~/.legan/bin/legan account login grok')).toBeVisible()
+    await userEvent.click(ai.getByRole('button', { name: 'Hide commands' }))
+    await expect(ai.getAllByText(/account login/)).toHaveLength(1)
   },
 }
 

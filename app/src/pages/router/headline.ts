@@ -1,5 +1,5 @@
 import type { AgentAccount, Computer } from '../../../../shared/index.ts'
-import { accountView } from '../../lib/accounts/accountStates.ts'
+import { accountView, checksByItself } from '../../lib/accounts/accountStates.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, anyAgent, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
@@ -22,7 +22,7 @@ const and = (names: readonly string[]): string => new Intl.ListFormat('en').form
 function uncheckedOn(open: readonly Computer[]): Headline | null {
   for (const computer of open) {
     const id = AGENT_IDS.find(one => !AGENTS[one].on(computer).unsupported && problemOf(computer, one) === 'unchecked')
-    if (id) return { title: `${AGENTS[id].label} isn’t checked yet`, text: `Legan checks the sign-in on ${computer.name} by itself.` }
+    if (id) return { title: `${AGENTS[id].label} isn’t checked yet`, text: checksByItself(computer) }
   }
   return null
 }
