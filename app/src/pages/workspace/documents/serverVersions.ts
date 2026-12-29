@@ -32,7 +32,15 @@ function localVersion(documentId: string | null | undefined, n: number): Promise
   return Promise.resolve({ n, body: saved.body ?? [], slides: saved.slides ?? [] })
 }
 
-const paintedVersion = async (documentId: string, n: number): Promise<VersionContent> => ({ n, body: [], slides: (await fetchSlides(documentId, { version: n })).slides })
+async function paintedVersion(documentId: string, n: number): Promise<VersionContent> {
+  try {
+    return { n, body: [], slides: (await fetchSlides(documentId, { version: n })).slides }
+  } catch (error) {
+    const stored = await api().documents.version(documentId, n).catch(() => null) as VersionContent | null
+    if (!stored?.slides?.length) throw error
+    return stored
+  }
+}
 
 function load(documentId: string | null | undefined, v: Wanted): Promise<VersionContent> {
   const key = versionKey(documentId, v)

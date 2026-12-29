@@ -280,6 +280,26 @@ export const History: Story = {
   },
 }
 
+const storedSlides = ['Plan for July', 'Open on Monday'].map((title, i) => ({ id: `old-${i}`, layout: 'action', title, body: 'Two people at the counter', notes: '', source: '' }))
+
+export const HistoryOfStoredSlides: Story = {
+  ...deckPage('slides-stored', {
+    '/documents/slides-stored/slides': () => ({ body: paintedSample }),
+    '/documents/slides-stored/versions/2/slides': () => ({ body: paintedSample }),
+    '/documents/slides-stored/versions/1': () => ({ body: { version: { ...paintedVersion('slides-stored', 1), slides: storedSlides } } }),
+  }, { versions: [paintedVersion('slides-stored', 1), paintedVersion('slides-stored', 2)] }),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await canvas.findByRole('group', { name: `Slide 1: ${first.title}` })
+    await userEvent.click(canvas.getByRole('button', { name: 'Version history' }))
+    const dialog = within(await screen.findByRole('dialog', { name: /^History for/ }))
+    await userEvent.click(await dialog.findByRole('option', { name: /version 1/i }))
+    await expect((await dialog.findAllByText('Open on Monday'))[0]).toBeVisible()
+    await expect(server!.asked).toContain('GET /documents/slides-stored/versions/1')
+    await expect(dialog.queryByRole('button', { name: 'Try again' })).toBeNull()
+  },
+}
+
 const noRequests = () => {
   server = serve({})
   return () => server?.restore()
