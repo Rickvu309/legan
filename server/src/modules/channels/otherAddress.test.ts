@@ -112,3 +112,36 @@ test('an automatic reply first does not keep a later reply from being told', asy
   await c.reply(OTHER)
   assert.deepEqual(texts(c.s), [told(OTHER)])
 })
+
+const at = (c: Awaited<ReturnType<typeof afterResult>>, days: number, time: string) => {
+  const now = c.clock.now()
+  const day = new Date(now.getTime() + days * DAY).toISOString().slice(0, 10)
+  c.clock.advance(Date.parse(`${day}T${time}:00Z`) - now.getTime())
+}
+
+test('an unknown address that writes every 20 hours is told once on each day', async t => {
+  const c = await afterResult(t)
+  const counts: number[] = []
+  for (const [days, time] of [[1, '09:00'], [1, '05:00'], [1, '01:00'], [0, '21:00'], [1, '17:00']] as const) {
+    at(c, days, time)
+    await c.reply(OTHER)
+    counts.push(texts(c.s).length)
+  }
+  assert.deepEqual(counts, [1, 2, 3, 3, 4])
+})
+
+for (const [zone, counts] of [[null, [1, 1, 2]], ['Asia/Ho_Chi_Minh', [1, 2, 2]]] as const) test(`the day of an unknown address is a day ${zone ? 'in the time zone of the person' : 'in UTC when no time zone is known'}`, async t => {
+  const c = await afterResult(t)
+  if (zone) {
+    const { headers } = await signIn(c.s, 'an@khachhang.vn')
+    const set = await c.s.app.request('/api/bot/notices', { method: 'PATCH', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ zone }) })
+    assert.equal(set.status, 200)
+  }
+  const seen: number[] = []
+  for (const [days, time] of [[1, '16:30'], [0, '17:30'], [1, '01:00']] as const) {
+    at(c, days, time)
+    await c.reply(OTHER)
+    seen.push(texts(c.s).length)
+  }
+  assert.deepEqual(seen, counts)
+})

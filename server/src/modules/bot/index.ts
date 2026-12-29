@@ -15,6 +15,7 @@ import { answersWhen, readiness, toTalk } from './computers.ts'
 import { conversationFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, readsOf, zoneIn, type ZoneShown } from './controls.ts'
+import { edgesOf, localAt } from './day.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
 import { isAboutStopped, isAnswer, isQuestion, restartOf, type HeardIn } from './asking.ts'
 import { createWording, shownBy } from './documentIds.ts'
@@ -61,6 +62,7 @@ export type BotHandle = {
   route(accountId: AccountId, typed: string, repliesTo?: readonly string[], heard?: HeardIn | null): Promise<Route>
   shortReply(text: string): ShortReply | null
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
+  dayBegan(tx: Tx, accountId: AccountId): Promise<Date>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
   say(tx: Tx, accountId: AccountId, key: string, text: string): Promise<void>
@@ -187,6 +189,10 @@ export const bot: Module<BotHandle> = {
       isOn,
       openAmong,
       shownAt: (accountId, entryId) => shownAt(db, accountId, entryId),
+      async dayBegan(tx, accountId) {
+        const zone = await zoneIn(tx, accountId, await every.zone(accountId, { tx }))
+        return edgesOf(localAt(clock.now(), zone).day, zone).from
+      },
       async route(accountId, typed, repliesTo = [], heard = null) {
         const command = commandIn(typed)
         if (command) return repliesTo.length && stopsOne(command) ? 'stop_told' : 'command'

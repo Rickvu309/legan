@@ -51,14 +51,14 @@ async function isFirstToday(tx: Tx, address: string, now: Date): Promise<boolean
   return rowCount > 0
 }
 
-function tellOwner(platform: Platform, accountId: AccountId, address: string, now: Date): Effect {
+function tellOwner(platform: Platform, conversation: BotHandle, accountId: AccountId, address: string): Effect {
   return async (tx, inboundId) => {
     await tx.query('select pg_advisory_xact_lock(hashtextextended($1, 0))', [`channels:strangers:${accountId}`])
     const { rows } = await tx.query<{ address: string }>(
       `select distinct payload#>>'{parsed,from,address}' as address from channels_inbound
-       where account_id = $1 and channel = 'email' and status = 'held' and reason = 'unknown_sender' and received_at > $2 and id <> $3
+       where account_id = $1 and channel = 'email' and status = 'held' and reason = 'unknown_sender' and received_at >= $2 and id <> $3
          and payload#>>'{parsed,from,address}' is not null and jsonb_array_length(coalesce(payload#>'{parsed,automatic}', '[]')) = 0`,
-      [accountId, new Date(now.getTime() - STRANGER_EVERY_MS), inboundId],
+      [accountId, await conversation.dayBegan(tx, accountId), inboundId],
     )
     if (rows.length < STRANGERS_A_DAY && !rows.some(row => row.address === address)) await platform.outbox.add(tx, NOT_TAKEN_TOPIC, `${inboundId}:not_taken`, { accountId, inboundId } satisfies AboutMessage)
   }
@@ -70,7 +70,7 @@ function answerStranger(platform: Platform, address: string, now: Date): Effect 
   }
 }
 
-async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelope: Envelope, fields: readonly HeaderField[], parsed: ParsedEmail | null, tooLarge: boolean): Promise<{ decision: Decision; effect?: Effect }> {
+async function decide(tx: Tx, platform: Platform, conversation: BotHandle, lookup: AccountLookup, envelope: Envelope, fields: readonly HeaderField[], parsed: ParsedEmail | null, tooLarge: boolean): Promise<{ decision: Decision; effect?: Effect }> {
   const domain = platform.config.channels.taskEmailDomain
   const to = recipient(envelope.to, domain)
   const tokenOwner = to.kind === 'reply' ? ((await tx.query<{ account_id: AccountId }>('select account_id from channels_reply_tokens where token = $1', [to.token])).rows[0]?.account_id ?? null) : null
@@ -111,7 +111,7 @@ async function decide(tx: Tx, platform: Platform, lookup: AccountLookup, envelop
   }
   if (!accountId) {
     const isAnswered = (to.kind === 'task' || tokenOwner !== null) && mayAnswer(fields, parsed, to.kind === 'task' ? `task@${domain}` : envelope.to.trim().toLowerCase(), domain)
-    return { decision: held('unknown_sender', tokenOwner), ...(isAnswered ? { effect: tokenOwner ? tellOwner(platform, tokenOwner, fromAddress, now) : answerStranger(platform, fromAddress, now) } : {}) }
+    return { decision: held('unknown_sender', tokenOwner), ...(isAnswered ? { effect: tokenOwner ? tellOwner(platform, conversation, tokenOwner, fromAddress) : answerStranger(platform, fromAddress, now) } : {}) }
   }
   if (parsed.automatic.length) return { decision: { status: 'ignored', reason: 'automatic', accountId, kind: 'automatic', continuesItemId: null } }
 
@@ -170,7 +170,7 @@ export async function receiveEmail(platform: Platform, conversation: BotHandle, 
   const payload: EmailPayload = { envelope: { to: envelope.to.toLowerCase().slice(0, 320), rawSize: envelope.rawSize }, parsed }
   const heard = emailHeard(payload)
   return platform.db.tx(async tx => {
-    const { decision, effect } = await decide(tx, platform, lookup, envelope, fields, parsed, tooLarge)
+    const { decision, effect } = await decide(tx, platform, conversation, lookup, envelope, fields, parsed, tooLarge)
     if (decision.accountId && isHeard(decision)) await conversation.lock(tx, decision.accountId)
     const result = await storeInbound(tx, conversation, { channel: 'email', sourceId, rawFileKey, payload, receivedAt: platform.clock.now() }, decision, heard && { ...heard, origin: 'outside' })
     if (!result.stored) return result
