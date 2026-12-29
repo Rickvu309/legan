@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
-import type { CreatedIssue, ProjectHistory, Synced } from '../../../shared/index.ts'
+import type { CreatedIssue, Issue, ProjectHistory, Synced } from '../../../shared/index.ts'
 import { fresh, seed } from '../data/seed.ts'
+import { withDemoTimes } from './demoTimes.ts'
 import { remoteMode } from './mode.ts'
 
 type Session = ReturnType<typeof seed>['session']
@@ -243,7 +244,11 @@ type Change<K extends ListKey> = Partial<ListItem<K>> | ((item: ListItem<K>) => 
 const listOf = <K extends ListKey>(s: AppState, key: K): ListItem<K>[] => s[key] as ListItem<K>[]
 
 export function patch<K extends ListKey>(key: K, id: string, changes: Change<K>): void {
-  update(s => ({ [key]: listOf(s, key).map(x => x.id === id ? { ...x, ...(typeof changes === 'function' ? changes(x) : changes) } : x) }))
+  const changed = (x: ListItem<K>): ListItem<K> => {
+    const next = { ...x, ...(typeof changes === 'function' ? changes(x) : changes) }
+    return key === 'issues' && !remoteMode() ? withDemoTimes(x as Issue, next as Issue, new Date().toISOString()) as ListItem<K> : next
+  }
+  update(s => ({ [key]: listOf(s, key).map(x => x.id === id ? changed(x) : x) }))
 }
 
 export function insert(...[key, item, atStart]: Insertion): void {

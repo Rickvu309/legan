@@ -1,4 +1,4 @@
-import type { AgentSession, ChatCite, Doc, Issue, Project } from '../../../../shared/index.ts'
+import type { ActivityItem, AgentSession, ChatCite, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { canAssign, agentIssue, agentDocument } from './access.ts'
 import { projectsWithProgress } from '../workspace/projectProgress.ts'
@@ -121,6 +121,16 @@ const sinceStamp = (...stamps: unknown[]): number | null => {
   const at = Math.max(0, ...stamps.filter((x): x is string => typeof x === 'string' && ISO.test(x)).map(Date.parse))
   return at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null
 }
+const commentCache = new WeakMap<readonly ActivityItem[], string>()
+function newestComment(list: readonly ActivityItem[] | undefined): string | undefined {
+  if (!list) return
+  const kept = commentCache.get(list)
+  if (kept !== undefined) return kept
+  let newest = ''
+  for (const item of list) if (item.kind === 'comment') for (const { at } of [item, ...(item.replies ?? [])]) if (at && ISO.test(at) && at > newest) newest = at
+  commentCache.set(list, newest)
+  return newest
+}
 const promptsOf = (session: ListedSession): string[] => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter((line): line is string => typeof line === 'string' && !!line.trim())
 const firstLine = (body: readonly Texted[] | undefined): string | undefined => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text!.split('\n').map(plainLine).find(Boolean)
 
@@ -161,7 +171,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   const needsProjectAge = wants('projects') || wants('initiatives')
   const datedIssues = wants('issues') || needsProjectAge ? state.issues : []
   const issueAge = new Map<string, number | null>()
-  for (const i of datedIssues) issueAge.set(i.id, minutesSince(i.updated ?? i.created) ?? sinceStamp(i.createdAt))
+  for (const i of datedIssues) issueAge.set(i.id, sinceStamp(i.changedAt, newestComment(state.activity?.[i.id])) ?? minutesSince(i.created) ?? sinceStamp(i.createdAt))
   for (const i of datedIssues) {
     const updated = issueAge.get(i.id)
     const project = i.project

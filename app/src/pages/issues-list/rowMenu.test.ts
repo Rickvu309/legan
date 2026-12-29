@@ -235,11 +235,12 @@ for (const [name, leave, words] of LEAVE) test(`Undo after ${name} puts the requ
   const waiting = () => update(s => ({ issues: s.issues.map(i => ({ ...i, status: 'triage' })) }))
   const last = () => seen.toasts.at(-1)!
   waiting()
-  const before = getState().issues
+  const untimed = () => getState().issues.map(({ changedAt: _changedAt, finishedAt: _finishedAt, ...i }) => i)
+  const before = untimed()
   leave(['ISS-1'])
   assert.equal(last().text, words[0])
   last().undo()
-  assert.deepEqual(getState().issues, before)
+  assert.deepEqual(untimed(), before)
   leave(['ISS-1', 'ISS-2'])
   assert.equal(last().text, words[1])
   update(s => ({ issues: s.issues.map(i => i.id === 'ISS-2' ? { ...i, status: 'progress' } : i) }))

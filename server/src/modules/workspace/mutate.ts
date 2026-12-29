@@ -5,6 +5,7 @@ import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { fingerprint } from './fingerprint.ts'
 import { writtenBy } from './forPage.ts'
 import { personCollections } from './policy.ts'
+import { withIssueTimes } from './issueTimes.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
 import { readLastData, readOne, readPast } from './read.ts'
@@ -368,6 +369,7 @@ export async function applyBatch(
   }
 
   const inBatch = new Map<string, BatchEntry>()
+  const storedDeleted = new Map<string, Promise<boolean>>()
   const storedPasts = new Map<string, ReturnType<typeof readPast>>()
   const dirtyRecords = new Map<string, { person: AccountId | null; collection: string; id: string; data: string | null; rev: number; deleted: boolean }>()
   const pendingChanges: PendingChange[] = []
@@ -466,7 +468,7 @@ export async function applyBatch(
 
     const deleted = m.op === 'delete'
     const rev = Number(current?.rev ?? 0) + 1
-    const data = decision.data && policy?.rewrite ? await policy.rewrite({
+    const rewritten = decision.data && policy?.rewrite ? await policy.rewrite({
       origin,
       id: m.id,
       before: current?.deleted ? await lastData() : current?.data ?? null,
@@ -477,6 +479,20 @@ export async function applyBatch(
       },
       past,
     }) : decision.data
+    const data = rewritten && m.collection === ISSUES_COLLECTION
+      ? await withIssueTimes(current?.deleted ? await lastData() : current?.data ?? null, rewritten, clock.now().toISOString(), {
+        lastFinished: async () => (await past(['finishedAt'])).findLast(one => one['finishedAt'])?.['finishedAt'],
+        isDeleted: async (collection, id) => {
+          if (mutations.slice(mutations.indexOf(m) + 1).some(later => later.op === 'delete' && later.collection === collection && later.id === id)) return true
+          const asked = recordKey(collection, id)
+          const row = recordMap.get(asked)
+          if (row) return row.deleted
+          const stored = storedDeleted.get(asked) ?? tx.query<{ deleted: boolean }>('select deleted from workspace_records where account_id = $1 and collection = $2 and id = $3', [accountId, collection, id]).then(({ rows }) => !!rows[0]?.deleted)
+          storedDeleted.set(asked, stored)
+          return stored
+        },
+      })
+      : rewritten
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
     const serialized = data === null ? null : JSON.stringify(data)

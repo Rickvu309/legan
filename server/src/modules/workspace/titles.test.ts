@@ -22,7 +22,10 @@ const TITLED = [['documents', 'title'], ['issues', 'title'], ['projects', 'name'
 
 let n = 0
 const send = async (a: AccountId, ...mutations: Omit<Mutation, 'mutationId'>[]) => (await ws.mutate(a, 'browser', mutations.map(m => ({ ...m, mutationId: `m-${++n}` }) as Mutation))).map(r => r.status)
-const read = async (a: AccountId, collection: string, record = 'one') => (await ws.get<string>(a, collection, record))?.data
+const read = async (a: AccountId, collection: string, record = 'one') => {
+  const { changedAt: _changedAt, finishedAt: _finishedAt, ...data } = (await ws.get<string>(a, collection, record))?.data ?? {}
+  return data
+}
 const storedAsBefore = async (a: AccountId, collection: string, data: Record<string, unknown>) => {
   await send(a, { collection, id: 'one', op: 'put', data: {} })
   for (const table of ['workspace_records', 'workspace_changes']) await platform.db.query(`update ${table} set data = $3 where account_id = $1 and collection = $2`, [a, collection, JSON.stringify(data)])
