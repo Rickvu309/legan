@@ -3,7 +3,7 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { queries } from 'storybook/test'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
-import { page, pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { slideFrom, withVersion } from './deckSlides.ts'
 import { addServerDocuments } from './storySetups.ts'
 import { block } from './documentTemplates.ts'
@@ -343,6 +343,9 @@ export const AutosavesAndVersions: Story = {
     await expect(top).toHaveTextContent('Current')
     await expect(top).not.toHaveTextContent('You')
     await expect(top).not.toHaveTextContent(/Version \d/)
+    await expect(d.getByRole('option', { name: named('Autosaved, Jan 15 12:40 PM, versions 6 to 7, Current') })).toBe(top)
+    await expect(d.getByRole('option', { name: named('Autosaved, Jan 15 10:30 AM, version 4, ' + LONG_NAME) })).toBe(older)
+    await expect(older).not.toHaveTextContent(/Version \d/)
     await expect(older).toHaveTextContent(LONG_NAME)
     await expect(option(d, 5)).toHaveTextContent('You')
     await expect(option(d, 3)).toHaveTextContent('Legan')
@@ -356,6 +359,44 @@ export const AutosavesAndVersions: Story = {
   },
 }
 
+export const FoldedAutosaveAddress: Story = {
+  ...page(`/document/${ID}?v=history&n=6`, { setup: () => addHistory(mixed()) }),
+  name: 'A link to a folded autosave',
+  play: async () => {
+    const d = within(await dialog())
+    const top = d.getAllByRole('option')[0]
+    await expect(top).toHaveAttribute('aria-selected', 'true')
+    await expect(top).toHaveTextContent('versions 6 to 7')
+    await expect(d.queryByText(/There is no version/)).toBeNull()
+  },
+}
+
+const FOLDED = 'pages-document-history--folded-autosave-address'
+
+export const AutosaveNumbersAt320: Story = {
+  ...inFrame(FOLDED, 320, 'Version history with autosaves at 320 pixels'),
+  name: 'Autosave rows keep their number, date and person inside at 320 pixels',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, FOLDED, found => found.querySelectorAll('.ws-vh-rev').length === 5)
+    await doc.fonts.ready
+    const [top, , older] = within(doc.body).getAllByRole('option')
+    await expect(top).toHaveTextContent('12:40 PM')
+    await expect(top).toHaveTextContent('versions 6 to 7')
+    await expect(older).toHaveTextContent('10:30 AM')
+    await expect(older).toHaveTextContent('version 4')
+    await expect(older).toHaveTextContent(LONG_NAME)
+    for (const row of [top!, older!]) {
+      const outer = row.getBoundingClientRect()
+      for (const part of row.querySelectorAll('.ws-vh-when > :not(.sr-only), .ws-vh-who')) {
+        const inner = part.getBoundingClientRect()
+        await expect(inner.left, `${part.textContent} starts inside its row`).toBeGreaterThanOrEqual(outer.left)
+        await expect(inner.right, `${part.textContent} ends inside its row`).toBeLessThanOrEqual(outer.right)
+        await expect(inner.height, `${part.textContent} is shown`).toBeGreaterThan(0)
+      }
+    }
+  },
+}
+
 export const AutosaveRestoredRow: Story = {
   ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 8, date: 'Jan 15, 2027', time: '1:10 PM', reason: 'restore', restoredFrom: 4 }, ...mixed()]) }),
   name: 'A restored autosave',
@@ -363,6 +404,8 @@ export const AutosaveRestoredRow: Story = {
     const d = within(await dialog())
     await expect(titles(d)).toEqual(['Version 8', 'Autosaved', 'Autosaved', 'Version 5', 'Autosaved', 'Version 3', 'Version 1'])
     await expect(option(d, 8)).toHaveTextContent('Restored an autosave')
+    await expect(d.getAllByRole('option')[1]).toHaveTextContent('version 7')
+    await expect(d.getAllByRole('option')[2]).toHaveTextContent('version 6')
     await userEvent.click(d.getAllByRole('option')[1]!)
     await waitFor(() => expect(d.getByText(/^Restoring the 12:40 PM autosave /)).toBeVisible())
     const switcher = d.getByRole('radiogroup', { name: 'Compare with' })
@@ -421,6 +464,7 @@ export const DeckAutosavesAndVersions: Story = {
     await expect(titles(d)).toEqual(['Autosaved', 'Version 2', 'Version 1'])
     const top = d.getAllByRole('option')[0]
     await expect(top).toHaveTextContent('Current')
+    await expect(top).toHaveTextContent('versions 3 to 4')
     await expect(top).not.toHaveTextContent('You')
     await waitFor(() => expect(d.getByText(/^What the \d+:40 [AP]M autosave changed from version 2\.$/)).toBeVisible())
     await userEvent.click(option(d, 2))

@@ -15,11 +15,12 @@ export interface BannerProps extends HTMLAttributes<HTMLDivElement> {
   onAction?: () => void
   onDismiss?: () => void
   dismissLabel?: string
-  compact?: boolean
+  size?: 'sm' | 'md'
   className?: string
 }
 
-export function Banner({ tone = 'neutral', icon, children, actionLabel, onAction, onDismiss, dismissLabel = 'Dismiss', compact = false, className = '', ...rest }: BannerProps) {
+export function Banner({ tone = 'neutral', icon, children, actionLabel, onAction, onDismiss, dismissLabel = 'Dismiss', size = 'md', className = '', ...rest }: BannerProps) {
+  const compact = size === 'sm'
   const name = icon === undefined ? (compact ? null : TONE_ICONS[tone]) : icon
   const urgent = tone === 'error' || tone === 'pending'
   return (

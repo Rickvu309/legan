@@ -169,6 +169,33 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   assert.equal((await s.platform.db.query('select 1 from runs_events')).rowCount, 0)
 })
 
+test('a turn cleans a word split across pages without loading its prompt or older tool output', async t => {
+  const { s, accountId, token, turns, take } = await withTurns(async () => 'Private prompt', async () => text => text.replaceAll('private-name', 'someone'))
+  await turns.queue(accountId, 'turn_1')
+  const [run] = await take()
+  assert.ok(run)
+  const result = await s.report(token, run.id, run.leaseToken, [
+    { seq: 1, type: 'started' },
+    { seq: 2, type: 'text', id: 'reply', text: 'Ask ' },
+    { seq: 3, type: 'step', id: 'tool', tool: 'Read', detail: 'Earlier tool output' },
+    { seq: 4, type: 'textDelta', id: 'reply', text: 'private-' },
+    { seq: 5, type: 'textDelta', id: 'reply', text: 'name first.' },
+  ])
+  assert.equal(result.status, 200)
+  const read: unknown[] = []
+  const query = s.platform.db.query
+  s.platform.db.query = async (sql, params) => {
+    const answer = await query<never>(sql, params)
+    read.push(...answer.rows)
+    return answer
+  }
+  t.after(() => { s.platform.db.query = query })
+  const page = await s.runs.events(accountId, run.id, 4)
+  assert.deepEqual(page?.events.map(event => [event.seq, event.type, event['text']]), [[5, 'text', 'Ask someone first.']])
+  assert.deepEqual([page?.lastSeq, page?.more, page?.live], [5, false, true])
+  assert.doesNotMatch(JSON.stringify(read), /Private prompt|Earlier tool output/)
+})
+
 test('a page of a turn stays open until its answer begins, and closes once the turn is over', async () => {
   let clean: Clean | null = null
   const { s, accountId, token, turns, take } = await withTurns(async () => 'Answer this', async () => clean)

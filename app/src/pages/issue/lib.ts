@@ -1,4 +1,4 @@
-import type { Issue } from '../../../../shared/index.ts'
+import type { Issue, NewActivityItem } from '../../../../shared/index.ts'
 import { getState, update, patch, insert, uid, useStore } from '../../lib/store.ts'
 import { logAudit } from '../../lib/audit.ts'
 import { nowIso } from '../../lib/feed.ts'
@@ -32,7 +32,7 @@ const issueOf = (id: string): Issue | undefined => getState().issues.find(i => i
 export const isSubscribed = (issue: Pick<Issue, 'subscribed' | 'assignee' | 'creator'>, who: string = me()): boolean => issue.subscribed ?? (issue.assignee === who || issue.creator === who)
 
 export function logActivity(issueId: string, text: string, extra: ActivityExtra = {}): void {
-  const entry = { id: uid('act'), kind: 'event' as const, who: me(), text, ...stamp(), ...extra }
+  const entry = { id: uid('act'), kind: 'event', who: me(), text, ...stamp(), ...extra } satisfies NewActivityItem
   update(s => ({ activity: { ...s.activity, [issueId]: [...(s.activity[issueId] || []), entry] } }))
 }
 

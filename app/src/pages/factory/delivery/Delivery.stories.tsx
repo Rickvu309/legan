@@ -23,7 +23,7 @@ type Story = StoryObj<typeof meta>
 const HEAD = 'c70d2e94b1f0c70d2e94b1f0c70d2e94b1f0c70d'
 const REPOSITORY = 'github.com/kestrel/client-portal'
 const TITLE = 'Send the reminder email three days before the due date'
-const LONG_TITLE = 'Gửi thư nhắc khách hàng trước hạn thanh toán ba ngày cho mọi hóa đơn còn nợ của Công ty_Cổ_phần_Dịch_vụ_Tài_chính_Kế_toán_Đông_Nam_Á_chưa_đối_chiếu'
+const LONG_TITLE = 'Gửi thư nhắc khách hàng trước hạn thanh toán ba ngày cho mọi hóa đơn còn nợ của Công ty_Cổ_phần_Dịch_vụ_Tài_chính_và_Kế_toán_Mây_Đồng_chưa_đối_chiếu'
 const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString()
 
 const pullRequest = (extra: Partial<PullRequest> = {}): PullRequest => ({
