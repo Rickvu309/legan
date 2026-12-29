@@ -43,7 +43,7 @@ test('a save answer and a refusal say what happened', () => {
   assert.equal(refusalText({ code: 'document_changed', message: 'x' }, 'use Legan’s version'), 'The document changed just now. Try to use Legan’s version again.')
   assert.equal(refusalText({ code: 'not_found', message: 'Nothing is here.' }, 'save'), 'Legan couldn’t find this. It may be deleted. Copy your text before you leave this page.')
   assert.equal(refusalText({ code: 'not_found', message: 'Nothing is here.' }, 'restore'), 'Legan couldn’t find this. It may be deleted. Reload the page to see what is there now.')
-  assert.equal(refusalText({ code: 'invalid_content', message: 'block 3: text is too long: at most 20000 characters; block 4: it needs an id' }, 'save'), 'Part of this can’t be saved. Block 3: text is too long: at most 20000 characters. Change it, then try again.')
+  assert.equal(refusalText({ code: 'invalid_content', message: 'block 3: text is too long: at most 20,000 characters; block 4: it needs an id' }, 'save'), 'Part of this can’t be saved. Block 3: text is too long: at most 20,000 characters. Change it, then try again.')
   assert.equal(refusalText({ code: 'too_large', message: 'Too large.' }, 'save'), 'Too large.')
   assert.equal(refusalText({ code: 'unavailable', message: 'That didn’t work.', wordless: true }, 'save'), 'Could not save. Try again.')
   assert.equal(refusalText(new TypeError(), 'save'), 'Could not save. Try again.')

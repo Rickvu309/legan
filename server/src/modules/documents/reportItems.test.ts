@@ -12,7 +12,7 @@ test('a report with more items than Legan can keep is refused with that reason',
   const refused = markdownToBlocks(report + 'Summary', { newBlockId: () => assert.fail('A refused report needs no new block ids') })
   assert.deepEqual(refused, {
     ok: false,
-    problems: [{ path: [], where: 'document', message: `document is too long: at most ${LIMITS.blocks} items` }],
+    problems: [{ path: [], where: 'document', message: `document is too long: at most ${LIMITS.blocks.toLocaleString('en-US')} items` }],
   })
 })
 
