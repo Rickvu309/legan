@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AgentId } from '../../../../shared/index.ts'
 import { AGENTS } from '../../platform/agents/agentList.ts'
 import type { RunSpec } from '../machines/index.ts'
+import { toolNames } from './agentTools.ts'
 import { setupAgent } from './testing/agent.ts'
 import { BOTH, listSays, NEITHER, ONLY_CODEX } from './testing/otherAgent.ts'
 
@@ -101,6 +102,10 @@ test('an agent that finds its tools through a search is told so after the rules 
   assert.match(prompt, /such as legan__read_record\. Search for legan__ once before you decide that you don’t have them\./)
   assert.ok(prompt.indexOf('tool search') > prompt.indexOf('you can’t suggest in this run'))
   assert.doesNotMatch(await promptFor('claude'), /tool search/)
+})
+
+test('one search with five results finds every tool of a Factory chat', () => {
+  assert.ok(toolNames.length <= 5, `the rule for an agent that searches needs a limit for ${toolNames.length} tools`)
 })
 
 test('with ROUTER=off a Factory chat goes on with the agent that began it, as long as that agent can answer it, and a person can name another', async t => {
