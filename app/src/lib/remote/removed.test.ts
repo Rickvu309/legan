@@ -75,3 +75,19 @@ test('words typed just before the removal are kept beside the stored ones that f
   assert.deepEqual(words(), ['Still typing'])
   assert.match(all(), /Stored comment/)
 })
+
+test('a record the browser would not rewrite loses the text of others at the next start', async () => {
+  const GONE = 'legan.drafts.acct_1~acct_9'
+  const { storage, refuses, all, words } = device({ [GONE]: { composerDrafts: { work: 'My message', 'factory:edit:requirements:r': 'Secret edit' } } })
+  refuses.now = () => true
+  await removeMissing(storage, null, list)
+  assert.match(all(), /My message/)
+  refuses.now = unsent
+  await removeMissing(storage, null, list)
+  assert.doesNotMatch(all(), /Secret/)
+  assert.match(all(), /My message/)
+  refuses.now = () => false
+  await removeMissing(storage, null, list)
+  assert.deepEqual(words(), ['My message'])
+  assert.equal(storage.getItem(GONE), null)
+})
