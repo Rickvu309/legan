@@ -107,7 +107,17 @@ export async function expectNoEntranceOnLoad(canvas: Element): Promise<void> {
 
 export function watchEntrances(root: Element) {
   const entered: Element[] = []
-  const note = (e: Event) => { if ((e as AnimationEvent).animationName === 'enter') entered.push(e.target as Element) }
+  let frame: CSSNumberish | null = null
+  let first = 0
+  const note = (e: Event) => {
+    if ((e as AnimationEvent).animationName !== 'enter') return
+    const now = root.ownerDocument.timeline.currentTime
+    if (now === null || now !== frame) first = entered.length
+    frame = now
+    entered.push(e.target as Element)
+    const together = entered.splice(first)
+    entered.push(...together.sort((a, b) => a === b ? 0 : a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+  }
   root.addEventListener('animationstart', note)
   return { entered, stop: () => root.removeEventListener('animationstart', note) }
 }
