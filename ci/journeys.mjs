@@ -43,7 +43,7 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
     try {
       stack = await up({ build: build && !evidence.length, twoAddresses })
     } catch (error) {
-      io.err(error.message)
+      io.err(`no stack for ${names.join(', ')} after ${seconds(at)}: ${error.message}`)
       return 2
     }
     evidence.push(stack.evidence)
