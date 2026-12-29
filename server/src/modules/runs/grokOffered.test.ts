@@ -86,10 +86,13 @@ for (const router of [true, false]) for (const { id: usual, other, name } of PRO
       given.push(...await beat())
       assert.deepEqual(given.filter(({ agent }) => agent === GROK), [])
       assert.equal((await s.run(id)).agent, usual)
+      for (const run of given) await s.finish(desk, run.id, run.leaseToken)
+      running.length = 0
     }
     const goesOnceChosen = async () => {
       const { id } = await s.start(choosing(router))
-      assert.equal((await beat()).find(run => run.id === id)?.agent, GROK, 'the same computer gets work for which Grok Build is chosen')
+      const given = (await beat()).find(run => run.id === id)
+      assert.equal(given?.agent, GROK, `the same computer gets work for which Grok Build is chosen, but it waits: ${(await s.run(id)).queuedReason}`)
     }
     return { s, desk, running, beat, staysWithUsual, goesOnceChosen }
   }
