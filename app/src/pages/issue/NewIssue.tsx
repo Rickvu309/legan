@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
+import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, confirmDialog, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { useStore, getState, insert, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -413,6 +413,11 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   ]
   const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
 
+  const clear = () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) }
+  const askToClear = () => {
+    if (!worthKeeping(d, uploads.files.length + files.length + sources.length) && !text.trim()) return clear()
+    void confirmDialog({ title: 'Clear this form?', body: 'Everything you wrote and added here is removed. This can’t be undone.', confirm: 'Clear form', tone: 'danger', onConfirm: clear })
+  }
   const teamList = teams.filter(availableTeam)
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
   const applyTemplate = (t: IssueTemplate) => {
@@ -488,7 +493,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
       {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} allowedTeams={teams.filter(t => canAssign(state, t.id)).map(t => t.id)} />}
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: askToClear },
         ]} />
       )}
       {pop?.kind === 'tpl' && (
