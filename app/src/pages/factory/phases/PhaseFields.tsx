@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FactoryPhase } from '../../../../../shared/index.ts'
 import { Button, DatePopover, Input, toast, usePopover } from '../../../design-system/index.ts'
+import { saveDraft } from '../../../lib/drafts.ts'
 import { todayISO } from '../../../lib/issueFields.ts'
-import { dateText, editPhase, endsBeforeStart, isoDay, lengthText, nameTaken, overlapOf, type Dates } from './phases.ts'
+import { useKeptField } from '../../../lib/keptField/keptField.ts'
+import { dateText, editPhase, endsBeforeStart, isoDay, lengthText, nameKey, nameTaken, overlapOf, type Dates } from './phases.ts'
 import './phases.css'
 
 type FieldProps = { phase: FactoryPhase; phases: readonly FactoryPhase[] }
@@ -10,19 +12,23 @@ type FieldProps = { phase: FactoryPhase; phases: readonly FactoryPhase[] }
 const NAME = 120
 
 export function PhaseName({ phase, phases }: FieldProps) {
-  const [typed, setTyped] = useState<string | null>(null)
+  const field = useKeptField(nameKey(phase.id), phase.name)
   const [problem, setProblem] = useState('')
   const taken = useRef('')
   const note = useId()
-  useEffect(() => () => { if (taken.current) toast(`“${taken.current}” is taken. Not renamed.`, { tone: 'error' }) }, [])
+  useEffect(() => () => {
+    if (!taken.current) return
+    saveDraft(nameKey(phase.id), '')
+    toast(`“${taken.current}” is taken. Not renamed.`, { tone: 'error' })
+  }, [phase.id])
   const forget = () => {
-    setTyped(null)
+    field.forget()
     setProblem('')
     taken.current = ''
   }
   const save = () => {
-    if (typed === null) return
-    const name = typed.trim()
+    if (!field.typed) return
+    const name = field.text.trim()
     if (name && name !== phase.name && nameTaken(phases, phase.id, name)) {
       taken.current = name
       return setProblem('Another phase has this name. Choose a different one.')
@@ -32,16 +38,16 @@ export function PhaseName({ phase, phases }: FieldProps) {
   }
   return (
     <div className="ph-name">
-      <Input size="sm" className="ph-name-field" aria-label={`Name of ${phase.name}`} value={typed ?? phase.name} maxLength={NAME} autoComplete="off"
+      <Input size="sm" className="ph-name-field" aria-label={`Name of ${phase.name}`} value={field.text} maxLength={NAME} autoComplete="off"
         invalid={!!problem} aria-describedby={problem ? note : undefined}
-        onChange={e => { setTyped(e.target.value); setProblem(''); taken.current = '' }}
+        onChange={e => { field.type(e.target.value); setProblem(''); taken.current = '' }}
         onBlur={save}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing) return
           if (e.key === 'Enter') {
             e.preventDefault()
             save()
-          } else if (e.key === 'Escape' && typed !== null) {
+          } else if (e.key === 'Escape' && field.typed) {
             e.preventDefault()
             e.stopPropagation()
             forget()

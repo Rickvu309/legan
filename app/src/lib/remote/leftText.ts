@@ -7,7 +7,7 @@ import { documentText, linesOf, wordsIn, type Words } from './typedText.ts'
 
 type LeftText = { store: 'issueDrafts' | 'composerDrafts' | 'documents' | 'changes'; id: string; text: string }
 
-const FORM = /^(?:factory:(?:new:(?!feedback)|edit:|review:|result(?:-unsent)?:)|start:)|:unsent$/
+const FORM = /^(?:factory:(?:new:(?!feedback)|edit:|field:|review:|result(?:-unsent)?:)|start:)|:unsent$/
 const FILES = /:files:unsent$/
 const NOT_TEXT = /:(?:extras|stop):unsent$|:sources$/
 

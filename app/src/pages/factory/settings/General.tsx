@@ -1,6 +1,7 @@
-import { useEffect, useId, useState, type KeyboardEvent } from 'react'
+import { useId, type KeyboardEvent } from 'react'
 import type { Project } from '../../../../../shared/index.ts'
 import { Field, Icon, Input, SettingsCard, SettingsRow, SettingsSection, Select, toast } from '../../../design-system/index.ts'
+import { useKeptField } from '../../../lib/keptField/keptField.ts'
 import { titleTooLong } from '../../../lib/titles/titles.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { patch } from '../../../lib/store.ts'
@@ -31,8 +32,8 @@ export function General({ project }: { project: Project }) {
   return (
     <SettingsFrame project={project} title="General" description="Project details are visible to everyone on the project.">
       <SettingsCard flush>
-        <Detail label="Project name" value={project.name} required problemOf={text => titleTooLong(text, project.name, 'name')} onSave={set('name', 'Project renamed')} />
-        <Detail label="Summary" value={project.summary ?? ''} placeholder="Say in one line what this project is for" onSave={set('summary', 'Summary updated')} />
+        <Detail key={`name-${project.id}`} keep={`factory:field:projects:${project.id}:name`} label="Project name" value={project.name} required problemOf={text => titleTooLong(text, project.name, 'name')} onSave={set('name', 'Project renamed')} />
+        <Detail key={`summary-${project.id}`} keep={`factory:field:projects:${project.id}:summary`} label="Summary" value={project.summary ?? ''} placeholder="Say in one line what this project is for" onSave={set('summary', 'Summary updated')} />
         <SettingsRow label="Results waiting for review" description="When this many results wait for your review, work orders in line don’t start.">
           <Select variant="field" align="end" width={120} ariaLabel="Results waiting for review" value={String(limit)} options={LIMITS} onChange={setLimit} />
         </SettingsRow>
@@ -49,31 +50,30 @@ export function General({ project }: { project: Project }) {
   )
 }
 
-function Detail({ label, value, required = false, placeholder, problemOf, onSave }: { label: string; value: string; required?: boolean; placeholder?: string; problemOf?: (text: string) => string | null; onSave: (next: string) => void }) {
+function Detail({ keep, label, value, required = false, placeholder, problemOf, onSave }: { keep: Parameters<typeof useKeptField>[0]; label: string; value: string; required?: boolean; placeholder?: string; problemOf?: (text: string) => string | null; onSave: (next: string) => void }) {
   const id = useId()
-  const [text, setText] = useState(value)
+  const { text, typed, type, forget } = useKeptField(keep, value)
   const problem = problemOf?.(text)
-  useEffect(() => setText(value), [value])
   const commit = () => {
     if (problem) return
     const next = text.trim()
-    if (next === value || (required && !next)) return setText(value)
-    onSave(next)
+    forget()
+    if (typed && next !== value && (next || !required)) onSave(next)
   }
   const onKey = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing) return
     if (event.key === 'Enter') {
       event.preventDefault()
       commit()
-    } else if (event.key === 'Escape' && text !== value) {
+    } else if (event.key === 'Escape' && typed) {
       event.preventDefault()
       event.stopPropagation()
-      setText(value)
+      forget()
     }
   }
   return (
     <SettingsRow className="fac-set-detail" htmlFor={id} label={label}>
-      <Field {...(problem && { error: problem })}><Input id={id} value={text} placeholder={placeholder} autoComplete="off" onChange={event => setText(event.target.value)} onBlur={commit} onKeyDown={onKey} /></Field>
+      <Field {...(problem && { error: problem })}><Input id={id} value={text} placeholder={placeholder} autoComplete="off" onChange={event => type(event.target.value)} onBlur={commit} onKeyDown={onKey} /></Field>
     </SettingsRow>
   )
 }
