@@ -59,7 +59,8 @@ export function profileWrite(actor: Actor, person: string, stored: Data | null, 
   if (soleOwner(actor) && !(isOwners && change.op === 'delete')) return allowed(sentIn(change))
   if (!actor.role || !stored) return missing
   if (personIn(actor.workspace, person) !== actor.person) return actor.role === 'Guest' ? missing : forbidden
-  const sent = omit(sentIn(change), ['teams'])
+  const kept = change.op === 'put' && Object.hasOwn(stored, 'teams') ? { teams: stored['teams'] } : {}
+  const sent = { ...omit(sentIn(change), ['teams']), ...kept }
   return change.op !== 'delete' && changesOnly(omit(stored, ['teams']), omit(after(stored, change, sent), ['teams']), PROFILE) ? allowed(sent) : forbidden
 }
 

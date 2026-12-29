@@ -143,15 +143,15 @@ test('a person changes only their own profile', () => {
     const by = actor(role)
     for (const data of [{ name: 'Sam Roe', first: 'Roe', initials: 'SR' }, { title: 'Lead' }, { color: 'red' }, { username: 'roe' }]) {
       assert.deepEqual(profileWrite(by, me, profile, patch(data)), allowed(data))
-      assert.deepEqual(profileWrite(by, me, profile, put({ ...profile, ...data })), allowed({ ...taken, ...data }))
+      assert.deepEqual(profileWrite(by, me, profile, put({ ...profile, ...data })), allowed({ ...profile, ...data }))
       assert.deepEqual(profileWrite(by, other, profile, patch(data)), role === 'Guest' ? missing : refused)
       assert.deepEqual(profileWrite(by, other, null, patch(data)), missing)
     }
     for (const data of [{ email: 'new@example.com' }, { role: 'Admin' }, { title: 'Lead', role: 'Admin' }, { name: 'Sam Roe', email: 'new@example.com' }]) {
       assert.deepEqual(profileWrite(by, me, profile, patch(data)), refused)
     }
-    assert.deepEqual(profileWrite(by, me, profile, put(taken)), allowed(taken))
-    assert.deepEqual(profileWrite(by, me, profile, put({ ...profile, teams: [] })), allowed(taken))
+    assert.deepEqual(profileWrite(by, me, profile, put(taken)), allowed(profile))
+    assert.deepEqual(profileWrite(by, me, profile, put({ ...profile, teams: [] })), allowed(profile))
     assert.deepEqual(profileWrite(by, me, profile, patch({ teams: [], title: 'Lead' })), allowed({ title: 'Lead' }))
     assert.deepEqual(profileWrite(by, me, profile, remove), refused)
     assert.deepEqual(profileWrite(by, me, { name: 'Sam Lee' }, remove), refused)
