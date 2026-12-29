@@ -791,7 +791,8 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     const follow = more || !open.length ? [] : takeAlong(entry, other => writtenWith(other, item))
     if (more) nextTurn(entry, rest)
     else end()
-    if (open.length) ask({ ...item, ...(follow.length && { follow }), id: `${item.id}.ask`, data: Object.fromEntries(open.map(f => [f, item.data[f]])) }, 'changed')
+    const askedFields = open.includes('status') && 'finishedAt' in item.data ? [...open, 'finishedAt'] : open
+    if (open.length) ask({ ...item, ...(follow.length && { follow }), id: `${item.id}.ask`, data: Object.fromEntries(askedFields.map(f => [f, item.data[f]])) }, 'changed')
   }
 
   function answer(id: string, use: boolean, record?: NewNumber) {

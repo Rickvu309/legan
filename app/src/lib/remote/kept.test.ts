@@ -4502,5 +4502,21 @@ test('an issue reopened without a connection, finished again meanwhile by somebo
 
 test('an issue reopened without a connection and canceled meanwhile asks about the status and not about the time it was finished', async () => {
   const { next, issue } = await changedAway({ status: 'todo', finishedAt: null }, server => server.theirs('issues', 'ISS-1', { status: 'canceled', finishedAt: '2026-12-11T09:00:00.000Z' }), { status: 'done', finishedAt: '2026-12-07T09:00:00.000Z' })
-  assert.deepEqual([issue()?.['status'], next.questions().map(q => [q.kind, q.mine])], ['canceled', [['changed', { status: 'todo' }]]])
+  assert.deepEqual([issue()?.['status'], next.questions().map(q => [q.kind, q.mine])], ['canceled', [['changed', { status: 'todo', finishedAt: null }]]])
+})
+
+const FINISHED = '2026-12-07T09:00:00.000Z'
+
+test('an issue finished again by Undo without a connection arrives with the time it was finished first', async () => {
+  const { next, issue } = await changedAway({ status: 'done', finishedAt: FINISHED }, () => {}, { status: 'todo' })
+  assert.deepEqual([issue()?.['status'], issue()?.['finishedAt'], next.questions(), next.client.pendingCount()], ['done', FINISHED, [], 0])
+})
+
+test('an issue finished again by Undo and moved meanwhile by somebody else keeps the time it was finished first when the own status is chosen', async () => {
+  const { next, issue } = await changedAway({ status: 'done', finishedAt: FINISHED }, server => server.theirs('issues', 'ISS-1', { status: 'in-progress' }), { status: 'todo' })
+  const [question] = next.questions()
+  assert.deepEqual([issue()?.['status'], question?.mine], ['in-progress', { status: 'done', finishedAt: FINISHED }])
+  next.answer(question!.id, true)
+  await turn(30)
+  assert.deepEqual([issue()?.['status'], issue()?.['finishedAt'], next.questions()], ['done', FINISHED, []])
 })
