@@ -49,6 +49,65 @@ export const LinkedTitles: Story = {
   },
 }
 
+const withLink = () => <Editor initial={[{ id: 'line', type: 'p', text: 'Xem bảng giá trước khi đặt hàng.', html: 'Xem <a href="https://example.com/bang-gia">bảng giá</a> trước khi đặt hàng.' }]} onChange={fn()} />
+const tap = (target: Element, offset: number) => userEvent.pointer([{ keys: '[TouchA>]', target, offset }, { keys: '[/TouchA]', target, offset }])
+const openLink = () => screen.queryByRole('button', { name: 'Open link' })
+
+export const LinkByTouch: Story = {
+  name: 'A finger on a link places the cursor and offers Open link',
+  render: withLink,
+  play: async ({ canvasElement }) => {
+    const real = window.open
+    const opened = fn(() => null)
+    window.open = opened
+    try {
+      const link = await within(canvasElement).findByRole('link', { name: 'bảng giá' })
+      await tap(link, 4)
+      const button = await screen.findByRole('button', { name: 'Open link' })
+      await expect(opened, 'the tap alone opens nothing').not.toHaveBeenCalled()
+      await expect(link.contains(getSelection()!.anchorNode), 'the cursor is in the link').toBe(true)
+      await userEvent.click(button)
+      await expect(opened).toHaveBeenCalledWith('https://example.com/bang-gia', '_blank', 'noopener,noreferrer')
+      await waitFor(() => expect(openLink()).toBeNull())
+    } finally {
+      window.open = real
+    }
+  },
+}
+
+export const LinkTypedInByTouch: Story = {
+  name: 'After a tap on a link its words can be changed, and Open link goes when the cursor leaves',
+  render: withLink,
+  play: async ({ canvasElement }) => {
+    const link = await within(canvasElement).findByRole('link', { name: 'bảng giá' })
+    await tap(link, 4)
+    await screen.findByRole('button', { name: 'Open link' })
+    await userEvent.keyboard(' mới')
+    const changed = await within(canvasElement).findByRole('link', { name: 'bảng mới giá' })
+    await expect(changed.getAttribute('href')).toBe('https://example.com/bang-gia')
+    await tap(changed, 4)
+    await screen.findByRole('button', { name: 'Open link' })
+    const field = canvasElement.querySelector('[data-block="line"]')!
+    getSelection()!.collapse(field.lastChild, field.lastChild!.textContent!.length)
+    await waitFor(() => expect(openLink(), 'the cursor has left the link').toBeNull())
+  },
+}
+
+export const DangerousLinkByTouch: Story = {
+  name: 'A link with a dangerous address offers no Open link',
+  render: withLink,
+  play: async ({ canvasElement }) => {
+    const link = await within(canvasElement).findByRole('link', { name: 'bảng giá' })
+    link.setAttribute('href', 'javascript:void 0')
+    await tap(link, 4)
+    await new Promise(resolve => { setTimeout(resolve, 100) })
+    await expect(openLink()).toBeNull()
+    link.setAttribute('href', 'https://example.com/bang-gia')
+    await tap(link, 4)
+    await screen.findByRole('button', { name: 'Open link' })
+  },
+}
+
 export const LinkChoices: Story = {
   name: 'Insert a link to a document you can open',
   render: () => <Editor initial={[{ id: 'line', type: 'p', text: '' }]} onChange={fn()} />,

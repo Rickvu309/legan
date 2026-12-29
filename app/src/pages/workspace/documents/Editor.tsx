@@ -19,6 +19,8 @@ import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
 import { AskSelection } from './AskSelection.tsx'
+import { openDocumentLink } from './documentLink.ts'
+import { OpenLink } from './OpenLink.tsx'
 import { createEditHistory } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
 import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
@@ -875,11 +877,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     const a = (e.target as Element).closest?.('.ws-b a[href]')
     if (!a || (!readOnly && !e.metaKey && !e.ctrlKey)) return
     e.preventDefault()
-    const href = safeHref(a.getAttribute('href'))
-    if (!href) return
-    if (href.startsWith('#/')) onOpenPage(href.slice(1))
-    else if (href.startsWith('#')) location.hash = href
-    else window.open(href, '_blank', 'noopener,noreferrer')
+    openDocumentLink(a.getAttribute('href'), onOpenPage)
   }
 
   const onDragOver = (e: DragEvent<HTMLDivElement>) => {
@@ -971,6 +969,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     <div ref={root} className={'ws-editor' + (marksArrived && changed?.size ? ' ws-marks-new' : '')} onClick={onClick} onCompositionStart={() => { compositions.current += 1 }} onDragOver={readOnly || !takesPictures ? undefined : onDragOver} onDrop={readOnly || !takesPictures ? undefined : onDrop}>
       {blocks.map(render)}
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
+      {!readOnly && <OpenLink root={root} onOpenPage={onOpenPage} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
       {slash && slashItems.length > 0 && (
         <div className="ws-slash" ref={slashBox} style={{ top: slashTop() }} onMouseDown={e => e.preventDefault()}>
