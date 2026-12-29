@@ -11,8 +11,8 @@ import { agentIssue, canAssign } from '../access.ts'
 import { useSources } from '../Sources.tsx'
 import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
-import { extrasOf, keepExtras, useKeptExtras } from '../keptExtras.ts'
-import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
+import { extrasOf, keepExtras, pickedSources, useKeptExtras } from '../keptExtras.ts'
+import { COMPUTER_LINK, canStartWork, hostedRuns, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
 import { useReplySending } from '../replies.ts'
 import { chosenModel, onComputer, pickFor, runModel, sentModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
@@ -28,7 +28,6 @@ import { computerSaid } from '../computerWords.ts'
 import { HomeHeading, HomeShelf } from './HomeShelf.tsx'
 import { DockChip, ModelChip } from './ModelChip.tsx'
 import './home.css'
-import { available } from '../../../lib/available.ts'
 
 const CHAT_MODES = [{ id: 'chat', label: 'Chat', icon: 'asChat' }, { id: 'action', label: 'Code', icon: 'asTerminal' }]
 const ALL_MODES = [{ id: 'issue', label: 'Issue', icon: 'compose' }, ...CHAT_MODES]
@@ -189,9 +188,9 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     setLinkedSeen(linked)
     setIssueId(linked)
   }
-  const { sources } = useKeptExtras('work')
-  const setSources = (next: string[]) => keepExtras('work', { sources: next })
-  const remote = !available('localRunner')
+  const { sources, addedByHand } = useKeptExtras('work')
+  const setSources = (next: string[]) => keepExtras('work', pickedSources({ sources, addedByHand }, next))
+  const remote = !!hostedRuns()
   const found = issueId && workspace.issues.find(i => i.id === issueId)
   const issue = found && agentIssue(workspace, found) ? found : null
   const uploads = useKeptUploads('work')
@@ -304,7 +303,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (blocked) return
     if (remote) {
       if (!canStartWork()) return
-      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: sends, touched: existing ? null : touched(choice, own), sources, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
+      const id = startWork({ prompt: t, issue: issue?.id, project: workProject, agent: runsWith, model: sends, touched: existing ? null : touched(choice, own), sources, addedByHand, files: uploads.ready.map(f => ({ fileId: f.fileId, name: f.name })) })
       if (!id) return toast('Legan doesn’t have access here')
       uploads.clear()
       setSources([])

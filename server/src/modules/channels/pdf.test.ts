@@ -138,7 +138,7 @@ test('when the Word file cannot be made, no PDF is made and the line is about th
   const drawn = drawing(t, format => (format === 'pdf' ? null : new HttpError(422, 'document_too_large', 'internal words')))
   const asked = await byMail(t, 'Send me the report as a PDF.')
   await finished(asked)
-  assert.deepEqual(mailed(asked.s), [{ text: 'Đã rà soát.\n\nThe Word or PowerPoint file is too large to send. Open the work item in Legan for the document.\n\nAttached: report.md.', files: ['report.md'] }])
+  assert.deepEqual(mailed(asked.s), [{ text: 'Đã rà soát.\n\nThe Word or PowerPoint file is too large to send. Open the issue in Legan for the document.\n\nAttached: report.md.', files: ['report.md'] }])
   assert.equal(drawn.pdfs(), 0)
 })
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import type { Block, Slide } from '../../../../shared/index.ts'
-import { coverOf, editedFrom, explains, outcomeOf, previewLines, resultLine, placeOf, textVersion } from './resultCard.ts'
+import { coverOf, editedFrom, explains, kindOf, outcomeOf, previewLines, resultLine, placeOf, textVersion } from './resultCard.ts'
 
 const said = { changes: null, restorer: null }
 const doc = { id: 'doc-a', title: 'Q1 review', kind: 'document' as const }
@@ -111,4 +111,9 @@ test('a saved document follows only a known chain of edits to the run', () => {
   assert.equal(editedFrom([v(4, 'saved'), { ...v(3, 'restore'), restoredFrom: 1 }, v(2), v(1)], doc.id), 1)
   assert.equal(editedFrom([v(6, 'saved'), v(5)], doc.id), 5)
   assert.equal(editedFrom([v(3, 'saved', true, 'another-person'), v(2, 'saved'), v(1)], doc.id), 1)
+})
+
+test('a result of a kind this page does not know reads as a document', () => {
+  assert.deepEqual(kindOf('sheet'), { label: 'Document', icon: 'docRow' })
+  assert.deepEqual(resultLine({ ...doc, kind: 'sheet' as never, n: 1, created: true, applied: true }, said), ['Document', 'Created', 'Version 1'])
 })

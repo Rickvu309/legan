@@ -101,6 +101,61 @@ export const NewIssueMoreActions: Story = {
   },
 }
 
+export const NewIssuePasteSubIssues: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, split pasted lines into sub-issues',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    const before = getState().issues.length
+    const sub = (n: number) => dialog.findByRole('textbox', { name: `Sub-issue ${n} title` })
+    const split = { name: 'Split into 2 sub-issues' }
+    await userEvent.keyboard('Launch plan{Control>}{Shift>}o{/Shift}{/Control}')
+    const first = await sub(1)
+    await waitFor(() => expect(first).toHaveFocus())
+    await userEvent.paste('Draft\nReview')
+    await expect(await dialog.findByRole('button', split)).toBeVisible()
+    await userEvent.keyboard('!')
+    await expect(dialog.queryByRole('button', split), 'typing takes the offer away').toBeNull()
+    await userEvent.paste('Intro\nOutro')
+    await expect(dialog.queryByRole('button', split), 'a title with words gets no offer').toBeNull()
+    await userEvent.clear(first)
+    await userEvent.paste('- Draft\r\n\r\n- Review\n')
+    const button = await dialog.findByRole('button', split)
+    const pasted = (first as HTMLInputElement).value
+    await expect(dialog.queryByRole('textbox', { name: 'Sub-issue 2 title' }), 'nothing is split by itself').toBeNull()
+    await userEvent.tab()
+    await expect(button).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    const last = await sub(2)
+    await waitFor(() => expect(last).toHaveFocus())
+    await expect(await sub(1)).toHaveValue('Draft')
+    await expect(last).toHaveValue('Review')
+    await userEvent.keyboard('{Enter}')
+    await waitFor(async () => expect(await sub(3)).toHaveFocus())
+    await userEvent.keyboard('Book a room')
+    await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), ' 2')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(async () => expect(await sub(1)).toHaveFocus())
+    await expect(await sub(1)).toHaveValue(pasted)
+    await expect(await sub(2), 'a title typed after the split stays').toHaveValue('Book a room')
+    await expect(dialog.queryByRole('textbox', { name: 'Sub-issue 3 title' })).toBeNull()
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Launch plan 2')
+    await expect(getState().issues).toHaveLength(before)
+  },
+}
+
+export const NewIssueSplitOffer: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, the offer to split pasted lines',
+  play: async ({ canvasElement }) => {
+    const dialog = await compose(canvasElement)
+    await userEvent.keyboard('Launch plan{Control>}{Shift>}o{/Shift}{/Control}')
+    await waitFor(() => expect(dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })).toHaveFocus())
+    await userEvent.paste('Draft\nReview\nPublish')
+    await expect(await dialog.findByRole('button', { name: 'Split into 3 sub-issues' })).toBeVisible()
+  },
+}
+
 export const NewIssueTemplates: Story = {
   ...page('/team/mkt/issues'),
   name: 'New issue, templates',

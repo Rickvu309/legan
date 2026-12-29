@@ -95,7 +95,7 @@ test('a date filter matches either the created or the updated day, and matching 
 test('location sections keep the sorted rows in workspace, team and private order', () => {
   const teams = [{ id: 'fin', archived: true }, { id: 'empty' }, { id: 'mkt' }]
   const projects = [...state.projects, { id: 'launch', team: 'fin' }, { id: 'other', team: '' }]
-  const group = { tab: 'mine', group: 'location', projects, teams }
+  const group = { tab: 'mine', group: 'location', projects, teams, today: 0 }
   const rows = [
     { id: 'moved', title: '', owner: 'a', project: 'launch', team: 'fin' },
     { id: 'missing', title: '', owner: 'a', project: 'removed', team: 'fin' },
@@ -115,7 +115,7 @@ test('location sections keep the sorted rows in workspace, team and private orde
 })
 
 test('recent uses the last activity, shared uses edits and library follows its own group order', () => {
-  const view = { group: 'date', projects: [], teams: [] }
+  const view = { group: 'date', projects: [], teams: [], today: new Date(2026, 11, 28).getTime() }
   const old = { id: 'old', title: '', owner: 'a', touched: Date.UTC(2001, 1, 1), libGroup: 'Templates' }
   const viewed = { ...old, id: 'viewed', viewed: Date.UTC(2999, 1, 1), libGroup: 'Project files' }
   const rows = [old, viewed]
@@ -126,6 +126,18 @@ test('recent uses the last activity, shared uses edits and library follows its o
   assert.deepEqual(documentSections(rows, { ...view, tab: 'library', group: 'library' }), [
     { id: 'Project files', items: [viewed] }, { id: 'Templates', items: [old] },
   ])
+})
+
+test('date sections follow the day they are given', () => {
+  const view = { group: 'date', projects: [], teams: [] }
+  const morning = { id: 'morning', title: '', owner: 'a', touched: new Date(2001, 1, 10, 9).getTime() }
+  const evening = { ...morning, id: 'evening', touched: new Date(2001, 1, 9, 23, 59).getTime() }
+  const january = { ...morning, id: 'january', touched: new Date(2001, 0, 31).getTime() }
+  const on = (tab: string, day: number) => documentSections([morning, evening, january], { ...view, tab, today: new Date(2001, 1, day).getTime() }).map(s => [s.id, ids(s.items)])
+  for (const tab of ['recent', 'shared']) {
+    assert.deepEqual(on(tab, 10), [['Today', ['morning']], ['This month', ['evening']], ['Earlier', ['january']]])
+    assert.deepEqual(on(tab, 11), [['This month', ['morning', 'evening']], ['Earlier', ['january']]])
+  }
 })
 
 test('document filter options keep labels, duplicates and order for single and multiple values', () => {

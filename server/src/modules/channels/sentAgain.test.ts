@@ -544,7 +544,7 @@ test('a receipt by mail that was refused follows its issue’s state on the next
   c.answers.push(REFUSED)
   await sendEmail(c.s, NEW)
   await c.settle()
-  assert.match(c.tries[0]?.text ?? '', /^Legan saved your request as work item ISS-1/)
+  assert.match(c.tries[0]?.text ?? '', /^Legan saved your request as ISS-1/)
   await c.isPrivate('ISS-1', true)
   await c.again()
   assert.deepEqual(said(c).slice(1), [['Work on one of your issues has started. Open Legan to see it.', []]])

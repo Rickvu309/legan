@@ -182,7 +182,7 @@ function Toast({ item, paused, remove }: ToastProps) {
   useLayoutEffect(() => { if (item.closing) dismissed.current() }, [item.closing])
   return (
     <div ref={box} className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
-      <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span>{item.message}</span>
+      <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span><span>{item.message}</span></span>
       {item.action && <Button kind="ghost" size="sm" onClick={() => { dismiss(); item.onAction?.() }}>{item.action}</Button>}
       <IconButton icon="close" size="sm" label="Dismiss notification" side="top" onClick={dismiss} />
     </div>

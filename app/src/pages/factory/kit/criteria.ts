@@ -1,9 +1,5 @@
 import type { Criterion } from '../../../../../shared/index.ts'
 
-const LEAD = /^\s*(?:(?:[-*•]|\d+[.)])(?:\s+|$))?(?:\[[ xX]?\](?:\s+|$))?\s*/
-
-export const linesOf = (text: string): string[] => text.split(/\r?\n/).map(line => line.replace(LEAD, '').trim()).filter(Boolean)
-
 const filled = (row: Criterion): boolean => row.text.trim() !== ''
 
 export const written = (rows: readonly Criterion[]): Criterion[] => rows.filter(filled)

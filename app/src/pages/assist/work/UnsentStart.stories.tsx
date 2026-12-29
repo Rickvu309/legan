@@ -7,7 +7,9 @@ import { navigate, getRoute } from '../../../lib/router.ts'
 import { scriptFiles } from '../../../lib/uploads/testing/keptUploads.ts'
 import { followUp, retryStart } from '../sessions.ts'
 import { scriptLocks } from '../sendLock.ts'
-import { scriptRuns } from '../replies.ts'
+import { replyDraftKey, scriptRuns } from '../replies.ts'
+import { extrasKey, extrasOf, keepExtras } from '../keptExtras.ts'
+import { addServerDocuments } from '../../workspace/documents/storySetups.ts'
 import { startKey } from '../pendingWork.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 
@@ -594,3 +596,49 @@ export const IssueStartAfterReload: Story = {
     await expect(getRoute().path).toBe('/issue/' + ISSUE)
   },
 }
+
+const memo = 'doc-run-1'
+const deck = 'deck-run-1'
+const pickedReply = { sources: ['ADV-84', memo], addedByHand: [memo] }
+
+async function latePicks(canvasElement: HTMLElement, otherTab: boolean) {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  reloadPage()
+  await c.findByText('Not sent', { selector: '.ses-callout *' })
+  addServerDocuments()
+  update(s => ({ computer: { ...demoComputer(), ...s.computer, status: 'online' } }))
+  server.answer = busyWithIt
+  followUp(ID, REPLY, otherTab ? {} : pickedReply)
+  await c.findByText('Legan couldn’t start')
+  const draft = replyDraftKey(ID)
+  keepExtras(draft, { sources: [deck], addedByHand: [deck] })
+  await userEvent.type(box(canvasElement), 'Check the deck.')
+  const stored = { [draft]: REPLY, [extrasKey(draft)]: JSON.stringify(pickedReply) }
+  const previous = localStorage.getItem('legan.drafts.back')
+  const previousDraft = localStorage.getItem('legan.drafts.story')
+  if (otherTab) {
+    localStorage.setItem('legan.drafts.back', JSON.stringify([server.calls[1]!.requestId]))
+    localStorage.setItem('legan.drafts.story', JSON.stringify({ composerDrafts: stored }))
+  }
+  try {
+    running('req-story-unsent', ASK, 'done')
+    await waitFor(() => expect(box(canvasElement)).toHaveValue(REPLY + '\n\nCheck the deck.'))
+    const both = { sources: ['ADV-84', memo, deck], addedByHand: [memo, deck] }
+    await expect(extrasOf(draft)).toMatchObject(both)
+    server.answer = started
+    await userEvent.type(box(canvasElement), '{Enter}')
+    await waitFor(() => expect(server.calls[2]).toMatchObject(both))
+  } finally {
+    if (otherTab) {
+      if (previous === null) localStorage.removeItem('legan.drafts.back')
+      else localStorage.setItem('legan.drafts.back', previous)
+      if (previousDraft === null) localStorage.removeItem('legan.drafts.story')
+      else localStorage.setItem('legan.drafts.story', previousDraft)
+    }
+  }
+}
+
+export const UnsentStartLatePicks = unsentStory('Unsent start, a late reply returns its picks beside those in the box', undefined, ({ canvasElement }) => latePicks(canvasElement, false))
+
+export const UnsentStartStoredPicks = unsentStory('Unsent start, a draft put back in another tab keeps both sets of picks', undefined, ({ canvasElement }) => latePicks(canvasElement, true))
