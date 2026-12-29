@@ -99,7 +99,7 @@ test('a lead is in their team and project, whichever id names them, and an assig
     await tx.query(`insert into workspace_records values
       ($1,'teams','board',jsonb_build_object('access','private','lead',$2::jsonb,'members','[]'::jsonb),false),
       ($1,'projects','launch',jsonb_build_object('team','board','lead',$2::jsonb,'members','[]'::jsonb),false),
-      ($1,'projects','plain',jsonb_build_object('lead',$2::jsonb),false)`, [workspace, JSON.stringify(lead)])
+      ($1,'projects','plain',jsonb_build_object('team',null,'lead',$2::jsonb),false)`, [workspace, JSON.stringify(lead)])
     const forOwner = docs.map((doc, i) => isOwner && i < 3 ? 'Can edit' : null)
     const expected = isOwner === null ? { owner: closed, admin: closed, member: closed } : isOwner ? { owner: forOwner, admin: closed, member: closed } : { owner: closed, admin: open, member: open }
     assert.deepEqual(await roles(tx, [...docs.slice(0, 3), { ...docs[3], assignee: lead }]), expected, String(lead))
@@ -180,9 +180,11 @@ test('existing documents follow team ids, membership and the default open settin
   assert.equal(guest.documentRole({ team: 'default', visibility: 'Studio' }), null)
 }))
 
-test('a project with members and no team key keeps restricted documents private', t => fixture(t, async tx => {
+test('a project whose team is missing or unreadable closes its documents, and one whose team is null opens them to its members', t => fixture(t, async tx => {
   const projects = {
-    named: { members: [person] },
+    named: { members: [person, workspace] },
+    none: { members: [person, workspace], team: null },
+    numberTeam: { members: [person], team: 7 },
     empty: { members: [] },
     malformed: { members: [person, null] },
     invalidTeam: { members: [person], team: '' },
@@ -190,12 +192,17 @@ test('a project with members and no team key keeps restricted documents private'
   await tx.query(`insert into workspace_records (account_id, collection, id, data)
     select $1, 'projects', key, value from jsonb_each($2::jsonb)`, [workspace, projects])
   const { documentRole } = await readingIn(tx, reader, membershipIn)
-  assert.equal(documentRole({ project: 'named', visibility: 'Launch' }), 'Can edit')
-  for (const visibility of ['Only you', 'Restricted', 'Workspace', '', '  ']) {
-    assert.equal(documentRole({ project: 'named', visibility }), null)
+  assert.equal(documentRole({ project: 'none', visibility: 'Launch' }), 'Can edit')
+  for (const visibility of ['Only you', 'Restricted', '', '  ']) {
+    assert.equal(documentRole({ project: 'none', visibility }), null)
   }
-  for (const project of ['empty', 'malformed', 'invalidTeam', 'missing']) {
-    assert.equal(documentRole({ project, visibility: 'Launch' }), null)
+  assert.equal(documentRole({ project: 'named', visibility: 'Workspace' }), null)
+  for (const project of ['named', 'numberTeam', 'empty', 'malformed', 'invalidTeam', 'missing']) {
+    assert.equal(documentRole({ project, visibility: 'Launch' }), null, project)
+    assert.equal(documentRole({ project, visibility: 'Launch', owner: person }), 'Owner', project)
+    assert.equal(documentRole({ project, visibility: 'Launch', access: [{ person, role: 'Can view' }] }), 'Can view', project)
   }
-  assert.equal(documentRole({ project: 'named', visibility: 'Restricted', access: [{ person, role: 'Can view' }] }), 'Can view')
+  assert.equal(documentRole({ project: 'none', visibility: 'Restricted', access: [{ person, role: 'Can view' }] }), 'Can view')
+  const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false, rightsRevision: '0' }))
+  assert.deepEqual(['named', 'none', 'empty'].map(project => lead.documentRole({ project, visibility: 'Launch', owner: person })), ['Can edit', 'Can edit', null])
 }))

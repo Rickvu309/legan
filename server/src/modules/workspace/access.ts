@@ -17,7 +17,7 @@ function placeRole(doc: DocumentPlace, person: string, places: Places): DocAcces
   const teamId = project ? project.team : doc.team
   const team = teamId ? places.teams.get(teamId) : undefined
   if (team && team.access !== 'open') return team.members.includes(person) ? 'Can edit' : null
-  if (teamId && !team && places.role !== 'Owner') return null
+  if (project && project.team !== null && !team && places.role !== 'Owner') return null
   if (project?.members.includes(person)) return 'Can edit'
   if (teamId) return team && places.role !== 'Guest' ? 'Can edit' : null
   return !project && doc.visibility === 'Workspace' && places.role !== 'Guest' ? 'Can view' : null

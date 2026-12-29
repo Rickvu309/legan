@@ -103,18 +103,20 @@ test('a document in a project of a private team opens when the person joins the 
 })
 
 for (const [what, change] of [
-  ['is deleted', ['delete', 'teams', 't']],
-  ['is unknown', ['patch', 'projects', 'p', { team: 'gone' }]],
+  ['is deleted', () => ['delete', 'teams', 't'] as const],
+  ['is unknown', () => ['patch', 'projects', 'p', { team: 'gone' }] as const],
+  ['is missing', (members: string[]) => ['put', 'projects', 'p', { members }] as const],
 ] as const) test(`documents in a project whose team ${what} stay open to the workspace owner in the project, their own owner and those named on them`, async t => {
   const { owner, admin, member, guest, write, sync } = await setup(t)
-  await write(['put', 'teams', 't', { access: 'open', members: [] }], ['put', 'projects', 'p', { team: 't', members: ['mv', member, guest] }])
+  const members = ['mv', member, guest]
+  await write(['put', 'teams', 't', { access: 'open', members: [] }], ['put', 'projects', 'p', { team: 't', members }])
   const place = { visibility: 'Studio', project: 'p' }
   await write(['put', 'documents', 'theirs', { ...place, owner: admin }], ['put', 'documents', 'own', { ...place, owner: member }], ['put', 'documents', 'named', { ...place, owner: admin, access: [{ person: guest, role: 'Can view' }] }])
   const seen = async (person: AccountId) => (await sync(person).snapshot())!.value.records.filter(record => record.collection === 'documents').map(({ id }) => id).toSorted()
   const all = ['named', 'own', 'theirs']
   assert.deepEqual([await seen(owner), await seen(admin), await seen(member), await seen(guest)], [all, all, all, all])
   const { continuation } = (await sync(member).snapshot())!
-  await write([...change])
+  await write([...change(members)])
   assert.deepEqual([await seen(owner), await seen(admin), await seen(member), await seen(guest)], [all, ['named', 'theirs'], ['own'], ['named']])
   assert.deepEqual(await sync(member).changes(continuation, 9), { resync: true })
 })
