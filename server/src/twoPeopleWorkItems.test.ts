@@ -450,3 +450,81 @@ for (const [index, { name }] of s.ways.entries()) {
     assert.deepEqual(await stored('issues', id), record)
   })
 }
+
+for (const { name, send } of s.ways) {
+  const people = [member, admin, owner, guest]
+  const proposed = (who: Person, more: Data = {}) => item({ team: 'studio', project: 'launch', creator: who.accountId, ...more })
+  const create = (who: Person, id: string, more?: Data) => change('put', 'issues', id, proposed(who, more), { baseRev: 0 })
+  const closedTeam = async () => store('teams', next('closed'), { name: 'Closed', access: 'invite', members: [colleague.accountId] })
+
+  test(`a new item must be allowed in its place even when the number is taken, ${name}`, async () => {
+    const hidden = await closedTeam()
+    const id = await holds({ team: hidden })
+    const before = await stored('issues', id)
+    for (const who of people) for (const fields of [{ team: hidden }, { assignee: stranger.accountId }, { creator: colleague.accountId }, { document: 'missing' }]) {
+      const writes = [next('free'), id].map(number => create(who, number, fields))
+      const answers = (await send(who, writes)).map(({ mutationId: _id, ...answer }) => answer)
+      assert.equal(answers[0]?.status, 'refused')
+      assert.deepEqual(answers[1], answers[0])
+      assert.equal(await stored('issues', writes[0]!.id), null)
+    }
+    assert.deepEqual(await stored('issues', id), before)
+  })
+
+  test(`a number taken by a hidden item gives a conflict without any record, ${name}`, async () => {
+    const hidden = await closedTeam()
+    const live = await holds({ team: hidden })
+    const gone = await store('issues', await holds({ team: hidden }), null)
+    const imported = await holds({ team: 'studio', importedPrivate: true })
+    const ids = [live, gone, imported]
+    const rows = () => Promise.all(ids.map(id => stored('issues', id)))
+    const before = await rows()
+    for (const who of people) {
+      const writes = ids.map(id => create(who, id))
+      assert.deepEqual(await send(who, writes), writes.map(({ mutationId, id }) => ({
+        mutationId, status: 'conflict', record: who === owner && id === imported ? before[2] : null,
+      })))
+      assert.deepEqual(await rows(), before)
+    }
+  })
+
+  test(`other writes to a hidden item or comment still find nothing, ${name}`, async () => {
+    const hidden = await closedTeam()
+    const id = await holds({ team: hidden })
+    const project = await store('projects', next('project'), { name: 'Closed', team: hidden, members: [colleague.accountId] })
+    const document = await store('documents', next('document'), { owner: colleague.accountId, visibility: 'Restricted', title: 'Closed', body: [] })
+    const line = await store('activity', next('line'), comment(colleague, id))
+    const before = await stored('issues', id)
+    for (const who of people) {
+      const writes = [
+        change('put', 'issues', id, proposed(who), { baseRev: 2 }),
+        change('put', 'issues', id, proposed(who)),
+        change('patch', 'issues', id, { title: 'Changed' }, { baseRev: 0 }),
+        change('delete', 'issues', id, undefined, { baseRev: 0 }),
+        change('put', 'activity', line, comment(who, id), { baseRev: 0 }),
+        change('put', 'projects', project, { name: 'New', team: 'studio' }, { baseRev: 0 }),
+        change('put', 'documents', document, { title: 'New', owner: who.accountId }, { baseRev: 0 }),
+        ...(who === owner ? [] : [change('put', 'teams', hidden, { name: 'New', access: 'open' }, { baseRev: 0 })]),
+      ]
+      assert.deepEqual(await send(who, writes), writes.map(({ mutationId }) => ({ mutationId, status: 'refused', reason: 'not_found', message: 'No record has this id.' })))
+    }
+    assert.deepEqual(await stored('issues', id), before)
+  })
+
+  test(`a repeated number conflict shows the item only while the writer can read it, ${name}`, async () => {
+    const teamId = await closedTeam()
+    for (const who of people) {
+      const id = await holds({ team: teamId })
+      const write = create(who, id)
+      const conflict = { status: 'conflict', record: null }
+      assert.deepEqual(await send(who, [write]), [{ mutationId: write.mutationId, ...conflict }])
+      for (const [step, open] of [false, true, false].entries()) {
+        if (step) await store('issues', id, open ? proposed(who) : item({ team: teamId }))
+        const before = await stored('issues', id)
+        const first = open ? { ...conflict, record: before } : conflict
+        assert.deepEqual(await send(who, [write]), [{ mutationId: write.mutationId, status: 'duplicate', first }])
+        assert.deepEqual(await stored('issues', id), before)
+      }
+    }
+  })
+}

@@ -95,6 +95,8 @@ function reviewers(data: Data | null) {
   return people
 }
 
+export const isNewItem = (m: Mutation) => m.collection === ISSUES_COLLECTION && m.op === 'put' && m.baseRev === 0
+
 export const isItem = (collection: string) => collection === ISSUES_COLLECTION || collection === ACTIVITY_COLLECTION
 
 export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role'], members: Members, messages: Map<string, string>) {
@@ -164,11 +166,17 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
     return data ? { m: { ...m, data } as Mutation } : forbidden
   }
 
-  const rule: Rule = async (m, { row, last }) => {
+  const rule: Rule = async (m, stored) => {
+    const { row, last } = stored
     if (!row && (m.op !== 'put' || m.baseRev)) return missing
     const before = row?.deleted ? await last() : row?.data ?? null
     const issue = m.collection === ISSUES_COLLECTION
-    if (row && (!before || !(issue ? await reads(person, before) : await open(before['issue'])))) return missing
+    if (row && !before) return missing
+    if (before && !(issue ? await reads(person, before) : await open(before['issue']))) {
+      if (!isNewItem(m)) return missing
+      const proposed = await rule(m, { ...stored, row: null })
+      return 'm' in proposed ? { conflict: true } : proposed
+    }
     if (!issue && before && !absent(before['document']) && !await canReadDocument(before['document'])) return missing
     if (row && m.baseRev !== undefined && m.baseRev !== row.rev) return { conflict: true }
     if (row?.deleted && m.op !== 'put') return missing

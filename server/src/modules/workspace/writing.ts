@@ -4,7 +4,7 @@ import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
 import { documentWritesIn } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
 import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceRecord } from './index.ts'
-import { isItem, itemWritesIn, webAfterEdit } from './itemWrites.ts'
+import { isItem, isNewItem, itemWritesIn, webAfterEdit } from './itemWrites.ts'
 import { applyMutations, lockAccount } from './mutate.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
@@ -149,6 +149,7 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
       if (results[at]!.status === 'applied') return { status: 'applied', seq: 0, record: { collection: m.collection, id: m.id, data: null, rev: 0, deleted: true } }
     }
     if (isClosed || isAbout(outcome, 'not_found')) return refused('not_found')
+    if (outcome.status === 'refused' && isNewItem(m)) return outcome
     const row = rows.get(keyOf(m))
     return outcome.status === 'refused' && row ? { ...outcome, record: { collection: m.collection, id: m.id, ...row } } : outcome
   })
@@ -172,7 +173,8 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
     const { collection, id } = sent[at]!
     const isDone = outcome.status === 'applied' && results[at]!.status === 'applied'
     const unread = isDone ? { status: 'applied', seq: 0, record: { collection, id, data: null, rev: 0, deleted: true } } as const : refused('not_found')
-    const shown = !isHeld.has(at) ? outcome : record ? { ...outcome, record } as Outcome : unread
+    const hidden = outcome.status === 'conflict' && isNewItem(sent[at]!) ? { status: 'conflict', record: null } as const : unread
+    const shown = !isHeld.has(at) ? outcome : record ? { ...outcome, record } as Outcome : hidden
     const plain = shown.record ? { ...shown, record: plainId(shown.record) } as Outcome : shown
     return results[at]!.status === 'duplicate' && !isAbout(plain, 'not_found') ? { status: 'duplicate', first: plain } : plain
   })
