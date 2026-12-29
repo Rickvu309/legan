@@ -43,6 +43,8 @@ const toRecord = (collection: string, id: string, row: Row): WorkspaceRecord => 
   deleted: row.deleted,
 })
 
+const SETTLED_BY_RULE: ReadonlySet<string> = new Set(['projects files'])
+
 const sameValue = (a: unknown, b: unknown) => isDeepStrictEqual(a ?? null, b ?? null)
 
 const changedKeys = (current: Data | null, next: Data) => Object.keys(next).filter(key => !isDeepStrictEqual(current?.[key], next[key]))
@@ -55,6 +57,16 @@ function madeOverIn(m: Mutation): [string, (value: unknown) => boolean][] {
     ...Object.keys(from).map((field): [string, (value: unknown) => boolean] => [field, value => sameValue(value, from[field])]),
     ...Object.keys(fromLong).map((field): [string, (value: unknown) => boolean] => [field, value => typeof value === 'string' && fingerprint(value) === fromLong[field]]),
   ]
+}
+
+function withKeptStarts(m: Mutation, stored: Data | null): Mutation {
+  if (!isData(m.data) || !stored || (m.from && !isData(m.from)) || (m.fromLong && !isData(m.fromLong))) return m
+  const data = { ...m.data }
+  for (const [field, madeOver] of madeOverIn(m)) {
+    if (SETTLED_BY_RULE.has(`${m.collection} ${field}`) || !(field in stored) || !(m.op === 'put' || field in data)) continue
+    if (madeOver(data[field])) data[field] = stored[field]
+  }
+  return { ...m, data } as Mutation
 }
 
 function keepItemMarks(items: readonly unknown[], remembered: readonly unknown[], marks: NonNullable<Policy['marks']>): readonly unknown[] | null {
@@ -408,7 +420,7 @@ export async function applyBatch(
       last: lastData,
       pending: pendingChanges.flatMap(({ appliedResult: { record } }) => (record.collection === m.collection && record.id === m.id ? [record] : [])),
     })
-    const ruled = by ? await by.rule(m, known()) : { m }
+    const ruled = by ? await by.rule(withKeptStarts(m, current?.deleted ? null : current?.data ?? null), known()) : { m }
     const asked = 'm' in ruled ? ruled.m : m
     const again = origin === 'browser' && m.op === 'put' && current?.deleted && !closed ? await madeAgain(tx, accountId, asked, policy) : { m: asked, erased: null }
     const listed = origin === 'browser' && !closed && asksForMembers(again.m) ? await withMembers(again.m, {
