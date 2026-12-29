@@ -103,8 +103,11 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, ru
     if (!row && actor.role !== 'Owner' && (m.collection === TEAMS || m.collection === PROJECTS) && await isNamedElsewhere(m.collection, m.id)) return { refused: 'not_found' }
     if (decision.kind === 'refused') return { refused: 'forbidden' }
     if (m.op === 'delete' || !data) return { m }
-    if (m.collection === TEAMS && !(await claim(m.id, decision.fields['key'], row?.data?.['key']))) return { refused: 'identifier_taken' }
-    if (m.collection === TEAMS && stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
+    if (m.collection === TEAMS) {
+      const refused = await claim(m.id, decision.fields['key'], row?.deleted ? undefined : row?.data?.['key'])
+      if (refused) return { refused }
+      if (stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
+    }
     if (m.collection === PROJECTS && stored && row) return files.kept(m, decision.fields, stored, row, pending)
     return { m: { ...m, data: decision.fields } as Mutation }
   }

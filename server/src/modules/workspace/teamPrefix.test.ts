@@ -205,3 +205,25 @@ test('a restored team needs a free identifier', async t => {
   const restored = await s.one(s.owner, 'put', 'teams', 'open', team('OPS', 'open', s.owner))
   assert.equal(restored.status === 'refused' && restored.reason, 'identifier_taken')
 })
+
+test('a new identifier must be text when people share a workspace', async t => {
+  const s = await setup(t)
+  await s.put('teams', 'digits', team('42', 'open', s.owner))
+  const answers = await s.send(s.owner, ['put', 'teams', 'new', { ...team('', 'open', s.owner), key: 42 }], ['patch', 'teams', 'open', { key: 42 }])
+  assert.deepEqual(answers.map(answer => answer.status === 'refused' && answer.reason), ['forbidden', 'forbidden'])
+  assert.equal((await s.one(s.owner, 'patch', 'teams', 'open', { key: '' })).status, 'applied')
+  assert.equal((await s.one(s.owner, 'patch', 'teams', 'open', { name: 'Renamed' })).status, 'applied')
+})
+
+test('a team can keep its stored numeric identifier when its name changes', async t => {
+  const s = await setup(t)
+  const fields = { ...team('', 'open', s.owner), key: 42 }
+  await s.put('teams', 'digits', fields)
+  assert.equal((await s.one(s.owner, 'put', 'teams', 'digits', { ...fields, name: 'New name' })).status, 'applied')
+  assert.equal((await s.stored('digits', 'teams'))?.data?.['key'], 42)
+})
+
+test('one person alone can still send a numeric identifier', async t => {
+  const s = await writers(t, { together: false })
+  assert.equal((await s.one(s.owner, 'put', 'teams', 'digits', { ...team('', 'open', s.owner), key: 42 })).status, 'applied')
+})
