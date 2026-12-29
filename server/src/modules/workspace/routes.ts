@@ -50,7 +50,7 @@ function matchesEtag(header: string, target: string, legacy: number | null): boo
   })
 }
 
-export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireAccount, requireReader, connection, membershipIn }: Pick<IdentityHandle, 'requireAccount' | 'requireReader' | 'connection' | 'membershipIn'>) {
+export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: Platform, { requireReader, connection, membershipIn }: Pick<IdentityHandle, 'requireReader' | 'connection' | 'membershipIn'>) {
   app.get('/sync/snapshot', async c => {
     const { workspace: accountId, person } = await requireReader(c)
     const key = platform.config.edgeSecret?.reveal()
@@ -101,8 +101,8 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
   )
 
   app.post('/issues/:id/web', async c => {
-    const accountId = await requireAccount(c)
-    return c.json({ issue: await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())) })
+    const reader = await requireReader(c)
+    return c.json({ issue: await ws.allowWeb(reader, c.req.param('id'), WebBody.parse(await c.req.json())) })
   })
 
   app.get('/sync/stream', async c => {

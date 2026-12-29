@@ -3,13 +3,26 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { Reader, WorkspaceRecord } from './index.ts'
 import { projectFiles, readsFor, type WhenRead } from './policy.ts'
 import { documentRolesIn, readingIn, soleOwner } from './reading.ts'
+import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from './work.ts'
 import { PLACE_FIELDS, PLACED_BY_DATA } from './recordAccess.ts'
 
 type MembershipIn = Parameters<typeof readingIn>[2]
 type Reading = Awaited<ReturnType<typeof readingIn>>
 type Scope = Reader & { role: NonNullable<Awaited<ReturnType<MembershipIn>>>['role'] }
-type Binding = { documents: readonly string[]; allowWithoutDocuments?: boolean }
+type Binding = { documents: readonly string[]; issue?: string; allowWithoutDocuments?: boolean }
 type SourcesIn = (tx: Tx, scope: Scope, batch: readonly WorkspaceRecord[]) => Promise<ReadonlyMap<WorkspaceRecord, Binding>>
+
+export const activitySources: SourcesIn = async (_tx, _scope, batch) => {
+  const bindings = new Map<WorkspaceRecord, Binding>()
+  for (const row of batch) {
+    const issue = row.data?.['issue']
+    if (row.collection !== ACTIVITY_COLLECTION || !validId(issue)) continue
+    const document = row.data?.['document']
+    if (document === undefined || document === null) bindings.set(row, { documents: [], issue })
+    else if (validId(document)) bindings.set(row, { documents: [document], issue })
+  }
+  return bindings
+}
 
 const NONE: ReadonlySet<WorkspaceRecord> = new Set()
 const DOCUMENT_FIELDS = ['owner', 'visibility', 'draft', 'team', 'project', 'access']
@@ -26,7 +39,7 @@ function requiredDocuments(row: WorkspaceRecord, binding: Binding | undefined): 
     const document = row.data?.['document']
     const n = row.data?.['n']
     if (!validId(document) || !binding.documents.includes(document) || typeof n !== 'number' || !Number.isSafeInteger(n) || n < 1) return null
-  } else if (!binding.documents.length && binding.allowWithoutDocuments !== true) return null
+  } else if (!binding.documents.length && binding.issue === undefined && binding.allowWithoutDocuments !== true) return null
   return binding.documents
 }
 
@@ -43,6 +56,20 @@ async function readableIn(tx: Tx, reader: Reader, ids: Set<string>, reading: Rea
     [reader.workspace, [...ids], DOCUMENT_FIELDS],
   )
   for (const row of rows) if (reading.documentRole(row.data)) readable.add(row.id)
+  return readable
+}
+
+async function readableIssuesIn(tx: Tx, reader: Reader, ids: Set<string>, reading: Reading) {
+  const readable = new Set<string>()
+  if (!ids.size) return readable
+  const { rows } = await tx.query<{ id: string; data: WorkspaceRecord['data']; rev: string }>(
+    `select id, ${fieldsSql(3)} as data, rev from workspace_records
+     where account_id = $1 and collection = 'issues' and not deleted and id = any($2::text[])`,
+    [reader.workspace, [...ids], PLACE_FIELDS],
+  )
+  for (const { id, data, rev } of rows) {
+    if (reading.recordFor({ collection: ISSUES_COLLECTION, id, data, rev: Number(rev), deleted: false })) readable.add(id)
+  }
   return readable
 }
 
@@ -90,20 +117,28 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
   const reading = await readingIn(tx, reader, async () => membership)
   const scope = { ...reader, role: membership.role }
   const filter = async (rows: readonly WorkspaceRecord[], gone = NONE): Promise<Positioned[]> => {
-    const required = new Map<WorkspaceRecord, readonly string[]>()
+    const required = new Map<WorkspaceRecord, Binding>()
+    const issues = new Set<string>()
     const ids = new Set<string>()
     if (!alone) {
       const batch = rows.filter(row => row.collection === 'documentVersions' || readsFor(row.collection) === 'sources')
       const bindings = batch.length && sourcesIn ? await sourcesIn(tx, scope, batch) : undefined
       for (const row of rows) {
         if (row.collection !== 'documents' && row.collection !== 'documentVersions' && readsFor(row.collection) !== 'sources') continue
-        const documents = requiredDocuments(row, bindings?.get(row))
+        const binding = bindings?.get(row)
+        const documents = requiredDocuments(row, binding)
         if (!documents) continue
-        required.set(row, documents)
+        const issue = binding?.issue
+        if (issue !== undefined) {
+          if (!validId(issue)) continue
+          issues.add(issue)
+        }
+        required.set(row, { documents, issue })
         for (const id of documents) ids.add(id)
       }
     }
     const readable = await readableIn(tx, reader, ids, reading)
+    const open = await readableIssuesIn(tx, reader, issues, reading)
     const closed = alone ? NONE : await closedNow(tx, reader, rows.filter(row => !gone.has(row)), reading)
     const files = new Set<string>()
     const visible: Positioned[] = []
@@ -117,7 +152,10 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       else if (policy === 'place' || policy === 'projectFiles') {
         const shown = closed.has(record) ? null : reading.recordFor(record)
         if (shown) visible.push({ ordinal, record: policy === 'projectFiles' && shown.data ? { ...shown, data: projectFiles(shown.data, files) } : shown })
-      } else if (required.get(record)?.every(id => readable.has(id))) visible.push({ ordinal, record })
+      } else {
+        const source = required.get(record)
+        if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record })
+      }
     }
     return whenRead.size ? readNow(tx, reader, visible, whenRead) : visible
   }

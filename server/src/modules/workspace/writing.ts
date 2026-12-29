@@ -4,6 +4,7 @@ import { fileLinksIn, noteLinked, type LinkedFiles } from './attaching.ts'
 import { documentWritesIn } from './documentWrites.ts'
 import { checkBatch, refused } from './grammar.ts'
 import type { Mutation, MutationResult, Outcome, Policy, Reader, RefusalReason, WorkspaceRecord } from './index.ts'
+import { isItem, isNewItem, itemWritesIn, webAfterEdit } from './itemWrites.ts'
 import { applyMutations, lockAccount } from './mutate.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
@@ -13,20 +14,22 @@ import { readLastData } from './read.ts'
 import { soleOwner } from './reading.ts'
 import { replayKey } from './replay.ts'
 import { identifierRuns } from './teamIdentifier.ts'
-import { gateIn } from './visible.ts'
-import { ISSUES_COLLECTION } from './work.ts'
+import { activitySources, gateIn } from './visible.ts'
+import { ACTIVITY_COLLECTION, ISSUES_COLLECTION } from './work.ts'
 
 type People = Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'advanceReaders'>
 type Row = Pick<WorkspaceRecord, 'data' | 'rev' | 'deleted'>
 
 const DOCUMENTS = 'documents'
 const READ_FROM: Readonly<Record<string, readonly string[]>> = {
+  [ISSUES_COLLECTION]: [TEAMS, PROJECTS, DOCUMENTS],
+  [ACTIVITY_COLLECTION]: [TEAMS, PROJECTS, DOCUMENTS, ISSUES_COLLECTION, 'agentSessions'],
   [DOCUMENTS]: [TEAMS, PROJECTS, PEOPLE_COLLECTION, ISSUES_COLLECTION],
   [TEAMS]: [PROJECTS, ISSUES_COLLECTION],
   [PROJECTS]: [TEAMS, ISSUES_COLLECTION],
   ...Object.fromEntries([...VIEWS, FEED].map(view => [view, [TEAMS, PROJECTS]])),
 }
-const MADE_FROM: Readonly<Record<string, readonly string[]>> = { [TEAMS]: [DOCUMENTS, ...VIEWS], [PROJECTS]: [DOCUMENTS] }
+const MADE_FROM: Readonly<Record<string, readonly string[]>> = { [TEAMS]: [DOCUMENTS, ISSUES_COLLECTION, ...VIEWS], [PROJECTS]: [DOCUMENTS, ISSUES_COLLECTION] }
 const OWNERS: readonly unknown[] = ['owner', 'workspace', 'place', 'projectFiles']
 const OF_THE_REQUEST: readonly RefusalReason[] = ['invalid_mutation', 'invalid_collection', 'invalid_id', 'too_deep']
 
@@ -40,6 +43,7 @@ export function inRuns(mutations: readonly Mutation[]): Mutation[][] {
   for (const m of mutations) {
     const readBy = (from: typeof READ_FROM) => (Object.hasOwn(from, m.collection) ? from[m.collection]! : [])
     const reads = [...readBy(READ_FROM), ...(m.op === 'put' ? readBy(MADE_FROM) : [])]
+    if (m.collection === ISSUES_COLLECTION && m.data?.['parent']) reads.push(ISSUES_COLLECTION)
     if (!runs.length || reads.some(collection => written.has(collection))) {
       runs.push([])
       written.clear()
@@ -65,29 +69,37 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   const { workspace } = reader
   await lockAccount(tx, workspace)
   const membership = await people.membershipIn(tx, reader)
+  const policies = new Map(rules)
   const apply = async (mutations: readonly Mutation[], by?: Parameters<typeof applyMutations>[8]) => {
-    const results = await applyMutations(tx, clock, rules, people, workspace, 'browser', mutations, onDeleted, by)
+    const results = await applyMutations(tx, clock, policies, people, workspace, 'browser', mutations, onDeleted, by)
     await noteLinked(tx, workspace, files, results)
     return results
   }
   if (membership && soleOwner(membership)) return apply(sent)
 
+  const issues = rules.get(ISSUES_COLLECTION)
+  if (issues) policies.set(ISSUES_COLLECTION, { ...issues, rewrite: webAfterEdit(reader) })
   const role = membership?.role
-  const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
+  const mayWrite = ({ collection }: Mutation) => !!role && (collection === DOCUMENTS || isItem(collection) || isRuled(collection) || holdsOwnKinds(collection) || (role === 'Owner' && OWNERS.includes(readsFor(collection))))
   const allowed = sent.filter(mayWrite)
   if (!membership || !role || !allowed.length) return sent.map(({ mutationId }) => ({ mutationId, ...refused('not_found') }))
   const idOf = (m: Mutation) => (!isOwnKind(m) ? null : role === 'Owner' ? m.id : ownId(m.id, reader.person))
-  const members = new Set((await people.membersIn(tx, workspace)).map(one => one.person))
+  const roster = await people.membersIn(tx, workspace)
+  const members = new Set(roster.map(one => one.person))
+  const messages = new Map<string, string>()
   const documentsNow = () => documentWritesIn(tx, { reader, membership, members, now: clock.now().getTime() })
 
   const links = fileLinksIn(tx, reader, files)
   const results: MutationResult[] = []
   for await (const { run, claim } of identifierRuns(tx, workspace, inRuns(allowed))) {
+    const itemRule = itemWritesIn(tx, reader, role, roster, messages)
     const documents = run.some(m => m.collection === DOCUMENTS) ? await documentsNow() : null
     const places = placeWritesIn(tx, reader, membership, run, claim)
     const written = await apply(run, {
       keyOf: id => replayKey(reader, id).key,
       rule: async (m, stored) => {
+        if (stored.row?.deleted && m.op !== 'put' && isRuled(m.collection)) return { refused: 'not_found' }
+        if (isItem(m.collection)) return itemRule(m, stored)
         if (documents && m.collection === DOCUMENTS) return documents.rule(m, stored)
         return holdsOwnKinds(m.collection) && role !== 'Owner' && !isOwn(m, reader.person) ? { refused: 'not_found' } : { m }
       },
@@ -102,7 +114,11 @@ export async function writeAs(tx: Tx, clock: Clock, rules: ReadonlyMap<string, P
   }
   const answers = await answersFor(tx, reader, membership, allowed.map(m => ({ ...m, id: idOf(m) ?? m.id })), results, documentsNow)
   let at = 0
-  return sent.map(m => ({ ...(mayWrite(m) ? answers[at++]! : refused('not_found')), mutationId: m.mutationId }))
+  return sent.map(m => {
+    const answer = mayWrite(m) ? answers[at++]! : refused('not_found')
+    const message = answer.status === 'refused' && answer.reason === 'forbidden' ? messages.get(replayKey(reader, m.mutationId).key) : undefined
+    return { ...answer, ...(message && { message }), mutationId: m.mutationId }
+  })
 }
 
 async function lastDataOf(tx: Tx, { workspace }: Reader, gone: readonly Pick<Mutation, 'collection' | 'id'>[]): Promise<ReadonlyMap<string, Row['data']>> {
@@ -134,11 +150,12 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
       if (results[at]!.status === 'applied') return { status: 'applied', seq: 0, record: { collection: m.collection, id: m.id, data: null, rev: 0, deleted: true } }
     }
     if (isClosed || isAbout(outcome, 'not_found')) return refused('not_found')
+    if (outcome.status === 'refused' && isNewItem(m)) return outcome
     const row = rows.get(keyOf(m))
     return outcome.status === 'refused' && row ? { ...outcome, record: { collection: m.collection, id: m.id, ...row } } : outcome
   })
 
-  const gate = await gateIn(tx, reader, async () => membership)
+  const gate = await gateIn(tx, reader, async () => membership, activitySources)
   const held = answered.flatMap((outcome, at) => {
     const { record } = outcome
     const isJustDeleted = record?.deleted && outcome.status === 'applied' && results[at]!.status === 'applied'
@@ -157,7 +174,8 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
     const { collection, id } = sent[at]!
     const isDone = outcome.status === 'applied' && results[at]!.status === 'applied'
     const unread = isDone ? { status: 'applied', seq: 0, record: { collection, id, data: null, rev: 0, deleted: true } } as const : refused('not_found')
-    const shown = !isHeld.has(at) ? outcome : record ? { ...outcome, record } as Outcome : unread
+    const hidden = outcome.status === 'conflict' && isNewItem(sent[at]!) ? { status: 'conflict', record: null } as const : unread
+    const shown = !isHeld.has(at) ? outcome : record ? { ...outcome, record } as Outcome : hidden
     const plain = shown.record ? { ...shown, record: plainId(shown.record) } as Outcome : shown
     return results[at]!.status === 'duplicate' && !isAbout(plain, 'not_found') ? { status: 'duplicate', first: plain } : plain
   })

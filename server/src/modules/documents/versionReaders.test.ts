@@ -306,7 +306,7 @@ test('the run and the checks of a version are shown to an Owner who is alone, an
   await s.share({ who: viewer, role: 'Can edit' })
   const path = `${NOTE_PATHS[1]}/proposals/p1`
   for (const decision of ['decline', 'reopen', 'accept']) assert.equal((await s.call(viewer, 'POST', path, { decision, person: 'mv' })).status, 404)
-  await s.write({ collection: 'issues', id: 'ISS-7', op: 'put', data: { title: 'Rent', team: null, project: null, creator: viewer.accountId } })
+  await s.write({ collection: 'issues', id: 'ISS-7', op: 'put', data: { title: 'Rent', team: null, project: null, creator: s.owner.accountId } })
   assert.deepEqual(await given(viewer), [[null, null, proposals], [null, null, proposals]])
   await s.write({ collection: 'issues', id: 'ISS-7', op: 'delete' })
   assert.deepEqual(await given(viewer), [[null, null, null], [null, null, null]])

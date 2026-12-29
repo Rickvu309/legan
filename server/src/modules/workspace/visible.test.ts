@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { newId, type Row, type Tx } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
 import type { WorkspaceRecord } from './index.ts'
-import { gateIn, visibleIn } from './visible.ts'
+import { activitySources, gateIn, visibleIn } from './visible.ts'
 
 const workspace = newId('acct')
 const person = newId('acct')
@@ -193,4 +193,39 @@ test('a kind that is completed when it is read gives each record its data, and i
     assert.deepEqual(await gate.filter([gone, plain]), [{ ordinal: 0, record: gone }])
   }
   assert.deepEqual(calls, [[first, unknown, later], [first, unknown, later]])
+}))
+
+test('a member sees only activity on readable items and the batch looks up its items once', t => fixture(t, async tx => {
+  await tx.query('alter table workspace_records add column rev bigint default 1')
+  await tx.query(`insert into workspace_records (account_id, collection, id, data, deleted) values
+    ($1,'issues','open','{"team":null,"project":null}',false),
+    ($1,'issues','closed','{"team":"private"}',false),
+    ($1,'issues','gone','{"team":null}',true),
+    ($2,'issues','elsewhere','{"team":null}',false)`, [workspace, person])
+  let calls = 0
+  const measured: Tx = {
+    ...tx,
+    async query<R extends Row>(sql: string, params?: readonly unknown[]) {
+      calls++
+      return tx.query<R>(sql, params)
+    },
+  }
+  const line = row('activity', 'first', { issue: 'open' })
+  const later = row('activity', 'second', { issue: 'open' })
+  const batch = [line, row('runs', 'run', { issue: 'open' }), row('agentSessions', 'session', { issue: 'open' }),
+    row('activity', 'missing'), ...['closed', 'gone', 'elsewhere', 'unknown'].map(issue => row('activity', issue, { issue })), later]
+  const gate = await gateIn(measured, reader, member, activitySources)
+  assert.ok(gate)
+  const before = calls
+  assert.deepEqual((await gate.filter(batch)).map(one => one.record), [line, later])
+  assert.equal(calls - before, 1)
+  assert.deepEqual(await visibleIn(measured, { workspace, person: workspace }, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' }), batch, activitySources), batch)
+  assert.equal(calls - before, 1)
+}))
+
+test('activity needs both a readable item and any document it names', t => fixture(t, async tx => {
+  await tx.query('alter table workspace_records add column rev bigint default 1')
+  await tx.query(`insert into workspace_records (account_id, collection, id, data) values ($1,'issues','item','{"team":null,"project":null}')`, [workspace])
+  const lines = ['open', null, 'private', 'gone', 'unknown', '', 7].map((document, i) => row('activity', String(i), { issue: 'item', document }))
+  assert.deepEqual(await visibleIn(tx, reader, member, lines, activitySources), lines.slice(0, 2))
 }))

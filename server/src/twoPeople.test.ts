@@ -166,7 +166,7 @@ test('B10 a page with a copy from before a change of rights is sent a new one', 
 const numbersOf = async (who: Person) => JSON.stringify((await who.ok<{ numbers: object }>('GET', '/sync/snapshot')).numbers)
 
 test('B12 the counts of issues do not name a team whose issues a person may not read', async t => {
-  for (const who of [stranger, owner]) await who.put('issues', 'QUI-41', issue({ title: 'Counted', team: 'quiet' }))
+  for (const who of [stranger, member]) await who.put('issues', 'QUI-41', issue({ title: 'Counted', team: 'quiet' }))
   assert.deepEqual(await whoFinds([stranger], ['QUI'], numbersOf), eachFinds([stranger], ['QUI']))
   await waitsFor(t, '2c routes', async () => assert.deepEqual(await whoFinds([admin, guest], ['QUI'], numbersOf), []))
 })
@@ -363,7 +363,7 @@ test('H7 issues, teams, projects and labels are read by everybody but a guest', 
 })
 
 test('H8 the issues of a private team are read by the people of the team', async t => {
-  await owner.put('issues', 'quiet-issue', issue({ title: 'Quiet issue.', team: 'quiet' }))
+  await member.put('issues', 'quiet-issue', issue({ title: 'Quiet issue.', team: 'quiet' }))
   await onlyFor(t, 'R1', ['Quiet issue.'], [member, colleague], { control: [] })
 })
 
@@ -382,7 +382,7 @@ test('H9 a guest reads their projects and the issues in them, and nothing of a p
 
 test('H10 an issue of a private team stays with the team in a project of other people', async t => {
   await owner.put('projects', 'mixed', { id: 'mixed', name: 'Mixed', team: 'studio', members: [admin.accountId] })
-  await owner.put('issues', 'mixed-issue', issue({ title: 'Mixed issue.', team: 'quiet', project: 'mixed' }))
+  await member.put('issues', 'mixed-issue', issue({ title: 'Mixed issue.', team: 'quiet', project: 'mixed' }))
   await onlyFor(t, 'R1', ['Mixed issue.'], [member, colleague], { control: [] })
 })
 

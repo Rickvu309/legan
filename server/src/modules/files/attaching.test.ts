@@ -12,17 +12,18 @@ async function setup(t: TestContext) {
 }
 
 const holding = (files: readonly string[]) => ({ body: files.map((file, at) => ({ id: `b${at}`, type: 'picture', file })) })
-const RECORDS: [string, (file: string) => Change][] = [
+const AT = '2026-12-16T10:00:00.000Z'
+const RECORDS: [string, (file: string, who: string) => Change][] = [
   ['a work item', file => ['patch', 'issues', 'i', { files: [link(file)] }]],
   ['a new work item', file => ['put', 'issues', file, { title: 'New', team: 'open', project: null, files: [link(file)] }]],
-  ['a comment', file => ['put', 'activity', file, { kind: 'comment', issue: 'i', attach: [link(file)] }]],
-  ['a reply', file => ['patch', 'activity', 'a', { replies: [{ attach: ['name', link(file)] }] }]],
+  ['a comment', (file, who) => ['put', 'activity', file, { kind: 'comment', issue: 'i', who, at: AT, text: 'Plan', attach: [link(file)] }]],
+  ['a reply', (file, who) => ['patch', 'activity', 'a', { replies: [{ id: 'reply', who, at: AT, text: 'Plan', attach: ['name', link(file)] }] }]],
   ['a project', file => ['patch', 'projects', 'p', { files: [{ id: 'f1', ...link(file) }] }]],
   ['a project that lists the file by its own id', file => ['patch', 'projects', 'p', { files: [{ id: file, name: 'plan.txt' }] }]],
 ]
 const PLACES: Change[] = [
   ['put', 'issues', 'i', { title: 'Open', team: 'open', project: null }],
-  ['put', 'activity', 'a', { kind: 'comment', issue: 'i', attach: [], replies: [] }],
+  ['put', 'activity', 'a', { kind: 'comment', issue: 'i', who: 'mv', at: AT, text: 'Plan', attach: [], replies: [] }],
   ['put', 'projects', 'p', { name: 'Open', team: 'open', files: [] }],
 ]
 
@@ -42,23 +43,23 @@ test('a document takes a file only from a person who may open it, and a closed f
 })
 
 for (const [what, change] of RECORDS) {
-  test(`${what} takes a file from the workspace owner only when they may open it`, change('f')[1] === 'activity' ? { todo: 'W3' } : {}, async t => {
+  test(`${what} takes a file from the workspace owner only when they may open it`, async t => {
     const { owner, member, write, writes, store, readers } = await setup(t)
     await write(...PLACES)
     const [closed, open] = [await store('closed'), await store('open')]
     await writes(member, ['put', 'documents', 'shared', { owner: member, visibility: 'Studio', team: 'open', ...picture(open) }])
-    assert.deepEqual(await writes(owner, change(closed)), ['forbidden'])
+    assert.deepEqual(await writes(owner, change(closed, owner)), ['forbidden'])
     assert.deepEqual(await readers(closed), ['member'])
-    assert.deepEqual(await writes(owner, change(open)), ['applied'])
+    assert.deepEqual(await writes(owner, change(open, owner)), ['applied'])
   })
 
-  test(`${what} takes a file from a member only when they may open it`, change('f')[1] === 'projects' ? {} : { todo: 'W3' }, async t => {
+  test(`${what} takes a file from a member only when they may open it`, async t => {
     const { owner, member, colleague, write, writes, store } = await setup(t)
     await write(...PLACES)
     const [closed, open] = [await store('closed', { uploader: owner }), await store('open')]
-    assert.deepEqual(await writes(member, change(closed)), ['forbidden'])
-    assert.deepEqual(await writes(colleague, change(open)), ['forbidden'])
-    assert.deepEqual(await writes(member, change(open)), ['applied'])
+    assert.deepEqual(await writes(member, change(closed, member)), ['forbidden'])
+    assert.deepEqual(await writes(colleague, change(open, colleague)), ['forbidden'])
+    assert.deepEqual(await writes(member, change(open, member)), ['applied'])
   })
 }
 
