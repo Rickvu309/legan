@@ -162,7 +162,7 @@ test('a stop ends the program and is reported as stopped after it has closed, al
   }
 })
 
-const besideTalks = () => readdirSync(join(grokHome(), 'conversations')).flatMap(id => readdirSync(join(grokHome(), 'conversations', id))).filter(name => name !== 'sessions')
+const besideTalks = ({ home }) => readdirSync(join(home, 'grok/conversations')).flatMap(id => readdirSync(join(home, 'grok/conversations', id))).filter(name => name !== 'sessions')
 
 function programs(t, { home, commands }) {
   return () => {
@@ -189,11 +189,11 @@ test('a run whose runner and keeper are both killed is ended by the next runner 
   process.kill(keeper, 'SIGKILL')
   await eventually(() => !alive(keeper), 'the keeper to end')
   assert.ok(alive(pid), 'the program is still there')
-  assert.ok(besideTalks().includes('experiments_remote.json'))
+  assert.ok(besideTalks(home).includes('experiments_remote.json'))
   cli()
   await backend.settled(run.id)
   assert.deepEqual([backend.events(run.id).at(-1).reason, alive(pid), calls(dir, 'grok').length], ['runner_restarted', false, 1])
-  await eventually(() => !besideTalks().length, 'the next runner to leave only the conversation')
+  await eventually(() => !besideTalks(home).length, 'the next runner to leave only the conversation')
 })
 
 test('a run whose runner is killed ends with it and leaves only its conversation, which goes on afterwards, and is reported and not started again', UNIX, async t => {
@@ -205,10 +205,11 @@ test('a run whose runner is killed ends with it and leaves only its conversation
   await backend.until(() => types(backend.events(run.id)).includes('started'), WIDE, 'the start')
   await eventually(() => home.readState().runs[run.id]?.kept, 'the program in the saved state')
   const [{ pid }] = calls(dir, 'grok')
+  assert.ok(besideTalks(home).includes('experiments_remote.json'))
   first.kill('SIGKILL')
   await once(first, 'exit')
   await eventually(() => !alive(pid), 'the program to end with its runner')
-  await eventually(() => !besideTalks().length, 'the keeper to leave only the conversation')
+  await eventually(() => !besideTalks(home).length, 'the keeper to leave only the conversation')
   cli()
   await backend.settled(run.id)
   const events = backend.events(run.id)
@@ -217,6 +218,24 @@ test('a run whose runner is killed ends with it and leaves only its conversation
   const next = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'go on', folder: 'killed', resumeSessionId: backend.events(run.id)[0].sessionId })
   await backend.settled(next.id)
   assert.equal(next.status, 'done')
+})
+
+test('a chat whose runner was killed is gone from the computer once a runner has started again', UNIX, async t => {
+  const ctx = await withGrok(t)
+  const { dir, home, backend } = ctx
+  const cli = programs(t, ctx)
+  const first = cli()
+  const run = backend.queueRun({ agent: 'grok', mode: 'chat', prompt: '[wait]', folder: 'c9' })
+  await eventually(() => calls(dir, 'grok').length, 'the call')
+  const [{ pid }] = calls(dir, 'grok')
+  const runs = join(home.home, 'grok/runs')
+  first.kill('SIGKILL')
+  await once(first, 'exit')
+  assert.equal(readdirSync(runs).length, 1)
+  await eventually(() => !alive(pid), 'the program to end with its runner')
+  cli()
+  await backend.settled(run.id)
+  await eventually(() => !readdirSync(runs).length, 'the next runner to remove the chat')
 })
 
 test('a conversation without use for a month is removed while the runner works, but not one that a waiting run goes on with', UNIX, async t => {
@@ -476,7 +495,7 @@ test('the end of the first look at the sign-ins is told once, also when one was 
 })
 
 test('a server that refuses a report hears next only of the agents that every server knows', UNIX, async t => {
-  const { backend, start, machine } = await withGrok(t)
+  const { backend, start, machine } = await withGrok(t, { holdMs: 500 })
   start()
   await backend.until(() => machine().agents?.some(({ id }) => id === 'grok'), 15000, 'the third agent')
   const before = machine().told.length
