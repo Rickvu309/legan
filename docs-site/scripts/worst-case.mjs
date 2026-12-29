@@ -22,7 +22,17 @@ const FOUND = {
 const SEARCH = `const one = ${JSON.stringify(FOUND)}
 export const options = async () => {}
 export const init = async () => {}
-export const search = async words => ({ results: words === 'one' ? [{ id: 'one', data: async () => one }] : [] })
+let failed = false
+export const search = async (words, options) => {
+  if (words === 'retry' && options.filters.tab === 'Docs') {
+    if (!failed) {
+      failed = true
+      throw new Error('offline')
+    }
+    words = 'one'
+  }
+  return { results: words === 'one' ? [{ id: 'one', data: async () => one }] : [] }
+}
 `
 
 export async function worstCasePages({ root, dist, origin }) {
@@ -207,6 +217,23 @@ export async function checkWorstCase({ cdp, origin, fail, until }) {
   await open(NAMES, 1440)
   await cdp.shot('names-1440')
   await checkSidebar('at 1440px')
+
+  const retry = 'worst case, retry a filtered search'
+  await open(NAMES, 390)
+  await cdp.key('k', { meta: true })
+  await until(retry, "document.activeElement?.classList.contains('cmdm-input')")
+  await cdp.evaluate("document.querySelector('.docs-search-filter[aria-checked=true]').focus()")
+  await cdp.key('ArrowDown')
+  await look(retry, `
+    const stops = [...document.querySelectorAll('.docs-search-filter')].filter(el => el.tabIndex === 0)
+    const docs = stops[0]
+    return stops.length === 1 && docs === document.activeElement && docs.textContent === 'Docs' && docs.matches('[aria-checked=true]') ? [] : ['the filter row did not move to Docs']`)
+  await cdp.evaluate("document.querySelector('.cmdm-input').focus()")
+  await cdp.type('retry')
+  await until(retry, "document.querySelector('.docs-search-retry')?.textContent === 'Try again'")
+  await cdp.evaluate("document.querySelector('.docs-search-retry')?.focus()")
+  await cdp.key('Enter')
+  await until(retry, "document.querySelector('.docs-search-title') && document.activeElement?.value === 'retry'")
 
   for (const width of [320, 1440]) {
     const at = `at ${width}px`
