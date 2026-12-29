@@ -568,7 +568,9 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
   const asGiven = async (accountId: AccountId, doc: DocState, rev: number | null): Promise<DocState> => {
     if (rev === null || rev === doc.rev) return doc
     const [data] = await records.past(accountId, DOCUMENTS_COLLECTION, doc.id, GIVEN_FIELDS, { upTo: rev, lastOnly: true })
-    return (data && docState({ collection: DOCUMENTS_COLLECTION, id: doc.id, rev, deleted: false, data: { ...data } })) ?? doc
+    const given = data && docState({ collection: DOCUMENTS_COLLECTION, id: doc.id, rev, deleted: false, data: { ...data } })
+    if (!given) throw new Error('The document revision given to the work is unavailable.')
+    return given
   }
 
   const copyOf = async (tx: Tx, accountId: AccountId, run: EndedRun, { of, content, id, slot, behind, listed, outside }: Copied): Promise<Outcome> => {

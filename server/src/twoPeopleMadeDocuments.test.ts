@@ -433,6 +433,19 @@ test('a copy holds what the work was given and the change, not what somebody wro
   assert.deepEqual([await stored(common), await versionsOf(common)], before)
 })
 
+test('a missing supplied revision stops the copy before it can include newer private text', async t => {
+  const common = await page('missing-revision')
+  const spec = await begins(member, { documentId: common })
+  await change(colleague, common, { visibility: 'Only you', team: null, title: 'Private title' })
+  const before = [await stored(common), await versionsOf(common)]
+  t.mock.method(records, 'past', async () => [])
+  const failures = () => platform.logs.filter(line => line['event'] === 'outbox.handler_failed' && line['outboxKey'] === spec.id)
+  const copy = await ends(member, spec, 'Niton')
+  assert.ok(await isGone(copy))
+  assert.deepEqual([await stored(common), await versionsOf(common)], before)
+  assert.ok(failures().length > 0)
+})
+
 test('no copy is made when Legan changed nothing of what it was given, also when somebody edited the document meanwhile', async () => {
   const secret = await source('secret-four', { visibility: 'Restricted' })
   for (const isEdited of [false, true]) {
