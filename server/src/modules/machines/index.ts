@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import type { AgentAccount, AgentId, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
-import { AGENT_IDS, isAgent } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
@@ -137,6 +137,26 @@ const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): Age
 
 const forPage = ({ owner: _owner, missing = [], ...shown }: Computer, page: PageAgents) => withKnownAgents({ ...shown, agents: forPages([...shown.agents, ...missing]) }, page)
 
+type Told = z.output<ReturnType<typeof pollBody>>
+
+const notByChoice = (agent: string): boolean => !listed(agent)?.byChoice
+
+const namesByChoice = ({ agents, agentsHeld = [], accounts, sources, left }: Told): boolean =>
+  ![...agents.map(({ id }) => id), ...agentsHeld, ...[...accounts ?? [], ...sources ?? [], ...left].map(({ agent }) => agent)].every(notByChoice)
+
+function reportFor({ agents, accounts, sources, left }: Told, os: string, open: Report['open']): Pick<Report, 'agents' | 'missing' | 'accounts' | 'sources' | 'left' | 'open'> {
+  const shown = agents.filter(({ id }) => open(id))
+  const isOpen = ({ agent }: { agent: string }) => open(agent)
+  return {
+    agents: shown.filter(isInstalled).map(agent => withMinimum(agent, os)),
+    missing: shown.filter(agent => !isInstalled(agent)),
+    accounts: accounts?.filter(isOpen) ?? null,
+    sources: sources?.filter(isOpen) ?? null,
+    left: left.filter(isOpen),
+    open,
+  }
+}
+
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
   migrations: new URL('./migrations/', import.meta.url),
@@ -208,11 +228,13 @@ export const machines: Module<MachinesHandle> = {
     const held = new Map<MachineId, Set<AbortController>>()
     const looking = new Map<MachineId, Set<AbortController>>()
     const nudged = new Map<MachineId, Set<AbortController>>()
+    const hurried = new Set<MachineId>()
     const asked = new Map<MachineId, { at: number; given: boolean }>()
     let handler: PollHandler | null = null
     let listening: Promise<unknown> | null = null
 
     const endHeld = (machineId: MachineId) => {
+      hurried.delete(machineId)
       for (const hold of held.get(machineId) ?? []) hold.abort(unauthorized())
     }
 
@@ -232,6 +254,13 @@ export const machines: Module<MachinesHandle> = {
       const again = since <= LOOK_WAITS_MS && (stopping ? !answered : !ask.given)
       if (!again || !stopping) asked.delete(machineId)
       return again
+    }
+
+    const hurriesFor = (machineId: MachineId, { agentsHeld, open }: Report): boolean => {
+      if (!agentsHeld?.length) hurried.delete(machineId)
+      if (hurried.has(machineId) || !agentsHeld?.some(agent => isAgent(agent) && open(agent))) return false
+      hurried.add(machineId)
+      return true
     }
 
     const recheck = async () => {
@@ -273,7 +302,7 @@ export const machines: Module<MachinesHandle> = {
     async function poll(c: Context<Env>) {
       const { machineId, accountId, owner, os } = await requireMachine(c)
       const told = pollBody(platform.config.loopbackProxies).parse(await c.req.json())
-      const body = { ...told, agents: told.agents.filter(isInstalled).map(agent => withMinimum(agent, os)), missing: told.agents.filter(agent => !isInstalled(agent)), open: await accounts.openAgents({ workspace: accountId, person: owner }) }
+      const body = { ...told, ...reportFor(told, os, namesByChoice(told) ? await accounts.openAgents({ workspace: accountId, person: owner }) : notByChoice) }
       await listen()
       const hub = hubs.hold(machineId, accountId, body)
       const alive = await store.heartbeat(machineId, body).catch(error => {
@@ -306,7 +335,7 @@ export const machines: Module<MachinesHandle> = {
           return []
         })
       }
-      if ((await asks(!!body.sources?.length)).length || body.agentsHeld?.some(isAgent)) nudge.abort()
+      if ((await asks(!!body.sources?.length)).length || hurriesFor(machineId, body)) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
       const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
@@ -326,7 +355,7 @@ export const machines: Module<MachinesHandle> = {
       }
       const { runnerHost } = platform.config
       const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
-      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS }), ...hub.news() })
+      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS.filter(body.open) }), ...hub.news() })
       const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted ? [...commands, ...(await asks(true))] : commands))
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
