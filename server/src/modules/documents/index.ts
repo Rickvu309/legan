@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { Block } from '../../../../shared/index.ts'
 import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
@@ -218,8 +219,9 @@ export const documents: Module<DocumentsHandle> = {
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
           await agentRuns.checkStart(accountId, body)
+          const page = pageAgents(c)
           const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
-          return c.json({ run })
+          return c.json({ run: page.run(run) })
         })
         app.get('/documents/:id/export', async c => {
           const accountId = await accounts.requireAccount(c)

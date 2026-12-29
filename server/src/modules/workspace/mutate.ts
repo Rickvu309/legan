@@ -1,7 +1,9 @@
 import { isDeepStrictEqual } from 'node:util'
 import { cut, newId, whole, type AccountId, type Clock, type Db, type Queryable, type Tx } from '../../platform/index.ts'
 import type { Mutation, MutationResult, Origin, Outcome, Policy, RefusalReason, WorkspaceRecord } from './index.ts'
+import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { fingerprint } from './fingerprint.ts'
+import { writtenBy } from './forPage.ts'
 import { personCollections } from './policy.ts'
 import { LIMITS, recordTooLarge } from './limits.ts'
 import { asksForMembers, PEOPLE_COLLECTION, readLeft, readWithout, withMembers } from './members.ts'
@@ -325,6 +327,7 @@ export async function applyBatch(
   writer: string | null,
   gone: Deleted = { issues: new Map(), people: new Set() },
   purpose?: 'takeOut',
+  page?: PageAgents,
 ): Promise<MutationResult[]> {
   checkBatch(origin, sent, rules, writer)
   const mutations = sent.map(withWholeText)
@@ -444,7 +447,8 @@ export async function applyBatch(
         return people.filter(id => recordMap.get(recordKey(PEOPLE_COLLECTION, id))?.deleted ?? left.has(id))
       },
     }) : { m: again.m, staysOut: false }
-    const decided = closed ? { outcome: refused('switched_off') } : decide(listed.m, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut')
+    const kept = page ? writtenBy(page, listed.m, current?.deleted ? again.erased : current?.data ?? null) : listed.m
+    const decided = closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut')
     const decision = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
     if ('outcome' in decision) {
       const outcome = decision.outcome
@@ -569,9 +573,9 @@ async function takeOne(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>,
   return { mutationId: m.mutationId, ...outcome }
 }
 
-export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], onDeleted: (issues: { id: string; isPrivate: boolean }[]) => Promise<void>): Promise<MutationResult[]> {
+export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], onDeleted: (issues: { id: string; isPrivate: boolean }[]) => Promise<void>, page?: PageAgents): Promise<MutationResult[]> {
   const gone: Deleted = { issues: new Map(), people: new Set() }
-  const results = await applyInOrder(tx, clock, rules, accountId, origin, mutations, gone)
+  const results = await applyInOrder(tx, clock, rules, accountId, origin, mutations, gone, page)
   if (gone.people.size) await takeOut(tx, clock, rules, accountId, [...gone.people])
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
   return results
@@ -585,14 +589,14 @@ async function takeOut(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>,
   }
 }
 
-async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], gone: Deleted): Promise<MutationResult[]> {
+async function applyInOrder(tx: Tx, clock: Clock, rules: ReadonlyMap<string, Policy>, accountId: AccountId, origin: Origin, mutations: readonly Mutation[], gone: Deleted, page?: PageAgents): Promise<MutationResult[]> {
   const takerOf = (m: Mutation) => (origin === 'browser' ? rules.get(m?.collection)?.takes : undefined)
-  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, accountId, origin, mutations, null, gone)
+  if (!Array.isArray(mutations) || !mutations.some(takerOf)) return applyBatch(tx, clock, rules, accountId, origin, mutations, null, gone, undefined, page)
   checkBatch(origin, mutations, rules, null)
   const results: MutationResult[] = []
   let ordinary: Mutation[] = []
   const applyOrdinary = async () => {
-    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, accountId, origin, ordinary, null, gone)))
+    if (ordinary.length) results.push(...(await applyBatch(tx, clock, rules, accountId, origin, ordinary, null, gone, undefined, page)))
     ordinary = []
   }
   for (const m of mutations) {

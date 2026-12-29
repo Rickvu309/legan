@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { HttpError, takesUpTo, type Env, type Platform } from '../../platform/index.ts'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { IdentityHandle } from '../identity/index.ts'
-import { changeFor, recordFor, WITH_AGENTS } from './forPage.ts'
+import { changeFor, recordFor, resultFor } from './forPage.ts'
 import { dayIn, readHistory } from './history.ts'
 import type { Mutation, WorkspaceHandle } from './index.ts'
 import { LIMITS } from './limits.ts'
@@ -57,7 +57,7 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
     const { workspace: accountId, person } = await requireReader(c)
     const key = platform.config.edgeSecret?.reveal()
     const page = pageAgents(c)
-    const byNumber = person === accountId && page.key === null
+    const byNumber = person === accountId && (page.key === null || page.sameCopy)
     const ifNoneMatch = c.req.header('if-none-match')
     const afterParam = c.req.query('after')
     const after = byNumber && afterParam ? cursor(afterParam) : null
@@ -66,7 +66,7 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       const seq = await readLatestSeq(platform.db, accountId, person)
       const etag = etagOf(key, accountId, person, seq, page.key)
       const sameByNumber = byNumber && (after === seq || (ifNoneMatch && matchesEtag(ifNoneMatch, etag, seq)))
-      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (await readAgentsNamed(platform.db, accountId, person, WITH_AGENTS)).every(page.shows))) {
+      if ((ifNoneMatch && matchesEtag(ifNoneMatch, etag, null)) || (sameByNumber && (page.sameCopy || (await readAgentsNamed(platform.db, accountId, person)).every(page.shows)))) {
         return c.body(null, 304, { etag })
       }
     }
@@ -94,9 +94,10 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
       }
       const body = MutationBody.parse(raw)
       try {
-        const results = await ws.mutateInParts(accountId, body.mutations as Mutation[])
+        const page = pageAgents(c)
+        const results = await ws.mutateInParts(accountId, body.mutations as Mutation[], page)
         if (!results) throw new HttpError(413, 'answer_too_large', `Everything is saved, but the answer is too large. Send at most ${LIMITS.answeredInFull} mutations at once to read it.`)
-        return c.json({ results })
+        return c.json({ results: results.map(result => resultFor(result, page)) })
       } catch (error) {
         if (error instanceof WorkspaceError) throw new HttpError(400, error.code, error.message)
         throw error
@@ -106,7 +107,7 @@ export function workspaceRoutes(app: Hono<Env>, ws: WorkspaceHandle, platform: P
 
   app.post('/issues/:id/web', async c => {
     const accountId = await requireAccount(c)
-    return c.json({ issue: await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())) })
+    return c.json({ issue: recordFor(await ws.allowWeb(accountId, c.req.param('id'), WebBody.parse(await c.req.json())), pageAgents(c)) })
   })
 
   app.get('/sync/stream', async c => {

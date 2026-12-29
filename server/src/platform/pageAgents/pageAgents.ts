@@ -6,14 +6,30 @@ type Asked = { req: { header(name: string): string | undefined; query(name: stri
 
 type Named = { id?: unknown; version?: unknown } | null
 
-export type PageAgents = { key: string | null; knows: (agent: unknown) => boolean; shows: (agent: Named) => boolean }
+const OF_AN_AGENT = ['agent', 'model', 'requestedModel', 'choice']
+
+const without = <T extends object>(work: T) => Object.fromEntries(Object.entries(work).filter(([field]) => !OF_AN_AGENT.includes(field))) as T
+
+export type PageAgents = { key: string | null; sameCopy: boolean; knows: (agent: unknown) => boolean; shows: (agent: Named) => boolean; work: <T extends object>(work: T) => T; run: <T extends object>(run: T) => T }
+
+const listed = (said = '') => (said.length > MAX_LENGTH ? [] : said.split(',').map(agent => agent.trim()).filter(agent => AGENT.test(agent)))
+
+const keyOf = (named: string[]) => (named.length ? [...new Set(named)].toSorted().join() : null)
 
 export function pageAgents({ req }: Asked): PageAgents {
-  const said = req.header('x-legan-agents') ?? req.query('agents') ?? ''
-  const named = said.length > MAX_LENGTH ? [] : said.split(',').map(agent => agent.trim()).filter(agent => AGENT.test(agent))
+  const named = listed(req.header('x-legan-agents') ?? req.query('agents'))
+  const key = keyOf(named)
   const agents = new Set(named.length ? named : EVERY_PAGE)
   const knows = (agent: unknown) => typeof agent !== 'string' || agents.has(agent)
-  return { key: named.length ? [...agents].toSorted().join() : null, knows, shows: agent => knows(agent?.id) && (named.length > 0 || agent?.version !== '') }
+  const isLeftOut = (work: object) => 'agent' in work && !knows(work.agent)
+  return {
+    key,
+    sameCopy: key !== null && key === keyOf(listed(req.header('x-legan-copy-agents'))),
+    knows,
+    shows: agent => knows(agent?.id) && (named.length > 0 || agent?.version !== ''),
+    work: work => (isLeftOut(work) ? without(work) : work),
+    run: run => (isLeftOut(run) ? { ...without(run), ...('machine' in run && { machine: null }), ...('machineId' in run && { machineId: null }) } : run),
+  }
 }
 
 export const withKnownAgents = <T extends { agents?: unknown }>(computer: T, page: PageAgents): T =>

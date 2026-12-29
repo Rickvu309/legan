@@ -41,27 +41,28 @@ test('the computer’s record holds an agent that isn’t installed, and drops i
   assert.deepEqual(await shown(), [[claude]])
 })
 
-for (const router of [true, false]) test(`an agent that isn’t installed counts for the server as one the computer never named, ${router ? 'with the rule on' : 'with ROUTER=off'}`, async () => {
-  const seen = async (agents: unknown[]) => {
-    const s = await bench({ router })
-    const desk = await s.computer('Desk')
-    await s.poll(desk, [account('claude', MARK)], [], agents)
-    const list = await s.machines.list(s.person.accountId)
-    const signIns = await s.machines.signIns(s.platform.db, s.person.accountId)
-    const facts = s.machines.sources(list, signIns)
-    await s.set({ agent: 'codex' })
-    const { id } = await s.start()
-    await s.settled()
-    const { state, queuedCause, queuedReason } = await s.run(id)
-    return {
-      agents: list.map(computer => computer.agents.map(agent => agent.id)),
-      signIns: signIns.map(({ agent, refusal }) => [agent, refusal]).toSorted(),
-      places: facts.places.map(({ agent, state: at, buildState }) => [agent, at, buildState]).toSorted(),
-      run: [state, queuedCause, queuedReason],
-      claimed: (await s.poll(desk, [account('claude', MARK)], [], agents)).length,
-    }
+async function seenWith(router: boolean, agents: unknown[]) {
+  const s = await bench({ router })
+  const desk = await s.computer('Desk')
+  await s.poll(desk, [account('claude', MARK)], [], agents)
+  const list = await s.machines.list(s.person.accountId)
+  const signIns = await s.machines.signIns(s.platform.db, s.person.accountId)
+  const facts = s.machines.sources(list, signIns)
+  await s.set({ agent: 'codex' })
+  const { id } = await s.start()
+  await s.settled()
+  const { state, queuedCause, queuedReason } = await s.run(id)
+  return {
+    agents: list.map(computer => computer.agents.map(agent => agent.id)),
+    signIns: signIns.map(({ agent, refusal }) => [agent, refusal]).toSorted(),
+    places: facts.places.map(({ agent, state: at, buildState }) => [agent, at, buildState]).toSorted(),
+    run: [state, queuedCause, queuedReason],
+    claimed: (await s.poll(desk, [account('claude', MARK)], [], agents)).length,
   }
-  const missing = await seen(MISSING)
+}
+
+for (const router of [true, false]) test(`an agent that isn’t installed counts for the server as one the computer never named, ${router ? 'with the rule on' : 'with ROUTER=off'}`, async () => {
+  const missing = await seenWith(router, MISSING)
   assert.deepEqual(missing.agents, [['claude']])
-  assert.deepEqual(missing, await seen([CLAUDE_CODE]))
+  assert.deepEqual(missing, await seenWith(router, [CLAUDE_CODE]))
 })

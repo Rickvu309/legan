@@ -73,6 +73,8 @@ import {
 } from './store.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
+import { answerForPage, weekForPage } from './forPage.ts'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { BuildHold, HeldFor } from './holds.ts'
 import { TURN_QUESTION, type ChatTurns, type TurnKeeper } from './turn.ts'
 import { createWake } from './wake.ts'
@@ -679,6 +681,7 @@ export const runs: Module<RunsHandle> = {
           await handle.checkStart(accountId, body)
           const { inputs, missing } = await attached(accountId, body.files)
           if (missing) throw new HttpError(404, 'file_not_found', 'One of the files is gone. Attach it again.')
+          const page = pageAgents(c)
           const run = await start(accountId, {
             requestId: body.requestId,
             insteadOf: body.insteadOf ?? [],
@@ -700,20 +703,20 @@ export const runs: Module<RunsHandle> = {
             factory: body.factory ?? null,
             tool: body.tool ?? null,
           })
-          return c.json({ run })
+          return c.json({ run: page.run(run) })
         })
         app.post('/runs/resolve', async c => {
           const accountId = await accounts.requireAccount(c)
           const { files: listed, ...ask } = resolveBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json(await store.resolve(accountId, { ...ask, inputs }))
+          return c.json(answerForPage(await store.resolve(accountId, { ...ask, inputs }), pageAgents(c)))
         })
-        app.get('/runs/tokens', async c => c.json(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query())))
+        app.get('/runs/tokens', async c => c.json(weekForPage(await tokenWeek(platform.db, await accounts.requireAccount(c), c.req.query()), pageAgents(c))))
         app.get('/runs/:id', async c => {
           const accountId = await accounts.requireAccount(c)
           const run = await store.find(accountId, runParam(c))
           if (!run) throw notFound()
-          return c.json({ run })
+          return c.json({ run: pageAgents(c).run(run) })
         })
         app.get('/runs/:id/events', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -730,18 +733,20 @@ export const runs: Module<RunsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const run = await store.stop(accountId, runParam(c))
           if (!run) throw notFound()
-          return c.json({ run })
+          return c.json({ run: pageAgents(c).run(run) })
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
           const accountId = await accounts.requireAccount(c)
           const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
-          return c.json({ run: await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs }) })
+          const page = pageAgents(c)
+          return c.json({ run: page.run(await answer(accountId, runParam(c), { ...body, chosen: 'by the person in the app', inputs })) })
         })
         app.post('/runs/:id/rerun', async c => {
           const accountId = await accounts.requireAccount(c)
           const body = rerunBody.parse(whole(await c.req.json()))
-          return c.json({ run: await rerun(accountId, runParam(c), body) })
+          const page = pageAgents(c)
+          return c.json({ run: page.run(await rerun(accountId, runParam(c), body)) })
         })
         app.get('/runner/runs/:id/inputs/:fileId', async c => {
           const machine = await computers.requireMachine(c)

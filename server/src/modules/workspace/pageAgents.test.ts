@@ -3,7 +3,7 @@ import { after, test } from 'node:test'
 import { createApp, migrate, Secret, type Module } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
-import { workspace, type Change, type Snapshot, type WorkspaceHandle } from './index.ts'
+import { workspace, type Change, type MutationResult, type Snapshot, type WorkspaceHandle } from './index.ts'
 
 const platform = await testPlatform()
 await migrate(platform.db, [identity, workspace])
@@ -14,6 +14,10 @@ const probeModule: Module = {
   start(_platform, use) {
     probe.ws = use(workspace)
     for (const collection of ['computers', 'agentAccounts', 'aiSources']) probe.ws.policy(collection, { owner: 'machines', reads: { by: 'person' }, serverOwned: true })
+    probe.ws.policy('agentRuns', { owner: 'runs', reads: 'sources', serverOwned: true })
+    probe.ws.policy('agentSessions', { owner: 'runs', reads: 'sources', serverOwnedFields: ['runs'] })
+    probe.ws.policy('settings', { owner: 'runs', reads: 'owner' })
+    probe.ws.policy('workAttempts', { owner: 'factory', reads: 'sources', serverOwned: true })
     return {}
   },
 }
@@ -24,16 +28,18 @@ after(() => platform.close())
 type Person = Awaited<ReturnType<typeof testSignIn>>
 const NEW = 'claude,codex,madeup'
 const said = (agents?: string): Record<string, string> => (agents === undefined ? {} : { 'x-legan-agents': agents })
+const OWNERS: Record<string, string> = { agentRuns: 'runs', agentSessions: 'runs', settings: 'runs', workAttempts: 'factory' }
 let made = 0
 
 async function write(who: Person, collection: string, id: string, data: Record<string, unknown> | null): Promise<number> {
-  const at = { mutationId: `machines:${++made}`, collection, id }
-  const [result] = await probe.ws!.mutate(who.accountId, 'server:machines', [data ? { ...at, op: 'put', person: who.accountId, data } : { ...at, op: 'delete' }])
+  const owner = OWNERS[collection] ?? 'machines'
+  const at = { mutationId: `${owner}:${++made}`, collection, id }
+  const [result] = await probe.ws!.mutate(who.accountId, `server:${owner}`, [data ? { ...at, op: 'put', ...(owner === 'machines' && { person: who.accountId }), data } : { ...at, op: 'delete' }])
   assert.ok(result?.status === 'applied')
   return result.seq
 }
 
-const load = (who: Person, agents?: string, tag = '', query = '') => app.request('/api/sync/snapshot' + query, { headers: { ...who.headers, ...said(agents), ...(tag && { 'if-none-match': tag }) } })
+const load = (who: Person, agents?: string, tag = '', query = '', copy?: string) => app.request('/api/sync/snapshot' + query, { headers: { ...who.headers, ...said(agents), ...(copy !== undefined && { 'x-legan-copy-agents': copy }), ...(tag && { 'if-none-match': tag }) } })
 
 async function snapshot(who: Person, agents?: string) {
   const response = await load(who, agents)
@@ -152,6 +158,30 @@ test('a page that newly knows an agent gets a fresh copy', async () => {
   assert.equal((await load(who, 'madeup,codex,claude,codex', all.tag)).status, 304)
 })
 
+test('a copy that followed the live changes is still good for a page that names the same agents', async () => {
+  const { who, last } = await furnished()
+  const loaded = await snapshot(who, NEW)
+  const next = await write(who, 'agentAccounts', 'other', { agent: 'madeup', machine: 'desk', plan: 'Plus' })
+  assert.equal((await load(who, NEW, loaded.tag, '', NEW)).status, 200)
+  for (const copy of [NEW, 'madeup, codex,claude,codex']) {
+    for (const tag of ['*', `W/"${next}"`]) assert.equal((await load(who, NEW, tag, '', copy)).status, 304)
+    const same = await load(who, NEW, '', `?after=${next}`, copy)
+    assert.equal(same.status, 304)
+    assert.equal(same.headers.get('etag'), (await snapshot(who, NEW)).tag)
+  }
+  assert.equal((await load(who, NEW, `W/"${last}"`, '', NEW)).status, 200)
+  assert.equal((await load(who, NEW, '', `?after=${last}`, NEW)).status, 200)
+})
+
+test('a copy made with another list, or with none, is loaded once more', async () => {
+  const { who, last } = await furnished()
+  for (const copy of [undefined, '', '!!', 'claude,codex', 'claude,codex,other', `${NEW},other`]) {
+    assert.equal((await load(who, NEW, `W/"${last}"`, '', copy)).status, 200)
+    assert.equal((await load(who, NEW, '', `?after=${last}`, copy)).status, 200)
+  }
+  for (const copy of ['', NEW]) assert.equal((await load(who, undefined, '', `?after=${last}`, copy)).status, 200)
+})
+
 test('an old page keeps its short answer when nothing changed', async () => {
   const { who } = await furnished()
   const old = await snapshot(who)
@@ -164,16 +194,160 @@ test('an old page keeps its short answer when nothing changed', async () => {
   }
 })
 
-for (const collection of ['computers', 'agentAccounts', 'aiSources']) {
-  test(`an old page that kept a copy with an agent it does not know in ${collection} gets a fresh one`, async () => {
+const RUN = { agent: 'madeup', model: 'one', requestedModel: 'one', choice: { kind: 'chat', source: 'madeup/mark/x', reason: 'default_agent' }, machine: 'desk', requestedMachine: 'desk', session: 'talk', state: 'running', text: 'So far' }
+const LEFT_OUT = { machine: null, requestedMachine: 'desk', session: 'talk', state: 'running', text: 'So far' }
+const SETTINGS = { agent: 'madeup', models: { claude: 'opus', madeup: 'one' }, machine: 'desk', routes: { chat: { agent: 'madeup', source: null, model: 'one' }, message: { agent: 'codex', source: null, model: null } } }
+const COMPUTER_SETTING = { ...SETTINGS, enabled: { claude: true, madeup: false }, agents: { claude: { version: '1.0.0', state: 'ready' }, madeup: { version: '1.0.0', state: 'ready' } } }
+const COMPUTER_SHOWN = { agent: 'claude', models: { claude: 'opus' }, machine: 'desk', routes: { message: SETTINGS.routes.message }, enabled: { claude: true }, agents: { claude: COMPUTER_SETTING.agents.claude } }
+const BUILD = { agent: 'madeup', model: 'one', at: '2026-12-29T00:00:00.000Z' }
+const VIEW = { value: { tip: true, runWith: { agent: 'madeup', model: 'one' } } }
+const TARGET = { machine: 'desk', account: 'other', agent: 'madeup', model: 'one' }
+
+const PLACES: [string, string, Record<string, unknown>, Record<string, unknown>][] = [
+  ['agentRuns', 'run', RUN, LEFT_OUT],
+  ['agentSessions', 'talk', { title: 'Talk', agent: 'madeup', model: 'one', runs: [{ id: 'first', agent: 'codex', model: 'usual' }, { id: 'last', agent: 'madeup', model: 'one', state: 'done' }] }, { title: 'Talk', runs: [{ id: 'first', agent: 'codex', model: 'usual' }, { id: 'last', state: 'done' }] }],
+  ['settings', 'computer', SETTINGS, { models: { claude: 'opus' }, machine: 'desk', routes: { message: SETTINGS.routes.message } }],
+  ['issues', 'one', { title: 'One', build: BUILD }, { title: 'One' }],
+  ['storeValues', 'workView', VIEW, { value: { tip: true } }],
+  ['storeValues', 'computer', { value: COMPUTER_SETTING }, { value: COMPUTER_SHOWN }],
+  ['workAttempts', 'attempt', { n: 1, target: TARGET }, { n: 1, target: { machine: 'desk', account: 'other' } }],
+]
+
+async function save(who: Person, agents: string | undefined, mutation: Record<string, unknown>) {
+  const response = await app.request('/api/sync/mutations', { method: 'POST', headers: { ...who.headers, ...said(agents), 'content-type': 'application/json' }, body: JSON.stringify({ mutations: [{ mutationId: `page-${++made}`, ...mutation }] }) })
+  assert.equal(response.status, 200)
+  const { results: [result] } = (await response.json()) as { results: MutationResult[] }
+  assert.ok(result)
+  return result
+}
+
+async function keep(who: Person, collection: string, id: string, data: Record<string, unknown>): Promise<number> {
+  if (collection !== 'issues' && collection !== 'storeValues') return write(who, collection, id, data)
+  const result = await save(who, NEW, { op: 'put', collection, id, data })
+  assert.ok(result.status === 'applied')
+  return result.seq
+}
+
+for (const [collection, id, stored, shown] of PLACES) {
+  test(`an old page gets ${collection}/${id} without the agent it does not know, in its copy and live`, async () => {
     const who = await testSignIn(app, platform)
-    const last = await write(who, collection, 'one', collection === 'computers' ? COMPUTER : { agent: 'madeup', machine: 'desk' })
+    const seq = await keep(who, collection, id, stored)
+    const of = (records: readonly { id: string; data: unknown }[]) => records.filter(record => record.id === id).map(({ data }) => data)
+    const all = of((await snapshot(who, NEW)).records)
+    assert.partialDeepStrictEqual(all, [stored])
+    assert.partialDeepStrictEqual(of((await snapshot(who)).records), [shown])
+    assert.partialDeepStrictEqual(of((await stream(who, seq - 1)).changes), [shown])
+    assert.deepEqual(of((await stream(who, seq - 1, NEW)).changes), all)
+    for (const old of [await snapshot(who), await stream(who, seq - 1)]) assert.ok(!JSON.stringify(old).includes('madeup'))
+  })
+}
+
+for (const [collection, id, data] of [['computers', 'desk', COMPUTER], ['agentAccounts', 'other', { agent: 'madeup', machine: 'desk' }], ['aiSources', 'address', { agent: 'madeup', machine: 'desk' }], ...PLACES.filter(([place]) => place !== 'agentSessions'), ['settings', 'computer', { models: { madeup: 'one' } }], ['settings', 'computer', { routes: SETTINGS.routes }], ...['agents', 'enabled', 'models', 'routes'].map(field => ['storeValues', 'computer', { value: { agent: 'claude', [field]: COMPUTER_SETTING[field as 'agents'] } }] as const)] as const) {
+  test(`an old page that kept a copy with an agent it does not know in ${collection}/${id} (${Object.keys('value' in data ? data.value as object : data).join(', ')}) gets a fresh one`, async () => {
+    const who = await testSignIn(app, platform)
+    const last = await keep(who, collection, id, data)
     for (const tag of [`W/"${last}"`, '*']) assert.equal((await load(who, undefined, tag)).status, 200)
     assert.equal((await load(who, undefined, '', `?after=${last}`)).status, 200)
     const { tag } = await snapshot(who)
     assert.equal((await load(who, undefined, tag)).status, 304)
   })
 }
+
+async function edited(place: typeof PLACES[number], change: Record<string, unknown>, agents?: string) {
+  const [collection, id, stored] = place
+  const who = await testSignIn(app, platform)
+  await keep(who, collection, id, stored)
+  const result = await save(who, agents, { collection, id, ...change })
+  const now = (await snapshot(who, NEW)).records.find(record => record.id === id)?.data
+  return { result, now }
+}
+
+type Place = typeof PLACES[number]
+const [, talk, settings, issue, view, computer] = PLACES as [Place, Place, Place, Place, Place, Place]
+
+test('what an old page saves keeps the agent it was not shown, and its answer does not name it', async () => {
+  const model = await edited(settings, { op: 'patch', data: { models: { claude: 'sonnet' } } })
+  assert.deepEqual(model.now, { ...SETTINGS, models: { claude: 'sonnet', madeup: 'one' } })
+  const routes = await edited(settings, { op: 'patch', data: { routes: { thread: SETTINGS.routes.message } }, from: { routes: { message: SETTINGS.routes.message } } })
+  assert.deepEqual(routes.now?.['routes'], { chat: SETTINGS.routes.chat, thread: SETTINGS.routes.message })
+  const whole = await edited(settings, { op: 'put', data: { models: {}, machine: 'laptop' } })
+  assert.deepEqual(whole.now, { agent: 'madeup', models: { madeup: 'one' }, machine: 'laptop', routes: { chat: SETTINGS.routes.chat } })
+  const cleared = await edited(settings, { op: 'patch', data: { models: null, routes: null } })
+  assert.deepEqual(cleared.now, { ...SETTINGS, models: { madeup: 'one' }, routes: { chat: SETTINGS.routes.chat } })
+  const title = await edited(issue, { op: 'put', data: { title: 'Two' } })
+  assert.partialDeepStrictEqual(title.now, { title: 'Two', build: BUILD })
+  const tip = await edited(view, { op: 'put', data: { value: { tip: false } } })
+  assert.deepEqual(tip.now, { value: { ...VIEW.value, tip: false } })
+  for (const { result } of [model, routes, whole, cleared, title, tip]) {
+    assert.equal(result.status, 'applied')
+    assert.ok(!JSON.stringify(result).includes('madeup'))
+  }
+})
+
+test('an old page that saves its computer settings keeps the default agent it was not shown', async () => {
+  for (const value of [{ ...COMPUTER_SHOWN, machine: 'laptop' }, { ...COMPUTER_SHOWN, agent: 'claude', enabled: { claude: true, codex: true }, machine: 'laptop' }]) {
+    const { result, now } = await edited(computer, { op: 'put', data: { value } })
+    assert.deepEqual(now, { value: { ...COMPUTER_SETTING, enabled: { ...COMPUTER_SETTING.enabled, ...value.enabled }, machine: 'laptop' } })
+    assert.ok(result.status === 'applied' && !JSON.stringify(result).includes('madeup'))
+    assert.equal((result.record.data as { value: { agent: string } }).value.agent, 'claude')
+  }
+  for (const change of [{ op: 'patch', data: { agent: 'claude', machine: 'laptop' } }, { op: 'put', data: { agent: 'claude', models: { claude: 'opus' }, machine: 'laptop', routes: { message: SETTINGS.routes.message } } }]) {
+    assert.deepEqual((await edited(settings, change)).now, { ...SETTINGS, machine: 'laptop' })
+  }
+  assert.deepEqual((await edited(computer, { op: 'put', data: { value: { ...COMPUTER_SHOWN, agent: 'codex' } } })).now, { value: { ...COMPUTER_SETTING, agent: 'codex' } })
+  assert.deepEqual((await edited(computer, { op: 'put', data: { value: { ...COMPUTER_SETTING, agent: 'claude' } } }, NEW)).now, { value: { ...COMPUTER_SETTING, agent: 'claude' } })
+})
+
+test('a page without a default it can be shown is told of none', async () => {
+  const who = await testSignIn(app, platform)
+  await keep(who, 'storeValues', 'computer', { value: COMPUTER_SETTING })
+  const shown = (await snapshot(who, 'codex')).records.find(({ id }) => id === 'computer')?.data as { value: Record<string, unknown> }
+  assert.deepEqual(shown.value, { models: {}, machine: 'desk', routes: { message: SETTINGS.routes.message }, enabled: {}, agents: {} })
+})
+
+test('what an old page saves in a conversation keeps its agent and model', async () => {
+  const [, , stored, shown] = talk
+  for (const change of [{ op: 'patch', data: { model: 'opus', pinned: true } }, { op: 'patch', data: { agent: 'claude', model: 'opus', pinned: true }, from: { model: null } }, { op: 'put', data: { ...shown, model: 'opus', pinned: true } }]) {
+    const { result, now } = await edited(talk, change)
+    assert.equal(result.status, 'applied')
+    assert.deepEqual(now, { ...stored, pinned: true })
+    assert.ok(!JSON.stringify(result).includes('madeup'))
+  }
+  const bare = await edited(['agentSessions', 'bare', { title: 'Bare', agent: 'madeup' }, {}], { op: 'patch', data: { model: 'opus' } })
+  assert.deepEqual(bare.now, { title: 'Bare', agent: 'madeup' })
+  const own = await edited(['agentSessions', 'own', { title: 'Own', agent: 'claude', model: 'opus' }, {}], { op: 'patch', data: { model: 'sonnet' } })
+  assert.deepEqual(own.now, { title: 'Own', agent: 'claude', model: 'sonnet' })
+})
+
+test('an agent that a person chooses on an old page takes the place of the one it was not shown', async () => {
+  const claude = { agent: 'claude', model: 'opus' }
+  assert.equal((await edited(settings, { op: 'patch', data: { agent: 'codex' } })).now?.['agent'], 'codex')
+  assert.deepEqual((await edited(settings, { op: 'patch', data: { routes: { chat: claude, message: SETTINGS.routes.message } } })).now?.['routes'], { chat: claude, message: SETTINGS.routes.message })
+  assert.deepEqual((await edited(view, { op: 'put', data: { value: { tip: true, runWith: claude } } })).now, { value: { tip: true, runWith: claude } })
+  const build = { ...claude, at: '2026-12-29T01:00:00.000Z' }
+  for (const from of [undefined, { build: null }]) {
+    const { result, now } = await edited(issue, { op: 'patch', data: { build }, ...(from && { from }) })
+    assert.deepEqual([result.status, now?.['build']], ['applied', build])
+  }
+})
+
+test('a page that names the agent can take it away', async () => {
+  const { now } = await edited(settings, { op: 'patch', data: { models: { claude: 'opus' }, routes: {} } }, NEW)
+  assert.deepEqual(now, { ...SETTINGS, models: { claude: 'opus' }, routes: {} })
+})
+
+test('an old page that sends a change again hears the same without the agent', async () => {
+  const who = await testSignIn(app, platform)
+  await keep(who, 'settings', 'computer', SETTINGS)
+  const again = { mutationId: `again-${++made}`, op: 'patch', collection: 'settings', id: 'computer', data: { machine: 'laptop' } }
+  assert.equal((await save(who, undefined, again)).status, 'applied')
+  const second = await save(who, undefined, again)
+  assert.equal(second.status, 'duplicate')
+  assert.ok(!JSON.stringify(second).includes('madeup'))
+  const late = await save(who, undefined, { op: 'patch', collection: 'settings', id: 'computer', baseRev: 1, data: { machine: 'desk' } })
+  assert.equal(late.status, 'conflict')
+  assert.ok(!JSON.stringify(late).includes('madeup'))
+})
 
 const WAITS = { name: 'Desk', agents: [{ id: 'claude', version: '1.0.0' }, { id: 'codex', version: '', problem: 'missing' }, { id: 'madeup', version: '', problem: 'unchecked' }] }
 
@@ -198,9 +372,17 @@ test('a page that names Claude Code and Codex shares no copy with one that names
   assert.equal((await load(who, undefined, silent.tag)).status, 304)
 })
 
-test('a page that names nothing and kept a copy with an agent without a version gets a fresh one', async () => {
+test('an agent that isn’t installed costs an old page no fresh copy', async () => {
   const who = await testSignIn(app, platform)
   const last = await write(who, 'computers', 'desk', { ...WAITS, agents: WAITS.agents.slice(0, 2) })
+  for (const tag of [`W/"${last}"`, '*']) assert.equal((await load(who, undefined, tag)).status, 304)
+  const other = await write(who, 'computers', 'desk', { ...WAITS, agents: [WAITS.agents[0], { id: 'madeup', version: '', problem: 'missing' }] })
+  assert.equal((await load(who, undefined, `W/"${other}"`)).status, 200)
+})
+
+test('a page that names nothing and kept a copy with an agent that is still being checked gets a fresh one', async () => {
+  const who = await testSignIn(app, platform)
+  const last = await write(who, 'computers', 'desk', { ...WAITS, agents: [WAITS.agents[0], { id: 'codex', version: '', problem: 'unchecked' }] })
   for (const tag of [`W/"${last}"`, '*']) assert.equal((await load(who, undefined, tag)).status, 200)
   assert.equal((await load(who, undefined, '', `?after=${last}`)).status, 200)
 })

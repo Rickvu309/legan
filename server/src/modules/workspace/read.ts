@@ -30,15 +30,31 @@ export async function readLatestSeq(q: Queryable, accountId: AccountId, person?:
   return Number(rows[0]?.seq ?? 0)
 }
 
-export async function readAgentsNamed(q: Queryable, accountId: AccountId, person: AccountId, collections: readonly string[]): Promise<{ id: string; version: string | null }[]> {
+const NAME_AGENTS = ['computers', 'agentAccounts', 'aiSources', 'agentRuns', 'workAttempts', 'issues', 'settings', 'storeValues']
+
+export async function readAgentsNamed(q: Queryable, accountId: AccountId, person: AccountId): Promise<{ id: string; version: string | null }[]> {
   const { rows } = await q.query<{ id: string; version: string | null }>(
     `select distinct named.id, named.version from workspace_records r cross join lateral (
+       select case when r.collection = 'settings' then r.data when r.collection = 'storeValues' and r.id = 'computer' then r.data -> 'value' end as data
+     ) as setting cross join lateral (
        select r.data ->> 'agent' as id, null as version
        union all
-       select item ->> 'id', item ->> 'version' from jsonb_array_elements(case when jsonb_typeof(r.data -> 'agents') = 'array' then r.data -> 'agents' else '[]' end) as item
+       select setting.data ->> 'agent', null
+       union all
+       select item ->> 'id', case when item ->> 'problem' = 'missing' then null else item ->> 'version' end from jsonb_array_elements(case when jsonb_typeof(r.data -> 'agents') = 'array' then r.data -> 'agents' else '[]' end) as item
+       union all
+       select r.data -> 'build' ->> 'agent', null where r.collection = 'issues'
+       union all
+       select r.data -> 'target' ->> 'agent', null where r.collection = 'workAttempts'
+       union all
+       select r.data -> 'value' -> 'runWith' ->> 'agent', null where r.collection = 'storeValues' and r.id = 'workView'
+       union all
+       select agent, null from unnest(array['models', 'enabled', 'agents']) as field cross join lateral jsonb_object_keys(case when jsonb_typeof(setting.data -> field) = 'object' then setting.data -> field else '{}' end) as agent
+       union all
+       select route -> 'agent' #>> '{}', null from jsonb_each(case when jsonb_typeof(setting.data -> 'routes') = 'object' then setting.data -> 'routes' else '{}' end) as routes(kind, route)
      ) as named
      where r.account_id = $1 and r.collection = any($4::text[]) and not r.deleted and ${personSql(2, 3, 'r')} and named.id is not null`,
-    [accountId, personCollections, person, collections],
+    [accountId, personCollections, person, NAME_AGENTS],
   )
   return rows
 }
