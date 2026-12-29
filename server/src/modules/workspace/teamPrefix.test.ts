@@ -263,3 +263,28 @@ test('one person alone may share and reuse identifiers in one batch', async t =>
   assert.deepEqual(results.map(result => result.status), Array(5).fill('applied'))
   assert.equal((await s.stored('three', 'teams'))?.data?.['key'], 'NEXT')
 })
+
+test('a team sees issue prefixes written after the previous team in its batch', async t => {
+  const s = await setup(t)
+  const results = await s.send(s.owner,
+    ['put', 'teams', 'first', team('FIRST', 'open', s.owner)],
+    ['put', 'issues', 'FRESH-3', issue('first', 'Plan')],
+    ['put', 'teams', 'last', team('fresh', 'open', s.owner)])
+  assert.deepEqual(results.map(result => result.status === 'refused' ? result.reason : result.status), ['applied', 'applied', 'identifier_taken'])
+})
+
+test('a chain of one hundred renames reads issue prefixes once', async t => {
+  const s = await setup(t)
+  const creates = s.mutations(Array.from({ length: 100 }, (_, n) => ['put', 'teams', `row-${n}`, team(`T${n}`, 'open', s.owner)]))
+  await s.records.mutate(s.readerOf(s.owner), 'browser', creates)
+  const renames = s.mutations(Array.from({ length: 100 }, (_, n) => ['patch', 'teams', `row-${n}`, { key: n ? `T${n - 1}` : 'FIRST' }]))
+  let reads = 0
+  const results = await s.db.tx(tx => s.records.mutate(s.readerOf(s.owner), 'browser', renames, {
+    tx: { ...tx, query: (sql, params) => {
+      if (sql.includes('substring(id') && params?.includes('issues')) reads++
+      return tx.query(sql, params)
+    } },
+  }))
+  assert.equal(results.filter(result => result.status === 'applied').length, 100)
+  assert.equal(reads, 1)
+})
