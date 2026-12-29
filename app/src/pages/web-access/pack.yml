@@ -1,0 +1,7 @@
+metadata:
+  purpose: The row that says whether Legan may use the web here, and the question before a person allows it.
+layer: feature
+public: [WebAccess.tsx]
+dependencies:
+  - app/src/design-system#runtime
+max_public_names: 2

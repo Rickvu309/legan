@@ -67,6 +67,7 @@ const saveBody = z.object({
 })
 const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']), person: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) })
 const restoreBody = z.object({ requestId })
+const webBody = z.object({ requestId, allowed: z.boolean(), seen: z.number().int().min(0).max(MAX_VERSION) })
 const askBody = z.object({
   requestId,
   sessionId: recordId,
@@ -119,7 +120,7 @@ export const documents: Module<DocumentsHandle> = {
     const agentRuns = use(runs)
     const engine = use(decks)
     const keeps = keepsOrigins(records)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample', 'web'], undeletedFields: ['web'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
@@ -211,6 +212,11 @@ export const documents: Module<DocumentsHandle> = {
           const n = versionParam(c)
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
+        })
+        app.post('/documents/:id/web', async c => {
+          const accountId = await accounts.requireAccount(c)
+          await store.allowWeb(accountId, documentParam(c), webBody.parse(await c.req.json()))
+          return c.json({})
         })
         app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
           const accountId = await accounts.requireAccount(c)

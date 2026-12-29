@@ -79,6 +79,7 @@ export function VirtualList<T>({
   const shown = useRef<{ keys: readonly string[]; indexes: number[] | null; range: Range }>({ keys: [], indexes: null, range: [0, 0] })
   const measures = useRef(0)
   const atEnd = useRef({ on: false, measures: 0 })
+  const seen = useRef<{ keys: readonly string[]; top: number; end: number }>({ keys: [], top: 0, end: 0 })
   const anchor = useRef<{ key: string; top: number; scroll: number } | null>(null)
   const [, remeasured] = useState(0)
   const count = items.length
@@ -145,7 +146,11 @@ export function VirtualList<T>({
     const scroller = scrollerOf(list)
     const measured = measures.current
     const { stride } = measure()
-    if (measures.current === measured) atEnd.current.on = scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1
+    const { keys: seenKeys, top: seenTop, end: seenEnd } = seen.current
+    const endNow = scroller.scrollHeight - scroller.clientHeight
+    const reached = scroller.scrollTop > 0 && scroller.scrollTop >= (seenKeys === shown.current.keys ? Math.min(endNow, seenEnd) : endNow) - 1
+    const stays = measures.current !== measured && scroller.scrollTop >= seenTop - 1
+    atEnd.current.on = reached || (stays && atEnd.current.on)
     const view = viewportOf(scroller)
     const drawn = (index: number) => rowOf(list, shown.current.indexes?.indexOf(index) ?? -1)
     const held = anchor.current
@@ -154,6 +159,7 @@ export function VirtualList<T>({
       const shift = topOf(list, kept) - view.top - held.top + scroller.scrollTop - held.scroll
       if (Math.abs(shift) >= 1) scroller.scrollTop += shift
     }
+    seen.current = { keys: shown.current.keys, top: scroller.scrollTop, end: endNow }
     const top = list.getBoundingClientRect().top - view.top
     const step = Math.max(1, overscan)
     const at = uneven ? offsetsOf(shown.current.keys) : null
@@ -217,8 +223,15 @@ export function VirtualList<T>({
     const settled = atEnd.current.measures === measures.current
     atEnd.current.measures = measures.current
     if (pending || !uneven || !on || !listRef.current) return
-    if (!settled && atEnd.current.on) scrollerOf(listRef.current).scrollTop = scrollerOf(listRef.current).scrollHeight
+    const scroller = scrollerOf(listRef.current)
+    const follow = () => {
+      if (settled || !atEnd.current.on) return
+      scroller.scrollTop = scroller.scrollHeight
+      seen.current.top = scroller.scrollTop
+    }
+    follow()
     update()
+    follow()
   })
 
   const position = (i: number): VirtualListPosition => ({ 'aria-setsize': count, 'aria-posinset': i + 1 })

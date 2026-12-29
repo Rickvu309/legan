@@ -116,6 +116,7 @@ export type Doc = {
   draft?: boolean
   sample?: true
   outside?: boolean
+  web?: { by: string; at: string } | null
   visibility?: string
   team?: string | null
   project?: string | null
