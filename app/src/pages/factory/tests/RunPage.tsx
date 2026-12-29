@@ -24,6 +24,7 @@ import { AgentState, RunWithAgent } from './RunWithAgent.tsx'
 import { asRecorded, STATUSES, casesIn, countsOf, csvOf, nextToTest, passesToConfirm, readyAgain, resultIn, runState, toConfirmIn, totalOf, waitingFor, whenOf } from './model.ts'
 import { openAddCases, openNewTestRun } from './NewTestRun.tsx'
 import { record, startDraft } from './recording.ts'
+import { ORDER, byResult, resultGroups, runResult } from './runRows.ts'
 import { ResultRecord } from './ResultRecord.tsx'
 import { leftToSend, useRunUnsent } from './sending.ts'
 import { AGENT, runPath, useCases, useOrders, useResults, useTester } from './store.ts'
@@ -32,11 +33,9 @@ import { nowISO, whenText } from '../kit/clock.ts'
 
 type Row = { id: string; testCase: TestCase; result: TestResult | null; toConfirm: TestResult | null; shown: TestResult | null; again: boolean; waiting: PullRequest | null; state: Shown; by: string; at: string; fix: WorkOrder | null }
 
-const ORDER: readonly Row['state'][] = ['again', 'waiting', 'confirm', 'untested', 'failed', 'blocked', 'skipped', 'passed']
-
 const SORTS: Record<string, (a: Row, b: Row) => number> = {
   name: (a, b) => byText(a.testCase.title, b.testCase.title),
-  state: (a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state),
+  state: byResult,
   by: (a, b) => byText(a.by, b.by),
   at: (a, b) => (a.shown ? whenOf(a.shown) : '').localeCompare(b.shown ? whenOf(b.shown) : ''),
 }
@@ -84,11 +83,11 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
     const shown = result ?? toConfirm
     const again = running && readyAgain(result, orders)
     const waiting = running ? waitingFor(result, orders) : null
-    return [{ id, testCase, result, toConfirm, shown, again, waiting, state: again ? 'again' : waiting ? 'waiting' : result?.status ?? (toConfirm ? 'confirm' : 'untested'), by: shown ? tester(shown).name : '', at: !shown ? '' : unsent.some(one => one.id === shown.id) ? 'Not sent yet' : time(whenText(whenOf(shown))), fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
+    return [{ id, testCase, result, toConfirm, shown, again, waiting, state: again ? 'again' : waiting ? 'waiting' : runResult(result?.status, !!toConfirm), by: shown ? tester(shown).name : '', at: !shown ? '' : unsent.some(one => one.id === shown.id) ? 'Not sent yet' : time(whenText(whenOf(shown))), fix: result?.workOrder ? orders.get(result.workOrder) ?? null : null }]
   }), [run, running, results, cases, orders, tester, time, unsent])
   const shown = rows.filter(row => (!view.search.trim() || matches(view.search, row.testCase.title, row.testCase.key, row.result?.note)) && passes('state', [row.state]) && passes('by', [row.shown ? tester(row.shown).id : null]))
   const sorted = SORTS[view.sort.key] ? shown.toSorted((a, b) => SORTS[view.sort.key]!(a, b) * (view.sort.dir === 'desc' ? -1 : 1)) : shown
-  const groups = view.group === 'state' ? ORDER.map(one => ({ id: one, label: shownLabel(one), rows: sorted.filter(row => row.state === one) })).filter(group => group.rows.length) : null
+  const groups = view.group === 'state' ? resultGroups(sorted).map(group => ({ ...group, label: shownLabel(group.id) })) : null
   const inOrder = groups?.flatMap(group => group.rows) ?? sorted
   const current = rows.find(row => row.testCase.key === open) ?? null
   const at = current ? inOrder.findIndex(row => row.id === current.id) : -1

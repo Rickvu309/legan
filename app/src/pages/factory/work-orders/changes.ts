@@ -8,6 +8,7 @@ import { stageIs } from '../kit/stages.ts'
 import { editRecord, recordSaved } from '../kit/useEdits.ts'
 import type { OrderGroup } from './arrange.ts'
 import { missingOf } from './missing.ts'
+import { toWorking } from './toWorking.ts'
 import type { OrderRow } from './row.ts'
 import { refusalOf } from '../kit/refusal.ts'
 
@@ -79,18 +80,9 @@ const ONLY_BY_ITSELF: Record<string, (key: string) => string> = {
   Delivered: key => `${key} moves here when its pull request is delivered.`,
 }
 
-const TO_WORKING: Partial<Record<WorkOrder['stage'], (key: string) => string>> = {
-  draft: key => `Mark ${key} ready, then build it.`,
-  review: key => `Review ${key} first. It can be built again when you ask for changes.`,
-  accepted: key => `${key} is accepted. Open it to deliver it.`,
-  delivered: key => `${key} is already delivered.`,
-  closed: key => `Open ${key} and press Build again to start it.`,
-  canceled: key => `Reopen ${key} first.`,
-}
-
 function stageDrop(row: OrderRow, to: string): Drop {
   const { key, stage, order } = row
-  if (to === 'Working') return { refused: TO_WORKING[stage]?.(key) ?? `Open ${key} and press Build to start it.` }
+  if (to === 'Working') return { refused: toWorking(key, stage) }
   const byItself = ONLY_BY_ITSELF[to]
   if (byItself) return { refused: byItself(key) }
   if (to === 'Canceled') {

@@ -59,3 +59,11 @@ test('lists, the toast and the stop question stay short', () => {
   assert.equal(stopWords(1, 0).title, 'Stop 1 build?')
   assert.equal(stopWords(0, 1).title, 'Take 1 work order out of the line?')
 })
+
+test('a build selection names orders in an unknown stage separately from running builds', () => {
+  const unknown = 'newer_stage' as never
+  const split = whoCanStart([row(1, 'ready'), row(7, unknown), row(2, 'running'), row(3, 'queued')])
+  assert.deepEqual(split.can.map(one => one.key), ['WO-1'])
+  assert.deepEqual(split.why, ['WO-7 is in a stage this page doesn’t know. Reload the page.', 'WO-2 and WO-3 are already being built.'])
+  assert.deepEqual(whoCanStart([row(7, unknown), row(8, unknown)]).why, ['WO-7 and WO-8 are in a stage this page doesn’t know. Reload the page.'])
+})

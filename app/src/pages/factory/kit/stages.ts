@@ -32,7 +32,9 @@ export const ALL_STAGES = Object.keys(STAGES) as WorkOrderStage[]
 
 const UNKNOWN: StageFacts = { words: 'Other', group: 'Working', tone: 'neutral', is: ['reviewLocked', 'cannotCancel'] }
 
-export const factsOf = (stage: WorkOrderStage): StageFacts => STAGES[stage] ?? UNKNOWN
+export const knownStage = (stage: WorkOrderStage): boolean => Object.hasOwn(STAGES, stage)
+
+export const factsOf = (stage: WorkOrderStage): StageFacts => knownStage(stage) ? STAGES[stage] : UNKNOWN
 
 export const stageIs = (stage: WorkOrderStage, trait: Trait): boolean => factsOf(stage).is.includes(trait)
 
@@ -41,3 +43,6 @@ export function heldLabel(order: WorkOrder, { workAttempts, agentRuns }: { workA
   const attempt = byId(workAttempts).get(order.latestAttempt)
   return attempt && holdOf(attempt, byId(agentRuns).get(attempt.run)) ? HELD : null
 }
+
+export const unknownStage = (keys: string, one = true): string =>
+  `${keys} ${one ? 'is' : 'are'} in a stage this page doesn’t know. Reload the page.`
