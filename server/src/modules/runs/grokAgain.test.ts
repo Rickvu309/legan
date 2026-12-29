@@ -49,7 +49,7 @@ test('ROUTER=off: work sent again keeps its agent, and a new message goes to Gro
   const { s, beat, again, stopped, waits } = await onlyGrokBuild(false)
   const talk = { sessionId: 'talk' }
   const first = await s.start(talk)
-  await waits(first.id, 'Grok Build is ready on “Desk”. Choose it as your default agent, then send a new message.')
+  await waits(first.id, 'Grok Build is ready on “Desk”. Choose it as your default agent, then stop this work and send a new message.')
 
   await s.set({ agent: GROK })
   const kept = await again(await stopped(first))
