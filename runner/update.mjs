@@ -232,6 +232,7 @@ export function createUpdater({
   let switched = false
   let checkedAt = null
   let known = oldest
+  let needsCommand = null
   let stop = () => {}
 
   const check = () => staged ? null : checking ??= download().finally(() => { checking = null })
@@ -247,6 +248,7 @@ export function createUpdater({
     try {
       const result = await stageUpdate({ home, origin: downloadsOf(home, config), version: oldest })
       if (result.state === 'refused') return refuse(result.version)
+      needsCommand = result.state === 'needs-installer' ? { version: result.version, why: 'needs_command' } : null
       if (result.state === 'staged') {
         if (pinned && !intact(result)) return refuse(result.version)
         if (!await startsHere(result)) return
@@ -254,7 +256,7 @@ export function createUpdater({
         log(`Downloaded Legan runner ${result.version}. It takes over as soon as no work is running.`)
       } else if (result.state === 'needs-installer' && newer(result.version, known)) {
         known = result.version
-        log(`Legan runner ${result.version} is out and needs a newer runtime. To update, run the command from Legan (Router) again.`)
+        log(`Legan runner ${result.version} is out and needs a newer Node.js. To update, run the command on this computer’s page in Legan (Router).`)
       }
     } catch (error) {
       if (pinned) return log('This computer couldn’t check for a runner update. Legan will try again later.')
@@ -329,5 +331,5 @@ export function createUpdater({
     stop = () => { for (const timer of [first, every, idle]) clearTimeout(timer) }
   }
 
-  return { hear, watch, stop: () => stop(), takeNow, switched: () => switched }
+  return { hear, watch, stop: () => stop(), takeNow, switched: () => switched, notTaken: () => needsCommand ?? records.notTaken() }
 }

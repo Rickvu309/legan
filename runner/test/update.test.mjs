@@ -9,6 +9,7 @@ import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { buildInstall } from '../install/build.mjs'
 import { legan } from '../home.mjs'
+import { restarts } from '../restart.mjs'
 import { createUpdater, installed, linkKeeper, newer, stageUpdate, switchTo } from '../update.mjs'
 import { calls } from './fake-agents.mjs'
 import { eventually, setup } from './harness.mjs'
@@ -349,13 +350,34 @@ test('a version that needs a newer runtime is reported once and its hint asks fo
   writeFileSync(file, JSON.stringify({ ...manifest, node: { ...manifest.node, version: '1.2.3' } }))
   begin()
   await eventually(() => lines.length === 1, 'the line about the runtime')
-  assert.match(lines[0], /9\.0\.0 is out and needs a newer runtime/)
+  assert.match(lines[0], /9\.0\.0 is out and needs a newer Node\.js/)
   time.now += DAY
   await morePolls(20)
   assert.equal(checks(), 1)
   assert.equal(updater.switched(), false)
   updater.hear('9.0.1')
   await eventually(() => checks() === 2, 'the check for the version after it')
+})
+
+test('a version that needs a newer runtime is told until a check finds none, also after a failed check and beside a version that did not start', async t => {
+  const { dir, home, again } = await hinted(t)
+  const file = join(dir, 'dist/runner/manifest.json')
+  const manifest = JSON.parse(readFileSync(file, 'utf8'))
+  const publishes = changed => writeFileSync(file, JSON.stringify({ ...manifest, ...changed }))
+  restarts(home, '0.0.1').tried('8.0.0', 'broken')
+  const unstarted = { version: '8.0.0', why: 'not_started' }
+  const updater = again()
+  assert.deepEqual(updater.notTaken(), unstarted)
+  publishes({ node: { ...manifest.node, version: '1.2.3' } })
+  assert.equal(await updater.takeNow(), false)
+  assert.deepEqual(updater.notTaken(), { version: '9.0.0', why: 'needs_command' })
+  assert.deepEqual(again().notTaken(), unstarted)
+  writeFileSync(file, 'words')
+  assert.equal(await updater.takeNow(), false)
+  assert.deepEqual(updater.notTaken(), { version: '9.0.0', why: 'needs_command' })
+  publishes({ version: '8.0.0' })
+  assert.equal(await updater.takeNow(), false)
+  assert.deepEqual(updater.notTaken(), unstarted)
 })
 
 test('work holds a downloaded update back, also work given out after the download, and nothing is lost or started twice', async t => {
