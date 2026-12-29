@@ -28,6 +28,7 @@ const BUILD_ONLY: Record<string, Words> = {
   commit_missing: n => ({ title: `The attempt this one builds on isn’t on ${n.computer} any more`, text: 'Build again. The next attempt starts from the default branch, with the earlier report.' }),
   no_changes: () => ({ title: 'The agent finished without changing a file', text: 'Say in the work order what should change, then build again.' }),
   model: n => ({ title: said(`${AGENTS[n.agent].label} can’t use ${n.model ? `the model “${n.model}”` : 'the chosen model'}`), text: 'Choose another model on the work order, then build again.' }),
+  agent_not_for_builds: n => ({ title: said(`${AGENTS[n.agent].label} can’t build on ${n.accountComputer} yet`), text: 'Choose an account of another agent on the work order, then build again.' }),
   conversation_too_long: n => ({ title: said(`The build got too long for ${AGENTS[n.agent].label}`), text: 'Split the work order into smaller ones, then build those.' }),
   source_unreachable: n => ({ title: `${n.accountComputer} couldn’t reach the AI service`, text: `Check that ${n.accountComputer} is connected to the internet, then build again. If it is, wait a few minutes first.` }),
   timed_out: () => ({ title: 'The build ran out of time', text: 'Split the work order into smaller ones, or build again.' }),

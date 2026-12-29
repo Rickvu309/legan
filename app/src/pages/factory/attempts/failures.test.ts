@@ -152,3 +152,10 @@ test('the reason of a build fits on one line for an agent the page doesn’t kno
   assert.equal(reasonOf({ ...attempt('failed', 'model'), target: other }), 'Another agent can’t use the chosen model')
   assert.equal(reasonOf({ ...attempt('failed', 'conversation_too_long'), target: other }), 'The build got too long for another agent')
 })
+
+test('a build with an agent that can’t build on that computer yet asks for an account of another agent', () => {
+  const failed = (more: Partial<WorkAttempt['target']> = {}) => ({ ...attempt('failed', 'agent_not_for_builds', 'The program’s own sentence.'), target: { ...target, ...more } })
+  assert.deepEqual(failureOf(failed()), { title: 'Claude Code can’t build on Workstation yet', text: 'Choose an account of another agent on the work order, then build again.', about: 'm2' })
+  assert.equal(failureOf(failed({ agent: 'codex', account: 'asrc_one', accountLabel: 'Team gateway' }))?.title, 'Codex can’t build on Workstation yet')
+  assert.equal(reasonOf(failed({ agent: 'quill' as WorkAttempt['target']['agent'] })), 'Another agent can’t build on Workstation yet')
+})
