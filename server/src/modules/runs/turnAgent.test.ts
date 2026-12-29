@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AGENTS } from '../../platform/agents/agentList.ts'
+import { HUB_GUESTS_FROM } from '../machines/testing/install.ts'
+import { newAccount } from './testing/setup.ts'
 import { settingFor } from './setting.ts'
 import { MARK, account, bench } from './testing/router.ts'
 
@@ -84,7 +86,7 @@ test('the conversation goes to an agent that a person has to choose only when it
   assert.equal(settingFor('factory_chat', { agent: 'grok' }).agent, 'claude')
 })
 
-for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} the conversation follows the default after a guest hub ends`, async t => {
+for (const router of [true, false]) for (const elsewhere of [false, true]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} the conversation follows the default after a guest hub ends${elsewhere ? ' while another person still uses it' : ''}`, async t => {
   t.after(() => Object.assign(AGENTS.codex.can, { botConversation: false }))
   Object.assign(AGENTS.codex.can, { botConversation: true })
   const open = new Set<string>()
@@ -93,7 +95,12 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   open.add(accountId)
   const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
   const desk = await s.computer('Desk', [account('codex', MARK)])
-  await s.set({ agent: 'codex', routes: { thread: { agent: 'claude', source: 'claude/hub/earlier', model: null } } })
+  if (elsewhere) {
+    const away = await s.computer('Away', [account('claude', MARK)], undefined, newAccount())
+    const uses = { mark: 'guest_anna', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }] }
+    await s.poll(away, undefined, [], undefined, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses } })
+  }
+  await s.set({ agent: 'codex', routes: { thread: { agent: 'claude', source: 'claude/hub/guest_anna', model: null } } })
   const choice = await turns.choice(accountId)
   assert.deepEqual(choice, { agent: 'codex', routed: false })
   assert.equal(await turns.queue(accountId, 'turn_1'), null)

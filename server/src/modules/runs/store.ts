@@ -2809,12 +2809,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return refused && { refused }
   }
 
+  const turnComputers = async (accountId: AccountId, tx?: Tx) => (await machines.list(accountId, tx)).filter(c => mayUse(c, accountId))
+
   async function turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice> {
     const known = await settingsOf(accountId, tx)
     const { settings } = known
     const { agent, source } = settingFor('thread', settings)
     if (isHubKey(source)) {
-      const { state } = await machines.hubs.others(tx ?? db, accountId)
+      const hubs = await machines.hubs.others(tx ?? db, accountId)
+      const state = hubs.state.forComputers(new Set((await turnComputers(accountId, tx)).map(c => c.id)))
       if (state.ended(source)) {
         const next = settingFor('thread', settings, false, state.ended).agent
         return await turnRefusal(accountId, next, tx, known) ?? { agent: next, routed: false }
@@ -2824,7 +2827,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function placeTurn(accountId: AccountId): Promise<{ agent: AgentId; waits: TurnWait; chosen: null } | { agent: AgentId; waits: null; chosen: Choice | null }> {
-    const computers = (await machines.list(accountId)).filter(c => mayUse(c, accountId))
+    const computers = await turnComputers(accountId)
     const settings = await settingsOf(accountId)
     const agent = talksWith(settings)
     if (!platform.config.router && !namesItsOwn({ kind: 'thread' }, settings.settings)) {
