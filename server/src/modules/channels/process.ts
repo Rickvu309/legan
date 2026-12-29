@@ -241,7 +241,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
       const placed = await adapter.continues(claim, m, tx)
       itemId = placed.continues && (await liveIssue(claim.accountId, placed.continues, tx)) ? placed.continues : null
       instead = placed.instead
-      if (itemId) joined = 'newest'
+      if (itemId) joined = adapter.chats ? 'newest' : 'reply'
       beside = placed.beside
       if (beside === 'work') m = { ...m, bare: false }
     }

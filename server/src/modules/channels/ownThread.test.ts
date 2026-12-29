@@ -21,6 +21,9 @@ test('two mails of one thread that wait while the server restarts become one iss
   await settleAll(again)
   assert.equal((await again.platform.db.query("select 1 from channels_inbound where channel = 'email' and status = 'processed'")).rowCount, 2)
   assert.deepEqual((await again.records.list(c.accountId, 'issues')).map(item => item.id), ['ISS-1'])
+  const said = again.platform.mail.sent.map(mail => mail.text)
+  assert.match(said.join('\n'), /Your message is saved on ISS-1/)
+  assert.doesNotMatch(said.join('\n'), /\/new/)
 })
 
 test('a reply to Legan’s own mail in the thread goes to the issue, also when it is written to the first address', async t => {
