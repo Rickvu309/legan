@@ -97,6 +97,8 @@ async function storedIn(tx: Tx, workspace: Reader['workspace'], { ids, project }
 
 export async function openBeside(tx: Tx, workspace: Reader['workspace'], people: Pick<IdentityHandle, 'membershipIn' | 'membersIn'>, issue: string, documents: readonly string[]): Promise<ReadonlySet<string>> {
   if (!documents.length) return new Set()
+  const own = await people.membershipIn(tx, { workspace, person: workspace })
+  if (own && soleOwner(own)) return new Set(documents)
   const isAsked = ({ collection, id }: WorkspaceRecord) => (collection === 'issues' ? id === issue : documents.includes(id))
   const rows = (await storedIn(tx, workspace, { ids: [issue, ...documents], project: null })).filter(isAsked)
   const hasIssue = rows.some(({ collection }) => collection === 'issues')

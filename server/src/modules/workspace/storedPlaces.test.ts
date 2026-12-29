@@ -65,3 +65,19 @@ test('for a person alone every document is open beside a work item', async t => 
   for (const issue of ['call', 'nowhere']) assert.deepEqual(await beside(issue, 'closed', 'deleted', 'shared'), ['closed', 'deleted', 'shared'], issue)
   assert.deepEqual(await beside('call'), [])
 })
+
+test('for a person alone who has not named their workspace every document is open beside a work item that has no stored record', async t => {
+  const { app, platform } = await testApp([identity, workspace])
+  t.after(() => platform.close())
+  const people = identity.start(platform, () => { throw new Error('Unexpected dependency') })
+  const records = workspace.start(platform, <H extends object>() => people as unknown as H)
+  const { accountId: alone } = await testSignIn(app, platform)
+  const { accountId: stranger } = await testSignIn(app, platform)
+  await platform.db.tx(async tx => {
+    assert.deepEqual(await people.membersIn(tx, alone), [])
+    assert.deepEqual([...await records.openBeside(tx, alone, 'nowhere', ['page', 'deleted'])], ['page', 'deleted'])
+    assert.equal(await records.madeFor(tx, { workspace: alone, person: alone }, {}, async () => assert.fail('the sources were read')), null)
+    const made = await records.madeFor(tx, { workspace: alone, person: stranger }, {}, async () => assert.fail('the sources were read'))
+    assert.ok(made && made !== 'erased' && !made.keepsPlace)
+  })
+})
