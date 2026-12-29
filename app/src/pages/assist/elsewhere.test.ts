@@ -12,7 +12,7 @@ const signIn = (machine: string, more: Partial<AgentAccount> = {}): AgentAccount
 const waits = { state: 'queued', requestedMachine: 'studio', work: null } as unknown as AgentRun
 const studio = computer('studio', 'Studio Mac', { status: 'offline' })
 const office = computer('office', 'Máy của Ánh')
-const names = (computers: Computer[], agentAccounts: AgentAccount[], run = waits, source: string | null = 'claude/mark/one') => otherComputers(run, source, { computers, agentAccounts }).map(({ name }) => name)
+const names = (computers: Computer[], agentAccounts: AgentAccount[], run = waits, source: string | null = 'claude/mark/one', answered: string | null = null) => otherComputers(run, source, { computers, agentAccounts, answered }).map(({ name }) => name)
 
 test('waiting work can go to each other computer that has its account ready', () => {
   assert.deepEqual(names([studio, office], [signIn('studio'), signIn('office')]), ['Máy của Ánh'])
@@ -26,6 +26,15 @@ test('a computer that can’t take the work is not offered for it', () => {
   }
   assert.deepEqual(names([studio, office], [signIn('studio'), signIn('office', { state: 'signed_out' })]), [])
   assert.deepEqual(names([studio, office], [signIn('studio'), signIn('office', { source: 'claude/mark/two' })]), [])
+})
+
+test('work that waits in line without a computer of its own is not offered the one it waits for', () => {
+  const both = [{ ...studio, status: 'online' as const }, office]
+  const accounts = [signIn('studio'), signIn('office')]
+  const line = { ...waits, requestedMachine: null }
+  assert.deepEqual(names(both, accounts, line, 'claude/mark/one', 'office'), ['Studio Mac'])
+  assert.deepEqual(names(both, accounts, line, 'claude/mark/one', null), [])
+  assert.deepEqual(names(both, accounts, waits, 'claude/mark/one', 'office'), ['Máy của Ánh'])
 })
 
 test('a build, work that already runs and work without an account get no other computer', () => {

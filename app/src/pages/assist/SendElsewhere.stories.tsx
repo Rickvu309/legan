@@ -110,7 +110,7 @@ export const SendWaitingElsewhere: Story = {
 
 const onBoth = () => {
   const path = session('queued')
-  update({ aiSources: [], agentAccounts: [account('one', STUDIO.id, 'm…v@kestrel.example'), account('two', OFFICE.id, 'm…v@kestrel.example', { source: 'claude/mark/one' })] })
+  update(s => ({ aiSources: [], agentRuns: s.agentRuns!.map(run => ({ ...run, requestedMachine: STUDIO.id })), agentAccounts: [account('one', STUDIO.id, 'm…v@kestrel.example'), account('two', OFFICE.id, 'm…v@kestrel.example', { source: 'claude/mark/one' })] }))
   return path
 }
 

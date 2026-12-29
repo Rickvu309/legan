@@ -12,7 +12,7 @@ import { useWorkTarget } from './workTarget.ts'
 export function useElsewhere(session: string, run: string, reason?: string | null) {
   const pending = useStore(s => !!pendingOf(s, session))
   const pick = useStore(s => (pendingOf(s, session)?.input as { pick?: SourcePick } | undefined)?.pick ?? null)
-  const { chooses, refused } = useWorkTarget({ kind: 'chat', sessionId: session, pick })
+  const { chooses, refused, answered } = useWorkTarget({ kind: 'chat', sessionId: session, pick })
   const record = useStore(s => s.agentRuns?.find(one => one.id === run))
   const last = useStore(s => s.refusedRuns?.[session])
   const kind = record?.choice?.kind ?? 'chat'
@@ -26,7 +26,7 @@ export function useElsewhere(session: string, run: string, reason?: string | nul
   const none = (!chooses && !outside) || !!record?.work
   const others = none ? [] : choicesFor(kind, accounts).filter(({ value }) => value !== chosen)
   const own = none || pending ? undefined : accounts.find(one => one.source === chosen && one.offered)
-  const there = own ? otherComputers(record, own.source, { computers, agentAccounts }).map(({ id, name }) => ({ value: own.source, label: `${own.name} on ${name}`, description: own.cost ?? undefined, disabled: false, machine: id })) : []
+  const there = own ? otherComputers(record, own.source, { computers, agentAccounts, answered }).map(({ id, name }) => ({ value: own.source, label: `${own.name} on ${name}`, description: own.cost ?? undefined, disabled: false, machine: id })) : []
   const usable = others.some(({ disabled }) => !disabled) ? others : []
   return { session, another, accounts, outside, others: [...there, ...usable], onlyComputers: there.length > 0 && !usable.length }
 }
