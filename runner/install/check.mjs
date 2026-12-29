@@ -482,6 +482,7 @@ async function main() {
           await step(`${where}: its folder is closed to the steps of ${name}, by every path`, () => grokClosed(grok, seen, mode))
         }
       }
+      for (const line of results.filter(line => line.includes('Grok'))) console.log(`Tested with the service, ${line.slice(4)}`)
     }
     const grokFiles = grok?.files()
 
