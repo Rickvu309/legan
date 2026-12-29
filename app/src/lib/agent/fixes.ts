@@ -1,5 +1,5 @@
-import type { AgentId, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, agentOf, can } from './computer.ts'
+import type { AgentId, Computer, ThisComputer } from '../../../../shared/index.ts'
+import { AGENTS, AGENT_IDS, agentOf, can, isWindows } from './computer.ts'
 import { olderThan, oldestOf } from './minimum.ts'
 
 type AgentStep = { title: string; text: string; command?: string }
@@ -13,6 +13,9 @@ export const AGENT_STATE: Record<string, { label: string; tone: string }> = {
   sandbox: { label: 'Can’t write files', tone: 'error' },
   signed_out: { label: 'Not signed in', tone: 'error' },
   unknown: { label: 'Not checked', tone: 'neutral' },
+  not_on_mac: { label: 'Linux only', tone: 'neutral' },
+  not_on_windows: { label: 'Linux only', tone: 'neutral' },
+  not_ready: { label: 'Not ready', tone: 'pending' },
 }
 
 export const leganCommand = (args: string, os = ''): string => /^windows\b/i.test(os)
@@ -68,9 +71,15 @@ function agentSandboxSteps(os: Os, id: AgentId): AgentStep[] {
   return [isDebian(os) ? { title, text, command: 'sudo apt install bubblewrap' } : { title, text: `${text} Install it with your system’s package manager.` }]
 }
 
+const needsCommands = (id: string) => can(id, 'builds') && !can(id, 'buildsWithoutCommands')
+
+export const sandboxRepair = (computer: Computer, agent?: AgentId): boolean =>
+  !!computer.lastSeenAt && !isWindows(computer) && (computer.commands !== false || !!computer.repos) &&
+  computer.agents.some(({ id, problem }) => (!agent || id === agent) && problem === 'sandbox' && needsCommands(id))
+
 export function sandboxSteps({ os, commands }: { os: Os; commands?: boolean | null | undefined }, codexOnly = false): AgentStep[] {
   if (!codexOnly) return buildSteps(os)
-  return isUbuntu(os) && commands === true ? [] : AGENT_IDS.filter(id => can(id, 'builds') && !can(id, 'buildsWithoutCommands')).flatMap(id => agentSandboxSteps(os, id))
+  return isUbuntu(os) && commands === true ? [] : AGENT_IDS.filter(needsCommands).flatMap(id => agentSandboxSteps(os, id))
 }
 
 const sandboxText = (os: Os, label: string): string => {
@@ -99,7 +108,7 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
     steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.update }, check],
   }
   if (st.state === 'sandbox') return {
-    title: `${a.label} can’t write files on this computer`,
+    title: a.sandboxTitle,
     text: sandboxText(c.os, a.label),
     steps: [...agentSandboxSteps(c.os, id), check],
   }

@@ -766,6 +766,42 @@ export const SessionEarlierIssuePrivate: Story = {
   },
 }
 
+const sandboxFailure = (agent: 'grok' | 'codex'): Story => {
+  const label = agent === 'grok' ? 'Grok Build' : 'Codex'
+  return {
+    ...page('/workbench', { setup: () => {
+      const path = codeSession({ runs: 2, failed: true })
+      const id = 'run-story-2'
+      const machine = 'desk'
+      update(s => ({
+        computers: [{ id: machine, name: 'Desk', os: 'Debian', status: 'online', lastSeenAt: ago(1), runnerVersion: '0.3.0', updateAvailable: false,
+          agents: [{ id: agent, name: label, version: '1.0.121', model: null, problem: 'sandbox' }] }],
+        agentRuns: [fixture<AgentRun>({ id, machine, state: 'failed', agent, session: 'story-theme' })],
+        agentSessions: s.agentSessions.map(session => session.id !== 'story-theme' ? session : {
+          ...session,
+          runs: session.runs.map(run => run.id === id ? { ...run, agent, reason: 'sandbox' } : run),
+          activities: session.activities.map(a => a.runId === id && a.type === 'error' ? { ...a, reason: 'sandbox', body: `${label} can’t start its safety sandbox on that computer.` } : a),
+        }),
+      }))
+      return path
+    } }),
+    name: `${label} can’t start its sandbox`,
+    play: async ({ canvasElement }) => {
+      const t = await waitFor(() => within(thread(canvasElement)))
+      await expect(await t.findByText(agent === 'grok' ? 'Grok Build can’t start on this computer' : 'Codex can’t write files on this computer')).toBeVisible()
+      const repair = t.queryByRole('button', { name: 'Fix in Router' })
+      if (agent === 'codex') await expect(repair).toBeVisible()
+      else {
+        await expect(repair).toBeNull()
+        await expect(t.queryByText(/Codex/)).toBeNull()
+      }
+    },
+  }
+}
+
+export const SessionGrokSandbox = sandboxFailure('grok')
+export const SessionCodexSandbox = sandboxFailure('codex')
+
 export const SessionAtPlanLimit: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'limit' }) }),
   name: 'Session at the plan’s limit',

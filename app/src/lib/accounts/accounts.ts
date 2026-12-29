@@ -74,7 +74,7 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
   })
   const addresses = aiSources.flatMap(address => {
     const computer = computers.find(({ id }) => id === address.machine)
-    return computer && !isWindows(computer) ? [fromAddress(address, computer)] : []
+    return computer && !isWindows(computer) && !AGENTS[address.agent].on(computer).unsupported ? [fromAddress(address, computer)] : []
   })
   return [...signIns.map(fromSignIn), ...addresses, ...hubPlaces(hubs, hubUses, computers, now).map(place => fromHub(place, computers))].map(one => ({ ...one, on: now => (one.computer && namesApart(computers, { now }).get(one.computer.id)) ?? null }))
 }
@@ -104,7 +104,7 @@ const lastSeen = ({ status, lastSeenAt }: Named, now: Date): string =>
   status === 'online' ? 'online' : lastSeenAt ? `last seen ${recentText(lastSeenAt, now) ?? whenText(lastSeenAt, { day: true, mid: true, now })}` : 'not connected yet'
 
 const BOTH = new Intl.ListFormat('en-GB', { type: 'conjunction' })
-const programs = ({ agents }: Named): string => Array.isArray(agents) ? BOTH.format(AGENT_IDS.filter(id => agents.some(agent => agent.id === id)).map(id => AGENTS[id].label)) : ''
+const programs = (computer: Named): string => Array.isArray(computer.agents) ? BOTH.format(AGENT_IDS.filter(id => AGENTS[id].on(computer).reported).map(id => AGENTS[id].label)) : ''
 
 export function namesApart(all: readonly Named[], { now = new Date(), seen = true }: { now?: Date; seen?: boolean } = {}): Map<string, string> {
   const facts = [({ os }: Named) => os, ...(seen ? [(one: Named) => lastSeen(one, now)] : []), programs]

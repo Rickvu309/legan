@@ -48,7 +48,8 @@ function CheckAgain({ id }: { id: AgentId }) {
 }
 
 function AgentIssue({ c, id }: { c: ThisComputer; id: AgentId }) {
-  const issue = agentIssue(c, id)!
+  const issue = agentIssue(c, id)
+  if (!issue) return null
   const other = AGENT_IDS.find(o => o !== id && mayPick(o, 'documents') && agentOf(c, o).state === 'ready')
   const label = AGENTS[id].label
   return (
@@ -93,7 +94,7 @@ const fieldPick: Pick<ComponentProps<typeof Select>, 'variant' | 'align'> = { va
 function AgentCard({ c, id }: { c: ThisComputer; id: AgentId }) {
   const a = AGENTS[id]
   const st = agentOf(c, id)
-  const state = AGENT_STATE[st.state]!
+  const state = Object.hasOwn(AGENT_STATE, st.state) ? AGENT_STATE[st.state]! : { label: 'Not ready', tone: 'pending' }
   const tone: Tone = state.tone as Tone
   const on = isEnabled(c, id)
   const model = modelOf(c, id)

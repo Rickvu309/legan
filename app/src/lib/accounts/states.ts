@@ -1,3 +1,5 @@
+import { AGENTS } from '../agent/computer.ts'
+import { AGENT_STATE } from '../agent/fixes.ts'
 import type { AgentId, Computer, ComputerAgent } from '../../../../shared/index.ts'
 
 export type Tone = 'neutral' | 'review' | 'pending' | 'error'
@@ -19,12 +21,20 @@ export const STATES = {
   legan_folder: { tone: 'pending', state: 'Wrong folder' },
   system_folder: { tone: 'pending', state: 'Wrong folder' },
   codex_folder: { tone: 'pending', state: 'Wrong folder' },
+  not_on_mac: { tone: 'neutral', state: AGENT_STATE['not_on_mac']!.label },
+  not_on_windows: { tone: 'neutral', state: AGENT_STATE['not_on_windows']!.label },
+  not_ready: { tone: 'pending', state: AGENT_STATE['not_ready']!.label },
   no_work: { tone: 'neutral', state: 'Takes no work yet' },
 } satisfies Record<string, { tone: Tone; state: string }>
 
 export const FAULTS = ['missing', 'outdated', 'sandbox', 'own_folder', 'legan_folder', 'system_folder', 'codex_folder'] as const
 
-export const agentFault = (agent: ComputerAgent | undefined): (typeof FAULTS)[number] | null => agent ? FAULTS.find(fault => fault === agent.problem) ?? null : 'missing'
+export function agentFault(agent: ComputerAgent | undefined) {
+  if (!agent) return 'missing'
+  const { problem } = agent
+  if (!problem || problem === 'signed_out' || problem === 'unchecked') return null
+  return FAULTS.find(fault => fault === problem) ?? 'not_ready'
+}
 
 export const runsWithoutSignIn = ({ status, pausedAt, agents }: Pick<Computer, 'status' | 'agents' | 'pausedAt'>, id: AgentId): boolean =>
   status === 'online' && !pausedAt && agents.some(agent => agent.id === id && (!agent.problem || agent.problem === 'signed_out'))
@@ -32,6 +42,6 @@ export const runsWithoutSignIn = ({ status, pausedAt, agents }: Pick<Computer, '
 export function stoppedOn(computer: Pick<Computer, 'status' | 'agents' | 'pausedAt'>, id: AgentId): string | null {
   if (computer.status !== 'online') return STATES.offline.state
   if (computer.pausedAt) return 'Its computer is paused'
-  const fault = agentFault(computer.agents.find(a => a.id === id))
+  const fault = AGENTS[id].on(computer).unsupported ?? agentFault(computer.agents.find(a => a.id === id))
   return fault && STATES[fault].state
 }
