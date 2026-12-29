@@ -7,6 +7,7 @@ import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAv
 import { HOME_VIEWS } from '../../shell/sidebarItems.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { shownHost } from '../../lib/mode.ts'
+import { firstNameAfter } from '../../lib/names/index.ts'
 import { nameProblem, slugProblem } from '../../lib/workspaceRules/index.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
@@ -38,8 +39,7 @@ export function Account() {
   const uname = me.username ?? username?.[me.id] ?? me.email.split('@')[0]!
 
   const rename = (name: string) => {
-    const parts = name.trim().split(/\s+/)
-    patch('people', me.id, { name: name.trim(), first: parts[parts.length - 1]!, initials: initialsOf(name) })
+    patch('people', me.id, { name: name.trim(), first: firstNameAfter(me, name), initials: initialsOf(name) })
     toast('Name updated')
   }
 
