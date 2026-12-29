@@ -1,3 +1,4 @@
+import { removeActivityDrafts } from './activityDrafts.ts'
 import type { ComponentProps } from 'react'
 import type { Initiative, Label, Person, Project, Team } from '../../../../shared/index.ts'
 import { Avatar, PRIORITIES, copyWithToast, toast, type Menu } from '../../design-system/index.ts'
@@ -31,6 +32,7 @@ export function deleteProject(id: string, { onRestore }: { onRestore?: () => voi
   const project = getState().projects.find(x => x.id === id)
   if (!detached || !project) return
   const { name, files = [] } = project
+  const restoreDrafts = removeActivityDrafts('project', id)
   update(detached.changes)
   toast(files.length ? `${name} deleted with ${files.length === 1 ? '1 file' : files.length + ' files'}` : `${name} deleted`, {
     action: 'Undo', duration: 6000, replaceKey: 'project-delete-' + id,
@@ -38,6 +40,7 @@ export function deleteProject(id: string, { onRestore }: { onRestore?: () => voi
       const restored = detached.restore(getState())
       if (!restored) return
       update(restored)
+      restoreDrafts()
       onRestore?.()
     },
   })

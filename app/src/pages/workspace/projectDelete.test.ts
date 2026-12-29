@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Doc } from '../../../../shared/index.ts'
+import { saveDraft } from '../../lib/drafts.ts'
+import { getState, update as reset } from '../../lib/store.ts'
+import { commentKey, removeActivityDrafts } from './activityDrafts.ts'
 import { detachProject } from './projectDelete.ts'
 
 const state = () => ({
@@ -89,4 +92,19 @@ test('Undo keeps later changes to a document', () => {
     assert.deepEqual(documents?.[0], changed.documents[0])
     assert.equal(documents?.[1]?.project, 'p')
   }
+})
+
+test('undoing project deletion restores its activity comment unless a newer one exists', () => {
+  reset({ composerDrafts: {} })
+  const key = commentKey('project', 'p')
+  saveDraft(key, 'First')
+  const undo = removeActivityDrafts('project', 'p')
+  assert.equal(getState().composerDrafts[key], undefined)
+  undo()
+  assert.equal(getState().composerDrafts[key], 'First')
+  const again = removeActivityDrafts('project', 'p')
+  saveDraft(key, 'Newer')
+  again()
+  assert.equal(getState().composerDrafts[key], 'Newer')
+  saveDraft(key, '')
 })

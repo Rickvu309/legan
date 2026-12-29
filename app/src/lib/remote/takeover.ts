@@ -28,7 +28,7 @@ export type TakeoverOptions = {
   pause?: (ms: number) => Promise<unknown>
 }
 
-const PLAIN = /^(?:work|bot|session:[^:]+|comment:[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
+const PLAIN = /^(?:work|bot|session:[^:]+|comment:[^:]+|activity:comment:(?:project|initiative):[^:]+|reply:[^:]+|attempt:[^:]+:answer|factory:[^:]+|factory-chat:[^:]+|factory:(?:comment|reply|new:feedback|new:feedback-many):.+)$/
 const READ_ONCE = /^factory:new:(?!feedback)/
 const ANSWER_MS = 10_000
 const STORED_MS = 3000
