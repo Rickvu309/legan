@@ -156,7 +156,7 @@ export const AddComputerWithLinux: Story = {
 export const AddComputerEveryAgent: Story = {
   ...page('/router', { setup: () => { update({ computers: [] }); update(s => ({ session: { ...s.session, openAgents: ['claude', 'codex', 'grok'] } })) } }),
   name: 'Add computer for an account that may use every agent',
-  decorators: [opened(), ...pairing(onceAsked), onMac],
+  decorators: [opened(), ...pairing(), onMac],
   play: async () => {
     const { box, dialog } = await openDialog()
     await expect(box).toHaveAccessibleDescription(EVERY_AGENT)
