@@ -7,6 +7,15 @@ import { TABLE_COLUMNS, TABLE_ROWS } from './tableEdits.ts'
 type Cells = Run[][][]
 type Write<B> = (table: B, row: number, column: number) => void
 
+export type Press = { pointer: string; selected: boolean }
+type Asked = { keyboard: boolean; pointer: string | undefined; press: Press | null; selected: boolean; link: boolean }
+
+export function opensCellMenu({ keyboard, pointer, press, selected, link }: Asked): boolean {
+  if (keyboard) return true
+  const touch = (pointer || press?.pointer) === 'touch'
+  return !touch && !link && !(selected && (press?.selected ?? true))
+}
+
 export const asSlideTable = ({ rows: [columns = [], ...rows] }: Table): SlideTable => ({ columns, rows })
 
 export function documentTableActions<B extends Table>(table: B, write: Write<B>) {

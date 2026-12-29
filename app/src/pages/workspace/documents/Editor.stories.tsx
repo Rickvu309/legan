@@ -597,3 +597,35 @@ export const TableRowsAndColumnsGo: Story = {
     await waitFor(() => expect(rows()).toEqual([['Mục', 'Ghi chú', 'Số tiền'], ['Bàn', '', '4.200.000 đ'], ['Ghế', '', '8.200.000 đ']]))
   },
 }
+
+export const TableMenuLeavesTheBrowsers: Story = {
+  name: 'Document editor, a long press and a right click on selected words keep the menu of the browser, a button has the one of the table',
+  args: { initial: [{ id: 't', type: 'table', rows: [['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ'], ['Ghế', '8.200.000 đ']] }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const rows = () => (latest()[0] as Extract<Block, { type: 'table' }>).rows
+    const field = c.getByRole('textbox', { name: 'Row 3, column 1' })
+    const press = async (pointerType: string) => {
+      const how = { bubbles: true, cancelable: true, button: 2, pointerType }
+      await fireEvent(field, new PointerEvent('pointerdown', how))
+      const menu = new PointerEvent('contextmenu', how)
+      await fireEvent(field, menu)
+      return menu.defaultPrevented
+    }
+    await userEvent.click(field)
+    await expect(await press('touch'), 'a long press is left to the browser').toBe(false)
+    getSelection()!.selectAllChildren(field)
+    await expect(await press('mouse'), 'a right click on selected words is left to the browser').toBe(false)
+    await expect(screen.queryByRole('menu')).toBeNull()
+    getSelection()!.collapseToEnd()
+    await expect(await press('mouse'), 'a right click without a selection opens the menu of the table').toBe(true)
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Delete row' })).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await userEvent.click(field)
+    await userEvent.click(c.getByRole('button', { name: 'Row and column' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete row' }))
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Bàn', '4.200.000 đ']]))
+    await waitFor(() => expect(document.activeElement).toBe(c.getByRole('textbox', { name: 'Row 2, column 1' })))
+  },
+}

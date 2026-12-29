@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { asSlideTable, documentTableActions } from './documentTable.ts'
+import { asSlideTable, documentTableActions, opensCellMenu } from './documentTable.ts'
 import type { Table } from './richText.ts'
 import { TABLE_COLUMNS, TABLE_ROWS } from './tableEdits.ts'
 
@@ -55,4 +55,25 @@ test('the heading, the last row and the last column stay, and a table never grow
 
 test('the menu of a slide sees the first row as the heading', () => {
   assert.deepEqual(asSlideTable({ rows: [['Mục'], ['Bàn'], ['Ghế']] }), { columns: ['Mục'], rows: [['Bàn'], ['Ghế']] })
+})
+
+const asked = { keyboard: false, pointer: 'mouse', press: { pointer: 'mouse', selected: false }, selected: false, link: false }
+
+test('a long press by touch keeps the menu of the browser, also where the browser only tells the touch when it begins', () => {
+  assert.equal(opensCellMenu({ ...asked, pointer: 'touch' }), false)
+  assert.equal(opensCellMenu({ ...asked, pointer: undefined, press: { pointer: 'touch', selected: false } }), false)
+})
+
+test('a right click opens the menu of the table, but not on selected words or on a link', () => {
+  const selected = { ...asked, press: { pointer: 'mouse', selected: true }, selected: true }
+  assert.deepEqual([asked, { ...asked, pointer: undefined, press: null }, selected, { ...selected, press: null }, { ...asked, link: true }].map(opensCellMenu), [true, true, false, false, false])
+})
+
+test('a word that the right click itself selected, as on a Mac, does not count, nor does a selection that the click ended', () => {
+  assert.equal(opensCellMenu({ ...asked, selected: true }), true)
+  assert.equal(opensCellMenu({ ...asked, press: { pointer: 'mouse', selected: true } }), true)
+})
+
+test('the keyboard opens the menu of the table everywhere in a cell', () => {
+  assert.equal(opensCellMenu({ keyboard: true, pointer: undefined, press: { pointer: 'touch', selected: true }, selected: true, link: true }), true)
 })

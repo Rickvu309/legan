@@ -75,6 +75,6 @@ export const DocumentTable: Story = {
   ...page('/document/q1-brief', { setup: table }), name: 'Table in a document shows its buttons for rows, columns and removal',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    for (const name of ['Add row', 'Add column', 'Remove table']) await seen(await c.findByRole('button', { name }))
+    for (const name of ['Add row', 'Add column', 'Row and column', 'Remove table']) await seen(await c.findByRole('button', { name }))
   },
 }
