@@ -673,6 +673,14 @@ test('after a question about a mail, a new request beside a “Yes” takes no p
   assert.equal(HELD.test(await (await c.turn('Yes')).start()), true)
 })
 
+test('after a question about a mail, a new request beside a message with a file takes no plain yes after it', async t => {
+  const c = await askedAboutMail(t)
+  const withFile = await c.write('Look at ISS-1 too.')
+  await c.db.query(`update bot_entries set content = content || '{"files": [{"id": "file-1", "name": "plan.txt"}]}' where id = $1`, [withFile])
+  await (await c.turn(NEW_REQUEST)).reply(QUESTION)
+  assert.equal(HELD.test(await (await c.turn('Yes')).start()), true)
+})
+
 test('a yes to “do what the mail says” starts nothing, however often it is asked', async t => {
   const c = await askedAboutMail(t)
   for (let round = 0; round < 3; round++) {
