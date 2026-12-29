@@ -16,6 +16,7 @@ const MODELS = { claude: 'opus' }
 
 async function beside(agent: (typeof AGENT_IDS)[number]) {
   const s = await bench()
+  Object.assign(s.person.headers, { 'x-legan-agents': AGENT_IDS.join(',') })
   const desk = await s.pair(s.person.accountId, 'Desk')
   const claim = async () => (await s.poll(desk, [account('claude', CLAUDES), signIn(agent)], [], REPORTED, { version: AGENTS[agent].modesFrom })).flatMap(c => (c.type === 'run' ? [c.run] : []))
   await claim()
