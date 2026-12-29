@@ -146,6 +146,30 @@ export const WithoutSignIn: Story = {
   },
 }
 
+const DESK: Computer = { ...DESKTOP, id: 'desk', name: 'Desk', repos: [], agents: [{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'unchecked' }] }
+const GROK_SIGNED_OUT = signIn('desk', { id: 'desk-grok', agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', source: 'grok/mark/one', state: 'signed_out' })
+
+export const UncheckedAgent: Story = {
+  ...shows({ computers: [DESK], accounts: [GROK_SIGNED_OUT] }),
+  name: 'The only agent couldn’t be checked, and its sign-in had ended before',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+    const row = await rows(canvasElement, 'My AI')
+    await expect(row).toContain('Not checked yet')
+    await expect(row).not.toMatch(/Signed out|Sign in|Open Terminal/)
+  },
+}
+
+export const UncheckedAgentFirst: Story = {
+  ...shows({ computers: [DESK] }),
+  name: 'The only agent couldn’t be checked, and no account is known yet',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
+    await expect(within(canvasElement).getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
+  },
+}
+
 export const SignInCommands: Story = {
   ...shows({ computers: [LAPTOP, { ...DESKTOP, os: 'Windows 11', agents: [DESKTOP.agents[0]!] }], accounts: [signIn('laptop')] }),
   play: async ({ canvasElement }) => {

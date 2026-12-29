@@ -2024,6 +2024,36 @@ export const ChosenAgentBeingChecked: Story = {
   },
 }
 
+const GROK_TO_CHOOSE = 'Grok Build is ready on “Office desktop”. Choose it for this work, then send.'
+
+export const NewGrokToChoose: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      update(s => ({
+        computer: { ...s.computer, machine: UBUNTU.id, agent: 'claude', models: {}, routes: {} }, computers: [{ ...UBUNTU, agents: [{ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, models: ['model-one', 'model-two'] }] }],
+        agentAccounts: [], aiSources: [], hubs: [], hubUses: [],
+      }))
+      saveDraft('work', chosenRequest)
+    },
+    beforeEach: () => {
+      const pending = () => new Promise<never>(() => {})
+      scriptRuns({ start: pending, stop: pending, answer: pending, rerun: pending })
+      scriptWillRun(async ({ pick }) => ({
+        chosen: { agent: pick?.agent ?? 'claude', source: null, label: null, model: null, machine: pick?.agent === 'grok' ? UBUNTU.id : null, account: null, reason: pick ? 'picked' : 'default_agent', because: null },
+        waiting: pick?.agent === 'grok' ? null : { cause: 'agent_not_ready', text: GROK_TO_CHOOSE }, refused: null,
+      }))
+      return () => { scriptRuns(null); scriptWillRun(null) }
+    },
+  }),
+  name: 'A new chat says to choose the only agent that is ready, then send',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    await expect(await canvas.findByText(GROK_TO_CHOOSE, { ignore: '.sr-only' })).toBeVisible()
+    await expect(canvas.getByRole('button', { name: 'Choose another agent' })).toBeVisible()
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(chosenRequest)
+  },
+}
+
 export const ChosenAgentBeingCheckedSent: Story = {
   ...ChosenAgentBeingChecked,
   name: 'Send starts the agent and model on the button',
