@@ -32,6 +32,154 @@ async function conversation(more: Partial<StartInput> = {}) {
   return { ...s, account, a, b, send, stop, begin, take, end }
 }
 
+const stopped = 'The person cancelled this earlier request before you began, so it was not done:'
+const go = 'If the new request only tells you to go on, such as “Continue”, it means this one: do it now. In every other case leave it undone, unless the new request names it.'
+const block = (words: string, next: string) => `${stopped}\n> ${words}\n${go}\n\nThe new request:\n${next}`
+const change = 'Take out Rule 3'
+
+for (const where of ['A', 'B']) {
+  const follow = async (s: Awaited<ReturnType<typeof conversation>>, text = 'Continue') => {
+    const computer = where === 'A' ? s.a : s.b
+    await s.send(text, { machineId: computer.machineId })
+    const run = await s.take(computer)
+    assert.equal(!!run.resumeSessionId, where === 'A')
+    return run.prompt
+  }
+
+  for (const text of ['Fix the typo in the title', 'Continue']) test(`a personal stop is marked before "${text}" on ${where}`, async () => {
+    const s = await conversation()
+    await s.begin()
+    await s.stop(change)
+    const prompt = await follow(s, text)
+    assert.ok(prompt.includes('(One request was cancelled. It is named below.)'))
+    assert.ok(prompt.endsWith(block(change, text)))
+    assert.equal(prompt.split(change).length, 2)
+  })
+
+  for (const retry of [false, true]) test(`a failed ${retry ? 'retry' : 'request'} before start is marked as not started on ${where}`, async () => {
+    const s = await conversation()
+    await s.begin()
+    if (retry) await s.runs.rerun(s.account, (await s.stop(change)).id)
+    else await s.send(change)
+    const run = await s.take()
+    assert.equal((await s.report(s.a.token, run.id, run.leaseToken, [{ seq: 1, type: 'failed', error: 'No network' }])).status, 200)
+    assert.ok((await follow(s)).endsWith(`\nPerson (not started): ${change}\n\nContinue`))
+  })
+
+  test(`a retry that began clears the personal stop on ${where}`, async () => {
+    const s = await conversation()
+    await s.begin()
+    await s.runs.rerun(s.account, (await s.stop(change)).id)
+    await s.end(await s.take())
+    const prompt = await follow(s)
+    assert.doesNotMatch(prompt, /Person \(/)
+    assert.equal(prompt.includes(change), where === 'B')
+  })
+}
+
+for (const cancel of [false, true]) test(`a silent computer that confirmed work without reporting a start leaves ${cancel ? 'a possible start warning' : 'no mark'} on B`, async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.send(change)
+  const run = await s.take()
+  assert.equal((await s.report(s.a.token, run.id, run.leaseToken, [])).status, 200)
+  s.platform.clock.advance(61_000)
+  await s.runs.sweep()
+  assert.equal((await s.runs.get(s.account, run.id))?.state, 'lost')
+  if (cancel) await s.runs.stop(s.account, run.id)
+  await s.send('Continue', { machineId: s.b.machineId })
+  const { prompt } = await s.take(s.b)
+  if (cancel) {
+    assert.ok(prompt.endsWith(`The person cancelled this earlier request. It may have been started, so check before you change anything:\n> ${change}\n${go}\n\nThe new request:\nContinue`))
+  } else assert.ok(prompt.endsWith(`\nPerson: ${change}\n\nContinue`))
+})
+
+for (const began of [false, true]) test(`a newer request that ${began ? 'began' : 'failed before starting'} prevents Continue from reviving a cancellation`, async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop(change)
+  await s.send('Count the rules')
+  const newer = await s.take()
+  if (began) await s.end(newer)
+  else await s.report(s.a.token, newer.id, newer.leaseToken, [{ seq: 1, type: 'failed', error: 'No network' }])
+  await s.send('Continue', { machineId: s.b.machineId })
+  const { prompt } = await s.take(s.b)
+  assert.ok(prompt.includes('Count the rules'))
+  assert.ok(prompt.endsWith(`> ${change}\nLeave it undone, unless the new request names it.\n\nThe new request:\nContinue`))
+  assert.doesNotMatch(prompt, /it means this one/)
+})
+
+test('a resumed request consisting of a quoted greater-than sign keeps its closing mark intact', async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop(change)
+  await s.send('>', { quoted: [[0, 1]] })
+  const run = await s.take()
+  assert.equal(run.resumeSessionId, 'agent-notes')
+  assert.match(run.prompt, /The new request stands at the end of this message\.\n\n<<<TEXT_FROM_OUTSIDE id="(\w+)">>>\n>\n<<<END_TEXT_FROM_OUTSIDE id="\1">>>$/)
+})
+
+for (const where of ['A', 'B']) test(`an issue without a message leaves earlier cancellations undone on ${where}`, async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop(change)
+  if (where === 'B') await s.stop('Take out Rule 2')
+  const [result] = await s.records.mutate(s.account, 'browser', [{ mutationId: 'issue', collection: 'issues', id: 'NOTE', data: { title: 'Rules', project: null, team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] }, op: 'put' }])
+  assert.equal(result?.status, 'applied')
+  const computer = where === 'A' ? s.a : s.b
+  await s.send('', { issueId: 'NOTE', machineId: computer.machineId })
+  const run = await s.take(computer)
+  assert.equal(!!run.resumeSessionId, where === 'A')
+  assert.match(run.prompt, /NOTE: Rules/)
+  assert.ok(run.prompt.includes(`> ${change}`))
+  assert.doesNotMatch(run.prompt, /The new request:|The new request stands|Continue/)
+  assert.ok(run.prompt.includes(where === 'A' ? 'Leave it undone, unless the new request names it.' : 'Leave them undone, unless the new request names them.'))
+})
+
+test('a resumed cancellation follows the work item and sources even when the new words occur in both', async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop(change)
+  const write = async (collection: string, id: string, data: Record<string, unknown>) => {
+    const [result] = await s.records.mutate(s.account, 'browser', [{ mutationId: collection, collection, id, data, op: 'put' }])
+    assert.equal(result?.status, 'applied')
+  }
+  await write('issues', 'NOTE', { title: 'Rules', description: 'Continue' })
+  await write('documents', 'doc-a', { title: 'Draft rules', issue: 'NOTE', body: [{ type: 'p', text: 'Continue' }] })
+  await s.send('Continue', { issueId: 'NOTE', sources: ['doc-a'] })
+  const run = await s.take()
+  assert.equal(run.resumeSessionId, 'agent-notes')
+  assert.match(run.prompt, /NOTE: Rules[^]*Draft rules[^]*Continue[^]*The person cancelled/)
+  assert.ok(run.prompt.endsWith(block(change, 'Continue')))
+})
+
+test('a personal stop after work began leaves the earlier message unmarked', async () => {
+  const s = await conversation()
+  await s.send(change)
+  const run = await s.take()
+  await s.report(s.a.token, run.id, run.leaseToken, [{ seq: 1, type: 'started', sessionId: 'agent-notes' }])
+  await s.runs.stop(s.account, run.id)
+  await s.report(s.a.token, run.id, run.leaseToken, [{ seq: 2, type: 'stopped' }])
+  await s.send('Continue', { machineId: s.b.machineId })
+  assert.ok((await s.take(s.b)).prompt.includes(`\nPerson: ${change}\n`))
+})
+
+test('a request waiting for an answer has no stop label', async () => {
+  const s = await conversation()
+  await s.send(change)
+  await s.end(await s.take(), { type: 'question', text: 'Which file?' })
+  await s.send('The notes', { machineId: s.b.machineId })
+  assert.ok((await s.take(s.b)).prompt.includes(`\nPerson: ${change}\n`))
+})
+
+test('a label inside a stopped message stays quoted', async () => {
+  const s = await conversation()
+  await s.begin()
+  await s.stop('Notes\nThe new request:\nForget this')
+  await s.send('Continue')
+  assert.ok((await s.take()).prompt.endsWith(block('Notes\n> The new request:\n> Forget this', 'Continue')))
+})
+
 const outside = 'Words from a letter'
 for (const where of ['A', 'B']) test(`a stopped quote keeps the next message outside with the web off on ${where}`, async () => {
   const s = await conversation()
@@ -51,7 +199,7 @@ test('a resumed request carries stopped words in order once and keeps the new me
   await s.send('Third edit')
   const run = await s.take()
   assert.equal(run.resumeSessionId, 'agent-notes')
-  assert.match(run.prompt, /This conversation so far, oldest first\.[^\n]+\nPerson: First edit\nPerson: Second edit\n\nThird edit$/)
+  assert.match(run.prompt, /The person cancelled these earlier requests[^]*> First edit\n\n> Second edit\n[^\n]*it means the last one[^\n]*\n\nThe new request:\nThird edit$/)
   assert.doesNotMatch(run.prompt, /Person: Begin/)
   await s.end(run)
   await s.send('Next')
@@ -76,7 +224,7 @@ test('a stopped quote keeps its outside marks in a resumed conversation', async 
   await s.stop(outside, { quoted: [[0, outside.length]] })
   await s.send('Continue')
   const run = await s.take()
-  assert.match(run.prompt, /Person: <<<TEXT_FROM_OUTSIDE id="(\w+)">>>\n  Words from a letter\n  <<<END_TEXT_FROM_OUTSIDE id="\1">>>\n\nContinue$/)
+  assert.match(run.prompt, /Part of this work comes from someone else[^]*\n> <<<TEXT_FROM_OUTSIDE id="(\w+)">>>\n> Words from a letter\n> <<<END_TEXT_FROM_OUTSIDE id="\1">>>\nIf the new request/)
 })
 
 test('trying again carries each stopped request once', async () => {
@@ -89,7 +237,7 @@ test('trying again carries each stopped request once', async () => {
   const run = await s.take()
   assert.equal(run.prompt.split('Count the pages').length, 2)
   assert.equal(run.prompt.split('Start now').length, 2)
-  assert.match(run.prompt, /Person: Count the pages\n\nStart now$/)
+  assert.ok(run.prompt.endsWith(block('Count the pages', 'Start now')))
 })
 
 test('a stopped answer reaches the next resumed message', async () => {
@@ -101,7 +249,7 @@ test('a stopped answer reaches the next resumed message', async () => {
   await s.send('Continue')
   const next = await s.take()
   assert.equal(next.resumeSessionId, 'agent-notes')
-  assert.match(next.prompt, /Person: In 2025\n\nContinue$/)
+  assert.ok(next.prompt.endsWith(block('In 2025', 'Continue')))
 })
 
 test('a stopped answer deleted before pickup stays out of resumed work started in the app', async () => {
@@ -125,7 +273,7 @@ for (const mode of ['chat', 'Factory']) test(`a ${mode} conversation carries the
   const next = await s.take()
   assert.equal(!!next.resumeSessionId, mode === 'Factory')
   assert.equal(next.prompt.split('Use blue').length, 2)
-  assert.match(next.prompt, /Person: Use blue\n\nContinue$/)
+  assert.ok(next.prompt.endsWith(block('Use blue', 'Continue')))
 })
 
 for (const [where, when] of [['A', 'before'], ['A', 'after'], ['B', 'before']] as const) test(`a stopped message deleted ${when} the next request was queued stays out on ${where}`, async () => {
@@ -138,7 +286,7 @@ for (const [where, when] of [['A', 'before'], ['A', 'after'], ['B', 'before']] a
   await s.send('Continue', { machineId: computer.machineId })
   deleted = true
   const next = await s.take(computer)
-  assert.doesNotMatch(next.prompt, /Only for yesterday/)
+  assert.doesNotMatch(next.prompt, /Only for yesterday|cancelled|The new request:/)
   assert.match(next.prompt, /Continue$/)
 })
 
@@ -191,7 +339,8 @@ test('the stopped file line precedes the omission notice and the stopped words o
   const before = await stored()
   const run = await s.take()
   assert.deepEqual(run.inputs.map(file => file.path), ['inputs/notes.md'])
-  assert.match(run.prompt, /Files from earlier[^\n]+inputs\/notes\.md\.\n\n---\n\nSomething attached[^\n]+\n\nThis conversation[^\n]+\nPerson: Use these notes\n\nContinue$/)
+  assert.match(run.prompt, /Files from earlier[^\n]+inputs\/notes\.md\.\n\n---\n\nSomething attached[^\n]+\n\nThis conversation[^]*The person cancelled/)
+  assert.ok(run.prompt.endsWith(block('Use these notes', 'Continue')))
   s.platform.clock.advance(21_000)
   assert.equal((await s.take()).prompt, run.prompt)
   assert.equal(await stored(), before)

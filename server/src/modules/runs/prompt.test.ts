@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blockLines } from './context.ts'
-import { EARLIER_CHARS, MESSAGE_CHARS, buildPrompt } from './prompt.ts'
+import { EARLIER_CHARS, MESSAGE_CHARS, buildPrompt, withEarlierMessages } from './prompt.ts'
 
 const RULES = [
   'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
@@ -233,4 +233,35 @@ test('a file name stays on its own line of the prompt even with paragraph breaks
   const [head, ...parts] = prompt.split('\n\n---\n\n')
   assert.deepEqual(parts, ['Continue'])
   assert.doesNotMatch(head ?? '', /\u2028/)
+})
+
+test('a cancellation has room for its instructions before older history and counts omitted cancellations', () => {
+  const cancelled = Array.from({ length: 9 }, (_, i) => ({ from: 'person' as const, text: `Step ${i} ${'x'.repeat(MESSAGE_CHARS)}`, unstarted: 'stopped' as const }))
+  const prompt = buildPrompt({ ...none, earlier: [...cancelled, { from: 'legan', text: 'y'.repeat(MESSAGE_CHARS) }], message: 'Continue' })
+  const history = prompt.slice(prompt.indexOf('This conversation'), -'Continue'.length)
+  assert.ok(history.length <= EARLIER_CHARS)
+  assert.match(history, /\d+ older cancelled requests are left out/)
+  assert.match(history, /> Step 8 [^]*it means the last one[^]*The new request:\n$/)
+  assert.doesNotMatch(history, /Step 0/)
+  assert.equal(history.split('One request was cancelled').length, history.split('> Step ').length)
+})
+
+test('history without a cancellation keeps its original prompt', () => {
+  const prompt = buildPrompt({ ...none, earlier: [{ from: 'person', text: 'Count' }, { from: 'legan', text: 'Three' }], message: 'Continue' })
+  assert.equal(prompt, RULES + '\nThe person gave you no files for this request.\n\n---\n\nThis conversation so far, oldest first. The request to answer now comes after it.\nPerson: Count\nYou: Three\n\nContinue')
+})
+
+for (const mail of [false, true]) test(`a resumed ${mail ? 'mail answer' : 'marked quotation'} keeps the cancellation after the omission and before the work`, () => {
+  const message = 'Continue'
+  const span: [number, number] = [0, message.length]
+  const stored = buildPrompt({ ...none, context: 'R: Rules', omitted: true, resuming: true, message, ...(mail ? { answer: span } : { quoted: [span] }) })
+  const prompt = withEarlierMessages(stored, [{ from: 'person', text: 'Take out Rule 3', unstarted: 'stopped' }], message)
+  assert.match(prompt, /Something attached[^]*This conversation[^]*> Take out Rule 3[^]*The new request stands at the end of this message\.\n\nR: Rules/)
+  assert.doesNotMatch(prompt, /The new request:/)
+  assert.ok(prompt.endsWith(stored.slice(stored.indexOf('R: Rules'))))
+})
+
+test('uncertain and never started cancellations share the warning about a possible start', () => {
+  const prompt = buildPrompt({ ...none, earlier: [{ from: 'person', text: 'One', unstarted: 'lost' }, { from: 'person', text: 'Two', unstarted: 'stopped' }], message: 'Continue' })
+  assert.match(prompt, /They may have been started, so check before you change anything:\n> One\n\n> Two\n[^]*it means the last one/)
 })

@@ -9,7 +9,7 @@ export type PromptDocument = { id: string; title: string; kind: 'document' | 'de
 export type PromptProject = { id: string; name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
 export type PromptSources = { documents: Array<{ id: string; title: string; lines: string[] }>; issues: PromptIssue[] }
 
-export type PromptMessage = { from: 'person' | 'legan'; text: string; asks?: boolean; quoted?: readonly Span[] }
+export type PromptMessage = { from: 'person' | 'legan'; text: string; unstarted?: 'stopped' | 'lost' | 'other'; asks?: boolean; quoted?: readonly Span[] }
 
 export type PromptInput = {
   issue: PromptIssue | null
@@ -224,14 +224,53 @@ const groundlessLine = (count: number): string => count === 1
   ? '(1 earlier answer of yours is left out, because what it was based on is gone. If the request needs it, ask.)'
   : `(${count} earlier answers of yours are left out, because what they were based on is gone. If the request needs them, ask.)`
 
-function earlierPart(messages: readonly PromptMessage[], groundless: number): string | null {
+const PLACEHOLDER = '(One request was cancelled. It is named below.)'
+const cancelled = (m: PromptMessage) => m.unstarted === 'stopped' || m.unstarted === 'lost'
+
+function cancellations(messages: readonly PromptMessage[], atEnd: boolean, message: string) {
+  const stops = messages.filter(cancelled)
+  if (!stops.length) return { block: '', count: 0 }
+  const kept: string[] = []
+  let left = EARLIER_CHARS - 1000
+  for (const { text, quoted } of stops.toReversed()) {
+    const words = withBlocks(text, quoted ?? [], MESSAGE_CHARS).replace(/^/gm, '> ')
+    left -= words.length + 2 + PLACEHOLDER.length + 1
+    if (left < 0) break
+    kept.unshift(words)
+  }
+  const missing = stops.length - kept.length
+  const plural = kept.length > 1
+  const uncertain = stops.some(m => m.unstarted === 'lost')
+  const what = plural ? 'these earlier requests' : 'this earlier request'
+  const why = uncertain ? `. ${plural ? 'They' : 'It'} may have been started, so check before you change anything` : ` before you began, so ${plural ? 'they were' : 'it was'} not done`
+  const leave = plural ? 'leave them undone, unless the new request names them.' : 'leave it undone, unless the new request names it.'
+  const next = message && messages.findLast(m => m.from === 'person') === stops.at(-1)
+  const block = [
+    missing && `(${missing} older cancelled ${missing === 1 ? 'request is' : 'requests are'} left out.)`,
+    kept.length && `The person cancelled ${what}${why}:`,
+    kept.join('\n\n'),
+    kept.length && (next ? `If the new request only tells you to go on, such as “Continue”, it means ${plural ? 'the last one' : 'this one'}: do it now. In every other case ${leave}` : leave.replace(/^leave/, 'Leave')),
+  ].filter(Boolean).join('\n')
+  const ending = !message ? '' : atEnd ? '\n\nThe new request:\n' : '\n\nThe new request stands at the end of this message.'
+  return { block: block + ending + (atEnd ? '' : '\n\n'), count: kept.length }
+}
+
+function earlierPart(messages: readonly PromptMessage[], groundless: number, { block, count }: ReturnType<typeof cancellations>): string | null {
   if (!messages.length && !groundless) return null
   const kept: string[] = []
-  let left = EARLIER_CHARS
-  for (const { from, text, quoted } of messages.toReversed()) {
-    const line = `${from === 'person' ? 'Person' : 'You'}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
-    if (line.length > left) break
+  let left = block ? EARLIER_CHARS - block.length - 300 - count * (PLACEHOLDER.length + 1) : EARLIER_CHARS
+  for (const message of messages.toReversed()) {
+    const { from, text, quoted, unstarted } = message
+    if (cancelled(message)) {
+      if (count-- > 0) kept.unshift(PLACEHOLDER)
+      continue
+    }
+    if (left < 0) continue
+    const person = unstarted === 'other' ? 'Person (not started)' : 'Person'
+    const line = `${from === 'person' ? person : 'You'}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
+    if (block) left--
     left -= line.length
+    if (left < 0) continue
     kept.unshift(line)
   }
   const missing = messages.length - kept.length
@@ -243,11 +282,14 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number): st
   ].filter(Boolean).join('\n')
 }
 
-export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[]): string {
+export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string): string {
+  const atEnd = !!message && prompt.endsWith('\n\n' + message)
+  const parts = cancellations(messages, atEnd, message)
+  if (parts.block && atEnd) prompt = prompt.slice(0, -message.length) + parts.block + message
   const head = prompt.split(PROMPT_BREAK, 1)[0] ?? ''
   const extra = textRules({ earlier: messages, message: '' }).filter(line => !head.includes(line)).map(line => '\n' + line).join('')
   const start = prompt.startsWith(PROMPT_BREAK + OMITTED + '\n\n', head.length) ? PROMPT_BREAK + OMITTED + '\n\n' : PROMPT_BREAK
-  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, 0)}\n\n`)
+  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, 0, parts)}\n\n${atEnd ? '' : parts.block}`)
 }
 
 const within = (spans: readonly Span[], from: number, to: number): Span[] =>
@@ -290,6 +332,7 @@ export function buildPrompt(input: PromptInput): string {
   const { versions, work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
   const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && RETRY].filter(Boolean).join('\n')
+  const parts = cancellations(input.resuming ? [] : input.earlier, true, input.message)
   const request = [
     work,
     !followUp && input.document && `Document: ${input.outside?.has(input.document.id) ? cleaned(input.document.title) : input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
@@ -298,8 +341,8 @@ export function buildPrompt(input: PromptInput): string {
     input.omitted && OMITTED,
     input.unreadWithoutNames && UNREAD,
     input.context && !(followUp && input.held.some(prompt => prompt.includes(input.context ?? ''))) && input.context,
-    !input.resuming && earlierPart(input.earlier, input.groundless ?? 0),
-    messagePart(input),
+    !input.resuming && earlierPart(input.earlier, input.groundless ?? 0, parts),
+    parts.block + messagePart(input),
   ]
   return head + PROMPT_BREAK + request.filter(Boolean).join('\n\n')
 }
