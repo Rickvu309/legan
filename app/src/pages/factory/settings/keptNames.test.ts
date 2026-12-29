@@ -250,3 +250,22 @@ for (const place of ['name', 'summary'] as const) test(`Undo leaves a newer proj
   assert.equal(saved(place), 'Theirs')
   assert.equal(page.toasts[1]?.said, 'The text changed since. Nothing was replaced.')
 })
+
+test('an untouched phase row shows a rename before the next edit', () => {
+  render('row')
+  setSaved('row', 'Theirs')
+  const seen = shown('row')
+  type('row', 'Ship')
+  leave('row')
+  assert.deepEqual([seen, saved('row'), page.reviews], ['Theirs', 'Ship', []])
+})
+
+test('typing back to the original phase name shows a rename before typing on', () => {
+  type('row', 'Builds')
+  setSaved('row', 'Theirs')
+  type('row', 'Build')
+  const seen = shown('row')
+  type('row', 'Build it')
+  leave('row')
+  assert.deepEqual([seen, saved('row'), page.reviews], ['Theirs', 'Build it', []])
+})

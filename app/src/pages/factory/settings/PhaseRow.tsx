@@ -39,7 +39,7 @@ function NameEdit({ phase, onRename, onDone }: Pick<NameProps, 'phase' | 'onRena
     e.stopPropagation()
     finish(e.key === 'Enter')
   }
-  return <Input ref={input} size="sm" className="fac-set-name-input" aria-label="Phase name" defaultValue={field.text} maxLength={NAME_LENGTH} onChange={e => field.type(e.target.value)} onKeyDown={keys} onBlur={() => finish(true, true)} />
+  return <Input ref={input} size="sm" className="fac-set-name-input" aria-label="Phase name" value={field.text} maxLength={NAME_LENGTH} onChange={e => field.type(e.target.value)} onKeyDown={keys} onBlur={() => finish(true, true)} />
 }
 
 function PhaseName({ phase, editing, onEditing, onRename }: NameProps) {
