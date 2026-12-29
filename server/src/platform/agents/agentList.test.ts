@@ -15,9 +15,9 @@ test('Codex lacks what only Claude Code can do', () => {
   assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'outsideText', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
 })
 
-test('Grok Build works on documents and chats, only for a person who chose it, and on no computer until its versions are known', () => {
+test('Grok Build works on documents and chats, only for a person who chose it, and on no Mac until a version is proven there', () => {
   assert.deepEqual((Object.keys(AGENTS.grok.can) as (keyof typeof AGENTS.grok.can)[]).filter(ability => can('grok', ability)), ['documents', 'chat'])
-  assert.deepEqual([mayPick('grok', 'chat'), AGENTS.grok.oldest, AGENTS.grok.oldestOnMac], [false, null, null])
+  assert.deepEqual([mayPick('grok', 'chat'), AGENTS.grok.oldest, AGENTS.grok.oldestOnMac], [false, '1.0.121', null])
 })
 
 test('an agent that is missing or not on the list can do nothing', () => {
