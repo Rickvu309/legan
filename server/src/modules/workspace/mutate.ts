@@ -479,7 +479,7 @@ export async function applyBatch(
       past,
     }) : decision.data
     const data = rewritten && m.collection === ISSUES_COLLECTION
-      ? withIssueTimes(current?.deleted ? await lastData() : current?.data ?? null, rewritten, clock.now().toISOString())
+      ? await withIssueTimes(current?.deleted ? await lastData() : current?.data ?? null, rewritten, clock.now().toISOString(), async () => (await past(['finishedAt'])).findLast(one => one['finishedAt'])?.['finishedAt'])
       : rewritten
     if (m.collection === ISSUES_COLLECTION) noteDeleted(gone.issues, m.id, current?.deleted ? null : current?.data ?? null, data)
     if (m.collection === PEOPLE_COLLECTION) gone.people[data ? 'delete' : 'add'](m.id)
