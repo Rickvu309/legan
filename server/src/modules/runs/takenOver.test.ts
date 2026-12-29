@@ -4,10 +4,11 @@ import type { AgentId, SourceAnswer, SourcePick, WorkSpec } from '../../../../sh
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
 import { HttpError, type AccountId } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
-import { account, bench, MARK, REPO } from './testing/router.ts'
+import { account, bench, MARK, OTHER, REPO } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 const BOTH = [account('claude', MARK), account('codex', null)]
+const ONE_CODEX = [account('claude', MARK), account('codex', OTHER)]
 const kept = (agent: AgentId): SourcePick => ({ agent, kept: true }) as SourcePick
 
 const picks = (agent: AgentId, taken = false): Partial<StartInput> => ({ agent, pick: taken ? kept(agent) : { agent } })
@@ -24,11 +25,11 @@ function codexByChoice(t: TestContext) {
   Object.assign(LIST.codex, { byChoice: true })
 }
 
-async function people(router: boolean) {
+async function people(router: boolean, accounts = BOTH) {
   const s = await bench({ router })
   const owner = s.person.accountId
   const colleague = newAccount()
-  const [mine, theirs] = [await s.computer('Mine', BOTH), await s.computer('Theirs', BOTH, undefined, colleague)]
+  const [mine, theirs] = [await s.computer('Mine', accounts), await s.computer('Theirs', accounts, undefined, colleague)]
   const agents = async () => (await s.platform.db.query<{ agent: string }>('select agent from runs_runs order by n')).rows.map(({ agent }) => agent)
   const by = (person: AccountId, more: Partial<StartInput> = {}) => s.start({ startedBy: person, ...more })
   return { s, owner, colleague, mine, theirs, agents, by }
@@ -46,7 +47,7 @@ for (const router of [true, false]) {
 
   test(`${how}: a message in a colleague’s conversation asks a person who never chose the agent it ran with`, async t => {
     codexByChoice(t)
-    const { s, by, owner, colleague, mine, agents } = await people(router)
+    const { s, by, owner, colleague, mine, agents } = await people(router, ONE_CODEX)
     const first = await by(owner, { sessionId: 'ses-shared', ...picks('codex') })
     const [spec] = await s.claim(mine)
     assert.equal(spec?.agent, 'codex')
