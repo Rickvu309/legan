@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { searchHits } from './search.ts'
 
-const PAGES = { connections: 'Integrations', general: 'Workspace', notifications: 'Notifications', preferences: 'Preferences', import: 'Import', router: 'Router' }
+const PAGES = { account: 'Profile', connections: 'Integrations', general: 'Workspace', notifications: 'Notifications', preferences: 'Preferences', import: 'Import', router: 'Router' }
 const found = (query: string, has: boolean, builds = has) =>
   Object.entries(PAGES).flatMap(([id, label]) => {
     const hits = searchHits({ id, label }, text => text.toLowerCase().includes(query), builds, () => has)
@@ -24,6 +24,12 @@ test('a workspace that has them still finds them', () => {
 test('what every workspace has is found by its row and by its words', () => {
   assert.deepEqual(found('time zone', false), [['Workspace', 'Time zone']])
   assert.deepEqual(found('connections', false), [['Integrations']])
+})
+
+test('Profile is found by "picture" and "photo", though it offers only a color', () => {
+  assert.deepEqual(found('picture', false), [['Profile']])
+  assert.deepEqual(found('photo', false), [['Profile']])
+  assert.deepEqual(found('avatar color', false), [['Profile', 'Avatar color']])
 })
 
 test('rows about building software are found only where software is built', () => {

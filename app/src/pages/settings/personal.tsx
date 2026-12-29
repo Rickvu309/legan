@@ -46,7 +46,7 @@ export function Account() {
     <Page title="Profile">
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Profile picture" control={<>
+          <SettingsRow label="Avatar color" control={<>
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button ref={pop.ref} type="button" className="s-avatar-btn" onClick={pop.toggle} aria-expanded={pop.open}>
               <span className="s-avatar-face" aria-hidden="true"><Avatar person={me} size={32} /></span>
@@ -231,7 +231,7 @@ export function Workspace({ openDelete, local = available('localSettings') }: { 
     <Page title="Workspace">
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Logo" description="Recommended size is 256x256px" control={<WorkspaceAvatar size={32} label={ws.initials} color={ws.color} />} />
+          <SettingsRow label="Logo" control={<WorkspaceAvatar size={32} label={ws.initials} color={ws.color} />} />
           <SettingsRow label="Name" control={
             <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={v => !v ? 'Enter a workspace name' : ''}
               onCommit={renameWorkspace} />

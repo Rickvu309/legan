@@ -67,6 +67,20 @@ export const SettingsAppearance: Story = {
   },
 }
 export const SettingsAccount: Story = { ...page('/settings/account'), name: 'Account' }
+export const SettingsPictureWords: Story = {
+  ...page('/settings/account'),
+  name: 'Color and logo rows promise only what they offer',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('heading', { level: 1, name: 'Profile' })
+    await expect(c.getByText('Avatar color')).toBeVisible()
+    await expect(c.queryByText('Profile picture')).toBeNull()
+    navigate('/settings/workspace')
+    await c.findByRole('heading', { level: 1, name: 'Workspace' })
+    await expect(c.getByText('Logo')).toBeVisible()
+    await expect(c.queryByText(/Recommended size/)).toBeNull()
+  },
+}
 export const Settings: Story = { ...page('/settings/workspace'), name: 'Workspace' }
 
 const workspaceWithZone = (timeZone: string): Story => ({
