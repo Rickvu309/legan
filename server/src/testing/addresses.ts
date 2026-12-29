@@ -101,16 +101,22 @@ export async function twoAccounts(options: TestPlatformOptions = {}, served: rea
       return (text ? JSON.parse(text) : null) as T
     }
     const all = async (collection: string) => (await ok<Records>('GET', '/sync/snapshot')).records.flatMap(({ collection: of, id, rev, data }) => (of === collection && data ? [{ id, rev, data }] : []))
-    const put = async (collection: string, id: string, data: Record<string, unknown>) => {
-      const { results } = await ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection, id, op: 'put', data }] })
+    const changes = async (collection: string, id: string, change: Record<string, unknown>) => {
+      const { results } = await ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection, id, ...change }] })
       assert.deepEqual(results.map(({ status }) => status), ['applied'], `${collection} ${id}`)
+    }
+    const put = (collection: string, id: string, data: Record<string, unknown>) => changes(collection, id, { op: 'put', data })
+    const patch = async (collection: string, id: string, data: Record<string, unknown>) => {
+      const stored = (await all(collection)).find(one => one.id === id)
+      assert.ok(stored, `${name} finds no ${collection} ${id}`)
+      await changes(collection, id, { op: 'patch', data, baseRev: stored.rev })
     }
     const at: At = one => {
       const id = ids[one]
       assert.ok(id, `${name} has no ${one}`)
       return id
     }
-    return { name, accountId, headers, ids, heard, ask, ok, all, put, at }
+    return { name, accountId, headers, ids, heard, ask, ok, all, put, patch, at }
   }
 
   return { app, platform, runs: work, bot: talk, channels: mail, records, fresh, send, person, first: await person('first'), second: await person('second') }

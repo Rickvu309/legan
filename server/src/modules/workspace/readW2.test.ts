@@ -62,7 +62,7 @@ for (const kind of ['conflict', 'refused'] as const) for (const goneAfter of [tr
     const { account, member, add } = await place()
     await add(['teams', 'studio', team([account], 'open')])
     const asks = kind === 'conflict' ? change('patch', 'teams', 'studio', { members: [account, member.person] }, { baseRev: 9 }) : change('patch', 'teams', 'studio', { name: 'Mine' })
-    assert.deepEqual(statuses(await send(member, [asks])), ['refused'])
+    assert.deepEqual(statuses(await send(member, [asks])), [kind])
     assert.deepEqual(statuses(await byServer(account, 'patch', 'teams', 'studio', { access: 'invite' })), ['applied'])
     if (goneAfter) assert.deepEqual(statuses(await byServer(account, 'delete', 'teams', 'studio')), ['applied'])
     const again = await send(member, [asks])

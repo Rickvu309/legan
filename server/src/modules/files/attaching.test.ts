@@ -42,7 +42,7 @@ test('a document takes a file only from a person who may open it, and a closed f
 })
 
 for (const [what, change] of RECORDS) {
-  test(`${what} takes a file from the workspace owner only when they may open it`, change('f')[1] === 'activity' ? { todo: 'W2' } : {}, async t => {
+  test(`${what} takes a file from the workspace owner only when they may open it`, change('f')[1] === 'activity' ? { todo: 'W3' } : {}, async t => {
     const { owner, member, write, writes, store, readers } = await setup(t)
     await write(...PLACES)
     const [closed, open] = [await store('closed'), await store('open')]
@@ -52,7 +52,7 @@ for (const [what, change] of RECORDS) {
     assert.deepEqual(await writes(owner, change(open)), ['applied'])
   })
 
-  test(`${what} takes a file from a member only when they may open it`, { todo: 'W2' }, async t => {
+  test(`${what} takes a file from a member only when they may open it`, change('f')[1] === 'projects' ? {} : { todo: 'W3' }, async t => {
     const { owner, member, colleague, write, writes, store } = await setup(t)
     await write(...PLACES)
     const [closed, open] = [await store('closed', { uploader: owner }), await store('open')]
@@ -77,11 +77,12 @@ test('a file that is on the document stays when somebody who may not open it cha
 })
 
 test('a change that starts from an older state hears a conflict, also with a closed file in it', async t => {
-  const { member, colleague, writes, store } = await setup(t)
+  const { member, colleague, writes, store, bodyOf, everHeld, readers } = await setup(t)
   const file = await store('plan')
   assert.deepEqual(await writes(colleague, ['put', 'documents', 'd', { owner: colleague, visibility: 'Only you', body: [] }], ['patch', 'documents', 'd', { title: 'Two' }]), ['applied', 'applied'])
   assert.deepEqual(await writes(colleague, ['patch', 'documents', 'd', picture(file), { baseRev: 1 }]), ['conflict'])
-  assert.deepEqual(await writes(colleague, ['patch', 'documents', 'd', picture(file), { baseRev: 2, from: picture(file) }]), ['forbidden'])
+  assert.deepEqual(await writes(colleague, ['patch', 'documents', 'd', picture(file), { baseRev: 2, from: picture(file) }]), ['applied'])
+  assert.deepEqual([await bodyOf('d'), await everHeld(file), await readers(file)], [[], false, ['member']])
   assert.deepEqual(await writes(member, ['patch', 'documents', 'd', picture(file), { baseRev: 2 }]), ['not_found'])
 })
 

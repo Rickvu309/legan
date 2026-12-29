@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { modules } from './modules.ts'
+import type { Mutation } from './modules/workspace/index.ts'
 import type { RunSpec } from './modules/machines/index.ts'
 import { ownedBy } from './modules/machines/testing/install.ts'
 import { startModules, type MachineId, type RunId } from './platform/index.ts'
@@ -30,18 +31,18 @@ async function source(id: string, data: Data, who = member): Promise<string> {
 }
 
 async function change(who: Person, id: string, data: Data | null): Promise<void> {
-  const { results: [result] } = await who.ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id, op: data ? 'patch' : 'delete', ...(data && { data }) }] })
+  const { results: [result] } = await who.ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id, op: data ? 'patch' : 'delete', ...(data && { data, baseRev: (await records.get(owner.accountId, 'documents', id))?.rev }) }] })
   assert.equal(result?.status, 'applied')
 }
 
 await owner.put('teams', 'open', { id: 'open', name: 'Studio', access: 'open', members: [owner.accountId] })
-await owner.put('teams', 'closed', { id: 'closed', name: 'Quiet', access: 'invite', members: [member.accountId, admin.accountId] })
+await member.put('teams', 'closed', { id: 'closed', name: 'Quiet', access: 'invite', members: [member.accountId, admin.accountId] })
 await member.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'open', members: [member.accountId] })
 await member.put('projects', 'quiet-launch', { id: 'quiet-launch', name: 'Quiet launch', team: 'closed', members: [member.accountId] })
-await member.put('issues', 'nobody', issue({}))
-await member.put('issues', 'mine', issue({ creator: member.accountId }))
-await member.put('issues', 'of-colleague', issue({ creator: owner.accountId, assignee: colleague.accountId }))
-await member.put('issues', 'in-open-team', issue({ creator: member.accountId, team: 'open' }))
+await owner.put('issues', 'nobody', issue({}))
+await owner.put('issues', 'mine', issue({ creator: member.accountId }))
+await owner.put('issues', 'of-colleague', issue({ creator: owner.accountId, assignee: colleague.accountId }))
+await owner.put('issues', 'in-open-team', issue({ creator: member.accountId, team: 'open' }))
 const restricted = await source('restricted', { visibility: 'Restricted', access: [{ person: colleague.accountId, role: 'Can view' }] })
 const shared = await source('shared', { visibility: 'Studio', team: 'open' })
 
@@ -147,7 +148,9 @@ test('a source that is gone, in a place that is gone, or a file leaves the docum
   assert.deepEqual(await placeOf(await ends(member, first, 'Yaverland')), { owner: member.name, ...ONLY_THEM })
 
   const second = await begins(member, { projectId: 'launch', sources: [lost] })
-  await change(member, lost, { team: 'nowhere' })
+  const { rev, data } = (await member.all('documents')).find(one => one.id === lost)!
+  const moved = await records.mutate(owner.accountId, 'browser', [{ mutationId: fresh(), collection: 'documents', id: lost, op: 'put', baseRev: rev, data: { ...data, team: 'nowhere' } } as Mutation])
+  assert.deepEqual(moved.map(({ status }) => status), ['applied'])
   assert.deepEqual(await placeOf(await ends(member, second, 'Arreton')), { owner: member.name, ...ONLY_THEM })
 
   const form = new FormData()
@@ -309,9 +312,9 @@ test('a document that work changes is linked to an issue without one where every
     await ends(member, spec, 'Wroxall')
     return spec
   }
-  await member.put('issues', 'has-none', issue({ creator: member.accountId }))
-  await member.put('issues', 'has-one', issue({ creator: member.accountId, document: shared }))
-  await member.put('issues', 'has-none-yet', issue({ creator: member.accountId }))
+  await owner.put('issues', 'has-none', issue({ creator: member.accountId }))
+  await owner.put('issues', 'has-one', issue({ creator: member.accountId, document: shared }))
+  await owner.put('issues', 'has-none-yet', issue({ creator: member.accountId }))
   const open = await source('changed-open', { visibility: 'Studio', team: 'open' })
   const closed = await source('changed-closed', { visibility: 'Restricted' })
 

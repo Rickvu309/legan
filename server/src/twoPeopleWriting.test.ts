@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { Mutation } from './modules/workspace/index.ts'
 import { asForNobody, type Ask, type Person } from './testing/addresses.ts'
 import { eachFinds, oneWorkspace, recordsOf, waitsFor, whoFinds } from './testing/twoPeople.ts'
 
@@ -13,7 +14,7 @@ const paragraph = (text: string) => ({ id: 'b1', type: 'p', text })
 const entry = (who: Person, role: 'Owner' | 'Can edit' | 'Can view') => ({ person: who.accountId, role })
 const mutation = (collection: string, op: 'put' | 'patch' | 'delete', data?: Data, more: Data = {}) => (id: string): Ask => ({ path: '/sync/mutations', body: { mutations: [{ mutationId: fresh(), collection, id, op, ...(data && { data }), ...more }] } })
 const written = (words: string) => ({ title: words, body: [paragraph(words)] })
-const patches = (collection: string, name: string, data: Data): Try => [name, 'POST', mutation(collection, 'patch', data)]
+const patches = (collection: string, name: string, data: Data): Try => [name, 'POST', (id, rev) => mutation(collection, 'patch', data, { baseRev: rev })(id)]
 
 async function stored(who: Person, collection: string, id: string) {
   const found = (await who.all(collection)).find(one => one.id === id)
@@ -81,7 +82,7 @@ test('D2 a write to a closed document is answered like one to a document that do
   await waitsFor(t, '3a', async () => assert.deepEqual([...await told(admin), ...await told(owner), ...await told(guest)], []))
 })
 
-test('D3 a person who can edit a document adds people who can edit at most', async t => {
+test('D3 a person who can edit a document adds people who can edit at most', async () => {
   const id = 'to-edit'
   const editor = entry(colleague, 'Can edit')
   await document(member, id, { visibility: 'Restricted', access: [editor] })
@@ -90,10 +91,8 @@ test('D3 a person who can edit a document adds people who can edit at most', asy
     patches('documents', 'adds an owner', { access: [editor, entry(admin, 'Owner')] }),
   ]
   const adds = patches('documents', 'adds a person who can edit', { access: [editor, entry(admin, 'Can edit')] })
-  await waitsFor(t, '3a', async () => {
-    assert.deepEqual(await whatChanges(colleague, member, 'documents', id, lists), [])
-    assert.deepEqual(await whatChanges(colleague, member, 'documents', id, [adds]), [`${colleague.name}: ${adds[0]}`])
-  })
+  assert.deepEqual(await whatChanges(colleague, member, 'documents', id, lists), [])
+  assert.deepEqual(await whatChanges(colleague, member, 'documents', id, [adds]), [`${colleague.name}: ${adds[0]}`])
 })
 
 test('D3 a guest who can edit a document adds nobody', async t => {
@@ -103,7 +102,7 @@ test('D3 a guest who can edit a document adds nobody', async t => {
   await changesNothing(t, 'door 2', [guest], member, 'documents', id, [patches('documents', 'adds a person', { access: [editor, entry(admin, 'Can view')] })])
 })
 
-test('D4 only the owner of a document removes and lowers people, hands it over, moves and deletes it', async t => {
+test('D4 only the owner of a document removes and lowers people, hands it over, moves and deletes it', async () => {
   const id = 'owned'
   const list = [entry(colleague, 'Can edit'), entry(admin, 'Can edit')]
   await document(member, id, { visibility: 'Restricted', access: list })
@@ -116,10 +115,10 @@ test('D4 only the owner of a document removes and lowers people, hands it over, 
     patches('documents', 'moves it to a project', { project: 'launch' }),
     DELETES,
   ]
-  await changesNothing(t, '3a', [colleague], member, 'documents', id, tries)
+  assert.deepEqual(await whatChanges(colleague, member, 'documents', id, tries), [])
 })
 
-test('D5 of two changes to one person at the same moment the smaller right stays, in both orders', async t => {
+test('D5 of two changes to one person at the same moment the smaller right stays, in both orders', async () => {
   const before = [entry(colleague, 'Can edit')]
   const ends: unknown[] = []
   for (const [name, one, other] of [['removed', [], [entry(colleague, 'Can view')]], ['lowered', [entry(colleague, 'Can view')], [entry(colleague, 'Owner')]]] as const) {
@@ -131,7 +130,7 @@ test('D5 of two changes to one person at the same moment the smaller right stays
       ends.push((await stored(member, 'documents', id)).data['access'])
     }
   }
-  await waitsFor(t, '3a', async () => assert.deepEqual(ends, [[], [], [entry(colleague, 'Can view')], [entry(colleague, 'Can view')]]))
+  assert.deepEqual(ends, [[], [], [entry(colleague, 'Can view')], [entry(colleague, 'Can view')]])
 })
 
 test('D6 a write under the key of another person’s write is told nothing of it', async t => {
@@ -169,7 +168,7 @@ test('D6 a file sent under the key of another person’s file is a file of its o
   assert.deepEqual([await statuses(member), await statuses(colleague)], [[200, 404], [404, 200]])
 })
 
-test('D12 a write is answered without the record of a closed document', async t => {
+test('D12 a write is answered without the record of a closed document', async () => {
   const words = await document(member, 'closed-answer', { visibility: 'Restricted' })
   const asks = [mutation('documents', 'put', written('Mine'), { baseRev: 0 }), mutation('documents', 'patch', { title: 'Mine' }, { baseRev: 1, from: { title: 'Older' } }), mutation('documents', 'patch', { description: 'Mine' })]
   const answersOf = async (who: Person) => {
@@ -180,7 +179,7 @@ test('D12 a write is answered without the record of a closed document', async t 
   assert.deepEqual(await whoFinds([stranger], words, answersOf), [])
   const conflict = await member.ask('POST', (asks[0] ?? assert.fail())('closed-answer'))
   assert.match(conflict.text, /Text closed-answer\./)
-  await waitsFor(t, '3a', async () => assert.deepEqual(await whoFinds([owner, admin, colleague, guest], words, answersOf), []))
+  assert.deepEqual(await whoFinds([owner, admin, colleague, guest], words, answersOf), [])
 })
 
 const read = (who: Person) => recordsOf(place, who)
@@ -191,59 +190,58 @@ test('D8 an email address on the list of a document opens it for nobody', async 
   await waitsFor(t, '3a, door', async () => assert.deepEqual(await whoFinds([admin], words, read), []))
 })
 
-test('D9 a deleted document that is made again keeps who may read it', async t => {
+test('D9 a deleted document that is made again keeps who may read it', async () => {
   const id = 'made-again'
   const access = [entry(colleague, 'Can view')]
   await document(member, id, { visibility: 'Restricted', access })
   await member.ok('POST', '/sync/mutations', mutation('documents', 'delete')(id).body)
   await member.put('documents', id, { owner: member.accountId, visibility: 'Workspace', ...written('Again') })
   const { data } = await stored(member, 'documents', id)
-  await waitsFor(t, '3a', async () => assert.deepEqual([data['visibility'], data['access']], ['Restricted', access]))
+  assert.deepEqual([data['visibility'], data['access']], ['Restricted', access])
 })
 
 await owner.put('teams', 'studio', { id: 'studio', name: 'Studio', access: 'open', members: [owner.accountId] })
-await owner.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId] })
-await owner.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'quiet', members: [member.accountId] })
-for (const [who, role] of [[owner, 'Owner'], [admin, 'Admin'], [member, 'Member'], [colleague, 'Member'], [guest, 'Guest']] as const) await owner.put('people', who.accountId, { id: who.accountId, name: who.name, role })
+const profile = async (id: string, data: Record<string, unknown>) => {
+  const results = await place.records.mutate(owner.accountId, 'browser', [{ mutationId: fresh(), collection: 'people', id, op: 'put', data } as Mutation])
+  assert.deepEqual(results.map(({ status }) => status), ['applied'])
+}
+
+await member.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId] })
+await member.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'quiet', members: [member.accountId] })
+for (const [who, role] of [[owner, 'Owner'], [admin, 'Admin'], [member, 'Member'], [colleague, 'Member'], [guest, 'Guest']] as const) await profile(who.accountId, { id: who.accountId, name: who.name, role })
 
 const adds = (who: Person): Try => patches('teams', 'adds themselves to the team', { members: [member.accountId, who.accountId] })
 
-test('D10 a member and an admin do not add themselves to a private team or its project, and do not open the team', async t => {
-  await waitsFor(t, '3b', async () => {
-    const changed: string[] = []
-    for (const who of [admin, colleague, guest]) {
-      changed.push(...await whatChanges(who, owner, 'teams', 'quiet', [adds(who), patches('teams', 'opens the team', { access: 'open' })]))
-      changed.push(...await whatChanges(who, owner, 'projects', 'launch', [patches('projects', 'adds themselves to the project', { members: [member.accountId, who.accountId] })]))
-      await owner.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId] })
-    }
-    assert.deepEqual(changed, [])
-  })
+test('D10 a member and an admin do not add themselves to a private team or its project, and do not open the team', async () => {
+  const changed: string[] = []
+  for (const who of [admin, colleague, guest]) {
+    changed.push(...await whatChanges(who, member, 'teams', 'quiet', [adds(who), patches('teams', 'opens the team', { access: 'open' })]))
+    changed.push(...await whatChanges(who, member, 'projects', 'launch', [patches('projects', 'adds themselves to the project', { members: [member.accountId, who.accountId] })]))
+    await member.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId] })
+  }
+  assert.deepEqual(changed, [])
 })
 
-test('H14 an admin manages people and open teams, and makes nobody an owner', async t => {
+test('H14 an admin manages people and open teams, and makes nobody an owner', async () => {
   assert.deepEqual(await whatChanges(owner, owner, 'teams', 'studio', [patches('teams', 'renames the open team', { name: 'Atelier' })]), [`${owner.name}: renames the open team`])
-  await waitsFor(t, 'W2', async () => {
-    const addsOne = patches('teams', 'adds a person to the open team', { members: [owner.accountId, colleague.accountId] })
-    assert.deepEqual(await whatChanges(admin, owner, 'teams', 'studio', [addsOne]), [`${admin.name}: ${addsOne[0]}`])
-    const raises = patches('people', 'makes somebody an owner', { role: 'Owner' })
-    assert.deepEqual([
-      ...await whatChanges(admin, owner, 'people', admin.accountId, [raises]),
-      ...await whatChanges(admin, owner, 'people', colleague.accountId, [raises]),
-      ...await whatChanges(admin, owner, 'people', owner.accountId, [patches('people', 'lowers the owner', { role: 'Member' })]),
-    ], [])
-  })
+  const addsOne = patches('teams', 'adds a person to the open team', { members: [owner.accountId, colleague.accountId] })
+  assert.deepEqual(await whatChanges(admin, owner, 'teams', 'studio', [addsOne]), [`${admin.name}: ${addsOne[0]}`])
+  const raises = patches('people', 'makes somebody an owner', { role: 'Owner' })
+  assert.deepEqual([
+    ...await whatChanges(admin, owner, 'people', admin.accountId, [raises]),
+    ...await whatChanges(admin, owner, 'people', colleague.accountId, [raises]),
+    ...await whatChanges(admin, owner, 'people', owner.accountId, [patches('people', 'lowers the owner', { role: 'Member' })]),
+  ], [])
 })
 
-test('H15 a member and a guest change no role, no other person and no access of a team', async t => {
-  await waitsFor(t, 'W2', async () => {
-    const changed: string[] = []
-    for (const who of [member, guest]) {
-      const other = `other-of-${who.name}`
-      await owner.put('people', other, { id: other, name: other, role: 'Member' })
-      changed.push(...await whatChanges(who, owner, 'people', who.accountId, [patches('people', 'raises themselves', { role: 'Admin' })]))
-      changed.push(...await whatChanges(who, owner, 'people', other, [patches('people', 'changes another person', { name: 'Renamed' }), ['removes another person', 'POST', mutation('people', 'delete')]]))
-      changed.push(...await whatChanges(who, owner, 'teams', 'studio', [patches('teams', 'closes the open team', { access: 'invite' })]))
-    }
-    assert.deepEqual(changed, [])
-  })
+test('H15 a member and a guest change no role, no other person and no access of a team', async () => {
+  const changed: string[] = []
+  for (const who of [member, guest]) {
+    const other = `other-of-${who.name}`
+    await profile(other, { id: other, name: other, role: 'Member' })
+    changed.push(...await whatChanges(who, owner, 'people', who.accountId, [patches('people', 'raises themselves', { role: 'Admin' })]))
+    changed.push(...await whatChanges(who, owner, 'people', other, [patches('people', 'changes another person', { name: 'Renamed' }), ['removes another person', 'POST', mutation('people', 'delete')]]))
+    changed.push(...await whatChanges(who, owner, 'teams', 'studio', [patches('teams', 'closes the open team', { access: 'invite' })]))
+  }
+  assert.deepEqual(changed, [])
 })

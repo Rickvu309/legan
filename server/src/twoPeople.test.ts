@@ -13,13 +13,24 @@ const issue = (data: Record<string, unknown>) => ({ status: 'todo', team: null, 
 const listed = [{ person: colleague.accountId, role: 'Can view' }]
 
 await owner.put('teams', 'studio', { id: 'studio', name: 'Studio', access: 'open', members: [owner.accountId] })
-await owner.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId, colleague.accountId] })
+await member.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId, colleague.accountId] })
 
 const everyone = [owner, admin, member, colleague, guest]
 
 async function document(who: Person, id: string, data: Record<string, unknown>): Promise<string[]> {
   const words = [`Title ${id}.`, `Text ${id}.`]
   await who.put('documents', id, { owner: who.accountId, title: words[0], body: [paragraph(words[1] ?? '')], ...data })
+  return words
+}
+
+async function keeps(collection: string, id: string, data: Record<string, unknown>) {
+  const results = await place.records.mutate(owner.accountId, 'browser', [{ mutationId: fresh(), collection, id, op: 'put', data }])
+  assert.deepEqual(results.map(({ status }) => status), ['applied'], `${collection} ${id}`)
+}
+
+async function keptDocument(id: string, data: Record<string, unknown>): Promise<string[]> {
+  const words = [`Title ${id}.`, `Text ${id}.`]
+  await keeps('documents', id, { owner: member.accountId, title: words[0], body: [paragraph(words[1] ?? '')], ...data })
   return words
 }
 
@@ -66,12 +77,12 @@ test('B2 a document of an open team is read by everybody but a guest', async t =
 })
 
 test('B3 a document of a project is read by the people of its team and of the project', async t => {
-  await owner.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'quiet', members: [admin.accountId] })
+  await member.put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'quiet', members: [admin.accountId] })
   await onlyFor(t, '2b, 2c', await document(member, 'launch-plan', { project: 'launch', visibility: 'Quiet' }), [admin, member, colleague])
 })
 
 test('B3 a guest reads the documents of their project', async t => {
-  await owner.put('projects', 'visit', { id: 'visit', name: 'Visit', team: 'quiet', members: [guest.accountId] })
+  await member.put('projects', 'visit', { id: 'visit', name: 'Visit', team: 'quiet', members: [guest.accountId] })
   await onlyFor(t, 'door 2', await document(member, 'visit-plan', { project: 'visit', visibility: 'Quiet' }), [member, colleague, guest])
 })
 
@@ -95,18 +106,18 @@ test('B6 a document whose place is not known is read by its owner', async t => {
   const words = [
     ...await document(member, 'no-place', {}),
     ...await document(member, 'other-place', { visibility: 'Somewhere' }),
-    ...await document(member, 'gone-team', { visibility: 'Studio', team: 'gone' }),
-    ...await document(member, 'gone-project', { visibility: 'Workspace', project: 'gone' }),
+    ...await keptDocument('gone-team', { visibility: 'Studio', team: 'gone' }),
+    ...await keptDocument('gone-project', { visibility: 'Workspace', project: 'gone' }),
     ...await document(member, 'team-by-name', { visibility: 'Studio' }),
   ]
   await onlyFor(t, '2b, 2c', words, [member])
 })
 
 test('B7 the name of a team changes nothing about who reads its documents', async t => {
-  await owner.put('teams', 'north', { id: 'north', name: 'Harbour', access: 'invite', members: [member.accountId] })
-  await owner.put('teams', 'south', { id: 'south', name: 'Harbour', access: 'open', members: [colleague.accountId] })
+  await member.put('teams', 'north', { id: 'north', name: 'Harbour', access: 'invite', members: [member.accountId] })
+  await colleague.put('teams', 'south', { id: 'south', name: 'Harbour', access: 'open', members: [colleague.accountId] })
   const words = await document(member, 'harbour-plan', { visibility: 'Harbour', team: 'north' })
-  await owner.put('teams', 'north', { id: 'north', name: 'Studio', access: 'invite', members: [member.accountId] })
+  await member.put('teams', 'north', { id: 'north', name: 'Studio', access: 'invite', members: [member.accountId] })
   await onlyFor(t, '2b, 2c', words, [member])
 })
 
@@ -114,7 +125,7 @@ test('B8 an older text of a document is read by who may read the document now', 
   const id = 'once-shared'
   const before = await document(member, id, { visibility: 'Workspace' })
   await rewrite(member, id, 'Title now closed.', 'Text now closed.')
-  await member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id, op: 'patch', data: { visibility: 'Restricted' } }] })
+  await member.patch('documents', id, { visibility: 'Restricted' })
   const now = ['Title now closed.', 'Text now closed.']
   assert.deepEqual(await whoFinds([member], now, read), eachFinds([member], now))
   await waitsFor(t, '2b, 2c', async () => assert.deepEqual(await whoFinds(everyone.filter(who => who !== member), [...before, ...now], read), []))
@@ -127,7 +138,7 @@ test('B9 a page of a person taken off the list starts over without the document'
   const { goesOn } = await pageOf(colleague)
   assert.deepEqual(await whoFinds([colleague], words, read), eachFinds([colleague], words))
   const open = await listening(place, colleague, goesOn, async () => {
-    await document(member, id, { visibility: 'Restricted', access: [] })
+    await member.patch('documents', id, { access: [] })
     await document(colleague, 'after-taken-back', { visibility: 'Restricted' })
   }, 'Title after-taken-back.', true)
   const later = await listening(place, colleague, goesOn, async () => {}, 'event: ready', true)
@@ -147,7 +158,7 @@ test('B10 a page with a copy from before a change of rights is sent a new one', 
   const held: Record<string, string> = resume ? { 'x-legan-resume': resume } : { 'if-none-match': copy.headers['etag'] ?? '' }
   assert.ok(words.every(word => copy.text.includes(word)))
   assert.equal((await ifNew(held)).status, 304)
-  await member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id: 'copied', op: 'patch', data: { access: [] } }] })
+  await member.patch('documents', 'copied', { access: [] })
   const next = await ifNew(held)
   await waitsFor(t, '2c routes', async () => assert.deepEqual([next.status, words.filter(word => next.text.includes(word))], [200, []]))
 })
@@ -155,7 +166,7 @@ test('B10 a page with a copy from before a change of rights is sent a new one', 
 const numbersOf = async (who: Person) => JSON.stringify((await who.ok<{ numbers: object }>('GET', '/sync/snapshot')).numbers)
 
 test('B12 the counts of issues do not name a team whose issues a person may not read', async t => {
-  for (const who of [stranger, member]) await who.put('issues', 'QUI-41', issue({ title: 'Counted', team: 'quiet' }))
+  for (const who of [stranger, owner]) await who.put('issues', 'QUI-41', issue({ title: 'Counted', team: 'quiet' }))
   assert.deepEqual(await whoFinds([stranger], ['QUI'], numbersOf), eachFinds([stranger], ['QUI']))
   await waitsFor(t, '2c routes', async () => assert.deepEqual(await whoFinds([admin, guest], ['QUI'], numbersOf), []))
 })
@@ -189,7 +200,7 @@ test('B11 a kind of record without a declared reader is read by the owner of the
   await onlyFor(t, '2c', ['Kelmscott'], [owner])
 })
 
-test('C1 the versions of a document are read by who may read the document now', async t => {
+test('C1 the versions of a document are read by who may read the document now', async () => {
   const id = 'versioned'
   const words = ['Lavenham', 'Montrose']
   await member.put('documents', id, { owner: member.accountId, title: 'Versions', body: [paragraph('Start')], visibility: 'Restricted', access: listed })
@@ -204,10 +215,10 @@ test('C1 the versions of a document are read by who may read the document now', 
   }
   assert.deepEqual(await whoFinds([member, colleague], words, versionsOf), eachFinds([member, colleague], words))
   assert.deepEqual(await whoIsTold([stranger], id, asks), [])
-  await waitsFor(t, '4a', async () => assert.deepEqual(await whoIsTold([owner, admin, guest], id, asks), []))
+  assert.deepEqual(await whoIsTold([owner, admin, guest], id, asks), [])
 })
 
-test('C2 the versions of a deleted document are told to nobody', async t => {
+test('C2 the versions of a deleted document are told to nobody', async () => {
   const id = 'deleted'
   await document(member, id, { visibility: 'Restricted', access: listed })
   const asks = [(one: string) => ({ path: `/documents/${one}/versions` }), (one: string) => ({ path: `/documents/${one}/versions/1` })]
@@ -215,7 +226,7 @@ test('C2 the versions of a deleted document are told to nobody', async t => {
   for (const ask of asks) assert.equal((await member.ask('GET', ask(id))).status, 200)
   await member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id, op: 'delete' }] })
   assert.deepEqual(await whoIsTold([stranger], id, asks), [])
-  await waitsFor(t, '4a', async () => assert.deepEqual(await whoIsTold(everyone, id, asks), []))
+  assert.deepEqual(await whoIsTold(everyone, id, asks), [])
 })
 
 const bytes = (id: string) => ({ path: `/files/${id}` })
@@ -324,7 +335,7 @@ test('H2 an issue imported as private without a project is read by the owner of 
 test('H3 a line of activity about a document is read by who reads the document', async t => {
   await owner.put('issues', 'talked-about', issue({ title: 'Talked about' }))
   await document(member, 'named-plan', { visibility: 'Restricted', access: listed })
-  await member.put('activity', 'line', { kind: 'event', who: member.accountId, issue: 'talked-about', text: 'Ullapool', document: 'named-plan' })
+  await keeps('activity', 'line', { kind: 'event', who: member.accountId, issue: 'talked-about', text: 'Ullapool', document: 'named-plan' })
   await onlyFor(t, '2c with sources', ['Ullapool'], [member, colleague], { control: [] })
 })
 
@@ -340,7 +351,7 @@ test('H6 the settings, sidebar, recent pages, favorites, views and drafts of the
 
 test('H7 issues, teams, projects and labels are read by everybody but a guest', async t => {
   await owner.put('issues', 'ordinary', issue({ title: 'Plain issue.', team: 'studio' }))
-  await owner.put('teams', 'ordinary', { id: 'ordinary', name: 'Plain team.', access: 'open', members: [] })
+  await owner.put('teams', 'ordinary', { id: 'ordinary', name: 'Plain team.', access: 'open', members: [owner.accountId] })
   await owner.put('projects', 'ordinary', { id: 'ordinary', name: 'Plain project.', team: 'studio', members: [] })
   await owner.put('labels', 'ordinary', { name: 'Plain label.' })
   await onlyFor(t, 'R1', ['Plain issue.', 'Plain team.', 'Plain project.', 'Plain label.'], [owner, admin, member, colleague], { control: [owner] })
@@ -377,13 +388,17 @@ test('H11 each person has settings of their own', async t => {
   const theirs = { value: { username: 'Username member.' } }
   await owner.put('storeValues', 'settings', own)
   const first = await settingsOf(member)
-  await member.put('storeValues', 'settings', theirs)
-  const after = [await settingsOf(owner), await settingsOf(member)]
-  await owner.put('storeValues', 'settings', own)
-  await waitsFor(t, 'R2', async () => assert.deepEqual([first, ...after, await settingsOf(member)], [null, own, theirs, theirs]))
+  await waitsFor(t, 'R2', async () => {
+    await member.put('storeValues', 'settings', theirs)
+    const after = [await settingsOf(owner), await settingsOf(member)]
+    await owner.put('storeValues', 'settings', own)
+    assert.deepEqual([first, ...after, await settingsOf(member)], [null, own, theirs, theirs])
+  })
 })
 
 test('H13 the inbox of a person is read by that person', async t => {
-  await member.put('inbox', 'notice', { issue: null, who: member.accountId, kind: 'mention', line: 'Whithorn', read: false, archived: false, snoozed: null })
-  await onlyFor(t, 'R2', ['Whithorn'], [member], { control: [] })
+  await waitsFor(t, 'R2', async () => {
+    await member.put('inbox', 'notice', { issue: null, who: member.accountId, kind: 'mention', line: 'Whithorn', read: false, archived: false, snoozed: null })
+    assert.deepEqual(await whoFinds([...everyone, stranger], ['Whithorn'], read), eachFinds([member], ['Whithorn']))
+  })
 })

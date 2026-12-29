@@ -87,7 +87,7 @@ test('G3 what Legan said of a document that is closed now stays there and is not
   const again = await turnOf(colleague, 'And what else?')
   assert.match(again.spec.prompt, /Mevagissey/)
   await says(again, 'Nothing else.')
-  await member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id: 'said-before', op: 'patch', data: { access: [] } }] })
+  await member.patch('documents', 'said-before', { access: [] })
   const later = await turnOf(colleague, 'What was that?')
   const given = [later.spec.prompt, await uses(later.spec, 'find_messages', { words: 'Mevagissey' })].map(text => text.includes('Mevagissey plan'))
   await says(later, 'I can’t tell.')

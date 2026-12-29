@@ -25,7 +25,7 @@ async function document(id: string, access: readonly Data[] = []): Promise<strin
   return words
 }
 
-const shares = (id: string, access: readonly Data[]) => member.ok('POST', '/sync/mutations', change('documents', id, 'patch', { access }).body)
+const shares = (id: string, access: readonly Data[]) => member.patch('documents', id, { access })
 const revOf = async (id: string) => (await member.all('documents')).find(one => one.id === id)?.rev
 const saves = (id: string, baseRev: number | undefined, words: string): Ask => ({ path: `/documents/${id}/save`, body: { requestId: fresh(), baseRev, title: words, body: [paragraph(words)], newVersion: true } })
 
@@ -56,7 +56,7 @@ test('E4 a file that a person may not open is attached nowhere by them', async t
     ['an issue', change('issues', `held-${who.name}`, 'put', issue({ files: [{ ...file, text: '', lineCount: null, truncated: false }] }))],
     ['a comment', change('activity', `held-${who.name}`, 'put', { kind: 'comment', who: who.accountId, issue: `held-${who.name}`, text: 'Here', attach: [file] })],
     ['a document', change('documents', `held-${who.name}`, 'put', { owner: who.accountId, title: 'Holds', visibility: 'Restricted', body: [{ id: 'b1', type: 'picture', file: fileId, alt: '', width: 20, height: 20 }] })],
-    ['a project', change('projects', `held-${who.name}`, 'put', { id: `held-${who.name}`, name: 'Holds', files: [{ id: 'f1', fileId, name: 'Ventnor.txt', kind: 'txt', size: 7, addedAt: '2026-12-16', addedBy: who.accountId, usedByLegan: true }] })],
+    ['a project', change('projects', `held-${who.name}`, 'put', { id: `held-${who.name}`, name: 'Holds', team: `held-${who.name}`, files: [{ id: 'f1', fileId, name: 'Ventnor.txt', kind: 'txt', size: 7, addedAt: '2026-12-16', addedBy: who.accountId, usedByLegan: true }] })],
     ['a start of work', { path: '/runs', body: { requestId: fresh(), sessionId: fresh(), message: 'Read it', agent: 'claude', model: 'haiku', files: [{ fileId }] } }],
     ['a message', { path: '/channels/app/messages', body: { id: `message-${who.name}`, text: 'Read it', seen: null, files: [fileId] } }],
   ]
@@ -69,8 +69,13 @@ test('E4 a file that a person may not open is attached nowhere by them', async t
     }
     return taken
   }
-  assert.deepEqual(await attached(member), places(member).map(([name]) => `${member.name}: ${name}`))
-  await waitsFor(t, '5a, the door', async () => assert.deepEqual(await attached(colleague), []))
+  for (const who of [member, colleague]) await who.put('teams', `held-${who.name}`, { id: `held-${who.name}`, name: 'Holds', access: 'invite', members: [who.accountId] })
+  const [own, others] = [await attached(member), await attached(colleague)]
+  const needsRule = ['an issue', 'a comment']
+  const all = places(member).map(([name]) => name)
+  assert.deepEqual(own.filter(one => !needsRule.some(name => one.endsWith(name))), all.filter(name => !needsRule.includes(name)).map(name => `${member.name}: ${name}`))
+  assert.deepEqual(others.filter(one => one !== `${colleague.name}: a message`), [])
+  await waitsFor(t, 'W3, the door', async () => assert.deepEqual([own, others], [all.map(name => `${member.name}: ${name}`), []]))
 })
 
 test('E6 a finished result is read by who reads what holds it, also when its source is deleted', async t => {
@@ -101,7 +106,7 @@ test('E8 a file in the conversation of one person is opened by nobody else', asy
   await waitsFor(t, '5a, door', async () => assert.deepEqual(await whoIsTold([admin, member, colleague, guest], said.id, asks), []))
 })
 
-test('D7 a write by a person who may not read the document any more is answered without its text', async t => {
+test('D7 a write by a person who may not read the document any more is answered without its text', async () => {
   const words = await document('read-before', [entry(colleague, 'Can edit')])
   const base = await revOf('read-before')
   assert.deepEqual(await whoFinds([colleague], words, read), eachFinds([colleague], words))
@@ -112,18 +117,18 @@ test('D7 a write by a person who may not read the document any more is answered 
   ].join('\n')
   assert.deepEqual(await whoFinds([member], ['Freshwater'], answers), eachFinds([member], ['Freshwater']))
   await shares('read-before', [])
-  await waitsFor(t, '3a', async () => assert.deepEqual(await whoFinds([colleague], ['Freshwater', ...words], answers), []))
+  assert.deepEqual(await whoFinds([colleague], ['Freshwater', ...words], answers), [])
 })
 
 test('D11 a document made from another one opens for no more people than that one', async t => {
-  await member.put('issues', 'to-record', issue({ title: 'To record' }))
+  await owner.put('issues', 'to-record', issue({ title: 'To record' }))
   await document('made-from', [entry(colleague)])
   const spec = await works({ issueId: 'to-record', sources: ['made-from'], tool: { id: 'meeting-record' } })
   const files = [await desk.upload(spec, 'report.md', '# Record\n\nShanklin.\n'), await desk.upload(spec, 'checks.json', JSON.stringify({ checks: [], issues: [] }))]
   await desk.report(spec, { type: 'done', text: 'Written.', files })
   const from = async (who: Person) => JSON.stringify((await who.all('documents')).filter(({ id }) => id === `doc-${spec.id}`))
   assert.deepEqual(await whoFinds([member, stranger], ['Shanklin'], from), eachFinds([member], ['Shanklin']))
-  await waitsFor(t, '4c', async () => assert.deepEqual(await whoFinds([owner, admin, guest], ['Shanklin'], from), []))
+  await waitsFor(t, '4c, W3', async () => assert.deepEqual(await whoFinds([owner, admin, guest], ['Shanklin'], from), []))
 })
 
 test('H5 a version bears the name of the person who wrote it', async t => {

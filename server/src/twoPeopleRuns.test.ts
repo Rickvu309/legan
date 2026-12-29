@@ -26,7 +26,7 @@ async function document(who: Person, id: string, data: Data = {}): Promise<strin
   return words
 }
 
-const shares = (id: string, people: readonly Person[]) => member.ok('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection: 'documents', id, op: 'patch', data: { access: people.map(entry) } }] })
+const shares = (id: string, people: readonly Person[]) => member.patch('documents', id, { access: people.map(entry) })
 
 async function upload(who: Person, name: string, words: string): Promise<string> {
   const form = new FormData()
