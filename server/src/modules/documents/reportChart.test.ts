@@ -151,18 +151,13 @@ test('only a top-level fence of that exact name is a chart in a report', () => {
   assert.deepEqual(blocks, body(markdown))
 })
 
-const fenceSays = (payload: string) => {
-  const result = markdownToBlocks(`Before.\n\n\`\`\`legan-chart\n${payload}\n\`\`\`\n`, { reportCharts: true })
-  return result.ok ? [] : result.problems.map(item => item.message)
-}
-
-test('a report’s fence that holds no chart is named by block and place', () => {
-  assert.deepEqual(fenceSays('{'), ['block 2: must hold one chart as JSON'])
-  assert.deepEqual(fenceSays(PAYLOAD.replace('"bar"', '"pie"')), ['block 2: kind must be one of "column", "bar", "line"'])
-  assert.deepEqual(fenceSays(PAYLOAD.replace('"Q2"', '2')), ['block 2: category 2 must be a string'])
-  assert.deepEqual(fenceSays(PAYLOAD.replace('[0,3]', '[0,"3"]')), ['block 2: series 2 value 2 must be a number'])
-  assert.deepEqual(fenceSays(PAYLOAD.replace('[0,3]', '[0]')), ['block 2: series 2 values has 1 values, but the chart has 2 categories'])
-  assert.equal(fenceSays(JSON.stringify({ ...CHART, categories: Array.from({ length: 100 }, () => 1) })).length, 20)
+test('a fence that holds no chart stays in the report as code, beside the charts that do', () => {
+  const wrong = ['{', PAYLOAD.replace('"bar"', '"pie"'), PAYLOAD.replace('"Q2"', '2'), PAYLOAD.replace('[0,3]', '[0,"3"]'), PAYLOAD.replace('[0,3]', '[0]')]
+  for (const payload of wrong) {
+    const blocks = body(`Before.\n\n\`\`\`legan-chart\n${payload}\n\`\`\`\n\n${FENCE}\n\nAfter.\n`, [], true)
+    assert.deepEqual(blocks.map(({ id: _id, ...rest }) => rest), [{ type: 'p', text: 'Before.' }, { type: 'code', text: payload }, { type: 'table', ...TABLE }, { type: 'p', text: 'After.' }])
+    assert.deepEqual(body(blocksToMarkdown(blocks), blocks, true), blocks)
+  }
 })
 
 const tableSays = (change: object) => {

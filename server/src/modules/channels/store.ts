@@ -57,7 +57,8 @@ export async function recordOnce({ db }: Pick<Platform, 'db'>, conversation: Bot
   try {
     return await db.tx(async tx => {
       if (about && !(await stillThere(tx, about))) return false
-      await conversation.record(tx, accountId, entry)
+      const begun = await tx.query(`select 1 from channels_sends where account_id = $1 and (key = $2 or ${partOf('$2')}) limit 1`, [accountId, entry.key])
+      await conversation.record(tx, accountId, { ...entry, unsent: !begun.rowCount })
       if ((await tx.query('select 1 from channels_sends where account_id = $1 and key in ($2, $3) and text_deleted_at is not null', [accountId, entry.key, `${entry.key}:0`])).rowCount) throw GONE
       return true
     })
@@ -202,6 +203,8 @@ const ROWS_OF_ONE_MESSAGE = 2
 
 type AskingRun = { id: string; issueId: string | null }
 
+const WORDS = `concat_ws(' ', coalesce(i.payload->>'own', i.payload->'message'->>'text'), i.payload->>'text', i.payload->'parsed'->>'subject', i.payload->'parsed'->>'text')`
+
 const SEARCHED = `with own as materialized (select inbound_id as id, seq from channels_asked where account_id = $1 and run_id = $2 order by seq desc limit $6),
        earlier as materialized (
          select inbound_id as id, seq from channels_asked
@@ -211,7 +214,7 @@ const SEARCHED = `with own as materialized (select inbound_id as id, seq from ch
          group by id, seq order by own desc, seq desc limit $6),
        sized as materialized (
          select n.id, n.seq, n.own, length(i.payload::text) as size
-         from newest n join channels_inbound i on i.id = n.id where i.payload::text ilike '%pdf%'),
+         from newest n join channels_inbound i on i.id = n.id where ${WORDS} ilike '%pdf%'),
        placed as (select id, row_number() over ranked as place, sum(size) over ranked as total from sized window ranked as (order by own desc, seq desc rows unbounded preceding))`
 
 const searchedBy = (accountId: AccountId, run: AskingRun): unknown[] => [accountId, run.id, run.issueId, ASK_LIMITS.messages, ASK_LIMITS.characters, ASK_LIMITS.searched, ASK_LIMITS.searched * ROWS_OF_ONE_MESSAGE]

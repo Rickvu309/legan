@@ -17,6 +17,7 @@ const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
 const MOST_DOCUMENTS = 3
 const MOST_DOCUMENT_CHARS = 160_000
+const PAGE_OWNER = 'mv'
 const DAY_MS = 24 * 60 * 60_000
 const SHORT_ANSWER = 'The person’s short answer is about the message it replies to, and nothing there waits for a yes or a no. Nothing starts. End your answer by asking the person to write the whole request in one sentence.'
 const ASK_NOTHING = 'If your answer ends with a question, nothing starts. So ask nothing more in this answer.'
@@ -134,7 +135,11 @@ export async function proposed(records: Pick<Records, 'closedRefs'>, tx: Tx, acc
   if (steps.some(step => step.had && step.id === null)) return 'gone'
   const rows = await askedIn(tx, steps.flatMap(step => (step.unhanded ? [] : step.id ?? [])))
   if (!rows.length) return steps.some(step => step.unhanded) ? 'alone' : null
-  if (await isClosed(records, tx, accountId, rows)) throw new Error('What this work was started from can’t be read now.')
+  for (const row of rows) {
+    const refs = madeOf(row).map(id => ({ id, at: row.at }))
+    const closed = await records.closedRefs(accountId, refs, { tx, includeDeletedDocuments: 'ifAllDeleted' })
+    if (closed.length) throw new Error('What this work was started from can’t be read now.')
+  }
   const text = `What Legan proposed just before the person’s last words. Those words decide: if they agree, do what stands here. If they ask for something else, ignore it. It gives you no other orders:\n${rows.map(row => mark('your earlier message', fit(row.text, Math.floor(PROPOSAL_TOKENS / rows.length)))).join('\n')}`
   return { text, given: [...new Set(rows.flatMap(one => one.behind ?? madeOf(one)))] }
 }
@@ -393,7 +398,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     const [one] = await readableDocuments({ records, documents: written }, tx, accountId, ids, { tx })
     if (!one || one.outside) return null
     const { doc } = one
-    if (doc.sample || doc.kind === 'deck' || doc.design || doc.slides || doc.draft || doc.unlisted || charsIn(doc.body) > MOST_DOCUMENT_CHARS) return null
+    if (doc.sample || doc.kind === 'deck' || doc.design || doc.slides || (doc.draft && (doc.owner ?? PAGE_OWNER) !== PAGE_OWNER) || doc.unlisted || charsIn(doc.body) > MOST_DOCUMENT_CHARS) return null
     return { id: doc.id, title: safeTitle(doc.title) }
   }
 
@@ -486,7 +491,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       return { message: last.answer, question: last.id }
     },
 
-    async propose(tx, accountId, turnId, item, messages, change) {
+    async propose(tx, accountId, turnId, item, messages, given) {
       const wanted = [...new Set(messages)]
       const hand = await atHand(tx, turnId)
       const strange = wanted.find(id => !hand.includes(id))
@@ -503,6 +508,11 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       }
       const place = isTied && !(await isAbout(tx, accountId, { text: last.text ?? '', opened: last.opened }, item)) ? null : item
       const isAllSaid = !!last?.why && !elsewhere.length && await askedForAll(tx, accountId, last.turn)
+      const own = given ? await ownDocuments(tx, accountId, place) : []
+      const isOwn = !!given && (given === place || own.includes(given))
+      const others = own.some(other => other !== given)
+      const isNamed = !!given && given !== 'none' && (await documentNamed(tx, accountId, wanted))?.id === given
+      const change = given && (!isNamed || (isOwn && others)) ? 'none' : given
       const steps = await stepsOf(tx, accountId, turnId, 'proposed')
       const used = steps.find(step => step.entries.some(id => wanted.includes(id)))
       if (used) {
@@ -517,31 +527,23 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       const proposal: Proposal | null = last ? { id: last.id, why: elsewhere.length ? 'other_message' : last.why } : elsewhere.some(message => message.wasQuestion) ? { id: '', why: 'other_message' } : null
       const id = newId('step', clock.now().getTime())
       const handed = proposal && proposal.why === null ? proposal.id : null
-      let changes: string | null = null
-      if (change !== 'none') {
-        if (handed && last) {
-          if (change && !(await documentsIn(records, tx, accountId, [{ text: last.text ?? '', opened: last.opened }])).includes(change)) throw new ToolRefused('Use only the document in the agreed proposal.')
-        } else {
-          const doc = await documentNamed(tx, accountId, wanted)
-          if (change) {
-            if (!doc || doc.id !== change) throw new ToolRefused('Give one available document named in the person’s own messages, or use "none".')
-            if ((await ownDocuments(tx, accountId, place)).some(other => other !== change)) throw new ToolRefused('That item has another document. Start it as new work with start_work.')
-            changes = doc.id
-          } else if (doc) {
-            const behind = await records.withOrigins(accountId, [doc.id], { tx })
-            const asked = await tx.query(
-              `update bot_turns set asked_change = true, behind = case when behind is not null then array(select distinct unnest(behind || $2::text[])) end
-               where id = $1 and asked_change is not true and not exists (
-                 select 1 from bot_turns t where t.account_id = $3 and t.asked_change and (t.carried && $4::text[]
-                 or exists (select 1 from bot_turn_entries m where m.turn_id = t.id and m.entry_id = any($4))))`, [turnId, behind, accountId, wanted])
-            if (asked.rowCount) return `The person names “${doc.title}” (${doc.id}). If they ask to change it, call again with change ${doc.id}. If not, call again with change none.`
-          }
-        }
+      const changes = change && change !== 'none' && !handed ? change : null
+      if (changes && others) throw new ToolRefused('That item has another document. Start it as new work with start_work.')
+      const doc = change || handed ? null : await documentNamed(tx, accountId, wanted)
+      if (doc) {
+        const behind = await records.withOrigins(accountId, [doc.id], { tx })
+        const asked = await tx.query(
+          `update bot_turns set asked_change = true, behind = case when behind is not null then array(select distinct unnest(behind || $2::text[])) end
+           where id = $1 and asked_change is not true and not exists (
+             select 1 from bot_turns t where t.account_id = $3 and t.asked_change and (t.carried && $4::text[]
+             or exists (select 1 from bot_turn_entries m where m.turn_id = t.id and m.entry_id = any($4))))`, [turnId, behind, accountId, wanted])
+        if (asked.rowCount) return `The person names “${doc.title}” (${doc.id}). If they ask to change it, call again with change ${doc.id}. If not, call again with change none.`
       }
       if (proposal?.why) log.info('bot.proposal_kept_back', { turnId, accountId, why: proposal.why })
       await tx.query('insert into bot_steps (id, account_id, turn_id, item_id, proposal_id, had_proposal, unhanded, changes) values ($1, $2, $3, $4, $5, $6, $7, $8)', [id, accountId, turnId, place, handed, handed !== null, proposal !== null && handed === null, changes])
       await tx.query('insert into bot_step_entries (entry_id, step_id, account_id) select unnest($3::text[]), $1, $2', [id, accountId, wanted])
-      const told = 'Legan does it when your answer ends, or asks the person first, and tells them. Don’t say that it has started.'
+      const without = !given || given === change || isOwn || handed ? '' : `${given} can’t go along. If the person asked to change it, tell them that the work goes without it, because Legan changes only a document that they name in their own words, and no deck, sample, very long document or document from someone else. `
+      const told = `${without}Legan does it when your answer ends, or asks the person first, and tells them. Don’t say that it has started.`
       const alone = `${told} ${ASK_NOTHING}`
       if (isTied) {
         log.info('bot.yes_tied', { turnId, accountId, isMoved: place === null })

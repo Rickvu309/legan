@@ -8,7 +8,7 @@ import { CommandText, CopyCommand, copyCommand } from '../kit/CopyCommand.tsx'
 import { capital, isHubSource } from '../../../lib/hubs/hubs.ts'
 import { useFleet } from '../kit/fleet.ts'
 import { OrderProp as PropertyRow } from '../work-orders/OrderProp.tsx'
-import { STAYS, accountName, accountOptions, addressOptions, computerOptions, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixAction } from './target.ts'
+import { STAYS, accountName, accountOptions, addressOptions, computerOptions, explain, modelOptions, type AccountOption, type Blocked, type ComputerOption, type FixAction } from './target.ts'
 import type { Target } from './useTarget.ts'
 import './target.css'
 
@@ -50,7 +50,7 @@ function accountEntries(target: Target): Entries {
     ...(blocked ? { submenu: fixEntries(target, blocked, a.machine), ...HOW_TO_FIX } : { onSelect: () => beforePick(through, () => target.pick({ account: a.id })) }),
   })
   const all = [...accountOptions(target.facts, target.choice.machine, target.choice.account), ...addressOptions(target.facts, target.choice.machine)]
-  if (!all.length) return [{ header: 'No Claude Code or Codex account is connected yet.' }, { id: 'open', label: 'Open Computers', icon: 'arrowRight', onSelect: () => target.act('open_computers', null) }]
+  if (!all.length) return [{ header: explain('no_accounts').says }, { id: 'open', label: 'Open Computers', icon: 'arrowRight', onSelect: () => target.act('open_computers', null) }]
   return grouped(all, entry)
 }
 

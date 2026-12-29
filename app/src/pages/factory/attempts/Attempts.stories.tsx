@@ -257,7 +257,7 @@ export const WaitsForGoOn: Story = {
   ...held('go_on'),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    await expect(one.getByText('The account’s limit was reached. Select Go on to start.')).toBeVisible()
+    await expect(one.getByText('The account’s limit was reached, and Legan doesn’t know when it ends. Select Go on to start.')).toBeVisible()
     await userEvent.click(one.getByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(one.getByText('Waiting for Studio Mac to be free.')).toBeVisible())
     await expect(one.queryByRole('button', { name: 'Go on' })).toBeNull()
@@ -285,7 +285,7 @@ export const GoOnRefused: Story = {
   ...held('go_on'),
   play: async ({ canvasElement }) => {
     const one = await card(canvasElement, 1)
-    const words = 'The account’s limit was reached. Select Go on to start.'
+    const words = 'The account’s limit was reached, and Legan doesn’t know when it ends. Select Go on to start.'
     standIn.reachable = false
     await userEvent.click(await one.findByRole('button', { name: 'Go on' }))
     await waitFor(() => expect(screen.getByText('No answer from Legan')).toBeVisible())
@@ -432,6 +432,12 @@ export const GivenAfterAReview: Story = {
 
 const failed = (reason: string, error: string, more: Parameters<typeof attempt>[2] = {}) => scene({ stage: 'failed', attempts: [attempt(1, 'failed', { reason, error, ...more })], steps: { 'run-1': { end: error } } })
 
+export const DefaultBranch: Story = scene(() => ({
+  stage: 'failed',
+  steps: { 'run-1': { said: 'Getting the repository ready.', steps: [], end: 'The remote origin has no default branch.' } },
+  attempts: [attempt(1, 'failed', { reason: 'fetch_failed', error: 'The remote origin of github.com/kestrel/client-portal has no default branch now. Set one on its Git server, then build again.' })],
+}))
+
 export const FailedOnTheAccount: Story = {
   ...failed('account_expired', 'Claude Code said the sign-in is over.', { target: THERE }),
   play: async ({ canvasElement }) => {
@@ -469,6 +475,35 @@ export const FailedWithAnAccountWithoutAName: Story = {
     await expect(one.getByText('Claude Code on Workstation didn’t say which account it uses')).toBeVisible()
     await expect(one.getByRole('button', { name: 'Copy ~/.legan/bin/legan account login claude' })).toBeVisible()
     await waitFor(async () => expect((await side(canvasElement)).getByRole('button', { name: 'Build again' })).toBeEnabled())
+  },
+}
+
+export const FailedOnTheModel: Story = {
+  ...failed('model', 'The program’s own sentence.', { target: { ...THERE, model: 'claude-sonnet-5-6-with-a-very-long-name-from-the-company-gateway' } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Claude Code can’t use the model “claude-sonnet-5-6-with-a-very-long-name-from-the-company-gateway”')).toBeVisible()
+    await expect(one.getByText('Choose another model on the work order, then build again.')).toBeVisible()
+  },
+}
+export const FailedOnTheModelOnAPhone: Story = phone('failed-on-the-model')
+
+export const FailedOnALongConversation: Story = {
+  ...failed('conversation_too_long', 'The program’s own sentence.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('The build got too long for Claude Code')).toBeVisible()
+    await expect(one.getByText('Split the work order into smaller ones, then build those.')).toBeVisible()
+  },
+}
+
+export const FailedOnAnAddressThatDoesntAnswer: Story = {
+  ...failed('source_unreachable', 'The program’s own sentence.', { target: { ...THERE, account: 'asrc_one', accountLabel: 'Team gateway' } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Workstation couldn’t reach “Team gateway”')).toBeVisible()
+    await expect(one.getByText('Check that it’s on and that Workstation can connect to it, then build again.')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Open computer' })).toBeVisible()
   },
 }
 

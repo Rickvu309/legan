@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { AgentAccount, Computer, TestAgentRun, TestCase, TestResult, TestRun, TestStatus, WorkAvailability, WorkBlock } from '../../../../../shared/index.ts'
+import type { AgentAbility, AgentAccount, Computer, TestAgentRun, TestCase, TestResult, TestRun, TestStatus, WorkAvailability, WorkBlock } from '../../../../../shared/index.ts'
+import { NEEDS } from '../../../lib/agent/computer.ts'
 import type { Facts } from '../target/target.ts'
 import { agentCases, askOf, cantRun, isActive, plannedFor, recordedBy, stateText } from './agentRun.ts'
 import { resultsOf } from './model.ts'
@@ -91,4 +92,25 @@ test('a case shows its saved command until this press has a result for it', () =
   assert.equal(plannedFor(run({ agentRun: agentRun({ state: 'ended' }) }), 'a', none), null)
   assert.equal(plannedFor(run({ agentRun: agentRun({ plan: null }) }), 'a', none), null)
   assert.equal(plannedFor(run(), 'a', none), null)
+})
+
+test('the agent set for builds tests first, then the one that built the attempt, and only an agent that can', () => {
+  type Agent = AgentAccount['agent']
+  const claude = signedIn('one', 'studio', 'claude')
+  const codex = signedIn('two', 'studio', 'codex')
+  const says = (accounts: AgentAccount[], by: string, saved: string | null = null) => cantRun(facts(accounts), { ...built, target: { ...built.target, agent: by as Agent } }, order(), saved as Agent | null)
+  for (const [by, saved] of [['codex', null], ['claude', 'codex'], ['quill', 'quill'], ['codex', 'grok']] as const) assert.equal(says([claude], by, saved), null, `${by}, ${saved}: only Claude Code can test`)
+  const needs = NEEDS as { test: AgentAbility }
+  const before = needs.test
+  needs.test = 'builds'
+  try {
+    assert.equal(says([claude], 'claude', 'codex'), 'The agent needs a Codex account on Studio.')
+    assert.equal(says([codex], 'claude', 'codex'), null)
+    assert.equal(says([claude], 'codex'), 'The agent needs a Codex account on Studio.')
+    assert.equal(says([codex], 'codex'), null)
+    assert.equal(says([claude], 'codex', 'claude'), null)
+    assert.equal(says([codex], 'codex', 'claude'), 'The agent needs a Claude Code account on Studio.')
+    assert.equal(says([codex], 'codex', 'grok'), null)
+    assert.equal(says([claude, codex], 'claude'), null)
+  } finally { needs.test = before }
 })

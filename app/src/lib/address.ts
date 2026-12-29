@@ -15,10 +15,6 @@ export function workspaceAddress(slug: string | null | undefined, { pathname = '
   return basePath(slug) + (tail ? '/' + tail : '') + search + hash
 }
 
-export function loginAddress({ pathname = '/', search = '' }: Where = {}): string {
-  return pathname === '/' || pathname === LOGIN ? LOGIN : `${LOGIN}?next=${encodeURIComponent(pathname + search)}`
-}
-
 export const slugText = (text: unknown): string =>
   String(text).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 

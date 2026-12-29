@@ -19,8 +19,10 @@ export const text = (max: number): z.ZodType<string> => z.string().trim().min(1)
 
 const NEEDS_NO_VERSION: ReadonlySet<string | undefined> = new Set(['missing', 'unchecked'])
 
+const agentId = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/)
+
 const agentSchema = z.object({
-  id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+  id: agentId,
   name: text(80),
   version: text(40).nullish().transform(version => version ?? null),
   model: modelName.nullable().catch(null),
@@ -75,6 +77,7 @@ const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal
 
 export const pollBody = (loopback: boolean) => z.object({
   agents: z.array(agentSchema).max(10).transform(agents => agents.filter(({ version, problem }) => version !== null || problem !== 'missing')),
+  agentsHeld: z.array(agentId).max(10).optional().catch(undefined),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
   stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),

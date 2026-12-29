@@ -2,6 +2,7 @@ import type { SpecPin, WorkOrder } from '../../../../../shared/index.ts'
 import { IconButton, PropertyRow, PropertySection, usePopover } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
+import { useShortList } from '../kit/ShortList.tsx'
 import { markOf } from '../kit/spec.ts'
 import { revisionPath } from './links.ts'
 import { OrderLink } from './OrderLink.tsx'
@@ -10,6 +11,7 @@ import { settled } from './rows.ts'
 import { slots } from './slots.ts'
 
 const NONE: never[] = []
+const FIRST = 8
 
 export const canPickBlueprint = ({ attempts, stage, pins }: WorkOrder): boolean => stage !== 'canceled' && !attempts || !pins
 
@@ -18,6 +20,7 @@ export function OrderContext({ order }: { order: WorkOrder }) {
   const first = usePopover<HTMLElement>()
   const { pins } = order
   const cases = (useStore(s => s.testCases) ?? NONE).filter(one => !one.archivedAt && !!one.requirement && pins?.requirements.some(pin => pin.id === one.requirement))
+  const { shown, more } = useShortList(cases, { first: FIRST })
   const { CustomerVoice } = slots
   const nothing = settled(order) && !pins
   if (nothing && !CustomerVoice) return null
@@ -25,13 +28,14 @@ export function OrderContext({ order }: { order: WorkOrder }) {
     <PropertySection {...(!nothing && { title: 'Context' })} className="wo-group" action={pins && canPickBlueprint(order) && (
       <IconButton ref={menu.ref} size="sm" icon="pencil" label="Change blueprint" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
     )}>
-      {pins ? (
+      {pins ? <>
         <ul className="wo-links">
           <Source kind="blueprint" pin={pins.blueprint} />
           {pins.requirements.map(pin => <Source key={pin.id} kind="requirement" pin={pin} />)}
-          {cases.map(one => <OrderLink key={one.id} to={recordPath('testCase', one.key)} name={one.title} icon="checkCircle" meta={`${one.key}, test case`} />)}
+          {shown.map(one => <OrderLink key={one.id} to={recordPath('testCase', one.key)} name={one.title} icon="checkCircle" meta={`${one.key}, test case`} />)}
         </ul>
-      ) : !nothing && <PropertyRow ref={first.ref} icon="plus" placeholder="Choose blueprint" aria-haspopup="menu" aria-expanded={first.open} onClick={first.toggle} />}
+        {more}
+      </> : !nothing && <PropertyRow ref={first.ref} icon="plus" placeholder="Choose blueprint" aria-haspopup="menu" aria-expanded={first.open} onClick={first.toggle} />}
       {CustomerVoice && <CustomerVoice kind="workOrder" id={order.id} project={order.project} />}
       {menu.open && <BlueprintPicker order={order} anchor={menu.anchor} onClose={menu.close} align="end" />}
       {first.open && <BlueprintPicker order={order} anchor={first.anchor} onClose={first.close} align="end" />}

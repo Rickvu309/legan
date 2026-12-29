@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AppState } from '../../lib/store.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
@@ -23,6 +23,43 @@ const notice = (id: string, extra: Partial<Record<keyof Note, unknown>>) => ({ i
 const prepend = (...notes: Note[]) => () => update(s => ({ inbox: [...notes, ...s.inbox] }))
 
 export const Inbox: Story = { ...page('/inbox'), name: 'Notifications' }
+export const InboxUnreadOrder: Story = {
+  ...page('/inbox', { setup: () => update(s => ({
+    inboxView: { ...s.inboxView, unreadFirst: true },
+    inboxUnread: 3,
+    inbox: [
+      notice('past', { line: 'Already read', read: true }),
+      notice('first', { line: 'First update', issue: 'ADV-79' }),
+      notice('second', { line: 'Second update', issue: 'ADV-81' }),
+      notice('waiting', { line: 'Needs a reply', issue: 'FIN-32', outcome: 'waiting_input' }),
+    ],
+  })) }),
+  name: 'Unread first keeps the reading order until you return to the list',
+  play: async ({ canvasElement }) => {
+    const list = await within(canvasElement).findByRole('listbox', { name: 'Notifications' })
+    const open = async (key: string, id: string, unread: number) => {
+      await userEvent.keyboard(key)
+      await waitFor(() => {
+        expect(list.querySelector('[aria-selected=true]')).toHaveAttribute('data-id', id)
+        expect(list.querySelectorAll('.as-unread')).toHaveLength(unread)
+      })
+    }
+    await open('j', 'first', 2)
+    await open('{ArrowDown}', 'second', 1)
+    await open('k', 'first', 1)
+    await open('e', 'second', 1)
+    await open('j', 'waiting', 1)
+    const order = () => [...list.querySelectorAll('.in-row')].map(row => row.getAttribute('data-id'))
+    await expect(order()).toEqual(['second', 'waiting', 'past'])
+    update(s => ({ inbox: s.inbox.map(n => n.id === 'waiting' ? { ...n, read: true } : n) }))
+    await waitFor(() => expect(list.querySelectorAll('.as-unread')).toHaveLength(0))
+    await expect(order(), 'a notification you answer while it is open keeps its place').toEqual(['second', 'waiting', 'past'])
+    await userEvent.keyboard('u')
+    await waitFor(() => expect(list.querySelectorAll('.as-unread')).toHaveLength(1))
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(list.querySelector('.in-row')).toHaveAttribute('data-id', 'waiting'))
+  },
+}
 export const InboxProjectFilter: Story = {
   ...page('/inbox', { setup: prepend(notice('archived', { issue: 'ADV-85', archived: true })) }),
   name: 'Inbox, project filters follow the notifications and stay current',
@@ -40,6 +77,28 @@ export const InboxProjectFilter: Story = {
     await expect(await screen.findByRole('menuitemcheckbox', { name: 'Tax alert' })).toHaveAttribute('aria-checked', 'true')
     update(s => ({ projects: s.projects.map(p => p.id === 'q1-launch' ? { ...p, name: 'Updated tax alert' } : p) }))
     await expect(await screen.findByRole('menuitemcheckbox', { name: 'Updated tax alert' })).toHaveAttribute('aria-checked', 'true')
+  },
+}
+export const InboxArchiveRead: Story = {
+  ...page('/inbox', { setup: prepend(notice('n-read', { issue: 'ADV-85', read: true }), notice('n-before', { issue: 'ADV-85', read: true, archived: true })) }),
+  name: 'Inbox, Archive read can be undone',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const archived = () => getState().inbox.filter(n => n.archived).map(n => n.id)
+    const archiveRead = async () => {
+      await userEvent.click(await c.findByRole('button', { name: 'Inbox options' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive read' }))
+      await expect(archived()).toContain('n-read')
+    }
+    await c.findByRole('button', { name: 'Inbox options' })
+    const before = archived()
+    await expect(before).toContain('n-before')
+    await archiveRead()
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(archived()).toEqual(before)
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
+    await archiveRead()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
   },
 }
 export const InboxIssue: Story = { ...page('/inbox/n1'), name: 'Inbox issue' }

@@ -156,3 +156,8 @@ test('issuesDiffer ignores unrelated fields and treats null and undefined the sa
   assert.equal(issuesDiffer([one], [{ ...one, declined }]), true)
   assert.equal(issuesDiffer([one], []), true)
 })
+
+test('a need for a reason this page does not know waits for the person', () => {
+  const groups = todayGroups([need('newer_reason' as NeedReason, 'a'), need('waiting', 'b')], [])
+  assert.deepEqual(groups.map(one => [one.label, one.count, one.rows.map(row => row.title)]), [['Waiting for you', 2, ['a', 'b']]])
+})

@@ -15,7 +15,7 @@ import type { Notice } from './process.ts'
 import type { Sender } from './send.ts'
 import { isEnded, isStep, ITEM, NEXT_TOPIC, type NextStep, type Steps } from './steps.ts'
 import { askedFor, channelsAsking, howItWent, readThread, runsNotSearched, wasClosed } from './store.ts'
-import { namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
+import { namesInSentence, namesOf, oneLine, TELEGRAM_TEXT_LIMIT } from './text.ts'
 
 export const DOCUMENT_WAIT_ATTEMPTS = 6
 
@@ -108,6 +108,8 @@ type MadeFile = Extract<PdfSource, { fileId: FileId }> & { title: string }
 
 type Made = { file: ReplyFile; made: MadeFile }
 
+const isPdf = ({ path }: RunView['files'][number]) => path.toLowerCase().endsWith('.pdf')
+
 const replaced = (results: AgentOutcome['results'], working: RunView['files']): string[] => {
   const named = results.flatMap(r => (r.file ? [r.file] : []))
   return named.length ? named : working.length === 1 && working[0] ? [working[0].path] : []
@@ -125,7 +127,7 @@ const NO_DOCUMENT = 'Legan didn’t change or add a document.'
 const NOTICE_ROOM = 300
 
 const notApplied = (attached: boolean) =>
-  `\n\nThe document was edited while Legan worked, so Legan’s version was not applied. ${attached ? 'Its working file is attached, and the work item has both versions.' : 'The work item has both versions.'}`
+  `\n\nThe document was edited while Legan worked, so Legan’s version was not applied. ${attached ? 'Its working file is attached, and the issue has both versions.' : 'The issue has both versions.'}`
 
 const attached = (files: readonly ReplyFile[]) => (files.length ? `\n\nAttached: ${namesOf(files.map(f => f.name))}.` : '')
 
@@ -163,9 +165,9 @@ function compose(run: RunView, item: string, waiting: number, result: Result | n
     const ended = run.state === 'stopped' ? `The work on ${item} was stopped` : `Legan could not finish ${item}`
     return { text: `${ended}, but the file was already written. ${UNCHECKED}${result.note}${later}${attached(result.files)}${open}`, files: result.files }
   }
-  if (run.state === 'stopped') return { text: `The work on ${item} was stopped. ${again} to start it again.${later}${open}`, files: [] }
+  if (run.state === 'stopped') return { text: `The work on ${item} was stopped. ${again} to start it again.${result?.note ?? ''}${later}${open}`, files: [] }
   const why = run.error?.trim() ? `: ${shortened(run.error.trim(), 300)}` : '.'
-  return { text: `Legan could not finish ${item}${atLimit(run)}${why}\n\n${again} to try again, or open ${item} in Legan.${later}${open}`, files: [] }
+  return { text: `Legan could not finish ${item}${atLimit(run)}${why}\n\n${again} to try again, or open ${item} in Legan.${result?.note ?? ''}${later}${open}`, files: [] }
 }
 
 const LIMITS: Partial<Record<string, string>> = { five_hour: 'five-hour ', seven_day: 'weekly ', seven_day_opus: 'weekly Opus ', seven_day_sonnet: 'weekly Sonnet ' }
@@ -231,7 +233,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     } catch (error) {
       const refused = error instanceof HttpError ? NOT_SENT.get(error.code) : undefined
       if (!refused) throw error
-      return { note: `\n\nThe Word or PowerPoint file ${givesUp(refused, error, { accountId, runId: run.id, tried }, 'channels.file_not_sent')}. Open the work item in Legan for the document.` }
+      return { note: `\n\nThe Word or PowerPoint file ${givesUp(refused, error, { accountId, runId: run.id, tried }, 'channels.file_not_sent')}. Open the issue in Legan for the document.` }
     }
   }
 
@@ -305,7 +307,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
 
   async function withPdf(accountId: AccountId, run: RunView, result: Result | null, tried: Tried, until: number): Promise<Result | null> {
     if (result?.made) return withPdfBeside(accountId, run, result, result.made, tried, until)
-    if (!result?.changedNothing || run.files.some(file => file.path.toLowerCase().endsWith('.pdf')) || !(await lookedUp(saysPdf, accountId, run, tried))) return result
+    if (!result?.changedNothing || run.files.some(isPdf) || !(await lookedUp(saysPdf, accountId, run, tried))) return result
     const own = await docs.ownDocument(accountId, run.id)
     const pdf = own && (await pdfOf(accountId, run, { kind: 'unchanged', ...own, version: null }, tried, until))
     if (!pdf || !(await docs.ownDocument(accountId, run.id))) return result
@@ -413,6 +415,34 @@ export function createReplies({ platform, records, work, sender, steps, channels
     return { files: [...othersOf(run, taken.results), made.file], note: '', renamed: replaced(taken.results, working).map(from => [from, made.file.name]), checks: first.checks, made: made.made }
   }
 
+  async function brokenPdfs(accountId: AccountId, run: RunView, until: number): Promise<RunView['files']> {
+    const limit = AbortSignal.timeout(Math.max(0, Math.ceil(until - performance.now())))
+    const read = await Promise.all(run.files.filter(isPdf).map(async file => ({ file, text: (await stored.meta(accountId, file.fileId as FileId, { until: limit }))?.text })))
+    return read.flatMap(({ file, text }) => (text?.status === 'failed' && text.damaged ? [file] : []))
+  }
+
+  async function ownFile(accountId: AccountId, run: RunView, result: Result, tried: Tried, until: number): Promise<Result> {
+    const own = await docs.ownDocument(accountId, run.id)
+    const saved = own && (await exported(accountId, run, { document: own.document, version: null }, tried, until))
+    if (!saved || !(await docs.ownDocument(accountId, run.id))) return result
+    return 'note' in saved ? { ...result, note: result.note + saved.note } : { ...result, files: [...result.files, saved.file], made: saved.made }
+  }
+
+  async function filesToSend(accountId: AccountId, run: RunView, tried: Tried): Promise<Result | null> {
+    const until = docs.messageDeadline()
+    const broken = await brokenPdfs(accountId, run, until)
+    const others = broken.length ? { ...run, files: run.files.filter(file => !broken.includes(file)) } : run
+    const isDone = run.state === 'done'
+    let made = await resultFiles(accountId, others, tried, until)
+    if (broken.length && isDone && made?.changedNothing) made = await ownFile(accountId, others, made, tried, until)
+    if (isDone) made = await withPdf(accountId, others, made, tried, until)
+    if (!broken.length) return made
+    const result = made ?? { files: others.files.map(fileOf), note: '', renamed: [] }
+    const instead = result.made && !result.further?.length && !result.onlyWith ? { fileId: result.made.fileId, text: PDF_LINES.instead[result.made.kind] } : null
+    const rest = instead?.text ?? PDF_LINES.notAttached(broken.length === 1, isDone && (await work.issueOf(accountId, run)) !== null)
+    return { ...result, note: `\n\n${PDF_LINES.cantOpen(namesInSentence(broken.map(file => fileOf(file).name)), rest)}${result.note}`, ...(instead && { onlyWith: instead }) }
+  }
+
   async function threads(accountId: AccountId, workItemId: string, asking: string[]): Promise<Array<Thread<unknown> & { confirmsEveryMessage: boolean; chats: boolean; repliesByMessage: boolean }>> {
     const row = await readThread(db, accountId, workItemId)
     if (!row) return []
@@ -471,13 +501,8 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const to = (await threads(accountId, workItemId, asking)).filter(t => !(isListed && t.chats))
     if (!to.length) return
     const isHidden = async () => (await isDeleted()) || (await isPrivate(accountId, workItemId)) || (await work.closedRuns(accountId, [runId])).size > 0
-    const filesOf = async () => {
-      const until = docs.messageDeadline()
-      const made = await resultFiles(accountId, run, tried, until)
-      return run.state === 'done' ? withPdf(accountId, run, made, tried, until) : made
-    }
     const read = async () => ({
-      files: run.state === 'done' || run.unchecked ? await filesOf() : null,
+      files: run.state === 'done' || run.unchecked ? await filesToSend(accountId, run, tried) : null,
       above: (run.state === 'waiting_input' && await work.textAbove(accountId, run.id)) || '',
     })
     let own: Awaited<ReturnType<typeof read>> | null = null
@@ -503,7 +528,7 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const [t] = await threads(n.accountId, n.workItemId, from.rows.map(r => r.channel))
     if (!t) return
     const key = keyOfNotice(n)
-    const asNew = n.joined === 'newest' ? ' To make this a new task instead, send /new and your request.' : ''
+    const asNew = n.joined === 'newest' ? ' To make this a new issue instead, send /new and your request.' : ''
     if (n.isPrivate || (await isPrivate(n.accountId, n.workItemId))) {
       const saved = n.repeat ? 'You already sent this.' : 'Your message is saved, and Legan has not started on it.'
       const text = n.runId ? 'Work on one of your issues has started. Open Legan to see it.' : `${saved} Its issue is private. Share the issue with Legan first, then ${n.refused ? 'send your message again' : n.bare ? 'reply to this message' : 'write again'} to go on.${asNew}`
@@ -518,6 +543,9 @@ export function createReplies({ platform, records, work, sender, steps, channels
     const said = from.rows.flatMap(row => row.notes)
     const notes = said.length && !n.late ? `\n\n${said.join('\n')}` : ''
     const instead = asNew || (n.instead && !(await isPrivate(n.accountId, n.instead)) ? ` To add this to ${n.instead} instead, reply to my last message about ${n.instead}.` : '')
+    const again = n.again && run ? await work.get(n.accountId, n.again as RunView['id']) : null
+    const lost = again?.chosen.filter(id => !run?.chosen.includes(id)).length ?? 0
+    const without = lost ? ` This time I can’t change the document${lost > 1 ? 's' : ''} from before.` : ''
     let text: string | null = null
     if (n.repeat) {
       text = `You already sent this. It is ${item}.`
@@ -529,15 +557,17 @@ export function createReplies({ platform, records, work, sender, steps, channels
       text = askWhatToDo(item, n.created) + (open ? orUseATool(docs.toolsFor(n.came ?? [])) : '') + notes
     } else if (n.busy) {
       const blocking = n.blockedBy ? await work.get(n.accountId, n.blockedBy as RunView['id']) : null
-      if (isEnded((await records.issue(n.accountId, n.workItemId))?.status)) text = `Your message is saved on ${item}, which was closed as cancelled or a duplicate. When its current work finishes, reply again and Legan will act on it.${instead}${notes}`
+      if (isEnded((await records.issue(n.accountId, n.workItemId))?.status)) text = `Your message is saved on ${item}, which was closed as canceled or a duplicate. When its current work finishes, reply again and Legan will act on it.${instead}${notes}`
       else text = blocking?.state === 'queued'
         ? `Your message is saved on ${item}, which has not started yet. Legan starts on it when the current request is done.${instead}${notes}`
         : `Legan is still working on ${item}. Your message is saved on it, and Legan starts on it when the current work finishes.${instead}${notes}`
+    } else if (again && run && !line && (run.state === 'queued' || run.state === 'running')) {
+      text = `I’m working on ${n.workItemId} again.${without}${notes}`
     } else if (t.confirmsEveryMessage) {
-      if (line) text = `Got it. ${n.created ? `This is a new task, ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${instead}${notes}`
-      else text = `${n.created ? `Got it. This is a new task, ${item}, and Legan is working on it.` : `Got it. Added to ${item}.`}${instead}${notes}`
-    } else if (told || notes) {
-      text = `${n.created ? `Legan saved your request as work item ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${notes}`
+      if (line) text = `Got it. ${n.created ? `This is a new issue, ${item}.` : `Added to ${item}.`}${told ? ` ${told}` : ''}${without}${instead}${notes}`
+      else text = `${n.created ? `Got it. This is a new issue, ${item}, and Legan is working on it.` : `Got it. Added to ${item}.`}${instead}${notes}`
+    } else if (told || without || notes) {
+      text = `${n.created ? `Legan saved your request as ${item}.` : `Legan added your message to ${item}.`}${told ? ` ${told}` : ''}${without}${notes}`
     }
     if (!text) return
     const result = await sender.send(key, t, { text: text + open, files: [], ...(n.bare && !n.quiet && !n.created && !n.refused && { askingAbout: n.inboundId }) }, 'legan', n.inboundId)

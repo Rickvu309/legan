@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkEvidence, scanText } from './evidence-check.mjs'
 import { startEvidence } from './evidence.mjs'
-import { newestRun, redact, stackStory, tail } from './stack-story.mjs'
+import { newestRun, redact, stackStory, tail, whyNotUp } from './stack-story.mjs'
 
 const scratch = mkdtempSync(join(tmpdir(), 'legan-stack-story-test-'))
 test.after(() => rmSync(scratch, { recursive: true, force: true }))
@@ -159,4 +159,12 @@ test('a passing drive writes no stack story', async () => {
     ctl.close()
     rmSync(join(scratchRoot, run), { recursive: true, force: true })
   }
+})
+
+test('a stack that does not come up says the last lines of its server, without secrets', () => {
+  const work = mkdtempSync(join(scratch, 'not-up-'))
+  const error = new Error('the server exited with 1; see server.log in the work folder')
+  assert.equal(whyNotUp(work, error), error.message)
+  writeFileSync(join(work, 'server.log'), 'Error: listen EADDRINUSE: address already in use 127.0.0.1:20001\nauthorization: Bearer abc.def\n')
+  assert.equal(whyNotUp(work, error), `${error.message}\nlast lines of server.log:\n  Error: listen EADDRINUSE: address already in use 127.0.0.1:20001\n  authorization: Bearer [hidden]`)
 })

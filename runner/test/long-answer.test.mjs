@@ -194,6 +194,14 @@ test('a very large result fits, whatever it is made of, and keeps every check, i
   }
 })
 
+test('a list of files that is cut keeps a renamed file that decides, whichever of its names does', () => {
+  const file = (path, from) => ({ path, change: 'renamed', from, added: 0, removed: 0 })
+  const kept = [file('check.sh', 'test/old.sh'), file('npmrc.txt', '.npmrc'), file('old/pom.txt', 'pom.xml')]
+  const cut = listsWithin({ files: [...Array.from({ length: 5000 }, (_, i) => changedFile(`${LONG_NAME}${i}.js`)), ...kept], patchTruncated: false, touched: [{ path: 'check.sh', how: 'decides' }], packages: { changed: ['pom.xml'] } })
+  assert.ok(cut.left.files > 0)
+  assert.deepEqual(cut.files.filter(({ from }) => from), kept)
+})
+
 test('the lists are shortened one after another, and only as far as needed', () => {
   const event = veryLarge({ letter: 'ế', text: '' })
   const lengths = ({ evidence: { files, touched, fits, packages, checks }, said }) => [files.length, touched.length, fits.files.length, packages.changed.length, bytes(said), bytes(checks)]

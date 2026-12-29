@@ -3,13 +3,14 @@ import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.t
 import { getState, useStore } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
-import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, knowsAgent } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog, setIn } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { namesApart, readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { accountRefusal, accountView, noAccountView } from '../../lib/accounts/accountStates.ts'
+import { agentsShown, notHereYet } from './computerFacts.ts'
 import { OwnSources } from './ownSources.tsx'
 import './computer.css'
 
@@ -50,10 +51,11 @@ export function useAccountChoice() {
 
   const disconnect = async ({ computer, account }: { computer: Computer; account: AgentAccount }) => {
     const { label } = AGENTS[account.agent]
+    const isNamed = knowsAgent(account.agent)
     const stored = storedOf(account.id)
     const done = await confirmDialog({
-      title: `Disconnect ${label} on ${namesApart(getState().computers ?? []).get(computer.id) ?? computer.name}?`, tone: 'danger', confirm: 'Disconnect account',
-      body: `Work that uses this account stops, and Legan starts nothing new with it. ${label} stays signed in on the computer.`,
+      title: `Disconnect ${isNamed ? label : 'this account'} on ${namesApart(getState().computers ?? []).get(computer.id) ?? computer.name}?`, tone: 'danger', confirm: 'Disconnect account',
+      body: `Work that uses this account stops, and Legan starts nothing new with it. ${isNamed ? label : 'The agent'} stays signed in on the computer.`,
       onConfirm: async () => {
         try {
           await api().machines.disconnectAccount(computer.id, account.id)
@@ -105,7 +107,7 @@ function NoSignInNeeded({ computer, through }: { computer: Computer; through: Ac
 
 function NoAccount({ computer }: { computer: Computer }) {
   const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id })
-  const { line, agents } = noAccountView(computer, AGENT_IDS)
+  const { line, agents } = noAccountView(computer, agentsShown(computer))
   if (through) return <NoSignInNeeded computer={computer} through={through} />
   return (
     <SettingsRow className="pc-row pc-account" data-part="account" icon={<Icon name="bot" size={16} />} label="No account found"
@@ -135,12 +137,12 @@ export function ComputerAccounts({ computer }: DetailProps) {
   const own = accounts?.filter(a => a.machine === computer.id) ?? []
   return (
     <>
-      <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. The sign-in stays on this computer.">
+      <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. Legan doesn’t send the sign-in to its server.">
         {own.length > 0 && <AllOn accounts={accounts!} />}
         <SettingsCard flush>
           {own.length === 0
             ? <NoAccount computer={computer} />
-            : AGENT_IDS.map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
+            : AGENT_IDS.filter(id => agentsShown(computer).includes(id) || (own.some(a => a.agent === id) && !notHereYet(computer, id))).map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
         </SettingsCard>
       </DetailSection>
       <OwnSources computer={computer} />

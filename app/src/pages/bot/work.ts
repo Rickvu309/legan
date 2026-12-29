@@ -22,7 +22,7 @@ const SESSION_STATE: Record<ReturnType<typeof sessionState>, WorkState> = {
 }
 
 export const nowRows = (needs: readonly Need[]): Work[] => needs
-  .map(({ id, title, reason, step, path }): Work => ({ id, title, state: reason === 'working' && step === 'Starting' ? 'Queued' : NEED_STATE[reason], to: path }))
+  .map(({ id, title, reason, step, path }): Work => ({ id, title, state: reason === 'working' && step === 'Starting' ? 'Queued' : NEED_STATE[reason] ?? 'Needs you', to: path }))
   .sort((a, b) => ORDER.indexOf(a.state!) - ORDER.indexOf(b.state!))
 
 type CardIssue = Pick<Issue, 'id' | 'title' | 'status'>

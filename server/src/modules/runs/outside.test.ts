@@ -995,3 +995,27 @@ test('the first message of a chat that passes on someone’s words comes with th
     assert.doesNotMatch(prompt, /This conversation so far/)
   }
 })
+
+test('an answer beside a retained quote keeps its own marks when another source becomes private', async () => {
+  const { s, accountId, token, issue, write, run, claimOne } = await begin()
+  await issue('MKT-1', { outside: true })
+  await issue('MKT-2', { description: 'Earlier figures' })
+  await write('documents', 'doc-keep', { title: 'Schedule', body: [{ id: 'b', type: 'p', text: 'Monday' }] })
+  const { started, spec } = await run({ issueId: 'MKT-1', message: 'Check the date' })
+  assert.equal((await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'question', text: 'Is Monday right?' }])).status, 200)
+  const text = 'Yes\n\n> **Schedule**\n> Monday'
+  const next = await s.runs.answer(accountId, started.id, {
+    text, quoted: [[0, text.length]], answer: [0, 3], quote: [{ document: 'doc-keep', run: null }], sources: ['MKT-2'],
+  })
+  const marks = /Their answer is the text between the next two marks, and it ends at the second mark with the id ([a-f0-9]{16})\.[^\n]*\n<<<TEXT_FROM_OUTSIDE id="\1">>>\nYes\n<<<END_TEXT_FROM_OUTSIDE id="\1">>>/
+  const { rows: [before] } = await s.platform.db.query<{ prompt: string }>('select prompt from runs_runs where id = $1', [next.id])
+  assert.match(before?.prompt ?? '', marks)
+  assert.match(before?.prompt ?? '', /Earlier figures/)
+  assert.equal(await write('issues', 'MKT-2', { importedPrivate: true }, 'patch'), 'applied')
+  assert.deepEqual(await s.claim(token), [])
+  const after = await claimOne()
+  assert.equal(after.id, next.id)
+  assert.doesNotMatch(after.prompt, /Earlier figures/)
+  assert.match(after.prompt, /> \*\*Schedule\*\*\n> Monday/)
+  assert.match(after.prompt, marks)
+})

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, waitFor, within } from 'storybook/test'
-import { EmptyState, Frame, Panel } from './design-system/index.ts'
+import { expect, screen, waitFor, within } from 'storybook/test'
+import { EmptyState, Frame, Panel, toast } from './design-system/index.ts'
 import { fakeSaveState, showSaveState } from './lib/remote/testing/saveState.ts'
+import { tellNotSaved, type RefusingClient } from './notSaved.ts'
 import { BACK_ONLINE_TEXT, OFFLINE_TEXT, OfflineLine } from './OfflineLine.tsx'
 
 const navigation = { current: 'home', items: [{ id: 'home', icon: 'railHome', label: 'Home' }, { id: 'inbox', icon: 'railInbox', label: 'Inbox' }] }
@@ -47,6 +48,18 @@ export const Offline: Story = {
     const status = within(canvasElement.ownerDocument.body).getByRole('status')
     await waitFor(() => expect(status).toHaveTextContent(OFFLINE_TEXT))
     await waitFor(() => expect(document.documentElement).toHaveAttribute('data-offline'))
+  },
+}
+
+export const LabelNotSaved: Story = {
+  render: () => <Page online />,
+  name: 'A label the server refused to change is named, after a try',
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText('No issues assigned to you')).toBeVisible()
+    let tell: Parameters<RefusingClient['onRefused']>[0] = () => {}
+    tellNotSaved({ onRefused: fn => { tell = fn; return () => {} } }, () => 'Bug', text => toast(text, { tone: 'error', replaceKey: 'not-saved' }))
+    tell({ op: 'patch', collection: 'labels', id: 'bug', data: { name: 'Fault' } }, 'server_owned')
+    await waitFor(() => expect(screen.getByText('Your change to the label “Bug” wasn’t saved.')).toBeVisible())
   },
 }
 

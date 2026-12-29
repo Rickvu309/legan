@@ -12,6 +12,7 @@
     "page": "your-computer/what-runs-where",
     "says": {
       "agents": "Which agents are installed",
+      "agentsHeld": "Which agents are installed",
       "looked": "when the runner last checked them",
       "running": "which jobs are running",
       "stopping": "which of them it was told to stop",
@@ -500,6 +501,7 @@
     "page": "your-computer/what-runs-where",
     "says": {
       "commit": "The commit they ran on",
+      "branch": "the name of its branch when you try the checks with no build",
       "install": "For the install command, its result and, if it failed, the end of what it printed",
       "checks": "each check with its command, result and log"
     }

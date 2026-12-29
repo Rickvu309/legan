@@ -4,15 +4,16 @@ import { Button, Icon } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
+import { SpecMark, StageMark, stageOf, useOrderWords } from '../kit/marks.tsx'
 import { RefRow } from '../kit/RecordPage.tsx'
 import { useShortList } from '../kit/ShortList.tsx'
 import { setThemeStatus } from './actions.ts'
 import type { Chain, Step } from './progress.ts'
 
 export function OrderRow({ order }: { order: WorkOrder }) {
+  const orderWords = useOrderWords()
   const latest = useStore(s => s.workAttempts)?.find(attempt => attempt.id === order.latestAttempt)?.state
-  return <RefRow kind="workOrder" record={order} mark={<StageMark stage={order.stage} latestAttempt={latest} />} end={stageOf(order.stage, latest).words} />
+  return <RefRow kind="workOrder" record={order} mark={<StageMark stage={order.stage} latestAttempt={latest} />} end={orderWords(order, stageOf(order.stage, latest).words)} />
 }
 
 const MOST_ORDERS = 5
@@ -53,8 +54,9 @@ export function StepCell({ step }: { step: Step }): ReactNode {
 }
 
 function OrdersCell({ order, short }: { order: WorkOrder; short: string | null }) {
+  const orderWords = useOrderWords()
   const latest = useStore(s => s.workAttempts)?.find(attempt => attempt.id === order.latestAttempt)?.state
-  return <Cell mark={<StageMark stage={order.stage} latestAttempt={latest} />}>{short ?? `${order.key} ${stageOf(order.stage, latest).words}`}</Cell>
+  return <Cell mark={<StageMark stage={order.stage} latestAttempt={latest} />}>{short ?? `${order.key} ${orderWords(order, stageOf(order.stage, latest).words)}`}</Cell>
 }
 
 const Cell = ({ mark, children }: { mark: ReactNode; children: ReactNode }) => <span className="fb-inline">{mark}<span className="fb-cut">{children}</span></span>

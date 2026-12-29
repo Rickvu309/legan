@@ -39,7 +39,7 @@ const groupOf = (day: string, stamp: number, now = Date.now()) => stamp ? dayGro
   : day === TODAY_SHORT ? 'Today' : day.slice(0, 3) === TODAY_SHORT.slice(0, 3) ? 'This month' : 'Earlier'
 export const dateGroup = (doc: Dated, now = Date.now()) => groupOf(updatedDay(doc), editStamp(doc), now)
 
-const writtenAt = (doc: Dated, real: boolean) => Math.max(doc.touched || 0, real ? parsed(doc.updatedAt) : 0)
+export const writtenAt = (doc: Dated, real: boolean) => Math.max(doc.touched || 0, real ? parsed(doc.updatedAt) : 0)
 export const activityStamp = (doc: Dated, real = realClock()) => Math.max(doc.viewed || 0, writtenAt(doc, real))
 export const viewedLast = (doc: Dated, real = realClock()) => (doc.viewed || 0) > writtenAt(doc, real)
 export const recentGroup = (doc: Dated, now = Date.now()) => groupOf(updatedDay(doc), activityStamp(doc), now)

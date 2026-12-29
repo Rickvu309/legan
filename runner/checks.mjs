@@ -71,8 +71,14 @@ export async function capture(command, limits) {
   return { ok: code === 0 && !left && !timedOut && size <= MOST_BYTES, timedOut, stdout, stderr: error ?? (left ? 'Something it started could not be ended.' : size > MOST_BYTES ? '' : stderr) }
 }
 
+export function saveLog(log, text) {
+  if (log === null) return
+  if (typeof log === 'function') log(text)
+  else writeFileSync(log, text, { mode: 0o600 })
+}
+
 export async function runCheck(command, { log, timeout, signal, clean, secrets = [], onKept, receipts }) {
-  const output = record(secrets)
+  const output = log === null ? { add() {}, text: () => '' } : record(secrets)
   const { code, ms, left, error, timedOut } = await ran(command, { timeout, signal, onKept, receipts }, ({ child }) => {
     child.stdout.on('data', output.add)
     child.stderr.on('data', output.add)
@@ -81,7 +87,7 @@ export async function runCheck(command, { log, timeout, signal, clean, secrets =
   const text = output.text()
   let unsaved = null
   try {
-    writeFileSync(log, clean(text + note), { mode: 0o600 })
+    saveLog(log, clean(text + note))
   } catch (error) {
     unsaved = error.code ?? error.name
   }

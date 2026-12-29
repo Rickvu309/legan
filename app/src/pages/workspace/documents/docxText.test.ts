@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
-import { filePages } from './documentPages.ts'
+import { documentContent, filePages } from './documentPages.ts'
 import type { Block } from '../../../../../shared/index.ts'
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
@@ -32,4 +32,25 @@ test('a report with no address and no other project name has no opening block', 
 
 test('a first heading that repeats the title is printed once', () => {
   assert.deepEqual(pages([{ id: 'a', type: 'h', text: 'báo cáo quý i ' }, p('b', 'Doanh thu tăng.')]).map(b => b.text), ['Báo cáo quý I', 'Doanh thu tăng.'])
+})
+
+test('a chart’s numbers on a printed page and in a Word file follow the language of the whole document, and nothing else changes', () => {
+  const rows = [['', 'Bản 1.5'], ['1.2', '-2.75'], ['2.4', ''], ['3.6', '1250000.5']]
+  const report = (title: string, text: string) => ({ title, body: [p('a', text), { id: 'b', type: 'table', chartKind: 'line', rows }, { id: 'c', type: 'table', rows }] as Block[] })
+  const tables = (blocks: readonly object[]) => blocks.flatMap(b => ('rows' in b ? [b.rows] : []))
+  const inVietnamese = [['', 'Bản 1.5'], ['1.2', '-2,75'], ['2.4', ''], ['3.6', '1250000,5']]
+  const cases: [string, string, string[][]][] = [
+    ['Báo cáo doanh thu', 'Doanh thu của công ty tăng.', inVietnamese],
+    ['Revenue report', 'The revenue of the company went up.', rows],
+    ['2026', 'To: the board of directors', rows],
+  ]
+  for (const [title, text, chart] of cases) {
+    const doc = report(title, text)
+    const before = structuredClone(doc)
+    const printed = filePages(doc as Parameters<typeof filePages>[0], state, null).blocks
+    assert.deepEqual(tables(printed), [chart, rows], `${title}, printed`)
+    assert.deepEqual(printed.flatMap(b => (b.type === 'table' ? [b.cells.map(row => row.map(runs => runs.map(run => run.text).join('')))] : [])), [chart, rows], `${title}, drawn cells`)
+    assert.deepEqual(tables(documentContent(doc, state).blocks), [chart, rows], `${title}, Word`)
+    assert.deepEqual(doc, before)
+  }
 })

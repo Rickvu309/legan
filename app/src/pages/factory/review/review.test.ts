@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Blueprint, ReviewGap, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentId, Blueprint, ReviewGap, SpecProposal, SpecRevision, WorkOrder } from '../../../../../shared/index.ts'
 import { EMPTY, finished, readDraft, typedInto, verdictsOf, writeDraft, type SpecChange } from './draft.ts'
 import { gapsOf } from '../gaps.ts'
 import { besideFile, isNew, unexplained } from './said.ts'
 import { moveOf, nextRevision, nextStepOf } from './nextSteps.ts'
-import { barShort, evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
+import { barShort, builtBy, evidenceShort, gapWords, plainText, ranked, resultOf, sinceOf, tookText, verdictShort } from './words.ts'
 
 const c = (id: string, text = id) => ({ id, text })
 
@@ -164,4 +164,8 @@ test('changes that are whole are no gap when only the list of files was cut', ()
   assert.deepEqual(gaps(whole), [])
   assert.deepEqual([gaps(whole, false), gaps({ left: { files: 9 } }), gaps({})], [[{ kind: 'changes' }], [{ kind: 'changes' }], [{ kind: 'changes' }]])
   assert.deepEqual(gaps({ ...whole, left: { files: 9, unseen: 2 }, unread: { files: ['a.test.js'], more: 1 } }), [{ kind: 'unseen', files: [], more: 2 }, { kind: 'unread_tests', files: ['a.test.js'], more: 1 }])
+})
+
+test('a review says which agent built the change, also one the page doesn’t know', () => {
+  assert.deepEqual((['claude', 'codex', 'quill', 'constructor'] as AgentId[]).map(builtBy), ['Built by Claude Code', 'Built by Codex', 'Built by an agent', 'Built by an agent'])
 })

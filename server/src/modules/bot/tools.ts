@@ -82,7 +82,7 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
       input: z.strictObject({ messages: asking, change }),
       use: given => noted(turn, null, given.messages, given.change),
     }),
-    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words. Use it only for what that item is already about, or to answer a question from that item. A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar.', {
+    tool('continue_work', 'Add the person’s own messages to an open item, so that work on it goes on. Legan copies their words. Use it only for what that item is already about, or to answer a question from that item. If they name the item and no document, give change "none" and look for no document: the work starts with what the item has. A yes to a proposal about another document or matter is new work: call start_work, even if this item waits for an answer or asked for something similar.', {
       reads: false,
       input: z.strictObject({ item: workId.describe('The id of the item, for example ISS-1.'), messages: asking, change }),
       use: given => noted(turn, given.item, given.messages, given.change),

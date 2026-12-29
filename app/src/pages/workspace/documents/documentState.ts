@@ -1,9 +1,10 @@
 import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
-import { availableTeam } from '../../../lib/teamState.ts'
+import { availableTeam, withoutPlace } from '../../../lib/teamState.ts'
 import { dateGroup, dates, recentGroup, recentlyEdited } from './documentDates.ts'
 
+export { writtenAt } from './documentDates.ts'
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
 
 type Reader = Pick<AppState['session'], 'me' | 'alone'>
@@ -89,13 +90,19 @@ export const linkedDocument = <D extends Titled>(documents: readonly D[], link: 
 
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 
-export type LocationChange = Partial<Doc> | ((doc: Pick<Doc, 'access'>) => Partial<Doc>)
+type Moved = Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team' | 'access' | 'movedAt'>
 
-export const toPrivate = ({ access }: Pick<Doc, 'access'>): Partial<Doc> => ({ team: undefined, project: undefined, visibility: 'Restricted', draft: !access })
+export type LocationChange = Partial<Doc> | ((doc: Moved) => Partial<Doc>)
 
-export function documentLocationChange(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team' | 'access'>, change: LocationChange, projects: readonly TeamProject[]): Partial<Doc> {
-  const changes = typeof change === 'function' ? change(doc) : change
-  const next = { ...doc, ...changes }
+export const toPrivate = (doc: Moved): Partial<Doc> => ({ ...withoutPlace(doc), draft: !doc.access })
+
+export const withoutProject = (doc: Moved): Partial<Doc> => (doc.project ? withoutPlace(doc) : {})
+
+export function documentLocationChange(doc: Moved, change: LocationChange, projects: readonly TeamProject[]): Partial<Doc> {
+  const asked = typeof change === 'function' ? change(doc) : change
+  const next = { ...doc, ...asked }
+  const isNamed = doc.project && !next.project && (next.team || next.visibility === 'Workspace')
+  const changes = isNamed ? { ...asked, movedAt: Math.max(Date.now(), (doc.movedAt ?? 0) + 1) } : asked
   if (doc.pinnedToTeam && (!canLinkFromHome(next) || doc.pinnedToTeam !== documentTeam(next, projects))) {
     return { ...changes, pinnedToTeam: null }
   }
@@ -148,14 +155,17 @@ export function documentsForTab({ documents, library, projects, session, place =
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
 }
 
-type Grouping = { tab: string; group: string; projects: readonly TeamProject[]; teams: readonly Pick<Team, 'id'>[] }
+type Grouping = { tab: string; group: string; projects: readonly TeamProject[]; teams: readonly Pick<Team, 'id'>[]; today: number }
 
-export function documentSections(sorted: Listed[], { tab, group, projects, teams }: Grouping) {
+export function documentSections(sorted: Listed[], { tab, group, projects, teams, today }: Grouping) {
   const sections = (order: string[], key: (doc: Listed) => string | undefined) => {
     const groups = Map.groupBy(sorted, doc => key(doc))
     return order.map(id => ({ id, items: groups.get(id) ?? [] })).filter(s => s.items.length)
   }
-  if (group === 'date') return sections(dates, tab === 'recent' ? recentGroup : dateGroup)
+  if (group === 'date') {
+    const groupOf = tab === 'recent' ? recentGroup : dateGroup
+    return sections(dates, doc => groupOf(doc, today))
+  }
   if (group === 'library') return sections(['Project files', 'Writing samples', 'Templates'], doc => doc.libGroup)
   if (group === 'location') {
     const teamOf = teamsForDocuments(sorted, projects)

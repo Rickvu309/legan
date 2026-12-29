@@ -1,4 +1,4 @@
-import type { Team } from '../../../shared/index.ts'
+import type { Doc, Team } from '../../../shared/index.ts'
 import { available } from './available.ts'
 import type { AppState } from './store.ts'
 
@@ -13,3 +13,5 @@ export function canInvite(state: Pick<AppState, 'people' | 'session' | 'settings
   const me = state.people.find(p => p.id === state.session.me)
   return me?.role === 'Admin' || (state.settings.security.invite === 'Members' && me?.role === 'Member')
 }
+
+export const withoutPlace = ({ visibility, pinnedToTeam }: Pick<Doc, 'visibility' | 'pinnedToTeam'>) => ({ project: undefined, team: undefined, visibility: visibility === 'Only you' ? visibility : 'Restricted', ...(pinnedToTeam && { pinnedToTeam: null }) })

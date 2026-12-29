@@ -1,4 +1,4 @@
-import { quotedFrom, type QuotedFrom } from './followUpInput.ts'
+import { picked, type Picks, quotedFrom, type QuotedFrom } from './followUpInput.ts'
 import type { Touched } from './pick.ts'
 import type { AgentId } from '../../../../shared/index.ts'
 
@@ -6,7 +6,7 @@ type DocumentKind = 'document' | 'blank' | 'deck' | 'template'
 type Context = { issue?: string | null; document?: string | null; documentKind?: DocumentKind; project?: string | null }
 type Suggestion = { icon: string; label: string; prompt: string }
 type PanelFile = { fileId?: string | null }
-type PanelWork<F> = {
+type PanelWork<F> = Picks & {
   prompt: string
   quote?: QuotedFrom | null | undefined
   issue?: string | null
@@ -69,7 +69,8 @@ export const suggestionsFor = (context: Context): readonly Suggestion[] => {
   return (kind === null ? undefined : SUGGESTIONS[kind]) ?? []
 }
 
-export function panelWork<F extends PanelFile>({ prompt, quote, issue = null, document = null, project = null, sources = [], files = [], agent, model = null, touched = null, factory = null }: PanelWork<F>) {
+export function panelWork<F extends PanelFile>({ prompt, quote, issue = null, document = null, project = null, sources = [], addedByHand, files = [], agent, model = null, touched = null, factory = null }: PanelWork<F>) {
+  const ids = [...new Set(sources.filter((id): id is string => !!id && id !== document && id !== issue))]
   return {
     prompt,
     ...quotedFrom(quote),
@@ -79,7 +80,7 @@ export function panelWork<F extends PanelFile>({ prompt, quote, issue = null, do
     issue: issue ?? null,
     project: project ?? null,
     document: document ?? null,
-    sources: [...new Set(sources.filter((id): id is string => !!id && id !== document && id !== issue))],
+    sources: ids, ...picked(ids, addedByHand),
     files: (files ?? []).filter((f): f is F & { fileId: string } => !!f?.fileId),
   }
 }

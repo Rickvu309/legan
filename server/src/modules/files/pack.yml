@@ -5,7 +5,9 @@ dependencies:
   - server/src/platform/ownProcess
   - server/src/platform/turns
   - server/src/modules/identity
-public: [index.ts]
+public:
+  runtime: [index.ts]
+  testing: [testing/pdfs.ts, testing/queries.ts]
 enforce_public_types: true
 max_public_names: 10
 owns_tables: [files_files]

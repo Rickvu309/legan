@@ -569,6 +569,189 @@ test('after start, every request the page makes names the account it was opened 
   before.stop()
 })
 
+test('from the first request on, the page tells the server which agents it knows, with uploads and on the live stream too', async () => {
+  fresh()
+  const server = backend()
+  const heard: [string, string | null][] = []
+  const hears = (send: (url: string, init: RequestInit) => Promise<SyncResponse>) => (url: string, init: RequestInit = {}) => {
+    heard.push([url, new Headers(init.headers).get('x-legan-agents')])
+    return send(url, init)
+  }
+  const page = clientOf(await startRemote({ fetch: hears(server.fetch), EventSource: server.EventSource, leave: () => {} }))
+  update(s => ({ projects: [...s.projects, { id: 'p-agents', name: 'Agents' } as Project] }))
+  await becomes(() => heard.some(([url]) => url === '/api/sync/mutations'), true)
+  const browserFetch = globalThis.fetch
+  globalThis.fetch = hears(async () => response(200, { computers: [] })) as unknown as typeof globalThis.fetch
+  const before = uploads.length
+  try {
+    await api().machines.list()
+    await api().files.upload(new Blob(['x']), { name: 'x.txt' })
+  } finally {
+    globalThis.fetch = browserFetch
+    page.stop()
+  }
+  assert.deepEqual([...new Set(heard.map(([url]) => url))].sort(), ['/api/auth/session', '/api/machines', '/api/sync/mutations', '/api/sync/snapshot'])
+  assert.deepEqual([...new Set(heard.map(([, agents]) => agents))], ['claude,codex,grok'])
+  assert.deepEqual(uploads.slice(before).map(xhr => xhr.headers['x-legan-agents']), ['claude,codex,grok'])
+  assert.match(server.sources[0]!.url, /^\/api\/sync\/stream\?after=0&closed=&agents=claude%2Ccodex%2Cgrok&account=acct_1$/)
+})
+
+const COPY = { seq: 7, records: [], numbers: {} }
+
+async function opensWith(kept: object, rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, ...kept }], ['acct_1', { ...COPY, ...kept }]]), { fails = 0, seq = 7, closed = [], meanwhile }: { fails?: number; seq?: number; closed?: string[]; meanwhile?: () => void } = {}) {
+  fresh()
+  const server = backend()
+  const listeners: [string, (event: { data: string }) => void][] = []
+  const serves = { closed }
+  const written = Promise.withResolvers<void>()
+  if (!meanwhile) written.resolve()
+  class Live extends server.EventSource! {
+    override addEventListener(name: string, listener: (event: { data: string }) => void) {
+      listeners.push([name, listener])
+    }
+  }
+  const asked: (string | null)[][] = []
+  const named: (string | null)[] = []
+  const seen: { live: number; projects: string[] }[] = []
+  const page = clientOf(await startRemote({
+    fetch: async (url: string, init: RequestInit = {}) => {
+      if (url.endsWith('/auth/session')) await written.promise
+      if (!url.endsWith('/sync/snapshot')) return server.fetch(url, init)
+      const headers = new Headers(init.headers)
+      const same = headers.get('if-none-match') === `W/"${seq}"` && headers.get('x-legan-copy-agents') === headers.get('x-legan-agents') && (headers.get('x-legan-copy-closed') ?? '') === serves.closed.join()
+      named.push(headers.get('x-legan-copy-closed'))
+      asked.push([headers.get('if-none-match'), headers.get('x-legan-copy-agents')])
+      seen.push({ live: server.sources.length, projects: getState().projects.map(({ id }) => id).filter(id => id === 'p-old-copy') })
+      if (asked.length <= fails) throw new Error('offline')
+      meanwhile?.()
+      written.resolve()
+      return same ? response(304) : response(200, { ...COPY, seq, ...(serves.closed.length && { closed: serves.closed }) })
+    },
+    EventSource: Live, indexedDB: memoryDatabase(rows), leave: () => {},
+  }))
+  const says = (event: string, data: object = {}) => { for (const [name, listener] of [...listeners]) if (name === event) listener({ data: JSON.stringify(data) }) }
+  const changes = (change: object) => says('change', change)
+  const streams = () => server.sources.map(({ url }) => new URL(url, 'https://legan.test').searchParams.get('closed'))
+  return { asked, named, seen, rows, server, serves, page, changes, says, streams }
+}
+
+test('a normal start asks with the number of its copy and the agents it was made with, and loads nothing again', async () => {
+  const { asked, server, page } = await opensWith({ agents: 'claude,codex,grok' })
+  await becomes(() => server.sources.length, 1)
+  page.stop()
+  assert.deepEqual(asked, [['W/"7"', 'claude,codex,grok']])
+})
+
+test('a copy made with another list of agents, or with none, costs one full load, and the next start is a normal one', async () => {
+  for (const kept of [{ agents: 'claude' }, { agents: 'claude,codex' }, { agents: 'claude,codex,grok,quill' }, {}]) {
+    const { asked, rows, server, page } = await opensWith(kept)
+    await becomes(() => server.sources.length, 1)
+    assert.deepEqual(asked, [[null, null]])
+    await becomes(() => (rows.get('acct_1') as { agents?: string }).agents, 'claude,codex,grok')
+    page.stop()
+    const next = await opensWith({}, rows)
+    await becomes(() => next.server.sources.length, 1)
+    next.page.stop()
+    assert.deepEqual(next.asked, [['W/"7"', 'claude,codex,grok']])
+  }
+})
+
+test('a copy that moved on with live changes is asked for by its new number, and the next start loads nothing again', async () => {
+  const { rows, server, page, changes } = await opensWith({ agents: 'claude,codex,grok' })
+  await becomes(() => server.sources.length, 1)
+  changes({ seq: 8, collection: 'projects', id: 'p-live', op: 'put', data: { id: 'p-live', name: 'Live' }, rev: 1, deleted: false })
+  await becomes(() => rows.get('\u0000last'), { seq: 8, agents: 'claude,codex,grok' })
+  page.stop()
+  const next = await opensWith({}, rows, { seq: 8 })
+  await becomes(() => next.server.sources.length, 1)
+  next.page.stop()
+  assert.deepEqual(next.asked, [['W/"8"', 'claude,codex,grok']])
+  assert.ok(getState().projects.some(({ id }) => id === 'p-live'))
+})
+
+test('a tab from before the update that writes its copy while a new page starts costs that page one full load', async () => {
+  const rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, agents: 'claude,codex,grok' }], ['acct_1', { ...COPY, agents: 'claude,codex,grok' }]])
+  const { asked, server, page } = await opensWith({}, rows, { meanwhile: () => {
+    if (rows.get('acct_1') === COPY) return
+    rows.set('\u0000last', { seq: 7 })
+    rows.set('acct_1', COPY)
+  } })
+  await becomes(() => server.sources.length, 1)
+  await becomes(() => (rows.get('acct_1') as { agents?: string }).agents, 'claude,codex,grok')
+  page.stop()
+  assert.deepEqual(asked, [['W/"7"', 'claude,codex,grok'], [null, null]])
+})
+
+const closedIn = (rows: Stored) => ['\u0000last', 'acct_1'].map(key => (rows.get(key) as { closed?: string[] } | undefined)?.closed)
+
+test('a copy with no closed agents, or from a page that kept no such list, names none and starts normally', async () => {
+  for (const kept of [{ agents: 'claude,codex,grok' }, { agents: 'claude,codex,grok', closed: [] }]) {
+    const { asked, named, page, streams } = await opensWith(kept)
+    await becomes(streams, [''])
+    page.stop()
+    assert.deepEqual([asked, named], [[['W/"7"', 'claude,codex,grok']], [null]])
+  }
+})
+
+test('the closed agents an answer names are kept with the copy, and the next start names them and loads nothing again', async () => {
+  const { rows, page, streams, changes } = await opensWith({}, undefined, { closed: ['claude', 'codex'] })
+  await becomes(streams, ['claude,codex'])
+  await becomes(() => closedIn(rows), [['claude', 'codex'], ['claude', 'codex']])
+  changes({ seq: 8, collection: 'projects', id: 'p-live', op: 'put', data: { id: 'p-live', name: 'Live' }, rev: 1, deleted: false })
+  await becomes(() => (rows.get('\u0000last') as { seq: number }).seq, 8)
+  assert.deepEqual(closedIn(rows), [['claude', 'codex'], ['claude', 'codex']])
+  page.stop()
+  const next = await opensWith({}, rows, { seq: 8, closed: ['claude', 'codex'] })
+  await becomes(next.streams, ['claude,codex'])
+  next.page.stop()
+  assert.deepEqual([next.asked, next.named], [[['W/"8"', 'claude,codex,grok']], ['claude,codex']])
+})
+
+test('an answer with other closed agents replaces the list together with the copy', async () => {
+  for (const [before, now] of [[['codex'], []], [[], ['codex']], [['claude'], ['codex']]] as [string[], string[]][]) {
+    const { rows, named, page, streams } = await opensWith({ agents: 'claude,codex,grok', closed: before, records: [{ collection: 'projects', id: 'p-old-copy', data: { id: 'p-old-copy', name: 'Old copy' }, rev: 1, deleted: false }] }, undefined, { closed: now })
+    await becomes(streams, [now.join()])
+    await becomes(() => (rows.get('acct_1') as { records: { id: string }[] }).records.some(({ id }) => id === 'p-old-copy'), false)
+    page.stop()
+    assert.deepEqual(named, [before.join() || null])
+    assert.deepEqual(closedIn(rows).map(list => list ?? []), [now, now])
+  }
+})
+
+test('when the live stream asks for a new load, the list and the copy are replaced together', async () => {
+  const { asked, named, rows, page, serves, says, streams } = await opensWith({ agents: 'claude,codex,grok', closed: ['codex'] }, undefined, { closed: ['codex'] })
+  await becomes(streams, ['codex'])
+  serves.closed = []
+  says('resync')
+  await becomes(streams, ['codex', ''])
+  await becomes(() => closedIn(rows).map(list => list ?? []), [[], []])
+  await becomes(() => [asked, named, streams()], [[['W/"7"', 'claude,codex,grok'], [null, null]], ['codex', null], ['codex', '']], { stays: 1000 })
+  page.stop()
+})
+
+test('an early answer that nothing changed counts only for a copy with the same closed agents', async () => {
+  const rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, agents: 'claude,codex,grok' }], ['acct_1', { ...COPY, agents: 'claude,codex,grok', closed: ['codex'] }]])
+  const { named, page, streams } = await opensWith({}, rows)
+  await becomes(streams, [''])
+  await becomes(() => closedIn(rows).map(list => list ?? []), [[], []])
+  page.stop()
+  assert.deepEqual(named, [null, 'codex'])
+})
+
+test('when the first load fails, a copy made with another list of agents is neither shown nor followed live', async () => {
+  const project = { collection: 'projects', id: 'p-old-copy', data: { id: 'p-old-copy', name: 'Old copy' }, rev: 1, deleted: false }
+  const opens = async (agents: string) => {
+    const { asked, seen, server, page } = await opensWith({ agents, records: [project] }, undefined, { fails: 2 })
+    await becomes(() => server.sources.length, 1)
+    page.stop()
+    return { asked, seen }
+  }
+  const other = await opens('claude,codex')
+  assert.deepEqual(other.asked, [[null, null], [null, null], [null, null]])
+  assert.deepEqual(other.seen, other.asked.map(() => ({ live: 0, projects: [] })))
+  assert.ok((await opens('claude,codex,grok')).seen.some(({ projects }) => projects.length === 1))
+})
+
 test('a write the server answers 401 for, as it does when the browser session belongs to another account, leaves for the sign-in page', async () => {
   fresh()
   const server = backend({ mutations: 401 })
@@ -994,9 +1177,10 @@ test('Log out sends typed text at the press, before anything it waits for', asyn
 })
 
 test('when the answer to the sign-out is lost, hearing later that the session is over still wipes, until the person says OK', async t => {
-  for (const ok of [false, true]) {
+  for (const ok of [false, true]) await t.test(ok ? 'after OK' : 'with the dialog open', async pageTest => {
     let over = false
-    const page = await openPage(t, async () => response(503), { over: () => over, signOut: async () => { throw new TypeError('Failed to fetch') } })
+    const save = Promise.withResolvers<SyncResponse>()
+    const page = await openPage(pageTest, () => save.promise, { over: () => over, signOut: async () => { throw new TypeError('Failed to fetch') } })
     page.write('d', 'typed')
     const done = signOut()
     await soon(300)
@@ -1010,7 +1194,9 @@ test('when the answer to the sign-out is lost, hearing later that the session is
     await soon()
     assert.deepEqual([page.left, page.storage.getItem('legan.drafts.acct_1') !== null], [[ok ? LOGIN : LOGOUT], ok])
     if (ok) assert.equal(await done, false)
-  }
+    save.resolve(response(401))
+    await soon()
+  })
 })
 
 test('text this tab is still saving is not taken for another tab’s', async t => {
@@ -1026,15 +1212,15 @@ test('text this tab is still saving is not taken for another tab’s', async t =
 })
 
 test('text from before a reload that is still not saved is asked about, also when a press in the text brought it back', async t => {
-  for (const pressed of [true, false]) {
+  for (const pressed of [true, false]) await t.test(pressed ? 'after a press' : 'on opening', async pageTest => {
     const entry = { requestId: 'save-before', baseRev: 4, content: { body: ['typed before the reload'] }, base: [{ body: ['as saved'] }], at: 1 }
-    const page = await openPage(t, async () => response(503), { entries: { 'legan.drafts.documents.acct_1': JSON.stringify({ d: entry }) } })
+    const page = await openPage(pageTest, async () => response(503), { entries: { 'legan.drafts.documents.acct_1': JSON.stringify({ d: entry }) } })
     if (pressed) void flushDocument('d').catch(() => {})
     const done = signOut()
     await becomes(() => [page.signOuts.length, page.names()], [0, ['documents/d']], { stays: 300 })
     void signOut('stay')
     assert.equal(await done, false)
-  }
+  })
 })
 
 test('the page signs out with its opening sign-in and leaves with its login ended', async () => {
@@ -1091,6 +1277,204 @@ test('the page keeps the draft and offers to reload when a new sign-in is active
     assert.notEqual(clientOf(result).status, 'stopped')
   } finally {
     await endPage()
+    clientOf(result).stop()
+  }
+})
+
+test('logging out asks again for edited drafts and keeps edits made after confirmation', async () => {
+  fresh()
+  const server = backend()
+  const storage = memoryStorage()
+  const pending = Promise.withResolvers<SyncResponse>()
+  let sent = false
+  const result = await startRemote({ storage, leave: () => {}, EventSource: server.EventSource, fetch: async (url, init) => {
+    if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+    if (url.endsWith('/auth/sign-out')) {
+      sent = true
+      return pending.promise
+    }
+    return server.fetch(url, init)
+  } })
+  try {
+    update({ composerDrafts: { work: 'Plan the launch', 'comment:1': 'Same' } })
+    const done = signOut()
+    await becomes(() => getState().leaving?.state, 'asking')
+    update({ composerDrafts: { ...getState().composerDrafts, work: 'New plan' } })
+    void signOut('lose')
+    await becomes(() => sent || getState().leaving?.state === 'asking', true)
+    assert.equal(sent, false)
+    assert.equal(getState().leaving?.changed, true)
+    void signOut('lose')
+    await becomes(() => sent, true)
+    const key = 'legan.drafts.one.acct_1.composerDrafts.work'
+    const old = storage.getItem(key)!
+    assert.match(old, /New plan/)
+    storage.setItem(key, old.replace('New plan', 'Later plan'))
+    pending.resolve(response(204))
+    assert.equal(await done, true)
+    assert.deepEqual(mineIn(storage), { work: 'Later plan' })
+  } finally {
+    pending.resolve(response(204))
+    await endPage()
+    clientOf(result).stop()
+  }
+})
+
+test('a logout with nothing unsaved closes its dialog once the login is known to be alive', async () => {
+  fresh()
+  const server = backend()
+  let reached = false
+  const result = await startRemote({ storage: memoryStorage(), leave: () => {}, EventSource: server.EventSource, fetch: async (url, init) => {
+    if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+    if (url.endsWith('/auth/workspace')) return response(200, { workspace: LINH })
+    if (url.endsWith('/auth/sign-out') && !reached) throw new Error('Offline')
+    return server.fetch(url, init)
+  } })
+  try {
+    const done = signOut()
+    await becomes(() => getState().leaving?.state, 'offline')
+    await saveWorkspace({ name: 'Linh Law' })
+    await becomes(() => getState().leaving, null, { within: 2000 })
+    assert.equal(await done, false)
+    assert.notEqual(clientOf(result).status, 'stopped')
+  } finally {
+    reached = true
+    void signOut('stay')
+    await endPage()
+    clientOf(result).stop()
+  }
+})
+
+for (const status of [204, 401]) for (const [what, full] of [['kept text', true], ['no text', false]] as const) test(`the login page of legan.app ${full ? 'says that something may be left' : 'gives no notice'} after a logout at Office with ${what} (${status})`, async () => {
+  fresh()
+  const { default: worker } = (await import(new URL('../../../../site/worker/index.js', import.meta.url).href)) as { default: { fetch(request: Request, env: object): Promise<Response> } }
+  const { createAuthApi } = await import('./auth.ts')
+  const office = 'https://office.legan.app'
+  const stores = new Map<string, ReturnType<typeof memoryStorage>>()
+  const before = (['sessionStorage', 'location'] as const).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  const visit = (address: string) => {
+    const place = new URL(address)
+    if (!stores.has(place.origin)) stores.set(place.origin, memoryStorage())
+    Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: stores.get(place.origin) })
+    Object.defineProperty(globalThis, 'location', { configurable: true, writable: true, value: place })
+  }
+  const server = backend()
+  const storage = memoryStorage()
+  const write = storage.setItem
+  if (full) storage.setItem = (key, value) => {
+    if (key.startsWith('legan.exit.')) throw new Error('Full')
+    write(key, value)
+  }
+  const left: string[] = []
+  visit(office + '/linh-law')
+  try {
+    const result = await startRemote({ storage, leave: path => left.push(path), EventSource: server.EventSource, fetch: async (url, init) => {
+      if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+      if (url.endsWith('/auth/sign-out')) return response(status)
+      return server.fetch(url, init)
+    } })
+    try {
+      if (full) update({ composerDrafts: { work: 'Launch plan' } })
+      const done = signOut()
+      if (full) {
+        await becomes(() => getState().leaving?.state, 'asking')
+        void signOut('lose')
+      }
+      assert.equal(await done, true)
+      await becomes(() => left.length, 1)
+      let end = new URL(left[0]!, office)
+      while (end.origin === office && end.pathname === '/logout') {
+        const answer = await worker.fetch(new Request(end, { headers: { referer: office + '/' }, redirect: 'manual' }), { TASK_MOVE: 'split', SITE_ORIGIN: 'https://legan.app' })
+        end = new URL(answer.headers.get('location') ?? '', end)
+      }
+      if (status === 204 || full) assert.deepEqual([end.origin, end.pathname], ['https://legan.app', '/login'])
+      visit(end.href)
+      assert.equal(createAuthApi().wasBehind(), full)
+      assert.deepEqual([...stores.values()].map(store => store.length), [...stores.values()].map(() => 0))
+    } finally {
+      clientOf(result).stop()
+    }
+  } finally {
+    for (const [name, was] of before) if (was) Object.defineProperty(globalThis, name, was); else Reflect.deleteProperty(globalThis, name)
+  }
+})
+
+for (const outcome of ['ended', 'returned', 'expired', 'full', 'another login', 'a login still in use', 'a login confirmed with the dialog open']) test(`the logout decision follows its login and its list when the answer is ${outcome}`, async () => {
+  fresh()
+  const server = backend()
+  const storage = memoryStorage()
+  let closing = false
+  let signedOut = false
+  const left: string[] = []
+  const write = storage.setItem
+  if (outcome === 'full') storage.setItem = (key, value) => {
+    if (key.startsWith('legan.exit.')) throw new Error('Full')
+    write(key, value)
+  }
+  const result = await startRemote({ storage, leave: path => left.push(path), EventSource: server.EventSource, fetch: async (url, init) => {
+    if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace: LINH, signIn: 'opening' })
+    if (url.endsWith('/auth/workspace')) return response(signedOut ? 401 : 200, { workspace: LINH })
+    if (url.endsWith('/auth/sign-out')) {
+      if (closing || outcome === 'full') return response(204)
+      throw new Error('Offline')
+    }
+    return server.fetch(url, init)
+  } })
+  try {
+    update({ composerDrafts: { work: 'Launch plan', 'comment:1': 'Notes' } })
+    const done = signOut()
+    await becomes(() => getState().leaving?.state, 'asking')
+    void signOut('lose')
+    if (outcome === 'full') {
+      assert.equal(await done, true)
+      assert.equal(mineIn(storage)?.['work'], 'Launch plan')
+      return
+    }
+    await becomes(() => getState().leaving?.state, 'offline')
+    const key = Array.from({ length: storage.length }, (_, i) => storage.key(i)).find(k => k?.startsWith('legan.exit.'))
+    assert.ok(key)
+    const value = storage.getItem(key)!
+    assert.match(value, /opening/)
+    if (outcome === 'a login confirmed with the dialog open') {
+      await saveWorkspace({ name: 'Linh Law' })
+      assert.equal(storage.getItem(key), null)
+      await becomes(() => [getState().leaving?.state, getState().leaving?.left.length], ['asking', 2])
+      signedOut = true
+      await saveWorkspace({ name: 'Linh Law' })
+      await becomes(() => [left, mineIn(storage)], [['/logout?ended&left'], { work: 'Launch plan', 'comment:1': 'Notes' }], { within: 2000 })
+      return
+    }
+    if (outcome === 'a login still in use') {
+      await signOut('stay')
+      await saveWorkspace({ name: 'Linh Law' })
+      assert.equal(storage.getItem(key), null)
+    }
+    assert.doesNotMatch(value, /Launch plan|Notes/)
+    const work = 'legan.drafts.one.acct_1.composerDrafts.work'
+    storage.setItem(work, storage.getItem(work)!.replace('Launch plan', 'New plan'))
+    if (outcome === 'expired') storage.setItem(key, JSON.stringify({ ...JSON.parse(value), at: Date.now() - 7 * 86400000 }))
+    const { recover } = await import('./leaveHere.ts')
+    await recover(storage, undefined)
+    assert.equal(storage.getItem(key) === null, outcome === 'expired' || outcome === 'a login still in use')
+    const before = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage })
+    try {
+      const { createAuthApi } = await import('./auth.ts')
+      await createAuthApi({ fetch: async () => new Response(JSON.stringify({ account: { id: outcome === 'another login' ? 'acct_2' : 'acct_1' } }), { status: outcome === 'returned' || outcome === 'another login' ? 200 : 401 }) }).session()
+    } finally {
+      if (before) Object.defineProperty(globalThis, 'localStorage', before)
+      else Reflect.deleteProperty(globalThis, 'localStorage')
+    }
+    assert.equal(storage.getItem(key), null)
+    assert.deepEqual(mineIn(storage), outcome === 'ended' || outcome === 'another login' ? { work: 'New plan' } : { work: 'New plan', 'comment:1': 'Notes' })
+  } finally {
+    closing = true
+    if (outcome === 'a login still in use') {
+      const ending = signOut()
+      await becomes(() => getState().leaving?.state, 'asking')
+      void signOut('lose')
+      await ending
+    } else if (!signedOut) await endPage()
     clientOf(result).stop()
   }
 })

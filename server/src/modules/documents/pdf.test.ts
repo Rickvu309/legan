@@ -6,6 +6,7 @@ import type { Block, BlockType } from '../../../../shared/index.ts'
 import { ConvertError, exportFile } from './convert.ts'
 import type { ExportableDocument } from './docx.ts'
 import { LIMITS } from './limits.ts'
+import { markdownToBlocks } from './markdown.ts'
 import type { DocumentBody } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
 import { png } from './pictures.testkit.ts'
@@ -39,6 +40,30 @@ test('a Công văn, a memo and a report with a long table become PDFs with every
   assert.match(report.text, /Kho Bến Sông/)
 })
 
+test('a filled-in field that a layout does not print is in the PDF above the text, on every layout, and an empty one is not', async () => {
+  for (const layout of ['plain', 'consulting-memo', 'legal-memo', 'cong-van']) {
+    const listed = [{ id: 'contract', name: 'Số hợp đồng', value: 'HĐ-2027-14' }, { id: 'term', name: 'Thời hạn', value: ' ' }]
+    const { text } = await drawn({ title: 'Thư mời', body: [p('1', 'Nội dung.')], template: { ...template(layout, 'Times New Roman', {}), listed } })
+    const list = text.indexOf('Số hợp đồng: HĐ-2027-14')
+    assert.ok(list >= 0 && list < text.indexOf('Nội dung.'), `${layout}: ${text}`)
+    assert.ok(!text.includes('Thời hạn'), layout)
+  }
+})
+
+test('a very long name and value in the list of fields go on over lines and pages of a PDF and lose nothing', async () => {
+  const names = Array.from({ length: 60 }, (_, i) => `Tên${i + 1}.`)
+  const values = Array.from({ length: 1_500 }, (_, i) => `Mục${i + 1};`)
+  for (const layout of ['plain', 'legal-memo']) {
+    const listed = [{ id: 'long', name: names.join(' '), value: values.join(' ') }, { id: 'word', name: 'Mã', value: 'Đ'.repeat(700) }]
+    const { text, pages } = await drawn({ title: 'Thư mời', body: [p('1', 'Nội dung.')], template: { ...template(layout, 'Arial', {}), listed } })
+    assert.ok(pages.length > 1)
+    assert.deepEqual([...text.matchAll(/Tên\d+\./g)].map(([said]) => said), names, layout)
+    assert.deepEqual([...text.matchAll(/Mục\d+;/g)].map(([said]) => said), values, layout)
+    assert.equal([...text].filter(letter => letter === 'Đ').length, 700, layout)
+    assert.ok(text.trimEnd().includes('Nội dung.'), layout)
+  }
+})
+
 test('the text of a paragraph reads back as it was written, also when the lines are drawn wide', async () => {
   const said = 'Bên cho thuê  giao kho đúng hạn, và bên thuê trả tiền trong 5 ngày – không tính ngày nghỉ. '.repeat(12).trim()
   const { text } = await drawn({ title: '', body: [p('1', said)], template: template('plain', 'Arial', {}) })
@@ -51,6 +76,21 @@ test('a row taller than a page goes on over the next pages and keeps every line'
   assert.ok(pages.length > 2)
   assert.deepEqual([...text.matchAll(/Dòng (\d+)\./g)].map(m => Number(m[1])), lines.map((_, i) => i + 1))
   assert.ok(pages.at(-1)?.includes('Hai Hết'))
+})
+
+const chartIn = (title: string, said: string, name: string): ExportableDocument => ({ title, body: [
+  p('1', said),
+  { type: 'table', id: '2', chartKind: 'column', rows: [['', name], ['2026', '-2.75']] },
+  { type: 'table', id: '3', rows: [['', name], ['2027', '-3.25']] },
+] })
+
+test('a chart’s numbers in a PDF follow the language of the document, and another table stays as written', async () => {
+  const vietnamese = await drawn(chartIn('Báo cáo doanh thu', 'Doanh thu của công ty giảm trong quý này.', 'Thực hiện'))
+  assert.ok(vietnamese.text.includes('2026 -2,75'), vietnamese.text)
+  assert.ok(vietnamese.text.includes('2027 -3.25'), vietnamese.text)
+  const english = await drawn(chartIn('Revenue report', 'The revenue of the company went down in this quarter.', 'Actual'))
+  assert.ok(english.text.includes('2026 -2.75'), english.text)
+  assert.ok(english.text.includes('2027 -3.25'), english.text)
 })
 
 const PICTURE: DrawnPicture = { type: 'picture', id: 'picture', file: 'f', alt: 'Bản vẽ kho', width: 40, height: 30, image: { type: 'png', bytes: png(40, 30) } }
@@ -290,4 +330,35 @@ test('every layout gives a PDF with all its fields empty, and with any one of th
     }
     assert.equal(asked.size > 2, layout !== 'plain', `${layout}: ${[...asked].join()}`)
   }
+})
+
+test('a chart in a report is a PDF table with every name and number in order, under its own column, and the head on each page', async () => {
+  const long = 'Doanh thu từ khách hàng doanh nghiệp vừa và nhỏ tại các tỉnh miền Trung và Tây Nguyên, gồm cả hợp đồng ký lại trong quý và chưa trừ chiết khấu'
+  const categories = Array.from({ length: 72 }, (_, i) => (i === 20 ? long : `Kỳ ${i + 1}`))
+  const actual = categories.map((_, i) => (i === 3 ? null : i === 4 ? 0 : i === 5 ? -2.75 : i === 6 || i === 7 ? 616.25 : i + 0.5))
+  const plan = categories.map((_, i) => (i === 6 ? null : i === 2 || i === 3 ? 323.75 : i * 10))
+  const chart = { kind: 'line', categories, series: [{ name: 'Thực hiện (tỷ đồng)', values: actual }, { name: 'Kế hoạch (tỷ đồng)', values: plan }] }
+  const report = markdownToBlocks(`Trước.\n\n\`\`\`legan-chart\n${JSON.stringify(chart)}\n\`\`\`\n\nSau.\n`, { reportCharts: true })
+  assert.ok(report.ok)
+  const { pages, items } = await drawn({ title: 'Báo cáo doanh thu', body: report.value })
+
+  const waiting = categories.map((name, i) => flat([name, ...[actual[i], plan[i]].map(value => String(value ?? '').replace('.', ','))].join(' ')))
+  let withRows = 0
+  for (const page of pages) {
+    if (!waiting.length) break
+    const [, rest, ...more] = page.split('Thực hiện (tỷ đồng) Kế hoạch (tỷ đồng)')
+    assert.ok(rest !== undefined && !more.length, `the head is once on this page: ${page.slice(0, 200)}`)
+    let left = `${rest.trim()} `
+    const before = waiting.length
+    while (waiting[0] !== undefined && left.startsWith(`${waiting[0]} `)) left = left.slice((waiting.shift() ?? '').length + 1)
+    if (waiting.length < before) withRows++
+  }
+  assert.deepEqual(waiting, [])
+  assert.ok(withRows > 1, `${withRows} pages with rows`)
+
+  const lefts = (said: string) => items.flat().filter(item => item.str.includes(said)).map(item => item.transform[4] ?? NaN)
+  const [first, second] = [lefts('616,25'), lefts('323,75')]
+  assert.deepEqual([first.length, second.length], [2, 2])
+  for (const [one = NaN, two = NaN] of [first, second]) assert.ok(Math.abs(one - two) < 0.1, `${one} and ${two}`)
+  assert.ok((first[0] ?? NaN) < (second[0] ?? NaN))
 })

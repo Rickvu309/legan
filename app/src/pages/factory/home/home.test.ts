@@ -77,6 +77,15 @@ test('a build that waits for the plan says so, and one that waits for a computer
   assert.deepEqual([step('plan_limit'), step('chosen_offline'), step(null)], [['Waiting for the AI account'], ['Waiting for a computer'], ['Waiting for a computer']])
 })
 
+test('an order in a stage this page doesn’t know is not said to be building', () => {
+  const attempt: WorkAttempt = { ...demo.workAttempts[0]!, state: 'running' }
+  const rows = (stage: string, attempts: WorkAttempt[]) => buildingNow(facts({ orders: [{ ...demo.workOrders[0]!, stage: stage as WorkOrder['stage'], latestAttempt: attempt.id }], attempts }))
+  const steps = (stage: string) => [[attempt], [{ ...attempt, state: 'stopping' as const }], []].map(attempts => rows(stage, attempts).map(one => one.step))
+  assert.deepEqual(steps('newer_stage'), [['Other'], ['Other'], ['Other']])
+  assert.deepEqual(steps('running'), [[`Building on ${attempt.target.machineName}`], ['Stopping'], ['Building']])
+  assert.equal(buildsIn(rows('newer_stage', [attempt])), 0)
+})
+
 test('a requirement leads through its blueprint and work orders to the pull request', () => {
   const delivered: WorkOrder = { ...order, stage: 'delivered', latestDelivery: 'd1' }
   const delivery = { id: 'd1', order: order.id, startedAt: '2027-01-12T00:00:00Z', pullRequest: { url: 'https://github.com/a/b/pull/7', number: 7, title: '', branch: '', head: '', state: 'merged', seenAt: '' } } as WorkDelivery

@@ -330,7 +330,7 @@ export function Menu({
             }}
             onMouseDown={e => { e.preventDefault(); if (inline) focus() }} onClick={e => press(i, e.detail)}>
             {checkboxes && it.checked != null && <span className="menu-checkbox" data-on={it.checked || undefined}>{it.checked && <Icon name="check" size={10} />}</span>}
-            {it.iconNode ?? (it.icon && <Icon name={it.icon} />)}
+            {it.iconNode ? <span className="menu-node" aria-hidden="true">{it.iconNode}</span> : it.icon && <Icon name={it.icon} />}
             {typeof it.label === 'string' ? <CutText className={'menu-item-label' + (oneLine ? '' : ' wraps')}>{it.label}</CutText> : <span className="menu-item-label">{it.label}</span>}
             <span className="trail">
               {typeof it.trail === 'string' && it.trail ? <CutText className="menu-trail-text">{it.trail}</CutText> : it.trail}

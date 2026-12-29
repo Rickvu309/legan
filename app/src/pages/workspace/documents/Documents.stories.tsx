@@ -2375,6 +2375,106 @@ const DeckPresentEndShowBase = {
 } satisfies Story
 export const DeckPresentEndShow: Story = { ...DeckPresentEndShowBase, render: (...args: []) => <>{DeckPresentEndShowBase.render(...args)}<Then run={openPresent} /></> }
 
+const LONG_NOTES = ['Mở đầu bằng quyết định cần có hôm nay.', '', ...Array.from({ length: 12 }, (_, i) => `Ý ${i + 1}: nêu con số trước, rồi mới giải thích.`)].join('\n')
+const NEXT_NOTES = LONG_NOTES.replace('Mở đầu bằng quyết định cần có hôm nay.', 'Nhắc lại câu trả lời trong một câu.')
+const notedDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', getDeck('market-entry-deck')!.slides!.map((s, i) => ({ ...s, notes: i ? NEXT_NOTES : LONG_NOTES })))
+}
+const DeckPresentNotesBase = page('/document/market-entry-deck', { setup: notedDeck })
+const openPresentNotes = async () => {
+  await openPresent()
+  within(await screen.findByRole('dialog', { name: 'Presenting' })).getByRole('button', { name: 'Notes' }).click()
+}
+const speakerNotes = () => screen.findByRole('complementary', { name: 'Speaker notes' })
+export const DeckPresentNotesStill: Story = {
+  ...DeckPresentNotesBase, name: 'Deck, presenting with long notes, still',
+  render: (...args: []) => <>{DeckPresentNotesBase.render(...args)}<Then run={openPresentNotes} /></>,
+}
+export const DeckPresentNotesLines: Story = {
+  ...DeckPresentNotesStill, name: 'Deck, presenting, notes keep their lines and each slide’s notes start at the first one',
+  play: async () => {
+    const notes = await speakerNotes()
+    await expect(notes.querySelector('p')!.innerText).toBe(LONG_NOTES)
+    notes.scrollTop = notes.scrollHeight
+    await expect(notes.scrollTop, 'the notes are longer than their panel').toBeGreaterThan(0)
+    notes.focus()
+    await expect(notes).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    await expect((await speakerNotes()).querySelector('p')!.innerText, 'Down in long notes keeps the slide').toBe(LONG_NOTES)
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(async () => expect((await speakerNotes()).querySelector('p')!.innerText).toBe(NEXT_NOTES))
+    await expect((await speakerNotes()).scrollTop, 'the next notes start at their first line').toBe(0)
+    const stage = screen.getByRole('dialog', { name: 'Presenting' })
+    ;(await speakerNotes()).focus()
+    await userEvent.keyboard('n')
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Speaker notes' })).toBeNull())
+    await expect(stage, 'N in the notes hides them and gives the focus back to the show').toHaveFocus()
+    await userEvent.keyboard('{ArrowRight}')
+    await waitFor(() => expect(stage.querySelector('.dk-present-count')).toHaveTextContent('3 / 5'))
+  },
+}
+const PRESENT_NOTES = 'pages--deck-present-notes-still'
+const presentNotesAt = (width: number): Story => ({
+  ...inFrame(PRESENT_NOTES, width, `Presenting with notes at ${width}px`),
+  name: `Deck, presenting in a ${width}px window, the notes have room and the control bar covers none of them`,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, PRESENT_NOTES, (found: Document) => found.querySelector('.dk-present-notes p'))
+    const notes = doc.querySelector('.dk-present-notes')!.getBoundingClientRect()
+    const text = doc.querySelector('.dk-present-notes p')!.getBoundingClientRect()
+    const bar = doc.querySelector('.dk-present-bar')!.getBoundingClientRect()
+    await expect(text.width, 'the notes have room for a line').toBeGreaterThanOrEqual(280)
+    await expect(bar.top >= notes.bottom - 1 || bar.left >= text.right - 1, 'the bar is under the notes or beside them').toBe(true)
+    await expect(bar.left, 'the bar starts inside the window').toBeGreaterThanOrEqual(0)
+    await expect(bar.right, 'the bar ends inside the window').toBeLessThanOrEqual(win.innerWidth)
+    await expect(bar.bottom, 'the bar is above the window’s edge').toBeLessThanOrEqual(win.innerHeight)
+  },
+})
+export const DeckPresentNotesAt360: Story = presentNotesAt(360)
+export const DeckPresentNotesAt640: Story = presentNotesAt(640)
+export const DeckPresentNotesAt1280: Story = presentNotesAt(1280)
+export const DeckPresentSpace: Story = {
+  ...DeckPresentNotesBase, name: 'Deck, presenting, Space presses a focused button and otherwise goes to the next slide',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Present' }))
+    const stage = await screen.findByRole('dialog', { name: 'Presenting' })
+    const notes = within(stage).getByRole('button', { name: 'Notes' })
+    const count = () => stage.querySelector('.dk-present-count')!.textContent.split(' / ')[0]
+    notes.focus()
+    await userEvent.keyboard(' ')
+    await waitFor(() => expect(notes).toHaveAttribute('aria-pressed', 'true'))
+    await expect(count(), 'the slide stays').toBe('1')
+    await userEvent.click(notes)
+    await waitFor(() => expect(notes).toHaveAttribute('aria-pressed', 'false'))
+    await userEvent.keyboard(' ')
+    await waitFor(() => expect(count(), 'after a click on Notes, Space goes on').toBe('2'))
+    await expect(notes).toHaveAttribute('aria-pressed', 'false')
+  },
+}
+export const DeckDeleteKeepsFocus: Story = {
+  ...DeckPresentNotesBase, name: 'Deck, after a slide is deleted in the list the focus is on its neighbour',
+  play: async ({ canvasElement }) => {
+    const options = () => [...canvasElement.querySelectorAll<HTMLElement>('.dk-strip [role=option]')]
+    await waitFor(() => expect(options().length).toBeGreaterThan(4))
+    const total = options().length
+    const left = (count: number, at: number) => waitFor(() => {
+      expect(options()).toHaveLength(count)
+      expect(options()[at]).toHaveFocus()
+      expect(options()[at]).toHaveAttribute('aria-selected', 'true')
+    })
+    await userEvent.click(options()[1]!)
+    await userEvent.keyboard('{Delete}')
+    await left(total - 1, 1)
+    await userEvent.keyboard('{End}')
+    await left(total - 1, total - 2)
+    await userEvent.keyboard('{Delete}')
+    await left(total - 2, total - 3)
+    await userEvent.pointer({ target: options()[0]!, keys: '[MouseRight]' })
+    await userEvent.click(await screen.findByRole('menuitem', { name: /^Delete slide/ }))
+    await left(total - 3, 0)
+  },
+}
+
 const LINE_HINT = 'Type / for commands'
 const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'
 const HINT_BELOW = 'Pricing comes second, after the product news.'

@@ -30,6 +30,7 @@ const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), '
 const WIDTHS = [320, 390, 768, 1440, 1920]
 const A11Y_WORLD = 'legan-site-accessibility'
 const STARTUP_TIMEOUT = 15000
+const PAINT_TIMEOUT = 10000
 const CDP_TIMEOUT = 60000
 const LOAD_TIMEOUT = 30000
 const CLEAR_EVERY = 15
@@ -40,7 +41,6 @@ const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 
 let missing = () => false
 let unreachable = () => false
-const LATE_FONT = 1500
 const HOME_WEIGHT = 460
 const PRODUCT_PATHS = PRODUCTS.map(({ key }) => pathOf(key))
 const LICENCES = '/assets/app/licences.txt'
@@ -60,6 +60,13 @@ const WHEN = `(test, act = () => {}) => new Promise(done => {
   const timer = setTimeout(finish, 15000, false)
   take()
 })`
+
+const PAINTED = `new Promise(done => new PerformanceObserver((list, watch) => {
+  const paint = list.getEntriesByName('first-contentful-paint')[0]
+  if (!paint) return
+  watch.disconnect()
+  setTimeout(done, Math.max(0, paint.startTime - performance.now()) + 50)
+}).observe({ type: 'paint', buffered: true }))`
 
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
@@ -119,10 +126,9 @@ const [{ address: mainAddress }] = PRODUCTS.filter(product => product.pages === 
 const localOf = address => `http://${new URL(address).host.replace(/\.app$/, '.localhost')}:${server.address().port}`
 const taskOrigin = localOf(mainAddress)
 
-async function serveLab(delay = 0) {
+async function serveLab() {
   const serving = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://x').pathname
-    if (delay && path.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, delay))
     const file = join(site, 'dist-lab', normalize(path === '/' ? '/index.html' : path))
     const found = existsSync(file)
     res.writeHead(found ? 200 : 404, { 'content-type': types[found ? extname(file) : '.html'] })
@@ -132,11 +138,9 @@ async function serveLab(delay = 0) {
   return serving
 }
 const lab = await serveLab()
-const labLate = await serveLab(LATE_FONT)
 const labOrigin = `http://localhost:${lab.address().port}`
-const labLateOrigin = `http://localhost:${labLate.address().port}`
 
-async function serveBuild(folder, draw = () => null, delay = 0) {
+async function serveBuild(folder, draw = () => null) {
   const files = {
     async fetch(input) {
       const url = new URL(input instanceof Request ? input.url : input)
@@ -150,22 +154,30 @@ async function serveBuild(folder, draw = () => null, delay = 0) {
   const answerBuild = serveSite(worker, files)
   const serving = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`)
-    if (delay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, delay))
     const response = await answerBuild(new Request(url, { method: req.method, headers: req.headers }))
     res.writeHead(response.status, nodeHeaders(response))
-    res.end(Buffer.from(await response.arrayBuffer()))
+    const body = Buffer.from(await response.arrayBuffer())
+    if (!url.searchParams.has('parts')) return res.end(body)
+    for (const part of openingParts(body.toString())) {
+      res.write(part)
+      await new Promise(ok => setTimeout(ok, 60))
+    }
+    res.end()
   })
   await new Promise(ok => serving.listen(0, '127.0.0.1', ok))
   return serving
 }
+
+function openingParts(html) {
+  const body = html.indexOf('<body')
+  const hero = html.indexOf('field--hero', body)
+  const end = hero > 0 ? Math.min(...['</section>', '</main>'].map(tag => html.indexOf(tag, hero)).filter(at => at > 0)) : html.indexOf('</header>')
+  return [html.slice(0, body), ...html.slice(body, end).split(/(?<=<\/(?!path|svg|span|b>|i>)\w+>)/), html.slice(end)]
+}
 const open = await serveBuild('dist-open', pageWithTasks)
-const openLate = await serveBuild('dist-open', pageWithTasks, LATE_FONT)
 const former = await serveBuild('dist-former')
-const formerLate = await serveBuild('dist-former', undefined, LATE_FONT)
 const openOrigin = `http://localhost:${open.address().port}`
-const openLateOrigin = `http://localhost:${openLate.address().port}`
 const formerOrigin = `http://localhost:${former.address().port}`
-const formerLateOrigin = `http://localhost:${formerLate.address().port}`
 
 const backend = await startBackend()
 
@@ -188,21 +200,23 @@ const cdp = {
   type: (...args) => currentTab().type(...args),
   evaluate: (...args) => currentTab().evaluate(...args),
   send: (...args) => currentTab().send(...args),
+  holdFonts: (...args) => currentTab().holdFonts(...args),
   takeErrors: () => currentTab().takeErrors(),
   screenshot: name => currentTab().screenshot(name),
 }
 
 const browser = await launch()
 try {
-  const publicChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerLateOrigin, 'the former page ')]]),
+  const publicChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerOrigin, 'the former page ')]]),
     ['reduced-motion', checkReducedMotion],
-    ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openLateOrigin, 'with every page published, ')]]),
+    ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openOrigin, 'with every page published, ')]]),
     ...[390, 1440].map(width => [`home-demos-${width}`, () => checkHomeDemos(width)]), ['home-switches-reduced-motion', () => checkHomeSwitches('the switches of the new home page with reduced motion', 390, 'reduce')],
     ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width, labLateOrigin, true))]]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openLateOrigin, true))]]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openLateOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width, labOrigin, true))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openOrigin, true))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
     ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
+    ...[320, 390, 1440].map(width => [`opening-in-parts-${width}`, () => checkOpeningInParts(width)]),
     ['held-pages', checkHeld]]
   const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   const checks = { public: publicChecks, app: appChecks }
@@ -258,11 +272,8 @@ try {
   await browser.close()
   server.close()
   lab.close()
-  labLate.close()
   open.close()
-  openLate.close()
   former.close()
-  formerLate.close()
   backend.close()
 }
 
@@ -618,6 +629,7 @@ async function checkReading(from, name, paths, width, late = false) {
     const where = `${name}${path} at ${width}px${late ? ' with the font late' : ''}`
     await cdp.open(from + path, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (late) drawnInFallback(where, shift)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))
     const seen = await cdp.evaluate(`({
       scroll: document.documentElement.scrollWidth,
@@ -637,23 +649,39 @@ async function checkReading(from, name, paths, width, late = false) {
   }
 }
 
+async function checkOpeningInParts(width) {
+  for (const [from, name, path] of [[formerOrigin, 'the former page ', '/'], ...['/', '/privacy', '/missing', ...PRODUCT_PATHS].map(path => [openOrigin, 'with every page published, ', path])]) {
+    const where = `${name}${path} at ${width}px with its opening in parts`
+    await cdp.open(`${from}${path}?parts`, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (shift.total > 0.001) fail(where, shiftMessage(shift))
+    for (const error of cdp.takeErrors()) if (path !== '/missing' || !error.includes('404')) fail(where, error)
+  }
+}
+
 async function checkLateFont(width, from, name) {
-  const where = `${name}/ at ${width}px with the font ${LATE_FONT}ms late`
+  const where = `${name}/ at ${width}px with the font after the first paint`
   await withLateFont(async () => {
     await cdp.open(from + '/', { width, height: 900 })
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
-    if (!(shift.paintAt > 0 && shift.fontAt > shift.paintAt)) fail(where, `the font arrived at ${Math.round(shift.fontAt)}ms, not after the first paint at ${Math.round(shift.paintAt)}ms, so the page was never drawn in the fallback`)
+    drawnInFallback(where, shift)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))
   })
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
+function drawnInFallback(where, { fontAt, paintAt }) {
+  if (!(paintAt > 0 && fontAt > paintAt)) fail(where, `the font arrived at ${Math.round(fontAt)}ms, not after the first paint at ${Math.round(paintAt)}ms, so the page was never drawn in the fallback`)
+}
+
 async function withLateFont(check) {
   await cdp.send('Network.enable')
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
+  await cdp.holdFonts(true)
   try {
     await check()
   } finally {
+    await cdp.holdFonts(false)
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
 }
@@ -1500,6 +1528,8 @@ async function launch() {
       for (const waiter of state.waiters) waiter.done()
       state.waiters.clear()
     }
+    if (m.method === 'Fetch.requestPaused') state.fonts.hold(m.params.requestId)
+    if (m.method === 'Page.lifecycleEvent' && m.params.name === 'firstContentfulPaint' && m.params.frameId === state.page) state.fonts.shown(m.params.loaderId)
     if (m.method === 'Runtime.exceptionThrown') state.errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
     if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') state.errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
     if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') state.errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
@@ -1520,9 +1550,31 @@ async function launch() {
     contexts.push(browserContextId)
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: 1440, height: 900, browserContextId })
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
-    const state = { errors: [], waiters: new Set() }
-    sessions.set(sessionId, state)
     const tabSend = (method, params = {}) => send(method, params, sessionId)
+    const fonts = {
+      load: null,
+      painted: new Set(),
+      held: new Map(),
+      hold(requestId) {
+        fonts.held.set(requestId, setTimeout(fonts.go, PAINT_TIMEOUT, requestId))
+        fonts.release()
+      },
+      go(requestId) {
+        clearTimeout(fonts.held.get(requestId))
+        fonts.held.delete(requestId)
+        tabSend('Fetch.continueRequest', { requestId }).catch(() => {})
+      },
+      async shown(load) {
+        const seen = await tabSend('Runtime.evaluate', { expression: PAINTED, awaitPromise: true }).then(() => true, () => false)
+        if (seen) fonts.painted.add(load)
+        fonts.release()
+      },
+      release() {
+        if (fonts.painted.has(fonts.load)) for (const requestId of fonts.held.keys()) fonts.go(requestId)
+      },
+    }
+    const state = { errors: [], waiters: new Set(), fonts, page: targetId }
+    sessions.set(sessionId, state)
     const downloadPath = join(userDataDir, `downloads-${++tabCount}`)
     mkdirSync(downloadPath, { recursive: true })
     await tabSend('Page.enable')
@@ -1560,9 +1612,11 @@ async function launch() {
       async open(url, { width, height }, features = []) {
         await tabSend('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
         await tabSend('Emulation.setEmulatedMedia', { features })
+        fonts.load = null
         const loaded = waitForLoad(url)
         try {
-          await tabSend('Page.navigate', { url })
+          fonts.load = (await tabSend('Page.navigate', { url })).loaderId
+          fonts.release()
         } catch (error) {
           loaded.cancel()
           throw error
@@ -1596,6 +1650,12 @@ async function launch() {
         return r.result?.value
       },
       send: tabSend,
+      async holdFonts(on) {
+        await tabSend('Page.setLifecycleEventsEnabled', { enabled: on })
+        if (on) return tabSend('Fetch.enable', { patterns: [{ urlPattern: '*.woff2' }] })
+        for (const requestId of fonts.held.keys()) fonts.go(requestId)
+        await tabSend('Fetch.disable')
+      },
       takeErrors: () => [...new Set(state.errors.splice(0))],
       async screenshot(name) {
         const dir = process.env.CI_ARTIFACTS_DIR

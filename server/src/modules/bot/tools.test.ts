@@ -316,6 +316,28 @@ test('a file with a part that could not be read says so before its text, and its
     assert.equal(damaged, NOTE + plain)
     assert.ok(plain?.includes(`>>>\n${words.slice(from, from + 12_000)}`))
   }
+  const broken = await readerOf({ status: 'failed', lines: [], damaged: true }).read(account, 'p-1', { file: 'file-1', from: 0 })
+  assert.match(broken?.text ?? '', /^<<<MATERIAL [^\n]+\nNo text could be read from this file\.\n/)
+})
+
+for (const [name, sessions, more, outside, ownOnly] of [
+  ['its own clean work', ['ses-own'], {}, false, true],
+  ['clean work and work with something from others', ['ses-own', 'ses-other'], {}, false, false],
+  ['work with something from others before clean work', ['ses-other', 'ses-own'], {}, false, false],
+  ['work without a known conversation', [undefined], {}, false, false],
+  ['its own clean work on an issue from someone else', ['ses-own'], { issue: true }, true, false],
+  ['its own clean work beside a comment marked as someone else’s', ['ses-own'], { comment: true }, true, false],
+] as const) test(`an issue with a result from ${name} is read as ${ownOnly ? 'the person’s own' : 'not only the person’s own'}`, async () => {
+  const marked = more as { issue?: boolean; comment?: boolean }
+  const issue = { id: 'ISS-1', data: { title: 'Opening hours', status: 'done', ...(marked.issue && { outside: true }) } }
+  const comments = sessions.map((session, i) => ({ id: `act-${i}`, data: { issue: 'ISS-1', kind: 'comment', who: 'legan', text: 'The file is attached.', at: AT.toISOString(), replies: [], run: `run_${i}`, session, attach: [{ fileId: `file_${i}`, path: 'report.md', name: 'report.md' }], ...(marked.comment && { outside: true }) } }))
+  const reader = createReader({
+    records: { isOutside: (data: Record<string, unknown>) => data['outside'] === true, leganMayRead: () => true, closedIssues: async () => new Set<string>(), closedDocuments: async () => new Map<string, string[]>(), oldLinks: async () => new Set(), madeAgainAt: async () => new Map(), list: async (_account: AccountId, collection: string) => (collection === 'issues' ? [issue] : collection === 'activity' ? comments : []) },
+    work: { closedRuns: async () => new Set<string>(), givenTo: async () => [], newestOn: async () => null, cleanSessions: async (_account: AccountId, ids: readonly string[]) => new Set(ids.filter(id => id === 'ses-own')) },
+  } as unknown as ReaderDeps)
+  const read = await reader.read('acct_1' as AccountId, 'ISS-1', { file: null, from: 0 })
+  assert.match(read?.text ?? '', /File file_0 \| \[link\]/)
+  assert.deepEqual([read?.outside, read?.ownOnly], [outside, ownOnly])
 })
 
 test('a sample is found by its name, says that it is one, and stands after the person’s own work', async t => {

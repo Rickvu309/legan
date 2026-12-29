@@ -3,6 +3,7 @@ import { Avatar, Button, ProgressRing, Tooltip, usePopover } from '../../../desi
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { Section } from '../kit/RecordPage.tsx'
+import { useShortList } from '../kit/ShortList.tsx'
 import { linkOrder } from './changes.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
 import { OrderLink } from './OrderLink.tsx'
@@ -12,10 +13,13 @@ import { canBeParent } from './relations.ts'
 import type { OrderRow } from './row.ts'
 import { settled } from './rows.ts'
 
+const FIRST = 8
+
 export function OrderChildren({ order, rows }: { order: WorkOrder; rows: readonly OrderRow[] }) {
   const menu = usePopover<HTMLButtonElement>()
   const people = useDisplayPeople()
   const children = rows.filter(row => row.order.parent === order.id)
+  const { shown, more } = useShortList(children, { first: FIRST })
   if (settled(order) && !children.length) return null
   const done = children.filter(row => row.stage === 'delivered').length
   const orders = rows.map(row => row.order)
@@ -36,7 +40,7 @@ export function OrderChildren({ order, rows }: { order: WorkOrder; rows: readonl
     )}>
       {children.length > 0 && (
         <ul className="wo-links wo-children">
-          {children.map(row => {
+          {shown.map(row => {
             const name = people.find(one => one.id === row.assignee)?.name
             return (
               <OrderLink key={row.id} to={recordPath('workOrder', row.key)} name={row.name} meta={row.key} icon={<RowMark row={row} />}
@@ -45,6 +49,7 @@ export function OrderChildren({ order, rows }: { order: WorkOrder; rows: readonl
           })}
         </ul>
       )}
+      {more}
       {menu.open && <OrderPicker anchor={menu.anchor} onClose={menu.close} align="end" label="Child work orders" items={items} />}
     </Section>
   )

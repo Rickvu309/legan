@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { feedTime } from '../../lib/feed.ts'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { update } from '../../lib/store.ts'
@@ -60,5 +60,65 @@ export const TeamOldIdLinkOpens: Story = {
     const main = await c.findByRole('main')
     await waitFor(() => expect(within(main).getAllByText('Đối tác')[0]).toBeVisible())
     await expect(c.queryByText(/not found/i)).toBeNull()
+  },
+}
+
+const FOLDERS = [
+  { id: 'words', name: 'Hồ sơ khách hàng doanh nghiệp khu vực phía Nam cần soát xét trước kỳ quyết toán', items: ['projects'] },
+  { id: 'word', name: 'Donaudampfschifffahrtselektrizitätenhauptbetriebswerkbauunterbeamtengesellschaft', items: ['views'] },
+]
+
+export const SidebarLongFolders: Story = {
+  ...page('/issues', { setup: () => update(s => ({ sidebar: { ...s.sidebar, folders: FOLDERS } })) }),
+  name: 'Customize sidebar keeps a folder with a long name on one line, with its button in view',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Sidebar options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Customize sidebar…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Customize sidebar' })
+    const body = dialog.querySelector('.dialog-body')!
+    await expect(body.scrollWidth, 'the dialog does not scroll sideways').toBeLessThanOrEqual(body.clientWidth)
+    for (const { name } of FOLDERS) {
+      const label = within(dialog).getByText(name)
+      const text = label.getBoundingClientRect()
+      const row = label.parentElement!.getBoundingClientRect()
+      await expect(text.top, `${name}: the name starts inside its row`).toBeGreaterThanOrEqual(row.top)
+      await expect(text.bottom, `${name}: the name ends inside its row`).toBeLessThanOrEqual(row.bottom)
+      await expect(label, `${name}: the whole name shows on hover`).toHaveAttribute('title', name)
+      const remove = within(dialog).getByRole('button', { name: `Remove ${name}` }).getBoundingClientRect()
+      await expect(remove.right, `${name}: its button is in view`).toBeLessThanOrEqual(body.getBoundingClientRect().right)
+    }
+  },
+}
+
+const NO_HOVER = /\(\s*hover:\s*none\s*\)/g
+
+function asOnTouch() {
+  const changed: [CSSMediaRule, string][] = []
+  const visit = (rules: CSSRuleList) => {
+    for (const rule of rules) {
+      if (rule instanceof CSSMediaRule && rule.media.mediaText.search(NO_HOVER) >= 0) {
+        changed.push([rule, rule.media.mediaText])
+        rule.media.mediaText = rule.media.mediaText.replace(NO_HOVER, '(min-width: 0px)')
+      }
+      if (rule instanceof CSSGroupingRule) visit(rule.cssRules)
+    }
+  }
+  for (const sheet of document.styleSheets) {
+    try { visit(sheet.cssRules) } catch { continue }
+  }
+  return () => { for (const [rule, text] of changed) rule.media.mediaText = text }
+}
+
+export const SidebarAddTeamOnTouch: Story = {
+  ...page('/issues'),
+  name: 'Without a pointer that hovers, the button that adds a team is in view',
+  play: async ({ canvasElement }) => {
+    const add = await within(canvasElement).findByRole('button', { name: 'Add team' })
+    const restore = asOnTouch()
+    try {
+      await waitFor(() => expect(getComputedStyle(add).opacity).toBe('1'))
+    } finally {
+      restore()
+    }
   },
 }

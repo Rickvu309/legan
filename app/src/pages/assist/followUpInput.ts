@@ -1,4 +1,5 @@
 import type { AgentId, AgentSession, SourcePick } from '../../../../shared/index.ts'
+import { firstAble } from '../../lib/agent/computer.ts'
 import { splitQuote, withQuote } from './kit/quote.ts'
 
 type SentFile = { fileId?: string | null; name?: string }
@@ -6,7 +7,21 @@ type FollowUpSession = Pick<AgentSession, 'id'> & { issue?: string | null; proje
 type FollowUpRun = { agent?: AgentId; model?: string | null }
 export type QuotedFrom = { runId?: string | undefined; documentId?: string | undefined }
 export type QuoteSource = { run?: string; document?: string }
-type FollowUp = {
+export type Picks = { addedByHand?: string[] | undefined }
+type Sources = Picks & { sources?: string[] | undefined }
+
+export function picked(sources: string[] = [], addedByHand: string[] = []): Picks {
+  const ids = [...new Set(addedByHand.filter(id => sources.includes(id)))]
+  return ids.length ? { addedByHand: ids } : {}
+}
+
+export function joinedSources(...parts: Sources[]) {
+  const sources = [...new Set(parts.flatMap(part => part.sources ?? []))]
+  const addedByHand = parts.flatMap(part => picked(part.sources, part.addedByHand).addedByHand ?? [])
+  return { sources, ...picked(sources, addedByHand) }
+}
+
+type FollowUp = Picks & {
   session: FollowUpSession
   run?: FollowUpRun | null
   requestId: string
@@ -49,19 +64,19 @@ export const placesSentWith = ({ text, quoted }: Pick<ReplyAdded, 'text' | 'quot
 
 export const placesOf = (...from: (QuotedFrom | null | undefined)[]): QuotedFrom[] => from.flatMap(one => (one ? [{ runId: one.runId, documentId: one.documentId }] : []))
 
-const carriedInput = (sources: FollowUp['sources'], files: FollowUp['files'], documentId: string | null = null): { sources?: string[]; files?: { fileId: string }[] } => {
+const carriedInput = (sources: FollowUp['sources'], files: FollowUp['files'], addedByHand?: string[], documentId: string | null = null) => {
   const ids = [...new Set((sources ?? []).filter((id): id is string => !!id && id !== documentId))]
   const sent = sentFileIds(files)
-  return { ...(ids.length > 0 && { sources: ids }), ...(sent.length > 0 && { files: sent }) }
+  return { ...picked(ids, addedByHand), ...(ids.length > 0 && { sources: ids }), ...(sent.length > 0 && { files: sent }) }
 }
 
-export const answerInput = ({ requestId, text, quote, quoted, sources, files }: Pick<FollowUp, 'requestId' | 'quote' | 'quoted' | 'sources' | 'files'> & { text: string }) => ({ requestId, text, ...quotedFrom(quote, quoted), ...carriedInput(sources, files) })
+export const answerInput = ({ requestId, text, quote, quoted, sources, addedByHand, files }: Picks & Pick<FollowUp, 'requestId' | 'quote' | 'quoted' | 'sources' | 'files'> & { text: string }) => ({ requestId, text, ...quotedFrom(quote, quoted), ...carriedInput(sources, files, addedByHand) })
 
-export function followUpInput({ session, run, requestId, documentId, message, quote, quoted, machineId, sources = [], files = [], factory = null, pick = null, tool = null }: FollowUp) {
+export function followUpInput({ session, run, requestId, documentId, message, quote, quoted, machineId, sources = [], addedByHand, files = [], factory = null, pick = null, tool = null }: FollowUp) {
   return {
     requestId, sessionId: session.id, issueId: session.issue ?? null, documentId,
-    projectId: session.project ?? null, message, agent: pick?.agent ?? run?.agent ?? session.agent ?? 'claude', model: pick ? pick.model ?? null : session.model ?? run?.model ?? null, machineId,
-    ...carriedInput(sources, files, documentId),
+    projectId: session.project ?? null, message, agent: pick?.agent ?? run?.agent ?? session.agent ?? firstAble('documents'), model: pick ? pick.model ?? null : session.model ?? run?.model ?? null, machineId,
+    ...carriedInput(sources, files, addedByHand, documentId),
     ...quotedFrom(quote, quoted),
     ...(factory && { factory }),
     ...(tool && { tool }),
@@ -69,21 +84,22 @@ export function followUpInput({ session, run, requestId, documentId, message, qu
   }
 }
 
-export type ReplyAdded = { text: string; quote?: (QuotedFrom & { label: string; text: string }) | null | undefined; quoted?: QuotedFrom[] | undefined; sources?: string[] | undefined; files?: unknown[] | undefined }
-type Waiting = { requestId: string; message: string | null; quote?: QuoteSource | QuoteSource[]; sources?: string[]; files?: unknown[] }
+export type ReplyAdded = Picks & { text: string; quote?: (QuotedFrom & { label: string; text: string }) | null | undefined; quoted?: QuotedFrom[] | undefined; sources?: string[] | undefined; files?: unknown[] | undefined }
+type Waiting = Picks & { requestId: string; message: string | null; quote?: QuoteSource | QuoteSource[]; sources?: string[]; files?: unknown[] }
 
-export function withReplyAdded<Input extends Waiting>(input: Input, { text, quote = null, quoted = placesSentWith({ text }), sources = [], files = [] }: ReplyAdded, requestId: string): Input {
+export function withReplyAdded<Input extends Waiting>(input: Input, { text, quote = null, quoted = placesSentWith({ text }), sources = [], addedByHand, files = [] }: ReplyAdded, requestId: string): Input {
   const first = input.message?.trim() ?? ''
   const join = (reply: string) => (text === first ? first : [first, reply].filter(Boolean).join('\n\n'))
   const message = splitQuote(first) ? join(withQuote(quote, text)) : withQuote(quote, join(text))
   const known = new Set(((input.files ?? []) as SentFile[]).map(file => file.fileId))
   const added = (files as SentFile[]).filter(file => !known.has(file.fileId)).map(({ fileId, name }) => ({ fileId, ...(name && { name }) }))
-  const more = sources.filter(id => !input.sources?.includes(id))
-  if (text === first && !quote && !added.length && !more.length) return input
+  const merged = joinedSources(input, { sources, addedByHand })
+  const more = merged.sources.length !== (input.sources?.length ?? 0) || merged.addedByHand?.length !== input.addedByHand?.length
+  if (text === first && !quote && !added.length && !more) return input
   return {
     ...input, requestId, message,
     ...sourcesIn(input.quote ?? (hasQuote(first) ? {} : null), quote && sourceOf(quote), quoted.map(sourceOf)),
-    ...(more.length > 0 && { sources: [...(input.sources ?? []), ...more] }),
+    ...(more && merged),
     ...(added.length > 0 && { files: [...(input.files ?? []), ...added] }),
   }
 }

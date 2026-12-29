@@ -8,7 +8,7 @@ import { ReplyPill, stampOf } from '../chat.tsx'
 import { LatestPill, useFollow } from '../kit/follow.tsx'
 import { AGENT_NAME, isLive, latestRun, runSeconds } from '../../../lib/agent/agentSession.ts'
 import { followUp, markSeen, setSessionModel, stopRun } from '../sessions.ts'
-import { modelRan, runModel } from '../runModel.ts'
+import { modelRan, picksModel, runModel } from '../runModel.ts'
 import { computersOf, modelName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesText } from '../AccountLine.tsx'
 import { useRunRecord, useWorkTarget } from '../workTarget.ts'
@@ -17,6 +17,7 @@ import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSour
 import { useWaiting } from '../../../lib/waiting/waiting.ts'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
 import { DocumentPane } from './DocumentPane.tsx'
+import type { SlideCount } from './deckPreview.ts'
 import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
 import { DETAILS, paneHref, paneOf } from './paneQuery.ts'
 import { isDeck, itemFor, sessionName, threadDocumentId } from '../workList.ts'
@@ -93,7 +94,7 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }: DetailsPr
   const started = dayAt(session.createdAt ?? session.activities[0]?.at, now)
   const last = dayAt(session.activities.at(-1)?.at, now)
   const record = useRunRecord(run?.id)
-  const model = run?.model ? modelRan(run, record) : modelName(session.model)
+  const model = run?.model ? modelRan(run, record) : modelName(session.model, run?.agent ?? session.agent)
   return (
     <div className="as-ses-side">
       <PropertyList>
@@ -190,7 +191,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
   useQuoteBack(session, quote, setQuote)
   const docs = useSessionDocuments(session)
-  const [slideSteps, setSlideSteps] = useState(0)
+  const [slideSteps, setSlideSteps] = useState<SlideCount | null>(null)
   const { building, docs: shownDocs } = useBuildingDeck(session, slideSteps, issue, docs)
   const pane = usePane(session, shownDocs)
   const { target, agentIds, uses } = useWorkTarget({
@@ -226,7 +227,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   }
   const choice = runModel({ target, agentIds, session: session as ModelSession, record })
   const options = modelsOf(target, choice.agent)
-  const model = agentIds.includes(choice.agent) ? {
+  const model = picksModel(agentIds, choice.agent) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
