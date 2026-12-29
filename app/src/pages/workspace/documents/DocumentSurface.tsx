@@ -111,7 +111,7 @@ export function commitRevision(id: string) {
   if (bodyKey(d.body!) === bodyKey(d.revisions[0]!.body)) return
   const n = d.revisions[0]!.n + 1
   const state = getState()
-  if (!canEditDocument(d, state.session.me)) return
+  if (!canEditDocument(d, state.session)) return
   const previous = state.settings.features?.documents?.history === false ? [] : d.revisions
   patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: todayLong(), time: d.saved || timeNow(), body: cloneBlocks(d.body!) }, ...previous] })
 }
@@ -702,11 +702,11 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const painting = usePaintedDeck(doc, liveDeck?.deck)
   const slides = painting ? painting.deck?.slides : doc?.slides
   const shown = painting && doc ? slides && { ...doc, slides } : doc
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const preferences = useStore(s => s.settings.features?.documents)
   const template = useStore(s => templateOf(doc, s))
-  const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session.me)) : []))
-  const role = stored ? documentRole(stored, me) : liveDeck ? 'Can view' : undefined
+  const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session)) : []))
+  const role = stored ? documentRole(stored, session) : liveDeck ? 'Can view' : undefined
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked as string) ? asked as string : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')

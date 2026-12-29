@@ -151,7 +151,9 @@ test('first attempts share a slot per pull request and repeats share a separate 
 })
 
 test('main pushes and merge queue runs keep their existing slots', () => {
-  assert.equal(slot('push', 'abc', 1), 'ci-push-main')
+  assert.equal(slot('push', 'abc', 1), 'ci-push-abc')
+  assert.equal(slot('push', 'def', 1), 'ci-push-def')
+  assert.notEqual(slot('push', 'abc', 1), slot('push', 'def', 1))
   assert.equal(slot('push', 'abc', 2), 'ci-push-abc-attempt-2')
   assert.equal(slot('merge_group', 'abc', 1), 'ci-merge_group-abc')
   assert.equal(slot('merge_group', 'abc', 2), 'ci-merge_group-abc')

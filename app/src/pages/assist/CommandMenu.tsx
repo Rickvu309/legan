@@ -45,7 +45,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
   const people = useStore(s => s.people)
   const projects = useStore(s => s.projects)
   const documents = useStore(s => s.documents)
-  const me = useStore(s => s.session.me)
+  const session = useStore(s => s.session)
   const teams = useStore(s => s.teams)
   const features = useStore((s): Partial<Record<string, { enabled?: boolean; [key: string]: unknown }>> | undefined => s.settings.features)
   const [query, setQuery] = useState('')
@@ -84,7 +84,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
         children: projects.map(p => ({ id: p.id, label: p.name, icon: 'project', onSelect: () => navigate('/project/' + p.id) })) },
       { id: 'new-doc', group: 'Documents', label: 'Create new document…', icon: 'file', shortcut: 'N then D', onSelect: () => actions.newDocument?.() },
       { id: 'open-doc', group: 'Documents', label: 'Open document…', icon: 'docRow', placeholder: 'Search documents…',
-        children: documents.filter(d => documentRole(d, me)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
+        children: documents.filter(d => documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
       { id: 'ask', group: 'Legan', label: issue ? `Ask Legan about ${issue.id}` : 'Ask Legan…', iconNode: <LeganLogo size={14} />, shortcut: issue ? 'J' : undefined, onSelect: () => actions.askLegan?.(undefined, issue ? { issue: issue.id } : undefined) },
       { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: openNewChat },
       ...GO.filter(([, , to]) => features?.[to === '/workbench' ? 'work' : to.slice(1)]?.enabled !== false && !hiddenPath(to)).map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
@@ -95,7 +95,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
       out.push({ id: 'home-' + team.id, group: 'Navigation', label: 'Go to ' + team.name + ' home', icon: team.icon, onSelect: () => navigate('/team/' + team.id) })
     }
     return defer(out)
-  }, [issue, review, issues, people, projects, documents, teams, me, features])
+  }, [issue, review, issues, people, projects, documents, teams, session, features])
 
   const items = useMemo(() => {
     if (!found) return commands

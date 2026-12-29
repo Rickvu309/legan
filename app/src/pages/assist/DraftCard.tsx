@@ -22,7 +22,7 @@ type Props = { draft: ResultDraft | null; documents?: readonly string[]; writing
 const TextDraft = ({ draft }: { draft: ResultDraft }) => <div className="ses-doc-sheet"><div className="ses-doc-text"><Growing key={draft.step} draft={draft} /></div></div>
 
 export function DraftCard({ draft, documents = [], writing = false, saving = null }: Props) {
-  const known = useStore(s => draft && readableDocuments(s.documents.filter(d => documents.includes(d.id)), s.session.me).find(d => (d.kind === 'deck' ? 'deck' : 'document') === draft.kind)?.title)
+  const known = useStore(s => draft && readableDocuments(s.documents.filter(d => documents.includes(d.id)), s.session).find(d => (d.kind === 'deck' ? 'deck' : 'document') === draft.kind)?.title)
   const built = draft?.steps !== undefined
   const deck = useRunDeck(built ? draft.run : null, draft?.steps ?? 0)
   const slides = deck ? finishedSlides(deck.slides) : []

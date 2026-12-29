@@ -106,7 +106,8 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const feed = useStore(s => s.activity[id])
   const favorites = useStore(s => s.favorites)
   const documents = useStore(s => s.documents)
-  const meId = useStore(s => s.session.me)
+  const reader = useStore(s => s.session)
+  const meId = reader.me
   const team = teams.find(t => t.id === issue.team)
   const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
@@ -153,7 +154,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const subscribed = isSubscribed(issue, meId)
   const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? FOLLOW.undone : FOLLOW.done) }
 
-  const links = (issue.links || []).map(link => ({ link, doc: linkedDocument(documents, link, meId) }))
+  const links = (issue.links || []).map(link => ({ link, doc: linkedDocument(documents, link, reader) }))
   const brief = links.find(l => l.doc)?.doc
 
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })

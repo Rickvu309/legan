@@ -94,7 +94,7 @@ const PICKERS: Record<string, Picker> = {
   t: ['Teams', s => s.teams.filter(t => t.joined && !t.archived).map(t => ({ to: '/team/' + t.id, label: t.name,
     iconNode: <Icon name={t.icon} className="team-ico" style={teamStyle(t.color)} /> }))],
   p: ['Projects', s => s.projects.map(p => ({ to: '/project/' + p.id, label: p.name, icon: 'project' }))],
-  d: ['Documents', s => s.documents.filter(d => documentRole(d, s.session.me)).map(d => ({ to: '/document/' + d.id, label: d.title, icon: 'docRow' }))],
+  d: ['Documents', s => s.documents.filter(d => documentRole(d, s.session)).map(d => ({ to: '/document/' + d.id, label: d.title, icon: 'docRow' }))],
   v: ['Views', s => [...(s.savedViews || []), ...(s.orgViews || [])].map(v => ({ to: '/view/' + v.id, label: v.name, icon: 'views' }))],
   u: ['People', s => s.people.map(p => ({ to: '/person/' + p.id, label: p.name, iconNode: <Avatar person={p} size={16} /> }))],
 }
