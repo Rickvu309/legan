@@ -13,13 +13,14 @@ import type { ComputerAgent } from './mirror.ts'
 import { reportedTime } from './reported-time.ts'
 import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, PLAN_SIGN_INS, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
 import { ownComputer } from './store.ts'
+import { notOwnAccount, whoseSchema, type Whose } from './whose.ts'
 
 const COLLECTION = 'agentAccounts'
 const ENDED_TOPIC = 'machines.account.ended'
 const CHECKED_EVERY_MS = 5 * 60_000
 
 type SignInId = Id<'agac'>
-type Detected = DetectedAccount & { agent: AgentId }
+type Detected = DetectedAccount & { agent: AgentId; whose?: Whose }
 type SignIn = Pick<DetectedAccount, 'agent' | 'method' | 'fingerprint' | 'mark' | 'address'>
 type Choice = 'on' | 'off' | 'asks'
 
@@ -54,12 +55,14 @@ const accountSchema = z
     address: addressSchema,
     expiresAt: reportedTime.nullable(),
     refused: z.boolean().optional().catch(undefined),
+    whose: whoseSchema,
   })
-  .transform(({ label, ...reported }): Detected => {
+  .transform(({ label, whose, ...reported }): Detected => {
     const personal = PLAN_SIGN_INS.has(reported.method)
     const account = sharedBy({ ...reported, fingerprint: personal ? reported.fingerprint : null })
     const masked = personal && typeof label === 'string' && MASKED.test(label) ? label : null
-    return { ...account, plan: personal ? account.plan : null, label: masked ?? (account.address?.custom ? CUSTOM_ADDRESS : LABELS[account.method] ?? 'Another sign-in method') }
+    const says = whose !== null && isUnclear(account) && account.method === AGENTS[account.agent].planSignIn.method
+    return { ...account, ...(says && { whose }), plan: personal ? account.plan : null, label: masked ?? (account.address?.custom ? CUSTOM_ADDRESS : LABELS[account.method] ?? 'Another sign-in method') }
   })
 
 export function readableAccounts(value: unknown): Detected[] | null {
@@ -180,7 +183,7 @@ type Shown = Omit<AgentAccount, 'id'>
 const FIELDS = `a.id, a.account_id, a.machine_id, a.agent, a.choice, a.held, a.version, a.detected, a.connected, a.connected_at, a.checked_at, a.shown, a.shown_rev, c.last_seen_at, coalesce(c.owner_id, c.account_id) as owner
   from machines_accounts a join machines_computers c on c.id = a.machine_id and c.revoked_at is null`
 
-const unclear = ({ choice, detected }: Row): Unnamed | null => (choice === 'off' || !detected || !isUnclear(detected) ? null : detected.method === API_KEY ? 'key' : 'account')
+const unclear = ({ choice, detected }: Row): Unnamed | null => (choice === 'off' || !detected || !isUnclear(detected) ? null : detected.method === API_KEY ? 'key' : detected.whose ?? 'account')
 
 const nameless = (detected: Detected | null) => detected !== null && detected.method !== UNREAD && isUnclear(detected)
 const lostName = ({ choice, detected }: Row) => choice === 'on' && nameless(detected)
@@ -220,7 +223,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
     const facts = row.detected ?? row.connected
     if (!facts) return null
     return {
-      machine: row.machine_id, agent: row.agent, method: facts.method, plan: facts.plan, label: facts.label, person: personOf(row, facts), source: sourceKey({ id: row.id, version: row.version, agent: row.agent, mark: facts.mark }), ...(facts.address !== undefined && { address: facts.address }), state: stateOf(row),
+      machine: row.machine_id, agent: row.agent, method: facts.method, plan: facts.plan, label: facts.label, person: personOf(row, facts), source: sourceKey({ id: row.id, version: row.version, agent: row.agent, mark: facts.mark }), ...(facts.address !== undefined && { address: facts.address }), ...(facts.whose && { whose: facts.whose }), state: stateOf(row),
       connectedAt: row.connected_at?.toISOString() ?? null, checkedAt: row.checked_at.toISOString(), expiresAt: facts.expiresAt,
     }
   }
@@ -233,7 +236,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
   }
 
   const announce = (tx: Tx, row: Row, state: AgentAccountState | 'unnamed', key: string) =>
-    platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${key}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, agent: row.agent, state, onlyBuilds: stopsOnlyBuilds(state, row.detected), at: clock.now().toISOString() })
+    platform.outbox.add(tx, ENDED_TOPIC, `${row.id}:${key}`, { account: row.id, accountId: row.account_id, machine: row.machine_id, agent: row.agent, state, ...(state === 'unnamed' && row.detected?.whose && { unnamed: row.detected.whose }), onlyBuilds: stopsOnlyBuilds(state, row.detected), at: clock.now().toISOString() })
 
   async function reconcile(tx: Tx, row: Row, before: Detected | null = row.detected): Promise<Shown | null> {
     const next = shownOf(row)
@@ -260,7 +263,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       if (!row?.detected || row.detected.method !== wanted.method || row.detected.label !== wanted.label || personOf(row, row.detected) !== wanted.person) {
         throw new HttpError(409, 'account_moved', 'The sign-in on this computer has changed. Check which account it is now, then try again.')
       }
-      if (isUnclear(row.detected)) throw new HttpError(409, 'account_unnamed', row.detected.method === API_KEY ? usesPlanOnly(row.agent) : `${nameOf(row.agent)} on this computer doesn’t say which account it uses, so Legan can’t connect it. Check the sign-in there, then try again.`)
+      if (isUnclear(row.detected)) throw new HttpError(409, 'account_unnamed', row.detected.method === API_KEY ? usesPlanOnly(row.agent) : notOwnAccount(row.detected.whose, { agent: row.agent, computer: 'this computer', next: ', or choose another agent' }) ?? `${nameOf(row.agent)} on this computer doesn’t say which account it uses, so Legan can’t connect it. Check the sign-in there, then try again.`)
       const replaces = row.connected !== null && !sameSignIn(row.connected, row.detected)
       const change = { choice: 'on' as const, version: row.version + (replaces ? 1 : 0), connected: row.detected, connected_at: row.choice === 'on' ? row.connected_at : clock.now() }
       await tx.query('update machines_accounts set choice = $2, version = $3, connected = $4, connected_at = $5, held = false where id = $1', [row.id, change.choice, change.version, JSON.stringify(change.connected), change.connected_at])

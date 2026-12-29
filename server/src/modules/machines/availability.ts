@@ -3,6 +3,7 @@ import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
 import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
 import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { OWN_PROVIDER } from './sources.ts'
+import { notOwnAccount } from './whose.ts'
 import type { Computer } from './store.ts'
 
 export type WorkAsk = { computer: Computer | null; repository: string | null; account: AgentAccount | null; accountComputer: Computer | null }
@@ -71,9 +72,11 @@ export function tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Comp
 export const buildBlock = (computer: Computer, repository: string | null): WorkBlock | null => repositoryBlock(computer, repository)
   ?? (holdsBuild(computer, repository) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to build a repository with an online check. It updates itself when it is idle, or you can update it there.`) : null)
 
-function accountStateBlock({ agent, state, method }: AgentAccount, computer: Computer): WorkBlock | null {
+function accountStateBlock({ agent, state, method, whose }: AgentAccount, computer: Computer): WorkBlock | null {
   const label = nameOf(agent)
-  if (method === API_KEY && listed(agent)?.needsFingerprint && (state === 'changed' || (state === 'unknown' && computer.status === 'online'))) return onAccount('account_unnamed', usesPlanOnly(agent))
+  const unnamed = listed(agent)?.needsFingerprint && (state === 'changed' || (state === 'unknown' && computer.status === 'online'))
+  const says = unnamed && (method === API_KEY ? usesPlanOnly(agent) : notOwnAccount(whose, { agent, computer: computer.name, next: ' there, or choose another account' }))
+  if (says) return onAccount('account_unnamed', says)
   switch (state) {
     case 'ready': return method === OWN_PROVIDER ? onAccount('account_signed_out', `${label} on ${computer.name} uses a provider of its own, and Legan uses that for documents only. To build with it, run ${LEGAN} account login ${agent} there.`) : null
     case 'expired': return onAccount('account_expired', `The ${label} sign-in on ${computer.name} has expired. Run ${LEGAN} account login ${agent} there.`)

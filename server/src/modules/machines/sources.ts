@@ -28,7 +28,7 @@ type SignInRow = { id: string; version: number; agent: string; mark: string | nu
 
 export const sourceKey = ({ id, version, agent, mark }: SignInRow): string => (mark ? `${agent}/mark/${mark}` : `${id}/${version}`)
 
-export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; unnamed?: 'account' | 'key' | null; lostName?: true; buildRefusal: WorkFailure | null }
+export type SignInFacts = { id: string; version: number; machine: string; agent: AgentId; mark: string | null | undefined; label: string; on: boolean; refusal: WorkFailure | null; unnamed?: SourcePlace['unnamed'] | null; lostName?: true; buildRefusal: WorkFailure | null }
 
 const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out: 'signed_out', account_expired: 'expired', account_changed: 'changed', account_disconnected: 'disconnected', account_unnamed: 'agent_not_ready' }
 
