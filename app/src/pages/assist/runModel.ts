@@ -91,7 +91,8 @@ export function sentModel({ target, agentIds }: { target: Target; agentIds: read
   return agentIds.includes(agent) && modelsOf(target, agent).some(m => m.value === runs.value) ? runs.value : null
 }
 
-export function onComputer(there: readonly AgentId[], choice: { agent: AgentId; model: string | null }): { agent: AgentId; model: string | null } {
+export function onComputer(there: readonly AgentId[], choice: { agent: AgentId; model: string | null }, usual?: AgentId): { agent: AgentId; model: string | null } {
+  if (usual && usual !== choice.agent && knowsAgent(choice.agent) && there.includes(usual)) return { agent: usual, model: null }
   const agent = knowsAgent(choice.agent) ? agentThere(there, choice.agent) : choice.agent
   return agent === choice.agent ? choice : { agent, model: null }
 }
