@@ -1730,7 +1730,7 @@ export const DeckChartValueUnit: Story = {
     const c = within(canvasElement)
     const values = [...c.getByRole('img', { name: 'Chart' }).querySelectorAll('.dk-chart-value')].map(v => v.textContent)
     await expect(values).toEqual([expect.stringMatching(/^131[.,]2\smillion VND$/), expect.stringMatching(/^140\smillion VND$/), expect.stringMatching(/^152[.,]5\smillion VND$/)])
-    await expect(c.getByRole('img', { name: 'Two columns' }).textContent).toContain('January: 131,2\u00a0million VND')
+    await expect(c.getByRole('img', { name: 'Two columns' }).textContent).toContain('January: 131.2\u00a0million VND')
     await expect(c.getByRole('img', { name: 'Two columns' })).not.toHaveTextContent(/\dmillion/)
   },
 }

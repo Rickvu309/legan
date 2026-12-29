@@ -1,4 +1,5 @@
 import type { DeckTemplate, DeckTemplateSlide, Doc, Slide, SlideChart, SlideColumn, SlideLayout, SlideTable } from '../../../../../shared/index.ts'
+import { deckLanguage } from './documentLanguage.ts'
 import { OLD_DEFAULTS } from './starterText.ts'
 export const LAYOUTS: { id: SlideLayout; label: string; icon: string; hint: string }[] = [
   { id: 'title', label: 'Title', icon: 'dkLayoutTitle', hint: 'Deck title and subtitle' },
@@ -122,6 +123,18 @@ const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 
 
 export const numberLocale = (slide: Worded) => localeOf(slideText(slide))
 
+const BARE_SYLLABLE = /^(?:ngh|ng|nh|ch|gh|gi|kh|ph|qu|th|tr|[bcdghklmnpqrstvx])?[aeiouy]{1,3}(?:ch|ng|nh|[cmnpt])?$/
+
+const bare = (word: string) => word.toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/\p{M}/gu, '')
+
+function inEnglish(texts: readonly (string | undefined)[]) {
+  if (deckLanguage(texts.map(body => ({ body }))) === 'vi') return false
+  const words = texts.join(' ').normalize('NFC').match(/\p{L}{2,}/gu)?.filter(word => word !== word.toUpperCase()) ?? []
+  const either = words.filter(word => BARE_SYLLABLE.test(bare(word)))
+  const foreign = words.some(word => /\P{ASCII}/u.test(word) && !either.includes(word))
+  return words.length > 0 && !foreign && either.length * 2 <= words.length
+}
+
 export function localeOf(texts: readonly (string | undefined)[]) {
   let dot = 0, comma = 0
   for (const text of texts) {
@@ -129,7 +142,8 @@ export function localeOf(texts: readonly (string | undefined)[]) {
     dot += count(text, /\d\.\d{1,2}(?!\d)/g) + count(text, /\d,\d{3}(?!\d)/g)
     comma += count(text, /\d,\d{1,2}(?!\d)/g) + count(text, /\d\.\d{3}(?!\d)/g)
   }
-  return dot > comma ? 'en-US' : 'vi-VN'
+  if (dot !== comma) return dot > comma ? 'en-US' : 'vi-VN'
+  return inEnglish(texts) ? 'en-US' : 'vi-VN'
 }
 
 const UNIT_BEFORE = /^[$£€¥]$/

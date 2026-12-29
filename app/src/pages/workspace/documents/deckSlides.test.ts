@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Slide, SlideLayout } from '../../../../../shared/index.ts'
 import { deckTemplates } from './deckTemplates.ts'
-import { LAYOUTS, changeLayout, chartValues, chartValuesShown, slideFrom, isDirty, isEstimate, newDeckDoc, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.ts'
+import { LAYOUTS, changeLayout, chartValues, chartValuesShown, slideFrom, isDirty, isEstimate, newDeckDoc, numberLocale, numericColumns, restoredTo, slidesKey, withCell, withColumn, withHeading, withSlide, withVersion } from './deckSlides.ts'
+import { numberFrom } from './rowEdits.ts'
 
 let n = 0
 const newId = () => 'slide-' + ++n
@@ -87,9 +88,38 @@ test('a chart writes its numbers the way its own slide writes numbers', () => {
   assert.equal(chartValues({ title: 'Plan', table: { columns: ['Metric', 'Actual'], rows: [['Price', '131.20']] } })(131.2), '131.2')
 })
 
-test('a chart whose slide writes no separated numbers keeps the Vietnamese format', () => {
-  assert.equal(chartValues({ title: 'Daily cups grew every month', body: 'Opened in 2026, 38% of sales', chart: { label: 'Cups', unit: '', series: [] } })(1240.5), '1.240,5')
-  assert.equal(chartValues({ title: 'Pi is 3.14159' })(1.5), '1,5')
+test('a chart whose Vietnamese slide writes no separated numbers keeps the Vietnamese format', () => {
+  assert.equal(chartValues({ title: 'Số ly bán mỗi ngày tăng đều', body: 'Mở cửa năm 2026, chiếm 38% doanh thu', chart: { label: 'Số ly', unit: '', series: [] } })(1240.5), '1.240,5')
+})
+
+test('a chart whose English slide writes no separated numbers uses the English format', () => {
+  assert.equal(chartValues({ title: 'Daily cups grew every month', body: 'Opened in 2026, 38% of sales', chart: { label: 'Cups', unit: '', series: [] } })(1240.5), '1,240.5')
+  assert.equal(chartValues({ title: 'Pi is 3.14159' })(1.5), '1.5')
+})
+
+test('a chart whose slide does not tell its language keeps the Vietnamese format', () => {
+  for (const title of ['', 'Q1 2026', 'Doanh thu', 'Doanh thu VND', 'Doanh thu Riverside', 'Chi phi thang dau', 'Umsatz im März', 'Coûts du premier mois']) {
+    assert.equal(numberLocale({ title }), 'vi-VN', title)
+    assert.equal(numberFrom('4.800', numberLocale({ title })), 4800, title)
+  }
+})
+
+test('an English slide that names a Vietnamese place is still English', () => {
+  assert.equal(numberLocale({ title: 'Costs of the first shop in Hà Nội' }), 'en-US')
+})
+
+test('the numbers on a slide decide before its language', () => {
+  assert.equal(numberLocale({ title: 'The first month costs 12,5 million' }), 'vi-VN')
+  assert.equal(numberLocale({ title: 'Doanh thu đạt 12.5 triệu' }), 'en-US')
+})
+
+test('a number typed with a comma for thousands keeps its size on an English slide', () => {
+  const costs = slideFrom({
+    layout: 'chart', title: 'The first month costs the most', body: 'Rent and training fall away after March',
+    chart: { label: 'Costs in dollars', unit: '', series: [{ label: 'March', value: 9500 }, { label: 'April', value: 6200 }] },
+  }, 'costs')
+  assert.equal(numberFrom('4,800', numberLocale(costs)), 4800)
+  assert.equal(chartValues(costs)(4800), '4,800')
 })
 
 const SHOWN: Record<SlideLayout, (s: Slide) => (string | undefined)[]> = {
@@ -157,13 +187,13 @@ test('a slide the old switch hid text on gets that text back, without the placeh
 
 test('a chart value becomes text the way the slide shows it', () => {
   const slide = slideFrom({ layout: 'chart', title: 'Sales', chart: { label: 'Sales', unit: 'million VND', series: [{ label: 'Q1', value: 1234.5 }] } }, 'u-2')
-  assert.equal(chartValues(slide)(1234.5), '1.234,5\u00a0million VND')
+  assert.equal(chartValues(slide)(1234.5), '1,234.5\u00a0million VND')
 })
 
 test('a chart switched to two columns keeps the space between a value and a word unit', () => {
   const chart = slideFrom({ layout: 'chart', title: 'Revenue', body: '', chart: { label: 'Revenue', unit: 'million VND', series: [{ label: 'January', value: 131.2 }, { label: 'February', value: 140 }] } }, 'u-1')
   const columns = changeLayout(chart, 'twoColumn').columns!.flatMap(c => c.text.split('\n'))
-  assert.deepEqual(columns, ['Revenue', 'January: 131,2\u00a0million VND', 'February: 140\u00a0million VND'])
+  assert.deepEqual(columns, ['Revenue', 'January: 131.2\u00a0million VND', 'February: 140\u00a0million VND'])
 })
 
 const COACHING = ['Title', 'Subtitle', 'State the message of this slide in one sentence', 'Supporting point', 'Say what the chart shows', 'Takeaway',
