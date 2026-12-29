@@ -11,7 +11,7 @@ import { ISSUES_COLLECTION } from './work.ts'
 type Data = Readonly<Record<string, unknown>>
 type Revision = { data: Data | null; rev: number; deleted: boolean }
 type Stored = { row: Revision | null; last: () => Promise<Data | null>; pending: readonly Revision[] }
-type Ruled = { m: Mutation } | { refused: 'forbidden' | 'not_found' | 'deleted' } | { conflict: true }
+type Ruled = { m: Mutation } | { refused: 'forbidden' | 'not_found' | 'deleted' | 'identifier_taken' } | { conflict: true }
 export type Rule = (m: Mutation, stored: Stored) => Promise<Ruled>
 type Membership = NonNullable<Awaited<ReturnType<Parameters<typeof gateIn>[2]>>>
 type Writer = { reader: Reader; membership: Membership; members: ReadonlySet<string>; now: number }

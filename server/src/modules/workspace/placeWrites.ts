@@ -11,6 +11,7 @@ import { projectFilesIn } from './projectWrites.ts'
 import { readOne } from './read.ts'
 import { placesOf, storedPerson } from './reading.ts'
 import type { Rights } from './rights.ts'
+import type { teamIdentifiersIn } from './teamIdentifier.ts'
 import { gateIn } from './visible.ts'
 import { ISSUES_COLLECTION } from './work.ts'
 
@@ -33,7 +34,7 @@ export const isRuled = (collection: string) => RULED.includes(collection)
 
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, run: readonly Mutation[]) {
+export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, run: readonly Mutation[], claim: ReturnType<typeof teamIdentifiersIn>) {
   const { workspace } = reader
   const actor = { ...reader, role: membership.role, sole: membership.sole }
   let opened: ReturnType<typeof gateIn> | undefined
@@ -101,7 +102,11 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, ru
     if (!row && actor.role !== 'Owner' && (m.collection === TEAMS || m.collection === PROJECTS) && await isNamedElsewhere(m.collection, m.id)) return { refused: 'not_found' }
     if (decision.kind === 'refused') return { refused: 'forbidden' }
     if (m.op === 'delete' || !data) return { m }
-    if (m.collection === TEAMS && stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
+    if (m.collection === TEAMS) {
+      const refused = await claim(m.id, decision.fields['key'], row?.deleted ? undefined : row?.data?.['key'])
+      if (refused) return { refused }
+      if (stored) changedTeams.set(m.mutationId, { id: m.id, before: stored })
+    }
     if (m.collection === PROJECTS && stored && row) return files.kept(m, decision.fields, stored, row, pending)
     return { m: { ...m, data: decision.fields } as Mutation }
   }
