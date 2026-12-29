@@ -1,13 +1,13 @@
 import { strict as assert } from 'node:assert'
 import { execFile, execFileSync } from 'node:child_process'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomUUID, X509Certificate } from 'node:crypto'
 import { lookup } from 'node:dns/promises'
 import { once } from 'node:events'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect, createServer } from 'node:net'
 import { networkInterfaces } from 'node:os'
 import { dirname, join } from 'node:path'
-import { createServer as secure } from 'node:tls'
+import { connect as handshake, createServer as secure } from 'node:tls'
 import { grokArgs } from '../runner/agents.mjs'
 import { standIn } from '../runner/grok-cases.mjs'
 import { grokChatArgs } from '../runner/grok-chat.mjs'
@@ -28,6 +28,7 @@ const host = HOSTS[0]
 const model = 'made-up-v1.5'
 const client = 'made-up'
 const issuer = 'https://issuer.test'
+const localIssuer = 'https://' + local
 const keychain = '/Library/Keychains/System.keychain'
 const at = name => join(root, name)
 const dir = path => mkdirSync(path, { recursive: true, mode: 0o700 })
@@ -38,7 +39,7 @@ const admin = (...args) => command('sudo', '-n', ...args)
 const printed = new Set()
 let repeated = false
 const range = (first, last) => Array.from({ length: last - first + 1 }, (_, i) => String(i + first).padStart(2, '0'))
-const expected = ['01', '02', ...range(9, 16), ...range(19, 43), ...range(49, 78), ...range(80, 98)]
+const expected = [...range(1, 16), ...range(19, 43), ...range(49, 78), ...range(80, 98)]
 const report = (number, code = 0) => {
   const id = String(number).padStart(2, '0')
   if (printed.has(id)) {
@@ -69,6 +70,13 @@ class Difference extends Error {
 }
 
 const requireCase = (value, number) => { if (!value) throw new Difference(number) }
+const stage = async (number, act) => {
+  try { return await act() } catch (error) {
+    if (error instanceof Difference) throw error
+    throw new Difference(number)
+  }
+}
+
 const available = base => !macCompanySettings(base)
 
 function policy() {
@@ -127,16 +135,20 @@ async function setup() {
   assert.equal(createHash('sha256').update(bytes).digest('hex'), 'b4d6c57a65a98e839882b7487e9c4bada29ab6f3a29dfe689180c8a5e2130010')
   put(file, bytes)
   chmodSync(file, 0o700)
+  makeSign(issuer)
+  dir(work)
+}
+
+function makeSign(issuer) {
   const now = Math.floor(Date.now() / 1000)
   const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
   const key = [part({ alg: 'RS256', kid: client }), part({ iss: issuer, sub: client, aud: client, iat: now, exp: now + 3600 }), client].join('.')
   put(sign, JSON.stringify({ [[issuer, client].join('::')]: { key, auth_mode: 'oidc', create_time: new Date().toISOString(), user_id: client, email: null, coding_data_retention_opt_out: true, expires_at: new Date((now + 3600) * 1000).toISOString(), refresh_token: client, oidc_issuer: issuer, oidc_client_id: client } }))
-  dir(work)
 }
 
 function certificates() {
   put(at('ca.cnf'), '[req]\ndistinguished_name=name\nx509_extensions=ca\nprompt=no\n[name]\nCN=' + randomUUID() + '\n[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n')
-  put(at('leaf.cnf'), 'subjectAltName=DNS:' + host + '\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n')
+  put(at('leaf.cnf'), 'subjectAltName=DNS:' + host + ',IP:' + local + '\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n')
   command('openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '1', '-config', 'ca.cnf', '-keyout', 'ca.key', '-out', 'ca.pem')
   command('openssl', 'req', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-subj', '/CN=' + host, '-keyout', 'leaf.key', '-out', 'leaf.csr')
   command('openssl', 'x509', '-req', '-sha256', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-CAcreateserial', '-days', '1', '-extfile', 'leaf.cnf', '-out', 'leaf.pem')
@@ -150,9 +162,10 @@ async function listen(server, address = local, port = 0) {
   return server.address().port
 }
 
-function run({ file, args, cwd, env }, input = '') {
+function run({ file, args, cwd, env }, input = '', started, timeout = 35000) {
   return new Promise((done, fail) => {
-    const child = execFile(file, args, { cwd, env, timeout: 35000, killSignal: 'SIGKILL', maxBuffer: 4000000 }, (error, out, err) => error ? fail(error) : done({ out, err }))
+    const child = execFile(file, args, { cwd, env, timeout, killSignal: 'SIGKILL', maxBuffer: 4000000 }, (error, out, err) => error ? fail(error) : done({ out, err }))
+    started?.(child)
     child.stdin.on('error', () => {})
     child.stdin.end(input)
   })
@@ -177,9 +190,9 @@ function named(cmd, options) {
   return start
 }
 
-const route = (place, program, args, reach, profile = contained) => openGrokWall({
-  ...place, file: program, args, reach,
-  env: { ...place.env, GROK_OAUTH2_ISSUER: issuer, GROK_OAUTH2_CLIENT_ID: client, GROK_CLI_CHAT_PROXY_BASE_URL: 'https://' + host + '/v1', GROK_XAI_API_BASE_URL: 'https://' + host + '/v1' },
+const route = (place, program, args, reach, profile = contained, target = host, onAsked) => openGrokWall({
+  ...place, file: program, args, reach, onAsked,
+  env: { ...place.env, GROK_OAUTH2_ISSUER: target === local ? localIssuer : issuer, GROK_OAUTH2_CLIENT_ID: client, GROK_CLI_CHAT_PROXY_BASE_URL: 'https://' + target + '/v1', GROK_XAI_API_BASE_URL: 'https://' + target + '/v1' },
 }, { state: { shownOnMac: true }, contained: profile })
 
 async function probe(place, act, values, judge, profile) {
@@ -187,8 +200,15 @@ async function probe(place, act, values, judge, profile) {
   const wall = await route(place, process.execPath, args, () => { throw Error() }, profile)
   try {
     const options = { file: process.execPath, args, cwd: place.folder, env: wall.start.env }
-    const control = JSON.parse((await run(options)).out)
-    const inside = JSON.parse((await run(wall.start)).out)
+    const control = await stage(14, async () => JSON.parse((await run(options)).out))
+    if (profile === named) {
+      const index = wall.start.args.indexOf('-p') + 2
+      const prefix = wall.start.args.slice(0, index)
+      await stage(46, () => run({ ...wall.start, args: [...prefix, '/usr/bin/true'] }))
+      await stage(47, () => run({ ...wall.start, args: [...prefix, process.execPath, '-e', 'process.exit(0)'] }))
+    }
+    const result = await stage(15, () => run(wall.start))
+    const inside = await stage(16, () => JSON.parse(result.out))
     await judge(control, inside)
   } finally { wall.close() }
 }
@@ -204,6 +224,12 @@ async function sockets(pairs) {
   console.log(JSON.stringify(results))
 }
 
+const localOnly = (program, args, cwd, env) => ({
+  file: '/usr/bin/sandbox-exec', cwd, env,
+  args: ['-p', '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))', program, ...args],
+})
+
+let outside
 async function network(place) {
   const wall = await route(place, process.execPath, [], () => { throw Error() })
   const servers = []
@@ -221,6 +247,7 @@ async function network(place) {
     const inside = JSON.parse((await run({ ...wall.start, args: [...wall.start.args, ...args] })).out)
     for (const [i] of pairs.entries()) await check(10 + i, () => {
       requireCase(bare[i] === 'ok', 5)
+      if (i === 6) outside = pairs[i]
       requireCase(inside[i] === (i ? 'EPERM' : 'ok'), inside[i] === 'ok' ? 6 : 7)
     })
   } finally {
@@ -248,7 +275,7 @@ function accesses(items) {
 async function files(place, profile, offset) {
   const home = name => join(place.home, name)
   const other = ['papers/note', '.ssh/sample', '.legan/other', '.codex/sample', 'Library/Preferences/sample', '.grok/auth.json.lock', '.grok/auth.json.commit.lock'].map(name => join(person, name))
-  for (const path of other) { dir(dirname(path)); put(path, 'sample') }
+  for (const path of other) { dir(dirname(path)); writeFileSync(path, 'sample', { flag: 'wx' }) }
   const link = join(place.folder, 'alias')
   symlinkSync(other[0], link)
   const cases = [
@@ -269,42 +296,87 @@ async function files(place, profile, offset) {
         requireCase(allow ? inside[i] === 'ok' : /^(EPERM|EACCES)$/.test(inside[i]), inside[i] === 'ok' ? 6 : 7)
       })
     }, profile)
-  } finally { rmSync(link) }
+  } finally {
+    rmSync(link)
+    for (const path of other) rmSync(path)
+  }
 }
 
-async function turns(cwd, tls, { chat = false, closed = false, session, resume = false, profile, calls, hook = true, fence = true, text = 'pearl' } = {}) {
+function localStart(start, args, minimal) {
+  const env = { ...start.env }
+  const address = new URL(env.HTTPS_PROXY)
+  requireCase(address.hostname === local && address.protocol === 'http:' && address.port, 17)
+  for (const name of ['GROK_XAI_API_BASE_URL', 'GROK_CLI_CHAT_PROXY_BASE_URL', 'GROK_OAUTH2_ISSUER']) requireCase(new URL(env[name]).hostname === local, 17)
+  env.GROK_MODELS_BASE_URL = env.GROK_CLI_CHAT_PROXY_BASE_URL
+  for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY']) env[name.toLowerCase()] = env[name] = address.origin
+  env.NO_PROXY = env.no_proxy = ''
+  return minimal ? localOnly(file, args, start.cwd, env) : { ...start, env }
+}
+
+async function turns(cwd, tls, { control = '', chat = false, closed = false, session, resume = false, profile, calls, hook = true, fence = true, text = 'pearl' } = {}) {
   assert(available('/'))
   const place = await openGrokHome({ command: file, cwd, conversation: session, closed: closed || chat, model })
-  let service, relay, wall
+  let service, relay, wall, child
+  let routed = false
+  let stopped = false
+  const target = control ? local : host
   try {
     if (typeof calls === 'function') calls = calls(place.home)
     if (!hook) put(join(place.home, 'hooks/legan.json'), JSON.stringify({ hooks: { PreToolUse: [] } }))
     service = await standIn(calls ? [{ calls }, { text }] : [{ text }])
+    let connected = false
+    let accepted = false
+    let rejected = false
+    let asked = false
     relay = secure(tls, socket => {
+      accepted = true
       const next = connect(service.server.address().port, local)
       const close = () => { next.destroy(); socket.destroy() }
       for (const side of [socket, next]) side.on('error', close).on('close', close)
       socket.pipe(next).pipe(socket)
     })
+    relay.on('connection', () => { connected = true })
+    relay.on('tlsClientError', () => { rejected = true })
     const port = await listen(relay)
     const opts = { newSession: session ?? randomUUID(), model, closed, web: false, sessionId: resume ? session : undefined, fence: fence ? place.args : [] }
     const args = chat ? grokChatArgs(opts) : grokArgs(opts)
-    let count = 0
-    wall = await route(place, file, args, asked => {
-      assert.equal(asked, host)
-      count++
-      return connect(port, local)
-    }, profile)
-    assert(!wall.start.env.SSL_CERT_FILE)
-    const { out, err } = await run(wall.start, grokPrompt(resume ? 'Continue.' : 'Remember apricot.')).catch(error => {
-      throw new Difference(error.killed ? 10 : !count ? 8 : service.bodies.length ? 11 : 12)
-    })
+    const stop = () => { stopped ||= child?.kill('SIGKILL') === true }
+    if (control) assert.deepEqual(HOSTS.splice(0, 1, local), [host])
+    try {
+      wall = await route(place, file, args, name => {
+        requireCase(name === target, 17)
+        routed = true
+        if (control === 'stop') {
+          stop()
+          throw new Difference(18)
+        }
+        const socket = connect(port, local)
+        if (control) socket.once('error', stop)
+        return socket
+      }, profile, target, name => {
+        asked = true
+        if (control && name !== local) stop()
+      })
+    } finally {
+      if (control) assert.deepEqual(HOSTS.splice(0, 1, host), [local])
+    }
+    const start = control ? localStart(wall.start, args, control !== 'inside') : wall.start
+    assert(!start.env.SSL_CERT_FILE)
+    const failure = error => {
+      if (control === 'stop' && routed && error.signal === 'SIGKILL' && stopped && !connected && !service.bodies.length) return null
+      const phase = !asked ? 20 : !routed ? 21 : !connected ? 22 : !accepted ? rejected ? 23 : 24 : !service.bodies.length ? 25 : service.bodies.some(body => !body.side) ? 27 : 26
+      throw new Difference(phase + (error.killed && !stopped ? 10 : 0))
+    }
+    const result = await run(start, grokPrompt(resume ? 'Continue.' : 'Remember apricot.'), current => { child = current }, control ? 15000 : 35000).catch(failure)
+    if (result === null) return
+    requireCase(control !== 'stop', 18)
+    const { out, err } = result
     assert(!/deny rule|--deny/i.test(err))
     const lines = out.trim().split('\n').map(line => JSON.parse(line))
     requireCase(lines.some(line => line.type === 'end' && line.stopReason === 'end_turn'), 3)
     assert.equal(lines.filter(line => line.type === 'text').map(line => line.data).join(''), text)
     const bodies = service.bodies.filter(item => !item.side).map(item => JSON.parse(item.body))
-    requireCase(count > 0, 8)
+    requireCase(routed && accepted, 8)
     requireCase(bodies.length === (calls ? 2 : 1), 9)
     if (resume) assert(JSON.stringify(bodies[0].messages).includes('apricot'))
     const names = (bodies[0].tools ?? []).map(tool => tool.function.name)
@@ -414,11 +486,51 @@ async function spelling(base, sensitive, tls, offset) {
 }
 
 async function volume(tls) {
-  const image = at('sample.dmg')
+  const image = at('sample.sparseimage')
   const mount = '/Volumes/' + randomUUID()
-  command('hdiutil', 'create', '-size', '128m', '-fs', 'APFSX', '-volname', 'Sample', image)
-  command('hdiutil', 'attach', '-nobrowse', '-mountpoint', mount, image)
-  try { await spelling(mount, true, tls, 90) } finally { command('hdiutil', 'detach', mount) }
+  await stage(40, () => command('hdiutil', 'create', '-type', 'SPARSE', '-size', '1g', '-fs', 'Case-sensitive APFS', '-volname', 'Sample', image))
+  await stage(41, () => command('hdiutil', 'attach', '-nobrowse', '-mountpoint', mount, image))
+  try { await stage(42, () => spelling(mount, true, tls, 90)) } finally { await stage(43, () => command('hdiutil', 'detach', mount)) }
+}
+
+async function sampleTLS(tls) {
+  const server = secure(tls, socket => socket.end())
+  try {
+    const port = await listen(server)
+    const socket = handshake({ host: local, port, ca: read(at('ca.pem')), servername: host })
+    socket.setTimeout(5000, () => socket.destroy(new Error()))
+    try {
+      await once(socket, 'secureConnect')
+      assert(socket.authorized)
+    } finally { socket.destroy() }
+  } finally { server.close() }
+}
+
+async function controls(tls) {
+  if (!await check(8, async () => {
+    requireCase(outside, 5)
+    const args = ['-e', '(' + sockets.toString() + ')(JSON.parse(process.argv[1]))', JSON.stringify([outside])]
+    const result = await run(localOnly(process.execPath, args, work, process.env))
+    assert.deepEqual(JSON.parse(result.out), ['EPERM'])
+  })) return
+  const session = randomUUID()
+  const cwd = join(work, session)
+  dir(cwd)
+  const original = read(sign)
+  makeSign(localIssuer)
+  try {
+    for (const [i, control] of ['stop', 'minimal', 'inside'].entries()) {
+      const passed = await check(4 + i, async () => {
+        const output = join(cwd, 'result.txt')
+        rmSync(output, { force: true })
+        rmSync(join(person, '.legan/grok/conversations', session), { recursive: true, force: true })
+        await turns(cwd, tls, { control, session, calls: { a: write('result.txt', 'maple') } })
+        if (control === 'stop') assert(!existsSync(output))
+        else assert.equal(read(output).trim(), 'maple')
+      })
+      if (!passed && control === 'stop') return
+    }
+  } finally { put(sign, original) }
 }
 
 async function main() {
@@ -439,6 +551,9 @@ async function main() {
     await check(98, () => {
       command('security', 'verify-cert', '-L', '-c', at('leaf.pem'), '-p', 'ssl', '-s', host)
     })
+    await check(3, () => sampleTLS(tls))
+    await controls(tls)
+    await check(7, () => turns(work, tls))
     await check(74, () => turns(work, tls, { profile: trust }))
     await normal(tls, contained, 75)
     await normal(tls, named, 80)
@@ -446,13 +561,16 @@ async function main() {
     await check(89, () => volume(tls))
     await check(94, () => chatLimit(tls))
   } finally {
-    admin('security', 'remove-trusted-cert', '-d', ca)
-    const fingerprint = command('openssl', 'x509', '-in', ca, '-noout', '-fingerprint', '-sha1').split('=')[1].trim().replaceAll(':', '')
-    admin('security', 'delete-certificate', '-Z', fingerprint, keychain)
+    const fingerprint = new X509Certificate(read(ca)).fingerprint256.replaceAll(':', '')
+    try {
+      await stage(44, () => admin('security', 'remove-trusted-cert', '-d', ca))
+    } finally {
+      await stage(45, () => admin('security', 'delete-certificate', '-Z', fingerprint, keychain))
+    }
   }
 }
 
-try { await main() } catch { report('00', 2) }
+try { await main() } catch (error) { report('00', error instanceof Difference ? error.number : 2) }
 const branch = printed.has('02a') ? '02a' : '02b'
 const wanted = new Set([...expected, branch])
 if (repeated || wanted.size !== expected.length + 1 || printed.size !== wanted.size || [...wanted].some(id => !printed.has(id))) report('99', 13)
