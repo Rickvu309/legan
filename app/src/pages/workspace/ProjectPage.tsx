@@ -307,7 +307,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
 
   const plusItems = [
     ...(!p.start ? [{ id: 'start', label: 'Start date', icon: 'calendar', onSelect: () => setDatePick('start') }] : []),
-    ...(!ini ? [{ id: 'ini', label: 'Initiative', icon: 'initiatives', submenu: pick.initiatives, submenuWidth: 220 }] : []),
+    ...(!ini && pick.initiatives.length ? [{ id: 'ini', label: 'Initiative', icon: 'initiatives', submenu: pick.initiatives, submenuWidth: 220 }] : []),
     ...(!plabels.length ? [{ id: 'labels', label: 'Labels', icon: 'tag', submenu: pick.labels, submenuWidth: 220, submenuSearch: pick.labels.length > 6 }] : []),
   ]
   const chips = (
@@ -325,7 +325,8 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
       {p.start && <DateButton className="ws-pill" value={p.start} onChange={v => setDate('start', v)} label="Start date"><Icon name="calendar" />{p.start}</DateButton>}
       <DateButton className={'ws-pill' + (p.target ? '' : ' noval')} value={p.target} onChange={v => setDate('target', v)} label="Target date"><Icon name="calendar" />{p.target || 'Target date'}</DateButton>
       <PillTip name={team?.name}>{ref => <PickButton className="ws-pill" items={pick.teams} {...teamsMenu} label="Team"><Icon name={teamIcon(team) || 'teamClient'} /><span ref={ref} className="ws-pill-text">{team?.name || 'Team'}</span></PickButton>}</PillTip>
-      {ini && <PillTip name={ini.name}>{ref => <PickButton className="ws-pill" items={pick.initiatives} width={240} label="Initiative"><Icon name="initiative14" /><span ref={ref} className="ws-pill-text">{ini.name}</span></PickButton>}</PillTip>}
+      {ini && !pick.initiatives.length && <PillTip name={ini.name}>{ref => <span className="ws-pill"><Icon name="initiative14" /><span ref={ref} className="ws-pill-text">{ini.name}</span></span>}</PillTip>}
+      {ini && pick.initiatives.length > 0 && <PillTip name={ini.name}>{ref => <PickButton className="ws-pill" items={pick.initiatives} width={240} label="Initiative"><Icon name="initiative14" /><span ref={ref} className="ws-pill-text">{ini.name}</span></PickButton>}</PillTip>}
       {plabels.length > 0 && (
         <PillTip name={plabels.map(l => l.name).join(', ')}>{ref => <PickButton className="ws-pill" items={pick.labels} {...labelsMenu} label="Labels">
           <span className="ws-pill-dots">{plabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span>
@@ -355,7 +356,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
             </div>
           </div>
           <PropRow label="Teams" icon={teamIcon(team) || 'teamClient'} items={pick.teams} {...teamsMenu} empty="Add team">{team?.name}</PropRow>
-          <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>
+          {!pick.initiatives.length ? ini && <div className="ws-prow"><span className="ws-pk">Initiatives</span><div className="ws-pv"><span className="ws-pill"><Icon name="initiative14" /><span className="ws-pill-text">{ini.name}</span></span></div></div> : <PropRow label="Initiatives" icon="initiatives" items={pick.initiatives} width={240} empty="Add initiative">{ini?.name}</PropRow>}
           <PropRow label="Labels" icon="tag" items={pick.labels} {...labelsMenu} empty="Add label" tip={plabels.map(l => l.name).join(', ')}>
             {plabels.length ? plabels.map(l => <span key={l.id} className="ws-plabel"><i className="ws-ldot" style={{ background: l.color }} />{l.name}</span>) : null}
           </PropRow>

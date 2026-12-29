@@ -1,4 +1,6 @@
-type Slice<P, I, U, X, D, R> = { projects: P[]; initiatives: I[]; updates: U[]; issues: X[]; documents: D[]; drafts: Record<string, R>; workspace?: { isShared?: boolean } }
+import { may } from '../../lib/rights/rights.ts'
+
+type Slice<P, I, U, X, D, R> = { projects: P[]; initiatives: I[]; updates: U[]; issues: X[]; documents: D[]; drafts: Record<string, R>; workspace?: NonNullable<Parameters<typeof may>[2]>['workspace'] }
 
 export function detachProject<
   P extends { id: string },
@@ -17,9 +19,10 @@ export function detachProject<
   const documents = state.documents.filter(d => d.project === id).map(d => d.id)
   const draft = state.drafts[id]
   const alone = !state.workspace?.isShared
+  const both = !state.workspace || may('initiatives', 'change', { workspace: state.workspace })
   const changes = {
     projects: state.projects.filter(x => x.id !== id),
-    initiatives: state.initiatives.map(i => inInitiatives.includes(i.id) ? { ...i, projects: (i.projects || []).filter(x => x !== id) } : i),
+    ...(both && { initiatives: state.initiatives.map(i => inInitiatives.includes(i.id) ? { ...i, projects: (i.projects || []).filter(x => x !== id) } : i) }),
     ...(alone && { updates: state.updates.filter(u => !updates.includes(u)) }),
     issues: state.issues.map(i => i.project === id ? { ...i, project: null } : i),
     documents: state.documents.map(d => d.project === id ? { ...d, project: undefined } : d),
@@ -31,7 +34,7 @@ export function detachProject<
     projects.splice(Math.min(index, projects.length), 0, project)
     return {
       projects,
-      initiatives: s.initiatives.map(i => inInitiatives.includes(i.id) && !(i.projects || []).includes(id) ? { ...i, projects: [...(i.projects || []), id] } : i),
+      ...(both && { initiatives: s.initiatives.map(i => inInitiatives.includes(i.id) && !(i.projects || []).includes(id) ? { ...i, projects: [...(i.projects || []), id] } : i) }),
       ...(alone && { updates: [...updates, ...s.updates] }),
       issues: s.issues.map(i => issues.includes(i.id) && !i.project ? { ...i, project: id } : i),
       documents: s.documents.map(d => documents.includes(d.id) && !d.project ? { ...d, project: id } : d),

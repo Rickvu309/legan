@@ -21,6 +21,7 @@ export type Writers = Complete<{
   region: Each<'role', Owner>
   pins: Each<'role', Owner>
   importJob: Each<'role', Owner>
+  initiatives: Each<'role', Owner>
   teamHome: Each<'role', Everybody>
   subscriptions: Each<'role', Nobody>
   accessRequests: Each<'role', Nobody>
@@ -85,7 +86,6 @@ export type Writers = Complete<{
   testResults: Each<'open', Nobody>
   feedback: Each<'open', Nobody>
   feedbackThemes: Each<'open', Nobody>
-  initiatives: Each<'open', Owner>
   agent: Each<'open', Owner>
   computer: Each<'open', Owner>
   channels: Each<'open', Owner>

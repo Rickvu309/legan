@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react'
 import type { Initiative, Label, Person, Project, Team } from '../../../../shared/index.ts'
 import { Avatar, PRIORITIES, copyWithToast, toast, type Menu } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { getState, patch, update } from '../../lib/store.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { availableTeam } from '../../lib/teamState.ts'
@@ -88,7 +89,7 @@ export function projectPickers(p: Project, { people, teams, labels, initiatives 
       id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: (p.labels || []).includes(l.id), keepOpen: true,
       onSelect: () => set({ labels: (p.labels || []).includes(l.id) ? (p.labels || []).filter(x => x !== l.id) : [...(p.labels || []), l.id] }),
     })),
-    initiatives: [
+    initiatives: !may('initiatives') ? [] : [
       { id: 'none', label: 'No initiative', icon: 'initiatives', checked: !p.initiative, onSelect: () => setInitiative(p, null) },
       ...initiatives.map(i => ({
         id: i.id, label: i.name, icon: 'initiative14', checked: p.initiative === i.id,
@@ -120,7 +121,7 @@ export function projectRowMenu(p: Project, ctx: PickerLists, { onDate, onDelete 
     { id: 'target', label: 'Target date…', icon: 'wsDateAdd', trail: p.target ? <span className="ws-menu-value">{p.target}</span> : null, onSelect: () => onDate('target') },
     { id: 'teams', label: 'Teams', icon: 'teams', shortcut: 'P then T', submenu: pick.teams, submenuWidth: 200 },
     { id: 'labels', label: 'Labels', icon: 'tag', shortcut: 'P then L', submenu: pick.labels, submenuWidth: 200, submenuSearch: pick.labels.length > 6 },
-    { id: 'more', label: 'More properties', icon: 'wsMoreProps', submenu: [{ id: 'initiative', label: 'Initiative', icon: 'initiatives', submenu: pick.initiatives, submenuWidth: 220 }] },
+    ...(pick.initiatives.length ? [{ id: 'more', label: 'More properties', icon: 'wsMoreProps', submenu: [{ id: 'initiative', label: 'Initiative', icon: 'initiatives', submenu: pick.initiatives, submenuWidth: 220 }] }] : []),
     { separator: true },
     { id: 'comment', label: 'New comment…', icon: 'wsCommentAdd', onSelect: () => navigate('/project/' + p.id + '?tab=activity&compose=comment') },
     { separator: true },

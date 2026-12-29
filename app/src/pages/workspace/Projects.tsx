@@ -4,6 +4,7 @@ import type { Milestone, PriorityId, ProjectStatus, ProjectsView, Team } from '.
 import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
@@ -54,8 +55,9 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const documents = useStore(s => s.documents)
   const labels = useStore(s => s.labels)
   const initiatives = useStore(s => s.initiatives)
+  const places = useStore(s => may('initiatives', 'change', s))
   const me = useStore(s => s.session.me)
-  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: initiative || null, labels: [], description: '', resources: [], milestones: [], color: null })
+  const [f, setF] = useState<ProjectForm>({ name: '', summary: '', status: 'backlog', priority: 'none', lead: null, members: [], start: '', target: '', team: teams.find(t => t.id === teamId)?.id || teams.find(t => t.joined)?.id || teams[0]?.id, initiative: (places && initiative) || null, labels: [], description: '', resources: [], milestones: [], color: null })
   const [ms, setMs] = useState<MilestoneDraft | null>(null)
   const [error, setError] = useState(false)
   const set = (c: Partial<ProjectForm>) => setF(x => ({ ...x, ...c }))
@@ -127,10 +129,10 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
           </PickButton>}
           <DateButton label="Start date" className={'ws-pchip' + (f.start ? '' : ' noval')} value={f.start} onChange={v => set({ start: v })}><Icon name="wsDateAdd" />{f.start || 'Start'}</DateButton>
           <DateButton label="Target date" className={'ws-pchip' + (f.target ? '' : ' noval')} value={f.target} onChange={v => set({ target: v })}><Icon name="calendar" />{f.target || 'Target'}</DateButton>
-          <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative" text={ini?.name || 'Initiatives'}
+          {places && <PickButton className={'ws-pchip' + (ini ? '' : ' noval')} width={240} search placeholder="Add to initiative…" label="Initiative" text={ini?.name || 'Initiatives'}
             items={[{ id: 'none', label: 'No initiative', icon: 'initiatives', checked: !f.initiative, onSelect: () => set({ initiative: null }) }, ...initiatives.map(i => ({ id: i.id, label: i.name, icon: 'initiative14', checked: f.initiative === i.id, onSelect: () => set({ initiative: i.id }) }))]}>
             <Icon name="initiatives" />
-          </PickButton>
+          </PickButton>}
           <PickButton className={'ws-pchip' + (flabels.length ? '' : ' noval')} width={240} search placeholder="Add labels…" label="Labels" text={flabels.length > 1 ? `${flabels.length} labels` : flabels[0]?.name || 'Labels'}
             items={labels.map(l => ({ id: l.id, label: l.name, iconNode: <i className="ws-ldot" style={{ background: l.color }} />, checked: f.labels.includes(l.id), keepOpen: true, onSelect: () => set({ labels: toggle(f.labels, l.id) }) }))}>
             {flabels.length ? <span className="ws-pill-dots">{flabels.slice(0, 3).map(l => <i key={l.id} className="ws-ldot" style={{ background: l.color }} />)}</span> : <Icon name="tag" />}

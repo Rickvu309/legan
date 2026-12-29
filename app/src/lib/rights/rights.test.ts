@@ -28,14 +28,14 @@ test('the page writes the audit line only alone', () => {
 })
 
 test('alone everything may be written, beside others each role has its own part', () => {
-  const kinds = ['labels', 'labelGroups', 'labelMeta', 'templates', 'documentTemplates', 'workspace', 'region', 'pins', 'importJob', 'teamHome', 'accessRequests', 'subscriptions'] as const
+  const kinds = ['labels', 'labelGroups', 'labelMeta', 'templates', 'documentTemplates', 'workspace', 'region', 'pins', 'importJob', 'initiatives', 'teamHome', 'accessRequests', 'subscriptions'] as const
   const allowed = (isShared: boolean, role?: 'Owner' | 'Admin' | 'Member') => {
     update(s => ({ workspace: { ...s.workspace, isShared, role } as typeof s.workspace }))
     return kinds.flatMap(kind => (['create', 'change', 'delete'] as const).filter(action => may(kind, action)).map(action => `${kind} ${action}`))
   }
   const all = kinds.flatMap(kind => ['create', 'change', 'delete'].map(action => `${kind} ${action}`))
   const nobody = (one: string) => /^(accessRequests|subscriptions) /.test(one)
-  const owners = (one: string) => /^(workspace|region|pins|importJob) /.test(one)
+  const owners = (one: string) => /^(workspace|region|pins|importJob|initiatives) /.test(one)
   assert.deepEqual(allowed(false, 'Owner'), all)
   assert.deepEqual(allowed(false), all)
   assert.deepEqual(allowed(true, 'Owner'), all.filter(one => !nobody(one)))

@@ -58,3 +58,18 @@ test('beside others the server takes the updates along, so the page sends none o
   assert.ok(back && !('updates' in back))
   assert.ok('projects' in back && 'issues' in back)
 })
+
+test('beside others only the Owner takes a project out of its initiative and puts it back with Undo', () => {
+  for (const [role, changes] of [['Owner', true], ['Admin', false], ['Member', false]] as const) {
+    const before = { ...state(), workspace: { isShared: true, role } }
+    const detached = detachProject(before, 'p')
+    assert.ok(detached)
+    assert.equal('initiatives' in detached.changes, changes)
+    const after = apply(before, detached.changes)
+    assert.equal(after.projects.some(x => x.id === 'p'), false)
+    const restored = detached.restore(after)
+    assert.ok(restored)
+    assert.equal('initiatives' in restored, changes)
+    assert.deepEqual(apply(after, restored).projects, before.projects)
+  }
+})
