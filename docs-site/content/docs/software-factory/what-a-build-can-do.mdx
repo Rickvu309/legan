@@ -45,7 +45,7 @@ Commands, your `--install` command and your checks see only these environment va
 
 The install command runs before the agent starts, on a commit of your default branch. It runs on what an agent wrote only when you select **Install again and run the checks** in the review.
 
-After a build, nothing uses the internet by itself. A check you added with `--online-check` shows as **Not run**, and so does every check after it. They run when you select **Run the online checks** in the review. If the build changed a file that lists packages, you can also select **Install again and run the checks**.
+After a build, nothing uses the internet by itself. A check you added with `--online-check` shows as **Not run**, and so does every check after it. They run when you select **Run the online checks** in the review. If the repository has an install command and the build changed a file that lists packages, you can also select **Install again and run the checks**.
 
 Both run your own commands with the internet, on the files the build changed. The review shows first which commands they are, and names the changed files that it knows decide what they do. Legan can't know every such file, so read the changes before you select either one. See [Run the online checks](/software-factory/review-and-accept#run-the-online-checks).
 
