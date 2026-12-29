@@ -128,6 +128,7 @@ export type Versions = {
   one(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<DocumentVersion | null>
   origin(q: Queryable, accountId: AccountId, documentId: string, n: number): Promise<{ run: string | null; outside: boolean | null; usedWeb: boolean | null; rev: number | null } | null>
   unjudged(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<string[]>
+  webBehind(q: Queryable, accountId: AccountId, documents: ReadonlyMap<string, number>): Promise<boolean>
   usedWeb(q: Queryable, accountId: AccountId, documentIds: readonly string[]): Promise<ReadonlyMap<string, boolean | null>>
 }
 
@@ -240,6 +241,14 @@ export function createVersions(records: WorkspaceHandle, now: () => Date): Versi
     async unjudged(q, accountId, documentIds) {
       const { rows } = await q.query<{ id: string }>('select distinct document_id as id from documents_versions where account_id = $1 and document_id = any($2) and outside is null', [accountId, documentIds])
       return rows.map(row => row.id)
+    },
+    async webBehind(q, accountId, documents) {
+      const { rows } = await q.query<{ marked: boolean }>(
+        `select exists(select 1 from documents_versions v join unnest($2::text[], $3::bigint[]) as d(id, rev) on v.document_id = d.id
+         where v.account_id = $1 and v.doc_rev <= d.rev and v.used_web and ${APPLIED}) as marked`,
+        [accountId, [...documents.keys()], [...documents.values()]],
+      )
+      return rows[0]?.marked === true
     },
     async usedWeb(q, accountId, documentIds) {
       const { rows } = await q.query<{ id: string; used_web: boolean | null }>(

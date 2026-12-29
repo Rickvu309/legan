@@ -273,3 +273,41 @@ test('the versions that are stored before the new column stay as they are and ha
   await insert(['new-1'])
   assert.equal((await rows('new%'))[0]?.['used_web'], null, 'a server that does not know the column can still write')
 })
+
+test('a web mark carries through two more conversations', async () => {
+  const s = await desk()
+  for (const mark of MARKS) {
+    let source = await s.make(mark)
+    for (let step = 0; step < 2; step++) {
+      const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-' + randomUUID(), agent: 'claude', sources: [source], message: 'Write a new memo' })
+      const spec = await s.runner.claim()
+      assert.match(spec.prompt, /first text/)
+      await s.runner.end(spec, { ...done(NO), files: await s.runner.upload(spec, memo('From the first text.')) })
+      source = 'doc-' + run.id
+      assert.deepEqual(await s.marks(source), [[1, 'agent', mark === YES]])
+    }
+  }
+})
+
+test('a source keeps its mark at preparation even if marked or cleared before the answer', async () => {
+  const s = await desk()
+  for (const mark of [YES, NO]) {
+    const source = await s.make(mark)
+    const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-' + randomUUID(), agent: 'claude', sources: [source], message: 'Summarize' })
+    await s.platform.db.query('update documents_versions set used_web = $2 where document_id = $1', [source, !mark])
+    const spec = await s.runner.claim()
+    assert.match(spec.prompt, /first text/)
+    await s.runner.end(spec, done(NO))
+    assert.equal((await s.runs.usedWeb(s.accountId, [run.id])).get(run.id), mark)
+  }
+})
+
+test('the file handed over to change a document carries its mark into the answer', async () => {
+  const s = await desk()
+  const source = await s.make(YES)
+  await s.ask(s.browser, source)
+  const spec = await s.runner.claim()
+  assert.equal(spec.inputs[0]?.path, 'report.md')
+  await s.runner.end(spec, done(NO))
+  assert.equal((await s.runs.usedWeb(s.accountId, [spec.id])).get(spec.id), YES)
+})

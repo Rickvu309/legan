@@ -717,7 +717,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     }
   }
 
-  const references = async (accountId: AccountId, run: Pick<PromptRulesRun, 'runId' | 'requestId' | 'retained'>, others: readonly DocState[], turn: ConvertTurn, folder = REFERENCE_FOLDER): Promise<{ given: Reference[]; inputs: RunFile[]; left: number }> => {
+  const references = async (accountId: AccountId, run: Pick<PromptRulesRun, 'runId' | 'requestId' | 'retained' | 'readDocument'>, others: readonly DocState[], turn: ConvertTurn, folder = REFERENCE_FOLDER): Promise<{ given: Reference[]; inputs: RunFile[]; left: number }> => {
     const taken = new Set<string>()
     const given: Reference[] = []
     const inputs: RunFile[] = []
@@ -744,6 +744,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       const path = referencePath(folder, doc.title, doc.kind, taken)
       const file = await stored.put(accountId, { name: nameOf(path), body, source: 'export', outside: doc.outside, idempotencyKey: `documents:${folder}:${run.requestId ?? run.runId}:${doc.id}:${doc.rev}` })
       given.push({ doc, path })
+      run.readDocument?.(doc)
       inputs.push({ fileId: file.id, path, document: doc.id })
     }
     return { given, inputs, left: others.length - given.length }
@@ -1013,6 +1014,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
       [accountId, run.runId, run.sessionId, doc.id, doc.kind, doc.rev, contentHash(doc.content), file?.id ?? null, creates, clock.now()],
     )
     const facts = await templateFacts(records, accountId, doc)
+    if ((file && !run.retained) || facts) run.readDocument?.(doc)
     const instructions = [file ? existingRules(holder, doc.kind, doc.title) : (decks.on ? openDeckRules : closedDeckRules)(doc.title), facts, creates && createRules(creates, doc), creates === 'deck' && slides && newDeckRules('save deck.json as described above.'), referenceRules(doc, read.given, read.left, others, creates, !came.ids.size), came.rules].filter(Boolean).join('\n')
     const sourced = run.hasSources || read.given.length > 0
     const slidesCheck = sourced && ((!file && decks.on) || (creates === 'deck' && slides)) ? deckCheckRules() : null

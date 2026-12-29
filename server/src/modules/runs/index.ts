@@ -57,6 +57,7 @@ import {
   type StartInput,
   type QuoteSource,
   type Handed,
+  type WebBehind,
   type NamedFiles,
   type Written,
   type HasMoreResults,
@@ -130,7 +131,7 @@ export type RunsHandle = {
   chatToolsPath: string
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
-  handed(provider: Handed): void
+  handed(provider: Handed, webBehind?: WebBehind): void
   written(provider: Written): void
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
@@ -318,7 +319,7 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
     const store = createStore(platform, records, computers, stored, wake, rules, accounts)
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
@@ -656,7 +657,8 @@ export const runs: Module<RunsHandle> = {
         rules.toolCheck = check
         rules.toolFile = file ?? null
       },
-      handed(provider) {
+      handed(provider, webBehind) {
+        if (webBehind) rules.webBehind = webBehind
         rules.handed.push(provider)
       },
       written(provider) {
