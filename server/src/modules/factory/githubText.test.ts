@@ -13,6 +13,7 @@ test('a folder inside the repository, a web address and a route keep every word'
     'app/src/pages/factory/home/Home.tsx', 'src/Users/list.ts', 'src/v2.1/home/index.ts', 'my-app_/home/index.ts', 'my-app-/home/index.ts',
     'app/(shop)/home/page.tsx', 'app/[lang]/home/page.tsx', 'src/màn hình/home/Trang.tsx', 'docs/~drafts/plan.md', 'About ~5/10 are done',
     'https://x.example/home/ann', 'https://x.example/~ann/notes', 'See https://x.example/a/home/start, x.example/home/start and http://localhost:3000/Users/list',
+    '{"url":"https://x.example/home/ann","open":"/home"}', 'https://x.example/home/ann, https://x.example/Users/ann; done',
     '/api/users', '/api/users/42/home/', '/settings', '/work-order/WO-3', '/home', 'Open /home, then /settings.', '/users/42/posts', '/workspace/home/settings',
   )
 })
@@ -32,6 +33,11 @@ test('a home folder is left out wherever a path starts', () => {
     '~/app/a.ts and ~ann/b.ts': 'app/a.ts and b.ts',
     '{"at":"\\/home\\/ann\\/a.ts"}': '{"at":"a.ts"}',
     '/home/ann//a.ts': 'a.ts',
+    '{"url":"http://localhost:3000","cwd":"/home/ann/app"}': '{"url":"http://localhost:3000","cwd":"app"}',
+    'http://localhost:3000,/home/ann/a.ts': 'http://localhost:3000,a.ts',
+    'http://x.example;/home/ann/a.ts': 'http://x.example;a.ts',
+    'http://x.example|/home/ann/a.ts': 'http://x.example|a.ts',
+    '{\\"url\\":\\"http://x.example\\",\\"cwd\\":\\"/home/ann/app\\"}': '{\\"url\\":\\"http://x.example\\",\\"cwd\\":\\"app\\"}',
   })
 })
 

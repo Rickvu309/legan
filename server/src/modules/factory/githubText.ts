@@ -3,6 +3,8 @@ const JOINER = '\u2060'
 const NUMBERED_PAGE = /(?<![\w.-])(https?:\/\/)?([\w.-]*)github\.com(\/[^\s/]+\/[^\s/]+\/(?:issues|pull|pulls|discussions)\/)(?=\d)/gi
 const WEB_ADDRESS = /(https?:\/\/[^\s<>()[\]*`]+)/i
 
+const ADDRESS_ALONE = /(https?:\/\/[^\s<>()[\]*`"'“”‘’,;|\\]+)/i
+
 const parted = (match: string): string => `${match}${JOINER}`
 
 const words = (text: string): string => text
@@ -46,7 +48,7 @@ const HOME_FOLDER = new RegExp([
 const HOME_ELSEWHERE = new RegExp(String.raw`(?<![A-Za-z])((?!https?:)[a-z][a-z+]{0,20}://[^\s/]{1,253}/)(?:home|Users)/+${FULL_NAME}/?`, 'gu')
 
 export const withoutHome = (text: string): string =>
-  text.split(WEB_ADDRESS).map((part, i) => (i % 2 ? part : part.replace(HOME_ELSEWHERE, '$1').replace(HOME_FOLDER, ''))).join('')
+  text.split(ADDRESS_ALONE).map((part, i) => (i % 2 ? part : part.replace(HOME_ELSEWHERE, '$1').replace(HOME_FOLDER, ''))).join('')
 
 const MAX_TITLE = 200
 const SKIPS_CHECKS = /\[(?=(?:skip ci|ci skip|no ci|skip actions|actions skip)\])/gi
