@@ -128,7 +128,7 @@ const GROK_GOES_ON = {
   prompt: 'Your last answer in this conversation was cut off, and you have been started again. The request above, your finished steps and the files in this folder all stand. Only the sentence you were writing is lost. Look at what is done, do not do any of it a second time, and finish the request. If a step may have changed something outside this folder, read how it is now before you do it again. Do not mention the break, unless you can’t tell whether a step was done. Then say which one.',
   failure: { error: 'The Grok Build sign-in on this computer ran out while Legan worked, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_signed_out' },
   refusal: { error: 'Grok Build’s service refused the sign-in on this computer, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_expired' },
-  unclear: { error: 'The Grok Build sign-in on this computer had to be renewed, and Legan couldn’t check whether Grok Build has your request, so this work ended. If it changed files, they were not sent. Start the work again.' },
+  unclear: { error: 'The Grok Build sign-in on this computer expired or was refused, and Legan couldn’t check whether Grok Build has your request, so this work ended. If it changed files, they were not sent. Send your request again.' },
   lastAsked: (home, sessionId) => sessionId ? keptLastAsked(home, sessionId) : -1,
   requestIs: grokRequestIs,
 }

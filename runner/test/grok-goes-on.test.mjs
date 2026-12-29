@@ -233,7 +233,7 @@ async function cutOnce(t, { before = [], prompt, until = 'started' }) {
   return { ...ctx, run, events, asked, resumeSessionId }
 }
 const LEGANS_WORDS = /^Your last answer in this conversation was cut off/
-const NOT_FOUND_OUT = 'The Grok Build sign-in on this computer had to be renewed, and Legan couldn’t check whether Grok Build has your request, so this work ended. If it changed files, they were not sent. Start the work again.'
+const NOT_FOUND_OUT = 'The Grok Build sign-in on this computer expired or was refused, and Legan couldn’t check whether Grok Build has your request, so this work ended. If it changed files, they were not sent. Send your request again.'
 
 test('new work that Grok Build had not kept yet when the sign-in ran out starts again with its whole request, in the conversation that Legan knows', UNIX, async t => {
   const { run, events, asked, backend, over } = await cutOnce(t, { prompt: 'Write a note [cut:unsaved]' })
