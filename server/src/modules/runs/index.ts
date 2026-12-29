@@ -160,6 +160,9 @@ const MAX_EVENT_BYTES = 256 * 1024
 const MAX_EVENTS_BODY = 4 * 1024 * 1024
 const MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 
+const staysAt = ({ agent: ran, choice, machineId: on }: RunView, { source, agent = ran, machine }: SourcePick): boolean =>
+  source ? source === choice?.source && (!machine || machine === on) : agent === ran && !machine
+
 const TOO_LARGE = 'A result file may be at most 50 MB.'
 const tooLarge = () => new HttpError(413, 'file_too_large', TOO_LARGE)
 const invalidArtifact = () => new HttpError(400, 'invalid_artifact', 'Send leaseToken, a path inside the task folder, and the file.')
@@ -489,7 +492,9 @@ export const runs: Module<RunsHandle> = {
       if (!input.unlessMoved && busy) {
         throw new HttpError(409, 'session_busy', 'Legan is still working on this. Stop it or wait for it to finish, then try again.')
       }
-      if (input.pick && (run.state === 'done' || run.state === 'waiting_input')) throw alreadyStarted()
+      const here = input.pick && staysAt(run, input.pick) ? { model: run.requestedModel, ...input.pick } : input.pick
+      const leaves = !!input.pick && here === input.pick
+      if (leaves && (run.state === 'done' || run.state === 'waiting_input')) throw alreadyStarted()
       if (starter !== person) {
         if (!run.issueId) throw new HttpError(409, 'issue_required', 'Only the person who started this work can try it again. You can send a new request instead.')
         return start(accountId, {
@@ -512,8 +517,8 @@ export const runs: Module<RunsHandle> = {
         quoted: null,
         ask: false,
         kind: kindOf(run),
-        pick: input.pick ?? since,
-        byHand: !!input.pick,
+        pick: here ?? since,
+        byHand: leaves,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,
         whenHeld: null,
