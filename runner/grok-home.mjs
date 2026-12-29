@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fence } from './grok-fence.mjs'
 import { resolveCommand } from './launch.mjs'
@@ -16,6 +17,9 @@ const SHELL = '/bin/sh'
 const HOOK_FILE = 'legan.json'
 const RECORDS = 'sessions'
 const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/
+const OF_THE_RUNNER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+export const UNUSED_DAYS = 30
+const DAY_MS = 24 * 60 * 60 * 1000
 const ONLY_AN_ANSWER = `said=$("$1" "$2" "$3") || exit 2
 case "$said" in
 '{"decision":"allow"}' | '{"decision":"deny","reason":"'*'"}') printf %s "$said" ;;
@@ -32,7 +36,7 @@ const CONFIG = [
 
 const SWITCHES = {
   ...Object.fromEntries(VENDORS.flatMap(vendor => PARTS.map(part => [`GROK_${vendor}_${part}_ENABLED`.toUpperCase(), '0']))),
-  GROK_CURSOR_PROJECT_POLICY: '0', GROK_DISABLE_AUTOUPDATER: '1', GROK_TELEMETRY_ENABLED: '0', GROK_TELEMETRY_TRACE_UPLOAD: '0', GROK_FEEDBACK_ENABLED: '0', GROK_ERROR_REPORTING: '0', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1',
+  GROK_CURSOR_PROJECT_POLICY: '0', GROK_DISABLE_AUTOUPDATER: '1', GROK_TELEMETRY_ENABLED: '0', GROK_TELEMETRY_TRACE_UPLOAD: '0', GROK_EXTERNAL_OTEL: '0', GROK_FEEDBACK_ENABLED: '0', GROK_ERROR_REPORTING: '0', DISABLE_TELEMETRY: '1', DISABLE_ERROR_REPORTING: '1',
   GROK_WORKFLOWS: '0', GROK_MEMORY: '0', GROK_SUBAGENTS: '0', GROK_WEB_FETCH: '0', GROK_CLOUD_AGENTS: '0', GROK_MANAGED_MCPS_ENABLED: '0', GROK_MANAGED_MCP_GATEWAY_TOOLS_ENABLED: '0', GROK_DISABLE_EXPERIMENTS: '1', GROK_CAMPAIGNS: '0', GROK_FOLDER_TRUST: '1', LEGAN_TOOLS_URL: '', LEGAN_TOOLS_TOKEN: '',
 }
 const KEPT = /^(?:USER|LOGNAME|LANG|LANGUAGE|LC_[A-Z]+|TZ|SSL_CERT_FILE|SSL_CERT_DIR|NIX_SSL_CERT_FILE)$/
@@ -73,11 +77,65 @@ function folderAt(folder) {
   return folder
 }
 
+const parsed = text => { try { return JSON.parse(text) } catch { return null } }
+const running = new Map()
+const lastUse = file => { try { return parsed(readFileSync(file, 'utf8')) } catch { return null } }
+function note(file, times) {
+  rmSync(file, { force: true })
+  writeFileSync(file, JSON.stringify(times), { mode: 0o600, flag: 'wx' })
+}
+
+function using(id, home) {
+  const file = join(folderAt(join(grokHome(), 'used')), id)
+  running.set(id, (running.get(id) ?? 0) + 1)
+  note(file, { used: Date.now() })
+  let over = false
+  return () => {
+    if (over) return
+    over = true
+    const others = running.get(id) - 1
+    if (others) running.set(id, others)
+    else running.delete(id)
+    if (existsSync(home)) note(file, { used: Date.now() })
+    else rmSync(file, { force: true })
+  }
+}
+
+const isOwnFolder = folder => { try { return realpathSync(folder) === folder } catch { return false } }
+
+export async function removeUnused({ busy = () => [], now = Date.now() } = {}) {
+  const [conversations, used, runs] = ['conversations', 'used', 'runs'].map(name => join(grokHome(), name))
+  const entries = isOwnFolder(conversations) ? readdirSync(conversations, { withFileTypes: true }) : []
+  for (const { name } of entries.filter(entry => entry.isDirectory() && OF_THE_RUNNER.test(entry.name))) {
+    if (![conversations, used, runs].every(isOwnFolder)) return
+    const file = join(used, name)
+    const last = lastUse(file)
+    if (!Number.isFinite(last?.used)) continue
+    if (now - last.used < UNUSED_DAYS * DAY_MS) {
+      if (last.old !== undefined) note(file, { used: last.used })
+      continue
+    }
+    if (!(last.old <= now - DAY_MS)) {
+      if (!(last.old <= now)) note(file, { used: last.used, old: now })
+      continue
+    }
+    if (running.has(name) || busy().includes(name)) {
+      note(file, { used: last.used })
+      continue
+    }
+    const away = join(runs, `${process.pid}-${randomUUID()}`)
+    renameSync(join(conversations, name), away)
+    rmSync(file, { force: true })
+    await rm(away, { recursive: true, force: true, maxRetries: 5 }).catch(() => {})
+  }
+}
+
 function makeHome(conversation, limits) {
   const all = folderAt(grokHome())
   const runs = folderAt(join(all, 'runs'))
   removeLeft(runs)
   const home = folderAt(conversation === undefined ? join(runs, `${process.pid}-${randomUUID()}`) : join(folderAt(join(all, 'conversations')), conversation))
+  const ended = conversation === undefined ? () => {} : using(conversation, home)
   if (conversation !== undefined) clear(home)
   for (const name of ['', 'home', 'hooks', 'tmp']) folderAt(join(home, name))
   const put = (name, text) => writeFileSync(join(home, name), text, { mode: 0o600, flag: 'wx' })
@@ -88,7 +146,13 @@ function makeHome(conversation, limits) {
   put('limits.json', mine)
   put('config.toml', CONFIG)
   put(join('hooks', HOOK_FILE), JSON.stringify({ hooks: { PreToolUse: [{ hooks: [guard] }] } }))
-  return { home, close() { if (isMine()) try { empty(home) } catch {} } }
+  return {
+    home,
+    close() {
+      try { if (isMine()) empty(home) } catch {}
+      try { ended() } catch {}
+    },
+  }
 }
 
 function proxiesOf(env) {
@@ -111,8 +175,6 @@ const printed = (command, args, options) => new Promise((done, failed) => {
   if (!found) return done('')
   execFile(found.file, [...found.prefix, ...args], { ...options, encoding: 'utf8', timeout: LOOK_MS, killSignal: 'SIGKILL', maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => options.signal?.aborted ? failed(options.signal.reason) : done(error ? '' : stdout))
 })
-
-const parsed = text => { try { return JSON.parse(text) } catch { return null } }
 
 export function guardInForce(inspected, home) {
   const seen = parsed(inspected)
