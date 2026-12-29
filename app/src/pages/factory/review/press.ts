@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 
-const UNREACHABLE = 'Your review wasn’t saved, because Legan can’t be reached. Your text is kept here. Try again.'
+export const REVIEW_UNREACHABLE = 'Your review wasn’t saved, because Legan can’t be reached. Your text is kept here. Try again.'
 
 export type Press = {
   busy: boolean
@@ -10,7 +10,7 @@ export type Press = {
   press: <T>(send: (requestId: string) => Promise<T>, done?: (result: T) => void, failed?: (code: string | null) => void) => Promise<void>
 }
 
-export function usePress(): Press {
+export function usePress(unreachable: string): Press {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const request = useRef<string | null>(null)
@@ -41,7 +41,7 @@ export function usePress(): Press {
         const network = error instanceof ApiError && error.network
         if (!network) request.current = null
         if (here.current) failed?.(error instanceof ApiError ? error.code : null)
-        if (here.current) setProblem(network ? UNREACHABLE : error instanceof ApiError ? error.message : 'That didn’t work. Try again.')
+        if (here.current) setProblem(network ? unreachable : error instanceof ApiError ? error.message : 'That didn’t work. Try again.')
       } finally {
         working.current = false
         if (here.current) setBusy(false)

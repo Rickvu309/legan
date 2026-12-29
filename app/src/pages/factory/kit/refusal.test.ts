@@ -4,7 +4,7 @@ import { ApiError, createApi } from '../../../lib/remote/index.ts'
 import { update } from '../../../lib/store.ts'
 import { standIn } from '../api.ts'
 import { createCalls } from '../calls.ts'
-import { loadProblem, NotSent, refusalOf } from './refusal.ts'
+import { loadProblem, NotSent, refusalOf, unanswered } from './refusal.ts'
 import { editRecord, recordSaved } from './useEdits.ts'
 
 const target = { requestId: 'one', machine: 'm', account: 'a', model: null }
@@ -39,6 +39,18 @@ for (const [name, ask] of Object.entries(SAVE_FIRST)) {
     assert.deepEqual([sent, refusalOf(unsaved), refusalOf(unsaved, 'Look at the stage.')], [0, 'Not sent. Try again later.', 'Legan can’t be reached. Nothing changed. Try again when you’re online.'])
   })
 }
+
+test('trouble on Legan’s side is said as that, and not as a missing answer or connection', async () => {
+  const answering = async (code: string, status: number) => {
+    const { request } = createApi({ fetch: async () => Response.json({ error: { code, message: 'From the server.' } }, { status }) })
+    return createCalls(request).leaveLine('a', { requestId: 'one' }).then(() => assert.fail('answered'), (found: unknown) => found)
+  }
+  const broke = await answering('internal', 500)
+  assert.deepEqual([refusalOf(broke), refusalOf(broke, 'Look at the stage.'), unanswered(broke)], ['Something went wrong on our side. Try again.', 'Something went wrong on our side. Look at the stage.', 'Something went wrong on our side'])
+  const slow = await answering('database_busy', 503)
+  assert.deepEqual([refusalOf(slow), unanswered(slow)], ['Legan is taking too long to answer. Try again in a minute.', 'Legan is taking too long to answer'])
+  for (const error of [new ApiError({ code: 'network', message: '', status: 0 }), new ApiError({ code: 'http_502', message: '', status: 502 }), new TypeError('unreadable')]) assert.equal(unanswered(error), 'Legan can’t be reached')
+})
 
 test('a refusal without words never shows its code', async () => {
   const { request } = createApi({ fetch: async () => new Response('', { status: 404 }) })

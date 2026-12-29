@@ -711,7 +711,7 @@ const remembering = (meanwhile: string | null = null) => () => {
   let kept = facts({ closed: [{ id: 'fact-old', text: 'The studio closes at 6 PM on Fridays.', savedAt: new Date(2026, 4, 12).toISOString(), closedAt: at(9, 0).toISOString(), replacedBy: 'fact-0' }] })
   const correct = (old: string, id: string, text: string) => {
     const from = kept.facts.find(one => one.id === old)
-    if (!from) throw Object.assign(new Error('This was corrected already. Correct the newer one.'), { status: 409, code: 'already_corrected' })
+    if (!from) throw Object.assign(new Error('This was corrected already. Press Cancel to see what I remember now.'), { status: 409, code: 'already_corrected' })
     const fact = { id, text: text.trim(), savedAt: new Date().toISOString() }
     const closed = { ...from, closedAt: fact.savedAt, replacedBy: id }
     kept = { ...kept, facts: [...kept.facts.filter(one => one.id !== old), fact], closed: [closed, ...kept.closed] }
@@ -782,7 +782,7 @@ export const CorrectingBesideNew: Story = {
         window.addEventListener('story:changed', changed)
         return () => window.removeEventListener('story:changed', changed)
       },
-      correctFact: () => Promise.reject(Object.assign(new Error('Legan doesn’t remember this any more.'), { status: 404, code: 'not_found' })),
+      correctFact: () => Promise.reject(Object.assign(new Error('I don’t remember this any more. To have me remember it again, write “Remember:” and the text in the conversation.'), { status: 404, code: 'not_found' })),
     }
   }),
   name: 'A fact that is being corrected, beside a new one',
@@ -796,7 +796,7 @@ export const CorrectingBesideNew: Story = {
     await expect(await pane.findByText('The garden house opens at 7.')).toBeInTheDocument()
     await expect(field).toBeInTheDocument()
     await userEvent.click(pane.getByRole('button', { name: 'Save' }))
-    await expect(await pane.findByRole('alert')).toHaveTextContent('Legan doesn’t remember this any more.')
+    await expect(await pane.findByRole('alert')).toHaveTextContent('I don’t remember this any more. To have me remember it again, write “Remember:” and the text in the conversation.')
     await expect(field).toHaveValue('Jo books the caterer.')
     field.scrollIntoView({ block: 'center' })
   },

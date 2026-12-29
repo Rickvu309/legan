@@ -1,7 +1,7 @@
 import type { BotEntry, BotFact } from '../../../../shared/index.ts'
 import { confirmDialog, toast } from '../../design-system/index.ts'
 import { isGone, type ConversationStore, type Source } from './conversation.ts'
-import { dateOf, localDay } from './words.ts'
+import { dateOf, localDay, whyOf } from './words.ts'
 
 const COPIES = 'Copies in Telegram or a mailbox stay too.'
 
@@ -25,11 +25,11 @@ export async function removeDay(at: string, source: Pick<Source, 'day' | 'remove
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
   const name = dateOf(at, now)
   for (let changed = false; ;) {
-    const shown = await source.day(localDay(at), zone).catch(() => null)
-    if (!shown) {
-      toast('Couldn’t load this day', { tone: 'error' })
-      return false
-    }
+    const shown = await source.day(localDay(at), zone).catch((error: unknown) => {
+      toast(`Couldn’t load this day. ${whyOf(error)}`, { tone: 'error' })
+      return null
+    })
+    if (!shown) return false
     if (!shown.messages) {
       toast('Nothing to delete on this day')
       await store.refresh()
