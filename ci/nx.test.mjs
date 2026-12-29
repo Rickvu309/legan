@@ -715,7 +715,7 @@ test('adversary: on CI a cached test step that fails, then passes on its rerun, 
   assert.equal(existsSync(state), false, 'the rerun state is removed once the step is done')
   const [record] = readShaky(shakyDir)
   assert.deepEqual([readShaky(shakyDir).length, record.lane, record.name, record.files], [1, 'cli-unit', 'flaky once', ['demo/unit.test.mjs']])
-  assert.equal(record.error, 'Error: the first try fails', 'the first failure is read out of the colored log Nx kept')
+  assert.equal(record.error, 'Error: the first try fails (unit.test.mjs:10)', 'the first failure is read out of the colored log Nx kept')
   const next = await one(dir, 'demo:unit', { isolatedDir, env: ciEnv })
   assert.deepEqual([next.cacheHit, next.ok, runs()], [false, true, 3], 'the same tree runs live again, so the pass on retry was not cached')
   const steady = await rerunFailures({ lane: 'cli-unit', step, env: ciEnv, attempt, note: noteShaky })

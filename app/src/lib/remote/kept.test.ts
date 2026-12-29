@@ -7,7 +7,8 @@ import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
 import { beforeItsIssue } from './newIssues.ts'
 import { accessOf, passedTo } from '../access/access.ts'
-import type { Doc } from '../../../../shared/index.ts'
+import { ASKED, TOGETHER } from './keys.ts'
+import type { Doc, Issue } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
 import type { Keeper, KeptLocks } from './kept.ts'
 import type { Data } from './records.ts'
@@ -195,9 +196,14 @@ function seeded() {
 
 const saidOn = (server: Server, id: string) => ((server.get('activity', id)?.['value'] ?? []) as Data[]).map(x => x['text'])
 
+const due = (dueDate: string, text: string, dueSort: number) => ({ due: text, dueFull: text, dueSort, dueDate })
+const DAY = due('2027-01-22', 'Jan 22', 22)
+
 const KINDS: Record<string, { make: (page: Page) => void; read: (server: Server) => unknown; want: unknown; k: string }> = {
   'a work item title': { make: p => p.change('issues', 'ISS-1', { title: 'New' }), read: s => s.get('issues', 'ISS-1')?.['title'], want: 'New', k: 'issues/ISS-1' },
   'a work item status': { make: p => p.change('issues', 'ISS-1', { status: 'done' }), read: s => s.get('issues', 'ISS-1')?.['status'], want: 'done', k: 'issues/ISS-1' },
+  'a work item due date': { make: p => p.change('issues', 'ISS-1', DAY), read: s => s.get('issues', 'ISS-1')?.['dueDate'], want: '2027-01-22', k: 'issues/ISS-1' },
+  'a work item project': { make: p => p.change('issues', 'ISS-1', { project: 'p-1' }), read: s => s.get('issues', 'ISS-1')?.['project'], want: 'p-1', k: 'issues/ISS-1' },
   'a project name': { make: p => p.change('projects', 'p-1', { name: 'New' }), read: s => s.get('projects', 'p-1')?.['name'], want: 'New', k: 'projects/p-1' },
   'a project status': { make: p => p.change('projects', 'p-1', { status: 'done' }), read: s => s.get('projects', 'p-1')?.['status'], want: 'done', k: 'projects/p-1' },
   'a document title': { make: p => p.change('documents', 'd-1', { title: 'New', updated: 'today' }), read: s => s.get('documents', 'd-1')?.['title'], want: 'New', k: 'documents/d-1' },
@@ -4359,4 +4365,132 @@ test(`${ROUNDS} random rounds on a device with little room: what is kept is what
     if (JSON.stringify(got) !== JSON.stringify(want)) wrong.push(`seed ${seed}: kept ${JSON.stringify(got)}, not ${JSON.stringify(want)}`)
   }
   assert.deepEqual(wrong, [])
+})
+
+async function changedAway(data: Data, meanwhile: (server: Server, browser: Browser) => void = () => {}, start: Data = {}) {
+  const server = seeded()
+  server.theirs('issues', 'ISS-1', { ...due('2027-01-20', 'Jan 20', 20), project: null, ...start })
+  const browser = makeBrowser()
+  const first = await openPage(server, browser, { fates: ['cut'] })
+  first.change('issues', 'ISS-1', data)
+  await turn()
+  first.close()
+  meanwhile(server, browser)
+  const before = server.log.filter(e => e.k === 'issues/ISS-1').length
+  const next = await openPage(server, browser)
+  await turn(30)
+  const issue = () => server.get('issues', 'ISS-1')
+  return { server, browser, next, issue, saves: () => server.log.filter(e => e.k === 'issues/ISS-1').length - before }
+}
+const dayOf = (issue: Data | undefined) => TOGETHER['issues']!.fields.map(f => issue?.[f])
+const valuesOf = (day: Data) => TOGETHER['issues']!.fields.map(f => day[f])
+
+const NEWS: Record<string, { mine: Data; theirs: Data }> = {
+  'due date': { mine: DAY, theirs: due('2027-02-03', 'Feb 3', 34) },
+  project: { mine: { project: 'p-1' }, theirs: { project: 'p-2' } },
+}
+for (const [field, { mine, theirs }] of Object.entries(NEWS)) {
+  const has = (issue: Data | undefined, data: Data) => Object.keys(data).map(f => [f, issue?.[f]]).every(([f, value]) => value === data[f as string])
+
+  test(`a ${field} changed without a connection is saved once and nothing is asked when nobody else changed it`, async () => {
+    const { next, issue, saves } = await changedAway(mine)
+    assert.deepEqual([has(issue(), mine), saves(), next.questions(), next.client.pendingCount()], [true, 1, [], 0])
+  })
+
+  test(`a ${field} somebody else changed meanwhile stays, one question comes, and only “use mine” puts the own one in its place`, async () => {
+    for (const use of [false, true]) {
+      const { next, issue, server } = await changedAway(mine, s => { s.theirs('issues', 'ISS-1', theirs) })
+      assert.deepEqual([has(issue(), theirs), next.questions().map(q => [q.kind, q.mine])], [true, [['changed', mine]]])
+      next.answer(next.questions()[0]!.id, use)
+      await turn(30)
+      assert.deepEqual([has(server.get('issues', 'ISS-1'), use ? mine : theirs), next.questions(), next.client.pendingCount()], [true, [], 0])
+    }
+  })
+
+  test(`a ${field} that is already the own one on the server asks nothing and stays`, async () => {
+    const { next, issue } = await changedAway(mine, s => { s.theirs('issues', 'ISS-1', mine) })
+    assert.deepEqual([has(issue(), mine), next.questions(), next.client.pendingCount()], [true, [], 0])
+  })
+
+  test(`a ${field} of an issue deleted elsewhere brings no issue back, and one of an issue that is still there is saved`, async () => {
+    const away = await changedAway(mine, s => { s.mutate([{ mutationId: 'del', op: 'delete', collection: 'issues', id: 'ISS-1' }]) })
+    assert.deepEqual([away.server.rows.get('issues/ISS-1')?.deleted, away.next.find('issues', 'ISS-1'), away.next.questions().map(q => q.kind)], [true, undefined, ['gone']])
+    const there = await changedAway(mine)
+    assert.deepEqual([has(there.next.find('issues', 'ISS-1'), mine), there.next.questions()], [true, []])
+  })
+
+  test(`a ${field} is gone from the device after a logout, and without one it is saved`, async () => {
+    const out = await changedAway(mine, (_, browser) => { forgetDrafts(browser.storage, 'acct_1') })
+    assert.deepEqual([has(out.issue(), mine), out.saves(), out.browser.keep()], [false, 0, []])
+    const stayed = await changedAway(mine)
+    assert.deepEqual([has(stayed.issue(), mine), stayed.saves()], [true, 1])
+  })
+}
+
+test('a due date is saved and asked about whole, so the text of one day never stands beside another day', async () => {
+  const was = due('2026-01-22', 'Jan 22', -350)
+  const theirs = due('2027-02-03', 'Feb 3', 34)
+  const asked = await changedAway(DAY, s => { s.theirs('issues', 'ISS-1', theirs) }, was)
+  assert.deepEqual([dayOf(asked.issue()), asked.next.questions().map(q => q.mine)], [valuesOf(theirs), [DAY]])
+  asked.next.answer(asked.next.questions()[0]!.id, true)
+  await turn(30)
+  assert.deepEqual(dayOf(asked.issue()), valuesOf(DAY))
+  const renamed = await changedAway(DAY, s => { s.theirs('issues', 'ISS-1', due('2026-01-22', 'Jan 22, 2026', -350)) }, was)
+  assert.deepEqual([dayOf(renamed.issue()), renamed.next.questions()], [valuesOf(DAY), []])
+  const sameDay = await changedAway(DAY, s => { s.theirs('issues', 'ISS-1', due('2027-01-22', 'Jan 22, 2027', 22)) })
+  assert.deepEqual([sameDay.issue()?.['dueDate'], sameDay.next.questions()], ['2027-01-22', []])
+})
+
+test('a due date changed on an open page is sent whole over a newer text of the old day, and asks about a newer day', async () => {
+  for (const [theirs, day, count] of [[due('2026-01-22', 'Jan 22, 2026', -350), DAY, 0], [due('2027-02-03', 'Feb 3', 34), due('2027-02-03', 'Feb 3', 34), 1]] as const) {
+    const server = seeded()
+    server.theirs('issues', 'ISS-1', due('2026-01-22', 'Jan 22', -350))
+    const page = await openPage(server, makeBrowser())
+    server.theirs('issues', 'ISS-1', theirs)
+    page.change('issues', 'ISS-1', DAY)
+    await turn(30)
+    assert.deepEqual([dayOf(server.get('issues', 'ISS-1')), page.questions().length], [valuesOf(day), count])
+  }
+})
+
+test('a due date taken off without a connection is kept, and asks when somebody else set another day', async () => {
+  const none = { due: null, dueFull: null, dueSort: null, dueDate: null }
+  const alone = await changedAway(none)
+  assert.deepEqual([dayOf(alone.issue()), alone.next.questions()], [valuesOf(none), []])
+  const met = await changedAway(none, s => { s.theirs('issues', 'ISS-1', DAY) })
+  assert.deepEqual([dayOf(met.issue()), met.next.questions().map(q => q.mine)], [valuesOf(DAY), [none]])
+})
+
+test('a change the page before kept is read, and what this page keeps has the same form', async () => {
+  const before = { id: 'old-1', turn: 0, at: Date.now(), op: 'patch', collection: 'issues', record: 'ISS-1', data: { status: 'done', project: 'p-1' }, from: { status: 'backlog', project: null } }
+  const { next, issue } = await changedAway(DAY, (_, browser) => { browser.map.set('legan.drafts.changes.acct_1.older', JSON.stringify({ format: 1, changes: [before] })) })
+  assert.deepEqual([issue()?.['status'], issue()?.['project'], issue()?.['dueDate'], next.questions()], ['done', 'p-1', '2027-01-22', []])
+  const browser = makeBrowser()
+  const page = await openPage(seeded(), browser, { fates: ['cut'] })
+  page.change('issues', 'ISS-1', DAY)
+  await turn()
+  page.close()
+  const { format, changes } = JSON.parse(browser.keep()[0]![1]) as { format: number; changes: Data[] }
+  assert.deepEqual([format, changes.map(change => Object.keys(change).toSorted()), changes[0]!['data']], [1, [Object.keys(before).toSorted()], DAY])
+})
+
+const LIST = 'a list that is joined with what others add, which the kept form can’t say yet'
+const MADE = 'set once, when the issue is made'
+const NOT_PEOPLE = 'written by Legan or the server, not by a person'
+const FIELDS: Record<keyof Issue, 'kept' | { not: string }> = {
+  title: 'kept', description: 'kept', status: 'kept', priority: 'kept', assignee: 'kept', project: 'kept', due: 'kept', dueFull: 'kept', dueSort: 'kept', dueDate: 'kept',
+  labels: { not: LIST }, links: { not: LIST }, files: { not: LIST }, reactions: { not: LIST },
+  parent: { not: MADE }, importedPrivate: { not: 'letting Legan read an imported issue is a yes that is never given late' }, delegate: { not: 'giving work to Legan starts a run, which is asked for again and not repeated by itself' },
+  build: { not: 'the agent and model for one run, chosen again when it starts' }, subscribed: { not: 'a small choice of one person, one click to make again' }, reviewers: { not: 'changed in a review and not on the issue' },
+  declined: { not: 'the reason typed when a request is declined; the status beside it is kept' }, drafts: { not: NOT_PEOPLE },
+  id: { not: MADE }, team: { not: MADE }, creator: { not: MADE }, created: { not: MADE }, createdAt: { not: MADE }, source: { not: MADE },
+  updated: { not: NOT_PEOPLE }, completedSort: { not: NOT_PEOPLE }, draft: { not: NOT_PEOPLE }, outside: { not: NOT_PEOPLE }, web: { not: NOT_PEOPLE }, document: { not: NOT_PEOPLE },
+}
+test('every field of an issue is named as kept when the page closes, or as not kept with the reason', async () => {
+  const kept = Object.entries(FIELDS).flatMap(([field, how]) => (how === 'kept' ? [field] : []))
+  assert.deepEqual(kept.toSorted(), [...ASKED['issues']!].toSorted())
+  for (const field of Object.keys(FIELDS).filter(one => one !== 'id')) {
+    const { issue } = await changedAway({ [field]: 'changed' })
+    assert.equal(issue()?.[field] === 'changed', kept.includes(field), field)
+  }
 })
