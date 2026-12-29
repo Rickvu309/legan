@@ -6,6 +6,7 @@ export const LIMITS: {
   mutationsPerBatch: number
   requestBytes: number
   partBytes: number
+  partRuns: number
   answeredInFull: number
   answerBytes: number
   changesPerRead: number
