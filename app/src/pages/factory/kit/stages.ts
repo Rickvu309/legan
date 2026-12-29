@@ -28,6 +28,8 @@ const STAGES: Record<WorkOrderStage, StageFacts> = {
 
 export const ALL_STAGES = Object.keys(STAGES) as WorkOrderStage[]
 
-export const factsOf = (stage: WorkOrderStage): StageFacts => STAGES[stage]
+const UNKNOWN: StageFacts = { words: 'Other', group: 'Working', tone: 'neutral', is: ['reviewLocked', 'cannotCancel'] }
 
-export const stageIs = (stage: WorkOrderStage, trait: Trait): boolean => STAGES[stage].is.includes(trait)
+export const factsOf = (stage: WorkOrderStage): StageFacts => STAGES[stage] ?? UNKNOWN
+
+export const stageIs = (stage: WorkOrderStage, trait: Trait): boolean => factsOf(stage).is.includes(trait)
