@@ -38,10 +38,10 @@ async function computer(t: TestContext, knows: string[] | null) {
   const polls: Poll[] = []
   const fetch = async (req: Request) => {
     const polled = new URL(req.url).pathname === '/api/runner/poll' ? ((await req.clone().json()) as Poll) : null
+    if (polled) polls.push(polled)
     const res = await app.fetch(req)
     if (!polled) return res
     assert.equal(res.status, 200, await res.clone().text())
-    polls.push(polled)
     if (!knows || !polled.agentsHeld?.length) return res
     const headers = new Headers(res.headers)
     headers.delete('content-length')
