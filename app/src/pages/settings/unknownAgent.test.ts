@@ -7,8 +7,9 @@ import { arrives, type Arriving } from '../../lib/remote/testing/arrives.test.ts
 import { getState } from '../../lib/store.ts'
 import { computerLine, computerMark } from './computerFacts.ts'
 import { leftLines } from './planLeft.ts'
+import { givenDefaults } from './givenAgents.ts'
 import { settingOf, withRoute } from './savedRoutes.ts'
-import { WORK_ROWS, accountOf, defaultAgents, lineOf, optionsFor, routeOf, valueOf } from './workRoutes.ts'
+import { WORK_ROWS, accountOf, lineOf, optionsFor, routeOf, valueOf } from './workRoutes.ts'
 
 const QUILL = 'quill' as AgentId
 const LAPTOP: Computer = {
@@ -60,7 +61,7 @@ test('a saved route to another agent whose account is gone says so, and isn’t 
 })
 
 test('the default agent stays the saved one, shown by its name and not offered anew', async () => {
-  const offered = () => defaultAgents(getState().computer.agent).map(({ value, label, disabled }) => [value, label, !!disabled])
+  const offered = () => givenDefaults(getState().computer.agent, getState().computers!).map(({ value, label, disabled }) => [value, label, !!disabled])
   await arrives({ before: BEFORE, now: [computer(SENT), saved(QUILL, null)] }, how => assert.deepEqual(offered(), [['claude', 'Claude Code', false], ['codex', 'Codex', false], ['quill', 'Quill', true]], how))
   await arrives({ before: BEFORE, now: [computer(SENT)] }, how => assert.deepEqual(offered(), [['claude', 'Claude Code', false], ['codex', 'Codex', false]], how))
 })

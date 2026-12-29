@@ -1,10 +1,11 @@
-import type { AgentId, Computer, LocalAgentCheck, ThisComputer } from '../../../../shared/index.ts'
+import type { AgentAbility, AgentId, Computer, ListedAgent, LocalAgentCheck, ThisComputer, WorkKind } from '../../../../shared/index.ts'
+import { AGENTS as LIST, AGENT_IDS, can, firstAble, isAgent, mayPick } from './agentList.ts'
 import { getState, update } from '../store.ts'
 import { remoteMode } from '../mode.ts'
 
 type AgentModel = { value: string; short: string; label: string; description: string }
 
-type AgentSpec = { label: string; version: string; min: string; minOnMac?: string; install: string; command: string; signIn: string; installUrl: string; models: AgentModel[] }
+type AgentSpec = Pick<ListedAgent, 'maker' | 'byChoice' | 'needsFingerprint'> & { protocol: ListedAgent['protocol'] | null; planSignIn: ListedAgent['planSignIn'] | null } & { label: string; reports: boolean; version: string; min: string; minOnMac: string; install: string; update: string; command: string; signIn: string; installUrl: string; models: AgentModel[] }
 
 type ModelChoice = { value: string; label: string; description: string; short?: string }
 
@@ -27,37 +28,44 @@ export const demoComputer = (): ThisComputer => ({
   models: { claude: 'opus' },
 })
 
-const unchecked = (): ThisComputer['agents'] => ({ claude: { version: null, state: 'unknown' }, codex: { version: null, state: 'unknown' } })
+const unchecked = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: null, state: 'unknown' }]))
 
 export const emptyComputer = (): ThisComputer => ({
   status: 'not_connected', name: null, os: null, worker: null,
-  agent: 'claude', agents: unchecked(), enabled: { claude: true, codex: true }, models: {},
+  agent: firstAble('documents'), agents: unchecked(), enabled: Object.fromEntries(AGENT_IDS.map(id => [id, true])), models: {},
 })
 
 const OWN_DEFAULT: AgentModel = { value: 'default', short: 'Codex default', label: 'Codex default', description: 'The model Codex picks for your account' }
 
-const KNOWN: Record<AgentId, AgentSpec> = {
+const APP: Record<AgentId, Pick<AgentSpec, 'version' | 'install' | 'signIn' | 'installUrl' | 'models'>> = {
   claude: {
-    label: 'Claude Code', version: '2.1.347', min: '2.1.319', install: 'npm install -g @anthropic-ai/claude-code', command: 'claude', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
+    version: '2.1.347', install: 'npm install -g @anthropic-ai/claude-code', signIn: 'claude', installUrl: 'https://code.claude.com/docs/en/setup',
     models: [
       { value: 'opus', short: 'Opus', label: 'Claude Opus', description: 'Best for drafting and review' },
       { value: 'sonnet', short: 'Sonnet', label: 'Claude Sonnet', description: 'Faster, uses less of your plan' },
       { value: 'haiku', short: 'Haiku', label: 'Claude Haiku', description: 'Quick lookups and summaries' },
     ],
   },
-  codex: {
-    label: 'Codex', version: '0.177.3', min: '0.139', minOnMac: '0.156', install: 'npm install -g @openai/codex', command: 'codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli',
-    models: [OWN_DEFAULT],
-  },
+  codex: { version: '0.177.3', install: 'npm install -g @openai/codex', signIn: 'codex login', installUrl: 'https://learn.chatgpt.com/docs/codex/cli', models: [OWN_DEFAULT] },
+  grok: { version: '1.0.121', install: 'curl -fsSL https://x.ai/cli/install.sh | bash', signIn: 'grok login', installUrl: '', models: [] },
 }
-export const AGENT_IDS = Object.keys(KNOWN) as AgentId[]
-export const knowsAgent = (id: string | null | undefined): id is AgentId => typeof id === 'string' && Object.hasOwn(KNOWN, id)
+const shortVersion = (version: string): string => version.replace(/\.0$/, '')
+const specOf = (id: AgentId): AgentSpec => {
+  const { name, maker, byChoice, needsFingerprint, protocol, planSignIn, models, command, oldest, oldestOnMac, updateCommand } = LIST[id]
+  return { ...APP[id], label: name, maker, byChoice, needsFingerprint, protocol, planSignIn, reports: models === 'reported', command, min: shortVersion(oldest), minOnMac: shortVersion(oldestOnMac), update: updateCommand }
+}
+const KNOWN = Object.fromEntries(AGENT_IDS.map(id => [id, specOf(id)])) as Record<AgentId, AgentSpec>
+export { AGENT_IDS, can, firstAble, mayPick }
+export const knowsAgent: (id: string | null | undefined) => id is AgentId = isAgent
+export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
+const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
+export const anyAgent = (ability: AgentAbility = 'documents'): string => EITHER.format(AGENT_IDS.filter(id => mayPick(id, ability) || (can(id, ability) && getState()?.computers?.some(({ agents }) => agents?.some(agent => agent.id === id)))).map(id => LIST[id].name))
 function agentNamed(id: string | null | undefined): string | null {
   if (knowsAgent(id)) return KNOWN[id].label
   return getState()?.computers?.flatMap(computer => computer.agents ?? []).find(agent => agent.id === id && agent.name.trim())?.name ?? null
 }
 const NO_NAME = 'Another agent'
-const unknownAgent = (id: string): AgentSpec => ({ label: agentNamed(id) ?? NO_NAME, version: '', min: '0', install: '', command: '', signIn: '', installUrl: '', models: [] })
+const unknownAgent = (id: string): AgentSpec => ({ label: agentNamed(id) ?? NO_NAME, maker: '', byChoice: false, needsFingerprint: false, protocol: null, planSignIn: null, reports: false, version: '', min: '0', minOnMac: '0', install: '', update: '', command: '', signIn: '', installUrl: '', models: [] })
 export const AGENTS: Record<AgentId, AgentSpec> = new Proxy(KNOWN, { get: (known, id) => typeof id === 'symbol' ? undefined : knowsAgent(id) ? known[id] : unknownAgent(id) })
 export const said = (text: string): string => text
   .replace(/\b(?:the |an? |its |your own )?another agent( (?:sign-in|account|settings|default))?/gi, (_, owns: string | undefined) => `another agent${owns ? `’s${owns}` : ''}`)
@@ -73,7 +81,11 @@ const ownDefault = (id: AgentId): AgentModel => {
   const name = said(`${AGENTS[id].label} default`)
   return AGENTS[id].models.find(m => m.value === OWN_DEFAULT.value) ?? { value: OWN_DEFAULT.value, short: name, label: name, description: '' }
 }
-const entryFor = (value: unknown, id?: AgentId): AgentModel | null => id && value === OWN_DEFAULT.value ? ownDefault(id) : modelEntry(value)
+const asReported = (value: string): AgentModel => ({ value, short: value, label: value, description: '' })
+const entryFor = (value: unknown, id?: AgentId): AgentModel | null => {
+  if (id && value === OWN_DEFAULT.value) return ownDefault(id)
+  return value && id && AGENTS[id].reports && !AGENTS[id].models.length ? asReported(String(value)) : modelEntry(value)
+}
 const RECORDED_ON = /-\d{4}-\d{2}(?:-\d{2})?$/
 function codexModel(value: string): AgentModel | null {
   if (!/^(?:gpt|codex|o\d)\b/.test(value)) return null
@@ -87,14 +99,15 @@ export const agentOf = (c: Partial<AgentFields>, id: AgentId): LocalAgentCheck =
 export function modelsOf(c: Partial<AgentFields>, id: AgentId): AgentModel[] {
   const { only } = agentOf(c, id)
   if (only !== undefined) return [only === null ? { ...ownDefault(id), description: '' } : { value: only, short: only, label: only, description: '' }]
-  const reported = id === 'codex' ? agentOf(c, id).models ?? [] : []
-  return [...AGENTS[id].models, ...reported.map(value => ({ ...(codexModel(value) ?? { short: value, label: value, description: '' }), value }))]
+  const { models, reports } = AGENTS[id]
+  if (!reports) return [...models]
+  return [ownDefault(id), ...(agentOf(c, id).models ?? []).map(value => ({ ...((models.length ? codexModel(value) : null) ?? asReported(value)), value }))]
 }
 export function modelOf(c: Partial<Pick<ThisComputer, 'agents' | 'models'>>, id: AgentId): ModelChoice {
   const saved = c.models && Object.hasOwn(c.models, id) ? c.models[id] : null
   const value = saved ?? agentOf(c, id).model
   return modelsOf(c, id).find(m => m.value === value)
-    ?? (id === 'codex' ? OWN_DEFAULT : null)
+    ?? (AGENTS[id].reports ? ownDefault(id) : null)
     ?? { value: value ?? 'default', label: value ?? said(`${AGENTS[id].label} default`), description: 'Used until you pick one.' }
 }
 
@@ -135,42 +148,26 @@ export function workTarget(setting: ThisComputer, listed: Computer[] | undefined
   const chosen = chosenComputer(computer, list)
   const target: ComputerView = synced ? pickedByHub({ ...computer, status: chosen?.status ?? 'not_connected', agents: atAddress(recordAgents(chosen), answer) }, answer) : computer
   const ready = AGENT_IDS.filter(id => agentOf(target, id).state === 'ready' && isEnabled(target, id))
-  const agentIds = chosen && target.agent && !knowsAgent(target.agent) ? [...ready, target.agent] : ready
+  const agentIds = target.agent && !knowsAgent(target.agent) && chosen?.agents?.some(({ id }) => id === target.agent) ? [...ready, target.agent] : ready
   return { synced, list, chosen, target, agentIds }
 }
 
 export const setComputer = (changes: Partial<ThisComputer>): void => update(s => ({ computer: { ...s.computer, ...changes } }))
 const computerOf = (): ThisComputer => getState().computer
 
-const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(AGENT_IDS.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
+const usedUnasked = AGENT_IDS.filter(id => mayPick(id, 'documents'))
+const readyAgents = (): ThisComputer['agents'] => Object.fromEntries(usedUnasked.map(id => [id, { version: AGENTS[id].version, state: 'ready' }]))
 const keep = (c: ThisComputer): Partial<ThisComputer> => ({ agent: c.agent, models: c.models, enabled: c.enabled })
 
 export const isEnabled = (c: Partial<Pick<ThisComputer, 'enabled'>>, id: AgentId): boolean => c.enabled?.[id] !== false
-export const setEnabled = (id: AgentId, on: boolean): void => {
-  const c = computerOf()
-  const enabled = { ...c.enabled, [id]: on }
-  const agent = !on && c.agent === id ? AGENT_IDS.find(o => o !== id && enabled[o] !== false) ?? c.agent : c.agent
-  setComputer({ enabled, agent })
-}
-export function switchTo(id: AgentId, other: AgentId): void {
-  setComputer({ agent: other, enabled: { ...computerOf().enabled, [id]: false, [other]: true } })
-}
-
 const namedModel = (c: Partial<AgentFields>, id: AgentId, value: string | undefined): string | undefined =>
   value !== OWN_DEFAULT.value && modelsOf(c, id).some(m => m.value === value) ? value : undefined
 
 export function agentChoice(c: ComputerView, requested: string | null | undefined, sessionModel?: string): { agent: AgentId; model: string | undefined } | null {
   const usable = (id: string | null | undefined): id is AgentId => knowsAgent(id) && isEnabled(c, id) && agentOf(c, id).state === 'ready'
-  const agent = [requested, c.agent, ...AGENT_IDS].find(usable)
+  const agent = [requested, c.agent, ...usedUnasked].find(usable)
   if (!agent) return null
   return { agent, model: sessionModel === OWN_DEFAULT.value ? undefined : namedModel(c, agent, sessionModel) ?? namedModel(c, agent, c.models?.[agent]) }
-}
-
-export const setModel = (id: AgentId, value: string): void => setComputer({ models: { ...computerOf().models, [id]: value } })
-
-export function checkAgent(id: AgentId): void {
-  const c = computerOf()
-  setComputer({ agents: { ...c.agents, [id]: { version: AGENTS[id].version, state: 'ready' } } })
 }
 
 export function demoState(state: DemoState): void {
