@@ -365,7 +365,7 @@ const refused = await openGrokHome({ command, cwd }).then(() => null, ({ message
 console.log(JSON.stringify({ named, refused, chat: runProblem({ agent: 'grok', version: '1.0.121', cwd, chat: true }), work: runProblem({ agent: 'grok', version: '1.0.121', cwd }) }))`
   const said = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000 }))
   assert.deepEqual(said.named, [[], [], []])
-  assert.deepEqual(said.refused, ['Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder'])
+  assert.deepEqual(said.refused, ['Legan doesn’t work with Grok Build on Windows. Choose another agent on this computer.', 'computer_folder'])
   assert.deepEqual([said.work, said.chat], Array(2).fill('Grok Build doesn’t work with Legan on Windows yet.'))
 })
 
