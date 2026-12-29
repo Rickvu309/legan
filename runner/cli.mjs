@@ -378,7 +378,7 @@ export function agentLines(agents, programs = commands()) {
     if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
     if (agent.noSandbox && outdatedCodex(agent)) return `${name}: installed. ${outdatedCodex(agent)}`
     if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
-    if (agent.problem === 'not_on_mac') return `${name}: installed, but Legan can’t start it on a Mac yet.`
+    if (agent.problem === 'not_on_mac') return `${name}: installed, but Legan works with it only on Linux.`
     if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
     return `${name}: ready (version ${agent.version}).`
   })

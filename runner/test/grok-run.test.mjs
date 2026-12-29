@@ -92,7 +92,7 @@ test('where no wall can stand Grok Build doesn’t start, for a document, a conv
   for (const spec of [{ folder: 'w1' }, { folder: 'w2', resumeSessionId: OLD }, { mode: 'chat', folder: 'w3' }]) {
     const { events: [first, ...more] } = await run({ prompt: 'Write', ...spec })
     assert.deepEqual([first.type, first.reason, more], ['failed', 'sandbox_unavailable', []], spec.folder)
-    assert.match(first.error, /safety sandbox|on a Mac yet/)
+    assert.match(first.error, /safety sandbox|Grok Build on a Mac\./)
   }
   assert.equal(existsSync(join(dir, 'grok.calls')), false)
 })
@@ -366,7 +366,7 @@ console.log(JSON.stringify({ named, refused, chat: runProblem({ agent: 'grok', v
   const said = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60000 }))
   assert.deepEqual(said.named, [[], [], []])
   assert.deepEqual(said.refused, ['Legan doesn’t work with Grok Build on Windows. Choose another agent on this computer.', 'computer_folder'])
-  assert.deepEqual([said.work, said.chat], Array(2).fill('Grok Build doesn’t work with Legan on Windows yet.'))
+  assert.deepEqual([said.work, said.chat], Array(2).fill('Legan doesn’t work with Grok Build on Windows. Choose another agent on this computer.'))
 })
 
 test('a conversation that is gone, also one removed after a month, is reported as its own reason and as nothing else', UNIX, async t => {

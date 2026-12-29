@@ -16,7 +16,7 @@ import { eventually, withEnv } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
 const LINUX = { skip: process.platform !== 'linux' && 'the socket in a folder is for Linux' }
-const missing = process.platform === 'linux' ? await sandboxProblem() : 'Legan starts Grok Build on Linux only for now'
+const missing = process.platform === 'linux' ? await sandboxProblem() : 'Legan works with Grok Build only on Linux'
 const WALL = { skip: missing ? `needs a sandbox: ${missing.slice(0, 60)}` : false }
 const [SERVICE] = HOSTS
 const TARGET = `${SERVICE}:443`
@@ -173,9 +173,9 @@ test('the way out is gone when the runner is killed', LINUX, async t => {
   await assert.rejects(asking(folder, 'example.com:443'))
 })
 
-test('Grok Build doesn’t start on a Mac yet, nor where no sandbox starts, and each says what to do', async () => {
+test('Grok Build doesn’t start on a Mac, nor where no sandbox starts, and each says what to do', async () => {
   const ready = async () => null
-  assert.match((await grokWallProblem({ mac: true, sandboxState: ready })).error, /Mac yet\. Choose another agent/)
+  assert.match((await grokWallProblem({ mac: true, sandboxState: ready })).error, /^Legan doesn’t work with Grok Build on a Mac\. Choose another agent on this computer\.$/)
   assert.equal(await grokWallProblem({ mac: true, shownOnMac: true, sandboxState: ready }), null)
   const state = { mac: false, sandboxState: async () => ({ problem: 'It is not there.', fix: ['install it'] }) }
   const { error, reason } = await grokWallProblem(state)

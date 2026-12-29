@@ -12,7 +12,7 @@ import { withEnv } from './harness.mjs'
 import { UNIX, withGrok } from './with-grok.mjs'
 
 const NO_SANDBOX = { mac: false, sandboxState: async () => ({ problem: 'It is not there.', fix: ['install it'] }) }
-const PLACES = [['not_on_mac', { mac: true }, /on a Mac yet/], ['sandbox', NO_SANDBOX, /safety sandbox.*It is not there/]]
+const PLACES = [['not_on_mac', { mac: true }, /^Legan doesn’t work with Grok Build on a Mac\. Choose another agent on this computer\.$/], ['sandbox', NO_SANDBOX, /safety sandbox.*It is not there/]]
 const starts = dir => { try { return [...new Set(readFileSync(join(dir, 'grok.starts'), 'utf8').trim().split('\n'))] } catch { return [] } }
 const grokOf = machine => machine?.agents?.find(({ id }) => id === 'grok')
 
@@ -118,5 +118,5 @@ test('the account commands and the status say why Grok Build can’t start here,
   const { error } = await wallProblem()
   assert.deepEqual(said.filter(line => line.includes('Grok')), [`Grok Build: ${error}`, error])
   assert.deepEqual(starts(dir), ['--version'])
-  for (const [problem, says] of [['not_on_mac', /^Grok Build: installed, but .* on a Mac yet\.$/], ['sandbox', /^Grok Build: installed, but its safety sandbox can't start/]]) assert.match(agentLines([{ id: 'grok', version: '1.0.121', problem }])[2], says)
+  for (const [problem, says] of [['not_on_mac', /^Grok Build: installed, but Legan works with it only on Linux\.$/], ['sandbox', /^Grok Build: installed, but its safety sandbox can't start/]]) assert.match(agentLines([{ id: 'grok', version: '1.0.121', problem }])[2], says)
 })

@@ -35,7 +35,7 @@ function madeUp(signIn) {
 }
 
 export async function grokWallProblem({ sandboxState = sandbox.sandboxState, mac = MAC, shownOnMac = SHOWN_ON_MAC } = {}) {
-  if (mac && !shownOnMac) return { error: 'Legan can’t start Grok Build on a Mac yet. Choose another agent on this computer.', reason: 'sandbox_unavailable', problem: NOT_ON_MAC }
+  if (mac && !shownOnMac) return { error: 'Legan doesn’t work with Grok Build on a Mac. Choose another agent on this computer.', reason: 'sandbox_unavailable', problem: NOT_ON_MAC }
   const state = await sandboxState()
   return state && { error: `${NOT_STARTED} ${sandbox.told(state)}`, reason: 'sandbox_unavailable', problem: NO_SANDBOX }
 }
