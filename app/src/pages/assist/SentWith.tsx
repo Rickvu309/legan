@@ -76,6 +76,7 @@ function useSent(session: SentSession, run: SentRun) {
 }
 
 const SHOWN_DOCS = 3
+const titleOf = (doc: SentDoc): string => doc.title?.trim() || 'Untitled'
 
 function MoreDocs({ docs }: { docs: SentDoc[] }) {
   const pop = usePopover<HTMLButtonElement>()
@@ -87,7 +88,7 @@ function MoreDocs({ docs }: { docs: SentDoc[] }) {
       </Button>
       {pop.open && (
         <Menu anchor={pop.anchor} onClose={pop.close} align="end" width={280} label={label}
-          items={docs.map(d => ({ id: d.id, label: d.title, icon: documentMark(d), onSelect: () => navigate('/document/' + d.id) }))} />
+          items={docs.map(d => ({ id: d.id, label: titleOf(d), icon: documentMark(d), onSelect: () => navigate('/document/' + d.id) }))} />
       )}
     </>
   )
@@ -120,8 +121,8 @@ function FileCount({ files, menuLabel }: { files: Sent['files']; menuLabel: stri
 function DocChip({ doc }: { doc: SentDoc }) {
   const [nameRef, cut] = useCut<HTMLSpanElement>()
   return (
-    <Tooltip label={cut ? doc.title : ''}>
-      <Button size="sm" variant="ghost" className="ses-sent-doc" icon={documentMark(doc)} to={'/document/' + doc.id}><span ref={nameRef} className="ses-sent-name">{doc.title}</span></Button>
+    <Tooltip label={cut ? titleOf(doc) : ''}>
+      <Button size="sm" variant="ghost" className="ses-sent-doc" icon={documentMark(doc)} to={'/document/' + doc.id}><span ref={nameRef} className="ses-sent-name">{titleOf(doc)}</span></Button>
     </Tooltip>
   )
 }

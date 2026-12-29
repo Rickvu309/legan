@@ -24,7 +24,7 @@ const hooks = registerHooks({
   },
 })
 const { getState, update } = await import('../../lib/store.ts')
-const { startWork, workOnIssue } = await import('./sessions.ts')
+const { followUp, startWork, workOnIssue } = await import('./sessions.ts')
 const { scriptRuns } = await import('./replies.ts')
 const { scriptLocks } = await import('./sendLock.ts')
 hooks.deregister()
@@ -109,3 +109,14 @@ for (const [when, { arrivesFirst, answers }] of Object.entries(outcomes)) {
     assert.deepEqual(workOnIssue(ISSUE), [])
   })
 }
+
+test('a start that took a reply along keeps it after the chat has arrived, so the issue can show it', async t => {
+  const [first] = await refusedOnce(t, 'What does the lease say?')
+  const sent: Sent[] = []
+  scriptRuns({ start: async (input: Sent) => { sent.push(input); return { id: 'run-1', state: 'queued' } } } as unknown as Parameters<typeof scriptRuns>[0])
+  assert.ok(followUp(first!.sessionId, 'Only this year.'))
+  await settled()
+  assert.deepEqual(sent.map(({ message }) => message), ['What does the lease say?\n\nOnly this year.'])
+  update({ agentSessions: [{ id: first!.sessionId, issue: ISSUE, activities: [], runs: [{ id: 'run-1', requestId: sent[0]!.requestId, state: 'done' }] }] } as unknown as Partial<AppState>)
+  assert.deepEqual(waiting(), [first!.sessionId])
+})

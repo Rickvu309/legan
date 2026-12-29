@@ -563,6 +563,11 @@ function watchKept(id: string): void {
 function tendKept(): void {
   const state = getState() as AppState | undefined
   if (!state) return
+  for (const [id, waiting] of Object.entries<Start>(state.pendingWork ?? {})) {
+    const session = sessionById(state, id)
+    const replied = waiting.tried?.some(attempt => attempt.added)
+    if (session && !replied && (waiting.sent || waiting.error) && caughtUp(session, waiting)) clearPending(id)
+  }
   for (const [id, kept] of Object.entries(pendingStarts(state))) {
     const session = kept.tried && sessionById(state, id)
     if (session && !caughtUp(session, kept) && isIdle(kept)) void tendArrived(id)
