@@ -160,7 +160,11 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const inputs = useMemo(() => buildInputs(getState(), id), [issue, id])
+  const members = useStore(s => s.people)
+  const settings = useStore(s => s.settings)
+  const inputs = useMemo(() => buildInputs({
+    issues: [issue], documents, projects, teams, session: reader, people: members, settings,
+  }, issue.id), [issue, documents, projects, teams, reader, members, settings])
   const runTarget = useRunTarget({ ...inputs, sessionId: session?.id, issueId: id, projectId: issue.project, pick: pickFor({ issue, issueSession: session }) })
   const lastRun = session && latestRun(session)?.id
   const record = useStore(s => lastRun ? s.agentRuns?.find(r => r.id === lastRun) ?? null : null)
