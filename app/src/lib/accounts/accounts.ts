@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { AgentAccount, AgentId, AiSource, Computer, Hub, HubUse, WorkKind } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, isWindows } from '../agent/computer.ts'
+import { AGENTS, AGENT_IDS, isWindows, knowsAgent } from '../agent/computer.ts'
 import { hubPlaces, type HubPlace } from '../hubs/hubs.ts'
 import { useStore } from '../store.ts'
 import { useTimePassed } from '../timePassed/useTimePassed.ts'
@@ -80,7 +80,7 @@ export function accountsOf({ computers = [], agentAccounts = [], aiSources = [],
 }
 
 export const readyWithoutSignIn = (accounts: readonly Account[], { machine, agent }: { machine?: string; agent?: AgentId } = {}): Account[] => accounts
-  .filter(one => one.own && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
+  .filter(one => one.own && knowsAgent(one.agent) && (!agent || one.agent === agent) && (machine ? one.own.readyOn.includes(machine) : one.own.readyOn.length > 0))
   .toSorted((a, b) => Number(b.called === 'hub') - Number(a.called === 'hub'))
 
 export function useAccounts(): Account[] {
@@ -95,7 +95,7 @@ export function useAccounts(): Account[] {
 
 const CLAUDE_ONLY: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat', 'test'])
 
-const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || !CLAUDE_ONLY.has(kind)
+const takes = (kind: WorkKind, { agent }: Account): boolean => agent === 'claude' || (knowsAgent(agent) && !CLAUDE_ONLY.has(kind))
 
 type Named = { id: string; name: string; status?: Computer['status'] | undefined; os?: string | null | undefined; lastSeenAt?: string | null | undefined; agents?: Computer['agents'] | undefined }
 

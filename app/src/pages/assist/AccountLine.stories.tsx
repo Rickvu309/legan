@@ -1,7 +1,7 @@
 import { useEffect, useState, type ComponentType } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AgentRun, AgentSession, Computer, Hub, SourceAnswer } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getState, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
@@ -353,5 +353,67 @@ export const AccountForAnIssue: Story = {
   play: async () => {
     await waitFor(() => expect(screen.getAllByText('Uses o…e@kestrel.example')[0]).toBeVisible())
     await expect(asks.some(ask => ask.issueId === 'ADV-1')).toBe(true)
+  },
+}
+
+const QUILL = 'quill' as AgentId
+const WITH_QUILL: Computer = { ...STUDIO, agents: [...STUDIO.agents, { id: 'quill', name: 'Quill', version: '1.0.0', model: null }] }
+const OFFICE: Computer = { ...WITH_QUILL, id: 'mach_office', name: 'Office desktop' }
+const ofQuill = (id: string, label: string): AgentAccount => ({ ...account(id, label), agent: QUILL, method: 'quill_sign_in', source: `quill/mark/${id}` })
+const QUILLS = [ofQuill('three', 'q…l@kestrel.example'), ofQuill('four', 'r…n@kestrel.example')]
+const toQuill = ruled(async ({ pick }) => ({ chosen: { ...goesTo(QUILLS[0]!).chosen!, model: 'quill-large', machine: pick?.machine ?? STUDIO.id }, waiting: null, refused: null }))
+const SAVED = { agent: QUILL, model: 'quill-large' }
+
+export const UnknownAgentInANewChat: Story = {
+  ...page('/workbench', { setup: () => setup([OWN, ...QUILLS], { computers: [WITH_QUILL, OFFICE], workView: { ...getState().workView, runWith: SAVED } }) }),
+  decorators: toQuill,
+  name: 'A new chat with an agent this page doesn’t know shows its saved model and keeps it on another computer',
+  play: async ({ canvasElement }) => {
+    const c = await code(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses q…l@kestrel.example')).toBeVisible())
+    await userEvent.click(await c.findByRole('button', { name: 'Model: quill-large' }))
+    const row = await screen.findByRole('menuitemradio', { name: 'quill-large' })
+    await expect(row).toHaveAttribute('aria-disabled', 'true')
+    await expect(row).toHaveAttribute('aria-checked', 'true')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu', { name: 'Model' })).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: 'Computer: Studio Mac' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /^Office desktop/ }))
+    await waitFor(() => expect(getState().workView.runWith).toEqual({ ...SAVED, machine: OFFICE.id }))
+    await expect(await c.findByRole('button', { name: 'Model: quill-large' })).toBeVisible()
+  },
+}
+
+export const UnknownAgentInAChat: Story = {
+  ...page('/workbench/ses-account', { setup: () => {
+    withChat({ computers: [WITH_QUILL], agentAccounts: [OWN, ...QUILLS] })
+    update(s => ({ agentSessions: s.agentSessions.map(one => ({ ...one, agent: QUILL, runs: one.runs.map(run => ({ ...run, agent: QUILL, model: 'quill-large' })) })) }))
+  } }),
+  decorators: toQuill,
+  name: 'A chat that an agent this page doesn’t know ran opens, names its account and offers no choice of model',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await waitFor(() => expect(c.getByText('Uses q…l@kestrel.example')).toBeVisible())
+    await expect(within(canvasElement.querySelector<HTMLElement>('.as-sess-scroll')!).getByText('The kiosk sold 1,284 cups.')).toBeVisible()
+    await expect(c.queryByRole('button', { name: /^Model: / })).toBeNull()
+  },
+}
+
+export const UnknownAgentOnAnIssue: Story = {
+  ...page('/issue/ADV-1', { setup: () => {
+    setup([OWN, ...QUILLS], { computers: [WITH_QUILL], agentSessions: [] })
+    update(s => ({ issues: s.issues.map(one => one.id === 'ADV-1' ? { ...one, build: { ...SAVED, at: SEEN } } : one) }))
+  } }),
+  decorators: toQuill,
+  name: 'An issue with an agent this page doesn’t know shows its saved model under Build model',
+  play: async () => {
+    await waitFor(() => expect(screen.getAllByText('Uses q…l@kestrel.example')[0]).toBeVisible())
+    await userEvent.click(await screen.findByRole('button', { name: 'Build model: quill-large' }))
+    const menu = within(await screen.findByRole('menu', { name: 'Build model' }))
+    const row = await menu.findByRole('menuitemradio', { name: 'quill-large' })
+    await expect(row).toHaveAttribute('aria-disabled', 'true')
+    await expect(row).toHaveAttribute('aria-checked', 'true')
+    await expect(menu.getByRole('menuitemradio', { name: 'Claude Opus' })).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(menu.queryByRole('menuitem', { name: 'Set up a computer…' })).toBeNull()
   },
 }
