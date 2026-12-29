@@ -1267,3 +1267,61 @@ for (const [name, how] of Object.entries({
   const { mark, asked } = await cameBack(how)
   assert.deepEqual([mark !== null, asked], [true, []])
 })
+
+const PAIR = `${ME}~acct-2`
+const JOINED: Saved = {
+  [`legan.drafts.one.${PAIR}.composerDrafts.comment:ISS-1`]: { composerDrafts: { 'comment:ISS-1': 'Joined comment' } },
+  [`legan.drafts.${PAIR}`]: { composerDrafts: { work: 'Joined message' }, issueDrafts: {} },
+  [`legan.drafts.changes.${PAIR}.7-7`]: { format: 1, changes: [{ id: 'm1', words: 'Joined change' }] },
+  [`legan.drafts.documents.${PAIR}`]: { d1: { content: { body: ['Joined document'] } } },
+}
+const NOTHING: Saved = { [`legan.drafts.changes.${PAIR}.8-8`]: { format: 1, changes: [] }, [`legan.drafts.one.${PAIR}.composerDrafts.work`]: { composerDrafts: {}, over: '1.2.3' } }
+const PERSONAL: Saved = { [`legan.workspace.last.${ME}`]: 'acct-2', [`legan.choose.last.${ME}`]: 'task', [`legan.unsent.${ME}.1`]: 'Recovered words' }
+const STRANGERS: Saved = Object.fromEntries(Object.entries({ ...JOINED, ...PERSONAL }).map(([key, value]) => [key.replace(ME, OTHER), value]))
+const stored = (saved: Saved) => Object.keys(saved).sort()
+
+test('an address counts the text of every workspace of the person, without its words, and a logout takes all of it along', async () => {
+  const box = storageOf({ ...JOINED, ...NOTHING, ...PERSONAL, ...STRANGERS })
+  const kept = keptPage(box, { at: NEW, from: FACTORY, tags: { 'legan-places': PLACES, 'legan-other-address': FACTORY }, held: [`legan.drafts.changes.${ME}.9-9`] })
+  await kept.ask({ type: 'visit', account: ME, tab: '1-2' } as never)
+  const answer = await kept.ask({ type: 'all', account: ME } as never) as { drafts: unknown[]; unread: boolean; unreadable: { place: string }[] }
+  assert.deepEqual([answer.drafts, answer.unread, answer.unreadable.map(({ place }) => (JSON.parse(place) as string[])[1]).sort()], [[], true, stored(JOINED)])
+  assert.doesNotMatch(JSON.stringify(kept.said), /Joined|Recovered|acc-10/)
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME, places: answer.unreadable.map(({ place }) => place) }), { gone: answer.unreadable.map(({ place }) => place), left: false })
+  assert.deepEqual(Object.keys(box).filter(key => !key.startsWith(LEFT_MARK)).sort(), stored(STRANGERS))
+})
+
+test('a logout keeps text of a joined workspace that changed after it was counted, and says so', async () => {
+  const [name] = Object.keys(JOINED) as [string]
+  const box = storageOf({ [name]: JOINED[name] })
+  const kept = keptPage(box)
+  await kept.ask({ type: 'list', account: ME })
+  const later = JSON.stringify({ composerDrafts: { 'comment:ISS-1': 'Typed since' } })
+  box.setItem(name, later)
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME, places: [JSON.stringify(['unread', name])] }), { gone: [], left: true })
+  assert.equal(box.getItem(name), later)
+})
+
+test('the text of every workspace of a person who logged out is swept at the next sign-in of anyone else, unless one of their tabs is open', async () => {
+  for (const held of [[], [`legan.drafts.changes.${PAIR}.7-7`]]) {
+    const box = storageOf({ ...JOINED, ...PERSONAL, ...STRANGERS, [LEFT_MARK + ME]: '1' })
+    await keptPage(box, { held }).ask({ type: 'list', account: 'acc-3' })
+    assert.deepEqual(Object.keys(box).filter(key => !key.startsWith(LEFT_MARK)).sort(), stored({ ...(held.length && { ...JOINED, ...PERSONAL }), ...STRANGERS }))
+  }
+})
+
+for (const [name, list, gone] of [
+  ['names this person', { status: 200, data: { person: ME, workspaces: [] } }, true],
+  ['names another person', { status: 200, data: { person: 'acct_other', workspaces: [] } }, false],
+  ['names nobody', { status: 200, data: { workspaces: [] } }, false],
+  ['is not known to an older server', { status: 404, data: null }, false],
+] as const) test(`/kept asks for the list when a workspace must be named, and ${gone ? 'takes the mark of a logout away' : 'leaves the mark alone'} when it ${name}`, async () => {
+  const box = storageOf({ [LEFT_MARK + ME]: LEFT_AT })
+  const asked: string[] = []
+  const fetch = async (url: string) => {
+    asked.push(url)
+    return url.endsWith('/auth/workspaces') ? { status: list.status, json: async () => list.data } : { status: 409, json: async () => ({ error: { code: 'workspace_needed' } }) }
+  }
+  await keptPage(box, { at: ROUTER, tags: ROUTER_LIVES, fetch }).ask({ type: 'came-back', account: ME } as never)
+  assert.deepEqual([box.getItem(LEFT_MARK + ME) === null, asked], [gone, ['/api/auth/session', '/api/auth/workspaces']])
+})
