@@ -3,7 +3,7 @@ import { cut, nfc } from '../../platform/whole.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, writeReport, type ConvertTurn } from './convert.ts'
 import { pageFormat, type DocxTemplate } from './docxLayout.ts'
-import { parseDocumentBody, type DocumentBody } from './model.ts'
+import { parseDocumentBody, type Block, type DocumentBody } from './model.ts'
 import type { DocState } from './store.ts'
 import type { VersionContent } from './versions.ts'
 
@@ -14,6 +14,7 @@ const VALUE_CHARS = 2_000
 const GUIDELINE_CHARS = 4_000
 const MAX_ITEMS = 40
 const OUTLINE_CHARS = 20_000
+const LISTED_OUTLINES_CHARS = 8_000
 
 type Field = { id: string; label: string }
 type Guideline = { name: string; text: string }
@@ -102,27 +103,82 @@ async function outlineOf(blocks: unknown, turn: ConvertTurn): Promise<string | n
   return outline && outline.length <= OUTLINE_CHARS ? outline : null
 }
 
+const written = (blocks: DocumentBody) => blocks.filter(block => block.type !== 'p' || str(block.text))
+
+function isPlanned(blocks: unknown): boolean {
+  if (!Array.isArray(blocks) || !blocks.length) return false
+  const body = parseDocumentBody(blocks)
+  return !body.ok || written(body.value).length > 0
+}
+
+function plainBlock(block: Block): string {
+  switch (block.type) {
+    case 'h': return `${'#'.repeat(block.level ?? 2)} ${block.text}`
+    case 'li': return `- ${block.text}`
+    case 'ol': return `1. ${block.text}`
+    case 'check': return `- [ ] ${block.text}`
+    case 'quote': case 'callout': return `> ${block.text}`
+    case 'table': return block.rows.map(row => `| ${row.join(' | ')} |`).join('\n')
+    case 'p': case 'code': return block.text
+    default: return ''
+  }
+}
+
+function plainOutline(blocks: unknown): string | null {
+  const body = parseDocumentBody(blocks)
+  return body.ok ? body.value.map(block => plainBlock(block).trim()).filter(Boolean).join('\n') : null
+}
+
+const bareWords = (text: string) => ` ${text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replaceAll('đ', 'd').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()} `
+
+function namedIn(request: string, templates: readonly { id: string; name: string }[]): Set<string> {
+  let left = bareWords(request)
+  const named = new Set<string>()
+  for (const words of new Set(templates.map(t => bareWords(t.name)).filter(name => name.trim()).toSorted((a, b) => b.length - a.length))) {
+    if (!left.includes(words)) continue
+    named.add(words)
+    while (left.includes(words)) left = left.replace(words, ' | ')
+  }
+  return new Set(templates.filter(t => named.has(bareWords(t.name))).map(t => t.id))
+}
+
+function listedOutlines(templates: readonly { id: string; blocks: unknown }[], named: ReadonlySet<string>): Map<string, string | null> {
+  const planned = templates.filter(t => isPlanned(t.blocks)).map(({ id, blocks }) => ({ id, text: plainOutline(blocks) }))
+  let used = 0
+  return new Map(planned.toSorted((a, b) => Number(named.has(b.id)) - Number(named.has(a.id)) || (a.text?.length ?? 0) - (b.text?.length ?? 0)).map(({ id, text }) => {
+    if (text === null || used + text.length > (named.has(id) ? OUTLINE_CHARS : LISTED_OUTLINES_CHARS)) return [id, null]
+    used += text.length
+    return [id, text]
+  }))
+}
+
+const OUTLINE_RULE = 'Keep its headings, their order and its fixed wording, and fill in the rest. If the document is in another language than the outline, translate them.'
+const OUTLINE_LEFT_OUT = 'Legan cannot give you the outline of this template. Say in your reply that the document does not follow the outline of the template.'
+const NOT_GIVEN = 'Its outline is not given here.'
+const NOT_GIVEN_RULE = `When you use a template that says “${NOT_GIVEN}”, say in your reply that the document does not follow the outline of the template.`
+
 export async function toolTemplateRules(records: WorkspaceHandle, accountId: AccountId, id: string, known: KnownValues = {}, turn: ConvertTurn = { line: 'starts', account: accountId }): Promise<string | null> {
   const template = live(await records.get(accountId, TEMPLATES_COLLECTION, id))
   if (!template) return null
   const standard = oneLine(str(template['standard']), 200)
   const fields = fieldsOf(template).slice(0, MAX_ITEMS)
-  const outline = await outlineOf(template['blocks'], turn)
+  const planned = isPlanned(template['blocks'])
+  const outline = planned ? await outlineOf(template['blocks'], turn) : null
   return [
     `Legan makes the document from the template ${quote(oneLine(str(template['name']), 200) || id)}${standard ? ` (${standard})` : ''}, with that template’s page and font.`,
     'Start report.md with one line, “# ” and a title that says in a few words what the document is about: its matter, never the kind of document or the heading of a section. Legan names the document with it and takes the line out of the body.',
     fields.length > 0 && `The template has fields. Outside the body, Legan prints each one that has a value, so do not repeat them in report.md. Save their values as ${TEMPLATE_FILE} in this folder, as { "fields": { "<field id>": "<value>" } }. Give a value only when the request or its files give one, and leave out the others. The fields are:`,
     ...fields.map(field => `- "${field.id}": ${oneLine(field.label, 200)}${filledIn(id, field.id, known) ? `. ${FILLED_IN}.` : ''}`),
     fields.some(field => filledIn(id, field.id, known)) && FILLED_RULE,
-    outline && 'After the title, the body starts from the outline between the two lines of ~~~. Keep its headings, their order and its fixed wording, and fill in the rest. If the document is in another language than the outline, translate them.',
+    outline && 'After the title, the body starts from the outline between the two lines of ~~~. ' + OUTLINE_RULE,
     outline && `~~~\n${outline}\n~~~`,
+    planned && !outline && OUTLINE_LEFT_OUT,
     ...(await guidelineRules(records, accountId, idsOf(template['guidelines']))),
   ].filter(Boolean).join('\n')
 }
 
 const folded = (text: string) => oneLine(nfc(text), VALUE_CHARS).toLowerCase()
 
-const written = (blocks: DocumentBody) => blocks.filter(block => block.type !== 'p' || str(block.text))
 const levelsOf = (blocks: DocumentBody) => blocks.flatMap(block => (block.type === 'h' ? [block.level ?? 2] : []))
 
 function opensWithSection(body: DocumentBody, outline: DocumentBody): boolean {
@@ -157,16 +213,21 @@ export const TEMPLATE_FILE = 'template.json'
 const TEMPLATE_FILE_BYTES = 64_000
 const LISTED_TEMPLATES = 20
 
-export async function templateChoices(records: WorkspaceHandle, accountId: AccountId, known: KnownValues = {}): Promise<string | null> {
+export async function templateChoices(records: WorkspaceHandle, accountId: AccountId, known: KnownValues = {}, request = ''): Promise<string | null> {
   const templates = (await records.list(accountId, TEMPLATES_COLLECTION)).flatMap(r => {
     const data = live(r)
     const name = oneLine(str(data?.['name']), 200)
-    return data && name ? [{ id: r.id, name, summary: oneLine(str(data['summary']), 300), fields: fieldsOf(data) }] : []
+    return data && name ? [{ id: r.id, name, summary: oneLine(str(data['summary']), 300), fields: fieldsOf(data), blocks: data['blocks'] }] : []
   }).slice(0, LISTED_TEMPLATES)
   if (!templates.length) return null
+  const outlines = listedOutlines(templates, namedIn(request, templates))
+  const outlineLines = (id: string) => {
+    const outline = outlines.get(id)
+    return outline === null ? `\n${NOT_GIVEN}` : outline ? `\nIts outline:\n~~~\n${outline}\n~~~` : ''
+  }
   return [
-    `This workspace has document templates. Use one only when the person names it or plainly asks for that kind of document; never pick one by guess. To use one, save report.md with the body only and also save ${TEMPLATE_FILE} in this folder as { "template": "<template id>", "fields": { "<field id>": "<value>" } }, with a value only for a field the request gives. Legan makes the document from that template. Outside the body, Legan prints each field that has a value, so do not repeat them in report.md. Without ${TEMPLATE_FILE} the document is plain. The templates are:`,
-    ...templates.map(t => `- "${t.id}": ${quote(t.name)}${t.summary ? `, ${t.summary}` : ''}${t.fields.length ? ` Fields: ${t.fields.map(f => `"${f.id}" (${oneLine(f.label, 100)}${filledIn(t.id, f.id, known) ? `; ${FILLED_IN}` : ''})`).join(', ')}.` : ''}`),
+    `This workspace has document templates. Use one only when the person names it or plainly asks for that kind of document; never pick one by guess. To use one, save report.md with the body only and also save ${TEMPLATE_FILE} in this folder as { "template": "<template id>", "fields": { "<field id>": "<value>" } }, with a value only for a field the request gives. Legan makes the document from that template. Outside the body, Legan prints each field that has a value, so do not repeat them in report.md. Without ${TEMPLATE_FILE} the document is plain.${[...outlines.values()].some(Boolean) ? ` Where a template has an outline, between two lines of ~~~, the body starts from it. ${OUTLINE_RULE}` : ''}${[...outlines.values()].includes(null) ? ` ${NOT_GIVEN_RULE}` : ''} The templates are:`,
+    ...templates.map(t => `- "${t.id}": ${quote(t.name)}${t.summary ? `, ${t.summary}` : ''}${t.fields.length ? ` Fields: ${t.fields.map(f => `"${f.id}" (${oneLine(f.label, 100)}${filledIn(t.id, f.id, known) ? `; ${FILLED_IN}` : ''})`).join(', ')}.` : ''}${outlineLines(t.id)}`),
     ...(templates.some(t => t.fields.some(f => filledIn(t.id, f.id, known))) ? [FILLED_RULE] : []),
   ].join('\n')
 }

@@ -4,7 +4,7 @@ import type { AccountId } from '../../platform/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { docState } from './store.ts'
-import { everyPart, p, pdfText, setup } from './testing/documents.ts'
+import { everyPart, headOf, p, pdfText, setup, startWork } from './testing/documents.ts'
 import { exportTemplate, templateChoices, templateFacts, toolTemplateRules } from './templates.ts'
 
 const ACCOUNT = 'acct_1' as AccountId
@@ -61,4 +61,95 @@ test('a document made from a template of the workspace’s own has its filled-in
     const text = await textOf(new Uint8Array(await res.arrayBuffer()))
     assert.ok(text.includes('Số hợp đồng:') && text.includes('HĐ-2027-14') && !text.includes('Thời hạn'), as)
   }
+})
+
+const OUTLINE = [
+  { id: 'o1', type: 'h', text: 'I. Tóm tắt' }, { id: 'o2', type: 'p', text: '' },
+  { id: 'o3', type: 'h', text: 'II. Khuyến nghị' }, { id: 'o4', type: 'li', text: '' },
+  { id: 'o5', type: 'p', text: 'Trân trọng cảm ơn./.' },
+]
+
+test('a request in Work that names a template gives the agent the outline of that template', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [{ mutationId: 't-1', collection: 'documentTemplates', id: 'dt-own', op: 'put', data: { ...TEMPLATE, blocks: OUTLINE } }])
+  await startWork(s, browser, { sessionId: 'ses-1', title: 'Mời', message: 'Viết Thư mời cho Công ty Mây Đồng' })
+  const rules = headOf(await runner.claim())
+  assert.match(rules, /- "dt-own": “Thư mời”/)
+  assert.match(rules, /\n~~~\n## I\. Tóm tắt\n## II\. Khuyến nghị\n-\nTrân trọng cảm ơn\.\/\.\n~~~/)
+  assert.match(rules, /Keep its headings, their order and its fixed wording/)
+})
+
+const SAY = /[Ss]ay in your reply that the document does not follow the outline of the template\./
+const NOT_GIVEN = /\nIts outline is not given here\./
+const outlineOf = (heading: string, chars: number) => [{ id: 'h', type: 'h', text: heading }, { id: 'p', type: 'p', text: 'x'.repeat(chars) }]
+const listing = (templates: Record<string, Record<string, unknown>>) => {
+  const listed = Object.entries(templates).map(([id, data]) => recordOf('documentTemplates', id, data))
+  return { get: async (_account: AccountId, _collection: string, id: string) => listed.find(record => record.id === id) ?? null, list: async () => listed } as unknown as WorkspaceHandle
+}
+const entriesOf = (choices: string | null) => (id: string) => choices?.split('\n- "').find(entry => entry.startsWith(`${id}"`)) ?? ''
+
+test('an outline that cannot be given is told to the agent, which says so to the person, and a shorter one beside it stays', async () => {
+  const handle = listing({
+    long: { name: 'Hợp đồng', blocks: outlineOf('Điều khoản', 8_000) },
+    short: { ...TEMPLATE, blocks: OUTLINE },
+    odd: { name: 'Cũ', blocks: [{ id: 'z', type: 'unknown' }] },
+    blank: { name: 'Blank', blocks: [{ id: 'b', type: 'p', text: '' }] },
+    none: { name: 'None' },
+  })
+  const choices = (await templateChoices(handle, ACCOUNT)) ?? ''
+  const entry = entriesOf(choices)
+  assert.match(choices, SAY)
+  assert.doesNotMatch(choices, /Điều khoản/)
+  assert.match(entry('short'), /## II\. Khuyến nghị/)
+  assert.deepEqual(['long', 'short', 'odd', 'blank', 'none'].filter(id => NOT_GIVEN.test(entry(id))), ['long', 'odd'])
+  for (const id of ['blank', 'none']) assert.doesNotMatch(entry(id), /outline/, id)
+  assert.match((await toolTemplateRules(handle, ACCOUNT, 'odd')) ?? '', SAY)
+  for (const id of ['blank', 'none']) assert.doesNotMatch((await toolTemplateRules(handle, ACCOUNT, id)) ?? '', /outline/, id)
+})
+
+test('the outline of a template that the request names comes first, whatever its accents and case, and may be as long as a ready-made tool allows', async () => {
+  const handle = listing({
+    small: { name: 'Biên bản', blocks: outlineOf('Small', 3_000) },
+    middle: { name: 'Đơn đề nghị', blocks: outlineOf('Middle', 6_000) },
+    large: { name: 'Hợp đồng', blocks: outlineOf('Large', 15_000) },
+    huge: { name: 'Quy chế', blocks: outlineOf('Huge', 20_000) },
+  })
+  const given = async (request: string) => {
+    const entry = entriesOf(await templateChoices(handle, ACCOUNT, {}, request))
+    return ['small', 'middle', 'large', 'huge'].filter(id => entry(id).includes('\n~~~\n## '))
+  }
+  assert.deepEqual(await given('Viết báo cáo'), ['small'])
+  assert.deepEqual(await given('viet DON DE NGHI, gui hom nay'), ['middle'])
+  assert.deepEqual(await given('Soạn “Hợp đồng” thuê kho'), ['large'])
+  assert.deepEqual(await given('Soạn quy chế'), ['small'])
+  assert.deepEqual(await given('Soạn hợp đồngs'), ['small'])
+})
+
+test('a template is not named by a name that stands only inside the longer name of another template, and two named ones both get their room', async () => {
+  const handle = listing({
+    contract: { name: 'Hợp đồng', blocks: outlineOf('Chung', 5_000) },
+    labour: { name: 'Hợp đồng lao động', blocks: outlineOf('Lao động', 5_100) },
+  })
+  const given = async (request: string) => {
+    const entry = entriesOf(await templateChoices(handle, ACCOUNT, {}, request))
+    return ['contract', 'labour'].filter(id => entry(id).includes('\n~~~\n## '))
+  }
+  assert.deepEqual(await given('Soạn hợp đồng lao động cho nhân viên mới'), ['labour'])
+  assert.deepEqual(await given('Soạn hợp đồng lao động\nHợp đồng lao động'), ['labour'])
+  assert.deepEqual(await given('Soạn hợp đồng thuê kho'), ['contract'])
+  assert.deepEqual(await given('Soạn hợp đồng lao động, rồi một hợp đồng thuê kho'), ['contract', 'labour'])
+})
+
+test('a work item that names a template in its title gives the outline of that template first', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.sync(browser, [
+    { mutationId: 't-1', collection: 'documentTemplates', id: 'dt-long', op: 'put', data: { name: 'Hợp đồng', blocks: outlineOf('Điều khoản', 15_000) } },
+    { mutationId: 'i-1', collection: 'issues', id: 'MKT-42', op: 'put', data: { title: 'Hợp đồng thuê kho', status: 'todo' } },
+  ])
+  await startWork(s, browser, { sessionId: 'ses-1', issueId: 'MKT-42', message: 'Làm giúp tôi' })
+  assert.match(headOf(await runner.claim()), /\n~~~\n## Điều khoản\n/)
 })
