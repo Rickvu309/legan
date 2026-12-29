@@ -114,6 +114,10 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
     const data = await read(ISSUES_COLLECTION, id)
     return !!data && reads(person, data)
   }
+  const canReadDocument = async (id: unknown) => {
+    const document = await read('documents', id)
+    return !!document && !!(await load())(reader, role).documentRole(document)
+  }
   const refuse = (m: Mutation, message: string) => {
     messages.set(m.mutationId, message)
     return forbidden
@@ -165,6 +169,7 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
     const before = row?.deleted ? await last() : row?.data ?? null
     const issue = m.collection === ISSUES_COLLECTION
     if (row && (!before || !(issue ? await reads(person, before) : await open(before['issue'])))) return missing
+    if (!issue && before && !absent(before['document']) && !await canReadDocument(before['document'])) return missing
     if (!issue && before && (row?.deleted || m.op === 'delete')) {
       const who = before['who']
       const removable = before['kind'] === 'comment' && who !== 'legan' && (actor.mine(who) || (actor.moderator && (who || received(before))))
@@ -174,10 +179,7 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
     if (m.op === 'delete') return { m }
     if (!isData(m.data)) return missing
     const after = m.op === 'patch' ? { ...before, ...m.data } : m.data
-    if (!absent(after['document']) && after['document'] !== before?.['document']) {
-      const document = await read('documents', after['document'])
-      if (!document || !(await load())(reader, role).documentRole(document)) return missing
-    }
+    if (!absent(after['document']) && after['document'] !== before?.['document'] && !await canReadDocument(after['document'])) return missing
     return issue ? item(m, before, after) : activity(m, before, after)
   }
   return rule

@@ -222,3 +222,10 @@ test('a member sees only activity on readable items and the batch looks up its i
   assert.deepEqual(await visibleIn(measured, { workspace, person: workspace }, async () => ({ role: 'Owner', sole: true, rightsRevision: '0' }), batch, activitySources), batch)
   assert.equal(calls - before, 1)
 }))
+
+test('activity needs both a readable item and any document it names', t => fixture(t, async tx => {
+  await tx.query('alter table workspace_records add column rev bigint default 1')
+  await tx.query(`insert into workspace_records (account_id, collection, id, data) values ($1,'issues','item','{"team":null,"project":null}')`, [workspace])
+  const lines = ['open', null, 'private', 'gone', 'unknown', '', 7].map((document, i) => row('activity', String(i), { issue: 'item', document }))
+  assert.deepEqual(await visibleIn(tx, reader, member, lines, activitySources), lines.slice(0, 2))
+}))

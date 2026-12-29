@@ -16,7 +16,10 @@ export const activitySources: SourcesIn = async (_tx, _scope, batch) => {
   const bindings = new Map<WorkspaceRecord, Binding>()
   for (const row of batch) {
     const issue = row.data?.['issue']
-    if (row.collection === ACTIVITY_COLLECTION && validId(issue)) bindings.set(row, { documents: [], issue })
+    if (row.collection !== ACTIVITY_COLLECTION || !validId(issue)) continue
+    const document = row.data?.['document']
+    if (document === undefined || document === null) bindings.set(row, { documents: [], issue })
+    else if (validId(document)) bindings.set(row, { documents: [document], issue })
   }
   return bindings
 }

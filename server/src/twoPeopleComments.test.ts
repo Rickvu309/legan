@@ -357,3 +357,36 @@ for (const { name, send } of s.ways) {
     for (const answer of hidden) assert.deepEqual(answer, { mutationId: answer.mutationId, status: 'refused', reason: 'not_found', message: 'No record has this id.' })
   })
 }
+
+for (const { name, send } of s.ways) {
+  test(`a comment on a restricted document stays hidden even when its item is open, ${name}`, async () => {
+    const document = await store('documents', next('plan'), { owner: colleague.accountId, visibility: 'Restricted', title: 'Plan', body: [] })
+    const id = await said({ team: 'studio' }, 'legan', { document, text: 'Private notes' })
+    const before = await stored('activity', id)
+    const own = { replies: [reply('first', member)] }
+    const writes = (target: string) => [
+      change('patch', 'activity', target, { text: 'Changed' }),
+      change('patch', 'activity', target, own, { baseRev: 0 }),
+      change('patch', 'activity', target, own),
+      change('patch', 'activity', target, { reactions: { ok: [member.accountId] } }),
+      change('delete', 'activity', target),
+    ]
+    const answers = async (target: string) => (await send(member, writes(target))).map(({ mutationId: _id, ...answer }) => answer)
+    const missing = await answers(next('missing'))
+    assert.deepEqual(missing, missing.map(() => ({ status: 'refused', reason: 'not_found', message: 'No record has this id.' })))
+    assert.deepEqual(await answers(id), missing)
+    assert.deepEqual(await stored('activity', id), before)
+  })
+
+  test(`a reply comes back with its comment until the linked document closes, ${name}`, async () => {
+    const plan = { owner: colleague.accountId, visibility: 'Restricted', title: 'Plan', body: [] }
+    const document = await store('documents', next('plan'), { ...plan, access: [{ person: member.accountId, role: 'Can view' }] })
+    const id = await said({ team: 'studio' }, 'legan', { document })
+    const write = change('patch', 'activity', id, { replies: [reply('first', member)] })
+    const [answer] = await send(member, [write])
+    assert.ok(answer?.status === 'applied')
+    assert.deepEqual(answer.record, { collection: 'activity', id, ...await stored('activity', id), deleted: false })
+    await store('documents', document, { ...plan, access: [] })
+    assert.deepEqual(await send(member, [write]), [{ mutationId: write.mutationId, status: 'refused', reason: 'not_found', message: 'No record has this id.' }])
+  })
+}
