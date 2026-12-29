@@ -145,10 +145,10 @@ test('a reason that comes without its text, and a word that this page does not k
 })
 
 test('a colleague is told to build again only where a new build is allowed, and in doubt only who can deliver', () => {
-  const [order, reader] = [{ stage: 'delivery_failed', archivedAt: null }, { role: 'Member', computers: 1, open: true }] as const
+  const [order, reader] = [{ stage: 'delivery_failed', archivedAt: null }, { role: 'Member', computers: [{ status: 'online', pausedAt: null }], open: true }] as const
   const may = (more: object = {}, who: object = {}, state?: 'open' | 'closed') => buildsYourself({ ...order, ...more }, state && { state }, { ...reader, ...who })
   assert.deepEqual([may(), may({}, { role: 'Owner' }), may({}, {}, 'closed')], [true, true, true])
-  assert.deepEqual([may({}, { role: 'Guest' }), may({}, { role: undefined }), may({}, { computers: 0 }), may({}, { open: false }), may({}, {}, 'open'), may({ archivedAt: '2027-01-13T09:00:00.000Z' })], Array(6).fill(false))
+  assert.deepEqual([may({}, { role: 'Guest' }), may({}, { role: undefined }), may({}, { computers: [] }), may({}, { computers: [{ status: 'offline' }, { status: 'online', pausedAt: '2027-01-13T09:00:00.000Z' }] }), may({}, { computers: undefined }), may({}, { open: false }), may({}, {}, 'open'), may({ archivedAt: '2027-01-13T09:00:00.000Z' })], Array(8).fill(false))
   for (const stage of ['review', 'accepted', 'delivering', 'delivered', 'closed', 'canceled']) assert.equal(may({ stage }), false, stage)
   const { text, act } = failureWords({ reason: null, error: null }, place, false, true)
   assert.deepEqual([text, act], [`${ONLY_STARTER} You can build this work order again on your own computer.`, 'build'])

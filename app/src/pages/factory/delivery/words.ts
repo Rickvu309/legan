@@ -1,4 +1,4 @@
-import type { AgentRun, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentRun, Computer, PullRequest, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
 import { repositoryName } from '../kit/repository.ts'
 
@@ -30,10 +30,16 @@ export const ONLY_STARTER = 'Only the person who started this build can deliver 
 
 const BUILD_YOURSELF = 'You can build this work order again on your own computer.'
 
-type Reader = { role: string | undefined; computers: number; open: boolean }
+export type Reader = { role: string | undefined; computers: readonly Pick<Computer, 'status' | 'pausedAt'>[] | undefined; open: boolean }
 
-export const buildsYourself = ({ stage, archivedAt }: Pick<WorkOrder, 'stage' | 'archivedAt'>, pull: Pick<PullRequest, 'state'> | null | undefined, { role, computers, open }: Reader): boolean =>
-  stage === 'delivery_failed' && !archivedAt && pull?.state !== 'open' && open && computers > 0 && !!role && role !== 'Guest'
+type Ended = Pick<WorkOrder, 'stage' | 'archivedAt'>
+
+type Pull = Pick<PullRequest, 'state'> | null | undefined
+
+const mayBuild = ({ archivedAt }: Ended, pull: Pull, { role, computers, open }: Reader): boolean =>
+  !archivedAt && pull?.state !== 'open' && open && !!computers?.some(one => one.status === 'online' && !one.pausedAt) && !!role && role !== 'Guest'
+
+export const buildsYourself = (order: Ended, pull: Pull, reader: Reader): boolean => order.stage === 'delivery_failed' && mayBuild(order, pull, reader)
 
 export const refusedWords = (error: unknown): string | null => ((error as { code?: unknown } | null)?.code === 'not_starter' ? ONLY_STARTER : null)
 

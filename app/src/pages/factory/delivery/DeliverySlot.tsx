@@ -13,8 +13,7 @@ import { revisionPath } from '../work-orders/links.ts'
 import { loadProblem } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
 import { checkState, ENDED_BADLY } from './askIds.ts'
-import { useBuildAnswer } from '../target/mayBuild.ts'
-import { useAsk, useDelivering } from './useDelivery.tsx'
+import { useAsk, useDelivering, useReader } from './useDelivery.tsx'
 import { buildsYourself, failureWords, holdsKey, isLate, laterOf, openedOf, pullTrouble, unseenWords, waitingWords, type Opened } from './words.ts'
 import { recentText, whenText } from '../kit/clock.ts'
 import type { BuildAgain } from '../work-orders/slots.ts'
@@ -117,11 +116,8 @@ function Late({ delivery, pullRequest, stage, computer, delivers }: { delivery: 
 function Failure({ order, delivery, attempt, buildAgain }: { order: WorkOrder; delivery: WorkDelivery; attempt: WorkAttempt; buildAgain?: BuildAgain }) {
   const { machine, machineName } = attempt.target
   const os = useStore(s => s.computers?.find(one => one.id === machine)?.os) ?? ''
-  const role = useStore(s => s.workspace.role)
-  const computers = useStore(s => s.computers?.length ?? 0)
-  const orphan = useStore(s => !s.projects.some(one => one.id === order.project))
-  const open = useBuildAnswer() === true && !orphan && !!buildAgain
-  const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository }, mayDeliver(attempt), buildsYourself(order, delivery.pullRequest, { role, computers, open }))
+  const reader = useReader(order)
+  const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository }, mayDeliver(attempt), buildsYourself(order, delivery.pullRequest, { ...reader, open: reader.open && !!buildAgain }))
   const build = (act === 'build' || act === 'either') && buildAgain
   return (
     <Callout tone="error" size="sm" title={title}>

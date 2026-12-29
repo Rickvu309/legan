@@ -10,8 +10,9 @@ import { stageIs } from '../kit/stages.ts'
 import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
+import { useBuildAnswer } from '../target/mayBuild.ts'
 import { createAskIds, deliveryState } from './askIds.ts'
-import { ONLY_STARTER, branchPlace, failureWords, refusedWords, waitingWords } from './words.ts'
+import { ONLY_STARTER, branchPlace, failureWords, refusedWords, waitingWords, type Reader } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
@@ -45,6 +46,14 @@ export function useAsk(prefix: string, done: unknown) {
     }
   }
   return { busy, ask }
+}
+
+export function useReader({ project }: Pick<WorkOrder, 'project'>): Reader {
+  const role = useStore(s => s.workspace.role)
+  const computers = useStore(s => s.computers)
+  const known = useStore(s => s.projects.some(one => one.id === project))
+  const open = useBuildAnswer() === true && known
+  return { role, computers, open }
 }
 
 const stopDelivery = async (run: string): Promise<void> => {
