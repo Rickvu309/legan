@@ -8,9 +8,12 @@ import { an, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { BOT_TOKEN, CLAUDE, fixture, postUpdate, privateMessage, runner, sendEmail, setup, signIn } from './testing/support.ts'
 
 const CODEX = { id: 'codex', name: 'Codex', version: '0.177.3', model: 'gpt-5' }
-const CLOSED = 'The agent chosen for this work isn’t open to you now. Choose another one in Legan, then send your message again. Your message is kept in the issue.'
-const CLOSED_FOR_ALL = 'The agent chosen for this work isn’t open to you now. Choose another one in Legan, then send your messages again. They are kept in the issue.'
-const NOT_CHOSEN = 'The agent of this work starts only for people who have chosen it themselves, and you haven’t yet. Choose it or another agent in Legan, then send your message again. Your message is kept in the issue.'
+const answer = (why: string, kept = 'Your message is') => `${why} ${kept} kept in the issue. For new issues, you can also choose another default agent.`
+const WHY_CLOSED = 'The agent chosen for this work isn’t open to you now. Open the issue in Legan and go on there with another agent.'
+const CLOSED = answer(WHY_CLOSED)
+const CLOSED_FOR_ALL = answer(WHY_CLOSED, 'Your messages are')
+const NOT_CHOSEN = answer('The agent of this work starts only for people who have chosen it themselves, and you haven’t yet. Open the issue in Legan and go on there with this agent or another one.')
+const UNKNOWN = answer('This version of Legan doesn’t know the agent chosen for this work. Open the issue in Legan and go on there with another agent.')
 
 async function closing(t: TestContext) {
   t.after(() => {
@@ -134,14 +137,27 @@ test('once the person has gone on with another agent in the issue, the next mess
   assert.deepEqual((await c.computer.claim()).map(run => run.agent), ['claude'])
 })
 
-test('a message for an agent that the person has not chosen themselves is answered with that reason', async t => {
+test('in an issue whose earlier work ran with an agent that is closed now, another default changes nothing, so the answer names the way through the issue', async t => {
+  const c = await starting(t)
+  await c.computer.finish(c.memo, 'Done.')
+  await c.settle()
+  c.open(false)
+  await c.save('claude')
+  c.heard()
+  await c.reply('Add the deposit')
+  await c.settle()
+  assert.deepEqual(c.heard().filter(text => /kept in the issue/.test(text)), [CLOSED])
+  assert.deepEqual(await c.agents(), ['codex'])
+})
+
+for (const [code, said] of [['agent_not_chosen', NOT_CHOSEN], ['agent_unknown', UNKNOWN]] as const) test(`a message that can’t start work because of ${code} is answered with that reason`, async t => {
   const c = await closing(t)
   c.open(true)
   t.mock.method(c.s.runs, 'start', async () => {
-    throw new HttpError(409, 'agent_not_chosen', 'internal words')
+    throw new HttpError(409, code, 'internal words')
   })
   await c.write('Write a memo')
   await c.settle()
-  assert.equal(c.heard().filter(text => text === NOT_CHOSEN).length, 1)
+  assert.equal(c.heard().filter(text => text === said).length, 1)
   assert.deepEqual((await c.inbound()).map(row => [row.status, row.attempts]), [['processed', 1]])
 })

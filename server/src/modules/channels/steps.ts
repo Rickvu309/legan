@@ -22,17 +22,19 @@ const KEY = 'channels:'
 const ORIGIN = 'server:channels'
 const ONLY_STARTER = 'Legan didn’t use your answer, because only the person who started this work can answer.'
 const FILE_GONE = 'One of the files is gone. Send your message again with the file.'
+const OF_THE_AGENT: ReadonlyMap<string, string> = new Map([
+  ['agent_unknown', 'This version of Legan doesn’t know the agent chosen for this work. Open the issue in Legan and go on there with another agent.'],
+  ['agent_not_open', 'The agent chosen for this work isn’t open to you now. Open the issue in Legan and go on there with another agent.'],
+  ['agent_not_chosen', 'The agent of this work starts only for people who have chosen it themselves, and you haven’t yet. Open the issue in Legan and go on there with this agent or another one.'],
+])
 const REASONS: ReadonlyMap<string, string> = new Map([
+  ...OF_THE_AGENT,
   ['starter_answers', ONLY_STARTER],
-  ['agent_unknown', 'This version of Legan doesn’t know the agent chosen for this work. Choose another one in Legan, then send your message again.'],
-  ['agent_not_open', 'The agent chosen for this work isn’t open to you now. Choose another one in Legan, then send your message again.'],
-  ['agent_not_chosen', 'The agent of this work starts only for people who have chosen it themselves, and you haven’t yet. Choose it or another agent in Legan, then send your message again.'],
   ['template_gone', 'The document template you chose was deleted. Choose another one.'],
   ['tool_unknown', 'This tool is no longer in Legan. Choose another one.'],
   ['document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.'],
   ['file_not_found', FILE_GONE],
 ])
-const OF_THE_AGENT: ReadonlySet<string> = new Set(['agent_unknown', 'agent_not_open', 'agent_not_chosen'])
 
 const START_ATTEMPTS = 5
 const NOT_OPENED = 'Legan could not open the document just now. Send your message again.'
@@ -56,6 +58,7 @@ const whyStopped = (messages: number): string => {
 const whyNot = (reason: string, messages: number): string => {
   if (reason === ONLY_STARTER) return reason
   if (reason === STOPPED) return whyStopped(messages)
+  if ([...OF_THE_AGENT.values()].includes(reason)) return `${reason} ${messages === 1 ? 'Your message is' : 'Your messages are'} kept in the issue. For new issues, you can also choose another default agent.`
   if (messages === 1) return `${reason} Your message is kept in the issue.`
   if (reason === FILE_GONE) return `Files in ${messages} of your messages are gone. Send those messages again with their files. They are kept in the issue.`
   const again = reason.replace('your message again', 'your messages again')
