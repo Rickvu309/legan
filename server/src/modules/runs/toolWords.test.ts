@@ -3,9 +3,10 @@ import { test } from 'node:test'
 import type { AgentId } from '../../../../shared/index.ts'
 import { AGENTS } from '../../platform/agents/agentList.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
+import { readRules } from './read.ts'
 import { reportCheckRules } from './reportCheck.ts'
 import { promptOf } from './store.ts'
-import { picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
+import { namedToolsRule, picturesRule, searchRule, toolsNamedFor } from './toolWords.ts'
 
 const RULES = 'If you have the tools whose names start with mcp__legan__airdesign, use them.\nThe deck is open in the tools whose names start with mcp__legan__airdesign.'
 
@@ -26,6 +27,12 @@ test('an agent that finds its tools through a search is told once what to search
   assert.equal(searchRule({ searchesTools: false, toolPrefix: 'legan__' }), null)
   assert.equal(searchRule({ searchesTools: true, toolPrefix: 'legan__' }), 'You find the tools whose names start with legan__airdesign through your tool search. Search for legan__airdesign once before you decide that you do not have them.')
   assert.equal(searchRule({ searchesTools: true, toolPrefix: null }), searchRule({ searchesTools: true, toolPrefix: 'mcp__legan__' }))
+})
+
+test('rules that name tools one by one tell an agent that searches for them how their names start, with an example', () => {
+  assert.equal(namedToolsRule({ searchesTools: false, toolPrefix: 'legan__' }, 'read_record'), null)
+  assert.equal(namedToolsRule({ searchesTools: true, toolPrefix: 'legan__' }, 'read_record'), 'You find the tools named here through your tool search. There their names start with legan__, such as legan__read_record. Search for legan__ once before you decide that you don’t have them.')
+  assert.equal(namedToolsRule({ searchesTools: true, toolPrefix: null }, 'read_record'), namedToolsRule({ searchesTools: true, toolPrefix: 'mcp__legan__' }, 'read_record'))
 })
 
 const ASKED = `Explain ${RULES}\n\n---\n\nWhat does mcp__legan__airdesign_execute do?`
@@ -58,4 +65,20 @@ test('an agent that was given tools it has to search for reads no order not to l
   assert.equal(read('grok', deck), `${searched}\n${searchRule(AGENTS.grok)}\n${picturesRule(5)}${asked}`)
   for (const tools of [other, null]) assert.equal(read('grok', tools), orders + asked)
   for (const agent of ['claude', 'codex'] as const) assert.equal(read(agent, deck), orders + asked)
+})
+
+test('the Factory’s tools bring the search rule to an agent that searches, whether or not it makes slides, and every other text stays the same', t => {
+  const factory = { path: '/tools', token: 'token', allow: ['mcp__legan__read_record', 'mcp__legan__suggest_record'] }
+  const rule = namedToolsRule(AGENTS.grok, 'read_record')
+  assert.ok(rule)
+  const [head] = ROW.prompt.split('\n\n---\n\n')
+  assert.equal(given('grok', factory), `${head}\n${CHECK}\n${rule}\n\n---\n\n${ASKED}`)
+  for (const tools of [null, other, deck]) assert.equal(given('grok', tools), CHECKED)
+  const read = { repository: 'acme/portal' }
+  assert.equal(promptOf({ ...ROW, agent: 'grok', read }, LATEST_RUNNER_VERSION, factory), `${head}\n${CHECK}\n${rule}\n${readRules(read, 'grok')}\n\n---\n\n${ASKED}`)
+  assert.equal(given('codex', factory), CHECKED)
+  assert.equal(given('claude', factory), given('claude', other))
+  t.after(() => Object.assign(AGENTS.grok.can, { slideTools: false }))
+  Object.assign(AGENTS.grok.can, { slideTools: true })
+  assert.equal(given('grok', factory).split(rule).length, 2)
 })

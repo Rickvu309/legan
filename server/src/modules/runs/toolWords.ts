@@ -29,4 +29,12 @@ export function searchRule({ searchesTools, toolPrefix }: Pick<ListedAgent, 'sea
   return toolPrefix === null ? rule : rule.replaceAll('mcp__legan__', () => toolPrefix)
 }
 
+export function namedToolsRule({ searchesTools, toolPrefix }: Pick<ListedAgent, 'searchesTools' | 'toolPrefix'>, example: string): string | null {
+  if (!searchesTools) return null
+  const prefix = toolPrefix ?? 'mcp__legan__'
+  return `You find the tools named here through your tool search. There their names start with ${prefix}, such as ${prefix}${example}. Search for ${prefix} once before you decide that you don’t have them.`
+}
+
+export const suggestsInFactory = (tools: { allow: readonly string[] } | null): boolean => !!tools?.allow.includes('mcp__legan__suggest_record')
+
 export const buildsSlides = (tools: { allow: readonly string[] } | null): boolean => !!tools?.allow.some(name => name.startsWith('mcp__legan__airdesign_'))
