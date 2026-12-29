@@ -72,6 +72,8 @@ test('a network failure reads as unreachable, a refusal shows its message as sen
   assert.deepEqual(failureOf(new ApiError({ code: 'network', status: 0 })), { kind: 'unreachable', message: UNREACHABLE })
   const taken = failureOf(new ApiError({ code: 'bot_taken', status: 409, message: 'This bot is connected to another Legan account.' }))
   assert.deepEqual(taken, { kind: 'refused', code: 'bot_taken', message: 'This bot is connected to another Legan account.' })
+  const wordless = new ApiError({ code: 'http_500', message: 'That didn’t work.', status: 500 })
+  assert.deepEqual(failureOf(wordless), { kind: 'refused', code: 'http_500', message: 'Legan couldn’t do that. Try again.' })
   assert.equal(failureOf(new ApiError({ code: 'unauthenticated', status: 401 }))?.kind, 'signed_out')
   assert.equal(failureOf(null), null)
 })

@@ -40,6 +40,11 @@ export function sameWork(before: Ask, next: Ask): boolean {
   return a === b
 }
 
+export function whyNotDone(start: Start | null, reply: ReturnType<typeof usePendingReply>): string | null {
+  if (start && failed(start)) return (start.input as { tool?: object }).tool ? start.error ?? '' : null
+  return reply?.state === 'failed' && reply.with?.tool ? reply.note ?? REPLY_REASON[reply.reason as keyof typeof REPLY_REASON] ?? REPLY_REASON.problem : null
+}
+
 export function useIssueWork(issueId: string): { id: string | null; busy: boolean; refused: string | null } {
   const session = useStore(s => s.agentSessions.find(x => x.issue === issueId))
   const startId = useStore(s => shownStart(s, issueId)?.[0] ?? null)
@@ -47,7 +52,5 @@ export function useIssueWork(issueId: string): { id: string | null; busy: boolea
   const reply = usePendingReply(session)
   const id = session?.id ?? startId
   const going = !!start && !failed(start) && !start.stoppedAt
-  const refused = start && failed(start) ? (start.input as { tool?: object }).tool ? start.error ?? '' : null
-    : reply?.state === 'failed' && reply.with?.tool ? reply.note ?? REPLY_REASON[reply.reason as keyof typeof REPLY_REASON] ?? REPLY_REASON.problem : null
-  return { id, busy: going || isLive(session && latestRun(session)) || replyInFlight(session, reply), refused }
+  return { id, busy: going || isLive(session && latestRun(session)) || replyInFlight(session, reply), refused: whyNotDone(start, reply) }
 }
