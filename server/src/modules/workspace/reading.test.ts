@@ -204,5 +204,5 @@ test('a project whose team is missing or unreadable closes its documents, and on
   }
   assert.equal(documentRole({ project: 'none', visibility: 'Restricted', access: [{ person, role: 'Can view' }] }), 'Can view')
   const lead = await readingIn(tx, owner, async () => ({ role: 'Owner', sole: false, rightsRevision: '0' }))
-  assert.deepEqual(['named', 'none', 'empty'].map(project => lead.documentRole({ project, visibility: 'Launch', owner: person })), ['Can edit', 'Can edit', null])
+  assert.deepEqual(['named', 'none', 'empty'].map(project => lead.documentRole({ project, visibility: 'Launch', owner: person })), [null, 'Can edit', null])
 }))

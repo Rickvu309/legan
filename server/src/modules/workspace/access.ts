@@ -13,11 +13,10 @@ function placeRole(doc: DocumentPlace, person: string, places: Places): DocAcces
   if (doc.draft || !visibility || visibility === 'Only you' || visibility === 'Restricted') return null
   const project = doc.project ? places.projects.get(doc.project) : undefined
   if (doc.project && !project) return null
-  if (project && project.team === undefined && visibility === 'Workspace') return null
   const teamId = project ? project.team : doc.team
   const team = teamId ? places.teams.get(teamId) : undefined
   if (team && team.access !== 'open') return team.members.includes(person) ? 'Can edit' : null
-  if (project && project.team !== null && !team && places.role !== 'Owner') return null
+  if (project && project.team !== null && !team) return null
   if (project?.members.includes(person)) return 'Can edit'
   if (teamId) return team && places.role !== 'Guest' ? 'Can edit' : null
   return !project && doc.visibility === 'Workspace' && places.role !== 'Guest' ? 'Can view' : null

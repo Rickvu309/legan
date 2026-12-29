@@ -106,19 +106,36 @@ for (const [what, change] of [
   ['is deleted', () => ['delete', 'teams', 't'] as const],
   ['is unknown', () => ['patch', 'projects', 'p', { team: 'gone' }] as const],
   ['is missing', (members: string[]) => ['put', 'projects', 'p', { members }] as const],
-] as const) test(`documents in a project whose team ${what} stay open to the workspace owner in the project, their own owner and those named on them`, async t => {
-  const { owner, admin, member, guest, write, sync } = await setup(t)
+] as const) test(`when a project’s team ${what}, the workspace owner can repair the project but reads only owned, unowned and named documents`, async t => {
+  const { owner, admin, member, guest, write, sync, records, mutations } = await setup(t)
   const members = ['mv', member, guest]
   await write(['put', 'teams', 't', { access: 'open', members: [] }], ['put', 'projects', 'p', { team: 't', members }])
   const place = { visibility: 'Studio', project: 'p' }
   await write(['put', 'documents', 'theirs', { ...place, owner: admin }], ['put', 'documents', 'own', { ...place, owner: member }], ['put', 'documents', 'named', { ...place, owner: admin, access: [{ person: guest, role: 'Can view' }] }])
   const seen = async (person: AccountId) => (await sync(person).snapshot())!.value.records.filter(record => record.collection === 'documents').map(({ id }) => id).toSorted()
-  const all = ['named', 'own', 'theirs']
+  await write(['put', 'documents', 'mine', { ...place, owner: 'mv' }], ['put', 'documents', 'unowned', place], ['put', 'documents', 'shared', { ...place, owner: admin, access: [{ person: 'mv', role: 'Can view' }] }])
+  const all = ['mine', 'named', 'own', 'shared', 'theirs', 'unowned']
   assert.deepEqual([await seen(owner), await seen(admin), await seen(member), await seen(guest)], [all, all, all, all])
   const { continuation } = (await sync(member).snapshot())!
+  const before = (await sync(owner).snapshot())!
   await write([...change(members)])
-  assert.deepEqual([await seen(owner), await seen(admin), await seen(member), await seen(guest)], [all, ['named', 'theirs'], ['own'], ['named']])
+  assert.deepEqual([await seen(owner), await seen(admin), await seen(member), await seen(guest)], [['mine', 'shared', 'unowned'], ['named', 'shared', 'theirs'], ['own'], ['named']])
   assert.deepEqual(await sync(member).changes(continuation, 9), { resync: true })
+  assert.deepEqual(await sync(owner).changes(before.continuation, 9), { resync: true })
+  const reader = { workspace: owner, person: owner }
+  assert.ok(await records.get(reader, 'projects', 'p'))
+  await write(['put', 'teams', 'replacement', { access: 'open', members: [] }])
+  const [repair] = await records.mutate(reader, 'browser', mutations(['patch', 'projects', 'p', { team: 'replacement' }]))
+  assert.equal(repair?.status, 'applied')
+  assert.deepEqual(await seen(owner), all)
+})
+
+test('a person alone gets the same document bytes even when the project team is gone', async t => {
+  const { owner, member, records, write } = await setup(t, { together: false })
+  await write(['put', 'projects', 'p', { team: 'gone', members: ['mv'] }], ['put', 'documents', 'd', { project: 'p', visibility: 'Studio', owner: member, title: 'Notes' }])
+  const stored = await records.get(owner, 'documents', 'd')
+  assert.ok(stored)
+  assert.equal(JSON.stringify(await records.get({ workspace: owner, person: owner }, 'documents', 'd')), JSON.stringify(stored))
 })
 
 test('a project whose members nobody can read keeps its team', async t => {
