@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { AgentId, SourceAnswer, SourcePick, WorkSpec } from '../../../../shared/index.ts'
+import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
+import { HttpError } from '../../platform/index.ts'
+import { closedTo } from './closedAgent.ts'
+import type { StartInput } from './index.ts'
+import { account, bench, MARK, REPO } from './testing/router.ts'
+import { newAccount } from './testing/setup.ts'
+
+const SAYS = 'Codex isn’t open to you in this workspace yet. Choose another agent.'
+const BOTH = [account('claude', MARK), account('codex', null)]
+const clicked = (agent: AgentId): SourcePick => ({ agent, chosen: true })
+
+const closed = (error: unknown): boolean => {
+  assert.ok(error instanceof HttpError)
+  assert.deepEqual([error.status, error.code, error.message], [409, 'agent_not_open', SAYS])
+  return true
+}
+
+async function door(t: TestContext, router: boolean) {
+  t.after(() => Object.assign(LIST.codex, { byChoice: false }))
+  Object.assign(LIST.codex, { byChoice: true })
+  const s = await bench({ router })
+  const owner = s.person.accountId
+  const mine = await s.computer('Mine', BOTH)
+  const asked: string[] = []
+  const open = (to: (person: string) => boolean) => {
+    s.platform.config.openAgents = async workspace => {
+      asked.push(workspace)
+      return agent => agent !== 'codex' || to(workspace)
+    }
+  }
+  const shut = () => open(() => false)
+  const agents = async () => (await s.platform.db.query<{ agent: string }>('select agent from runs_runs order by n')).rows.map(({ agent }) => agent)
+  const named = (agent: AgentId): Partial<StartInput> => (router ? { pick: clicked(agent) } : { agent })
+  const done = async (more: Partial<StartInput>, last?: object) => {
+    const { id } = await s.start(more)
+    const [spec] = await s.claim(mine)
+    assert.equal(spec?.id, id)
+    await s.finish(mine, id, spec!.leaseToken, last)
+    return id
+  }
+  return { ...s, owner, mine, asked, open, shut, agents, named, done }
+}
+
+for (const router of [true, false]) {
+  const how = router ? 'with the rule on' : 'with ROUTER=off'
+
+  test(`${how}: an agent that is closed to a person is refused when they click it, and nothing starts`, async t => {
+    const { start, named, shut, agents } = await door(t, router)
+    shut()
+    await assert.rejects(start(named('codex')), closed)
+    assert.deepEqual(await agents(), [])
+  })
+
+  test(`${how}: a default agent that is closed is refused for work of the person’s own, in the Factory’s chat and for text from someone else, and never becomes another agent`, async t => {
+    const { start, set, shut, agents, records, owner } = await door(t, router)
+    await records.mutate(owner, 'browser', [{ mutationId: 'mail', op: 'put', collection: 'issues', id: 'MAIL', data: { title: 'From a mail', outside: true } as never }])
+    await set({ agent: 'codex' })
+    shut()
+    for (const more of [{}, { factory: { record: null } }, { issueId: 'MAIL' }] satisfies Partial<StartInput>[]) await assert.rejects(start(more), closed, JSON.stringify(more))
+    assert.deepEqual(await agents(), [])
+  })
+
+  test(`${how}: a click on another agent goes past a closed default`, async t => {
+    const { start, set, shut, named, agents } = await door(t, router)
+    await set({ agent: 'codex' })
+    shut()
+    await start(named('claude'))
+    assert.deepEqual(await agents(), ['claude'])
+  })
+
+  test(`${how}: work with a closed agent is not run again and not answered, and goes on when it opens`, async t => {
+    const { done, named, shut, open, agents, runs, owner } = await door(t, router)
+    const failed = await done({ sessionId: 'ses-failed', ...named('codex') }, { type: 'failed', error: 'It broke.' })
+    const asking = await done({ sessionId: 'ses-asking', ...named('codex') }, { type: 'question', text: 'Which one?' })
+    shut()
+    await assert.rejects(runs.rerun(owner, failed), closed)
+    await assert.rejects(runs.answer(owner, asking, { text: 'The first.' }), closed)
+    assert.deepEqual(await agents(), ['codex', 'codex'])
+    open(() => true)
+    await runs.rerun(owner, failed)
+    await runs.answer(owner, asking, { text: 'The first.' })
+    assert.deepEqual(await agents(), ['codex', 'codex', 'codex', 'codex'])
+  })
+
+  test(`${how}: nothing is asked about an agent that nobody has to choose`, async t => {
+    const { start, shut, asked } = await door(t, router)
+    shut()
+    await start()
+    await start({ factory: { record: null } })
+    Object.assign(LIST.codex, { byChoice: false })
+    await start({ agent: 'codex', ...(router && { pick: { agent: 'codex' } }) })
+    assert.deepEqual(asked, [])
+  })
+}
+
+test('a conversation with an agent that is closed now goes on only with another agent', async t => {
+  const { done, start, shut, named, agents } = await door(t, true)
+  await done({ sessionId: 'ses-talk', ...named('codex') })
+  shut()
+  await assert.rejects(start({ sessionId: 'ses-talk' }), closed)
+  await start({ sessionId: 'ses-talk', ...named('claude') })
+  assert.deepEqual(await agents(), ['codex', 'claude'])
+})
+
+test('work that waits does not move to an agent that is closed', async t => {
+  const { start, shut, run, runs, owner } = await door(t, true)
+  const { id } = await start({ pick: { agent: 'claude' } })
+  shut()
+  for (const ifWaiting of [false, true]) await assert.rejects(runs.rerun(owner, id, { pick: clicked('codex'), ifWaiting }), closed)
+  assert.equal((await run(id)).agent, 'claude')
+})
+
+test('the page hears that an agent is closed before anything is sent, also for a computer that no longer shows it', async t => {
+  const { request, person, mine, poll, set, shut } = await door(t, true)
+  const resolve = async (body: object) => (await (await request('POST', '/api/runs/resolve', { headers: person.headers, body })).json()) as SourceAnswer
+  shut()
+  const refused = { reason: 'agent_not_open', text: SAYS, machine: null, account: null }
+  for (const kind of ['chat', 'build']) assert.deepEqual(await resolve({ kind, repository: REPO, pick: clicked('codex') }), { chosen: null, waiting: null, refused }, kind)
+  await poll(mine, [account('claude', MARK)], [], [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }])
+  for (const kind of ['chat', 'build']) assert.deepEqual(await resolve({ kind, repository: REPO, pick: clicked('codex') }), { chosen: null, waiting: null, refused }, kind)
+  await set({ agent: 'codex' })
+  for (const kind of ['chat', 'document', 'factory_chat', 'build']) assert.deepEqual(await resolve({ kind, repository: REPO }), { chosen: null, waiting: null, refused }, kind)
+  assert.equal((await resolve({ kind: 'chat', pick: { agent: 'claude' } })).chosen?.agent, 'claude')
+})
+
+for (const router of [true, false]) test(`a build does not start with an agent that is closed, ${router ? 'with the rule on' : 'with ROUTER=off'}`, async t => {
+  const { platform, runs, owner, mine, keyOf, start, shut, agents } = await door(t, router)
+  const { id, source } = await keyOf(mine, 'codex')
+  const pick: SourcePick = { source, machine: mine.machineId, model: null, chosen: true }
+  shut()
+  const held = await platform.db.tx(async tx => (await runs.holdBuilds(tx, owner, owner, ['wo-1'], async () => [{ sessionId: 'wo-1', repository: REPO, pick }])).resolve({ sessionId: 'wo-1', repository: REPO, pick }))
+  assert.equal(held.refused?.reason ?? null, router ? 'agent_not_open' : null)
+  await assert.rejects(start({
+    startedBy: owner, sessionId: 'wo-1', prompt: 'Build it.', machineId: mine.machineId, agent: 'codex', pick: router ? pick : null,
+    work: { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account: id, proxy: null } as WorkSpec,
+  }), closed)
+  assert.deepEqual(await agents(), [])
+})
+
+test('open is asked for the person who starts the work, in the workspace where it starts, and only for an agent that has to be chosen', async t => {
+  const { platform } = await door(t, true)
+  const [workspace, person] = [newAccount(), newAccount()]
+  const readers: unknown[] = []
+  const who = { accountId: workspace, person, door: { openAgents: async (reader: unknown) => (readers.push(reader), () => false), agentClosed: () => ({ reason: 'agent_not_open' as const, text: SAYS }) } }
+  assert.deepEqual([await closedTo(platform.db, who, 'claude'), await closedTo(platform.db, who, null), readers], [null, null, []])
+  assert.deepEqual(await closedTo(platform.db, who, 'codex'), { reason: 'agent_not_open', text: SAYS })
+  assert.deepEqual(readers, [{ workspace, person }])
+})
