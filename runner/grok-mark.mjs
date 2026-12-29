@@ -14,6 +14,7 @@ const CLOSES_MS = 3000
 const LOOKS = 3
 const LATER_MS = 15_000
 const GIVE_UP_MS = 2 * 60_000
+const HELD_MS = [5, 10].map(minutes => minutes * 60_000)
 const UNANSWERED = ['unclear', 'busy', 'silent', 'outdated']
 const MOST_BYTES = 1_000_000
 const SECRET = 'x-legan-check'
@@ -213,27 +214,33 @@ export async function grokNamed({ command, scratch, seal, signal = new AbortCont
 
 export const grokAnswered = state => !UNANSWERED.includes(state)
 
-export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = LATER_MS, giveUpMs = GIVE_UP_MS }) {
+export function watchGrok({ kept, named, onChanged, lookMs = LOOK_MS, laterMs = LATER_MS, giveUpMs = GIVE_UP_MS, heldMs = HELD_MS }) {
   const stopped = new AbortController()
   const { signal } = stopped
   let { look } = kept
-  let until = null
-  const left = () => Math.max(0, until - performance.now())
+  let since = null
+  let holds = false
+  const passed = () => performance.now() - since
+  const next = () => passed() < giveUpMs ? Math.min(laterMs, giveUpMs - passed()) : Math.max(0, (heldMs.find(ms => ms > passed()) ?? 0) - passed())
   const watch = async () => {
     while (!signal.aborted) {
-      await sleep(until === null ? lookMs : Math.min(laterMs, left()), null, { signal, ref: false }).catch(() => {})
+      await sleep(since === null ? lookMs : next(), null, { signal, ref: false }).catch(() => {})
       if (signal.aborted) return
-      if (grokLook() === look) { until = null; continue }
-      until ??= performance.now() + giveUpMs
-      const over = AbortSignal.any([signal, AbortSignal.timeout(Math.ceil(left()))])
+      if (grokLook() === look) { since = null; continue }
+      since ??= performance.now()
+      const cut = new AbortController()
+      const over = AbortSignal.any([signal, cut.signal])
+      const timer = setTimeout(() => { if (!holds) cut.abort() }, Math.ceil(Math.max(0, giveUpMs - passed())))
       const first = await named(over)
       const now = first.mark || over.aborted ? first : await named(over)
+      clearTimeout(timer)
       if (signal.aborted) return
-      if (now.mark === kept.mark) { look = now.look; until = null; continue }
-      if (!now.mark && over.aborted) return onChanged({ state: 'unanswered' })
+      if (now.mark === kept.mark) { look = now.look; since = null; continue }
+      if (!now.mark && (cut.signal.aborted || (holds && passed() >= heldMs.at(-1)))) return onChanged({ state: 'unanswered' })
       if (now.mark || [first, now].every(({ state }) => grokAnswered(state))) return onChanged(now)
     }
   }
   void watch().finally(() => stopped.abort())
-  return { stop: () => stopped.abort(), doubts: () => !signal.aborted && grokLook() !== look }
+  const doubts = () => !signal.aborted && grokLook() !== look
+  return { stop: () => stopped.abort(), hold: () => { holds = true }, same: () => grokLook() === look, doubts, delays: () => doubts() && (since === null || passed() < giveUpMs) }
 }

@@ -15,6 +15,7 @@ import { grokAnswered, grokNamed, watchGrok } from './grok-mark.mjs'
 import { codexLimits, limitOf, windowsUsed } from './limits.mjs'
 import { ANYWHERE, leganHere, usage } from './command.mjs'
 import { conversationGone } from './stream-json.mjs'
+import { REPORT_FILE } from './files.mjs'
 
 const READ_MS = 10_000
 const STEADY_MS = 100
@@ -331,6 +332,12 @@ export const grokUnnamed = why => ({ reason: 'account_unnamed', error: GROK_REFU
 const grokKeyHere = () => !!(process.env.XAI_API_KEY || process.env.GROK_CODE_XAI_API_KEY)
 const GROK_KEY = 'Legan uses Grok Build with a grok.com account, not with an API key yet'
 const GROK_UNCHECKED = { reason: 'account_unnamed', error: 'Legan couldn’t check whether Grok Build still uses the same account on this computer, so this work ended. Check the sign-in there, then try again.' }
+const GROK_KEPT = 'Grok Build finished, but Legan couldn’t check whether it still uses the same account, so'
+export function grokHeld(found, files, document) {
+  if (found !== GROK_UNCHECKED || !files.length) return found
+  const ending = document && files.includes(REPORT_FILE) && `the document wasn’t ${document}. The finished text stays on the computer it ran on until you try again. Check the sign-in there first.`
+  return { ...found, error: `${GROK_KEPT} ${ending || 'its files weren’t sent to Legan. They are still on the computer it ran on. Check the sign-in there, then try again.'}` }
+}
 export const grokChanged = ({ mark, state }) => state === 'unanswered' ? GROK_UNCHECKED : mark || state === 'team'
   ? { reason: 'account_changed', error: 'The Grok Build account on this computer changed while Legan worked, so this work ended. In Legan, open Router and choose the account you want, then start the work again.' }
   : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' }
@@ -405,8 +412,8 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
   const left = {}
   const unsure = new Set()
   const watches = new Set()
-  const certain = async (some, signal) => {
-    const waits = () => !signal?.aborted && [...some].some(watch => watch.doubts())
+  const certain = async (some, signal, waitsFor = 'doubts') => {
+    const waits = () => !signal?.aborted && [...some].some(watch => watch[waitsFor]())
     while (waits()) await sleep(STEADY_MS, null, { signal }).catch(() => {})
   }
   const tidied = grokTidied(home.grok)
@@ -551,13 +558,13 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
       return problem ? { problem } : { kept }
     },
     during(agent, held, onChanged) {
-      if (agent !== 'grok' || !held) return { stop() {}, doubts: () => false }
-      const { lookMs, laterMs, giveUpMs } = grokMs
-      const watch = watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs, laterMs, giveUpMs })
+      if (agent !== 'grok' || !held) return { stop() {}, hold() {}, same: () => true, doubts: () => false }
+      const { lookMs, laterMs, giveUpMs, heldMs } = grokMs
+      const watch = watchGrok({ kept: held, named: signal => namedGrok(commands.grok, home, { signal, working: true, ...grokMs }), onChanged: found => { doubted = true; onChanged(grokChanged(found)) }, lookMs, laterMs, giveUpMs, heldMs })
       watches.add(watch)
-      return { stop() { watch.stop(); watches.delete(watch) }, doubts: watch.doubts, certain: signal => certain([watch], signal) }
+      return { ...watch, stop() { watch.stop(); watches.delete(watch) }, certain: signal => certain([watch], signal) }
     },
-    steady: async (agent, signal) => { if (agent === 'grok') await certain(watches, signal) },
+    steady: async (agent, signal) => { if (agent === 'grok') await certain(watches, signal, 'delays') },
     async problem(agent, sent, signal, { address = false, hold } = {}) {
       if (!sent && (agent !== 'grok' || address)) return null
       const closed = await shut(agent)

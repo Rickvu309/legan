@@ -3,7 +3,7 @@ import { mkdir, rm } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { buildSignInProblem, grokChanged, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
+import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
 import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
@@ -899,6 +899,7 @@ export function createRunner({
           const { outcome } = ending
           if (event === outcome) {
             run.spent = spentAt(event)
+            if (event.type === 'done') account.hold()
             if (endsAfterFailure && event.type === 'failed') lingering = setTimeout(kill, failedEndsMs, run)
             if (run.state === 'stopping' && run.agent === 'claude' && !WINDOWS && !run.checking) {
               saving.add(run)
@@ -947,7 +948,7 @@ export function createRunner({
         return dispatch(run, { type: 'closed' })
       }
       const settled = settles?.({ outcome: ending.outcome, parse, reach, sessionId: run.sessionId, source: !!source, since })
-      if (held && !moved && !account.doubts()) emit(run, { ...held, text: settled ?? held.text })
+      if (held && !moved && account.same()) emit(run, { ...held, text: settled ?? held.text })
       const dropped = drop()
       if (reach.close) await dropped
       if (saving.delete(run)) {
@@ -957,6 +958,7 @@ export function createRunner({
       if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
       if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${shownWords(error)}` })
+      if (moved && run.state === 'running' && ending.outcome?.type === 'done') differs = grokHeld(differs, (await changedFiles(run.cwd, known(run.folder)).catch(() => null))?.changed.map(({ path }) => path) ?? [], !run.chat && (Object.hasOwn(known(run.folder), REPORT_FILE) ? 'changed' : 'saved'))
       if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
       if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
       return closedInCheck(code)
