@@ -29,7 +29,7 @@ const DESIGN_SYSTEM = `
   export { formatDate, parseDate, parseDates, toDate } from '${DATES}'
   export { nothing as Avatar, nothing as Button, nothing as DatePopover, nothing as IssueRow, nothing as LeganLogo, nothing as PriorityIcon, nothing as StatusIcon, nothing as WorkSessionMark }
   export { nothing as copyWithToast, nothing as registerIcons }
-  export const STATUSES = [], PRIORITIES = [], LABEL_COLORS = []
+  export const STATUSES = [{ id: 'todo', label: 'Todo' }, { id: 'done', label: 'Done' }], PRIORITIES = [{ id: 'none', label: 'No priority' }, { id: 'urgent', label: 'Urgent' }], LABEL_COLORS = []
   export const Menu = ({ items }) => { seen.items = items; return null }
   export const toast = (text, options) => { seen.toasts.push({ text, ...options }) }
   export const confirmDialog = async question => {
@@ -58,6 +58,7 @@ const { seed } = await import('../../data/seed.ts')
 const { getState, update } = await import('../../lib/store.ts')
 const { actions } = await import('../../shell/actions.ts')
 const { RowMenu } = await import('./Parts.tsx')
+const { dueFields } = await import('../../lib/issueFields.ts')
 
 const issue = (id: string): Issue => ({ id, team: 'fin', title: `Title of ${id}`, status: 'progress', priority: 'high', assignee: null, creator: null, labels: [], project: 'p' })
 const OTHER_AREAS = { settings: { preferences: { names: 'Full name', weekStart: 'Monday' } }, runs: [], agentSessions: [], inbox: [], reviews: [], retiredIssues: [] } as unknown as Partial<AppState>
@@ -116,7 +117,7 @@ test('Make a copy opens a new issue with the fields and the status of the chosen
 })
 
 type Flyout = { submenu: Item[]; submenuProps: { emptyItem: (typed: string) => Item[] } }
-function flyout(kind: 'due', ids: string[]): Flyout {
+function flyout(kind: 'status' | 'priority' | 'assignee' | 'labels' | 'project' | 'due', ids: string[]): Flyout {
   choose('fav', ids)
   return seen.items.find(i => i.id === kind) as unknown as Flyout
 }
@@ -146,4 +147,81 @@ test('a due date typed as numbers offers every reading that is a date, the day f
     return getState().issues[0]!.dueDate
   })
   assert.deepEqual(days, ['2027-01-05', '2027-05-01'])
+})
+
+const pickIn = (kind: 'status' | 'priority' | 'assignee' | 'labels' | 'project', label: string) => (ids: string[]) => flyout(kind, ids).submenu.find(i => i.label === label)!.onSelect!()
+const setDue = (ids: string[]) => flyout('due', ids).submenuProps.emptyItem('2027-02-05')[0]!.onSelect!()
+const facts = () => getState().issues.map(i => [i.id, i.status, i.priority, i.assignee ?? null, i.labels, i.project ?? null, i.due ?? null, i.dueDate ?? null])
+const undo = () => { seen.toasts.at(-1)!.onAction() }
+
+function mixed(): void {
+  update({
+    labels: [{ id: 'red', name: 'Red', color: '#f00' }, { id: 'blue', name: 'Blue', color: '#00f' }], projects: [{ id: 'p', name: 'Audit', team: 'fin' }, { id: 'q', name: 'Tax', team: 'fin' }] as AppState['projects'],
+    people: [{ id: 'an', name: 'An' }, { id: 'binh', name: 'Binh' }] as AppState['people'],
+    issues: [
+      { ...issue('ISS-1'), status: 'todo', priority: 'low', assignee: 'an', labels: ['red', 'blue'], project: 'p', ...dueFields('2027-01-20') },
+      { ...issue('ISS-2'), status: 'in-review', priority: 'none', labels: ['blue'], project: null, ...dueFields(null) },
+      { ...issue('ISS-3'), status: 'backlog' },
+    ],
+  })
+}
+
+const CHANGES: Record<string, (ids: string[]) => void> = {
+  status: pickIn('status', 'Done'), priority: pickIn('priority', 'Urgent'), assignee: pickIn('assignee', 'Binh'), label: pickIn('labels', 'Red'), project: pickIn('project', 'Tax'), 'due date': setDue,
+}
+for (const [field, change] of Object.entries(CHANGES)) test(`a new ${field} for several issues says how many changed, and Undo gives each issue its own back`, () => {
+  mixed()
+  if (field === 'label') update(s => ({ issues: s.issues.map(i => i.id === 'ISS-3' ? { ...i, labels: ['blue'] } : i) }))
+  const ids = field === 'label' ? ['ISS-2', 'ISS-3'] : ['ISS-1', 'ISS-2']
+  const before = facts()
+  change(ids)
+  assert.notDeepEqual(facts(), before)
+  assert.deepEqual(seen.toasts.map(t => [t.text, t.action]), [['2 issues changed', 'Undo']])
+  undo()
+  assert.deepEqual(facts(), before)
+  assert.equal(seen.toasts.length, 1)
+})
+
+test('Undo gives a label back in its former place', () => {
+  mixed()
+  const before = facts()
+  update(s => ({ issues: s.issues.map(i => i.id === 'ISS-2' ? { ...i, labels: ['red', 'blue'] } : i) }))
+  CHANGES['label']!(['ISS-1', 'ISS-2'])
+  undo()
+  assert.deepEqual(facts()[0], before[0])
+})
+
+test('a change of one issue shows no message, and only issues that changed are counted', () => {
+  mixed()
+  for (const change of Object.values(CHANGES)) change(['ISS-1'])
+  assert.deepEqual(seen.toasts, [])
+  for (const change of Object.values(CHANGES)) change(['ISS-1'])
+  assert.deepEqual(seen.toasts, [])
+  CHANGES['status']!(['ISS-1', 'ISS-2'])
+  assert.deepEqual(seen.toasts, [])
+})
+
+test('Undo also gives back the status of the sub-issues that were marked Done with their parent', () => {
+  mixed()
+  update(s => ({ issues: s.issues.map(i => i.id === 'ISS-1' ? i : { ...i, parent: 'ISS-1' }) }))
+  const before = facts()
+  CHANGES['status']!(['ISS-1'])
+  assert.deepEqual(getState().issues.map(i => i.status), ['done', 'done', 'done'])
+  assert.deepEqual(seen.toasts.map(t => t.text), ['3 issues changed'])
+  undo()
+  assert.deepEqual(facts(), before)
+})
+
+test('Undo leaves alone what somebody changed since', () => {
+  const since: Record<string, Partial<Issue>> = { status: { status: 'canceled' }, priority: { priority: 'high' }, assignee: { assignee: 'an' }, label: { labels: ['blue'] }, project: { project: 'p' }, 'due date': dueFields('2027-03-01') }
+  for (const [field, change] of Object.entries(CHANGES)) {
+    mixed()
+    change(['ISS-2', 'ISS-3'])
+    update(s => ({ issues: s.issues.map(i => i.id === 'ISS-2' ? { ...i, title: 'New title', ...since[field] } : i) }))
+    const [, theirs] = facts()
+    undo()
+    assert.deepEqual(facts()[1], theirs, field)
+    assert.equal(getState().issues[1]!.title, 'New title')
+    assert.deepEqual(facts()[2], ['ISS-3', 'backlog', 'high', null, [], 'p', null, null], field)
+  }
 })
