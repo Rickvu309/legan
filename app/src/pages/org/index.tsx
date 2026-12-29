@@ -13,7 +13,7 @@ import { getState } from '../../lib/store.ts'
 import { Views, ViewPage } from './Views.tsx'
 import { Automations, AutomationPage, AutomationForm } from './Automations.tsx'
 import { Members, Person, Invitation } from './Members.tsx'
-import { Teams } from './Teams.tsx'
+import { setMembership, Teams } from './Teams.tsx'
 import { TeamHome } from './TeamHome.tsx'
 
 type AutomationRouteProps = { params: { id: string }; path: string; query: Record<string, string> }
@@ -22,6 +22,7 @@ actions.homeMenu = homeMenu
 actions.moreMenu = moreMenu
 actions.teamMenu = teamMenu
 actions.teamItems = teamItems
+actions.joinTeam = team => setMembership(team, { id: getState().session.me }, true)
 actions.toggleTeamFavorite = toggleTeamFavorite
 actions.shortcuts = showShortcuts
 actions.help = showHelp

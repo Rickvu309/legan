@@ -9,6 +9,8 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
 import { useMemberTable } from '../org/Members.tsx'
+import { actions } from '../../shell/actions.ts'
+import { teamNumbers } from './teamNumbers.ts'
 import { inTriage } from '../../lib/triage.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { accessSaved } from './formDrafts.ts'
@@ -46,7 +48,7 @@ export function Members() {
     title: `Remove ${p.name}?`, confirm: 'Remove', tone: 'danger',
     body: `${p.name} loses access to the workspace and its teams. Their issues stay in place.`,
     onConfirm: () => {
-      update(s => ({ people: s.people.filter(x => x.id !== p.id), teams: s.teams.map(t => ({ ...t, members: t.members.filter(m => m !== p.id), lead: t.lead === p.id ? s.session.me : t.lead })) }))
+      update(s => ({ people: s.people.filter(x => x.id !== p.id), teams: s.teams.map(t => t.members ? { ...t, members: t.members.filter(m => m !== p.id), lead: t.lead === p.id ? s.session.me : t.lead } : t) }))
       logAudit(me().id, `Removed ${p.name} from the workspace`)
       toast(`${p.name} was removed`)
     },
@@ -87,7 +89,7 @@ export function MemberAccess({ id }: { id: string }) {
   if (!person) return <Page crumbs={crumbs}><EmptyState title="Member not found" text="This person is no longer in the workspace." /></Page>
   const admins = people.filter(p => p.role === 'Admin').length
   const role = picked ?? person.role
-  const isOn = (t: Team) => switched.get(t.id) ?? t.members.includes(person.id)
+  const isOn = (t: Team) => switched.get(t.id) ?? !!t.members?.includes(person.id)
 
   const save = () => {
     if (person.role === 'Admin' && role !== 'Admin' && admins <= 1) { toast('A workspace needs at least one admin'); return }
@@ -115,6 +117,7 @@ export function MemberAccess({ id }: { id: string }) {
       <SettingsSection title="Teams">
         <SettingsCard>
           {teams.filter(t => !t.archived).map(t => {
+            if (!t.members) return null
             const priv = privateTeam(t)
             const count = t.members.length + (isOn(t) && !t.members.includes(person.id) ? 1 : 0) - (!isOn(t) && t.members.includes(person.id) ? 1 : 0)
             return (
@@ -135,9 +138,11 @@ export function MemberAccess({ id }: { id: string }) {
 
 const metaOf = (t: Team, issues: AppState['issues']) => ({
   visibility: teamVisibility(t),
-  issues: issues.filter(i => i.team === t.id).length,
+  numbers: teamNumbers(t, issues),
   created: whenText(t.created ?? (available('demoCalendar') ? 'Today' : ''), { day: true }),
 })
+
+const joinItem = (t: Team): MenuItem => ({ id: 'join', label: 'Join team', icon: 'plus', disabled: t.joined, onSelect: () => actions.joinTeam?.(t) })
 
 function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
   const teams = useStore(s => s.teams)
@@ -206,6 +211,7 @@ export function Teams() {
     toast(`${t.name} is now ${v.toLowerCase()}`)
   }
   const menu = (t: Team) => {
+    if (!t.members) return [joinItem(t)]
     const m = metaOf(t, issues)
     return present<MenuItem>([
       { id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + t.id) },
@@ -218,7 +224,7 @@ export function Teams() {
     ])
   }
   const exportCsv = () => {
-    const out = [['Name', 'Key', 'Visibility', 'Members', 'Issues', 'Created'], ...rows.map(t => { const m = metaOf(t, issues); return [t.name, t.key, m.visibility, t.members.length, m.issues, m.created] })]
+    const out = [['Name', 'Key', 'Visibility', 'Members', 'Issues', 'Created'], ...rows.map(t => { const m = metaOf(t, issues); return [t.name, t.key, m.visibility, m.numbers.members, m.numbers.issues, m.created] })]
     download('teams.csv', out.map(r => r.map(csvCell).join(',')).join('\n'))
     toast('Exported teams.csv')
   }
@@ -256,8 +262,8 @@ export function Teams() {
           available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
             ? <Tooltip label="Only its members see this team"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
             : metaOf(t, issues).visibility },
-          { key: 'members', label: 'Members', width: 72, render: t => t.members.length },
-          { key: 'issues', label: 'Issues', width: 60, render: t => metaOf(t, issues).issues },
+          { key: 'members', label: 'Members', width: 72, render: t => metaOf(t, issues).numbers.members ?? '-' },
+          { key: 'issues', label: 'Issues', width: 60, render: t => metaOf(t, issues).numbers.issues ?? '-' },
           { key: 'created', label: 'Created', width: 84, render: t => metaOf(t, issues).created },
         ])} />}
     </Page>
@@ -275,6 +281,11 @@ export function TeamSettings({ id }: { id: string }) {
   const crumbs = { to: '/settings/teams', label: 'Teams' }
   if (!team) return <Page crumbs={crumbs}><EmptyState title="Team not found" text="It may have been deleted." /></Page>
   const vis = teamVisibility(team)
+  if (!team.members) return (
+    <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
+      title={team.name} sub={vis === 'Private' ? 'Only its members can see this team' : undefined}
+      actions={<Button kind="primary" disabled={team.joined} onClick={() => actions.joinTeam?.(team)}>Join team</Button>} />
+  )
   const intake = (kind: string) => !feeding ? null : feeding.includes(kind) ? 'Lands here' : 'Off'
   const setVis = (v: string) => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
   return (

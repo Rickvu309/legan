@@ -61,7 +61,7 @@ export type Team = {
   color?: string
   description: string
   lead: string | null
-  members: string[]
+  members?: string[]
   joined: boolean
   pinned: boolean
   created: string

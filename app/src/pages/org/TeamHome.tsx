@@ -13,7 +13,7 @@ import { HomeSection } from '../workspace/home/Section.tsx'
 import { useMe } from './common.tsx'
 import { openInvite } from './Members.tsx'
 import { setMembership } from './Teams.tsx'
-import { availableTeam, canInvite } from '../../lib/teamState.ts'
+import { availableTeam, canInvite, privateTeam } from '../../lib/teamState.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof ActionMenu>['items']>, unknown[]>[number]
 
@@ -43,6 +43,7 @@ function TeamDetails({ team }: { team: Team }) {
   const menu = usePopover<HTMLButtonElement>()
   const people = useDisplayPeople()
   const invite = useStore(canInvite)
+  if (!team.members) return null
   const members = team.members.map(id => people.find(p => p.id === id)).filter((p): p is Person => !!p)
   return <>
     <button type="button" ref={menu.ref} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
@@ -140,9 +141,17 @@ function TeamAutomations({ team, canCreate }: { team: Team; canCreate: boolean }
 
 export function TeamHome({ params, path, query }: TeamHomeProps) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
+  const closed = useStore(s => s.teams.find(t => t.id === params.id && !t.archived && privateTeam(t) && !t.members))
   const settings = useStore(s => s.settings.features?.automations)
   const me = useMe()
   const wait = useWait(params.id, !!team)
+  if (closed) return (
+    <Panel title={<Crumbs items={[{ label: 'Teams', to: '/teams' }, { label: closed.name }]} />}>
+      <EmptyState title={closed.name} text="Only its members can open its issues and projects.">
+        <Button kind="primary" disabled={closed.joined} onClick={() => setMembership(closed, me, true)}>Join team</Button>
+      </EmptyState>
+    </Panel>
+  )
   if (!team) return wait ?? (
     <Panel title={<Crumbs items={[{ label: 'Teams', to: '/teams' }, { label: 'Not found' }]} />}>
       <EmptyState title="Team not found" text="It may have been deleted.">

@@ -93,9 +93,9 @@ export function sample(form: SampleForm, state: SampleState) {
   }
   if (docs.length) body.push(docs.map(d => d.title + ' (revision ' + d.revision + ')').join(', '))
   if (!items) body.push('No matching sources. This run won’t create a draft.')
-  const audience = { label: team?.name, count: count(team?.members.length ?? 0, 'member') }
+  const audience = { label: team?.name, count: team && !team.members ? '' : count(team?.members?.length ?? 0, 'member') }
   return {
-    items, cards, audience, to: [audience.label, audience.count].join(', '), subject: form.name.trim(), body,
+    items, cards, audience, to: [audience.label, ...(audience.count ? [audience.count] : [])].join(', '), subject: form.name.trim(), body,
     sourcesLine: [count(pool.length, 'issue'), count(changes.length, 'update'), count(docs.length, 'document')].join(', '),
   }
 }

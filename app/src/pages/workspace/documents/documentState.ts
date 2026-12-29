@@ -68,7 +68,7 @@ export function canAssign(s: AssignState, teamId?: string | null): boolean {
   if (!teamId) return true
   const team = s.teams.find(t => t.id === teamId)
   return !!team && availableTeam(team) && (!agent || agent.teams.includes(teamId) &&
-    (agent.assigners !== 'Team members' || team.members.includes(me.id)))
+    (agent.assigners !== 'Team members' || !!team.members?.includes(me.id)))
 }
 
 export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: Doc): boolean {

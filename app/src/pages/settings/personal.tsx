@@ -34,7 +34,7 @@ export function Account() {
   const teams = useStore(s => s.teams)
   const username = useStore(s => s.settings.username)
   const pop = usePopover<HTMLButtonElement>()
-  const myTeams = teams.filter(t => t.members.includes(me.id) && !t.archived).map(t => t.name)
+  const myTeams = teams.filter(t => t.members?.includes(me.id) && !t.archived).map(t => t.name)
   const uname = me.username ?? username?.[me.id] ?? me.email.split('@')[0]!
 
   const rename = (name: string) => {

@@ -221,13 +221,13 @@ export const SettingsMemberChangedMeanwhile: Story = {
     const c = within(canvasElement)
     const { people, teams, session } = getState()
     const person = people.find(p => p.role === 'Member' && p.id !== session.me)!
-    const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members.includes(person.id))
+    const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members?.includes(person.id))
     const team = (id: string) => getState().teams.find(t => t.id === id)!
     navigate(`/settings/members/${person.id}`)
     await userEvent.click(await c.findByRole('switch', { name: `Member of ${mine!.name}` }))
     update(s => ({
       people: s.people.map(p => (p.id === person.id ? { ...p, role: 'Admin' as const } : p)),
-      teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...t.members, person.id] } : t)),
+      teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...(t.members ?? []), person.id] } : t)),
     }))
     await userEvent.click(c.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(team(mine!.id).members).toContain(person.id))

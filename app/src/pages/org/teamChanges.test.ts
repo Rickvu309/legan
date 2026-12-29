@@ -23,3 +23,10 @@ test('alone the people and the team’s news go along', () => {
   const made = startTeam(state(false), 'new', ['a', 'b'])
   assert.deepEqual([made.people?.map(one => one.teams), made.teamActivity], [[['new'], ['ops', 'new']], { new: [] }])
 })
+
+test('joining or leaving a team whose members aren’t known changes only that, so no list goes to the server', () => {
+  const given = { id: 'ops', name: 'Operations', key: 'OPS', icon: 'teamOps', access: 'private', archived: false }
+  const outside = { ...state(true), teams: [given] } as unknown as AppState
+  assert.deepEqual(joinTeam(outside, 'ops', 'a', true), { teams: [{ ...given, joined: true }] })
+  assert.deepEqual(joinTeam(outside, 'ops', 'a', false), { teams: [{ ...given, joined: false }] })
+})

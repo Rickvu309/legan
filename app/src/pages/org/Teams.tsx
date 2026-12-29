@@ -4,6 +4,8 @@ import type { Person, Team, TeamAccess } from '../../../../shared/index.ts'
 import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { useStore, update, insert } from '../../lib/store.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
+import { whenSaved } from '../../lib/saved/saved.ts'
 import { useMe, firstName, downloadCsv } from './common.tsx'
 import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
@@ -23,16 +25,19 @@ const autoKey = (name: string) => (name.trim().split(/\s+/)[0] || '').replace(/[
 
 export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean) {
   if (!join && team.lead === me.id) { toast(`Choose another lead before leaving ${team.name}`, { tone: 'error' }); return }
-  update(s => joinTeam(s, team.id, me.id, join))
+  const change = () => update(s => joinTeam(s, team.id, me.id, join))
+  const say = () => toast(join ? `Joined ${team.name}` : `Left ${team.name}`)
+  if (besideOthers()) whenSaved(change, say)
+  else change()
   if (!join && !availableTeam({ ...team, joined: false }) && getRoute().path.startsWith('/team/') && getRoute().path.split('/')[2] === team.id) navigate('/teams')
-  toast(join ? `Joined ${team.name}` : `Left ${team.name}`)
+  if (!besideOthers()) say()
 }
 
 function MembershipPill({ team, me }: { team: Team; me: Pick<Person, 'id'> }) {
   const p = usePopover<HTMLButtonElement>()
   return (
     <span onClick={e => e.stopPropagation()}>
-      {team.joined && !team.members.some(m => m !== me?.id) ? (
+      {team.joined && team.members && !team.members.some(m => m !== me?.id) ? (
         <span className="ojoined" style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
       ) : team.joined ? (
         <>
@@ -66,7 +71,7 @@ export function Teams() {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
     const val = (x: Team) => {
-      const fields: Record<string, string | number | undefined> = { name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: whenSort(x.created) }
+      const fields: Record<string, string | number | undefined> = { name: x.name, description: x.description || '', visibility: visibility(x), members: x.members?.length ?? -1, issues: counts[x.id], created: whenSort(x.created) }
       return fields[sort.key]
     }
     return teams.filter(availableTeam)
@@ -83,13 +88,13 @@ export function Teams() {
     ) },
     { key: 'description', label: 'Description', render: team => <span className="muted">{team.description}</span> },
     { key: 'visibility', label: 'Visibility', width: 110, render: visibility },
-    { key: 'members', label: 'Members', width: 92, render: team => team.members.length },
+    { key: 'members', label: 'Members', width: 92, render: team => team.members?.length ?? '-' },
     { key: 'issues', label: 'Issues', width: 82, render: team => counts[team.id] || '-' },
     { key: 'created', label: 'Created', width: 84, render: team => whenText(team.created, { day: true }) || '-' },
   ] satisfies TeamColumn[]).map((column): TeamColumn => ({ ...column, sortable: true }))
   const exportCsv = () => {
     downloadCsv('teams.csv', ['Name', 'Identifier', 'Description', 'Visibility', 'Members', 'Issues', 'Created'],
-      shown.map(t => [t.name, t.key, t.description, visibility(t), t.members.length, counts[t.id], whenText(t.created, { day: true })]))
+      shown.map(t => [t.name, t.key, t.description, visibility(t), t.members?.length, t.members && counts[t.id], whenText(t.created, { day: true })]))
     toast('Exported teams.csv')
   }
 

@@ -231,7 +231,7 @@ export function Person({ params }: { params: { id: string } }) {
     )
   }
   const { joined, reportsTo } = personFacts(p, meta?.[p.id], people)
-  const mine = teams.filter(t => availableTeam(t) && t.members.includes(p.id))
+  const mine = teams.filter(t => availableTeam(t) && t.members?.includes(p.id))
   const list = tab === 'created' ? issues.filter(i => i.creator === p.id) : issues.filter(i => i.assignee === p.id)
   const groups = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled'].map(s => ({ id: s, items: list.filter(i => i.status === s && !i.parent) })).filter(g => g.items.length)
   const feed = Object.entries(activity).flatMap(([issueId, a]) => a.filter(x => x.who === p.id).map(x => ({ ...x, issueId })))

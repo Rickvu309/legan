@@ -3,7 +3,8 @@ import { uid, type AppState } from '../../lib/store.ts'
 
 export function joinTeam(s: AppState, id: string, me: string, join: boolean): Partial<AppState> {
   const team = s.teams.find(one => one.id === id)
-  const teams = s.teams.map(t => t.id === id ? { ...t, joined: join, members: join ? [...new Set([...t.members, me])] : t.members.filter(m => m !== me) } : t)
+  const membersOf = (list: readonly string[]) => join ? [...new Set([...list, me])] : list.filter(m => m !== me)
+  const teams = s.teams.map(t => t.id === id ? { ...t, joined: join, ...(t.members && { members: membersOf(t.members) }) } : t)
   if (besideOthers(s)) return { teams }
   return {
     teams,
