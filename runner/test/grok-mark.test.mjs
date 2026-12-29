@@ -1,9 +1,10 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
-import { connect } from 'node:net'
+import { Socket, connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -15,6 +16,7 @@ import { pollReport } from '../report.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
 import { EMAIL, IN, OUT, fakeGrok, listed, named } from './fake-grok.mjs'
 import { logsOf } from './otel-record.mjs'
+import { withGrok } from './with-grok.mjs'
 
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const RAW = ['made-up-user', 'made-up-team', 'other-user', 'other-team', EMAIL]
@@ -61,6 +63,31 @@ test('the program names its account, and only a mark of it is kept', UNIX, async
   assert.deepEqual(await signedInNow('grok', { command: g.command, home: g.home, own: true }), { method: 'grok.com', fingerprint: first.fingerprint, expiresAt: null })
   const everywhere = [JSON.stringify([g.accounts.report(), kept, problem, g.logged]), filesIn(g.home.home)].join('\n')
   for (const raw of RAW) assert.ok(!everywhere.includes(raw), `${raw} is nowhere`)
+})
+
+test('the key that marks are made with is in nothing the runner sends or logs, from the report to the end of a run', UNIX, async t => {
+  const sent = []
+  for (const name of ['write', 'end']) {
+    const own = Socket.prototype[name]
+    Socket.prototype[name] = function (part, ...rest) {
+      if (typeof part === 'string' || part instanceof Uint8Array) sent.push(Buffer.from(part))
+      return own.call(this, part, ...rest)
+    }
+    t.after(() => { Socket.prototype[name] = own })
+  }
+  const g = await withGrok(t)
+  const { runner, lines } = g.start({ probeEveryMs: 150 })
+  const reported = () => g.machine().accounts?.find(({ agent }) => agent === 'grok')
+  await g.backend.until(() => reported()?.fingerprint, 15000, 'the mark')
+  assert.equal((await g.run({ prompt: 'write', folder: 'marked' })).queued.status, 'done')
+  await runner.close()
+  const key = readFileSync(join(g.home.home, 'accounts.key'), 'utf8').trim()
+  assert.match(key, /^[0-9a-f]{64}$/)
+  assert.equal(reported().fingerprint, createHmac('sha256', key).update(JSON.stringify(['grok', 'made-up-user', 'made-up-team'])).digest('hex'))
+  const everything = Buffer.concat(sent)
+  for (const seen of [reported().fingerprint, 'note.md']) assert.ok(everything.includes(seen), 'the record holds what is sent')
+  for (const form of [key, Buffer.from(key, 'hex'), Buffer.from(key, 'hex').toString('base64'), Buffer.from(key).toString('base64')]) assert.ok(!everything.includes(form))
+  assert.ok(!lines.join('\n').includes(key))
 })
 
 test('without a clear answer there is no mark', UNIX, async t => {
