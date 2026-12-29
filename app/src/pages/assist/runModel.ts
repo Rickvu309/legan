@@ -72,3 +72,23 @@ export const touched = ({ agent, model, from }: RunModelChoice, picked: ModelPic
   if (from !== 'build' && from !== 'work' && !picked?.machine) return null
   return { agent, model, ...(picked?.machine && { machine: picked.machine }) }
 }
+
+type Target = NonNullable<RunModelInput['target']>
+type Runs = ReturnType<typeof modelOf>
+
+export const chosenModel = (target: Target, agent: AgentId, model: string | null | undefined): Runs =>
+  modelsOf(target, agent).find(m => m.value === model) ?? modelOf(!knowsAgent(agent) && model ? { ...target, models: { ...target.models, [agent]: model } } : target, agent)
+
+export const modelRows = (target: Target, id: AgentId, agent: AgentId, runs: Runs): Runs[] => (knowsAgent(id) ? modelsOf(target, id) : [id === agent ? runs : modelOf(target, id)])
+
+export function sentModel({ target, agentIds }: { target: Target; agentIds: readonly AgentId[] }, agent: AgentId, runs: Runs): string | null {
+  if (!knowsAgent(agent)) return runs.value === 'default' ? null : runs.value
+  return agentIds.includes(agent) && modelsOf(target, agent).some(m => m.value === runs.value) ? runs.value : null
+}
+
+export const onComputer = (there: readonly AgentId[], choice: { agent: AgentId; model: string | null }): { agent: AgentId; model: string | null } =>
+  !there.length || there.includes(choice.agent) || !knowsAgent(choice.agent) ? choice : { agent: there[0]!, model: null }
+
+export const picksModel = (agentIds: readonly AgentId[], agent: AgentId): boolean => knowsAgent(agent) && agentIds.includes(agent)
+export const needsSetup = (agentIds: readonly AgentId[]): boolean => !agentIds.some(knowsAgent)
+export const agentsShown = (agentIds: readonly AgentId[], agent: AgentId): readonly AgentId[] => (agentIds.length && !knowsAgent(agent) && !agentIds.includes(agent) ? [...agentIds, agent] : agentIds)

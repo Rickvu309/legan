@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AgentId, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
 import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hubs/hubs.ts'
-import { AGENT_IDS, chosenComputer, computersOf, knowsAgent, modelOf, modelsOf, workTarget } from '../../lib/agent/computer.ts'
+import { AGENT_IDS, chosenComputer, computersOf, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
-import type { RunRecord } from './runModel.ts'
+import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, type RunRecord } from './runModel.ts'
 
 type RunsAsk = Parameters<ReturnType<typeof api>['runs']['resolve']>[0]
 export type Resolve = (ask: RunsAsk) => Promise<SourceAnswer>
@@ -125,7 +125,12 @@ export function useWorkTarget(ask: RunsAsk) {
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {
   const { chosen, target, agentIds, uses } = useWorkTarget({ ...ask, kind: 'chat' })
-  return { name: chosen?.name ?? null, agentIds, target, uses, model: (id: AgentId) => modelOf(target, id), models: (id: AgentId) => modelsOf(target, id) }
+  const buildMenu = (agent: AgentId, value: string | null) => {
+    const shown = agentsShown(agentIds, agent)
+    const model = chosenModel(target, agent, value)
+    return { shown, model, offered: sentModel({ target, agentIds }, agent, model) !== null, rows: (id: AgentId) => modelRows(target, id, agent, model), needsSetup: needsSetup(shown) }
+  }
+  return { name: chosen?.name ?? null, agentIds, target, uses, buildMenu }
 }
 
 export function startComputer({ computers, computer }: Parameters<typeof computersOf>[0], prefer: string | null = null): ReturnType<typeof chosenComputer> {

@@ -7,7 +7,7 @@ import { getState } from '../../lib/store.ts'
 import { waitingOf } from '../../lib/waiting/waiting.ts'
 import { whyOf } from '../../lib/why/why.ts'
 import { modelStill, sentTo } from './pick.ts'
-import { runModel, touched } from './runModel.ts'
+import { agentsShown, chosenModel, modelRows, needsSetup, onComputer, picksModel, runModel, sentModel, touched } from './runModel.ts'
 import { heldPick, severalOf, toAnswer } from './workTarget.ts'
 
 const QUILL = 'quill' as AgentId
@@ -57,6 +57,60 @@ test('the saved default of another agent is what the picker shows, not Claude Co
     assert.equal(modelStill(target, QUILL, null), null, how)
     assert.equal(severalOf(getState(), QUILL), false, how)
   })
+})
+
+test('choosing a computer keeps a saved agent this page doesn’t know, with its model', async () => {
+  const saved = { agent: QUILL, model: 'quill-large' }
+  await arrives({ before: BEFORE, now: [computer(SENT)] }, how => {
+    const { computer: own, computers } = getState()
+    const there = workTarget(own, computers, { machine: 'laptop' }).agentIds
+    assert.deepEqual(onComputer(there, saved), saved, how)
+    assert.deepEqual(onComputer([QUILL], saved), saved, how)
+    assert.deepEqual(onComputer(there, { agent: 'claude', model: 'opus' }), { agent: 'claude', model: 'opus' }, how)
+    assert.deepEqual(onComputer(there, { agent: 'codex', model: 'gpt-5' }), { agent: 'claude', model: null }, how)
+    assert.deepEqual(onComputer([], { agent: 'codex', model: null }), { agent: 'codex', model: null }, how)
+  })
+})
+
+test('new work sends the saved model of an agent this page doesn’t know as it is', async () => {
+  for (const now of [[computer(SENT)], [computer(SENT), setting(QUILL)]]) {
+    await arrives({ before: BEFORE, now }, how => {
+      const { computer: own, computers } = getState()
+      const found = workTarget(own, computers)
+      const sent = (pick: { agent: AgentId; model: string | null }) => {
+        const { agent, model } = runModel({ ...found, pick })
+        return sentModel(found, agent, chosenModel(found.target, agent, model))
+      }
+      assert.equal(sent({ agent: QUILL, model: 'quill-large' }), 'quill-large', how)
+      assert.equal(sent({ agent: QUILL, model: null }), null, how)
+      assert.equal(sent({ agent: 'claude', model: 'opus' }), 'opus', how)
+    })
+  }
+})
+
+test('the menu shows the saved model of an agent this page doesn’t know, and the way to set one up when no other is ready', async () => {
+  const names = (saved: string | null) => {
+    const { computer: own, computers } = getState()
+    const { target, agentIds } = workTarget(own, computers)
+    return modelRows(target, QUILL, QUILL, chosenModel(target, QUILL, saved)).map(row => row.label).concat(agentsShown(agentIds, QUILL))
+  }
+  await arrives({ before: BEFORE, now: [computer(SENT)] }, how => {
+    assert.deepEqual(names('quill-large'), ['quill-large', 'claude', QUILL], how)
+    assert.deepEqual(names(null), ['Quill default', 'claude', QUILL], how)
+  })
+  await arrives({ before: BEFORE, now: [setting(QUILL)] }, how => {
+    assert.deepEqual(names('quill-large'), ['quill-large', 'claude', QUILL], how)
+    assert.deepEqual(names(null), ['Another agent’s default', 'claude', QUILL], how)
+  })
+  assert.deepEqual([[], [QUILL], ['claude' as AgentId, QUILL]].map(needsSetup), [true, true, false])
+  assert.deepEqual(agentsShown([], QUILL), [])
+  assert.deepEqual(agentsShown(['claude'], 'codex'), ['claude'])
+})
+
+test('a conversation offers no choice of model for an agent this page doesn’t know', () => {
+  assert.equal(picksModel(['claude', QUILL], QUILL), false)
+  assert.equal(picksModel(['claude', QUILL], 'claude'), true)
+  assert.equal(picksModel(['claude'], 'codex'), false)
 })
 
 test('a run of another agent says that agent’s name while it waits and after', async () => {
