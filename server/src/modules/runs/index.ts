@@ -17,6 +17,7 @@ import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
+import { pickedSince } from './ownChoice.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import {
   alreadyStarted,
@@ -476,6 +477,8 @@ export const runs: Module<RunsHandle> = {
         }, { restart: run.id, unlessMoved: !!input.unlessMoved })
       }
       const sameAgent = !input.agent || input.agent === run.agent
+      const named = !platform.config.router || input.pick || input.agent || input.model !== undefined
+      const since = named ? null : await pickedSince(platform.db, accountId, (await records.get(accountId, 'settings', 'computer'))?.data ?? null, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' })
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
@@ -487,7 +490,7 @@ export const runs: Module<RunsHandle> = {
         quoted: null,
         ask: false,
         kind: kindOf(run),
-        pick: input.pick ?? null,
+        pick: input.pick ?? since,
         byHand: !!input.pick,
         agent: input.agent ?? run.agent,
         model: input.model !== undefined ? input.model : sameAgent ? run.model : null,

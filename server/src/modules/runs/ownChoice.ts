@@ -1,6 +1,7 @@
-import type { AgentId, SourceAnswer, SourcePick } from '../../../../shared/index.ts'
+import type { AgentId, SourceAnswer, SourcePick, WorkKind } from '../../../../shared/index.ts'
 import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
+import { defaultAgent, settingFor } from './setting.ts'
 
 export type TakenPick = SourcePick & { kept?: true }
 
@@ -34,4 +35,26 @@ export async function askedFirst(q: Queryable, who: Person, answer: SourceAnswer
   const { agent, machine, account } = answer.chosen
   const first = await asksFirst(q, who, agent, pick)
   return first ? { chosen: null, waiting: null, refused: { ...first, machine, account } } : answer
+}
+
+type Again = { id: string; sessionId: string; kind: WorkKind; outside: boolean }
+
+async function free(q: Queryable, accountId: AccountId, { id, sessionId }: Again): Promise<boolean> {
+  const { rowCount } = await q.query(
+    `with recursive tries as (
+       select id, repeats, claimed_at from runs_runs where account_id = $1 and id = $2
+       union
+       select r.id, r.repeats, r.claimed_at from tries t join runs_runs r on r.account_id = $1 and r.id = t.repeats
+     )
+     select 1 where not exists (select 1 from tries where claimed_at is not null)
+       and not exists (select 1 from runs_runs where account_id = $1 and session_id = $3 and (source_reason is null or source_reason in ('picked', 'sent_by_hand')))`,
+    [accountId, id, sessionId],
+  )
+  return rowCount === 1
+}
+
+export async function pickedSince(q: Queryable, accountId: AccountId, settings: unknown, run: Again): Promise<TakenPick | null> {
+  const { agent, source, model } = settingFor(run.kind, settings, run.outside)
+  if (!listed(agent)?.byChoice || defaultAgent(settings).agent !== agent || !(await free(q, accountId, run))) return null
+  return source === null ? { agent, model, kept: true } : { agent, source, model, kept: true }
 }
