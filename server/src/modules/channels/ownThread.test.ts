@@ -61,10 +61,11 @@ test('a mail that answers another person’s mail never reaches that person’s 
   const c = await mailing(t)
   await c.started()
   const other = await signIn(c.s, 'binh@example.com')
+  await c.post('b1', 'Soạn thư mời.', { from: 'binh@example.com', subject: 'Thư mời' })
   assert.equal(await arrives(c.s, 'm2', 'Xem kỹ khoản 4 giúp tôi.', { from: 'binh@example.com', answers: idOf('m1') }), 202)
   await settleAll(c.s)
   assert.deepEqual(await c.items(), ['ISS-1'])
-  assert.deepEqual((await c.s.records.list(other.accountId, 'issues')).map(item => item.data?.title), ['Hợp đồng thuê'])
+  assert.deepEqual((await c.s.records.list(other.accountId, 'issues')).map(item => [item.id, item.data?.title]).toSorted(), [['ISS-1', 'Thư mời'], ['ISS-2', 'Hợp đồng thuê']])
   assert.equal((await c.s.records.list<string>(c.accountId, 'activity')).filter(entry => entry.data?.['kind'] === 'comment').length, 0)
 })
 
