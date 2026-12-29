@@ -303,6 +303,46 @@ export const AddMany: Story = {
   },
 }
 
+export const AddManyUnreadableFile: Story = {
+  ...page('/factory/onboarding/feedback', { now }),
+  name: 'Add many, an unreadable file leaves the typed feedback in place',
+  play: async ({ canvasElement }) => {
+    const dialog = await openAdd(canvasElement)
+    await userEvent.click(dialog.getByRole('radio', { name: 'Many' }))
+    const box = dialog.getByRole('textbox', { name: 'Feedback' })
+    const typed = 'Phàn hồi của tôi'
+    await userEvent.type(box, typed)
+    const file = new File(['feedback,from\nPh', new Uint8Array([0xe0]), 'n,An'], 'feedback.csv', { type: 'text/csv' })
+    await expect(dialog.getByRole('button', { name: 'Choose a file' })).toBeVisible()
+    await userEvent.upload(dialog.getByLabelText('Feedback file'), file)
+    await expect(await dialog.findByRole('alert')).toHaveTextContent(/CSV UTF-8/)
+    await expect(box).toHaveAccessibleDescription(/CSV UTF-8/)
+    await expect(box).toHaveValue(typed)
+    await expect(within(dialog.getByRole('list', { name: 'Feedback to add' })).getByText(typed)).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  },
+}
+
+export const AddManyFileOpenError: Story = {
+  ...page('/factory/onboarding/feedback', { now }),
+  name: 'Add many, a file that cannot open leaves the typed feedback in place',
+  play: async ({ canvasElement }) => {
+    const dialog = await openAdd(canvasElement)
+    await userEvent.click(dialog.getByRole('radio', { name: 'Many' }))
+    const box = dialog.getByRole('textbox', { name: 'Feedback' })
+    const typed = 'Phàn hồi của tôi'
+    await userEvent.type(box, typed)
+    const file = new File(['text'], 'feedback.txt', { type: 'text/plain' })
+    file.arrayBuffer = async () => { throw new Error('Mock browser detail') }
+    await userEvent.upload(dialog.getByLabelText('Feedback file'), file)
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('Legan couldn’t open this file. Choose it again.')
+    await expect(box).toHaveAccessibleDescription('Legan couldn’t open this file. Choose it again.')
+    await expect(box).toHaveValue(typed)
+    await expect(screen.queryByText(/Mock browser detail/)).toBeNull()
+    await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
+  },
+}
+
 export const AddRefused: Story = {
   ...page('/factory/onboarding/feedback', { now, beforeEach: unreachable }),
   name: 'Add feedback, Legan can’t be reached',

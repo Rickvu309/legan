@@ -7,6 +7,8 @@ import { AVATAR_COLORS, ColorSwatches, Input, Button, Avatar, Badge, WorkspaceAv
 import { HOME_VIEWS } from '../../shell/sidebarItems.ts'
 import { available, hiddenPath } from '../../lib/available.ts'
 import { shownHost } from '../../lib/mode.ts'
+import { firstNameAfter } from '../../lib/names/index.ts'
+import { nameProblem, slugProblem } from '../../lib/workspaceRules/index.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
 import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
 import { Sessions } from './sessions.tsx'
@@ -37,8 +39,7 @@ export function Account() {
   const uname = me.username ?? username?.[me.id] ?? me.email.split('@')[0]!
 
   const rename = (name: string) => {
-    const parts = name.trim().split(/\s+/)
-    patch('people', me.id, { name: name.trim(), first: parts[parts.length - 1]!, initials: initialsOf(name) })
+    patch('people', me.id, { name: name.trim(), first: firstNameAfter(me, name), initials: initialsOf(name) })
     toast('Name updated')
   }
 
@@ -46,7 +47,7 @@ export function Account() {
     <Page title="Profile">
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Profile picture" control={<>
+          <SettingsRow label="Avatar color" control={<>
             {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
             <button ref={pop.ref} type="button" className="s-avatar-btn" onClick={pop.toggle} aria-expanded={pop.open}>
               <span className="s-avatar-face" aria-hidden="true"><Avatar person={me} size={32} /></span>
@@ -79,6 +80,13 @@ export function Account() {
       </SettingsSection>
 
       <Sessions />
+
+      <SettingsSection>
+        <SettingsCard>
+          <SettingsRow label="Your data" description="Write to us from the address of your account. You can ask us what we store about you, and ask us to correct or delete it."
+            control={<a className="s-learn" href="mailto:support@legan.app">support@legan.app</a>} />
+        </SettingsCard>
+      </SettingsSection>
     </Page>
   )
 }
@@ -91,8 +99,8 @@ export function Notifications() {
     <Page title="Notifications">
       <SettingsSection title="Drafts and agents" description="Choose what reaches you when an agent needs you">
         <SettingsCard>
-          {T('draftReady', 'Draft ready for review', 'A draft is waiting for your approval.')}
-          {T('agentInput', 'Agent needs input', 'An agent stopped to ask you a question.')}
+          {T('draftReady', 'Work finished', 'Legan finished what you asked for.')}
+          {T('agentInput', 'Agent needs you', 'An agent asked a question, couldn’t finish or lost contact with your computer.')}
           {available('localSettings') && T('connectionLost', 'Connection lost', 'A paused draft needs you to sign in again.')}
           {available('localSettings') && T('emailSent', 'Email sent', 'When Gmail accepts an approved message.')}
           {available('conversation') && <SettingsRow label="Notices from Legan" description="Choose what Legan writes to you about, when and where." to="/bot?open=settings"><Val>Bot settings</Val><Go /></SettingsRow>}
@@ -231,14 +239,14 @@ export function Workspace({ openDelete, local = available('localSettings') }: { 
     <Page title="Workspace">
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Logo" description="Recommended size is 256x256px" control={<WorkspaceAvatar size={32} label={ws.initials} color={ws.color} />} />
+          <SettingsRow label="Logo" control={<WorkspaceAvatar size={32} label={ws.initials} color={ws.color} />} />
           <SettingsRow label="Name" control={
-            <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={v => !v ? 'Enter a workspace name' : ''}
+            <TextField value={ws.name} label="Workspace name" normalize={v => v.trim()} validate={nameProblem}
               onCommit={renameWorkspace} />
           } />
           <SettingsRow label="URL" control={
             <TextField value={ws.slug} label="Workspace URL" prefix={`${shownHost()}/`} normalize={v => v.trim().toLowerCase()}
-              validate={v => !/^[a-z0-9-]{3,}$/.test(v) ? 'Use 3 or more lowercase letters, numbers or hyphens' : ''}
+              validate={slugProblem}
               onCommit={moveWorkspace} />
           } />
         </SettingsCard>
