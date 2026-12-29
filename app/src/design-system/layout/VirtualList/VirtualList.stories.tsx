@@ -141,6 +141,12 @@ export const UnevenRows: Story = {
 }
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const atRest = async (scroller: HTMLElement) => {
+  for (let same = 0, height = 0; same < 4; height = scroller.scrollHeight) {
+    await nextFrame()
+    same = scroller.scrollHeight === height ? same + 1 : 0
+  }
+}
 const belowView = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
 
 export const EndRightAfterScroll: Story = {
@@ -149,6 +155,7 @@ export const EndRightAfterScroll: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const scroller = c.getByTestId('scroller')
+    await atRest(scroller)
     scroller.scrollTop = scroller.scrollHeight - 3000
     await nextFrame()
     scroller.scrollTop = scroller.scrollHeight
@@ -164,6 +171,7 @@ export const UpRightAfterEnd: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const scroller = c.getByTestId('scroller')
+    await atRest(scroller)
     scroller.scrollTop = scroller.scrollHeight
     await nextFrame()
     scroller.scrollTop -= 60
