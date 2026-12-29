@@ -79,6 +79,9 @@ const pageSecret = (): string => btoa(String.fromCharCode(...crypto.getRandomVal
 const isLost = (answer: AuthAnswer): boolean => answer.status === 0 || answer.status >= 500
 
 export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fetch(url, init), base = '/api', silentMs = 10_000, pauseMs = 1000 }: AuthApiOptions = {}) {
+  let retry: { proof: string; secret: string } | undefined
+  let latest = 0
+
   async function call(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, signal?: AbortSignal): Promise<AuthAnswer> {
     const init: AuthRequest = { method, headers: { accept: 'application/json', ...headers }, credentials: 'same-origin', cache: 'no-store', ...(signal && { signal }) }
     if (body !== undefined) {
@@ -114,15 +117,26 @@ export function createAuthApi({ fetch: fetchImpl = (url, init) => globalThis.fet
     start: (email: string, goal: { app?: string; next?: string } = {}) => call('POST', '/auth/start', { email, ...goal }),
     openLink: (token: string) => callWithData('POST', '/auth/link', { token }),
     async verify(proof: { token: string } | { email: string; code: string }) {
-      const body = { ...proof, pageSecret: pageSecret() }
-      const send = (signal?: AbortSignal) => callWithData('POST', '/auth/verify', body, {}, signal)
-      const silence = new AbortController()
-      const timer = setTimeout(() => silence.abort(), silentMs)
-      const first = await send(silence.signal)
-      clearTimeout(timer)
+      const attempt = ++latest
+      const identity = JSON.stringify('token' in proof ? [proof.token] : [proof.email, proof.code])
+      const secret = retry?.proof === identity ? retry.secret : pageSecret()
+      retry = undefined
+      const body = { ...proof, pageSecret: secret }
+      const send = async (timeout: number) => {
+        const silence = new AbortController()
+        const timer = setTimeout(() => silence.abort(), timeout)
+        try {
+          return await callWithData('POST', '/auth/verify', body, {}, silence.signal)
+        } finally {
+          clearTimeout(timer)
+        }
+      }
+      const first = await send(silentMs)
       if (!isLost(first)) return first
       await new Promise(resolve => setTimeout(resolve, pauseMs))
-      return send()
+      const second = await send(2 * silentMs)
+      if (attempt === latest && isLost(second)) retry = { proof: identity, secret }
+      return second
     },
     workspace: (details: { name: string; slug?: string }) => callWithData('POST', '/auth/workspace', details),
     factory: () => call('GET', '/factory'),
