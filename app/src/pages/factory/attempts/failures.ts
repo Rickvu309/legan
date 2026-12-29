@@ -69,7 +69,8 @@ export function failureOf(attempt: Attempt): Failure | null {
     hub: (isHubSource(target.account) && target.accountLabel) || 'the hub',
   }
   const about = reason?.startsWith('account_') || reason?.startsWith('agent_') || reason === 'proxy_off' || reason === 'plan_limit' || reason === 'change_holds_key' ? target.accountMachine : target.machine
-  const unknown = { title: UNKNOWN, text: error?.trim() || 'Legan has no reason for it. Build again.', about }
+  const without = reason ? 'Build again.' : error === undefined ? 'Only the person who started it can see why.' : 'Legan has no reason for it. Build again.'
+  const unknown = { title: UNKNOWN, text: error?.trim() || without, about }
   if (state === 'lost') return { ...LOST(names, ''), about, blocks: 'machine_offline' }
   if (!reason) return unknown
   const address = isAddress(target.account) && atAddress(attempt, error?.trim() ?? '')
