@@ -202,3 +202,21 @@ test('an erased workspace leaves only a file name even beside a message with the
     }
   }
 })
+
+test('an entry stored during a stopped erase keeps its text and stays erased through a repeat', async t => {
+  const c = await example(t)
+  const before = await c.put({ workspace: c.gone })
+  let during = ''
+  await assert.rejects(c.erase(async sql => {
+    if (!EMPTIES.test(sql)) return
+    during = await waitFor('the new entry', c.put({ workspace: c.gone }))
+    throw new Error('Stop here')
+  }), /Stop here/)
+  assert.equal(await c.workspaceOf(before), c.gone)
+  assert.equal(await c.workspaceOf(during), 'erased')
+  await c.erase()
+  assert.deepEqual(await c.left(), { rows: {}, rawMails: 0 })
+  assert.equal(await c.workspaceOf(before), 'erased')
+  const saved = await c.db.query('select workspace_id, text from bot_entries where id = $1', [during])
+  assert.deepEqual(saved.rows, [{ workspace_id: 'erased', text: 'Words' }])
+})
