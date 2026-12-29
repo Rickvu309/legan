@@ -1,0 +1,29 @@
+name: scratch-storage
+on:
+  push:
+    branches: [remote/storage-story-try]
+permissions:
+  contents: read
+env:
+  PLAYWRIGHT: 1.65.0
+jobs:
+  again:
+    name: storage (${{ matrix.n }})
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: ./.github/actions/setup-app
+        with:
+          browser: 'true'
+          cache-scope: none
+          playwright-version: ${{ env.PLAYWRIGHT }}
+      - run: |
+          end=$((SECONDS + 330)); mkdir out
+          for w in 1 2 3 4; do ( n=0; while [ $SECONDS -lt $end ]; do n=$((n + 1)); node --test ci/verify/core/story-storage.ui-test.mjs > out/$w-$n.txt 2>&1; done ) & done; wait
+          echo "RUNS $(ls out | wc -l) FAILED $(grep -lE '^ℹ fail [1-9]' out/* | wc -l)"
+          for f in $(grep -lE '^ℹ fail [1-9]' out/* | head -12); do echo "FILE $f"; sed -n '/failing tests/,$p' $f | cut -c1-400 | head -45; done
