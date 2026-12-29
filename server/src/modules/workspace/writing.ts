@@ -141,7 +141,7 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
   const held = answered.flatMap((outcome, at) => {
     const { record } = outcome
     const isJustDeleted = record?.deleted && outcome.status === 'applied' && results[at]!.status === 'applied'
-    return record && record.collection !== DOCUMENTS && !isOwn(record, reader.person) && !isJustDeleted ? [{ at, record }] : []
+    return record && record.collection !== DOCUMENTS && !isOwn(record, reader.person, 'read') && !isJustDeleted ? [{ at, record }] : []
   })
   const lastData = await lastDataOf(tx, reader, held.flatMap(({ record }) => (record.deleted ? [record] : [])))
   const judged = held.map(one => ({ ...one, data: one.record.deleted ? lastData.get(keyOf(one.record)) ?? null : one.record.data })).filter(one => one.data)
