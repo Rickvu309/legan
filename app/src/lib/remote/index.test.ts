@@ -577,41 +577,46 @@ test('from the first request on, the page tells the server which agents it knows
   assert.deepEqual([...new Set(heard.map(([url]) => url))].sort(), ['/api/auth/session', '/api/machines', '/api/sync/mutations', '/api/sync/snapshot'])
   assert.deepEqual([...new Set(heard.map(([, agents]) => agents))], ['claude,codex,grok'])
   assert.deepEqual(uploads.slice(before).map(xhr => xhr.headers['x-legan-agents']), ['claude,codex,grok'])
-  assert.match(server.sources[0]!.url, /^\/api\/sync\/stream\?after=0&agents=claude%2Ccodex%2Cgrok&account=acct_1$/)
+  assert.match(server.sources[0]!.url, /^\/api\/sync\/stream\?after=0&closed=&agents=claude%2Ccodex%2Cgrok&account=acct_1$/)
 })
 
 const COPY = { seq: 7, records: [], numbers: {} }
 
-async function opensWith(kept: object, rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, ...kept }], ['acct_1', { ...COPY, ...kept }]]), { fails = 0, seq = 7, meanwhile }: { fails?: number; seq?: number; meanwhile?: () => void } = {}) {
+async function opensWith(kept: object, rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, ...kept }], ['acct_1', { ...COPY, ...kept }]]), { fails = 0, seq = 7, closed = [], meanwhile }: { fails?: number; seq?: number; closed?: string[]; meanwhile?: () => void } = {}) {
   fresh()
   const server = backend()
-  const listeners: ((event: { data: string }) => void)[] = []
+  const listeners: [string, (event: { data: string }) => void][] = []
+  const serves = { closed }
   const written = Promise.withResolvers<void>()
   if (!meanwhile) written.resolve()
   class Live extends server.EventSource! {
     override addEventListener(name: string, listener: (event: { data: string }) => void) {
-      if (name === 'change') listeners.push(listener)
+      listeners.push([name, listener])
     }
   }
   const asked: (string | null)[][] = []
+  const named: (string | null)[] = []
   const seen: { live: number; projects: string[] }[] = []
   const page = clientOf(await startRemote({
     fetch: async (url: string, init: RequestInit = {}) => {
       if (url.endsWith('/auth/session')) await written.promise
       if (!url.endsWith('/sync/snapshot')) return server.fetch(url, init)
       const headers = new Headers(init.headers)
-      const same = headers.get('if-none-match') === `W/"${seq}"` && headers.get('x-legan-copy-agents') === headers.get('x-legan-agents')
+      const same = headers.get('if-none-match') === `W/"${seq}"` && headers.get('x-legan-copy-agents') === headers.get('x-legan-agents') && (headers.get('x-legan-copy-closed') ?? '') === serves.closed.join()
+      named.push(headers.get('x-legan-copy-closed'))
       asked.push([headers.get('if-none-match'), headers.get('x-legan-copy-agents')])
       seen.push({ live: server.sources.length, projects: getState().projects.map(({ id }) => id).filter(id => id === 'p-old-copy') })
       if (asked.length <= fails) throw new Error('offline')
       meanwhile?.()
       written.resolve()
-      return same ? response(304) : response(200, COPY)
+      return same ? response(304) : response(200, { ...COPY, seq, ...(serves.closed.length && { closed: serves.closed }) })
     },
     EventSource: Live, indexedDB: memoryDatabase(rows), leave: () => {},
   }))
-  const changes = (change: object) => { for (const listener of listeners) listener({ data: JSON.stringify(change) }) }
-  return { asked, seen, rows, server, page, changes }
+  const says = (event: string, data: object = {}) => { for (const [name, listener] of [...listeners]) if (name === event) listener({ data: JSON.stringify(data) }) }
+  const changes = (change: object) => says('change', change)
+  const streams = () => server.sources.map(({ url }) => new URL(url, 'https://legan.test').searchParams.get('closed'))
+  return { asked, named, seen, rows, server, serves, page, changes, says, streams }
 }
 
 test('a normal start asks with the number of its copy and the agents it was made with, and loads nothing again', async () => {
@@ -659,6 +664,62 @@ test('a tab from before the update that writes its copy while a new page starts 
   await becomes(() => (rows.get('acct_1') as { agents?: string }).agents, 'claude,codex,grok')
   page.stop()
   assert.deepEqual(asked, [['W/"7"', 'claude,codex,grok'], [null, null]])
+})
+
+const closedIn = (rows: Stored) => ['\u0000last', 'acct_1'].map(key => (rows.get(key) as { closed?: string[] } | undefined)?.closed)
+
+test('a copy with no closed agents, or from a page that kept no such list, names none and starts normally', async () => {
+  for (const kept of [{ agents: 'claude,codex,grok' }, { agents: 'claude,codex,grok', closed: [] }]) {
+    const { asked, named, page, streams } = await opensWith(kept)
+    await becomes(streams, [''])
+    page.stop()
+    assert.deepEqual([asked, named], [[['W/"7"', 'claude,codex,grok']], [null]])
+  }
+})
+
+test('the closed agents an answer names are kept with the copy, and the next start names them and loads nothing again', async () => {
+  const { rows, page, streams, changes } = await opensWith({}, undefined, { closed: ['claude', 'codex'] })
+  await becomes(streams, ['claude,codex'])
+  await becomes(() => closedIn(rows), [['claude', 'codex'], ['claude', 'codex']])
+  changes({ seq: 8, collection: 'projects', id: 'p-live', op: 'put', data: { id: 'p-live', name: 'Live' }, rev: 1, deleted: false })
+  await becomes(() => (rows.get('\u0000last') as { seq: number }).seq, 8)
+  assert.deepEqual(closedIn(rows), [['claude', 'codex'], ['claude', 'codex']])
+  page.stop()
+  const next = await opensWith({}, rows, { seq: 8, closed: ['claude', 'codex'] })
+  await becomes(next.streams, ['claude,codex'])
+  next.page.stop()
+  assert.deepEqual([next.asked, next.named], [[['W/"8"', 'claude,codex,grok']], ['claude,codex']])
+})
+
+test('an answer with other closed agents replaces the list together with the copy', async () => {
+  for (const [before, now] of [[['codex'], []], [[], ['codex']], [['claude'], ['codex']]] as [string[], string[]][]) {
+    const { rows, named, page, streams } = await opensWith({ agents: 'claude,codex,grok', closed: before, records: [{ collection: 'projects', id: 'p-old-copy', data: { id: 'p-old-copy', name: 'Old copy' }, rev: 1, deleted: false }] }, undefined, { closed: now })
+    await becomes(streams, [now.join()])
+    await becomes(() => (rows.get('acct_1') as { records: { id: string }[] }).records.some(({ id }) => id === 'p-old-copy'), false)
+    page.stop()
+    assert.deepEqual(named, [before.join() || null])
+    assert.deepEqual(closedIn(rows).map(list => list ?? []), [now, now])
+  }
+})
+
+test('when the live stream asks for a new load, the list and the copy are replaced together', async () => {
+  const { asked, named, rows, page, serves, says, streams } = await opensWith({ agents: 'claude,codex,grok', closed: ['codex'] }, undefined, { closed: ['codex'] })
+  await becomes(streams, ['codex'])
+  serves.closed = []
+  says('resync')
+  await becomes(streams, ['codex', ''])
+  await becomes(() => closedIn(rows).map(list => list ?? []), [[], []])
+  await becomes(() => [asked, named, streams()], [[['W/"7"', 'claude,codex,grok'], [null, null]], ['codex', null], ['codex', '']], { stays: 1000 })
+  page.stop()
+})
+
+test('an early answer that nothing changed counts only for a copy with the same closed agents', async () => {
+  const rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, agents: 'claude,codex,grok' }], ['acct_1', { ...COPY, agents: 'claude,codex,grok', closed: ['codex'] }]])
+  const { named, page, streams } = await opensWith({}, rows)
+  await becomes(streams, [''])
+  await becomes(() => closedIn(rows).map(list => list ?? []), [[], []])
+  page.stop()
+  assert.deepEqual(named, [null, 'codex'])
 })
 
 test('when the first load fails, a copy made with another list of agents is neither shown nor followed live', async () => {
