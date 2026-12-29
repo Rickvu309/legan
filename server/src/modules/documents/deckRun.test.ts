@@ -6,7 +6,7 @@ import { secondIn } from '../../platform/testing/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
-import { deckIdOf, divider, ended, issue, s, setup, SHUT, titlesOf, toolsOf, twoSlides, upload, writeAll, type Tools } from './testing/deckRuns.ts'
+import { deckIdOf, divider, ended, endedBeforeTake, issue, s, setup, SHUT, titlesOf, toolsOf, twoSlides, upload, writeAll, type Tools } from './testing/deckRuns.ts'
 
 const CODEX_SOURCE = `codex/mark/${'e'.repeat(64)}`
 
@@ -363,63 +363,113 @@ test('slides that an issue gets while work on it waits are not opened by that wo
 })
 
 const GONE = { op: 'delete' }
+const PRIVATE_SOURCE = 'Its document comes from an issue that became private before the work started. Share that issue with Legan, then try again.'
+const DELETED_SOURCE = 'Its document comes from an issue that was deleted, so Legan can’t work on it.'
 
-for (const [how, what, id, changes] of [
-  ['a change', 'stays open', 'PAY-open', []],
-  ['a change', 'becomes private', 'PAY-shut', [SHUT]],
-  ['a change', 'becomes private and is deleted', 'PAY-gone', [SHUT, GONE]],
-  ['a change asked on their own page', 'becomes private', 'PAY-own', [SHUT]],
-  ['“Start again” on a change', 'becomes private', 'PAY-again', [SHUT]],
-  ['“Try again” on a change', 'becomes private and is deleted', 'PAY-retry', [SHUT, GONE]],
-] as const) test(`${how} to slides that waits for a computer lands in those slides when their issue ${what} meanwhile`, async () => {
-  const deck = await twoSlides(`ses-first-${id}`)
-  const [, second] = await titlesOf(deck)
+for (const [how, what, key, changes, request] of [
+  ['a change', 'stays open', 'PAY-open', [], 'issue'],
+  ['a change', 'becomes private', 'PAY-shut', [SHUT], 'issue'],
+  ['a change', 'becomes private and is deleted', 'PAY-gone', [SHUT, GONE], 'issue'],
+  ['a change asked on their own page', 'becomes private', 'PAY-own', [SHUT], 'page'],
+  ['a change sent by “Start again”', 'becomes private', 'PAY-again', [SHUT], 'done'],
+  ['a change sent by “Try again”', 'becomes private and is deleted', 'PAY-retry', [SHUT, GONE], 'failed'],
+] as const) for (const waiting of [true, false]) {
+  const own = request === 'page'
+  if (!waiting && (own || !changes.length)) continue
+  const ends = waiting && !own && changes.length > 0
+  const id = waiting ? key : `${key}-running`
+  test(`${how} to slides ${ends ? 'ends' : 'lands in those slides'} when their issue ${what} while the work ${waiting ? 'waits' : 'runs'}`, async () => {
+    const deck = await twoSlides(`ses-first-${id}`)
+    const before = await titlesOf(deck)
+    await writeAll(
+      { op: 'put', collection: 'issues', id, data: { title: 'Salary' } },
+      { op: 'put', collection: 'issues', id: `OPEN-${id}`, data: { title: 'Lunch', document: deck } },
+      { op: 'patch', collection: 'documents', id: deck, data: { issue: id } },
+    )
+    let run = await s.start('Change the slides', { sessionId: `ses-${id}`, ...(own ? { documentId: deck } : { issueId: `OPEN-${id}` }) })
+    if (request === 'done' || request === 'failed') {
+      await s.report(await s.claim(), request === 'done' ? { type: 'done', text: 'Done.', files: [] } : { type: 'failed', error: 'It broke.' })
+      run = await s.again(run.id)
+    }
+    const running = waiting ? null : await s.claim()
+    for (const change of changes) await writeAll({ collection: 'issues', id, ...change })
+    if (ends) {
+      await endedBeforeTake(run, changes.length === 2 ? DELETED_SOURCE : PRIVATE_SOURCE)
+      await writeAll({ op: 'put', collection: 'issues', id, data: { title: 'Salary' } })
+      assert.deepEqual(await s.poll(), [])
+      assert.deepEqual(await titlesOf(deck), before)
+      assert.equal(await s.documentOf(run.id), undefined)
+      return
+    }
+    const spec = running ?? await s.claim()
+    assert.equal(spec.id, run.id)
+    await s.title(toolsOf(spec), 'Ten')
+    await s.finish(spec)
+    assert.deepEqual(await titlesOf(deck), ['Ten', before[1]])
+    assert.equal(await s.documentOf(run.id), undefined)
+  })
+}
+
+for (const waiting of [true, false]) test(waiting ? 'making slides ends when the issue behind the selected text becomes private before work starts' : 'slides made while the issue behind the text becomes private stay private with it', async () => {
+  const id = waiting ? 'text' : 'running-text'
   await writeAll(
-    { op: 'put', collection: 'issues', id, data: { title: 'Salary' } },
-    { op: 'put', collection: 'issues', id: `OPEN-${id}`, data: { title: 'Lunch', document: deck } },
-    { op: 'patch', collection: 'documents', id: deck, data: { issue: id } },
+    { op: 'put', collection: 'issues', id: `PAY-${id}`, data: { title: 'Salary' } },
+    { op: 'put', collection: 'documents', id: `doc-${id}`, data: { title: 'Pay list', issue: `PAY-${id}`, body: [{ id: 'x', type: 'p', text: 'Nine.' }] } },
+    { op: 'put', collection: 'issues', id: `OPEN-${id}`, data: { title: 'Lunch', document: `doc-${id}` } },
   )
-  let run = await s.start('Change the slides', { sessionId: `ses-${id}`, ...(how.endsWith('page') ? { documentId: deck } : { issueId: `OPEN-${id}` }) })
-  if (how.startsWith('“')) {
-    await s.report(await s.claim(), how.startsWith('“Start') ? { type: 'done', text: 'Done.', files: [] } : { type: 'failed', error: 'It broke.' })
-    run = await s.again(run.id)
+  const before = (await s.records.get(s.browser.accountId, 'documents', `doc-${id}`))?.data
+  const run = await s.start('Make slides of it', { sessionId: `ses-${id}`, issueId: `OPEN-${id}` })
+  const running = waiting ? null : await s.claim()
+  await writeAll({ collection: 'issues', id: `PAY-${id}`, ...SHUT })
+  if (!running) {
+    await endedBeforeTake(run, PRIVATE_SOURCE)
+    await writeAll({ collection: 'issues', id: `PAY-${id}`, op: 'patch', data: { importedPrivate: false } })
+    assert.deepEqual(await s.poll(), [])
+    assert.equal(await s.documentOf(run.id), undefined)
+    assert.deepEqual((await s.records.get(s.browser.accountId, 'documents', `doc-${id}`))?.data, before)
+    return
   }
-  for (const change of changes) await writeAll({ collection: 'issues', id, ...change })
-  const spec = await s.claim()
-  assert.equal(spec.id, run.id)
-  await s.title(toolsOf(spec), 'Ten')
-  await s.finish(spec)
-  assert.deepEqual(await titlesOf(deck), ['Ten', second])
-  assert.equal(await s.documentOf(run.id), undefined)
-})
-
-test('slides asked for beside a text are made on their own when the issue of that text becomes private meanwhile', async () => {
-  await writeAll(
-    { op: 'put', collection: 'issues', id: 'PAY-text', data: { title: 'Salary' } },
-    { op: 'put', collection: 'documents', id: 'doc-text', data: { title: 'Pay list', issue: 'PAY-text', body: [{ id: 'x', type: 'p', text: 'Nine.' }] } },
-    { op: 'put', collection: 'issues', id: 'OPEN-text', data: { title: 'Lunch', document: 'doc-text' } },
-  )
-  const run = await s.start('Make slides of it', { sessionId: 'ses-text', issueId: 'OPEN-text' })
-  await writeAll({ collection: 'issues', id: 'PAY-text', ...SHUT })
-  const spec = await s.claim()
+  const spec = running
   await s.title(toolsOf(spec), 'Ten')
   await s.finish(spec)
   assert.deepEqual(await titlesOf(`deck-${run.id}`), ['Ten'])
-  assert.deepEqual([...(await s.records.closedDocuments(s.browser.accountId, [`deck-${run.id}`, 'doc-text'])).keys()].toSorted(), [`deck-${run.id}`, 'doc-text'].toSorted())
-  assert.match(JSON.stringify((await s.records.get(s.browser.accountId, 'documents', 'doc-text'))?.data), /Nine\./)
+  assert.deepEqual([...(await s.records.closedDocuments(s.browser.accountId, [`deck-${run.id}`, `doc-${id}`])).keys()].toSorted(), [`deck-${run.id}`, `doc-${id}`].toSorted())
+  assert.match(JSON.stringify((await s.records.get(s.browser.accountId, 'documents', `doc-${id}`))?.data), /Nine\./)
 })
 
-test('slides that work could not be handed are never replaced by what it began itself', async () => {
-  const deck = await twoSlides('ses-first-back')
+for (const [when, title] of [
+  ['before', 'slides requested while a deck is gone become a separate deck when it returns'],
+  ['waiting', 'restoring a deck leaves the change that ended while waiting and the slides as they were'],
+  ['running', 'a change to slides lands when the same deck is put back during the work'],
+] as const) test(title, async () => {
+  const deck = await twoSlides(`ses-first-back-${when}`)
   const before = await titlesOf(deck)
   const kept = (await s.records.get(s.browser.accountId, 'documents', deck))?.data
-  await writeAll({ op: 'put', collection: 'issues', id: 'BACK-1', data: { title: 'Lunch', document: deck } })
-  const run = await s.start('Change the slides', { sessionId: 'ses-away', issueId: 'BACK-1' })
-  await writeAll({ op: 'delete', collection: 'documents', id: deck })
+  const issueId = `BACK-${when}`
+  await writeAll({ op: 'put', collection: 'issues', id: issueId, data: { title: 'Lunch', document: deck } })
+  const remove = () => writeAll({ op: 'delete', collection: 'documents', id: deck })
+  const restore = () => writeAll({ op: 'put', collection: 'documents', id: deck, data: kept })
+  if (when === 'before') await remove()
+  const run = await s.start('Change the slides', { sessionId: `ses-away-${when}`, issueId })
+  if (when === 'waiting') {
+    await remove()
+    await endedBeforeTake(run, 'Its document was deleted before the work started. Restore it, then send the work again.')
+    await restore()
+    assert.deepEqual(await s.poll(), [])
+    assert.deepEqual(await titlesOf(deck), before)
+    assert.equal(await s.documentOf(run.id), undefined)
+    return
+  }
   const spec = await s.claim()
+  if (when === 'running') await remove()
   await s.title(toolsOf(spec), 'Ten')
-  await writeAll({ op: 'put', collection: 'documents', id: deck, data: kept })
+  await restore()
   await s.finish(spec)
+  if (when === 'running') {
+    assert.deepEqual(await titlesOf(deck), ['Ten', before[1]])
+    assert.equal(await s.documentOf(run.id), undefined)
+    return
+  }
   assert.deepEqual(await titlesOf(deck), before)
   assert.deepEqual(await titlesOf(`deck-${run.id}`), ['Ten'])
 })

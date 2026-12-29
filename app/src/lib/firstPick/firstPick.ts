@@ -1,6 +1,7 @@
 import { confirmDialog } from '../../design-system/index.ts'
 import type { HubPlace } from '../hubs/hubs.ts'
 import { getState } from '../store.ts'
+import { newAgent, type Choice } from './newAgent.ts'
 
 const KEY = 'legan.hubs.agreed'
 const MOST = 50
@@ -33,7 +34,9 @@ function agreed(source: string): boolean {
     || !!agentRuns?.some(run => run.choice?.source === source)
 }
 
-export function beforePick(hub: Pick<HubPlace, 'source' | 'label' | 'guest'> | null | undefined, pick: () => void): void {
+export function beforePick(hub: Pick<HubPlace, 'source' | 'label' | 'guest'> | null | undefined, pick: () => void, choice?: Choice): void {
+  const agent = !hub && choice ? newAgent(getState(), choice) : null
+  if (agent) return void confirmDialog(agent).then(yes => { if (yes) pick() })
   if (!hub?.guest || agreed(hub.source)) return pick()
   void confirmDialog({ title: `Use ${hub.label}?`, body: TRUST, confirm: 'Use this hub' }).then(yes => {
     if (!yes) return

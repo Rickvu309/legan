@@ -14,9 +14,9 @@ import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { conversationFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
-import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
+import { askedZone, ownZone, readsOf, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
-import { isAboutStopped, isQuestion } from './asking.ts'
+import { isAboutStopped, isQuestion, restartOf } from './asking.ts'
 import { createWording, shownBy } from './documentIds.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
 import { exportRoute } from './exporting.ts'
@@ -73,6 +73,7 @@ export type BotHandle = {
   areReadable(accountId: AccountId, documents: readonly string[]): Promise<boolean>
   endsItsSend: typeof endsItsSend
   documentsForWork: ReturnType<typeof createSteps>['documentsForWork']
+  repliedRun(accountId: AccountId, key: string, byMail: string | null): Promise<string | null>
   agreedTitle(tx: Queryable | undefined, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null>
 }
 
@@ -223,6 +224,7 @@ export const bot: Module<BotHandle> = {
       endsItsSend,
       areReadable: async (accountId, ids) => !ids.length || (await readableDocuments({ records, documents: written }, db, accountId, ids, { fields: ['title'] })).length === ids.length,
       documentsForWork: steps.documentsForWork,
+      repliedRun: async (accountId, key, byMail) => (await readsOf(db, accountId)).on ? byMail ?? (await restartOf({ db, work }, accountId, key))?.id ?? null : null,
       agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),
       routes(app) {
         tools.routes(app)

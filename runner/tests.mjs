@@ -1,4 +1,3 @@
-import { basename, join } from 'node:path'
 import { AGENTS } from './agents.mjs'
 import { builtHere } from './git.mjs'
 import { claimFolder, removeTree } from './place.mjs'
@@ -75,7 +74,7 @@ async function startedItself(command, place, context) {
   const [word] = command.replace(SET_FIRST, '').split(' ')
   if (!PLAIN_WORDS.test(command) || /["']/.test(word)) return false
   const found = word.includes('/') ? `test -f ${word} && test -x ${word}` : `command -v ${word}`
-  const { status } = await commandRun(found, join(place.dir, 'out/found.log'), place, false, context, context.checkMs)
+  const { status } = await commandRun(found, null, place, false, context, context.checkMs)
   return status === 'passed'
 }
 
@@ -101,12 +100,12 @@ async function ranOne({ command }, n, commit, place, packages, context, deadline
     return nothing(`Legan couldn’t prepare a fresh copy for this command. ${error.message}`)
   }
   const timeout = Math.min(checkMs, Math.max(1000, Math.ceil(deadline - performance.now())))
-  const log = join(place.dir, `out/test-${n}.log`)
-  const ran = await commandRun(command, log, place, false, context, timeout)
+  let output
+  const ran = await commandRun(command, text => { output = new Blob([text]) }, place, false, context, timeout)
   signal.throwIfAborted()
   const blocked = await whyBlocked(ran, { command, timeout }, place, context)
   signal.throwIfAborted()
-  const kept = ran.unsaved ? null : (await send(basename(log), log)).fileId
+  const kept = ran.unsaved ? null : (await send(`test-${n}.log`, output)).fileId
   const why = blocked ?? (ran.unsaved ? notSaved(ran.unsaved) : null)
   return { exitCode: ran.exitCode, durationMs: ran.durationMs, log: kept, blocked: why && shortened(why, secrets) }
 }

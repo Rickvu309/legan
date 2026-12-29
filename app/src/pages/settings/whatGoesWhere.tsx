@@ -37,7 +37,7 @@ function KindRow({ row, computer, accounts }: { row: WorkRow; computer: ThisComp
   }
   const choose = (value: string) => {
     const next = accounts.find(one => one.source === value)
-    beforePick(next?.hub, () => save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent]) : null))
+    beforePick(next?.hub, () => save(next ? settingOf(next, next.ownModel ? null : computer.models?.[next.agent]) : null), next)
   }
   return (
     <SettingsRow className="pc-goes" data-part={`work:${row.kind}`} label={row.label} description={line && time(line)}>

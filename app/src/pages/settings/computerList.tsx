@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
 import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
-import type { AgentId, Computer } from '../../../../shared/index.ts'
+import { agentIssue } from '../../lib/agent/fixes.ts'
+import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
 import { readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
+import { useStore } from '../../lib/store.ts'
 import { useDates } from './dates.ts'
-import { NOT_WINDOWS, ON_WINDOWS, agentsShown, isWindows, notTakenWords, problemWords } from './computerFacts.ts'
+import { NOT_WINDOWS, ON_WINDOWS, agentsShown, firstShowing, folderWords, isWindows, notHereYet, notTakenWords, unreadyState, unusedSignIn } from './computerFacts.ts'
 import './computer.css'
 
 const COPIED_FOR = 1500
@@ -55,31 +57,24 @@ export function CopyChip({ text }: { text: string }) {
   )
 }
 
-const holdsMore = (name: string, whose: string, what: string) => `${name} on that computer is set to your home folder, or to another folder that holds more than ${whose} own files. Legan can’t close it to the work it starts, so it starts ${what} there.`
-const WRONG_FOLDER: Record<string, (id: AgentId) => string> = {
-  own_folder: id => holdsMore(id === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME', `${AGENTS[id].label}’s`, `none with ${AGENTS[id].label}`),
-  legan_folder: () => holdsMore('LEGAN_HOME', 'Legan’s', 'no work'),
-  system_folder: () => 'A folder setting on that computer (CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME) is set to a system folder, or to a folder that holds one. Legan can’t close it to the work it starts, so it starts no work there.',
-  codex_folder: () => 'Legan’s own folder on that computer is in a system folder that Codex can always read, so Legan starts no work with Codex there.',
-}
-const NEW_FOLDER = 'to a new folder in a terminal on that computer, then run a fresh command from Add computer in the same terminal. After that, remove the old computer here.'
-const THEN: Record<string, string> = {
-  own_folder: 'Set it to a folder of its own, then restart Legan on that computer.',
-  legan_folder: `Set it ${NEW_FOLDER}`,
-  system_folder: `If it is CLAUDE_CONFIG_DIR or CODEX_HOME, set it to a folder of its own, then restart Legan on that computer. If it is LEGAN_HOME, set it ${NEW_FOLDER}`,
-  codex_folder: `Use Claude Code, or give Legan a folder outside the system folders: set LEGAN_HOME ${NEW_FOLDER}`,
-}
+const oldestFor = (id: AgentId, os: string | undefined) => agentIssue({ os: os ?? null, agents: { [id]: { version: null, state: 'outdated' } } }, id)!.needs
+const run = (command: string) => <span className="pc-run"><CopyChip text={command} /></span>
 
-export function readiness(computer: Partial<Pick<Computer, 'agents'>>, id: AgentId, through?: Account): Readiness {
-  const { label, signIn, installUrl, install } = AGENTS[id]
+export function readiness(computer: Partial<Pick<Computer, 'agents' | 'os' | 'status'>>, id: AgentId, through?: Account, unused?: ReturnType<typeof unusedSignIn>): Readiness {
+  const { label, signIn, installUrl, install, update } = AGENTS[id]
   const agent = computer.agents?.find(a => a.id === id)
-  if (!agent) return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
+  if (notHereYet(computer, id)) return { ok: false, text: `Legan doesn’t work with ${label} on Windows yet.` }
+  if ((!agent || agent.problem === 'missing') && !installUrl) return { ok: false, missing: true, text: <>{label} is not installed. To install it, run on that computer: {run(install)}</> }
+  if (!agent || agent.problem === 'missing') return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
   if (agent.problem && through?.own) return { ok: true, text: `${label} can use ${through.own.name}, and needs no sign-in for it.` }
   if (agent.problem === 'signed_out') return { ok: false, text: <>{label} is not signed in. On that computer, run: <CopyChip text={signIn} /></> }
-  if (agent.problem === 'outdated') return { ok: false, text: <>{label} needs an update. On that computer, run: <span className="pc-run"><CopyChip text={install + '@latest'} /></span></> }
+  if (agent.problem === 'outdated') return { ok: false, text: <>{installUrl ? `${label} needs an update.` : `${label} ${agent.version} is too old. Legan needs ${oldestFor(id, computer.os)} or newer.`} On that computer, run: {run(update)}</> }
+  if (agent.problem === 'unchecked') return { ok: false, text: `Legan couldn’t check the sign-in of ${label}.${computer.status === 'offline' ? '' : ' It will look again.'}` }
   if (agent.problem === 'sandbox') return { ok: false, text: `${label} can’t start its safety sandbox on that computer.` }
-  if (agent.problem && Object.hasOwn(WRONG_FOLDER, agent.problem)) return { ok: false, text: `${WRONG_FOLDER[agent.problem]!(id)} ${THEN[agent.problem]}` }
+  const folder = agent.problem && folderWords(id, agent.problem)
+  if (folder) return { ok: false, text: folder }
   if (agent.problem) return { ok: false, text: `${label} isn’t ready on that computer.` }
+  if (unused && !through) return { ok: false, text: unused.why }
   return { ok: true, text: `${label} is ready.` }
 }
 
@@ -95,18 +90,22 @@ export function DetailSection({ computer, ...props }: DetailProps & Omit<Compone
   return <SettingsSection {...props} className="s-section" actions={old ? <time className="pc-asof" dateTime={old} title={d.full(old)}>As of {d.when(old)}</time> : undefined} />
 }
 
+const NONE: readonly AgentAccount[] = []
+const useSignIns = () => useStore(s => s.agentAccounts) ?? NONE
+
 function Agents({ computer }: { computer: Listed }) {
   const accounts = useAccounts()
+  const signIns = useSignIns()
   if (!computer.lastSeenAt) return (
     <div className="pc-agents">
       <div className="pc-agent"><span className="pc-mark"><Spinner size="sm" label="Checking" /></span><span>Checking {agentsShown({}).map(id => AGENTS[id].label).join(' and ')} on that computer…</span></div>
     </div>
   )
   const notTaken = notTakenWords(computer)
-  const lines = agentsShown(computer).map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0])])
+  const lines = agentsShown(computer).map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0], unusedSignIn(computer, id, signIns))])
   return (
     <ul className="pc-agents">
-      {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : 'pending'} /></span><span>{line.text}</span></li>)}
+      {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : unreadyState(computer, id, unusedSignIn(computer, id, signIns)).tone} /></span><span>{line.text}</span></li>)}
       {lines.some(([, line]) => line.missing) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>This updates by itself once it’s installed.</span></li>}
       {isWindows(computer) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>{ON_WINDOWS}. {NOT_WINDOWS}</span></li>}
       {computer.updateAvailable && (
@@ -148,23 +147,25 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
   )
 }
 
-function agentLine(computers: Listed[], id: AgentId, accounts: readonly Account[]): { tone: Tone; state: string; note: ReactNode } {
+function agentLine(computers: Listed[], id: AgentId, accounts: readonly Account[], signIns: readonly AgentAccount[]): { tone: Tone; state: string; note: ReactNode } {
   if (!computers.length) return { tone: 'neutral', state: 'No computer', note: 'Add a computer that has it.' }
   const reported = computers.filter(c => c.lastSeenAt)
   if (!reported.length) return { tone: 'neutral', state: 'Not checked yet', note: 'Legan checks when a computer comes online.' }
-  const ready = reported.filter(c => readiness(c, id, readyWithoutSignIn(accounts, { machine: c.id, agent: id })[0]).ok)
+  const ready = reported.filter(c => readiness(c, id, readyWithoutSignIn(accounts, { machine: c.id, agent: id })[0], unusedSignIn(c, id, signIns)).ok)
   if (ready.length) return { tone: 'review', state: 'Ready', note: `On ${ready.map(c => c.name).join(', ')}` }
-  const first = reported[0]!
-  const problem = first.agents?.find(a => a.id === id)?.problem ?? 'missing'
-  return { tone: 'pending', state: problemWords(problem), note: reported.length > 1 ? <>{readiness(first, id).text} ({first.name})</> : readiness(first, id).text }
+  const first = firstShowing(reported, id) ?? reported[0]!
+  const unused = unusedSignIn(first, id, signIns)
+  const { text } = readiness(first, id, undefined, unused)
+  return { ...unreadyState(first, id, unused), note: reported.length > 1 ? <>{text} ({first.name})</> : text }
 }
 
 export function AgentList({ computers = [] }: { computers?: Listed[] }) {
   const accounts = useAccounts()
+  const signIns = useSignIns()
   return (
     <SettingsCard flush className="pc-list">
       {AGENT_IDS.filter(id => computers.some(computer => agentsShown(computer).includes(id)) || (!computers.length && agentsShown({}).includes(id))).map(id => {
-        const line = agentLine(computers, id, accounts)
+        const line = agentLine(computers, id, accounts, signIns)
         return (
           <SettingsRow key={id} className="pc-device" icon={<Icon name="bot" size={16} />} label={AGENTS[id].label} description={line.note}>
             <State tone={line.tone}>{line.state}</State>

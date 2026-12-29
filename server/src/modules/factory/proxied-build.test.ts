@@ -288,8 +288,13 @@ test('a proxy that is off, or a computer that vanishes, fails with its own reaso
   await assert.rejects(s.build('Fix the sum.'), { code: 'cannot_start', message: /Run \S*legan proxy on there/ })
 })
 
-test('a computer without Claude Code tries the checks of its repository on the newest commit, and the result is kept', POSIX, async t => {
+test('a computer without Claude Code tries the checks on the newest commit of the remote’s default branch, and the result is kept with both', POSIX, async t => {
   const s = await setup(t)
+  const env = { HOME: s.laptop.root }
+  git(s.folder, env, 'switch', '-qc', 'own-work')
+  git(s.folder, env, 'commit', '-q', '--allow-empty', '-m', 'Second')
+  git(s.folder, env, 'push', '-q', 'origin', 'own-work:release/next')
+  git(`${s.folder}.git`, env, 'symbolic-ref', 'HEAD', 'refs/heads/release/next')
   const pressed = await s.app.request('/api/factory/checks', { method: 'POST', headers: { ...s.owner.headers, 'content-type': 'application/json' }, body: JSON.stringify({ requestId: 't1', machine: s.id('laptop'), repository: KEY }) })
   assert.equal(pressed.status, 200, await pressed.clone().text())
   const { tried } = await pressed.json() as { tried: CheckTry }
@@ -299,7 +304,7 @@ test('a computer without Claude Code tries the checks of its repository on the n
     return found?.data?.state !== 'running' && found?.data
   }, 'the result', s.output)
   assert.deepEqual([kept.state, kept.error, kept.install], ['done', null, null], s.output())
-  assert.equal(kept.commit, execFileSync('git', ['rev-parse', 'main'], { cwd: s.folder, encoding: 'utf8' }).trim())
+  assert.deepEqual([kept.branch, kept.commit], ['release/next', git(s.folder, env, 'rev-parse', 'own-work')])
   assert.deepEqual(kept.checks.map(({ command, status, exitCode }) => [command, status, exitCode]), [['grep "a + b" src/sum.js', 'failed', 1]])
 })
 
