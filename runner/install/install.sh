@@ -616,6 +616,10 @@ legan_drop_empty() {
 
 legan_open_folders() { find "$1" -type d ! -perm -700 -exec chmod u+rwx {} \; 2>/dev/null || true; }
 
+legan_begins() { [ -f "$1" ] && [ ! -L "$1" ] && [[ "$(head -c "${#2}" "$1" 2>/dev/null || true)" == "$2" ]]; }
+
+legan_grok_check() { legan_real_folder "$1/home" && legan_real_folder "$1/empty"; }
+
 legan_grok_home() {
   if ! legan_real_folder "$1" || ! legan_named "${1##*/}" "$2"; then return 1; fi
   if [ "$2" = grok/runs ] || legan_real_folder "$1/sessions"; then return 0; fi
@@ -625,7 +629,7 @@ legan_grok_home() {
 legan_grok_kept() {
   local folder="$LEGAN_HOME/grok" part entry
   if ! legan_real_folder "$folder"; then return 1; fi
-  if [ -f "$folder/checked.json" ]; then return 0; fi
+  if legan_begins "$folder/checked.json" '{"version":'; then return 0; fi
   for part in runs conversations; do
     if ! legan_real_folder "$folder/$part"; then continue; fi
     for entry in "$folder/$part"/*; do
@@ -735,7 +739,18 @@ legan_drop_own() {
   esac
   case "$1" in
     hub) legan_drop_own hub/usage ;;
-    grok) legan_drop_own grok/runs; legan_drop_own grok/conversations; legan_drop_own grok/used ;;
+    grok)
+      for entry in runs conversations used; do legan_drop_own "grok/$entry"; done
+      if legan_real_folder "$folder/check" && legan_grok_check "$folder/check"; then
+        legan_open_folders "$folder/check"
+        rm -rf "$folder/check" 2>/dev/null || true
+      fi
+      for entry in "$folder"/checked.json*; do
+        if legan_named "${entry##*/}" grok && legan_begins "$entry" '{"version":'; then rm -f "$entry"; fi
+      done
+      legan_drop_empty "$folder"
+      return 0
+      ;;
     grok/runs|grok/conversations)
       for entry in "$folder"/*; do
         if legan_grok_home "$entry" "$1"; then
@@ -748,7 +763,7 @@ legan_drop_own() {
       ;;
     grok/used)
       for entry in "$folder"/*; do
-        if legan_named "${entry##*/}" "$1" && [ -f "$entry" ] && [ ! -L "$entry" ] && [[ "$(head -c 8 "$entry" 2>/dev/null || true)" == '{"used":' ]]; then rm -f "$entry"; fi
+        if legan_named "${entry##*/}" "$1" && legan_begins "$entry" '{"used":'; then rm -f "$entry"; fi
       done
       legan_drop_empty "$folder"
       return 0
@@ -847,7 +862,7 @@ legan_is_own() {
       done
       return 0
       ;;
-    hub/usage|grok/runs|grok/conversations|grok/used|grok/in-use) legan_real_folder "$entry"; return ;;
+    hub/usage|grok/runs|grok/conversations|grok/used|grok/in-use|grok/check) legan_real_folder "$entry"; return ;;
     runner/current) legan_own_link "$entry" runner/link; return ;;
   esac
   if legan_real_folder "$entry"; then
@@ -947,7 +962,7 @@ legan_uninstall() {
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   if legan_own_link "$LEGAN_HOME/node" node/link; then rm -f "$LEGAN_HOME/node"; fi
   for file in runtime runner runner-runs sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done
-  if [ "$grok" = yes ] || legan_real_folder "$LEGAN_HOME/grok/in-use"; then
+  if [ "$grok" = yes ] || legan_real_folder "$LEGAN_HOME/grok/in-use" || legan_real_folder "$LEGAN_HOME/grok/check"; then
     if legan_work_ended; then
       legan_drop_notes
       legan_drop_own grok

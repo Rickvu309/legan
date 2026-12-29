@@ -32,7 +32,9 @@ const ID = '0b9f1c1e-2a3b-4c5d-8e9f-0123456789ab'
 const RUN = `runs/12-${ID}`
 const TALK = `conversations/${ID}`
 const USED = `used/${ID}`
-const KEPT = [`${RUN}/config.toml`, `${RUN}/hooks/legan.json`, `${RUN}/home/.cache/a`, `${TALK}/sessions/a/chat_history.jsonl`, `conversations/${ID.replace('0b', '1b')}/config.toml`, 'checked.json', `checked.json.${ID}.tmp`]
+const KEPT = [`${RUN}/config.toml`, `${RUN}/hooks/legan.json`, `${RUN}/home/.cache/a`, `${TALK}/sessions/a/chat_history.jsonl`, `conversations/${ID.replace('0b', '1b')}/config.toml`]
+const CHECKED = ['checked.json', `checked.json.${ID}.tmp`]
+const CHECK = ['check/home/.cache/a', 'check/empty/a', 'check/logs/a']
 
 function computer(t, where = 'legan') {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'legan uninstall-')))
@@ -47,8 +49,9 @@ function computer(t, where = 'legan') {
   mkdirSync(at('me'))
   mkdirSync(at(where), { recursive: true })
   return { dir, at, put, same, uninstall, keep: () => {
-    put(...KEPT.map(path => `${where}/grok/${path}`), `${where}/grok/${USED}`)
+    put(...KEPT.map(path => `${where}/grok/${path}`), `${where}/grok/${USED}`, ...[...CHECKED, ...CHECK].map(path => `${where}/grok/${path}`))
     writeFileSync(at(`${where}/grok/${USED}`), '{"used":1798504000000}')
+    for (const name of CHECKED) writeFileSync(at(`${where}/grok/${name}`), '{"version":"1.0.121"}')
   } }
 }
 
@@ -117,7 +120,7 @@ test('uninstall leaves the Grok Build of the person as it is, in its usual folde
 test('uninstall keeps what is not Legan’s beside the kept conversations, and names the folder', UNIX, t => {
   const here = computer(t)
   here.keep()
-  const others = ['auth.json', 'notes.txt', 'checked.json.old', 'mine/a.txt', 'runs/notes.txt', 'runs/mine/a.txt', 'runs/12-mine/a.txt', 'conversations/letter.txt', 'conversations/holiday/sessions/a', 'conversations/task_1-a/config.toml', 'conversations/a.b/sessions/a', 'used/notes', 'used/a/b.txt', `used/${ID.replace('0b', '2b')}`].map(path => `legan/grok/${path}`)
+  const others = ['auth.json', 'notes.txt', 'checked.json.old', `checked.json.${ID.replace('0b', '3b')}.tmp`, 'mine/a.txt', 'runs/notes.txt', 'runs/mine/a.txt', 'runs/12-mine/a.txt', 'conversations/letter.txt', 'conversations/holiday/sessions/a', 'conversations/task_1-a/config.toml', 'conversations/a.b/sessions/a', 'used/notes', 'used/a/b.txt', `used/${ID.replace('0b', '2b')}`].map(path => `legan/grok/${path}`)
   here.put(...others)
   const said = here.uninstall()
   here.same(...others)
@@ -261,6 +264,20 @@ test('uninstall follows no link to a note or to a folder of notes', UNIX, t => {
   }
 })
 
+test('uninstall takes the folder of the sign-in check where Legan kept nothing else, and only when it is one', UNIX, t => {
+  const here = computer(t)
+  here.put(...CHECK.map(path => `legan/grok/${path}`))
+  assert.doesNotMatch(here.uninstall(), /Grok|Everything else/)
+  assert.equal(existsSync(here.at('legan')), false)
+  here.put('legan/grok/check/home/a', 'away/home/a', 'away/empty/a')
+  assert.match(here.uninstall(), /^Everything else in /m)
+  here.same('legan/grok/check/home/a')
+  rmSync(here.at('legan/grok/check'), { recursive: true })
+  symlinkSync(here.at('away'), here.at('legan/grok/check'))
+  here.uninstall()
+  here.same('away/home/a', 'away/empty/a')
+})
+
 test('uninstall does not wait for the work of another Legan', UNIX, async t => {
   const here = computer(t)
   here.keep()
@@ -275,7 +292,7 @@ test('uninstall does not wait for the work of another Legan', UNIX, async t => {
 
 test('with Legan in the home folder, a folder of the person that is called grok stays', UNIX, t => {
   const here = computer(t, 'me')
-  const own = ['me/grok/readme.md', 'me/grok/runs/one/a.txt', 'me/grok/conversations/two/a.txt']
+  const own = ['me/grok/readme.md', 'me/grok/checked.json', 'me/grok/check/home/a', 'me/grok/used/a', 'me/grok/runs/one/a.txt', 'me/grok/conversations/two/a.txt']
   here.put(...own)
   const said = here.uninstall()
   here.same(...own)
