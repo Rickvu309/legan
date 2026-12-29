@@ -185,6 +185,28 @@ export const PointAskFirstLine = workStory('Point and ask, the button stays off 
   await settled(document)
 })
 
+const onTouchKeyboard = async (run: () => Promise<void>) => {
+  const real = window.matchMedia
+  window.matchMedia = query => real.call(window, query.replace(/\((?:pointer: coarse|hover: none)\)/g, '(min-width: 0px)'))
+  try {
+    await run()
+  } finally {
+    window.matchMedia = real
+  }
+}
+
+export const ReplyListOnPhone = workStory('Reply, a list typed on a phone keeps its lines until Send is pressed', {}, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await paneEditor()
+  const box = c.getByRole('textbox', { name: 'Reply' })
+  await onTouchKeyboard(async () => {
+    await userEvent.type(box, 'Sửa ba chỗ:{Enter}Đổi ngày thành 05/01/2027{Enter}Bỏ dòng cuối')
+  })
+  await expect(server!.calls).toHaveLength(0)
+  await expect(box).toHaveValue('Sửa ba chỗ:\nĐổi ngày thành 05/01/2027\nBỏ dòng cuối')
+  await settled(document)
+})
+
 const SENT = '> **Sales by month**\n> Revenue grew 12% in March, mostly from the new riverside kiosk.\n\nMake this shorter'
 
 export const PointAskSentStill: Story = {
