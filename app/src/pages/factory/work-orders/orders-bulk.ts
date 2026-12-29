@@ -55,7 +55,7 @@ export function changeMany(rows: readonly OrderRow[], change: BulkChange): void 
   void confirmDialog({
     title: `Cancel ${orderCount(able.length)}?`,
     body: `${able.length === 1 ? 'It stays' : 'They stay'} in the list with ${able.length === 1 ? 'its' : 'their'} attempts and reviews, and a running build stops. You can reopen ${able.length === 1 ? 'it' : 'them'} later.${leftOut ? ` ${leftOut} selected can’t be canceled and ${leftOut === 1 ? 'is' : 'are'} left out.` : ''}`,
-    confirm: `Cancel ${orderCount(able.length)}`, cancel: 'Keep', danger: true,
+    confirm: `Cancel ${orderCount(able.length)}`, cancel: 'Keep', tone: 'danger',
     onConfirm: () => sendAll(able, 'cancel', leftOut),
   })
 }

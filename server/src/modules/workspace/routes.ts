@@ -14,7 +14,7 @@ const MutationBody = z.object({
   mutations: z
     .array(
       z.object({
-        mutationId: z.string(),
+        mutationId: z.string().refine(id => !/^(?:runs|channels|factory|machines|workspace|documents):/.test(id)),
         collection: z.string(),
         id: z.string(),
         op: z.string(),

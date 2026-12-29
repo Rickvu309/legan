@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
 import type { Block, BlockType, PictureBlock } from '../../../../../shared/index.ts'
 import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
@@ -15,7 +15,6 @@ import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, wi
 import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
 import type { Field } from './caretCarry.ts'
-import { useScrollCue } from './tableScroll.ts'
 import { AskSelection } from './AskSelection.tsx'
 import { createEditHistory } from './editHistory.ts'
 import { kindName, textKind, useReportedControls, type EditorControls, type EditorView, type TextKind } from './editorControls.ts'
@@ -49,6 +48,7 @@ const TEXTUAL: string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'callout', 'c
 const levelOf = (b: EdBlock | Kind) => b.level || 2
 
 const SLASH: SlashItem[] = [
+  { id: 'legan', label: 'Ask Legan to draft', icon: 'vessel' },
   { id: 'h1', label: 'Heading 1', icon: 'edH1', to: { type: 'h', level: 1 } },
   { id: 'h2', label: 'Heading 2', icon: 'edH2', to: { type: 'h' } },
   { id: 'h3', label: 'Heading 3', icon: 'edH3', to: { type: 'h', level: 3 } },
@@ -62,7 +62,6 @@ const SLASH: SlashItem[] = [
   { id: 'picture', label: 'Picture', icon: 'picture' },
   { id: 'issue', label: 'Link an issue', icon: 'issue' },
   { id: 'doc', label: 'Link a document', icon: 'docRow' },
-  { id: 'legan', label: 'Ask Legan to draft', icon: 'vessel' },
 ]
 
 const BLOCK_RULES: [RegExp, Kind][] = [
@@ -179,9 +178,9 @@ const tidy = (el: HTMLElement) => !el.textContent.includes(' ') && [...el.query
 const CHANGED = 'Changed by Legan'
 const LINE_HINT = 'Type / for commands'
 
-type EditableProps = { b: EdBlock; className: string; ph?: string; hint?: string; label: string; reg: Register; readOnly?: boolean | undefined; on: Handlers; plain?: boolean; changed?: boolean; outer?: boolean }
+type EditableProps = { b: EdBlock; className: string; ph?: string; hint?: string; label: string; reg: Register; readOnly?: boolean | undefined; on: Handlers; plain?: boolean; changed?: boolean; outer?: boolean; list?: string | undefined; option?: string | undefined }
 
-const Editable = memo(function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, changed, outer }: EditableProps) {
+const Editable = memo(function Editable({ b, className, ph, hint, label, reg, readOnly, on, plain, changed, outer, list, option }: EditableProps) {
   const ref = useRef<HTMLDivElement>(null)
   const html = plain ? null : blockHtml(b)
   useLayoutEffect(() => {
@@ -193,8 +192,9 @@ const Editable = memo(function Editable({ b, className, ph, hint, label, reg, re
   return (
     <div ref={el => { ref.current = el; reg(b.id, el) }} className={'ws-b ' + className} data-ph={ph} data-hint={readOnly ? undefined : hint} data-block={b.type === 'cell' ? undefined : b.id}
       data-changed={changed && outer ? '' : undefined} aria-description={changed ? CHANGED : undefined}
-      contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning role="textbox"
-      aria-multiline={plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
+      contentEditable={readOnly ? 'false' : plain ? 'plaintext-only' : 'true'} suppressContentEditableWarning tabIndex={readOnly ? undefined : 0} role={list ? 'combobox' : 'textbox'}
+      aria-expanded={list ? true : undefined} aria-autocomplete={list ? 'list' : undefined} aria-controls={list} aria-activedescendant={option}
+      aria-multiline={list ? undefined : plain ? 'true' : 'false'} aria-label={label} aria-readonly={readOnly || undefined} spellCheck={plain ? false : undefined}
       onInput={readOnly ? undefined : e => on.input(b, e.currentTarget, e.nativeEvent as InputEvent)}
       onKeyDown={readOnly ? undefined : e => { if (!e.nativeEvent.isComposing && e.keyCode !== 229) on.key(e, b, e.currentTarget) }}
       onPaste={readOnly ? undefined : e => on.paste(e, b)}
@@ -240,11 +240,10 @@ type TableBlockProps = { b: EdBlock; reg: Register; on: Handlers; readOnly?: boo
 const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: TableBlockProps) {
   const table = b as EdBlock & Table
   const runs = cellRuns(table)
-  const [cue, more] = useScrollCue()
   const numeric = numericColumns(b.rows!)
   return (
     <div data-block={b.id} className="ed-table-wrap ed-node" data-changed={changed ? '' : undefined} aria-description={changed ? CHANGED : undefined}>
-      <div className={'ed-table-scroll' + (more ? ' scrolls' : '')} ref={cue}>
+      <div className="ed-table-scroll table-fade">
         <table className="ed-table" style={{ minWidth: table.rows[0]!.length * 91 }}>
           <tbody>
             {b.rows!.map((row, r) => (
@@ -343,6 +342,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const carry = useRef<{ before: Field[]; id: string; sel: Sel; sure: boolean } | null>(null)
   const lastRule = useRef<{ id: string; before: EdBlock; caret: number; after: number; table?: EdBlock; made?: EdBlock[] } | null>(null)
   const slashList = useRef<HTMLDivElement>(null)
+  const slashBox = useRef<HTMLDivElement>(null)
+  const slashId = useId()
   const issues = useStore(s => s.issues)
   const documents = useStore(s => s.documents)
 
@@ -425,14 +426,16 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
   const remove = (id: string) => { const next = blocks.filter(b => b.id !== id); commit(next.length ? next : [newBlock()]) }
 
-  const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
-  const slashActive = slash ? Math.min(slash.i ?? (slash.q ? 0 : slashItems.length - 1), Math.max(0, slashItems.length - 1)) : 0
+  const slashItems = slash ? SLASH.filter(s => (takesPictures || s.id !== 'picture') && (onAskLegan || s.id !== 'legan') && s.label.toLowerCase().includes(slash.q.toLowerCase())) : []
+  const slashActive = slash ? Math.min(slash.i ?? 0, Math.max(0, slashItems.length - 1)) : 0
   useLayoutEffect(() => {
     const list = slashList.current, item = list?.querySelector<HTMLElement>('.active')
     if (!item || !list) return
     if (item.offsetTop < list.scrollTop) list.scrollTop = item.offsetTop - 4
     else if (item.offsetTop + item.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = item.offsetTop + item.offsetHeight - list.clientHeight + 4
   }, [slash, slashActive])
+  const slashOn = slash && slashItems.length ? slash.id : null
+  useLayoutEffect(() => { if (slashOn) slashBox.current?.scrollIntoView({ block: 'nearest' }) }, [slashOn])
 
   const pick = (item: SlashItem | undefined, b: EdBlock) => {
     setSlash(null)
@@ -816,6 +819,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   }
 
   const onBlur = (b: EdBlock, el: HTMLElement) => {
+    setSlash(open => (open?.id === b.id ? null : open))
     if (b.type !== 'code' && el.textContent.includes(ZWSP)) el.innerHTML = blockHtml(b)
   }
 
@@ -917,7 +921,8 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
           <Editable {...common} label="Callout" className="type-reading wx-callout" />
         </div>
       )
-      default: return <Editable key={b.id} {...common} outer label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} hint={LINE_HINT} className="type-reading p ed-text" />
+      default: return <Editable key={b.id} {...common} outer label="Text" ph={firstEmpty && i === 0 ? placeholder : ''} hint={LINE_HINT}
+        list={slashOn === b.id ? slashId : undefined} option={slashOn === b.id ? `${slashId}-${slashItems[slashActive]!.id}` : undefined} className="type-reading p ed-text" />
     }
   }
 
@@ -927,17 +932,17 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
       {onAskAbout && <AskSelection root={root} onAsk={picked => onAskAbout({ ...picked, blocks: blocks as Block[] })} />}
       {!readOnly && <div className="ws-editor-tail" onMouseDown={e => { e.preventDefault(); const last = [...blocks].reverse().find(x => TEXTUAL.includes(x.type)); if (last && last === blocks[blocks.length - 1] && !last.text) placeCaret(refs.current[last.id], 'end'); else { const nb = newBlock(); commit([...blocks, nb]); focus(nb.id, 'start') } }} />}
       {slash && slashItems.length > 0 && (
-        <div className="ws-slash" style={{ top: slashTop() }} role="listbox" aria-label="Insert">
+        <div className="ws-slash" ref={slashBox} style={{ top: slashTop() }} onMouseDown={e => e.preventDefault()}>
           <div className="ws-slash-head">Insert</div>
-          <div className="ws-slash-list" ref={slashList}>
+          <div className="ws-slash-list" ref={slashList} id={slashId} role="listbox" aria-label="Insert">
             {slashItems.map((s, k) => (
-              <div key={s.id} role="option" aria-selected={k === slashActive} className={'ws-slash-item' + (k === slashActive ? ' active' : '')}
-                onMouseDown={e => { e.preventDefault(); pick(s, blocks.find(x => x.id === slash.id)!) }} onMouseEnter={() => setSlash(sl => ({ ...sl, i: k }) as Slash)}>
+              <div key={s.id} id={`${slashId}-${s.id}`} role="option" aria-selected={k === slashActive} className={'ws-slash-item' + (k === slashActive ? ' active' : '')}
+                onMouseDown={() => { pick(s, blocks.find(x => x.id === slash.id)!) }} onMouseMove={e => { if (k !== slashActive && (e.movementX || e.movementY)) setSlash(sl => ({ ...sl, i: k }) as Slash) }}>
                 <Icon name={s.icon} size={s.icon === 'vessel' ? 18 : s.icon.startsWith('ed') ? 14 : undefined} />{s.label}
               </div>
             ))}
           </div>
-          <div className="ws-slash-foot">Review the draft before sharing.</div>
+          {onAskLegan && <div className="ws-slash-foot">Review the draft before sharing.</div>}
         </div>
       )}
       {picker && (

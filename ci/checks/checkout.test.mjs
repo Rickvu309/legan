@@ -56,7 +56,7 @@ test('the sparse jobs are read with the scripts they run', () => {
   const jobs = Object.fromEntries(partialJobs(join(import.meta.dirname, '../..')).map(({ job, scripts }) => [job, scripts]))
   for (const name of ['settle', 'report', 'culprit']) assert.deepEqual(jobs[`red-main.yml ${name}`], ['ci/culprit.mjs'])
   assert.deepEqual(jobs['red-main.yml rerun'], ['ci/not-yours.mjs'])
-  for (const lane of ['stories', 'parity']) assert.deepEqual(jobs['ci.yml ' + lane], ['ci/run.mjs'])
+  for (const lane of ['stories', 'parity']) assert.deepEqual(jobs['ci.yml ' + lane], ['ci/halt.mjs', 'ci/run.mjs'])
   assert.deepEqual(jobs['ci.yml title'], ['ci/title.mjs'])
   assert.deepEqual(jobs['ci.yml pr-body'], ['ci/pr-body.mjs'])
   assert.deepEqual(jobs['description.yml recheck'], ['ci/recheck.mjs'])

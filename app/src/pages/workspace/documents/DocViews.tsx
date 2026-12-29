@@ -1,7 +1,8 @@
-import { useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, Ref, RefObject } from 'react'
 import type { Block, HeadingBlock } from '../../../../../shared/index.ts'
 import { useHotkey } from '../../../design-system/index.ts'
+import { headingsOf, type LiveHeadings } from './liveHeadings.ts'
 import { scrollerOf } from './scroller.ts'
 import './DocViews.css'
 
@@ -50,13 +51,16 @@ const shows = (el: HTMLElement) => (el.checkVisibility ? el.checkVisibility() : 
 type RailOutline = { headings: { id: string; text: string; level: number }[]; jump: (id: string) => void }
 
 type RailProps = {
-  blocks: Block[]
+  live: LiveHeadings
+  shown?: Block[] | null | undefined
   root: RefObject<HTMLElement | null>
   ref?: Ref<{ outline: () => RailOutline | null }>
 }
 
-export function DocRail({ blocks, root, ref }: RailProps) {
-  const headings = blocks.filter((b): b is HeadingBlock => b.type === 'h' && !!b.text.trim())
+export function DocRail({ live, shown, root, ref }: RailProps) {
+  const typed = useSyncExternalStore(live.subscribe, live.read)
+  const other = useMemo(() => (shown ? headingsOf(shown) : null), [shown])
+  const headings = other ?? typed
   const top = Math.min(...headings.map(b => b.level || 2))
   const depthOf = (b: HeadingBlock): CSSProperties & { '--dr-depth': number } => ({ '--dr-depth': (b.level || 2) - top })
   const shape = headings.map(b => b.id).join()

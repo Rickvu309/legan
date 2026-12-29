@@ -76,7 +76,7 @@ type MenuRowProps = {
   items: MenuProps['items']
   icon?: ComponentProps<typeof SettingsRow>['icon']
   width?: MenuProps['width']
-  compact?: boolean
+  size?: ComponentProps<typeof SettingsRow>['size']
   chevron?: boolean
   search?: boolean
   placeholder?: string
@@ -84,11 +84,11 @@ type MenuRowProps = {
 
 const AnchoredRow: ComponentType<ComponentProps<typeof SettingsRow> & { ref: Ref<HTMLElement> }> = SettingsRow
 
-export function MenuRow({ label, help, value, items, icon, width = 200, compact, chevron = true, search, placeholder }: MenuRowProps) {
+export function MenuRow({ label, help, value, items, icon, width = 200, size, chevron = true, search, placeholder }: MenuRowProps) {
   const p = usePopover()
   return (
     <>
-      <AnchoredRow ref={p.ref} icon={icon} label={label} description={help} compact={compact}
+      <AnchoredRow ref={p.ref} icon={icon} label={label} description={help} size={size}
         aria-haspopup="menu" aria-expanded={p.open} onClick={p.toggle}>
         <Val>{value}</Val>{chevron && <Go />}
       </AnchoredRow>

@@ -102,7 +102,7 @@ export function Templates() {
   const current = KINDS.find(k => k.id === kind)!
 
   const dup = (t: IssueTemplate) => { insert('templates', { ...t, id: uid('tpl'), name: t.name + ' copy', owner: me().id, updated: stamped('Jan 15') }); toast('Template duplicated') }
-  const del = (t: IssueTemplate) => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', danger: true, body: t.type === 'draft' ? 'Drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
+  const del = (t: IssueTemplate) => confirmDialog({ title: `Delete “${t.name}”?`, confirm: 'Delete template', tone: 'danger', body: t.type === 'draft' ? 'Drafts already made from it stay as they are.' : 'Issues already made from it stay as they are.', onConfirm: () => { remove('templates', t.id); toast('Template deleted') } })
   const menu: RowActions = t => [
     { id: 'edit', label: 'Edit template', icon: 'edit', onSelect: () => navigate('/settings/templates/' + t.id) },
     { id: 'dup', label: 'Duplicate', icon: 'copy', onSelect: () => dup(t) },
