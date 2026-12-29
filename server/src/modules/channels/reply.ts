@@ -1,6 +1,6 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { VersionChecks } from '../../../../shared/index.ts'
-import { nameOf, namesOf as agentsWith } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, nameOf, namesOf as agentsWith } from '../../platform/agents/agentList.ts'
 import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
@@ -72,6 +72,8 @@ export function untilItStarts(run: RunView | null): string | null {
     const step = names === name ? 'Set it up' : `Set up ${name}`
     return `${name} is not ready on any online computer. Only ${names} may do this work for now, because it includes a file or text from someone else. ${step} on a computer, and the work starts by itself.`
   }
+  const reason = run.queuedReason
+  if (run.queuedCause === 'agent_not_ready' && reason?.includes('”. Choose it as your default agent, then ') && AGENT_IDS.some(id => reason.startsWith(`${nameOf(id)} is ready on “`))) return reason
   return UNTIL_IT_STARTS[run.queuedCause]?.(nameOf(run.agent)) ?? run.queuedReason ?? 'It has not started yet.'
 }
 
