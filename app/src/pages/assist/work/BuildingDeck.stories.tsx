@@ -27,11 +27,15 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
   const step = (n: number): SessionActivity => ({ id: `${run}:s${n}`, runId: run, at: ago(60 - n), type: 'action', action: { tool: 'mcp__legan__airdesign_execute', label: `Made slide ${n}`, detail: '', state: 'done' } })
   const prompt: SessionActivity = { id: run + '-ask', runId: run, at: ago(60), type: 'prompt', body: 'Make a short board deck from the Q3 files.' }
   const change = (fn: (session: AgentSession) => AgentSession) => update(s => ({ agentSessions: s.agentSessions.map(x => (x.id === session ? fn(x) : x)) }))
-  const end = (state: 'done' | 'stopped') => {
+  const end = (state: 'done' | 'stopped' | 'waiting_input', saving = false) => {
     update(s => ({ agentRuns: s.agentRuns!.map(r => (r.id === run ? { ...r, state } : r)) }))
+    const event = { id: run + '-end', runId: run, at: ago(0) }
+    const last: SessionActivity = state === 'waiting_input' ? { ...event, type: 'elicitation', body: 'Which budget should I use?' }
+      : state === 'stopped' ? { ...event, type: 'response', signal: 'stop', body: 'You stopped this run.' }
+        : { ...event, type: 'response', body: saving ? 'The deck is ready.' : 'The deck couldn’t be saved.' }
     change(x => ({
-      ...x, runs: x.runs.map(r => ({ ...r, state, endedAt: ago(0) })), ...(state === 'done' && { document: id, documents: [id] }),
-      activities: [...x.activities, state === 'done' ? { id: run + '-end', runId: run, at: ago(0), type: 'response', body: 'The deck is ready.' } : { id: run + '-end', runId: run, at: ago(0), type: 'response', signal: 'stop', body: 'You stopped this run.' }],
+      ...x, runs: x.runs.map(r => ({ ...r, state, endedAt: ago(0), ...(saving && { saving: true as const }) })),
+      activities: [...x.activities, last],
     }))
   }
   return {
@@ -40,9 +44,12 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
       change(x => ({ ...x, activities: [prompt, ...Array.from({ length: count }, (_, i) => step(i + 1))] }))
     },
     plan: () => change(x => ({ ...x, activities: [prompt, step(1)] })),
+    saving: () => end('done', true),
+    ask: () => end('waiting_input'),
+    notSaved: () => end('done'),
     finish() {
       addPaintedDeck(id, [paintedVersion(id, 1, { run })])
-      end('done')
+      change(x => ({ ...x, document: id, documents: [id], runs: x.runs.map(r => { const { saving: _, ...rest } = r; return rest }) }))
     },
     stop: () => end('stopped'),
     fail: (on: boolean) => { failing = on },
@@ -163,6 +170,15 @@ export const Finishing: Story = {
     const gone: string[] = []
     const watch = new MutationObserver(() => { if (!slide.isConnected) gone.push('slide') })
     watch.observe(canvasElement, { childList: true, subtree: true })
+    const strip = canvasElement.querySelector<HTMLElement>('.ds-working')!
+    const stripTop = strip.getBoundingClientRect().top
+    finished.saving()
+    await expect(await within(strip).findByText('Saving the deck…')).toBeInTheDocument()
+    await expect(strip).toBeVisible()
+    await expect(strip.getBoundingClientRect().top).toBe(stripTop)
+    await expect(pane.getByLabelText('Legan is working on it')).toBeInTheDocument()
+    await expect(slide.shadowRoot!.firstElementChild).toBe(painted)
+    await expect(canvasElement.querySelector('.dk-canvas')!.getBoundingClientRect().top).toBe(top)
     finished.finish()
     await expect(await pane.findByRole('button', { name: 'Download' })).toBeVisible()
     await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
@@ -174,6 +190,27 @@ export const Finishing: Story = {
     await expect(canvasElement.querySelector('.dk-canvas')!.getBoundingClientRect().top, 'the slide does not move').toBe(top)
   },
 }
+
+const paused = (name: string, action: 'ask' | 'notSaved', note: string): Story => {
+  const deck = deckRun(name)
+  return {
+    ...deck.story,
+    play: async ({ canvasElement }) => {
+      await within(canvasElement).findByRole('button', { name: 'Chat details' })
+      deck.show(2)
+      const pane = await paneOf(canvasElement)
+      await pane.findByText('Slide 2 of 2')
+      deck[action]()
+      await waitFor(() => expect(pane.getByText(note)).toBeVisible())
+      await waitFor(() => expect(canvasElement.querySelector('.ds-working')).toBeNull())
+      await expect(pane.queryByLabelText('Legan is working on it')).toBeNull()
+      await expect(pane.getByText('Slide 2 of 2')).toBeVisible()
+    },
+  }
+}
+
+export const Question = paused('deck-question', 'ask', 'Legan needs your input in the chat.')
+export const NotSaved = paused('deck-not-saved', 'notSaved', 'These slides weren’t saved. Check the chat.')
 
 const cut = deckRun('deck-stopped')
 

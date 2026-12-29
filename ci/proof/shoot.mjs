@@ -9,10 +9,11 @@ import { BOX } from '../verify/core/annotate.mjs'
 import { areaText, busyBoxes, compare, decode, describeDifference } from './png.mjs'
 import { lineOf } from './body.mjs'
 import { SHEET, sheetPlan, sheetHtml } from './sheet.mjs'
-import { AREA, HEIGHT, labelOf, shotName, slugOf } from './targets.mjs'
+import { AREA, HEIGHT, labelOf, pageOf, shotName, slugOf } from './targets.mjs'
 
 const SCALE = 2
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png' }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.woff': 'font/woff', '.png': 'image/png', '.webp': 'image/webp' }
+const SITES = { docs: { folder: 'docs-site', build: ['scripts/build.mjs'] }, site: { folder: 'site', build: ['scripts/build.mjs', '--preview'] } }
 
 const exec = (cmd, args, { cwd, env = process.env }) => new Promise(done => {
   console.log(`$ ${[cmd, ...args].join(' ')}  (in ${cwd})`)
@@ -30,8 +31,9 @@ function serve(dir) {
   const root = resolve(dir)
   const server = createServer((req, res) => {
     const path = decodeURIComponent(new URL(req.url, 'http://x').pathname)
-    const file = resolve(join(root, path === '/' ? 'index.html' : path))
-    if (!file.startsWith(root + sep)) {
+    const named = resolve(join(root, path))
+    const file = [named, `${named}.html`, join(named, 'index.html')].find(one => statSync(one, { throwIfNoEntry: false })?.isFile()) ?? named
+    if (!`${file}${sep}`.startsWith(root + sep)) {
       res.writeHead(403)
       return res.end()
     }
@@ -49,7 +51,7 @@ function serve(dir) {
 
 const buildEnv = app => ({ ...process.env, PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH, LEGAN_CHECK_FLOWS: '1' })
 
-export async function buildSide(app, { stories, routes, out }) {
+export async function buildSide(app, { stories, routes, sites = [], out }) {
   const env = buildEnv(app)
   const built = {}
   if (stories) {
@@ -60,7 +62,23 @@ export async function buildSide(app, { stories, routes, out }) {
     built.demo = join(out, 'demo')
     await must(`demo build in ${app}`, 'vite', ['build', '--outDir', built.demo, '--emptyOutDir'], { cwd: app, env })
   }
+  for (const name of sites) {
+    const cwd = join(app, '..', SITES[name].folder)
+    await must(`bun install in ${cwd}`, 'bun', ['install', '--frozen-lockfile'], { cwd })
+    await must(`build in ${cwd}`, process.execPath, SITES[name].build, { cwd })
+    built[name] = join(cwd, 'dist')
+  }
   return built
+}
+
+async function openPage(page, target, origins) {
+  const { site, path, heading } = pageOf(target)
+  await page.cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: target.theme }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
+  const { status } = await fetch(origins[site] + path)
+  if (status !== 200) throw new Error(`page ${target.page}: the build holds no such page`)
+  await page.go(origins[site] + path)
+  await settle(page)
+  if (heading && !await page.js(`(() => { const at = document.getElementById(${JSON.stringify(heading)}); at?.scrollIntoView({ block: 'start', behavior: 'instant' }); return !!at })()`)) throw new Error(`page ${target.page}: the page has nothing with the id ${heading}`)
 }
 
 async function settle(page) {
@@ -78,7 +96,7 @@ export function storyIds(dir) {
   return null
 }
 
-export async function capture(page, target, { storybook, demo, ids }, file) {
+export async function capture(page, target, { storybook, demo, ids, sites }, file) {
   if (target.story && ids && !ids.has(target.story)) throw new Error(`story ${target.story}: missing from the Storybook index`)
   let played = null
   await page.cdp.send('Emulation.setDeviceMetricsOverride', { width: target.width, height: HEIGHT, deviceScaleFactor: SCALE, mobile: false })
@@ -91,6 +109,8 @@ export async function capture(page, target, { storybook, demo, ids }, file) {
     const preview = await waitForPreview(page.js, { id: target.story, type: 'story' }, { timeout: 30000, settle: 300 })
     if (preview?.error || preview?.timeout) throw new Error(`story ${target.story}: ${preview.error ?? 'it did not render in 30 s'}`)
     if (preview?.play) played = preview.play.split('\n')[0]
+  } else if (target.page) {
+    await openPage(page, target, sites)
   } else {
     await page.go(`file://${join(demo, 'index.html')}?in#${target.route}`)
     await page.js(`new Promise((ok, no) => { const end = Date.now() + 20000; const look = () => document.querySelector('main')?.textContent.trim() ? ok(true) : Date.now() > end ? no(new Error('the route ${target.route.replace(/'/g, '')} drew no main region')) : setTimeout(look, 50); look() })`)
@@ -104,7 +124,12 @@ async function shootPages(targets, sides, out) {
   const servers = []
   const where = {}
   for (const [side, built] of Object.entries(sides)) {
-    where[side] = { demo: built.demo, ids: built.ids }
+    where[side] = { demo: built.demo, ids: built.ids, sites: {} }
+    for (const name of Object.keys(SITES).filter(name => built[name])) {
+      const server = await serve(built[name])
+      servers.push(server)
+      where[side].sites[name] = server.origin
+    }
     if (built.storybook) {
       const server = await serve(built.storybook)
       servers.push(server)
@@ -352,7 +377,7 @@ export function indexForNewStories(app, targets, scratch, run = spawnSync) {
 }
 
 async function buildBefore({ needs, targets, base, root, scratch, storybook }) {
-  if (needs.stories && !needs.routes && reusableStorybook(storybook, base)) {
+  if (needs.stories && !needs.routes && !needs.sites.length && reusableStorybook(storybook, base)) {
     console.log(`Reusing the Storybook build from main at ${base}`)
     return { storybook }
   }
@@ -381,7 +406,7 @@ export async function shoot({ targets, root, out }) {
   const shot = []
   if (pages.length) {
     const scratch = mkdtempSync(join(tmpdir(), 'legan-proof-'))
-    const needs = { stories: pages.some(p => p.target.story), routes: pages.some(p => p.target.route) }
+    const needs = { stories: pages.some(p => p.target.story), routes: pages.some(p => p.target.route), sites: Object.keys(SITES).filter(name => pages.some(p => pageOf(p.target)?.site === name)) }
     const sides = {
       before: await buildBefore({ needs, targets: pages.map(p => p.target), base, root, scratch, storybook: process.env.PROOF_BASE_STORYBOOK }),
       after: await buildSide(join(root, 'app'), { ...needs, out: join(scratch, 'after') }),

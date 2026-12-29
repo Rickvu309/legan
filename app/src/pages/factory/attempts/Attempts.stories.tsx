@@ -478,6 +478,35 @@ export const FailedWithAnAccountWithoutAName: Story = {
   },
 }
 
+export const FailedOnTheModel: Story = {
+  ...failed('model', 'The program’s own sentence.', { target: { ...THERE, model: 'claude-sonnet-5-6-with-a-very-long-name-from-the-company-gateway' } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Claude Code can’t use the model “claude-sonnet-5-6-with-a-very-long-name-from-the-company-gateway”')).toBeVisible()
+    await expect(one.getByText('Choose another model on the work order, then build again.')).toBeVisible()
+  },
+}
+export const FailedOnTheModelOnAPhone: Story = phone('failed-on-the-model')
+
+export const FailedOnALongConversation: Story = {
+  ...failed('conversation_too_long', 'The program’s own sentence.', { target: THERE }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('The build got too long for Claude Code')).toBeVisible()
+    await expect(one.getByText('Split the work order into smaller ones, then build those.')).toBeVisible()
+  },
+}
+
+export const FailedOnAnAddressThatDoesntAnswer: Story = {
+  ...failed('source_unreachable', 'The program’s own sentence.', { target: { ...THERE, account: 'asrc_one', accountLabel: 'Team gateway' } }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Workstation couldn’t reach “Team gateway”')).toBeVisible()
+    await expect(one.getByText('Check that it’s on and that Workstation can connect to it, then build again.')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Open computer' })).toBeVisible()
+  },
+}
+
 export const FailedWithNoChanges: Story = {
   ...failed('no_changes', 'The agent finished without changing a file.'),
   play: async ({ canvasElement }) => {

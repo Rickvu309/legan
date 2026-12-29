@@ -10,6 +10,12 @@ const joined = (nodes: readonly Painted[]) => flat(nodes.map(({ chars }) => char
 const said = (nodes: readonly Painted[]) => nodes.map(({ chars }) => flat(chars)).filter(Boolean)
 const same = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((each, at) => each === b[at])
 
+function isLabel(label: string, value: number, unit: string): boolean {
+  if (!label.endsWith(unit)) return false
+  const number = label.slice(0, label.length - unit.length).trim()
+  return /^−?[\d,.]+$/.test(number) && Number(number.replaceAll(',', '').replace('−', '-')) === value
+}
+
 export function isWhole(source: SourceSlide, fold: doom.Doom, measure: doom.Measure): boolean {
   const paint = ({ id, box, text, children }: doom.Resolved): Painted => {
     const node = fold.nodes.get(id as doom.NodeId)
@@ -45,6 +51,6 @@ export function isWhole(source: SourceSlide, fold: doom.Doom, measure: doom.Meas
     && same(placed('Column text').map(joined), texts)
     && tables.every(table => same(table.slice(0, header.length), header)) && same(cells, rows) && (tables.length > 0 || !header.length)
     && (points.length
-      ? charts.length > 0 && charts.every(chart => !label || said(chart).includes(label)) && same(names, points.map(point => flat(point.label)).filter(Boolean)) && values.every(value => dense(value).endsWith(dense(unit)))
+      ? charts.length > 0 && charts.every(chart => !label || said(chart).includes(label)) && same(names, points.map(point => flat(point.label)).filter(Boolean)) && values.length === points.length && values.every((words, at) => isLabel(words, points[at]!.value, unit))
       : isSplit('Chart label', label) && isSplit('Chart unit', unit))
 }

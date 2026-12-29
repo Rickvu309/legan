@@ -135,3 +135,42 @@ test('a build that a hub ended says so and the way on', () => {
   assert.equal(failed('plan_limit').title, 'Every account on the hub on Desktop is at its limit')
   assert.match(failed('plan_limit', { resetsAt: '2020-01-05T10:00:00.000Z' }).text, /^It was due to reset Jan 5, 2020, .+ You can build again now, or choose another account on the work order\. Anything it had written is kept on Studio Mac\.$/)
 })
+
+test('a build that an agent couldn’t finish says what happened and what to do next', () => {
+  const failed = (reason: string, more: Partial<WorkAttempt['target']> = {}) => failureOf({ ...attempt('failed', reason, 'The program’s own sentence.'), target: { ...target, ...more } })
+  assert.deepEqual(failed('model', { model: 'big-model' }), { title: 'Claude Code can’t use the model “big-model”', text: 'Choose another model on the work order, then build again.', about: 'm2' })
+  assert.deepEqual(failed('model', { agent: 'codex' }), { title: 'Codex can’t use its default model', text: 'Choose another model on the work order, then build again.', about: 'm2' })
+  assert.deepEqual(failed('model', { account: 'claude/hub/m3', accountLabel: 'the hub on Desktop' })?.text, 'Choose another account on the work order, then build again.')
+  assert.deepEqual(failed('model', { account: 'asrc_one', accountLabel: 'Team gateway' }), { title: 'Claude Code can’t use the model of “Team gateway”', text: 'Choose another account on the work order, then build again.', about: 'm2' })
+  assert.deepEqual(failed('conversation_too_long'), { title: 'The build got too long for Claude Code', text: 'Split the work order into smaller ones, then build those.', about: 'm1' })
+  assert.deepEqual(failed('source_unreachable'), { title: 'Workstation couldn’t reach the AI service', text: 'Check that Workstation is connected to the internet, then build again. If it is, wait a few minutes first.', about: 'm2' })
+  assert.deepEqual(failed('source_unreachable', { account: 'asrc_one', accountLabel: 'Team gateway' }), {
+    title: 'Workstation couldn’t reach “Team gateway”', text: 'Check that it’s on and that Workstation can connect to it, then build again.', action: { does: 'open_computers', label: 'Open computer', at: 'source' }, about: 'm2',
+  })
+})
+
+test('the reason a build failed fits on one line for an agent the page doesn’t know', () => {
+  const other = { ...target, agent: 'quill' as WorkAttempt['target']['agent'] }
+  assert.equal(reasonOf({ ...attempt('failed', 'model'), target: other }), 'The agent can’t use its default model')
+  assert.equal(reasonOf({ ...attempt('failed', 'conversation_too_long'), target: other }), 'The build got too long for its agent')
+})
+
+test('a build with an agent that can’t build on that computer asks for an account of another agent', () => {
+  const failed = (more: Partial<WorkAttempt['target']> = {}) => ({ ...attempt('failed', 'agent_not_for_builds', 'The program’s own sentence.'), target: { ...target, ...more } })
+  assert.deepEqual(failureOf(failed()), { title: 'Claude Code can’t build on Workstation', text: 'Choose an account of another agent on the work order, then build again.', about: 'm2' })
+  assert.equal(failureOf(failed({ agent: 'codex', account: 'asrc_one', accountLabel: 'Team gateway' }))?.title, 'Codex can’t build on Workstation')
+  assert.equal(reasonOf(failed({ agent: 'quill' as WorkAttempt['target']['agent'] })), 'The agent can’t build on Workstation')
+})
+
+test('a build that needs a newer Legan for its agent points to the computer with the account', () => {
+  const failure = failureOf(attempt('failed', 'runner_outdated_for_agent', 'Legan on Workstation is too old to build with Claude Code.'))!
+  assert.equal(failure.about, 'm2')
+  assert.equal(failureOf(attempt('failed', 'runner_outdated'))?.about, 'm1')
+})
+
+test('a build that can’t start its sandbox says so for every agent that never builds without one', () => {
+  const here = { ...target, accountMachine: 'm1', accountMachineName: 'Studio Mac' }
+  const failed = (agent: string) => failureOf({ ...attempt('failed', 'sandbox_unavailable', 'The program’s own sentence.'), target: { ...here, agent: agent as WorkAttempt['target']['agent'] } })!
+  for (const agent of ['codex', 'grok']) assert.equal(failed(agent).blocks, 'sandbox_unavailable', agent)
+  for (const agent of ['claude', 'quill']) assert.deepEqual([failed(agent).title, failed(agent).text], ['The build failed', 'The program’s own sentence.'], agent)
+})

@@ -37,6 +37,7 @@
 .ses-sent-kind { color: var(--muted); }
 .ses-sent-before { container: ses-sent / inline-size; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-1); width: 100%; max-width: 100%; min-width: 0; font-size: var(--text-sm); line-height: 20px; }
 .ses-sent-lead { flex: none; display: flex; align-items: center; min-height: var(--control-sm); color: var(--muted); }
+.ses-sent-note { flex-basis: 100%; color: var(--muted); }
 .ses-sent-chips { flex: 1 1 0; display: flex; flex-wrap: wrap; gap: var(--space-1); min-width: 0; }
 .ses-sent-chips .btn { flex: none; }
 .ses-sent-chips .btn.ses-sent-doc { flex: 0 1 auto; max-width: 100%; }

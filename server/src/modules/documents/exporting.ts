@@ -1,5 +1,5 @@
 import { HttpError, type AccountId, type Clock, type Log, type Queryable } from '../../platform/index.ts'
-import { DeckEngineError, type DecksHandle } from '../decks/index.ts'
+import { DeckEngineError, type DeckFile, type DecksHandle } from '../decks/index.ts'
 import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
 import { documentLanguage } from './documentLanguage.ts'
@@ -8,6 +8,7 @@ import type { Block, DocumentBody } from './model.ts'
 import { LEFT, PicturesNotRead, type Pictures } from './pictures.ts'
 import { DOCUMENTS_COLLECTION, type DocState, type Store } from './store.ts'
 import { exportTemplate } from './templates.ts'
+import type { DocumentVersion } from './versions.ts'
 
 const ISSUES = 'issues'
 const DECK_TYPES = { pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', pdf: PDF_TYPE } as const
@@ -120,13 +121,18 @@ export async function printed(accountId: AccountId, records: WorkspaceHandle, pi
   return { document: { title: doc.title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body, template }, outside: titled.outside }
 }
 
+export const readDesign = async (decks: DecksHandle, accountId: AccountId, version: DocumentVersion): Promise<DeckFile | null> =>
+  version.design ?? (version.slides ? decks.fromSlides(accountId, `version:${accountId}:${version.document}:${version.n}:${version.at}`, { name: version.title, slides: version.slides }) : null)
+
+export const designOf: typeof readDesign = (...of) => readDesign(...of).catch(() => null)
+
 export function createExporter(store: Store, pictures: Pictures, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
   return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
     const open = async () => {
       const doc = await store.read(accountId, documentId)
       if (!doc) return null
       const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
-      const content = 'design' in doc.content ? null : kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : doc.content
+      const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : 'design' in doc.content ? null : doc.content
       const outside = doc.outside || (version !== null && ((await store.versions.origin(db, accountId, documentId, version))?.outside !== false || (content !== null && (await store.outside(accountId, content)))))
       return { doc, kept, content, outside, title: kept?.title ?? doc.title, design: kept ? kept.design : 'design' in doc.content ? doc.content.design : undefined }
     }
@@ -136,6 +142,18 @@ export function createExporter(store: Store, pictures: Pictures, records: Worksp
       const kind = format ?? 'pptx'
       const bytes = await decks.file(accountId, kind, design).catch((error: unknown) => { throw deckNotMade(error) })
       return { fileName: fileNameFor(title, 'Untitled deck', kind), contentType: DECK_TYPES[kind], bytes, outside }
+    }
+
+    const older = async (now: Opened) => {
+      if (!('design' in now.doc.content) || !now.kept?.slides) return null
+      try {
+        const design = await readDesign(decks, accountId, now.kept).catch((error: unknown) => { throw deckNotMade(error) })
+        return design && (await deck(now, design))
+      } catch (error) {
+        if (format) throw error
+        log.warn('documents.older_deck_file', { accountId, documentId, reason: error instanceof ConvertError ? error.reason : 'other' })
+        return null
+      }
     }
 
     const converted = async ({ doc, kept, content, outside, title }: Opened, keepPlace: Parameters<typeof exportFile>[1]) => {
@@ -151,6 +169,8 @@ export function createExporter(store: Store, pictures: Pictures, records: Worksp
       const now = await open()
       if (!now) return null
       if (now.design) return deck(now, now.design)
+      const file = await older(now)
+      if (file) return file
       return !now.content || (format && 'slides' in now.content) ? null : 'turn'
     }
 

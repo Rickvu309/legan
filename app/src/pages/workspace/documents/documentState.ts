@@ -4,6 +4,7 @@ import { available } from '../../../lib/available.ts'
 import { availableTeam, withoutPlace } from '../../../lib/teamState.ts'
 import { dateGroup, dates, recentGroup, recentlyEdited } from './documentDates.ts'
 
+export { writtenAt } from './documentDates.ts'
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
 
 type Reader = Pick<AppState['session'], 'me' | 'alone'>
