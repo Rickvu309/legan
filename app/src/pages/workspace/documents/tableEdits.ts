@@ -23,6 +23,7 @@ export function withTableColumn({ columns, rows }: SlideTable, at: number, headi
 export const withoutTableColumn = ({ columns, rows }: SlideTable, at: number): SlideTable => ({ columns: withoutRow(columns, at), rows: rows.map(r => withoutRow(r, at)) })
 export const movedTableColumn = ({ columns, rows }: SlideTable, from: number, to: number): SlideTable => ({ columns: movedRow(columns, from, to), rows: rows.map(r => movedRow(r, from, to)) })
 
+export const pointsMore = (n: number) => `+${n} ${n === 1 ? 'point' : 'points'}`
 export const rowsMore = (n: number) => `+${n} ${n === 1 ? 'row' : 'rows'}`
 
 export const rowsOff = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`

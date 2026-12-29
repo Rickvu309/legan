@@ -9,7 +9,7 @@ import type { DocumentLanguage } from './documentLanguage.ts'
 import { cellItems, cellKey, cellKeyDown, cellPaste, oneLine, useTableActions } from './tableActions.ts'
 import { chartPoints, chartValuesShown, isEstimate, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
 import { pastedPoints, withPoints, withoutPoints } from './slidePaste.ts'
-import { rowsMore, rowsOff } from './tableEdits.ts'
+import { pointsMore, rowsMore, rowsOff } from './tableEdits.ts'
 import { chainScale, fitKey, fitOf, onFits, tellFit } from './tableFits.ts'
 
 const DESIGN_WIDTH = 1280
@@ -136,6 +136,54 @@ type BulletsProps = {
   className?: string
 }
 
+const POINTS_FLOOR = 10 / 16.8
+const POINTS_STEPS = 12
+
+function fitPoints(list: HTMLElement, more: HTMLElement, editable: boolean) {
+  const points = [...list.children] as HTMLElement[]
+  const fields = [...list.querySelectorAll('textarea')]
+  const fits = () => list.scrollHeight <= list.clientHeight + 1
+  const scale = (step: number) => {
+    list.style.setProperty('--dk-points-scale', String(1 - (1 - POINTS_FLOOR) * step / POINTS_STEPS))
+    fitHeights(fields)
+    return fits()
+  }
+  const { scrollTop } = list
+  if (list.style.length || more.textContent) {
+    more.textContent = ''
+    delete list.dataset['over']
+    for (const point of points) delete point.dataset['off']
+    list.style.removeProperty('--dk-points-scale')
+    fitHeights(fields)
+  }
+  if (!list.clientHeight || fits()) return
+  for (let step = 1; step <= POINTS_STEPS; step++) if (scale(step)) return
+  more.textContent = pointsMore(points.length)
+  const room = list.offsetTop + list.clientHeight + 1
+  const off = points.filter(point => point.offsetTop + point.offsetHeight > room)
+  more.textContent = pointsMore(off.length)
+  list.dataset['over'] = ''
+  if (!editable) for (const point of off) point.dataset['off'] = ''
+  const at = points.find(point => point.contains(document.activeElement))
+  const top = at ? at.offsetTop - list.offsetTop : 0
+  list.scrollTop = at ? Math.min(top, Math.max(scrollTop, top + at.offsetHeight - list.clientHeight)) : scrollTop
+}
+
+function SlidePoints(props: BulletsProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const { editable = false } = props
+  const fit = () => {
+    const list = box.current?.querySelector('ul')
+    if (list) fitPoints(list, box.current!.querySelector('p')!, editable)
+  }
+  useLayoutEffect(fit)
+  useEffect(() => {
+    document.fonts.addEventListener('loadingdone', fit)
+    return () => document.fonts.removeEventListener('loadingdone', fit)
+  }, [editable]) // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={box} className="dk-slide-points"><Bullets {...props} /><p className="dk-slide-points-more" /></div>
+}
+
 export function Bullets({ text, editable, onChange, label = 'Point', className = 'dk-slide-bullets' }: BulletsProps) {
   const list = useRef<HTMLUListElement>(null)
   const next = useRef<{ index: number; caret: number } | null>(null)
@@ -227,7 +275,7 @@ function ActionBody({ slide, editable, set }: BodyProps) {
     <>
       <Title slide={slide} editable={editable} set={set} />
       <div className="dk-slide-rule" />
-      <Bullets text={slide.body} editable={editable} onChange={body => set({ body })} />
+      <SlidePoints text={slide.body} editable={editable} onChange={body => set({ body })} />
     </>
   )
 }
@@ -344,7 +392,7 @@ function ColumnsBody({ slide, editable, set }: BodyProps) {
               : c.heading
                 ? <h3 className="dk-slide-colhead">{c.heading}</h3>
                 : <div className="dk-slide-colhead">{skeleton && <Bar className="dk-skel-short" />}</div>}
-            <Bullets text={c.text} editable={editable} label={`Column ${i + 1} point`} onChange={text => setColumn(i, { text })} />
+            <SlidePoints text={c.text} editable={editable} label={`Column ${i + 1} point`} onChange={text => setColumn(i, { text })} />
           </section>
         ))}
       </div>

@@ -2537,6 +2537,48 @@ export const DeckPasteCells: Story = {
     await waitFor(() => expect(onlySlide().table, 'what was typed since stays').toEqual({ columns: ['Item', 'Plan'], rows: [['Cups', '105'], ['', '']] }))
   },
 }
+const manyPoints = (count: number) => oneSlideDeck({ layout: 'action', title: 'What to check before we open', body: Array.from({ length: count }, (_, i) => `Check ${i + 1}`).join('\n') })
+const pointsOutside = (slide: Element) => {
+  const foot = slide.querySelector('.dk-slide-foot')!.getBoundingClientRect().top
+  return [...slide.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility !== 'hidden' && li.getBoundingClientRect().bottom > foot + 1).length
+}
+const pointsScale = (slide: Element) => slide.querySelector<HTMLElement>('.dk-slide-bullets')!.style.getPropertyValue('--dk-points-scale')
+export const DeckManyPointsPresented: Story = {
+  ...page('/document/market-entry-deck', { setup: manyPoints(12) }), name: 'Deck, twelve short points fit on the slide while editing, in the strip and in Present',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Point 12' })
+    const edited = canvasElement.querySelector('.dk-canvas .dk-slide')!, small = canvasElement.querySelector('.dk-thumb .dk-slide')!
+    await waitFor(() => expect(Number(pointsScale(edited))).toBeLessThan(1))
+    await expect([pointsOutside(edited), pointsOutside(small)]).toEqual([0, 0])
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
+    await expect(shown.querySelectorAll('.dk-slide-bullets li')).toHaveLength(12)
+    await expect(pointsOutside(shown), 'points below the slide').toBe(0)
+    await expect(pointsScale(shown)).toBe(pointsScale(small))
+    await expect(Math.abs(Number(pointsScale(shown)) - Number(pointsScale(edited))), 'fields round their height, so one step apart at most').toBeLessThan(.04)
+    await expect(shown.querySelector('.dk-slide-points-more')).toBeEmptyDOMElement()
+  },
+}
+export const DeckPointsPastSlide: Story = {
+  ...page('/document/market-entry-deck', { setup: manyPoints(30) }), name: 'Deck, points that can’t fit at a readable size are counted, and stay in reach while editing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const last = await c.findByRole('textbox', { name: 'Point 30' })
+    const edited = canvasElement.querySelector('.dk-canvas .dk-slide')!
+    const said = (slide: Element) => slide.querySelector('.dk-slide-points-more')!.textContent
+    await waitFor(() => expect(said(edited)).toMatch(/^\+\d+ points$/))
+    await userEvent.click(last)
+    await userEvent.type(last, ' twice')
+    await waitFor(() => expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(edited.querySelector('.dk-slide-points-more')!.getBoundingClientRect().top + 1))
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
+    const hidden = [...shown.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility === 'hidden').length
+    await expect(hidden).toBeGreaterThan(0)
+    await expect(said(shown)).toBe(`+${hidden} points`)
+    await expect(pointsOutside(shown)).toBe(0)
+  },
+}
 
 const LINE_HINT = 'Type / for commands'
 const HINT_ABOVE = 'The alert email goes out to every client on Jan 15.'

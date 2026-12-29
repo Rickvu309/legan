@@ -11,7 +11,13 @@
 .dk-slide .dk-slide-title { font-size: 2.55cqw; line-height: 1.25; font-weight: var(--weight-semibold); letter-spacing: -.01em; color: var(--paper-ink); flex: none; }
 .dk-slide-rule { height: max(1px, .1cqw); background: var(--paper-rule); margin: 1.8cqw 0 2.4cqw; flex: none; }
 
-.dk-slide-bullets { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 1.5cqw; font-size: 1.75cqw; line-height: 1.4; min-height: 0; }
+.dk-slide-bullets { list-style: none; padding: 0; display: flex; flex-direction: column; gap: calc(1.5cqw * var(--dk-points-scale, 1)); font-size: calc(1.75cqw * var(--dk-points-scale, 1)); line-height: 1.4; min-height: 0; }
+.dk-slide-points { display: flex; flex-direction: column; min-height: 0; }
+.dk-slide-bullets[data-over] { overflow: hidden; scrollbar-width: none; }
+.dk-slide-bullets[data-over]:has(textarea) { overflow-y: auto; }
+.dk-slide-bullets[data-over] li[data-off] { visibility: hidden; }
+.dk-slide-points-more { flex: none; padding: .6cqw 0 0 2.4cqw; font-size: 1.05cqw; line-height: 1.35; color: var(--paper-caption); }
+.dk-slide-points-more:empty { display: none; }
 .dk-slide-bullets li { position: relative; padding-left: 2.4cqw; }
 .dk-slide-bullets li::before { content: ''; position: absolute; left: 0; top: .52em; width: .75cqw; height: .75cqw; background: var(--accent); }
 
