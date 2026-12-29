@@ -310,12 +310,30 @@ test('the hook refuses when its program is broken, says something else or nothin
   for (const at of [3, 4]) assert.equal((await ask({ ...hook, args: hook.args.toSpliced(at, 1, '/not/there') }, call)).code, 2, 'is gone')
 })
 
+const COMPANY = { hookType: 'command', target: '/opt/company/check', matcher: null, source: { type: 'managed', path: '/etc/grok/managed_config.toml' } }
+
+test('Legan doesn’t start Grok Build where another setting controls its steps', UNIX, async t => {
+  const { at, put, command, open } = computer(t)
+  const beside = (...events) => put('bin/more', JSON.stringify(events.map(event => ({ ...COMPANY, event }))))
+  writeFileSync(command, readFileSync(command, 'utf8').replace("matcher: null })), ...said.more", "matcher: null })).concat(JSON.parse(fs.readFileSync(path.join(path.dirname(__filename), 'more'), 'utf8'))), ...said.more"))
+  beside()
+  ;(await open()).close()
+  const later = ['session_start', 'user_prompt_submit', 'post_tool_use', 'post_tool_use_failure', 'permission_denied', 'stop', 'stop_failure', 'stop_cancelled', 'notification', 'subagent_start', 'subagent_stop', 'pre_compact', 'post_compact', 'session_end']
+  beside(...later)
+  ;(await open()).close()
+  for (const event of ['pre_tool_use', 'PreToolUse', 'before_read_file', 'something_new', '', null]) {
+    beside('stop', event)
+    await assert.rejects(open(), error => error.reason === 'sandbox_unavailable' && /^Another program or a company setting on this computer also controls the steps .* The work didn’t start\. Choose another agent, or ask whoever looks after this computer\.$/.test(error.message), String(event))
+  }
+  assert.deepEqual(records(at), [])
+})
+
 test('nothing starts when the program leaves the hook of Legan out', UNIX, async t => {
   const { at, open, say } = computer(t)
   const leftOut = [{ raw: '' }, { raw: 'null' }, { raw: '{}' }, { raw: 'words' }, { more: { hooks: [] } }, { more: { hookLoadErrors: ['x'] } }, { more: { permissions: { enforced: [{ setting: 'nonManagedHooks', enabled: false }] } } }]
   for (const said of leftOut) {
     say(said)
-    await assert.rejects(open(), error => error.reason === 'sandbox_unavailable' && error.message.startsWith('Legan can’t keep Grok Build inside'), JSON.stringify(said))
+    await assert.rejects(open(), error => error.reason === 'sandbox_unavailable' && error.message.startsWith('The settings of Grok Build on this computer, or of your company, don’t let Legan add its check, so the work didn’t start. '), JSON.stringify(said))
   }
   await assert.rejects(open({ command: at('bin/not-there') }), { reason: 'sandbox_unavailable' })
   assert.deepEqual(records(at), [])
@@ -331,7 +349,6 @@ test('the hook in force is one hook for every tool, from the home of Legan', () 
   const hook = { event: 'pre_tool_use', target: '/bin/sh', matcher: null, source: { type: 'user', path: '/x/hooks' } }
   const said = (...hooks) => guardInForce(JSON.stringify({ hooks }), '/x')
   assert.equal(said(hook), true)
-  assert.equal(said(hook, { ...hook, source: { type: 'managed', path: '/etc/grok' } }), true)
   for (const other of [[], [hook, hook], [{ ...hook, matcher: 'read_file' }], [{ ...hook, event: 'stop' }], [{ ...hook, target: '/bin/true' }], [{ ...hook, source: { path: '/y/hooks' } }]]) assert.equal(said(...other), false)
 })
 
