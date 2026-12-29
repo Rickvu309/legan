@@ -99,6 +99,7 @@ function backend({ session = 200, snapshot = 200, signOut: signOutStatus = 204, 
   const sources: FakeSource[] = []
   async function fetch(url: string, init: RequestInit = {}): Promise<SyncResponse> {
     calls.push({ url, method: init.method || 'GET', account: new Headers(init.headers).get('x-legan-account'), mark: new Headers(init.headers).get('x-legan-leaving') })
+    if (url.endsWith('/auth/workspaces')) return response(200, { person: 'acct_1', workspaces: [{ ...LINH, id: 'acct_1', role: 'Owner', own: true, oldSlugs: ['old-name'] }] })
     if (url.endsWith('/auth/session')) {
       const answer = next(session)
       if (answer instanceof Error) throw answer
@@ -455,9 +456,9 @@ test('a signed-in account with no workspace yet goes to the sign-in page, which 
   assert.equal(getState(), before)
 })
 
-test('an address with another slug, an old slug or /app becomes the account own address, keeping the rest', async () => {
+test('only an own old slug or /app keeps the linked path when moving to the current address', async () => {
   for (const [path, expected] of [
-    ['/someone-else/projects/launch?tab=issues#/projects/launch', '/linh-law/projects/launch?tab=issues#/projects/launch'],
+    ['/someone-else/projects/launch?tab=issues#/projects/launch', '/linh-law'],
     ['/old-name#/inbox', '/linh-law#/inbox'],
     ['/app/#/projects', '/linh-law#/projects'],
     ['/app/projects/launch-plan', '/linh-law/projects/launch-plan'],
@@ -1143,4 +1144,109 @@ test('a signed-out page cannot restore its workspace name after the page ends', 
   assert.equal(clientOf(result).status, 'stopped')
   update(s => ({ workspace: { ...s.workspace, name: 'New page', slug: 'new-page' } }))
   assert.equal(getState().workspace.name, 'New page')
+})
+
+test('a joined workspace names both streams, mutations, uploads, downloads and version pictures', async t => {
+  fresh()
+  const server = backend()
+  const id = 'acct_other'
+  const account = { id: 'acct_1', email: 'linh@example.com' }
+  const seen: [string, string | null][] = []
+  const name = (init: RequestInit) => new Headers(init.headers).get('x-legan-workspace')
+  const started = await startRemote({
+    EventSource: server.EventSource,
+    here: () => ({ pathname: '/linh-law', search: '', hash: '' }),
+    leave: assert.fail,
+    fetch: async (url, init) => {
+      const workspace = name(init)
+      if (url.endsWith('/auth/sign-out')) return response(204)
+      if (url.endsWith('/auth/workspaces')) {
+        assert.equal(workspace, null)
+        return response(200, { person: account.id, workspaces: [{ id, ...LINH, role: 'Member' }] })
+      }
+      if (!workspace) return response(409, { error: { code: 'workspace_needed' } })
+      seen.push([url, workspace])
+      if (url.endsWith('/auth/session')) return response(200, { account, workspace: LINH, alone: false })
+      return server.fetch(url, init)
+    },
+  })
+  assert.equal(started.state, 'signed-in')
+  t.after(async () => { await endPage(); clientOf(started).stop() })
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    seen.push([url, name(init)])
+    return Response.json({ computers: [], sessions: [] })
+  })
+  update(s => ({ projects: [...s.projects, { id: 'p-other', name: 'Other' } as Project] }))
+  await becomes(() => seen.some(([url]) => url.endsWith('/sync/mutations')), true)
+  await api().machines.list()
+  await api().files.upload(new Blob(['x']), { name: 'x.txt' })
+  assert.equal(uploads.at(-1)?.headers['x-legan-workspace'], id)
+  for (const path of ['/auth/session', '/sync/snapshot', '/sync/mutations', '/machines']) assert.ok(seen.some(([url, claimed]) => url === '/api' + path && claimed === id))
+  const close = api().stream('/runs/events?after=1', {})
+  t.after(close)
+  const links = [...server.sources.map(source => source.url), api().files.downloadUrl('photo'), api().files.downloadUrl('a/b', { documentId: 'doc', version: 2 }), api().documents.exportUrl('doc')]
+  assert.equal(server.sources.length, 2)
+  for (const link of links) assert.deepEqual(new URL(link, 'https://legan.app').searchParams.getAll('workspace'), [id])
+})
+
+const joinedPlaces = [{ ...LINH, id: 'acct_1', own: true, oldSlugs: ['old-name'], role: 'Owner' }, { id: 'acct_2', slug: 'shared-law', name: 'Shared Law', role: 'Member' }]
+async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage>, workspaces = joinedPlaces) {
+  fresh()
+  const server = backend()
+  const browser = at(path)
+  const sent: [string, string][] = []
+  const left: string[] = []
+  const started = await startRemote({
+    ...browser, storage, EventSource: server.EventSource, leave: path => left.push(path),
+    fetch: async (url, init) => {
+      if (url.endsWith('/auth/sign-out')) return response(204)
+      if (url.endsWith('/auth/workspaces')) return response(200, { person: 'acct_1', workspaces })
+      const id = new Headers(init.headers).get('x-legan-workspace')
+      if (!id) return response(409, { error: { code: 'workspace_needed' } })
+      const workspace = workspaces.find(w => w.id === id)
+      if (!workspace) return response(404)
+      if (url.endsWith('/auth/session')) return response(200, { account: { id: 'acct_1', email: 'linh@example.com' }, workspace })
+      if (url.endsWith('/sync/mutations')) sent.push([id, String(init.body)])
+      return server.fetch(url, init)
+    },
+  })
+  assert.equal(started.state, 'signed-in')
+  return { ...browser, sent, left, stop: () => clientOf(started).stop() }
+}
+
+test('a joined page keeps its drafts separate from the old own drafts and remembers the last joined place', async () => {
+  const storage = memoryStorage(TEXT)
+  const other = await joinedPage('/shared-law', storage)
+  try {
+    assert.equal(getState().composerDrafts?.['work'], undefined)
+    update({ composerDrafts: { work: 'for the shared place' } })
+    await becomes(() => namesIn(storage).some(key => storage.getItem(key!)?.includes('for the shared place')), true)
+    assert.deepEqual(mineIn(storage), { work: 'typed' })
+  } finally {
+    other.stop()
+  }
+  const own = await joinedPage('/linh-law', storage)
+  try {
+    assert.equal(getState().composerDrafts['work'], 'typed')
+  } finally {
+    own.stop()
+  }
+  const back = await joinedPage('/', storage, [{ id: 'acct_3', slug: 'first', name: 'First', role: 'Member' }, joinedPlaces[1]!])
+  try {
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+    assert.equal(getState().composerDrafts['work'], 'for the shared place')
+  } finally {
+    await endPage()
+    back.stop()
+  }
+})
+
+test('an inaccessible workspace never opens the linked document in a different workspace', async () => {
+  const page = await joinedPage('/gone/projects/private?doc=private#/private', memoryStorage())
+  try {
+    assert.deepEqual(page.moves, ['/linh-law'])
+  } finally {
+    await endPage()
+    page.stop()
+  }
 })

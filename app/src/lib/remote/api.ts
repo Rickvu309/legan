@@ -91,6 +91,7 @@ export interface ApiOptions {
   EventSource?: typeof globalThis.EventSource
   XMLHttpRequest?: typeof globalThis.XMLHttpRequest | undefined
   base?: string
+  link?: (url: string) => string
   onSignedOut?: () => void
 }
 
@@ -131,6 +132,7 @@ export function createApi({
   XMLHttpRequest = globalThis.XMLHttpRequest,
   EventSource = globalThis.EventSource,
   base = '/api',
+  link = url => url,
   onSignedOut = () => location.replace('/login'),
 }: ApiOptions = {}) {
   let signedOut = false
@@ -280,7 +282,7 @@ export function createApi({
     stream,
     files: {
       upload,
-      downloadUrl: (fileId: string, source?: FileSource) => base + filePath(fileId, source),
+      downloadUrl: (fileId: string, source?: FileSource) => link(base + filePath(fileId, source)),
       read: async (fileId: string, options?: ReadOptions) => (await download(`/files/${segment(fileId)}`, options)).blob,
       text,
     },
@@ -341,7 +343,7 @@ export function createApi({
       answerProposal: async (documentId: string, n: number, proposalId: string, decision: 'accept' | 'decline' | 'reopen', person: string) => (await request<{ proposal: ProposedIssue }>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/proposals/${segment(proposalId)}`, { json: { decision, person } })).proposal,
       editSlide: (documentId: string, edit: SlideEdit, { requestId, keepalive }: { requestId: string, keepalive?: boolean }) => request<SlideEditResult>('POST', `/documents/${segment(documentId)}/slides/edit`, { json: needsRequestId({ requestId, edit }), keepalive }),
       ask: async (documentId: string, input: WithRequestId) => (await request<{ run: Fields }>('POST', `/documents/${segment(documentId)}/ask`, { json: needsRequestId(input) })).run,
-      exportUrl: (documentId: string) => `${base}/documents/${segment(documentId)}/export`,
+      exportUrl: (documentId: string) => link(`${base}/documents/${segment(documentId)}/export`),
       export: (documentId: string, options?: ReadOptions, query = '') => download(`/documents/${segment(documentId)}/export${query}`, options),
     },
     channels: {

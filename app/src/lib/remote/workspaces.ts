@@ -1,0 +1,65 @@
+import type { DeviceStorage } from './device.ts'
+import { slugShaped } from '../address.ts'
+
+type Place = { id: string; slug: string; name: string; role: 'Owner' | 'Admin' | 'Member'; own?: true; oldSlugs?: string[] }
+export type Places = { person: string; workspaces: Place[] }
+const account = (id: unknown): id is string => typeof id === 'string' && /^acct_[a-zA-Z0-9_-]+$/.test(id)
+
+export function placesOf(data: unknown): Places | null {
+  const list = data as Partial<Places> | null
+  if (!account(list?.person) || !Array.isArray(list.workspaces)) return null
+  for (const entry of list.workspaces) {
+    if (!account(entry?.id) || !slugShaped(entry.slug) || typeof entry.name !== 'string' || !['Owner', 'Admin', 'Member'].includes(entry.role)) return null
+    if (entry.id === list.person ? entry.own !== true || !Array.isArray(entry.oldSlugs) || !entry.oldSlugs.every(slugShaped) : entry.own !== undefined || entry.oldSlugs !== undefined) return null
+  }
+  return { person: list.person, workspaces: list.workspaces }
+}
+
+const lastKey = (person: string) => 'legan.workspace.last.' + person
+
+export function choosePlace({ person, workspaces }: Places, slug: string, storage: DeviceStorage | null) {
+  let last: string | null = null
+  try { last = storage?.getItem(lastKey(person)) ?? null } catch {}
+  const target = workspaces.find(entry => entry.slug === slug || entry.oldSlugs?.includes(slug))
+  const place = target ?? workspaces.find(entry => entry.own) ?? workspaces.find(entry => entry.id === last) ?? workspaces[0]
+  return { place, missed: !!slug && slug !== 'app' && !target }
+}
+
+export function rememberPlace(storage: DeviceStorage | null, person: string, workspace: string) {
+  if (workspace !== person) {
+    try { storage?.setItem(lastKey(person), workspace) } catch {}
+  }
+}
+
+export const deviceKey = (person: string, workspace?: string) => !workspace || workspace === person ? person : person + '~' + workspace
+
+export type Page = { person: string; workspace?: string }
+const ACCOUNT = 'x-legan-account'
+const WORKSPACE = 'x-legan-workspace'
+const personal = (url: string, method: string | undefined) => url.includes('/auth/') && !url.endsWith('/auth/session') && !(method === 'PATCH' && url.endsWith('/auth/workspace'))
+
+export function naming<R>(page: Page, send: (url: string, init: RequestInit) => Promise<R>) {
+  return (url: string, init: RequestInit = {}): Promise<R> => {
+    const headers = new Headers(init.headers)
+    headers.set(ACCOUNT, page.person)
+    if (page.workspace && !personal(url, init.method)) headers.set(WORKSPACE, page.workspace)
+    return send(url, { ...init, headers })
+  }
+}
+
+export function namedLink(page: Page, url: string, stream = false) {
+  if (!page.workspace && !stream) return url
+  const params = new URLSearchParams({ account: page.person })
+  if (page.workspace) params.set('workspace', page.workspace)
+  return url + (url.includes('?') ? '&' : '?') + params
+}
+
+export function namingUpload(page: Page, Request: typeof XMLHttpRequest | undefined) {
+  return Request && class extends Request {
+    override open(...args: [method: string, url: string | URL]) {
+      super.open(...args)
+      this.setRequestHeader(ACCOUNT, page.person)
+      if (page.workspace) this.setRequestHeader(WORKSPACE, page.workspace)
+    }
+  }
+}

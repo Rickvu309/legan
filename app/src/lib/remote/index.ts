@@ -1,3 +1,4 @@
+import { choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, type Page } from './workspaces.ts'
 import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
@@ -73,6 +74,7 @@ interface StartOptions {
   here?: () => Where
   replaceAddress?: (path: string) => void
   onSignOutFailed?: (status?: number) => void
+  onMissingWorkspace?: () => void
   onStorageFull?: () => void
   indexedDB?: IDBFactory | null | undefined
   storage?: PageStorage | null
@@ -157,27 +159,11 @@ const OLD_DEFAULT_COLOR = '#E0785A'
 let workspace: AppState['workspace'] | null = null
 let saveNow = async (_changes: WorkspaceChanges): Promise<SaveWorkspaceAnswer> => ({ ok: false, code: 'signed_out', message: '' })
 
-let pageAccount: string | null = null
-const PAGE_ACCOUNT = 'x-legan-account'
-const naming = <R>(send: (url: string, init: RequestInit) => Promise<R>) => (url: string, init: RequestInit = {}): Promise<R> => {
-  if (!pageAccount) return send(url, init)
-  const headers = new Headers(init.headers)
-  headers.set(PAGE_ACCOUNT, pageAccount)
-  return send(url, { ...init, headers })
-}
-const namingStream = (Source: StreamSourceClass): StreamSourceClass =>
+const namingStream = (page: Page, Source: StreamSourceClass): StreamSourceClass =>
   Source &&
   class extends Source {
     constructor(url: string, options: { withCredentials: boolean }) {
-      super(pageAccount ? `${url}${url.includes('?') ? '&' : '?'}account=${encodeURIComponent(pageAccount)}` : url, options)
-    }
-  }
-const namingUpload = (Request: typeof XMLHttpRequest | undefined): typeof XMLHttpRequest | undefined =>
-  Request &&
-  class extends Request {
-    override open(...args: [method: string, url: string | URL]) {
-      super.open(...args)
-      if (pageAccount) this.setRequestHeader(PAGE_ACCOUNT, pageAccount)
+      super(namedLink(page, url, true), options)
     }
   }
 
@@ -199,6 +185,7 @@ export async function startRemote({
   here = () => location,
   replaceAddress = path => history.replaceState(history.state, '', path),
   onSignOutFailed = () => {},
+  onMissingWorkspace = () => {},
   onStorageFull = () => {},
   indexedDB = globalThis.indexedDB,
   storage = browserStorage(),
@@ -208,13 +195,11 @@ export async function startRemote({
   locks = (globalThis.navigator?.locks as unknown as TabLocks | undefined) ?? null,
   channel = openChannel,
 }: StartOptions = {}): Promise<StartAnswer> {
-  pageAccount = null
+  shared = null
   signingOut = null
   heardSignedOut = null
   sessionOver = null
   sent.clear()
-  fetch = naming(fetch)
-  EventSource = namingStream(EventSource)
   let opened: Handover | null = null
   handover?.then(there => { opened = there }, () => {})
   const clear = (drafts: (part: typeof import('./leave.ts')) => unknown) => Promise.all([leavePart().then(drafts), clearSnapshots(indexedDB)]).catch(() => {})
@@ -222,7 +207,7 @@ export async function startRemote({
   const asked = askSession()
   const askSnapshot = (seq: number) => fetch(`${base}/sync/snapshot`, seq > 0 ? { credentials: 'same-origin', headers: { 'if-none-match': `W/"${seq}"` } } : { credentials: 'same-origin' })
   const hinted = indexedDB?.open ? lastSeq(indexedDB) : null
-  const snapshot: PrefetchedSnapshot = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
+  let snapshot: PrefetchedSnapshot | null = hinted ? hinted.then(seq => askSnapshot(seq).then(res => ({ res, seq }))) : askSnapshot(0).then(res => ({ res, seq: 0 }))
   snapshot.catch(() => {})
   let res: SyncResponse | null = null
   for (let attempt = 0; ; attempt++) {
@@ -235,6 +220,25 @@ export async function startRemote({
     await pause(START_RETRIES[attempt] ?? 0)
   }
   if (!res) return { state: 'unavailable', status: 0 }
+  let selected: Page | null = null
+  let missed = false
+  const slug = here().pathname.split('/')[1] ?? ''
+  if (res.status === 409 && (await res.json().catch(() => null) as RefusalBody | null)?.error?.code === 'workspace_needed') {
+    const list = await fetch(`${base}/auth/workspaces`, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null)
+    const places = list?.status === 200 && placesOf(await list.json().catch(() => null))
+    if (!places) return { state: 'unavailable', status: list?.status ?? 0 }
+    const choice = choosePlace(places, slug, storage)
+    if (!choice.place) {
+      leave(loginAddress(here()))
+      return { state: 'signed-out' }
+    }
+    missed = choice.missed
+    selected = { person: places.person, workspace: choice.place.id }
+    fetch = naming(selected, fetch)
+    snapshot = null
+    res = await askSession().catch(() => null)
+    if (!res) return { state: 'unavailable', status: 0 }
+  }
   if (res.status === 401) {
     await clear(m => m.sweepDrafts(storage, null, locks as LockManager | null, null))
     leave(loginAddress(here()))
@@ -243,7 +247,18 @@ export async function startRemote({
   if (res.status !== 200) return { state: 'unavailable', status: res.status }
   const answer = (await res.json()) as SessionAnswer
   const { account } = answer
-  pageAccount = account.id
+  if (selected && selected.person !== account.id) return { state: 'unavailable', status: 401 }
+  const page = selected ?? { person: account.id }
+  if (!selected) fetch = naming(page, fetch)
+  if (!selected && answer.workspace && slug && slug !== 'app' && slug !== answer.workspace.slug) {
+    const list = await fetch(`${base}/auth/workspaces`, { credentials: 'same-origin', cache: 'no-store' }).catch(() => null)
+    const places = list?.status === 200 && placesOf(await list.json().catch(() => null))
+    if (!places || places.person !== account.id) return { state: 'unavailable', status: list?.status ?? 0 }
+    missed = !places.workspaces.some(w => w.own && w.oldSlugs?.includes(slug))
+  }
+  const key = deviceKey(account.id, page.workspace)
+  EventSource = namingStream(page, EventSource)
+  shared = createSharedApi(page, EventSource)
   const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
   for (const name of [`${PLACE}${account.id}.${tab}`, `${NEW_TAB}${said('legan-places') ? 'split' : 'one'}.${account.id}.${tab}`]) void locks?.request(name, {}, () => new Promise(() => {})).catch(() => {})
   const goingOn = !(await startUnmarked(storage, account.id, locks))
@@ -258,7 +273,11 @@ export async function startRemote({
     const target = workspaceAddress(slug, where)
     if (target !== where.pathname + where.search + where.hash) replaceAddress(target)
   }
-  moveTo(answer.workspace.slug)
+  if (page.workspace) rememberPlace(storage, account.id, page.workspace)
+  if (missed) {
+    replaceAddress('/' + answer.workspace.slug)
+    onMissingWorkspace()
+  } else moveTo(answer.workspace.slug)
   const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email }
   const session = getState().session
   const start = freshState(info)
@@ -267,15 +286,15 @@ export async function startRemote({
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
-  const bring = (only?: 'late') => askThere(there => there.bring({ account: account.id, storage: kept!, running: () => (running ? drafts : null), ...(only && { only }) }))
+  const bring = (only?: 'late') => askThere(there => there.bring({ account: key, storage: kept!, running: () => (running ? drafts : null), ...(only && { only }) }))
   if (handover && storage) await bring()
-  if (kept && hasAside(kept, account.id)) await import('./takeover.ts').then(m => m.putBackAlone(kept, account.id, tab, locks)).catch(() => {})
+  if (kept && hasAside(kept, key)) await import('./takeover.ts').then(m => m.putBackAlone(kept, key, tab, locks)).catch(() => {})
   running = true
   const useless = (key: string) => {
     const on = draftedOn(key)
     return !!on && !!client?.gone(...on)
   }
-  keepDrafts({ store: drafts, storage: kept, account: account.id, locks, useless, onFull: onStorageFull })
+  const stopDrafts = keepDrafts({ store: drafts, storage: kept, account: key, locks, useless, onFull: onStorageFull })
   const stopWorkspace = subscribe(() => {
     const shown = getState().workspace
     if (shown && shown.isShared === workspace!.isShared && shown.name === workspace!.name && shown.slug === workspace!.slug && shown.color !== OLD_DEFAULT_COLOR) return
@@ -310,11 +329,11 @@ export async function startRemote({
     return { ok: true, workspace: { slug: next.slug, name: next.name } }
   }
 
-  const copy = snapshotCache(account.id, indexedDB, left)
+  const copy = snapshotCache(key, indexedDB, left)
   let keeper: Keeper | null = null
   let keeping: Promise<unknown> | null = null
   const keep = () => (keeping ??= !storage ? Promise.resolve() : import('./kept.ts').then(m => {
-    keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: account.id, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }), onFull: onStorageFull }))
+    keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: key, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }), onFull: onStorageFull }))
     return keeper.taken
   }).catch(() => {}))
   const started = createClient({
@@ -331,7 +350,7 @@ export async function startRemote({
       workspace = { ...workspace!, isShared: true }
       update(s => ({ workspace: { ...s.workspace, isShared: true } }))
     },
-    before: hasKept(storage, account.id) ? () => Promise.race([keep(), pause(KEPT_WITHIN_MS).then(() => { throw stillChecking() })]) : null,
+    before: hasKept(storage, key) ? () => Promise.race([keep(), pause(KEPT_WITHIN_MS).then(() => { throw stillChecking() })]) : null,
     log: (event, fields) => console.warn(event, fields),
   })
   if (handover && storage) subscribe(() => {
@@ -382,7 +401,7 @@ export async function startRemote({
   const goToLogin = () => goTo(loginAddress(here()))
   started.onStatus(status => {
     if (status === 'signed-out') goToLogin()
-    if (status === 'stopped') { stopWorkspace(); tabs?.stop() }
+    if (status === 'stopped') { stopWorkspace(); stopDrafts(); tabs?.stop() }
   })
 
   let counted: import('./onDevice.ts').Kept[] = []
@@ -412,7 +431,7 @@ export async function startRemote({
     void saver?.flushAll()
   }
   const mine = (m: typeof import('./leave.ts'), all: boolean) => {
-    const stored = storedDrafts(storage, account.id)
+    const stored = storedDrafts(storage, key)
     const state = getState()
     const now = <T,>(kept: Record<string, T>, typed: Record<string, T> | undefined, ours: (key: string) => boolean) => ({ ...(all && kept), ...Object.fromEntries(Object.entries(typed ?? {}).filter(([key]) => key in kept || (all && ours(key)))) })
     const composerDrafts = now(stored.composerDrafts, state.composerDrafts, key => app !== REST || ownerOf(key) === REST)
@@ -587,7 +606,7 @@ export async function startRemote({
     }
   }
   client = started
-  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: account.id, tab, locks })
+  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: key, tab, locks })
   showSaveState(createSaveState({ client: started, saver }))
   let restored = false
   const restoring = saver
@@ -605,7 +624,7 @@ export async function startRemote({
       cover(false)
     })
     void toLeave().catch(() => { leaver = null })
-    void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB).then(() => m.clearOthers(indexedDB, account.id)).then(() => m.tidyDrafts(kept, account.id, tab, locks))).catch(() => {})
+    void leavePart().then(m => m.sweepDrafts(storage, account.id, locks as LockManager | null, indexedDB).then(() => m.clearOthers(indexedDB, account.id)).then(() => m.tidyDrafts(kept, key, tab, locks))).catch(() => {})
     restoreLater()
   }
   if (handover && storage) void pause(RESTORE_AFTER_MS).then(() => { if (!wiped && !leaving) void bring('late') })
@@ -636,10 +655,13 @@ export const saveWorkspace = (changes: WorkspaceChanges) => saveNow(changes)
 export const remote = () => client
 
 let shared: ReturnType<typeof createApi> | null = null
-function createSharedApi() {
+function createSharedApi(page?: Page, source?: StreamSourceClass) {
   const made = createApi({
-    fetch: held(naming((url, init) => globalThis.fetch(url, init))),
-    XMLHttpRequest: namingUpload(globalThis.XMLHttpRequest),
+    ...(page && {
+      fetch: held(naming(page, (url, init) => globalThis.fetch(url, init))),
+      XMLHttpRequest: namingUpload(page, globalThis.XMLHttpRequest),
+      ...(page.workspace && { EventSource: source as typeof EventSource, link: (url: string) => namedLink(page, url) }),
+    }),
     onSignedOut: () => (heardSignedOut ? heardSignedOut() : sessionOver ? sessionOver(loginAddress(location)) : location.replace(loginAddress(location))),
   })
   const { stop } = made.runs
