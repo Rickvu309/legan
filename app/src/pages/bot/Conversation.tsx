@@ -14,6 +14,7 @@ import type { Conversation as Loaded, ConversationStore, Source } from './conver
 import { Left } from './Left.tsx'
 import { createOutbox, type Outbox, type Unsent } from './outbox.ts'
 import { removeDay, removeMessage } from './removing.tsx'
+import { mayConnect, phoneIn } from './welcome.ts'
 import { WorkHead } from './Work.tsx'
 import { workFor, type Work } from './work.ts'
 import { channelName, dayOf, heldWhy, noticeWhy, recapOf, sameDay, timeOf } from './words.ts'
@@ -164,14 +165,14 @@ function Break({ entry, before, needs, now, remove }: { entry: Pick<BotEntry, 'a
 }
 
 function Welcome() {
-  const connected = useStore(s => s.channels.telegram.status === 'connected')
+  const phone = useStore(s => phoneIn({ connected: s.channels.telegram.status === 'connected', mayConnect: mayConnect(s) }))
   return (
     <article className="as-msg agent" aria-label="Legan">
       <Said text={'Hi, I’m Legan. Ask me a question, or give me work to do. I do the work on your computer and tell you when I need you.\n\nI read what you send me here. I also read your issues, projects and documents.'} />
-      {!connected && <Said text="Would you like to talk to me on your phone too? Connect Telegram, and this conversation continues there." />}
-      <Inline wrap className="bot-welcome">
-        {connected ? <Text><Icon name="check" /> Telegram connected</Text> : <Button icon="telegram" onClick={() => navigate('/bot/telegram')}>Connect Telegram</Button>}
-      </Inline>
+      {phone === 'invite' && <Said text="Would you like to talk to me on your phone too? Connect Telegram, and this conversation continues there." />}
+      {phone && <Inline wrap className="bot-welcome">
+        {phone === 'connected' ? <Text><Icon name="check" /> Telegram connected</Text> : <Button icon="telegram" onClick={() => navigate('/bot/telegram')}>Connect Telegram</Button>}
+      </Inline>}
     </article>
   )
 }
