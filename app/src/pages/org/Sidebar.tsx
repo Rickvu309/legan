@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import type { ComponentProps } from 'react'
-import type { Team } from '../../../../shared/index.ts'
+import type { SidebarFolder, Team } from '../../../../shared/index.ts'
 import { IconButton, Menu, usePopover, Dialog, Field, Input, FormDialog, openDialog, toast, Button, Icon, Toggle, Checkbox, Text, copyText } from '../../design-system/index.ts'
 import { useStore, update, uid, getState, patch } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { openNewTeam, setMembership } from './Teams.tsx'
+import { rememberFolder } from './restoreFolder.ts'
 import { sidebarItems } from '../../shell/sidebarItems.ts'
 
 export { SIDEBAR_ITEMS } from '../../shell/sidebarItems.ts'
@@ -56,7 +57,21 @@ function Customize({ close }: { close: () => void }) {
     const hidden = s.sidebar.hidden.includes(key) ? s.sidebar.hidden.filter(k => k !== key) : [...s.sidebar.hidden, key]
     return { sidebar: { ...s.sidebar, hidden } }
   })
-  const removeFolder = (id: string) => update(s => ({ sidebar: { ...s.sidebar, folders: s.sidebar.folders.filter(f => f.id !== id) } }))
+  const removeFolder = (folder: SidebarFolder) => {
+    const before = sidebar.folders
+    update(s => ({ sidebar: { ...s.sidebar, folders: s.sidebar.folders.filter(f => f.id !== folder.id) } }))
+    const undo = rememberFolder('sidebar', before, folder)
+    toast(`Folder “${folder.name}” removed`, {
+      onShow: undo.onShow,
+      action: 'Undo', duration: 6000,
+      onAction: () => {
+        const state = getState()
+        const current = state.sidebar
+        const folders = undo.restore(current.folders)
+        if (folders !== current.folders) update({ sidebar: { ...current, folders } })
+      },
+    })
+  }
   return (
     <Dialog onClose={close} width={440} top={150} title="Customize sidebar" footer={<Button kind="primary" onClick={close}>Done</Button>}>
       <div className="dialog-body" style={{ paddingTop: 8 }}>
@@ -70,7 +85,7 @@ function Customize({ close }: { close: () => void }) {
         {sidebar.folders.map(f => (
           <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, fontSize: 13, color: 'var(--heading)' }}>
             <Icon name="docRow" /><Text tone="inherit" truncate title={f.name} style={{ flex: 1 }}>{f.name}</Text>
-            <IconButton icon="trash" size="sm" label={`Remove ${f.name}`} onClick={() => removeFolder(f.id)} />
+            <IconButton icon="trash" size="sm" label={`Remove ${f.name}`} onClick={() => removeFolder(f)} />
           </div>
         ))}
         <div style={{ marginTop: 12 }}>

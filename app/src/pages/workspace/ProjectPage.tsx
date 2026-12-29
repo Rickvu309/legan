@@ -13,7 +13,7 @@ import { pageLink } from '../../lib/pageLink.ts'
 import { Insights } from '../issues-list/SidePanels.tsx'
 import { useProjectHistory, useProjects, PRIORITY_ICON, PRIORITY_LABEL, PRIORITY_MENU, STATUS_MENU, DateButton, ProjectStatusIcon, StoryDatePopover, pctOf, projectColor, projectStatus } from './common.tsx'
 import { shortDate, toIso } from './kit/dates.ts'
-import { restoreMilestone } from './milestones.ts'
+import { rememberMilestone } from './milestones.ts'
 import { cornersOf, dayNumber, isoOf, placeTicks } from './projectHistory.ts'
 import { PickButton } from './kit/pick.tsx'
 import { DescriptionEditor, Editable, IconTile, InspectorCard, LatestCard, MoreButton, PropRow } from './DetailParts.tsx'
@@ -67,13 +67,15 @@ function MilestoneList({ p, adding, setAdding }: MilestoneProps) {
   const set = (next: Milestone[]) => setProject(p.id, { milestones: next })
   const remove = (milestone: Milestone) => {
     set(ms.filter(x => x.id !== milestone.id))
-    toast('Milestone removed', {
+    const undo = rememberMilestone(p.id, ms, milestone)
+    toast(`Milestone “${milestone.name}” removed`, {
+      onShow: undo.onShow,
       action: 'Undo', duration: 6000,
       onAction: () => {
         const project = getState().projects.find(x => x.id === p.id)
         if (!project) return
         const current = project.milestones ?? []
-        const restored = restoreMilestone(ms, milestone, current)
+        const restored = undo.restore(current)
         if (restored !== current) set(restored)
       },
     })

@@ -10,7 +10,7 @@ import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RefRow, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
 import { currentRecord, editRecord, useEdits } from '../kit/useEdits.ts'
-import { restoreFile } from './restoreFile.ts'
+import { rememberFile } from './restoreFile.ts'
 import { setItem, setItemStatus } from './actions.ts'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, sourceItems, statusItems, themeItems, typeItems } from './menus.tsx'
@@ -134,12 +134,14 @@ function Files({ item, children }: { item: Item; children: ReactNode }) {
   const remove = (file: IssueFile) => {
     const before = latest.current
     save(before.filter(one => one.fileId !== file.fileId))
+    const undo = rememberFile(item.id, before, file)
     toast(`${file.name} removed`, {
+      onShow: undo.onShow,
       action: 'Undo', duration: 6000,
       onAction: () => {
         const current = currentRecord('feedback', item.id)?.files
         if (!current) return
-        const restored = restoreFile(before, file, current)
+        const restored = undo.restore(current)
         if (restored !== current) save(restored)
       },
     })
