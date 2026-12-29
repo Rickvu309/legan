@@ -26,7 +26,7 @@ const hooks = registerHooks({
     return next(url, context)
   },
 })
-const { retryStart, followUp, caughtUp, pendingSession, stopRun, stopIssueWork } = await import('./sessions.ts')
+const { retryStart, followUp, caughtUp, pendingSession, stopRun, stopIssueWork, workOnIssue } = await import('./sessions.ts')
 const { keptStops, replyDraftKey, scriptRuns } = await import('./replies.ts')
 const { toast } = await import('../../design-system/index.ts')
 hooks.deregister()
@@ -37,9 +37,10 @@ const typed = 'Check the totals.'
 const at = new Date().toISOString()
 
 function device() {
+  const shared = new Map<string, string>()
   const storage = {
     get 'legan.drafts.test'() { return JSON.stringify({ composerDrafts: getState().composerDrafts }) },
-    getItem: () => null, setItem: () => {},
+    getItem: (key: string) => shared.get(key) ?? null, setItem: (key: string, value: string) => shared.set(key, value),
   }
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
 }
@@ -100,7 +101,7 @@ for (const [where, state] of [
     await settled()
     const entry = check()
     if (where === 'after Discard' || where === 'after Undo') {
-      assert.ok(entry && 'discard' in entry)
+      assert.ok(entry && 'discard' in entry && entry.discard)
       entry.discard()
       assert.equal(pendingOf(getState(), id), null)
       assert.equal(getState().composerDrafts[startKey(id)], undefined)
@@ -112,6 +113,10 @@ for (const [where, state] of [
     }
     if (where === 'after a reload' || where === 'after Discard') reload()
     if (where !== 'after Discard') check()
+    else {
+      assert.deepEqual(workOnIssue(input.issueId), [])
+      await stopIssueWork(input.issueId)
+    }
     assert.ok(keptStops(getState()).some(([chat]) => chat === id))
     assert.deepEqual(calls, [])
     if (issue) assert.equal(finished, false)
@@ -143,13 +148,21 @@ for (const [where, state] of [
   })
 }
 
-for (const state of ['done', 'running', 'combined'] as const) {
-  test(`after a reload the edited start names the first request and keeps each line once when the run ${state === 'combined' ? 'has both messages' : 'is ' + state}`, async t => {
+for (const [state, stop] of [
+  ['done', null], ['running', null], ['combined', null],
+  ['running', 'before the answer'], ['combined', 'before the answer'], ['combined', 'after Discard'],
+  ['running', 'across a reload'], ['combined', 'across a reload'],
+] as const) {
+  const title = stop
+    ? `Stop while the edit is sending stops the run with ${state === 'combined' ? 'both messages' : 'the first message'} ${stop === 'before the answer' ? 'on the same page' : stop === 'across a reload' ? 'after a reload' : stop}`
+    : `after a reload the edited start names the first request and keeps each line once when the run ${state === 'combined' ? 'has both messages' : 'is ' + state}`
+  test(title, async t => {
     const id = 'chat-' + state
     const draft = replyDraftKey(id)
     const input = { requestId: 'first', sessionId: id, message: ask, issueId: null, documentId: null, projectId: null, agent: 'claude' as const }
     const first = Promise.withResolvers<{ id: string }>()
     const edited = Promise.withResolvers<{ id: string }>()
+    const stopped: string[] = []
     const calls: { requestId: string; insteadOf?: string[]; message?: unknown }[] = []
     const unexpected = async () => { throw new Error('Unexpected operation') }
     scriptLocks(null)
@@ -158,7 +171,8 @@ for (const state of ['done', 'running', 'combined'] as const) {
         calls.push(sent)
         return calls.length === 1 ? first.promise : edited.promise
       },
-      stop: unexpected, answer: unexpected, rerun: unexpected,
+      stop: async run => { stopped.push(run); return { state: 'stopping' } },
+      answer: unexpected, rerun: unexpected,
     })
     t.after(() => { scriptRuns(null); scriptLocks(undefined) })
     device()
@@ -177,11 +191,29 @@ for (const state of ['done', 'running', 'combined'] as const) {
     assert.equal(getState().composerDrafts[draft], undefined)
     saveDraft(draft, typed)
     const combined = state === 'combined'
-    if (combined) edited.resolve({ id: 'run' })
-    else edited.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { status: 409, code: 'start_arrived' }))
+    if (stop) {
+      void stopRun(id)
+      if (stop === 'across a reload') update({ pendingWork: {}, composerDrafts: { ...getState().composerDrafts } })
+      assert.ok(keptStops(getState()).some(([chat]) => chat === id))
+      const pending = pendingOf(getState(), id)
+      assert.ok(pending)
+      if (stop === 'across a reload') assert.ok(pending.unsent)
+      else assert.ok(pending.stopping)
+      const row = pendingSession(id, pending).activities.at(-1)
+      assert.ok(row && 'discard' in row && row.discard)
+      if (stop === 'after Discard') row.discard()
+      assert.deepEqual(stopped, [])
+    }
+    if (stop !== 'across a reload' && combined) edited.resolve({ id: 'run' })
+    else if (stop !== 'across a reload') edited.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { status: 409, code: 'start_arrived' }))
     await settled()
     const waiting = pendingOf(getState(), id)
-    if (!combined) {
+    if (stop === 'after Discard') assert.deepEqual(stopped, ['run'])
+    if (stop === 'before the answer') {
+      assert.ok(waiting?.stopping)
+      assert.deepEqual(stopped, combined ? ['run'] : [])
+    }
+    if (!combined && stop !== 'across a reload') {
       assert.ok(waiting)
       const page = pendingSession(id, waiting)
       assert.ok(!page.activities.some(item => item.type === 'error'), 'An accepted first message must not show a failed start while waiting for sync')
@@ -192,7 +224,7 @@ for (const state of ['done', 'running', 'combined'] as const) {
         const restored = pendingOf(getState(), id)
         assert.ok(restored?.waitingForFirst)
         const entry = pendingSession(id, restored).activities.at(-1)
-        assert.ok(entry && 'discard' in entry)
+        assert.ok(entry && 'discard' in entry && entry.discard)
         entry.discard()
         assert.equal(pendingOf(getState(), id), null)
         assert.equal(getState().composerDrafts[startKey(id)], undefined)
@@ -209,9 +241,107 @@ for (const state of ['done', 'running', 'combined'] as const) {
       activities: [{ id: 'prompt', runId: 'run', requestId, type: 'prompt', at, body: combined ? ask + '\n\n' + reply : ask }],
     }] })
     await settled()
+    assert.deepEqual(stopped, stop ? ['run'] : [])
+    assert.deepEqual(keptStops(getState()), [])
     assert.ok(caughtUp(getState().agentSessions[0]!, pendingOf(getState(), id)))
     assert.equal(getState().composerDrafts[draft], combined ? typed : reply + '\n\n' + typed)
     assert.equal(getState().composerDrafts[startKey(id)], undefined)
     assert.equal(calls.length, 2)
+  })
+}
+
+for (const [scenario, outcome] of [
+  ['refused', 'keeps the words and frees the issue when the server refuses the edit'],
+  ['offline', 'keeps the edit for another try while offline'],
+  ['signed out', 'keeps the edit for another try after sign-out'],
+  ['timed out', 'keeps the edit for another try after a timeout'],
+  ['rate limited', 'keeps the edit for another try after a rate limit'],
+  ['reloaded', 'leaves the issue free after a reload with no run'],
+  ['sent again', 'lets Try again reuse the request without stopping the run in another tab'],
+  ['late', 'stops a late run and keeps both messages'],
+  ['deleted elsewhere', 'leaves the issue free when another device deletes the chat'],
+] as const) {
+  test(`Stop while sending an edit ${outcome}`, async t => {
+    device()
+    scriptLocks(null)
+    t.after(() => { scriptRuns(null); scriptLocks(undefined) })
+    const id = 'edit-' + scenario.replaceAll(' ', '-')
+    const input = { requestId: id + '-first', sessionId: id, issueId: 'ADV-1', message: ask, agent: 'claude' as const }
+    const sent: string[] = []
+    const stops: string[] = []
+    const answer = Promise.withResolvers<{ id: string }>()
+    const retry = Promise.withResolvers<{ id: string }>()
+    const stopping = Promise.withResolvers<{ state: string }>()
+    const unexpected = async () => { throw new Error('Unexpected operation') }
+    scriptRuns({
+      start: request => { sent.push(request.requestId); return sent.length === 1 ? answer.promise : retry.promise },
+      stop: run => { stops.push(run); return stopping.promise },
+      answer: unexpected, rerun: unexpected,
+    })
+    update({ agentSessions: [], issues: [], projects: [], documents: [], pendingWork: {}, stoppedWork: {}, composerDrafts: { [startKey(id)]: keptStart(input, at) } })
+    assert.ok(followUp(id, reply))
+    const requestId = sent[0]!
+    assert.notEqual(requestId, input.requestId)
+    void stopRun(id)
+    if (scenario === 'reloaded') update({ pendingWork: {}, stoppedWork: {}, composerDrafts: { ...getState().composerDrafts } })
+    else {
+      const status = scenario === 'refused' ? 403 : scenario === 'signed out' ? 401 : scenario === 'timed out' ? 408 : scenario === 'rate limited' ? 429 : null
+      answer.reject(status ? { status, message: 'Refused' } : { network: true })
+    }
+    await settled()
+    const row = pendingOf(getState(), id)
+    assert.ok(row)
+    const page = pendingSession(id, row)
+    assert.equal(page.activities[0]?.body, ask + '\n\n' + reply)
+    if (scenario === 'refused') {
+      assert.equal(page.activities.at(-1)?.body, 'You stopped Legan.')
+      assert.deepEqual(keptStops(getState()), [])
+    } else {
+      assert.ok(row.unsent)
+      const last = page.activities.at(-1)
+      assert.ok(last && 'title' in last && last.title === 'Not sent' && 'discard' in last && last.discard)
+      assert.equal(keptStops(getState()).length, 1)
+    }
+    assert.deepEqual(workOnIssue(input.issueId), [])
+    await stopIssueWork(input.issueId)
+    assert.deepEqual(stops, [])
+    const again = scenario === 'sent again'
+    if (!again && scenario !== 'late' && scenario !== 'deleted elsewhere') return
+    if (again) {
+      const old = { ...getState().composerDrafts }
+      void retryStart(id)
+      assert.deepEqual(sent, [requestId, requestId])
+      assert.deepEqual(keptStops(getState()), [])
+      update({ pendingWork: {}, composerDrafts: old })
+    }
+    const arrive = (state: 'running' | 'stopping' | 'stopped') => update({ agentSessions: [{
+      id, createdAt: at, title: ask, issue: input.issueId, project: null, document: null, sessionId: null, plan: null, agent: input.agent,
+      runs: [{ id: 'run', requestId, state, startedAt: at, agent: input.agent }],
+      activities: [{ id: 'prompt', runId: 'run', requestId, type: 'prompt', at, body: ask + '\n\n' + reply }],
+    }] })
+    arrive('running')
+    await settled()
+    assert.deepEqual(stops, again ? [] : ['run'])
+    assert.equal(pendingOf(getState(), id), null)
+    if (again) {
+      retry.resolve({ id: 'run' })
+      await settled()
+      assert.deepEqual(stops, [])
+      assert.deepEqual(keptStops(getState()), [])
+      return
+    }
+    if (scenario === 'deleted elsewhere') {
+      update({ agentSessions: [] })
+      assert.deepEqual(workOnIssue(input.issueId), [])
+      await stopIssueWork(input.issueId)
+    } else {
+      arrive('stopping')
+      assert.equal(pendingOf(getState(), id), null)
+      arrive('stopped')
+      assert.equal(getState().agentSessions[0]?.activities[0]?.body, ask + '\n\n' + reply)
+    }
+    stopping.resolve({ state: 'stopped' })
+    await settled()
+    assert.deepEqual(keptStops(getState()), [])
   })
 }

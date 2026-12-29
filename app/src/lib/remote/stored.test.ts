@@ -9,11 +9,11 @@ import form from './storedForm.json' with { type: 'json' }
 const loads = (file: string) => [...readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/^(?:import|export) (?!type ).*? from '([^']+)'/gm)].map(([, from]) => from)
 
 test('reading what is stored loads nothing of sync, so the page of text left behind stays small', () => {
-  assert.deepEqual([loads('./stored.ts'), loads('./leftText.ts')], [['./device.ts'], ['./device.ts', './stored.ts']])
+  assert.deepEqual([loads('./stored.ts'), loads('./leftText.ts'), loads('./typedText.ts')], [['./device.ts'], ['./device.ts', './stored.ts', './typedText.ts'], ['./stored.ts']])
   assert.deepEqual(loads('./device.ts'), [])
 })
 
-const DOCUMENT: Record<keyof KeptDocument, true> = { requestId: true, baseRev: true, content: true, base: true, conflict: true, at: true }
+const DOCUMENT: Record<keyof KeptDocument, true> = { requestId: true, baseRev: true, content: true, base: true, conflict: true, at: true, refused: true }
 const CONTENT: Record<keyof Content, true> = { body: true, slides: true, title: true }
 const BESIDE: Record<Exclude<keyof StoredDrafts, Slice>, true> = { over: true }
 const WRAPPER = [...Object.keys(BESIDE), 'format', 'changes']

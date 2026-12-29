@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode, RefObject } from 'react'
-import type { Block as DocBlock, Doc, DocumentVersion } from '../../../../../shared/index.ts'
+import type { Block as DocBlock, Doc } from '../../../../../shared/index.ts'
 import { Avatar, Button, Callout, EmptyState, Icon, SegmentedControl, Spinner, toast } from '../../../design-system/index.ts'
 import { flushDocument, saveDocument } from '../../../lib/remote/index.ts'
 import { navigate, useRoute } from '../../../lib/router.ts'
@@ -13,7 +13,7 @@ import { DeckReading } from './DeckReading.tsx'
 import { restoreVersion } from './deckModel.ts'
 import { keptHere, type AnySlide } from './anySlide.ts'
 import { versionsOf } from './deckSlides.ts'
-import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, versionName, versionTitle } from './historyRows.ts'
+import { changedSentence, foldAutosaves, historyRow, isAutosave, localDeckVersions, localVersions, restoreSentence, rowOf, versionName, versionTitle, type HistoryEntry as Row } from './historyRows.ts'
 import { diffSlides } from './runChanges.ts'
 import { dayText, timeText } from './calendar.ts'
 import { restoreServerVersion, useServerVersions, useVersionContent } from './serverVersions.ts'
@@ -28,10 +28,6 @@ type Entry = BlockEntry | SlideEntry
 type Content = readonly AnySlide[] | readonly DocBlock[]
 
 type Diff = (before: Content, after: Content) => Entry[]
-
-type Row = ReturnType<typeof localVersions>[number] | ReturnType<typeof localDeckVersions>[number] | (DocumentVersion & { author: string | null })
-
-type Wanted = Parameters<typeof useVersionContent>[1]
 
 type Kind = 'deck' | 'document'
 
@@ -73,7 +69,7 @@ const whenOf = (v: { at?: string; date?: string; time?: string }) => (v.at ? { d
   : { day: dayLabel(v.date), date: String(v.date ?? '').replace(/, \d{4}$/, ''), time: v.time })
 
 function useBody(doc: Doc, v: Row | undefined, local: boolean, kind: Kind): BodyState {
-  const loaded = useVersionContent(doc.id, local ? undefined : v as Wanted)
+  const loaded = useVersionContent(doc.id, v && 'source' in v ? v.source : undefined)
   if (!v) return { status: 'idle', body: null }
   if (!local) return { ...loaded, body: loaded.status === 'ready' ? contentOf(kind, loaded.version) : null }
   if (kind === 'deck') return { status: 'ready', body: versionsOf(doc).find(r => r.n === v.n)?.slides ?? NOTHING }
@@ -106,7 +102,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const me = useStore(s => s.session.me)
   const synced = useServerVersions(doc.id)
   const localDeck = local && deck ? doc.versions : undefined
-  const all = useMemo((): readonly Row[] => (!local ? synced.map(v => ({ ...v, author: authorOf(v, me) }))
+  const all = useMemo((): readonly Row[] => (!local ? synced.map(v => ({ ...v, source: v, author: authorOf(v, me) }))
     : deck ? localDeckVersions(localDeck) : localVersions(doc.revisions)), [local, deck, localDeck, doc.revisions, synced, me])
   const versions = useMemo(() => foldAutosaves(all), [all])
   const autosaves = useMemo(() => new Set(all.filter(isAutosave).map(v => v.n)), [all])
@@ -126,8 +122,9 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   const chosen = useRef<HTMLButtonElement>(null)
   const saysId = useId()
   const current = newestApplied(versions)?.n
-  const rev = versions.find(v => v.n === selected) || versions.find(v => v.n === current) || versions[0]
-  const gone = selected !== null && !!rev && rev.n !== selected
+  const found = rowOf(versions, selected)
+  const rev = found || versions.find(v => v.n === current) || versions[0]
+  const gone = selected !== null && !!rev && !found
   const prev = rev ? versions[versions.indexOf(rev) + 1] : undefined
   const mine = useBody(doc, rev, local, kind)
   const before = useBody(doc, prev, local, kind)
@@ -233,6 +230,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
                 <span className="ws-vh-when">
                   <b>{row.title}</b><span className="sr-only">, </span>
                   {day.revs.length > 1 && <span className="sr-only">{date} </span>}{shown && <span>{shown}</span>}
+                  {row.number && <span><span className="sr-only">, </span>{row.number}</span>}
                   {r.n === current && <><span className="sr-only">, </span><i>Current</i></>}
                 </span>
                 {row.who && <span className="ws-vh-who"><span aria-hidden="true"><Avatar id={r.author as string | undefined} size={18} /></span><span className="sr-only">, </span><span>{row.who}</span></span>}

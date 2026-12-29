@@ -46,7 +46,7 @@ type Send = { accountId: AccountId; key: string; needId: string; runId: RunId; s
 type Deps = {
   platform: Platform
   identity: Pick<IdentityHandle, 'account' | 'accountIds' | 'requireAccount'>
-  work: Pick<RunsHandle, 'get' | 'latest' | 'closedRuns' | 'rerun'>
+  work: Pick<RunsHandle, 'get' | 'latest' | 'newestOn' | 'closedRuns' | 'rerun' | 'startedBy'>
   records: Pick<WorkspaceHandle, 'get' | 'issue'> & Records
   voice: Voice
   stops: Stops
@@ -62,6 +62,7 @@ type Deps = {
 }
 
 export type Notices = {
+  retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   mayGo: MayGo
   look(): Promise<void>
   act(accountId: AccountId, entryId: string, step: Exclude<Step, 'undo'>, channel: string): Promise<string>
@@ -101,6 +102,8 @@ const toldLost = async (tx: Tx, accountId: AccountId, need: Need, since: Date): 
 
 export function createNotices({ platform, identity, work, records, voice, stops, buttons, showChoice, needs, readable, tells, reach, begun, speak, dropRest }: Deps): Notices {
   const { db, clock, outbox, log, config } = platform
+
+  const retryUrl = async (accountId: AccountId, entryId: string) => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entryId)}`
 
   const isSilent = () => !config.bot.notices
 
@@ -204,8 +207,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   })
 
   outbox.on<Send>(SEND_TOPIC, endsItsSend(async ({ payload: { accountId, key, needId, runId, state, about } }) => {
-    const { rows } = await db.query<{ id: string; kind: Kind; channel: string; text: string; item_id: string | null; path: string; product: Need['product']; retry: boolean }>(
-      "select id, subkind as kind, channel, text, item_id, content ? 'retry' as retry, content->>'path' as path, content->>'product' as product from bot_entries where account_id = $1 and key = $2 and held_back is null and refs = '{}' and channel <> $3",
+    const { rows } = await db.query<{ id: string; kind: Kind; channel: string; text: string; item_id: string | null; path: string; product: Need['product']; retry: boolean; recipient: AccountId | null }>(
+      "select id, subkind as kind, channel, text, item_id, content->>'to' as recipient, content ? 'retry' as retry, content->>'path' as path, content->>'product' as product from bot_entries where account_id = $1 and key = $2 and held_back is null and refs = '{}' and channel <> $3",
       [accountId, key, APP],
     )
     const [entry] = rows
@@ -215,7 +218,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const run = await work.get(accountId, runId)
     if (!run || run.state !== state || isWorking(run) || (await isDecided(accountId, run))) return holdBack(db, accountId, key, 'no_longer_true')
     if (!(await mayGo(accountId, key, entry.channel, [{ kind: entry.kind, needId, entryId: entry.id, ...(about && { about }) }], { alone: entry.kind }))) return
-    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${entry.item_id && !run.factory ? replyHint(state) : ''}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: async () => `${config.taskOrigin}/api${AGAIN_PATH}?t=${await buttons.link(accountId, entry.id)}` }), notice: { subject: shortened(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
+    const hint = entry.item_id && !run.factory ? replyHint(state, await work.startedBy(accountId, runId, entry.recipient ?? accountId)) : ''
+    await speak()?.({ accountId, key, channel: entry.channel, text: `Legan: ${entry.text}${hint}`, origin: 'outside', replyTo: [], answer: null, itemId: entry.item_id, open: linkTo(entry.product, account.slug, entry.path), buttons: () => buttons.add(accountId, key), ...(entry.retry && { again: () => retryUrl(accountId, entry.id) }), notice: { subject: shortened(entry.text, SUBJECT_CHARS), stop: () => stops.add(accountId, entry.kind, entry.channel) } })
   }, ({ key }) => [key], dropRest))
 
   async function mayGo(accountId: AccountId, key: string, from: string, told: readonly Waiting[], { alone, items, tried = false }: Parameters<MayGo>[4] = {}): Promise<boolean> {
@@ -267,30 +271,34 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     return { kind: done.kind, now: done.now, said }
   })
 
-  async function startAgain(accountId: AccountId, entryId: string, runId: RunId, startedFrom: string | null): Promise<{ said: string; stays?: true }> {
+  async function startAgain(accountId: AccountId, person: AccountId, entryId: string, runId: RunId, startedFrom: string | null): Promise<{ said: string; stays?: true }> {
     const run = await work.get(accountId, runId)
     const issue = run?.issueId ? await records.issue(accountId, run.issueId) : null
     if (!run || (run.issueId && (!issue || ENDED.has(String(issue.status))))) return { said: 'This work is closed or deleted, so nothing has changed.' }
     try {
-      await work.rerun(accountId, runId, { requestId: `tap:${entryId}`, startedFrom, unlessMoved: true })
+      await work.rerun(accountId, runId, { requestId: `tap:${entryId}`, startedBy: person, startedFrom, unlessMoved: true })
       return { said: 'All right, I’ll try again.' }
     } catch (error) {
       if (!(error instanceof HttpError) || error.status >= 500) throw error
       log.info('bot.not_tried_again', { accountId, runId, code: error.code })
       if (error.code === 'work_moved_on') return { said: MOVED_ON }
+      if (error.code === 'not_found') return { said: NEWER, stays: true }
       if (error.code === 'run_superseded') return { said: NEWER }
-      if (error.code === 'issue_private') return { said: error.message, stays: true }
+      if (error.code === 'issue_private' || error.code === 'issue_required') return { said: error.message, stays: true }
       return { said: error.code === 'session_busy' ? BUSY : 'I can’t try this again as it was. Open the work to start it another way.', stays: true }
     }
   }
 
-  async function again(accountId: AccountId, entryId: string, startedFrom: string | null = null): Promise<string | null> {
-    const { rows } = await db.query<{ retry: RunId | null; old: boolean }>("select content->>'retry' as retry, at <= $3 as old from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId, after(-AGAIN_FOR_MS)])
+  async function again(accountId: AccountId, entryId: string, via: { person: AccountId } | { channel: string } | { mail: string }): Promise<string | null> {
+    const { rows } = await db.query<{ retry: RunId | null; recipient: AccountId | null; old: boolean }>("select content->>'to' as recipient, content->>'retry' as retry, at <= $3 as old from bot_entries where id = $2 and account_id = $1 and kind = 'notice'", [accountId, entryId, after(-AGAIN_FOR_MS)])
     if (!rows[0]) return null
-    const { retry, old } = rows[0]
+    const { retry, old, recipient } = rows[0]
     if (!retry) return NEWER
     if (old) return TOO_OLD
-    const { said, stays } = await startAgain(accountId, entryId, retry, startedFrom)
+    const person = 'person' in via ? via.person : recipient ?? accountId
+    let startedFrom = 'channel' in via ? via.channel : null
+    if ('mail' in via) startedFrom = person === accountId ? via.mail : (await identity.account(person))?.email ?? null
+    const { said, stays } = await startAgain(accountId, person, entryId, retry, startedFrom)
     if (stays) return said
     const first = await db.tx(async tx => {
       const { rowCount } = await tx.query("update bot_entries set content = content - 'retry', changed_at = $3 where id = $2 and account_id = $1 and content ? 'retry'", [accountId, entryId, clock.now()])
@@ -304,7 +312,7 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     const found = await buttons.linked(token, after(-AGAIN_FOR_MS))
     const owner = found && await identity.account(found.accountId)
     if (!owner) return { title: 'This link no longer works.', text: 'Open the work in Legan instead.' }
-    return { title: (await again(found.accountId, found.entryId, owner.email)) ?? NEWER, text: 'You can close this page.' }
+    return { title: (await again(found.accountId, found.entryId, { mail: owner.email })) ?? NEWER, text: 'You can close this page.' }
   }
 
   async function together(at: 'morning' | 'evening', accountId: AccountId, local: Local, zone: string | null, slug: string | null): Promise<void> {
@@ -440,7 +448,17 @@ export function createNotices({ platform, identity, work, records, voice, stops,
   return {
     look,
     mayGo,
-    act: async (accountId, entryId, step, channel) => (step === 'again' ? await again(accountId, entryId, channel) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
+    async retryLink(accountId, item, key) {
+      const { rows: [entry] } = await db.query<{ id: string; retry: string; about: Behind }>(
+        "select id, content->>'retry' as retry, content->'about' as about from bot_entries where account_id = $1 and item_id = $2 and key = $3 and kind = 'notice' and content ? 'retry' and at > $4",
+        [accountId, item, key, after(-AGAIN_FOR_MS)],
+      )
+      if (!entry?.about || (await closedAmong(records, work, accountId, [entry.about]))(entry.about)) return null
+      const issue = await records.issue(accountId, item)
+      if (!issue || issue.status === 'done' || ENDED.has(String(issue.status))) return null
+      return (await work.newestOn(accountId, item))?.id === entry.retry ? retryUrl(accountId, entry.id) : null
+    },
+    act: async (accountId, entryId, step, channel) => (step === 'again' ? await again(accountId, entryId, { channel }) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
     async pause(tx, accountId, wanted) {
       await pause(tx, accountId, wanted, clock.now(), zoneFor(await lockPerson(tx, accountId, clock.now()), await needs.zone(accountId, { tx })))
     },
@@ -459,7 +477,8 @@ export function createNotices({ platform, identity, work, records, voice, stops,
       })
 
       app.post('/bot/notices/:entryId/again', async ctx => {
-        const said = await again(await identity.requireAccount(ctx), ctx.req.param('entryId'))
+        const person = await identity.requireAccount(ctx)
+        const said = await again(person, ctx.req.param('entryId'), { person })
         if (said === null) throw new HttpError(404, 'message_deleted', 'This message is deleted.')
         return ctx.json({ said })
       })

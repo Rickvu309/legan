@@ -1,4 +1,4 @@
-import type { Doc, DocRevision, Person } from '../../../../../shared/index.ts'
+import type { Doc, DocRevision, Person, Workspace } from '../../../../../shared/index.ts'
 
 export const LEGAN = { id: 'legan', name: 'Legan' }
 
@@ -13,9 +13,10 @@ export function editorIdOf(doc: Edited): string | null {
   return doc.revisions?.[0]?.who || doc.updatedBy || ownerIdOf(doc)
 }
 
-export function personOf<P extends Pick<Person, 'id' | 'name'>>(id: string | null | undefined, people: readonly P[], me: string | null | undefined) {
+export function personOf<P extends Pick<Person, 'id' | 'name'>>(id: string | null | undefined, people: readonly P[], me: string | null | undefined, workspace?: Pick<Workspace, 'id'> & { isShared?: boolean }) {
   if (!id) return { person: null, name: 'No one' }
   if (id === 'legan') return { person: LEGAN, name: LEGAN.name }
-  const found = people.find(p => p.id === (String(id).startsWith('acct_') ? me : id))
+  const useReader = workspace?.isShared !== true && String(id).startsWith('acct_')
+  const found = people.find(p => p.id === (useReader ? me : id))
   return found ? { person: found, name: found.name } : { person: null, name: 'a former member', former: true }
 }

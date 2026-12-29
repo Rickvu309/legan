@@ -17,7 +17,7 @@ const meta = {
   title: 'Molecules/Feedback/Banner',
   id: 'components-feedback-banner',
   component: Banner,
-  args: { tone: 'neutral', children: TEXT.neutral, actionLabel: 'Make private', compact: false, onAction: fn() },
+  args: { tone: 'neutral', children: TEXT.neutral, actionLabel: 'Make private', size: 'md', onAction: fn() },
   argTypes: {
     tone: { control: 'inline-radio', options: TONES, description: 'neutral, accent, review (done), pending (warning) or error. pending and error announce as alerts.' },
     icon: { control: 'text', description: 'Icon name. Leave empty for the tone default; null hides it.' },
@@ -26,7 +26,7 @@ const meta = {
     onAction: { description: 'Called when the action is clicked.' },
     onDismiss: { description: 'Shows a close button when set.' },
     dismissLabel: { control: 'text', description: 'Accessible name and tooltip of the close button.' },
-    compact: { control: 'boolean', description: 'Borderless centered footer bar, as under a board.' },
+    size: { control: 'inline-radio', options: ['md', 'sm'], description: 'Small is a borderless, centered footer bar, as under a board.' },
     className: { table: { disable: true } },
   },
   parameters: { layout: 'padded' },
@@ -56,7 +56,7 @@ export const Playground: Story = {
   },
 }
 export const CompactFooterBar: Story = {
-  args: { compact: true, actionLabel: 'Show issue' },
+  args: { size: 'sm', actionLabel: 'Show issue' },
   render: function HiddenIssue(args) {
     const [visible, setVisible] = useState(false)
     return (

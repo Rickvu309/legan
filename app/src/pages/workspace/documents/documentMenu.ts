@@ -34,8 +34,8 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
   const deck = isDeck(doc)
   try {
     if (keptHere(doc)) {
-      const [{ saveWord }, { documentContent }] = await Promise.all([import('./documentWord.ts'), import('./documentPages.ts')])
-      return await saveWord(documentContent(doc, state))
+      const { saveWord } = await import('./documentWord.ts')
+      return await saveWord({ doc, state, template: null })
     }
     await settleOpenEdits(id)
     await flushDocument(id)

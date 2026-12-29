@@ -6,7 +6,7 @@ import { runnerFiles, shipped } from './build.mjs'
 
 const runner = join(import.meta.dirname, '..')
 const root = join(runner, '..')
-const INSTALLER = 'install/install.sh'
+const INPUTS = ['install/install.sh', 'install/node.json', 'install/build.mjs', 'install/build-v1.mjs']
 
 const withoutVersion = text => {
   const { version: _version, ...rest } = JSON.parse(text)
@@ -17,7 +17,7 @@ export function snapshot(names, read) {
   const pkg = read('package.json')
   return {
     version: JSON.parse(pkg).version,
-    files: new Map(names.filter(name => shipped(name) || name === INSTALLER).map(name => [name, name === 'package.json' ? withoutVersion(read(name)) : read(name)])),
+    files: new Map(names.filter(name => shipped(name) || INPUTS.includes(name)).map(name => [name, name === 'package.json' ? withoutVersion(read(name)) : read(name)])),
   }
 }
 
@@ -31,8 +31,8 @@ const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8'
 
 export function snapshotAt(cwd, base) {
   const options = { cwd, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: 64 * 1024 * 1024 }
-  const list = execFileSync('git', ['ls-tree', '--name-only', `${base}:runner`], options).toString()
-  const names = list.split('\n').filter(shipped).concat(INSTALLER)
+  const list = execFileSync('git', ['ls-tree', '-r', '--name-only', `${base}:runner`], options).toString()
+  const names = list.split('\n').filter(name => (!name.includes('/') && shipped(name)) || INPUTS.includes(name))
   const input = names.map(name => `${base}:runner/${name}\n`).join('')
   const data = execFileSync('git', ['cat-file', '--batch'], { ...options, input })
   const files = new Map()
@@ -53,7 +53,7 @@ function main() {
   const ref = process.argv[2] ?? 'origin/main'
   const base = git('merge-base', ref, 'HEAD').trim()
   const before = snapshotAt(root, base)
-  const now = snapshot([...runnerFiles(), INSTALLER], name => readFileSync(join(runner, name), 'utf8'))
+  const now = snapshot([...runnerFiles(), ...INPUTS], name => readFileSync(join(runner, name), 'utf8'))
   const changed = unbumped(before, now)
   const at = base.slice(0, 7)
   if (changed) {

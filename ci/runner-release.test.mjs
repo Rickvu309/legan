@@ -20,7 +20,7 @@ test('Runner releases start from a checked main commit', () => {
   assert.equal(concurrency, 'runner-release')
   assert.equal(build.if, "github.repository == 'Rickvu309/legan' && !github.event.repository.fork && github.ref == 'refs/heads/main' && github.ref_protected")
   assert.deepEqual(build.permissions, { contents: 'read', actions: 'read' })
-  const [checkout, , retry, ci, setup, make] = build.steps
+  const [checkout, , retry, fallback, ci, setup, make] = build.steps
   assert.match(ci.run, /actions\/workflows\/ci.yml\/runs\?branch=main&event=push&head_sha=\$GITHUB_SHA/)
   assert.match(ci.run, /\.workflow_runs\[0\].conclusion[^]*= success/)
   for (const conclusion of ['success', 'failure', 'cancelled', '']) {
@@ -31,6 +31,7 @@ test('Runner releases start from a checked main commit', () => {
   }
   assert.deepEqual(checkout.with, { ref: '${{ github.sha }}', 'persist-credentials': false })
   assert.deepEqual(retry.with, checkout.with)
+  assert.deepEqual(fallback.env, { REF: checkout.with.ref })
   assert.equal(setup.with['node-version'], '24')
   assert.equal(make.env, undefined)
   assert.match(make.run, /node runner\/install\/build.mjs/)

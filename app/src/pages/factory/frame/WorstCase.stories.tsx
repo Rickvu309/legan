@@ -22,7 +22,7 @@ const withNotes = (inbox: () => AppState['inbox']) => page('/factory/invoices', 
 
 const sidebar = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('complementary', { name: 'Factory' }))
 
-async function openNotes(canvasElement: HTMLElement, bell: string) {
+async function openNotes(canvasElement: HTMLElement, bell: string | RegExp) {
   await userEvent.click((await sidebar(canvasElement)).getByRole('button', { name: bell }))
   const panel = within(await screen.findByRole('dialog', { name: 'Notifications' }))
   await waitFor(() => expect(panel.getByRole('heading', { name: 'Notifications' })).toBeVisible())
@@ -56,6 +56,28 @@ export const SnoozedStaysAway: Story = {
     const panel = await openNotes(canvasElement, 'Notifications')
     await expect(panel.getByText('Attempt 1 is ready for review')).toBeVisible()
     await expect(panel.queryByText('Attempt 2 is ready for review'), 'the snoozed one').toBeNull()
+  },
+}
+
+export const NewsOfThisProjectOnly: Story = {
+  ...page('/factory/invoices', { setup: () => {
+    smallProject()
+    update(({ projects, workOrders, workAttempts }) => {
+      const [order, attempt] = [workOrders!.find(one => one.key === 'WO-1')!, workAttempts!.find(one => one.session === 'wo-wor-1')!]
+      return {
+        projects: [...projects, { ...projects.find(one => one.id === 'invoices')!, id: 'payroll', name: 'Payroll' }],
+        workOrders: [...workOrders!, { ...order, id: 'wor-payroll', key: 'WO-90', project: 'payroll' }],
+        workAttempts: [...workAttempts!, { ...attempt, id: 'wor-payroll:1', order: 'wor-payroll', project: 'payroll', session: 'wo-payroll' }],
+        inbox: [note(1), note(2, { line: 'Payroll export is ready for review', session: 'wo-payroll' })],
+      }
+    })
+  } }),
+  name: 'The bell of a project leaves out the news about work orders of another project',
+  play: async ({ canvasElement }) => {
+    const panel = await openNotes(canvasElement, /^Notifications/)
+    await expect(panel.getByRole('link', { name: /Attempt 1 is ready for review/ })).toBeVisible()
+    await expect(panel.queryByText('Payroll export is ready for review'), 'news of the other project').toBeNull()
+    await expect((await sidebar(canvasElement)).getByRole('button', { name: /^Notifications/ })).toHaveAccessibleName('Notifications, 1 unread')
   },
 }
 
