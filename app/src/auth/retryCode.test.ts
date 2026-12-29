@@ -3,11 +3,14 @@ import test from 'node:test'
 import { codeFailure, UNREACHABLE } from './copy.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 
-test('Continue offers the same code again only when the connection failed', () => {
+test('Continue offers the same code again only when Legan could not be reached', () => {
   for (const code of ['auth_code_invalid', 'auth_too_many_tries', 'invalid_request', 'unknown']) {
     assert.equal(codeFailure({ code, status: 400 }).retryCode, false)
   }
-  assert.equal(codeFailure({ code: 'unknown', status: 503 }).retryCode, false)
+  assert.equal(codeFailure({ code: 'auth_too_many_tries', status: 429 }).retryCode, false)
+  assert.equal(codeFailure({ code: 'unknown', status: 0 }).retryCode, false)
+  assert.equal(codeFailure({ code: 'unknown', status: 500 }).retryCode, true)
+  assert.equal(codeFailure({ code: 'unknown', status: 503 }).retryCode, true)
   assert.deepEqual(codeFailure({ code: 'network', status: 0 }), { codeError: UNREACHABLE, retryCode: true })
 })
 
