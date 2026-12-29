@@ -362,7 +362,7 @@ export const UnknownAgentInAChat: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await waitFor(() => expect(c.getByText('Uses q…l@kestrel.example')).toBeVisible())
-    await expect(c.getByText('The kiosk sold 1,284 cups.')).toBeVisible()
+    await expect(within(canvasElement.querySelector<HTMLElement>('.as-sess-scroll')!).getByText('The kiosk sold 1,284 cups.')).toBeVisible()
     await expect(c.queryByRole('button', { name: /^Model: / })).toBeNull()
   },
 }
