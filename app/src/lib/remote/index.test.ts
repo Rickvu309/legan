@@ -636,7 +636,7 @@ test('Log out and lose them leaves no text on the device and sends none later, a
   await new Promise(resolve => setTimeout(resolve, 1300))
   assert.ok(hides.length > 0 && savesAtLeaving > 0)
   assert.equal(storage.getItem('legan.drafts.documents.acct_1'), null)
-  assert.deepEqual(namesIn(storage), ['legan.left.acct_1'])
+  assert.deepEqual(namesIn(storage), ['legan.left.acct_1', 'legan.person'])
   assert.equal(saves.length, savesAtLeaving)
 })
 
@@ -648,7 +648,7 @@ test('Log out and lose them before any save was sent leaves no text on the devic
   void signOut('lose')
   assert.equal(await done, true)
   assert.equal(savesAtLeaving, 0)
-  await becomes(() => [saves.length, namesIn(storage)], [0, ['legan.left.acct_1']], { stays: 1500 })
+  await becomes(() => [saves.length, namesIn(storage)], [0, ['legan.left.acct_1', 'legan.person']], { stays: 1500 })
 })
 
 test('text in a field that is still open is kept when the page closes, not when its tab is hidden, and once', async t => {
@@ -845,7 +845,7 @@ test('when only document saves cannot get through, losing the text still logs ou
   await becomes(() => [getState().leaving?.state, getState().leaving?.reachable, page.names()], ['saving', false, ['documents/d']])
   void signOut('lose')
   assert.equal(await done, true)
-  assert.deepEqual([page.left, namesIn(page.storage)], [[LOGOUT], ['legan.left.acct_1']])
+  assert.deepEqual([page.left, namesIn(page.storage)], [[LOGOUT], ['legan.left.acct_1', 'legan.person']])
 })
 
 test('when the sign-out itself cannot reach the server, the person stays with everything, and saving goes on', async t => {
@@ -912,7 +912,7 @@ test('a save refused as signed out while Log out is still being answered wipes n
   answers[0]?.(response(204))
   assert.equal(await done, true)
   await soon(700)
-  assert.deepEqual([page.left, namesIn(page.storage), page.rows.size, saves.length], [[LOGOUT], ['legan.left.acct_1'], 0, 1])
+  assert.deepEqual([page.left, namesIn(page.storage), page.rows.size, saves.length], [[LOGOUT], ['legan.left.acct_1', 'legan.person'], 0, 1])
 })
 
 test('a document edited while Log out is waiting joins the list and is saved', async t => {
@@ -951,7 +951,7 @@ test('text on a deck slide counts until the server has it, and one it could not 
 
 test('text and messages that another tab left on the device are asked about, and what the server already has is not', async t => {
   const page = await openPage(t, async () => response(503))
-  assert.ok(page.storage.length === 0)
+  assert.deepEqual(namesIn(page.storage), ['legan.person'])
   void flushDocument('d')
   const entry = (text: string) => ({ requestId: `save-${text}`, baseRev: 4, content: { body: [text] }, base: [{ body: ['as saved'] }], at: 1 })
   await soon(300)

@@ -1,4 +1,5 @@
 import { joinedKeys, removeMissing, showNotices } from './removed.ts'
+import { forgetOtherPerson } from './lastPerson.ts'
 import { OWN_KEYS, choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, type Page } from './workspaces.ts'
 import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
@@ -263,6 +264,7 @@ export async function startRemote({
   }
   if (membership) await removeMissing(storage, indexedDB, membership)
   showNotices(storage, account.id, missed)
+  forgetOtherPerson(storage, account.id)
   const key = deviceKey(account.id, page.workspace)
   EventSource = namingStream(page, EventSource)
   shared = createSharedApi(page, EventSource)
