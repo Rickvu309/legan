@@ -1,6 +1,6 @@
 import type { AgentAccount, AgentId, AiSource, Computer, HubBecause, WorkAttempt, WorkAvailability, WorkBlock, WorkOrder, WorkTargets } from '../../../../../shared/index.ts'
 import { accountsOf, isAddress } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, knowsAgent, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
+import { AGENTS, anyAgent, firstAble, knowsAgent, modelsOf, modelShortName, recordAgents, said } from '../../../lib/agent/computer.ts'
 import { capital, hubStandsIn, isHubSource, throughHub, type HubPlace } from '../../../lib/hubs/hubs.ts'
 import { addRepository, leganCommand } from '../../../lib/agent/fixes.ts'
 import { whenText } from '../../../lib/when.ts'
@@ -111,12 +111,12 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   runner_outdated: n => ({ says: `${n.computer} has an older Legan that can’t build yet.`, short: 'Has an older Legan that can’t build yet.', fix: { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   account_runner: n => ({ says: `Legan on ${n.accountComputer} is too old to lend its ${agentName(n)} account to a build.`, fix: { text: 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', action: { does: 'open_computers', label: 'Open computer', at: 'update' } } }),
   agent_missing: n => ({ says: `${agentName(n)} isn’t installed on ${n.accountComputer}.`, fix: withCommand(n, 'Install', AGENTS[n.agent].install) }),
-  agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: withCommand(n, 'Update', `${AGENTS[n.agent].install}@latest`) }),
+  agent_outdated: n => ({ says: `${agentName(n)} on ${n.accountComputer} is too old to build.`, fix: withCommand(n, 'Update', AGENTS[n.agent].update) }),
   unchecked: () => ({ says: 'Legan couldn’t check your computers.', fix: { text: 'Check your connection, then try again.', action: { does: 'retry', label: 'Try again' } } }),
   no_repository: () => ({ says: 'This work order has no repository.', fix: { text: 'Choose the one the agent should change, under Properties.' } }),
   no_computers: () => ({ says: 'You haven’t added a computer yet.', fix: { text: 'Builds run on a Mac or a Linux computer you own.', action: { does: 'add_computer', label: 'Add computer' } } }),
   no_usable_computer: n => ({ says: n.count === 1 ? 'Your computer can’t build this yet.' : `None of your ${n.count} computers can build this yet.`, fix: { text: 'Each one says what to do.', action: { does: 'choose_computer', label: 'See why' } } }),
-  no_accounts: () => ({ says: 'No Claude Code or Codex account is connected yet.', fix: { text: 'Sign in on one of your computers with this command.', command: leganCommand('account login claude') } }),
+  no_accounts: () => ({ says: `No ${anyAgent('builds')} account is connected yet.`, fix: { text: 'Sign in on one of your computers with this command.', command: leganCommand(`account login ${firstAble('builds')}`) } }),
   no_usable_account: () => ({ says: 'None of your accounts can be used yet.', fix: { text: 'Each one says what to do.', action: { does: 'choose_account', label: 'See why' } } }),
   nothing_chosen: () => ({ says: 'Build needs a computer and an account.', fix: { text: '', action: CHOOSE.computer, also: CHOOSE.account } }),
   computer_not_chosen: () => ({ says: 'Build needs a computer.', fix: { text: '', action: CHOOSE.computer } }),

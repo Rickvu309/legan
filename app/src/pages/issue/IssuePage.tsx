@@ -632,7 +632,7 @@ function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }: Build
         <Button ref={menu.ref} kind="ghost" size="sm" icon={ready ? undefined : 'asModel'} className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
           aria-label={`Build model: ${name}`} onClick={menu.toggle}>
           {ready && <ModelLogo model={offered ? model.value : undefined} agent={agent} />}
-          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) ?? model.label : AGENTS[agent].label}</span>}
+          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value, agent) ?? model.label : AGENTS[agent].label}</span>}
           {!iconOnly && <Icon name="chevronDown" className="iss-model-caret" />}
         </Button>
       </Tooltip>

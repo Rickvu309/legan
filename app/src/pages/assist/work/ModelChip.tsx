@@ -119,7 +119,7 @@ function choiceOn({ synced, chosen, target, agentIds }: Pick<ReturnType<typeof u
   return { chosen, agentIds, runsWith, runs, target, offered: model !== null, usual, checking: synced && !!chosen && !chosen.lastSeenAt, agent: runsWith, model }
 }
 
-type AskedPick = { pick: ModelPick; only?: 'claude'; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
+type AskedPick = { pick: ModelPick; only?: AgentId; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
 
 const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null } : null)
 

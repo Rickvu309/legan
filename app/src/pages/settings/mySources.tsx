@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import type { AgentAccount, Computer, PlansLeft } from '../../../../shared/index.ts'
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { useStore } from '../../lib/store.ts'
-import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { Button, CodeBlock, SettingsCard, SettingsRow, SettingsSection } from '../../design-system/index.ts'
@@ -62,7 +62,7 @@ function SignIn({ computer, accounts, title }: { computer: Computer; accounts: r
   return (
     <SettingsCard flush>
       <SettingsRow className="pc-row" label={title}
-        description={agents.length ? `Open Terminal on ${computer.name} and run the command for your program.` : `Install Claude Code or Codex on ${computer.name} first.`} />
+        description={agents.length ? `Open Terminal on ${computer.name} and run the command for your program.` : `Install ${anyAgent()} on ${computer.name} first.`} />
       {agents.map(id => <div key={id} className="pc-terminal"><CodeBlock filename={AGENTS[id].label} code={leganCommand(`account login ${id}`, computer.os)} showCopy /></div>)}
     </SettingsCard>
   )

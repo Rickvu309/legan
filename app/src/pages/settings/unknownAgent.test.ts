@@ -61,8 +61,8 @@ test('a saved route to another agent whose account is gone says so, and isn’t 
 
 test('the default agent stays the saved one, shown by its name and not offered anew', async () => {
   const offered = () => defaultAgents(getState().computer.agent).map(({ value, label, disabled }) => [value, label, !!disabled])
-  await arrives({ before: BEFORE, now: [computer(SENT), saved(QUILL, null)] }, how => assert.deepEqual(offered(), [['claude', 'Claude Code', false], ['codex', 'Codex', false], ['quill', 'Quill', true]], how))
-  await arrives({ before: BEFORE, now: [computer(SENT)] }, how => assert.deepEqual(offered(), [['claude', 'Claude Code', false], ['codex', 'Codex', false]], how))
+  await arrives({ before: BEFORE, now: [computer(SENT), saved(QUILL, null)] }, how => assert.deepEqual(offered(), [['claude', 'Claude Code', false], ['codex', 'Codex', false], ['grok', 'Grok Build', false], ['quill', 'Quill', true]], how))
+  await arrives({ before: BEFORE, now: [computer(SENT)] }, how => assert.deepEqual(offered(), [['claude', 'Claude Code', false], ['codex', 'Codex', false], ['grok', 'Grok Build', false]], how))
 })
 
 test('what is left of another agent’s plan is read by its account, not by its name', async () => {

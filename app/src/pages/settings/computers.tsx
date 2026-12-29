@@ -5,7 +5,8 @@ import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system/index.ts'
 import { Go, Page } from './kit.tsx'
-import { AGENTS, AGENT_IDS, chosenComputer, computersOf, isWindows, modelOf, modelsOf, setComputer, setModel, workTarget } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, anyAgent, chosenComputer, computersOf, isWindows, modelOf, modelsOf, setComputer, workTarget } from '../../lib/agent/computer.ts'
+import { setModel } from './setAgent.ts'
 import { useDates } from './dates.ts'
 import { openAddComputer } from './addComputer.tsx'
 import { Computer, Permissions } from './thisComputer.tsx'
@@ -112,7 +113,7 @@ export function Computers() {
   const { sub, add, ready } = use(ComputersPlace)
   const none = list.length === 0
   return (
-    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? 'Legan does your work on these computers, with Claude Code or Codex.'} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
+    <Page title="Computers" docs="connectComputer" sub={sub?.list ?? `Legan does your work on these computers, with ${anyAgent()}.`} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
       {none ? !ready && (
         <SettingsSection className="s-section">
           <ComputerList empty="No computer yet" />

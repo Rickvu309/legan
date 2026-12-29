@@ -8,11 +8,11 @@ import {
 } from '../../design-system/index.ts'
 import { Page, Val, MetaGap } from './kit.tsx'
 import {
-  AGENTS, AGENT_IDS, agentOf, modelOf, modelsOf, isEnabled, setEnabled, switchTo, setModel,
-  checkAgent, setComputer,
+  AGENTS, AGENT_IDS, agentOf, modelOf, modelsOf, isEnabled, setComputer, anyAgent,
 } from '../../lib/agent/computer.ts'
 import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
 import { ComputersPlace } from './computerFacts.ts'
+import { checkAgent, setEnabled, setModel, switchTo } from './setAgent.ts'
 import './computer.css'
 
 type Tone = ComponentProps<typeof Badge>['tone']
@@ -162,7 +162,7 @@ export function Computer() {
   const c = useStore(s => s.computer)
   const builds = useStore(factoryOn)
   return (
-    <Page title="This computer" sub="Let Legan work on this computer with Claude Code or Codex">
+    <Page title="This computer" sub={`Let Legan work on this computer with ${anyAgent()}`}>
       {c.status === 'online' && <Device c={c} />}
       <Banner className="pc-preview" icon="details">Preview. Agent sessions play a recorded sample.</Banner>
       <Agents c={c} />
