@@ -349,6 +349,7 @@ export async function startRemote({
     keeper = started.keep(queue => m.keepChanges(queue, { storage: kept!, account: key, tab, locks: locks as KeptLocks | null, tell: askedChanges => update({ askedChanges }), onFull: onStorageFull }))
     return keeper.taken
   }).catch(() => {}))
+  const takenOut = createTakenOut(() => !!getState()?.workspace.isShared)
   const started = createClient({
     store: { getState, update, subscribe },
     fetch: held(fetch as never) as typeof fetch,
@@ -359,7 +360,7 @@ export async function startRemote({
       return joined ? Object.fromEntries(OWN_KEYS.flatMap(key => (key in all ? [[key, all[key]]] : []))) : all
     },
     ...(joined && { shownWithout: { ...start, workspace }, staysHere: (change: { collection: string; id: string }) => staysHere(change, workspace?.role) }),
-    takenOut: createTakenOut(() => !!getState()?.workspace.isShared),
+    takenOut,
     snapshot,
     cache: copy,
     draftOwner: key,
@@ -680,7 +681,7 @@ export async function startRemote({
     }
   }
   client = started
-  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: key, tab, locks })
+  saver = createSaver({ client: started, api: api(), emit: hear, storage: kept, account: key, tab, locks, takenOut })
   showSaveState(createSaveState({ client: started, saver }))
   let restored = false
   const restoring = saver

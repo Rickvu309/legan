@@ -1,3 +1,4 @@
+import type { TakenOut } from './takenOut.ts'
 import { retryWait } from './client.ts'
 import { ApiError, newRequestId, refusedForNow } from './api.ts'
 import { NEW_TAB, ONE_WRITER, PLACE, PREFIX, keysOf } from './device.ts'
@@ -45,7 +46,7 @@ export type SaverClient = {
   onHeld(fn: (collection: string, id: string, edited?: boolean) => void): () => void
 }
 
-export type SaverApi = { documents: { save(id: string, input: SaveInput, options?: { keepalive?: boolean }): Promise<unknown> } }
+export type SaverApi = { documents: { save(id: string, input: SaveInput & { undoes?: Record<string, string> }, options?: { keepalive?: boolean }): Promise<unknown> } }
 
 export type SaveEvent = { id: string; status: string; error?: unknown; newVersion?: boolean; version?: SaveAnswer['version']; rev?: number; title?: unknown; at?: unknown; discard?: () => void; copyText?: string; partial?: boolean; signal?: AbortSignal }
 
@@ -72,6 +73,7 @@ export type SaverOptions = {
   tab?: string | null
   locks?: TabLocks | null
   now?: () => number
+  takenOut?: TakenOut | null
 }
 
 export const stillChecking = () => Object.assign(new Error('Legan is still checking for changes from before this page opened, so nothing was sent. Try again in a moment.'), { code: 'still_checking' })
@@ -227,6 +229,7 @@ export function createSaver({
   tab = null,
   locks = null,
   now = () => Date.now(),
+  takenOut = null,
 }: SaverOptions) {
   const retry = retryWait(online)
   const left = leftBehind(storage, account, tab, locks)
@@ -236,6 +239,7 @@ export function createSaver({
   const pinned = new Map<string, Pin>()
   const titles = new Map<string, string>()
   const asking = new Map<string, Ask>()
+  const sentOver = new WeakMap<SaveInput, Data>()
   const answers = new Set<(id: string, ask: Ask, result: SaveAnswer) => void>()
   let asks = 0
   const answered = new Map<string, { fields: Data; rev: number; hold: number | null; input: SaveInput }>()
@@ -390,11 +394,26 @@ export function createSaver({
     for (const fn of [...watchers]) fn(id, error)
   }
 
+  function textBefore(id: string, baseRev: number): Data | null {
+    const held = client.held(COLLECTION, id)
+    if (held?.baseRev === baseRev) return held.base
+    const copy = client.copy(COLLECTION, id)
+    return copy?.rev === baseRev ? copy.data : null
+  }
+
+  function withUndoes(id: string, input: SaveInput): SaveInput & { undoes?: Record<string, string> } {
+    const before = takenOut && textBefore(id, input.baseRev)
+    if (before) sentOver.set(input, before)
+    const undoes = before && takenOut?.undoes(COLLECTION, id, before, textOf(input))
+    return undoes ? { ...input, undoes } : input
+  }
+
   async function send(id: string, input: SaveInput, { endless = true } = {}) {
+    const whole = withUndoes(id, input)
     try {
       for (let attempt = 0; ; attempt++) {
         try {
-          return await api.documents.save(id, input)
+          return await api.documents.save(id, whole)
         } catch (error) {
           if (!refusedForNow(error) || !retries.length || stopped) throw error
           doubted.add(input.requestId)
@@ -506,6 +525,8 @@ export function createSaver({
     if (!open && left.forget(id, intentOf(input), result.status === 'saved' ? older : null)) wrote.delete(id)
     if (titles.get(id) === input.title) titles.delete(id)
     if (result.status === 'saved') {
+      const before = sentOver.get(input)
+      if (before) takenOut?.learn(COLLECTION, id, before, textOf(input), input.requestId)
       const answer = { fields: held?.fields ?? {}, rev: result.rev, hold: held ? held.hold : null, input }
       answered.set(id, answer)
       await caughtUp(id, result.rev)
@@ -696,7 +717,7 @@ export function createSaver({
         continue
       }
       budget -= bytes
-      const sending = api.documents.save(id, input, { keepalive: true })
+      const sending = api.documents.save(id, withUndoes(id, input), { keepalive: true })
       const run = finish(id, input, from, sending)
       beside(id, run)
       out.push(run.catch(() => null))
