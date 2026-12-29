@@ -555,8 +555,7 @@ test('a server that refuses a report hears next only of the agents that every se
   start()
   await backend.until(() => machine().agents?.some(({ id }) => id === 'grok'), 15000, 'the third agent')
   const before = machine().told.length
-  backend.behave({ knownAgents: null })
-  backend.pollModes.push({ status: 400 })
+  backend.behave({ knownAgents: null, refusesAgent: 'grok' })
   await backend.until(() => machine().told.length > before && !machine().told.at(-1).includes('grok'), 15000, 'the next report')
   assert.equal(machine().agentsHeld, undefined)
   assert.deepEqual(machine().agents.map(({ id }) => id), ['claude', 'codex'])
