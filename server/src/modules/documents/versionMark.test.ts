@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { migrate } from '../../platform/index.ts'
+import { migrate, type RunId } from '../../platform/index.ts'
 import { testPlatform } from '../../platform/testing/index.ts'
+import type { StartInput } from '../runs/index.ts'
 import { BODY, outsideSetup, p, TAB_A, TAB_B } from './testing/documents.ts'
 import type { VersionSummary } from './versions.ts'
 
@@ -16,6 +17,7 @@ const YES = true
 const NO = false
 const UNKNOWN = null
 const MARKS: readonly Mark[] = [YES, NO, UNKNOWN]
+const SIGNED_IN = [{ agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null }]
 const HIDDEN = /used_?web/i
 const given = (mark: Mark) => (mark === null ? {} : { usedWeb: mark })
 const done = (mark: Mark) => ({ type: 'done', text: 'Done.', ...given(mark) })
@@ -312,27 +314,59 @@ test('the file handed over to change a document carries its mark into the answer
   assert.equal((await s.runs.usedWeb(s.accountId, [spec.id])).get(spec.id), YES)
 })
 
-for (const kind of ['document quote', 'run quote', 'result file'] as const) test(`a ${kind} carries a web mark across conversations`, async () => {
-  const s = await desk()
+const CARRIERS = ['document quote', 'run quote', 'result file'] as const
+
+async function webResult(s: Awaited<ReturnType<typeof desk>>, kind: typeof CARRIERS[number]) {
   const source = await s.start()
   const spec = await s.runner.claim()
   const files = await s.runner.upload(spec, { ...memo('Count chairs.'), 'count.txt': 'Count chairs.' })
   await s.runner.end(spec, { type: 'done', text: 'Count chairs.', files, usedWeb: true })
   const file = (await s.runs.get(s.accountId, source.id))?.files.find(one => one.path === 'count.txt')
   assert.ok(file)
-  const next = await s.runs.start(s.accountId, {
-    sessionId: 'ses-' + randomUUID(), startedBy: s.accountId, agent: 'claude',
-    ...(kind === 'result file' ? { message: 'Read it', inputs: [{ fileId: file.fileId, path: 'inputs/count.txt' }] } : {
-      message: '> **Count chairs.**\n\nSummarize',
-      quote: [{ run: kind === 'run quote' ? source.id : null, document: kind === 'document quote' ? 'doc-' + source.id : null }],
-    }),
-  })
+  return kind === 'result file' ? { message: 'Read it', inputs: [{ fileId: file.fileId, path: 'inputs/count.txt' }] } : {
+    message: '> **Count chairs.**\n\nSummarize',
+    quote: [{ run: kind === 'run quote' ? source.id : null, document: kind === 'document quote' ? 'doc-' + source.id : null }],
+  }
+}
+
+for (const kind of CARRIERS) test(`a ${kind} carries a web mark across conversations`, async () => {
+  const s = await desk()
+  const next = await s.runs.start(s.accountId, { sessionId: 'ses-' + randomUUID(), startedBy: s.accountId, agent: 'claude', ...await webResult(s, kind) })
   await s.runner.end(await s.runner.claim(), done(NO))
   assert.equal((await s.runs.usedWeb(s.accountId, [next.id])).get(next.id), YES)
 })
 
+for (const kind of CARRIERS) test(`a request continued on another computer after a stop keeps the web mark of its ${kind}, and so does a quote of its answer`, async () => {
+  const s = await desk(SIGNED_IN)
+  const request = await webResult(s, kind)
+  const markOf = async (id: RunId) => (await s.runs.usedWeb(s.accountId, [id])).get(id)
+  const ask = (sessionId: string, more: Partial<StartInput>) => s.runs.start(s.accountId, { sessionId, startedBy: s.accountId, agent: 'claude', message: 'Begin', ...more })
+  const sessionId = 'ses-' + randomUUID()
+  await s.talk(sessionId, NO)
+  const stopped = await ask(sessionId, request)
+  assert.equal((await s.runs.stop(s.accountId, stopped.id))?.state, 'stopped')
+  const [first] = await s.machines.list(s.accountId)
+  const next = await s.another()
+  await next.poll()
+  const second = (await s.machines.list(s.accountId)).find(computer => computer.id !== first?.id)
+  assert.ok(second)
+  const pick = { source: `claude/mark/${'c'.repeat(64)}`, model: null, machine: second.id }
+  const run = await ask(sessionId, { message: 'Continue', pick })
+  const spec = await next.claim()
+  assert.equal(spec.id, run.id)
+  assert.ok(!spec.resumeSessionId)
+  assert.ok(spec.prompt.includes(kind === 'result file' ? 'Read it' : 'Count chairs.'))
+  assert.equal(spec.inputs.some(file => file.path === 'inputs/count.txt'), kind === 'result file')
+  assert.equal(await markOf(run.id), YES)
+  await next.end(spec, done(NO))
+  assert.equal(await markOf(run.id), YES)
+  const quoting = await ask('ses-' + randomUUID(), { pick, message: '> **Done.**\n\nExplain', quote: [{ run: run.id, document: null }] })
+  await next.end(await next.claim(), done(NO))
+  assert.equal(await markOf(quoting.id), YES)
+})
+
 test('work handed to another computer keeps the source mark in its answer and the version it writes', async () => {
-  const s = await desk([{ agent: 'claude', method: 'claude.ai', plan: null, label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), mark: 'c'.repeat(64), address: null, expiresAt: null }])
+  const s = await desk(SIGNED_IN)
   const source = await s.make(YES)
   const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-' + randomUUID(), agent: 'claude', sources: [source], message: 'Write a memo' })
   assert.equal((await s.runner.claim()).id, run.id)
