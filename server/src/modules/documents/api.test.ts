@@ -311,7 +311,7 @@ test('a result is applied when only the record changed while Legan worked: a fie
   await s.newDocument(browser, 'doc-1', { title: 'Bản ghi nhớ', body: BODY, template: 'legal-memo', fields: { to: '' } })
   await s.newDocument(browser, 'deck-1', { kind: 'deck', title: 'Kế hoạch', body: [], slides: SLIDES })
   for (const [id, data] of [
-    ['doc-1', { fields: { to: 'Công ty Bình Minh' } }],
+    ['doc-1', { fields: { to: 'Công ty Mây Đồng' } }],
     ['doc-1', { issue: 'MKT-9' }],
     ['doc-1', { viewed: { [browser.accountId]: '2026-12-18T08:00:00.000Z' } }],
     ['doc-1', { title: 'Bản ghi nhớ pháp lý' }],

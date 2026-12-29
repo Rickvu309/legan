@@ -34,6 +34,11 @@ test('the untouched template fails on every sentence it holds', () => {
   assert.ok(found.some(fault => /has no screenshots/.test(fault)))
 })
 
+test('an HTML comment around the body does not hide the Now and Proof lead', () => {
+  const wrapped = `<!-- CURSOR_AGENT_PR_BODY_BEGIN -->\n${body('No visible change: the server answers the same, only faster.')}\n<!-- CURSOR_AGENT_PR_BODY_END -->\n`
+  assert.deepEqual(faults({ body: wrapped, paths: ['server/src/app.ts'], repository, template }), [])
+})
+
 test('a body in the old Why / What changed form fails on its lead and its missing Before / after', () => {
   const found = faults({ body: '## Why\n\nLabels sat left.\n\n## What changed\n\nCentered.\n\n## Verification\n\nPassed.\n', paths: page, repository, template })
   assert.equal(found.length, 2)

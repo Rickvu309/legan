@@ -160,7 +160,7 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
     if (held.shown) hide()
   }
   function show(target: Element | null, keyboard: boolean) {
-    if (!target || tip) return
+    if (!target || isShown()) return
     const later = () => {
       stopTimer()
       const instant = keyboard || Date.now() - tipClosedAt < 400
@@ -204,7 +204,11 @@ export function Tooltip({ tap, whileExpanded, label, keys, children, side = 'bot
       e.preventDefault()
       e.stopPropagation()
     }
-    const scroll = (e: Event) => { if ((!tap && tip.touch) || (e.target as Node).contains?.(tip.target)) hide() }
+    const scroll = (e: Event) => {
+      const now = tip.target.getBoundingClientRect()
+      const moved = tip.touch || now.left !== rect.left || now.top !== rect.top
+      if ((!tap && tip.touch) || (moved && (e.target as Node).contains?.(tip.target))) hide()
+    }
     const touch = (e: PointerEvent) => { if (e.pointerType === 'touch') hide() }
     window.addEventListener('keydown', key, true)
     window.addEventListener('scroll', scroll, true)

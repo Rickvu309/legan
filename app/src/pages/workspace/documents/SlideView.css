@@ -61,6 +61,7 @@ input.dk-slide-colhead { border-radius: 0; }
 .dk-slide-table { --dk-table-scale: 1; width: 100%; border-collapse: collapse; font-size: calc(1.6cqw * var(--dk-table-scale)); line-height: 1.35; }
 .dk-slide-table th { text-align: left; font-weight: var(--weight-semibold); font-size: calc(1.3cqw * var(--dk-table-scale)); color: var(--paper-caption); padding: 0 calc(1.2cqw * var(--dk-table-scale)) calc(1cqw * var(--dk-table-scale)); border-bottom: max(1px, .15cqw) solid var(--paper-ink); }
 .dk-slide-table :is(th, td) { vertical-align: top; }
+.dk-slide-measure { position: fixed; top: 0; left: -200vw; width: 1280px; visibility: hidden; pointer-events: none; }
 .dk-slide-table textarea { field-sizing: content; }
 .dk-slide-table td { padding: calc(1.25cqw * var(--dk-table-scale)) calc(1.2cqw * var(--dk-table-scale)); border-bottom: max(1px, .1cqw) solid var(--paper-rule); }
 .dk-slide-table td:first-child { font-weight: var(--weight-semibold); }

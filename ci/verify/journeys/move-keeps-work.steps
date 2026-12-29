@@ -104,8 +104,8 @@ find alertdialog 2 drafts aren’t sent yet
 shot logging-out-counts-both
 click button Log out and lose them
 url {office}/login
-signed-out office
-signed-out site
+asks-for-sign-in office
+asks-for-sign-in site
 unsent site has no ask about decaf
 unsent site has no Count the lids too
 unsent office has no ask about decaf

@@ -87,8 +87,8 @@ find button Continue with email
 find heading Log in to Legan
 see-no Last used
 shot sign-in-page-after-log-out
-signed-out office
-signed-out site
+asks-for-sign-in office
+asks-for-sign-in site
 asks-for-sign-in factory
 address factory
 go /factory

@@ -30,7 +30,7 @@ export function Labels({ project }: { project: Project }) {
         {all.length > 0 && <Input ref={field} role="searchbox" aria-label="Find a label" placeholder="Find a label…" autoComplete="off" value={find} onChange={event => setFind(event.target.value)} />}
         <SettingsCard flush>
           {shown.map(({ label, words }) => (
-            <SettingsRow key={label.id} compact onClick={() => actions.editLabel?.(label)} label={<><span className="fac-set-dot" style={{ background: label.color }} /><span className="fac-set-wrap">{label.name}</span></>}>
+            <SettingsRow key={label.id} size="sm" onClick={() => actions.editLabel?.(label)} label={<><span className="fac-set-dot" style={{ background: label.color }} /><span className="fac-set-wrap">{label.name}</span></>}>
               {words}<Icon name="chevronRight" className="fac-set-go" />
             </SettingsRow>
           ))}

@@ -99,3 +99,17 @@ test('a check leaves an ordinary question for its starter to answer', async () =
   assert.equal(await s.record(s.person, 'checkTries', id), undefined)
   await chat.check()
 })
+
+test('a build question takes an answer of its own', async () => {
+  const s = await setupBuilds()
+  await conversation(s, false, 'done', 'chat')
+  await s.press('first')
+  const [build] = await s.desk.claim()
+  assert.ok(build)
+  await s.desk.report(build, [{ seq: 1, type: 'question', text: 'Which files?' }])
+  const answer = (requestId: string) => s.call<{ run: { id: string } }>(s.person, 'POST', `/runs/${build.id}/answer`, { requestId, text: 'All' })
+  assert.equal((await answer('conversation')).status, 404)
+  const sent = await answer('req-own')
+  assert.equal(sent.status, 200)
+  assert.equal((await answer('req-own')).body.run.id, sent.body.run.id)
+})

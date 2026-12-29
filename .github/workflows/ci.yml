@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
@@ -31,15 +32,38 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &changes-options
-          fetch-depth: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 2 || 0 }}
+          fetch-depth: &changes-fetch-depth ${{ github.event_name == 'pull_request' && github.base_ref == 'main' && 2 || 0 }}
       - &clean-checkout
         if: steps.checkout.outcome == 'failure'
         shell: bash
         run: shopt -s dotglob nullglob && rm -rf -- ./*
-      - if: steps.checkout.outcome == 'failure'
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         with: *changes-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          DEPTH: *changes-fetch-depth
+        run: &fetch |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
+          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
+          if [[ -n $SPARSE ]]; then
+            args=(--filter=blob:none "${args[@]}")
+            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
+          fi
+          git fetch origin "${args[@]}"
+          git checkout -q --detach FETCH_HEAD
+          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
       - &tested-main
         if: github.event_name == 'pull_request' && github.base_ref == 'main'
         env:
@@ -84,9 +108,24 @@ jobs:
         continue-on-error: true
       - *clean-checkout
       - &retry-default
+        id: retry
+        continue-on-error: true
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
+      - &fallback-default
+        if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: *fetch
+      - &halt-watch
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node ci/halt.mjs start
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}
@@ -113,6 +152,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -143,6 +184,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - id: storybook-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -187,7 +230,7 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &story-checkout
-          sparse-checkout: |
+          sparse-checkout: &stories-sparse-checkout |
             .github
             .node-version
             app
@@ -212,10 +255,21 @@ jobs:
           sparse-checkout-cone-mode: false
       - *clean-checkout
       - &retry-stories
+        id: retry
+        continue-on-error: true
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         with: *story-checkout
+      - &fallback-stories
+        if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SPARSE: *stories-sparse-checkout
+        run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -258,6 +312,8 @@ jobs:
       - *checkout-stories
       - *clean-checkout
       - *retry-stories
+      - *fallback-stories
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -291,6 +347,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: exec node ci/run.mjs cli-unit
         env:
@@ -312,6 +370,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -338,6 +398,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -383,11 +445,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - id: content
         run: |
           trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:server/src/modules/runs/index.ts HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
@@ -440,10 +504,21 @@ jobs:
           fetch-depth: 0
       - *clean-checkout
       - &retry-history
+        id: retry
+        continue-on-error: true
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         with: *history-options
+      - &fallback-history
+        if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          DEPTH: 0
+        run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -477,6 +552,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -514,6 +591,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -546,6 +625,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
@@ -562,6 +643,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -615,6 +698,8 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -659,11 +744,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2]
+        part: [1, 2, 3, 4]
     steps:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -680,6 +767,8 @@ jobs:
       - *checkout-history
       - *clean-checkout
       - *retry-history
+      - *fallback-history
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: node ci/comments.mjs
       - run: node ci/checks.mjs
@@ -697,14 +786,23 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &title-options
-          sparse-checkout: |
+          sparse-checkout: &title-sparse-checkout |
             ci/title.mjs
           sparse-checkout-cone-mode: false
       - *clean-checkout
-      - if: steps.checkout.outcome == 'failure'
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         with: *title-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SPARSE: *title-sparse-checkout
+        run: *fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
@@ -726,17 +824,27 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &body-options
-          fetch-depth: ${{ github.base_ref == 'main' && 2 || 0 }}
-          sparse-checkout: |
+          fetch-depth: &pr-body-fetch-depth ${{ github.base_ref == 'main' && 2 || 0 }}
+          sparse-checkout: &pr-body-sparse-checkout |
             ci/pr-body.mjs
             ci/diff.mjs
             .github/pull_request_template.md
           sparse-checkout-cone-mode: false
       - *clean-checkout
-      - if: steps.checkout.outcome == 'failure'
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         with: *body-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          DEPTH: *pr-body-fetch-depth
+          SPARSE: *pr-body-sparse-checkout
+        run: *fetch
       - *tested-main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -745,6 +853,26 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+
+  halt:
+    if: always() && github.event_name == 'pull_request' && (needs.title.result == 'failure' || needs.pr-body.result == 'failure')
+    needs: [title, pr-body]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
+      - *fallback-default
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/halt.mjs report
 
   ci:
     if: always()
@@ -760,6 +888,7 @@ jobs:
       - *checkout-default
       - *clean-checkout
       - *retry-default
+      - *fallback-default
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
