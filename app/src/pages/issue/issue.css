@@ -32,6 +32,8 @@
 .ni-chip.on { color: var(--heading); }
 .ni-chip.solo { width: var(--control-sm); padding: 0; justify-content: center; }
 .ni-split { margin-left: 8px; }
+.ni-body .ses-sent-before { padding: var(--space-2) var(--space-3) 0; }
+.iss-input-counts { max-width: 16ch; white-space: normal; text-align: end; }
 .ni-foot:has(> .ni-chips) { align-items: flex-end; }
 .ni-chips { display: flex; flex: 1 1 0; flex-wrap: wrap; align-items: center; gap: inherit; min-width: 0; }
 .ni-chip-tail { display: inline-flex; align-items: center; gap: inherit; min-width: 0; max-width: 100%; white-space: nowrap; }
