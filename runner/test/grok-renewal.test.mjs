@@ -41,7 +41,7 @@ async function signInService(t) {
         has.renewals++
       }
       const [now, life] = [Math.floor(Date.now() / 1000), renews ? has.renewed ?? 3600 : has.life]
-      const token = `${part({ alg: 'RS256', kid: 'k' })}.${part({ iss: me, ...has.who, aud: 'made-up', email: 'a@b.example', iat: now, exp: now + life })}.c2ln`
+      const token = `${part({ alg: 'RS256', kid: 'k' })}.${part({ iss: me, ...has.who, aud: 'made-up', email: 'a@b.example', iat: now, exp: now + life, jti: `${has.renewals}` })}.c2ln`
       say({ access_token: token, id_token: token, refresh_token: `made-up-${has.renewals}`, token_type: 'Bearer', expires_in: life })
     })
   })
