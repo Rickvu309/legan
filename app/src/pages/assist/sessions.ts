@@ -25,7 +25,7 @@ import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
 import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { markSent, sentAgain, unmarkSent } from './sentAgain.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
-import { arrived, forgetReply, addStop, dropStop, haltReply, keptReplies, keptStops, replyDraftKey, replyInFlight, scriptedRuns, sendReply, unhaltReply } from './replies.ts'
+import { MAY_HAVE_IT, STOPS_LATER, arrived, forgetReply, addStop, dropStop, haltReply, keptReplies, keptStops, replyDraftKey, replyInFlight, scriptedRuns, sendReply, unhaltReply } from './replies.ts'
 import { goingOn, heldStart, sameWork } from './issueWork.ts'
 import { saveDraft } from './drafts.ts'
 import type { DraftKey } from './drafts.ts'
@@ -254,8 +254,6 @@ function send<T>(id: string, call: () => Promise<T>, failed: (error: Failure) =>
   )
 }
 
-const rethrow = (error: unknown): never => { throw error }
-
 let scriptedSaves: SaveDocument | null = null
 export const scriptSaves = (fn: SaveDocument | null): void => { scriptedSaves = fn }
 
@@ -322,6 +320,13 @@ function keepStart(id: string, input: StartInput, { at, tried }: Start): void {
   }, FULL_AFTER_MS)
 }
 
+const refuses = (error: Failure): boolean => {
+  const status = error?.status ?? 0
+  return status >= 400 && status < 500 && ![401, 408, 429].includes(status)
+}
+
+const stopOwed = (id: string, requestId: string | undefined): boolean => keptStops(getState()).some(([chat, stops]) => chat === id && stops.some(stop => stop === requestId))
+
 const stopKept = (id: string, requestId: string): boolean => keptStops(getState()).some(([chat, stops]) =>
   chat === id && stops.some(stop => typeof stop !== 'string' && stop.tried.includes(requestId))
 )
@@ -334,6 +339,10 @@ function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
   const insteadOf = pending?.tried?.map(({ requestId }) => requestId) ?? []
   const started = send(id, afterSave(input, sessionById(getState(), id) ?? null, () => hostedRuns()!.start({ ...input, ...(insteadOf.length > 0 && { insteadOf }) }), trip), async error => {
     if (trip.cancelled) return false
+    if (stopOwed(id, input.requestId) && error?.code !== 'start_arrived') {
+      if (refuses(error)) dropStop(id, input.requestId)
+      return false
+    }
     const current: Start | undefined = getState().pendingWork?.[id]
     if (error?.code === 'start_arrived' && pending?.tried?.length) {
       if (current && inputOf(current).requestId === input.requestId) {
@@ -344,8 +353,7 @@ function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
       return false
     }
     if (pending?.tried?.length && stopKept(id, input.requestId)) {
-      const status = error?.status ?? 0
-      if (status >= 400 && status < 500 && ![401, 408, 429].includes(status)) {
+      if (refuses(error)) {
         dropStop(id, input.requestId)
         if (current?.stopping) {
           update(stopStart(id))
@@ -391,8 +399,8 @@ export function retryStart(id: string, reply?: ReplyAdded, source: string | null
   if (stopped) update(restartStart(id, now()))
   const kept = pendingOf(getState(), id)
   if (kept?.unsent) {
-    if (kept.tried?.length) {
-      const { requestId } = inputOf(kept)
+    const { requestId } = inputOf(kept)
+    if (kept.tried?.length || stopOwed(id, requestId)) {
       markSent(requestId)
       dropStop(id, requestId)
     }
@@ -436,6 +444,7 @@ export function pendingSession(id: string, pending: Start) {
   const { at, error, sent = false, stopping, stoppedAt, elsewhere, waitingForFirst } = pending
   const unsent = isUnsent(pending)
   const input = inputOf(pending)
+  const owed = unsent && stopOwed(id, input.requestId)
   const runId = id + '-start'
   const request = input.requestId && !waitingForFirst ? { requestId: input.requestId } : {}
   const names = ((input.files ?? []) as SentFile[]).flatMap(file => file.name ?? [])
@@ -447,7 +456,7 @@ export function pendingSession(id: string, pending: Start) {
       ? 'Legan already has your first message. This chat shows it in a moment, and your reply goes back in the box.'
       : 'Legan already has this message. This chat shows it in a moment.',
   }] : []
-  const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', ...(error && pending.code === 'not_held' && { reason: pending.code }), title: error ? 'Legan couldn’t start' : 'Not sent', body: error ?? NOT_SENT, discard: () => discardStart(id) }] : []
+  const failed = error || unsent ? [{ id: id + '-error', runId, at, type: 'error', ...(error && pending.code === 'not_held' && { reason: pending.code }), title: error ? 'Legan couldn’t start' : owed ? MAY_HAVE_IT : 'Not sent', body: error ?? (owed ? STOPS_LATER : NOT_SENT), discard: () => discardStart(id) }] : []
   const stopped = stoppedAt ? [{ id: id + '-end', runId, at: stoppedAt, type: 'response', signal: 'stop', body: 'You stopped Legan.' }] : []
   const state = stoppedAt ? 'stopped' : stopping ? 'stopping' : error || unsent ? 'failed' : 'queued'
   return {
@@ -605,6 +614,30 @@ function tendKept(): void {
   }
 }
 const asked = new Map<string, 'sending' | 'failed'>()
+
+const stopCalls = new Map<string, Promise<RunReply>>()
+
+function stopOnce(id: string, requestId: string, runId: string): Promise<RunReply> {
+  const going = stopCalls.get(requestId)
+  if (going) return going
+  const call = send(id, () => hostedRuns()!.stop(runId), (error): never => {
+    if (refuses(error)) dropStop(id, requestId)
+    else stopCalls.delete(requestId)
+    throw error
+  }).then(run => {
+    dropStop(id, requestId)
+    return typeof run === 'object' ? run : {}
+  })
+  stopCalls.set(requestId, call)
+  return call
+}
+
+function newStop(id: string, requestId: string | undefined): void {
+  if (!requestId || stopOwed(id, requestId)) return
+  stopCalls.delete(requestId)
+  asked.delete(requestId)
+}
+
 function tendStops(retryIssue?: string, accepted?: { sessionId: string; requestId: string; id: string; state: string }): void {
   const state = getState() as AppState | undefined
   if (!state) return
@@ -623,7 +656,8 @@ function tendStops(retryIssue?: string, accepted?: { sessionId: string; requestI
       if (sentAgain(typeof kept === 'string' ? stop : kept.tried.at(-1)!) || !isLive(run) || run.state === 'stopping') settle()
       else if (!asked.has(stop) || (asked.get(stop) === 'failed' && typeof kept !== 'string' && kept.issueId === retryIssue && retryIssue !== undefined)) {
         asked.set(stop, 'sending')
-        void send(id, () => hostedRuns()!.stop(run.id), stopFailure).then(settle, () => {
+        const call = typeof kept === 'string' ? stopOnce(id, stop, run.id).catch(error => stopFailure(error)) : send(id, () => hostedRuns()!.stop(run.id), stopFailure)
+        void call.then(settle, () => {
           if (asked.has(stop)) asked.set(stop, 'failed')
         })
       }
@@ -688,7 +722,7 @@ function startAgain([id, start]: [string, Start], next: StartInput): string {
   const same = samePlace && sameWork(before, asked)
   const input = same ? before : asked
   const tried = same ? start.tried : [...(start.tried ?? []), { requestId: before.requestId, added: null }]
-  if (same && tried?.length) { markSent(input.requestId); dropStop(id, input.requestId) }
+  if (same && (tried?.length || stopOwed(id, input.requestId))) { markSent(input.requestId); dropStop(id, input.requestId) }
   if (getState().stoppedWork?.[id]) update(restartStart(id, now()))
   setPending(id, () => ({ input, at: now(), error: null, ...(tried && { tried }) }))
   toolSent(input)
@@ -916,8 +950,17 @@ function stopPending(id: string, pending: PendingStart, say: Say): Promise<void>
     return Promise.resolve(ended())
   }
   if (!started || pending.error) return Promise.resolve(ended())
-  return started.then(run => (run as RunReply)?.id ? send(id, () => hostedRuns()!.stop((run as RunReply).id!), rethrow) : { state: 'stopped' }).then(run => {
-    if ((run as RunReply)?.state !== 'stopping') ended()
+  const { requestId } = inputOf(pending)
+  newStop(id, requestId)
+  if (requestId) addStop(id, requestId)
+  return started.then((sent): RunReply | Promise<RunReply> => {
+    const runId = typeof sent === 'object' ? sent.id : undefined
+    if (runId) return stopOnce(id, requestId ?? runId, runId)
+    if (!stopOwed(id, requestId)) return { state: 'stopped' }
+    if (startKey(id) in (getState().composerDrafts ?? {})) update(setStart('stoppedWork', id, () => null))
+    return { state: 'stopping' }
+  }).then(run => {
+    if (run.state !== 'stopping') ended()
   }, error => {
     update(unstopStart(id, pending))
     starts.set(id, started)
@@ -932,9 +975,11 @@ function stopElsewhere(say: Say): Promise<never> {
 }
 
 async function stopReply(id: string, say: Say): Promise<void> {
+  const requestId = getState().pendingReplies?.[id]?.requestId
+  newStop(id, requestId)
   const { run } = (await haltReply(id)) ?? {}
   const runId = (run as RunReply | undefined)?.id
-  if (runId) await send(id, () => hostedRuns()!.stop(runId), error => { unhaltReply(id); return stopFailure(error, say) })
+  if (runId && requestId) await stopOnce(id, requestId, runId).catch(error => { unhaltReply(id); return stopFailure(error, say) })
 }
 
 export function stopRun(id: string, say = sayStop): Promise<void> {
@@ -966,6 +1011,7 @@ export function stopRun(id: string, say = sayStop): Promise<void> {
   const session = sessionById(getState(), id)
   const run = session && latestRun(session)
   if (!run || !isStoppable(run, getState())) return Promise.resolve()
+  if (run.requestId && stopOwed(id, run.requestId)) return stopOnce(id, run.requestId, run.id).then(() => {}, error => stopFailure(error, say))
   return send(id, () => runs.stop(run.id), error => stopFailure(error, say)).then(() => {})
 }
 

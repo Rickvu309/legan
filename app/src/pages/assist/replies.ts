@@ -30,7 +30,7 @@ type ReplyCall = (trip: Trip) => unknown
 
 type Outcome = { sent: boolean; run?: unknown }
 
-type Flight = { trip: Trip; outcome: Promise<Outcome> }
+type Flight = { requestId: string; trip: Trip; outcome: Promise<Outcome> }
 
 type Failure = { status?: number; network?: boolean; code?: string; message?: string } | null | undefined
 
@@ -48,7 +48,10 @@ export const replyDraftKey = (id: string): DraftKey => `session:${id}`
 const unsentKey = (id: string): DraftKey => `session:${id}:unsent`
 const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kept-${requestId}:unsent`
 
-export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.', text: 'Only text can be sent here. Remove what you added, then send it again.' }
+export const MAY_HAVE_IT = 'Legan may already have this'
+export const STOPS_LATER = 'If so, it’s stopped as soon as it shows up.'
+
+export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: `${MAY_HAVE_IT}. ${STOPS_LATER}`, text: 'Only text can be sent here. Remove what you added, then send it again.' }
 
 const REFUSED = { stopped: 'This work was stopped, so Legan didn’t start it again.', past: 'Legan is no longer waiting for this answer.' }
 
@@ -227,6 +230,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       const stopped = trip.cancelled || getState().pendingReplies?.[id]?.state === 'stopping'
       const unsure = stopped && trip.left && (!error?.status || error.status >= 500)
       if (unsure) addStop(id, requestId)
+      else if (stopped) dropStop(id, requestId)
       const refused = stopped ? null : error?.code === 'not_waiting' ? 'refused' : error?.code === 'run_superseded' && carried?.answers ? 'newer' : null
       if (refused) calls.delete(requestId)
       const reason = unsure ? 'unsure' : stopped ? 'stopped' : refused ? refused : !stopped && TEXT_ONLY.has(error?.code ?? '') ? 'text' : offline() || error?.network ? 'offline' : 'problem'
@@ -239,7 +243,7 @@ function attempt(id: string, { requestId, text, quote = null, with: carried }: A
       return { sent: false }
     },
   )
-  flights.set(id, { trip, outcome })
+  flights.set(id, { requestId, trip, outcome })
   holdWhileSending(requestId, outcome)
   return outcome.then(({ sent }) => sent)
 }
@@ -260,8 +264,12 @@ export function retryReply(id: string, requestId: string): Promise<boolean> | nu
 export function haltReply(id: string): Promise<Outcome> | null {
   const flight = flights.get(id)
   if (!flight) return null
-  if (flight.trip.left) setReply(id, p => (p ? { ...p, state: 'stopping' } : p))
-  else flight.trip.cancel()
+  if (flight.trip.left) {
+    const reply = getState().pendingReplies?.[id] as Reply | undefined
+    addStop(id, flight.requestId)
+    if (reply?.state === 'sending') saveDraft(unsentKey(id), toKeep({ ...reply, reason: 'unsure' }))
+    setReply(id, p => (p ? { ...p, state: 'stopping' } : p))
+  } else flight.trip.cancel()
   return flight.outcome
 }
 
