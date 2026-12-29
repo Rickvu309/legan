@@ -61,7 +61,7 @@ export const InboxArchiveRead: Story = {
     await expect(archived()).toEqual(before)
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull())
     await archiveRead()
-    await expect(await screen.findByRole('button', { name: 'Undo' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeVisible())
   },
 }
 export const InboxIssue: Story = { ...page('/inbox/n1'), name: 'Inbox issue' }
