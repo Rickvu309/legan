@@ -37,6 +37,9 @@ test('a Windows computer never counts as able to take work', () => {
 test('the heading never advises a sign-in that would not help', () => {
   const old: Computer = { ...LAPTOP, updateAvailable: true }
   assert.deepEqual(Object.values(headlineOf([old], [], 0, [])), ['Legan on Laptop is out of date', 'It updates by itself when it isn’t working, then your accounts show here.'])
+  const byHand: Computer = { ...old, runnerVersion: '0.2.170', notTaken: { version: '0.2.171', why: 'needs_command' } }
+  assert.deepEqual(Object.values(headlineOf([byHand], [], 0, [])), ['Legan on Laptop is out of date', 'This update needs a command. The computer’s page has it. After you run it, your accounts show here.'])
+  assert.deepEqual(Object.values(headlineOf([old, { ...byHand, id: 'b', name: 'Desktop' }], [], 0, [])), ['Legan is out of date on your computers', 'Each computer’s page says how it updates. After the update, your accounts show here.'])
   assert.equal(headlineOf([old], [{ ...CLAUDE, state: 'signed_out' }], 0, []).title, 'Sign in on Laptop')
   assert.equal(headlineOf([old, { ...LAPTOP, id: 'b', name: 'Desktop' }], [], 0, []).title, 'Sign in on Desktop')
   assert.deepEqual(Object.values(headlineOf([LAPTOP], [{ ...CLAUDE, method: 'api_key', state: 'expired' }], 0, [])), ['Replace a key for Claude Code', 'The key or token on Laptop has expired. Replace it there.'])
