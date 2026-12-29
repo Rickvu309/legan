@@ -11,6 +11,7 @@ import { signedInNow, watchAccounts } from '../accounts.mjs'
 import { grokAgain } from '../grok-account.mjs'
 import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
+import { pollReport } from '../report.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
 import { EMAIL, IN, OUT, fakeGrok, listed, named } from './fake-grok.mjs'
 import { logsOf } from './otel-record.mjs'
@@ -311,9 +312,14 @@ test('a person’s own sign-in works, also when it names a team, and one signed 
     assert.deepEqual([reason, /is signed in as a team or an organization\./.test(error), /can’t tell if .* your own account/.test(error)], ['account_unnamed', !!(team || organisation), !(team || organisation)], said)
     grokAgain()
     await g.accounts.check()
-    assert.deepEqual(g.accounts.report().map(({ method, fingerprint }) => [method, fingerprint]), [['grok.com', null]], said)
+    const missed = []
+    const { accounts: [sentOut] } = pollReport({ accounts: g.accounts.report() }, [], path => missed.push(path))
+    assert.deepEqual([sentOut.method, sentOut.fingerprint, sentOut.whose, missed], ['grok.com', null, team ? 'team' : organisation ? 'organization' : 'unclear', []], said)
   }
   g.plant({ account: { ...named('made-up-user', null), stands: person } })
+  grokAgain()
+  await g.accounts.check()
+  assert.equal(Object.hasOwn(g.accounts.report()[0], 'whose'), false)
   assert.equal((await g.marks()).mark, 'sealed ["grok","made-up-user",null]')
 })
 
