@@ -1,7 +1,7 @@
 import { memo, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { ClipboardEvent, DragEvent, FormEvent, KeyboardEvent, MouseEvent, RefObject } from 'react'
 import type { Block, BlockType, PictureBlock, TableBlock as ChartBlock } from '../../../../../shared/index.ts'
-import { Checkbox, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
+import { Checkbox, ContextMenu, Icon, IconButton, Input, Menu, Popover, StatusIcon, copyWithToast, toast } from '../../../design-system/index.ts'
 import { available } from '../../../lib/available.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { uid, useStore } from '../../../lib/store.ts'
@@ -14,6 +14,8 @@ import type { CodeEdit } from './codeEdit.ts'
 import { nextNumber, numericColumns } from './docxText.ts'
 import type { MarkKey, Marks, PastedBlock, Run, Table } from './richText.ts'
 import { cellAt, cellId, cellRuns, cellsOf, tabbedCells, withBlock, withCell, withColumn, withRow } from './tableCells.ts'
+import { asSlideTable, documentTableActions } from './documentTable.ts'
+import { cellItems } from './tableActions.ts'
 import { canOpen, documentRole, linkedName } from './documentState.ts'
 import { openLink } from './links.ts'
 import { carried, pressedOrBefore } from './caretCarry.ts'
@@ -43,6 +45,7 @@ type Handlers = {
   paste: (e: ClipboardEvent<HTMLDivElement>, b: EdBlock) => void
   blur: (b: EdBlock, el: HTMLDivElement) => void
   replace: (b: EdBlock) => void
+  reshape: (table: EdBlock, row: number, column: number) => void
   remove: (id: string) => void
   openPage: (path: string) => void
 }
@@ -267,9 +270,9 @@ const TableBlock = memo(function TableBlock({ b, reg, on, readOnly, changed }: T
           <tbody>
             {b.rows!.map((row, r) => (
               <tr key={r}>{row.map((_, c) => (
-                <td key={c} className={r === 0 ? 'wx-head' : undefined} data-number={numeric[c] ? '' : undefined}>
+                <ContextMenu as="td" key={c} disabled={!!readOnly} className={r === 0 ? 'wx-head' : ''} data-number={numeric[c] ? '' : undefined} items={() => cellItems(asSlideTable(table), documentTableActions(table, on.reshape), r - 1, c)}>
                   <Cell id={cellId(b.id, r, c)} html={toHtml(runs(r, c))} head={r === 0} label={`Row ${r + 1}, column ${c + 1}`} reg={reg} readOnly={readOnly} on={on} />
-                </td>
+                </ContextMenu>
               ))}</tr>
             ))}
           </tbody>
@@ -449,6 +452,10 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     return blocks.map(b => (at && b.id === at.table ? withCell(b as EdBlock & Table, at.row, at.column, blockRuns(nb)) : b.id === id ? nb : b))
   }
   const replace = (id: string, nb: EdBlock) => commit(withField(id, nb))
+  const reshape = (table: EdBlock, row: number, column: number) => {
+    commit(blocks.map(b => (b.id === table.id ? table : b)), true)
+    focus(cellId(table.id, row, column), 'end')
+  }
   const editCode = (b: EdBlock, { text, start, end }: CodeEdit) => {
     const from = visible(text.slice(0, start)), to = visible(text.slice(0, end))
     if (text === (b.text || '')) return select(refs.current[b.id], from, to)
@@ -562,7 +569,13 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     setSlash(null)
     show(to.blocks)
     const at = to.id && refs.current[to.id] ? selectionIn(refs.current[to.id]) : null
-    if (to.id) focus(to.id, at ? at.end : 'end')
+    const table = to.blocks.find(b => b.id === to.id && b.rows && !b.chartKind)
+    if (!table) { if (to.id) focus(to.id, at ? at.end : 'end'); return }
+    const active = Object.keys(refs.current).find(id => refs.current[id] === document.activeElement) ?? ''
+    const cell = cellAt(active), inside = to.blocks.find(b => b.id === (cell?.table ?? active))
+    if (inside && (!cell || inside.rows?.[cell.row]?.[cell.column] !== undefined)) return
+    const { row, column } = cell?.table === table.id ? cell : { row: 0, column: 0 }
+    focus(cellId(table.id, Math.min(row, table.rows!.length - 1), Math.min(column, table.rows![0]!.length - 1)), 'end')
   }
 
   const caret = useRef<{ id: string; sel: Sel } | null>(null)
@@ -717,6 +730,12 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     }
     if (b.type === 'cell') {
       if (e.key === 'Enter') { e.preventDefault(); if (!mod) document.execCommand('insertLineBreak') }
+      if (e.altKey && !mod && !e.shiftKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        const { table, row, column } = cellAt(b.id)!
+        e.preventDefault()
+        documentTableActions(blocks.find(x => x.id === table) as EdBlock & Table, reshape).moveRow(row - 1, row + (e.key === 'ArrowUp' ? -2 : 0), column)
+        return
+      }
       const step = { ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowDown: [1, 0], ArrowRight: [0, 1] }[e.key]
       if (!step || !sel.collapsed || mod || e.shiftKey || e.altKey || sel.start !== (step[0]! + step[1]! < 0 ? 0 : length)) return
       const at = cellAt(b.id)!
@@ -908,7 +927,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const firstEmpty = blocks.length === 1 && blocks[0]!.type === 'p' && !blocks[0]!.text
   const latest = useRef<Handlers & PictureHandlers & { arrived: () => void }>(null!)
   useLayoutEffect(() => {
-    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), remove, openPage: onOpenPage,
+    latest.current = { input: onInput, key: onKey, paste: onPaste, blur: onBlur, replace: b => replace(b.id, b), reshape, remove, openPage: onOpenPage,
       arrived, again: pictures.again, leave: leavePicture, back: historyKey,
       words: (id, alt) => { const b = blocks.find(x => x.id === id); if (b) replace(id, { ...b, alt }) },
     }
@@ -919,6 +938,7 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
     paste: (...args) => latest.current.paste(...args),
     blur: (...args) => latest.current.blur(...args),
     replace: b => latest.current.replace(b),
+    reshape: (...args) => latest.current.reshape(...args),
     remove: id => latest.current.remove(id),
     openPage: path => latest.current.openPage(path),
   }))

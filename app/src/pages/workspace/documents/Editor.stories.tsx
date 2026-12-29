@@ -566,3 +566,34 @@ export const RemovedOnlyTableComesBack: Story = {
     await waitFor(() => expect(latest()).toEqual([TABLE]))
   },
 }
+
+export const TableRowsAndColumnsGo: Story = {
+  name: 'Document editor, a row and a column of a table can be deleted, inserted and moved',
+  args: { initial: [{ id: 't', type: 'table', rows: [['Mục', 'Ghi chú', 'Số tiền'], ['Bàn', '', '4.200.000 đ'], ['Ghế', '', '8.200.000 đ']] }, { id: 'z', type: 'p', text: 'Hết' }] },
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const rows = () => (latest()[0] as Extract<Block, { type: 'table' }>).rows
+    const choose = async (cell: string, name: string) => {
+      const field = c.getByRole('textbox', { name: cell })
+      await userEvent.click(field)
+      await fireEvent.contextMenu(field)
+      await userEvent.click(await screen.findByRole('menuitem', { name }))
+      await waitFor(() => expect(screen.queryByRole('menuitem', { name })).toBeNull())
+    }
+    await choose('Row 2, column 1', 'Delete row')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Ghi chú', 'Số tiền'], ['Ghế', '', '8.200.000 đ']]))
+    await expect(document.activeElement).toBe(c.getByRole('textbox', { name: 'Row 2, column 1' }))
+    await choose('Row 2, column 2', 'Delete column')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Ghế', '8.200.000 đ']]))
+    await choose('Row 2, column 1', 'Insert row above')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['', ''], ['Ghế', '8.200.000 đ']]))
+    await userEvent.keyboard('Tủ')
+    await waitFor(() => expect(rows()[1]).toEqual(['Tủ', '']))
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Ghế', '8.200.000 đ'], ['Tủ', '']]))
+    await userEvent.keyboard('{Control>}z{/Control}{Control>}z{/Control}{Control>}z{/Control}')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Số tiền'], ['Ghế', '8.200.000 đ']]))
+    await userEvent.keyboard('{Control>}z{/Control}{Control>}z{/Control}')
+    await waitFor(() => expect(rows()).toEqual([['Mục', 'Ghi chú', 'Số tiền'], ['Bàn', '', '4.200.000 đ'], ['Ghế', '', '8.200.000 đ']]))
+  },
+}
