@@ -272,12 +272,13 @@ test('a conversation without use for a month is removed while the runner works, 
   const place = id => join(grokHome(), 'conversations', id)
   const noted = id => join(grokHome(), 'used', id)
   const month = 31 * 24 * 60 * 60 * 1000
-  const old = id => writeFileSync(noted(id), JSON.stringify({ used: Date.now() - month, old: Date.now() - month / 10 }))
+  const given = Date.now() - month / 10
+  const old = id => writeFileSync(noted(id), JSON.stringify({ used: Date.now() - month, old: given }))
   const release = backend.holdTransfers('input')
   const next = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'go on', folder: 'k2', resumeSessionId: needed, inputs: [{ fileId: backend.addFile('brief.md', 'brief\n'), path: 'inputs/brief.md' }] })
   await eventually(() => backend.downloads() === 1, 'the waiting run')
   for (const id of [needed, unused]) old(id)
-  await eventually(() => !existsSync(place(unused)) && !('old' in JSON.parse(readFileSync(noted(needed), 'utf8'))), 'both conversations to be looked at')
+  await eventually(() => !existsSync(place(unused)) && JSON.parse(readFileSync(noted(needed), 'utf8')).old !== given, 'both conversations to be looked at')
   assert.ok(existsSync(place(needed)))
   release()
   await backend.settled(next.id)
@@ -285,8 +286,7 @@ test('a conversation without use for a month is removed while the runner works, 
   chmodSync(join(grokHome(), 'conversations'), 0o500)
   const said = () => lines.filter(line => /unused conversations/.test(line))
   try {
-    old(needed)
-    await eventually(() => said().length, 'the line about the removal that failed')
+    await eventually(() => said().length || old(needed), 'the line about the removal that failed')
     await sleep(400)
   } finally {
     chmodSync(join(grokHome(), 'conversations'), 0o700)
