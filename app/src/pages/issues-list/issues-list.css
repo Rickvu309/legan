@@ -1,8 +1,8 @@
 .il-list { padding-bottom: 90px; }
 .il-row.il-menu-open:not(.selected) { background: var(--row-highlight); }
 .il-row.il-menu-open .row-check { opacity: 1; }
-.il-hidden-note { display: flex; align-items: center; justify-content: center; gap: var(--space-2); height: 58px; padding: 0 var(--space-5); border: 1px solid var(--rule); border-radius: var(--r-md); font-size: var(--text-xs); line-height: normal; }
-.il-hidden-text { color: var(--muted); font-weight: var(--weight-normal); white-space: nowrap; min-width: 0; overflow: var(--shorten); text-overflow: ellipsis; }
+.il-hidden-note { display: flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 58px; padding: var(--space-2) var(--space-5); border: 1px solid var(--rule); border-radius: var(--r-md); font-size: var(--text-xs); line-height: normal; }
+.il-hidden-text { color: var(--muted); font-weight: var(--weight-normal); min-width: 0; }
 .il-hidden-text b { margin-right: var(--space-0-5); color: var(--heading); font-weight: var(--weight-medium); }
 .il-hidden-note .btn.ghost { flex: none; color: var(--body); }
 
@@ -105,3 +105,10 @@
 }
 .il-needs-input { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--text-xs); font-weight: var(--weight-medium); line-height: normal; color: var(--body); white-space: nowrap; }
 .il-needs-input .wsess-item-lead { width: auto; }
+@container issue-row (max-width: 560px) {
+  .il-row .issue-meta:has(> .issue-note > .il-needs-input) { flex: none; }
+}
+@container issue-row (max-width: 380px) {
+  .il-row .issue-meta:has(> .issue-note > .il-needs-input) { display: flex; }
+  .il-row .issue-meta:has(> .issue-note > .il-needs-input) > .issue-owner { display: none; }
+}

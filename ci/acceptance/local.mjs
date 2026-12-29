@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { createWriteStream, existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -11,15 +11,23 @@ import { readCalls } from '../verify/core/call-log.mjs'
 const root = resolve(import.meta.dirname, '../..')
 const serverDir = join(root, 'server')
 
-export function freePort() {
-  return new Promise((ok, fail) => {
-    const probe = createNetServer()
-    probe.once('error', fail)
-    probe.listen(0, '127.0.0.1', () => {
-      const { port } = probe.address()
-      probe.close(() => ok(port))
-    })
-  })
+const PORTS = { from: 20_000, to: 32_767 }
+const given = new Set()
+
+const isFree = port => new Promise(ok => {
+  const probe = createNetServer()
+  probe.once('error', () => ok(false))
+  probe.listen(port, '127.0.0.1', () => probe.close(() => ok(true)))
+})
+
+export async function freePort(pick = () => randomInt(PORTS.from, PORTS.to + 1)) {
+  for (let tries = 0; tries < 200; tries++) {
+    const port = pick()
+    if (given.has(port)) continue
+    given.add(port)
+    if (await isFree(port)) return port
+  }
+  throw new Error(`no free port between ${PORTS.from} and ${PORTS.to}`)
 }
 
 export async function startPostgres(work, { persistent = false } = {}) {
