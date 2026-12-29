@@ -7,7 +7,7 @@ import { navigate, useRoute } from '../../../lib/router.ts'
 import { patch, update, useStore } from '../../../lib/store.ts'
 import { daysSinceDate, timeNow, todayLong } from './documentDates.ts'
 import { cloneBlocks, touch } from './DocumentActions.tsx'
-import { changeCount, diffBlocks, effectOf } from './docDiff.ts'
+import { changeCount, diffBlocks, effectOf, movedAt } from './docDiff.ts'
 import type { BlockEntry } from './docDiff.ts'
 import { DeckReading } from './DeckReading.tsx'
 import { restoreVersion } from './deckModel.ts'
@@ -249,7 +249,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   return (
     <DocHistoryDialog doc={doc} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
-        <HistoryPane title={<h1 className="ws-vh-title type-title">{doc.title}</h1>} label={versionTitle(rev, whenOf(rev).time)} total={highlight ? changeCount(entries) : 0} shown={entries}
+        <HistoryPane title={<h1 className="ws-vh-title type-title">{doc.title}</h1>} label={versionTitle(rev, whenOf(rev).time)} total={highlight ? changeCount(entries) : 0} moved={highlight ? movedAt(entries) : undefined} shown={entries}
           highlight={highlight} setHighlight={setHighlight} pane={pane} head={head} restore={restoreButton}>
           {at => state ?? (deck ? <DeckPreview entries={entries as readonly SlideEntry[]} highlight={highlight} />
             : <Blocks entries={entries as readonly BlockEntry[]} highlight={highlight} numbers={numbers} at={at} />)}

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'r
 import type { FormEvent, ReactNode } from 'react'
 import type { AgainProps, CodeProps, EmailProps, LinkProps, Step, StillInProps, WorkspaceProps } from './live.ts'
 import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, Text } from '../design-system/signin.ts'
-import { COPY, UNREACHABLE } from './copy.ts'
+import { COPY, UNREACHABLE, resendLabel } from './copy.ts'
 import { DOCS_ORIGIN } from '../lib/docs/docs.ts'
 import { shownHost } from '../lib/mode.ts'
 import { Horizon } from './Horizon.tsx'
@@ -147,7 +147,7 @@ export function CodeStep({
   const ref = useFocus(focus, true)
   const [cursor, setCursor] = useState(0)
   const locked = busy || resending
-  const resendLabel = resending ? 'Sending…' : wait > 0 ? `Resend code in ${wait}s` : 'Resend code'
+  const resends = resending ? 'Sending…' : resendLabel(wait)
   return (
     <>
       <Head title="Check your email" />
@@ -180,7 +180,7 @@ export function CodeStep({
         </div>
         {error && <Text as="p" size="sm" tone="error" role="alert" id="code-error">{error}</Text>}
         {code.length === 6 && (!error || retryCode) && <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Checking…' : 'Continue'}</Button>}
-        <Button kind="ghost" id="resend" onClick={onResend} disabled={busy || wait > 0} loading={resending}>{resendLabel}</Button>
+        <Button kind="ghost" id="resend" onClick={onResend} disabled={busy || wait > 0} loading={resending}>{resends}</Button>
         <Text as="p" size="xs" tone="muted" role="status" id="code-status">{status}</Text>
       </Stack>
     </>

@@ -61,7 +61,7 @@ export const computersPage = (kind: WorkKind): string => (IN_THE_FACTORY.has(kin
 
 export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind === 'test'
 
-const LOGIN = '~/.legan/bin/legan account login'
+export const LOGIN = '~/.legan/bin/legan account login'
 
 const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),

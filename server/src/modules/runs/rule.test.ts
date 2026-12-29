@@ -132,6 +132,13 @@ test('the check of an agent changes only what work waits for, never what starts,
   }
 })
 
+test('an agent that isn’t signed in on a computer changes no decision', () => {
+  for (const kind of KINDS) for (const row of CASES) {
+    const given = { ...row.facts, computers: row.facts.computers.map(c => ({ ...c, signedOut: ['claude', 'codex', 'grok'] as const })) }
+    assert.deepEqual(decide(ask(kind, row.ask), given), decide(ask(kind, row.ask), row.facts), `${kind}: ${row.name}`)
+  }
+})
+
 test('a build and a test are refused in the same words while an agent is checked', () => {
   for (const kind of NEVER_WAITS) for (const agent of ['claude', 'codex', 'grok'] as const) for (const repository of [null, REPO]) {
     const asked = ask(kind, { setting: { agent, source: null, model: null }, repository })

@@ -15,7 +15,7 @@ export const cellsOf = (table: Table): Run[][][] => {
   return table.rows.map((row, r) => row.map((_, c) => runs(r, c)))
 }
 
-function withCells<B extends Partial<Table>>(b: B, cells: Run[][][]): B {
+export function withCells<B extends Partial<Table>>(b: B, cells: Run[][][]): B {
   const { cellHtml, ...rest } = b
   return { ...rest, ...tableOf(cells) } as B
 }

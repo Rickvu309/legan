@@ -5,7 +5,7 @@ import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { stamped, whenText } from '../../lib/when.ts'
 import { readImport } from '../../lib/importText/importText.ts'
-import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
+import { readCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, CutText, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
@@ -28,8 +28,8 @@ function sampleDraft(source = 'CSV file'): ImportDraft {
   const team = teams.find(t => availableTeam(t) && t.id === 'cl') ?? teams.find(availableTeam)
   const miss = new Map(MISSING)
   const rows = Array.from({ length: 212 }, (_, i) => {
-    const n = i + 1
-    return [miss.get(n) ?? (n === 1 ? 'Send kickoff notes' : `Client task ${n}`), miss.has(n) ? '' : email, team?.name || '', '2027-01-19', `CL-${1041 + n}`]
+    const n = i + 1, missing = miss.get(n + 1)
+    return [missing ?? (n === 1 ? 'Send kickoff notes' : `Client task ${n}`), missing ? '' : email, team?.name || '', '2027-01-19', `CL-${1041 + n}`]
   })
   return { file: 'clients.csv', source, headers: ['task', 'assignee', 'group', 'deadline', 'internal_id'], rows }
 }
@@ -91,10 +91,11 @@ export function ImportPage() {
     const result = await readImport(f)
     if (!fileRef.current?.isConnected) return
     if ('error' in result) return setFileError(result.error)
-    let rows
-    try { rows = parseCsv(result.text) } catch (err) { toast(errorText(err)); return }
+    let read
+    try { read = readCsv(result.text) } catch (err) { toast(errorText(err)); return }
+    const { rows, spreadsheetRows } = read
     if (rows.length < 2) { toast('That file has no rows to import'); return }
-    update({ importDraft: { file: f.name, source: 'CSV file', headers: rows[0]!.map(h => h.trim() || 'column'), rows: rows.slice(1) } })
+    update({ importDraft: { file: f.name, source: 'CSV file', headers: rows[0]!.map(h => h.trim() || 'column'), rows: rows.slice(1), spreadsheetRows: spreadsheetRows.slice(1) } })
     navigate('/settings/import/map')
   }
   const sheets = () => { update({ importDraft: sampleDraft('Google Sheets') }); toast('Google Sheets connected'); navigate('/settings/import/map') }
@@ -186,7 +187,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
 
   const titleAt = map.indexOf('Title'), ownerAt = map.indexOf('Owner')
   const dupes = IMPORT_FIELDS.filter(f => map.filter(m => m === f).length > 1)
-  const { ready, skipped, undated } = useMemo(() => mapRows(draft.rows, map, { teams: open, people, defaultTeam: team }), [draft, map, open, people, team])
+  const { ready, skipped, undated } = useMemo(() => mapRows(draft.rows, map, { teams: open, people, defaultTeam: team, spreadsheetRows: draft.spreadsheetRows }), [draft, map, open, people, team])
   const total = ready.length
   const destinations = new Set([...ready, ...skipped].map(row => row.team).filter(Boolean))
   const destination = destinations.size > 1 ? null : [...destinations][0] ?? team?.id

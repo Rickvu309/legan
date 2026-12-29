@@ -7,8 +7,8 @@ import type { Doc } from '../../../../../shared/index.ts'
 const said: string[] = []
 Object.assign(globalThis, { saidByDecks: said })
 const STUBS: [string, string][] = [
-  ['/design-system/index.ts', 'export const copyWithToast = null, toast = text => { saidByDecks.push(text) }'],
-  ['/lib/remote/index.ts', 'export const api = null, flushDocument = null, remote = null, newRequestId = null, saveDocument = null, same = null'],
+  ['/design-system/index.ts', 'export const copyWithToast = null, confirmDialog = null, toast = text => { saidByDecks.push(text) }'],
+  ['/lib/remote/index.ts', 'export const api = null, ApiError = null, flushDocument = null, remote = null, newRequestId = null, saveDocument = null, same = null'],
   ['/lib/docs/docs.ts', 'export const openDocs = null'],
   ['/documents/openEdits.ts', 'export const settleOpenEdits = null, leftOpen = null'],
   ['/documents/TemplateDoc.tsx', 'export const exportTemplated = null'],

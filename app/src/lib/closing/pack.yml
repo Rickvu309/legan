@@ -1,0 +1,6 @@
+metadata:
+  purpose: The browser's question before the page closes, asked while something is not kept yet.
+layer: platform
+dependencies: []
+public: [askBeforeClosing.ts]
+max_public_names: 1

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
+import { setImmediate } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { transformWithOxc } from 'vite'
@@ -8,10 +9,11 @@ import type { Doc, PaintedDeck, SlideEdit, SlideEditResult } from '../../../../.
 
 type Notice = { message: string; tone?: string; action?: string }
 const notices: Notice[] = []
-Object.assign(globalThis, { noticesOfDownload: notices })
+const question = { asked: [] as unknown[], accept: false }
+Object.assign(globalThis, { noticesOfDownload: notices, downloadQuestion: question })
 
 const STUBS: [string, string][] = [
-  ['/design-system/index.ts', 'export const Button = null, Textarea = null, copyWithToast = null, openDialog = null, toast = (message, options) => { noticesOfDownload.push({ message, ...options }) }'],
+  ['/design-system/index.ts', 'export const Button = null, Textarea = null, copyWithToast = null, openDialog = null, confirmDialog = options => { downloadQuestion.asked.push(options); return Promise.resolve(downloadQuestion.accept) }, toast = (message, options) => { noticesOfDownload.push({ message, ...options }) }'],
   ['/lib/mode.ts', 'export const remoteMode = () => true, shownHost = () => ""'],
   ['/lib/docs/docs.ts', 'export const openDocs = null'],
   ['/shell/AgentButton.tsx', 'export const AgentButton = null'],
@@ -34,12 +36,12 @@ globalThis.history ??= { state: null, replaceState() {} } as unknown as History
 const { downloadDocument } = await import('./documentMenu.ts')
 const { holdEdits, unsavedSlides } = await import('./openEdits.ts')
 const { createSlideEdits } = await import('./slideEdits.ts')
-const { ApiError, signOut, startRemote } = await import('../../../lib/remote/index.ts')
+const { ApiError, remote, signOut, startRemote } = await import('../../../lib/remote/index.ts')
 const { standInSync } = await import('../../../lib/remote/testing/sync.ts')
 const { getState, patch, startStore } = await import('../../../lib/store.ts')
 hooks.deregister()
 
-type Server = { save?: (() => Response) | null; mutations?: () => Promise<Response>; painted?: () => unknown }
+type Server = { denyExport?: boolean; retryClock?: boolean; save?: (() => Response) | null; mutations?: () => Promise<Response>; painted?: () => unknown }
 
 const LETTER = { id: 'letter', name: 'Letter', layout: 'letter', fields: [{ id: 'no', label: 'Number', required: true }], blocks: [] }
 
@@ -56,6 +58,7 @@ async function signedIn(t: TestContext, doc: Partial<Doc>, server: Server = {}) 
     if (path === 'sync/mutations' && server.mutations) return server.mutations()
     if (path === 'documents/d/export') {
       asked.push('export')
+      if (server.denyExport) return forbidden()
       return new Response(JSON.stringify(server.painted?.() ?? stand.record('documents', 'd')!.data), { headers: { 'content-disposition': 'attachment; filename="file"' } })
     }
     if (path === 'documents/d/save') {
@@ -65,7 +68,12 @@ async function signedIn(t: TestContext, doc: Partial<Doc>, server: Server = {}) 
     return answer(url, init)
   }
   const timer = globalThis.setTimeout
+  const retry = new Map<number, () => void>()
   t.mock.method(globalThis, 'setTimeout', (fn: () => void, ms?: number) => {
+    if (server.retryClock && ms && [1000, 3000, 8000, 15_000].includes(ms)) {
+      retry.set(ms, fn)
+      return
+    }
     const started = timer(fn, ms)
     if (ms === 30_000) started.unref()
     return started
@@ -83,7 +91,14 @@ async function signedIn(t: TestContext, doc: Partial<Doc>, server: Server = {}) 
     stand.restore()
     Reflect.deleteProperty(globalThis, 'document')
   })
-  return { asked, stand, filed: () => Promise.all(files.map(file => file.text())) }
+  const tick = async (ms: number) => {
+    await setImmediate()
+    const run = retry.get(ms)
+    assert.ok(run)
+    retry.delete(ms)
+    run()
+  }
+  return { asked, stand, tick, filed: () => Promise.all(files.map(file => file.text())) }
 }
 
 const typed = () => JSON.stringify(getState().documents.find(d => d.id === 'd'))
@@ -247,10 +262,155 @@ test('a conflict without a version number is told as changes that are not saved'
   assert.deepEqual([asked, said()], [['save'], [UNSAVED]])
 })
 
-test('a document is not downloaded without a connection, and the typed text stays on the page', async t => {
-  const { asked } = await signedIn(t, { body: para('Old text') }, { save: () => { throw new TypeError('Failed to fetch') } })
+test('when the browser is offline Download reports it before saving or exporting', async t => {
+  const { asked } = await signedIn(t, { body: para('Old text') })
+  t.mock.getter(globalThis, 'navigator', () => ({ onLine: false }))
   patch('documents', 'd', { body: para('New text') })
   await downloadDocument('d')
+  assert.deepEqual([asked, said()], [[], [line('Legan can’t be reached right now. Check your connection, then try again.')]])
+  assert.match(typed(), /New text/)
+})
+
+test('Download includes the new text when the connection returns during a save retry', async t => {
+  const server: Server = { retryClock: true, save: () => { throw new TypeError('Failed to fetch') } }
+  const { asked, filed, tick } = await signedIn(t, { body: para('Old text') }, server)
+  patch('documents', 'd', { body: para('New text') })
+  const pending = downloadDocument('d')
+  await tick(1000)
+  assert.deepEqual([asked, notices], [['save'], []])
+  server.save = null
+  await pending
+  assert.deepEqual([asked, notices], [['save', 'save', 'export'], []])
+  assert.match((await filed()).join(), /New text/)
+})
+
+test('a document is not downloaded without a connection, and the typed text stays on the page', async t => {
+  const { asked, tick } = await signedIn(t, { body: para('Old text') }, { retryClock: true, save: () => { throw new TypeError('Failed to fetch') } })
+  patch('documents', 'd', { body: para('New text') })
+  const pending = downloadDocument('d')
+  for (const delay of [1000, 3000, 8000]) {
+    await tick(delay)
+    assert.deepEqual(notices, [])
+  }
+  await pending
+  assert.equal(asked.length, 4)
   assert.deepEqual([asked.includes('export'), said()], [false, [UNSAVED]])
+  assert.match(typed(), /New text/)
+})
+
+test('a title refused while Download waits stops the file until the title is corrected', async t => {
+  const { asked, filed } = await signedIn(t, { body: [] })
+  let refused = false
+  t.after(holdEdits({ id: () => 'd', flush() {}, left: () => refused ? [] : null }))
+  t.mock.method(remote()!, 'idle', async () => { refused = true }, { times: 1 })
+  await downloadDocument('d')
+  assert.deepEqual([asked, await filed(), said()], [[], [], [UNSAVED]])
+  refused = false
+  await downloadDocument('d')
+  assert.deepEqual(asked, ['export'])
+})
+
+const FAILED_PICTURE = line('Not downloaded. A picture couldn’t be added. Remove it or add it again.')
+const WAITING_PICTURE = line('Not downloaded. A picture is still being added.')
+
+for (const state of ['uploading', 'failed']) {
+  test(`a picture that is still ${state} stops the download until it is removed`, async t => {
+    const { asked, filed } = await signedIn(t, { body: [] })
+    const release = holdEdits({ id: () => 'd', flush() {}, picture: state === 'failed' ? null : new Promise<void>(() => {}) })
+    t.after(release)
+    await downloadDocument('d', { format: 'pdf' })
+    assert.deepEqual([asked, await filed(), said()], [[], [], [state === 'failed' ? FAILED_PICTURE : WAITING_PICTURE]])
+    release()
+    await downloadDocument('d')
+    assert.deepEqual(asked, ['export'])
+  })
+}
+
+test('Download reports a failed picture even when another picture is still uploading', async t => {
+  const { asked, filed } = await signedIn(t, { body: [] })
+  t.after(holdEdits({ id: () => 'd', flush() {}, picture: new Promise<void>(() => {}) }))
+  t.after(holdEdits({ id: () => 'd', flush() {}, picture: null }))
+  await downloadDocument('d')
+  assert.deepEqual([asked, await filed(), said()], [[], [], [FAILED_PICTURE]])
+})
+
+test('Download waits for a picture and saves it in the file', async t => {
+  const { asked, filed } = await signedIn(t, { body: [] })
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const release = holdEdits({ id: () => 'd', flush() {}, picture: promise })
+  t.after(release)
+  let arrived = false
+  t.after(holdEdits({ id: () => 'd', flush() {
+    if (arrived) patch('documents', 'd', { body: [{ id: 'p', type: 'picture', file: 'harbour', width: 100, height: 100, alt: '' }] })
+  } }))
+  const pending = downloadDocument('d')
+  await new Promise(done => setTimeout(done, 10))
+  arrived = true
+  release()
+  resolve()
+  await pending
+  assert.deepEqual([asked, notices], [['save', 'export'], []])
+  assert.match((await filed()).join(), /harbour/)
+})
+
+test('a second press leaves one download running and its refusal replaces the progress notice', async t => {
+  const { downloadItems } = await import('./documentMenu.ts')
+  const { asked } = await signedIn(t, { body: [] })
+  const { promise, resolve } = Promise.withResolvers<void>()
+  t.after(holdEdits({ id: () => 'd', flush() {}, settled: () => promise, left: () => [] }))
+  let presses = 0
+  const [word] = downloadItems(getState().documents.find(d => d.id === 'd')!, { flush: () => { presses++ } })!
+  assert.ok(word && 'onSelect' in word && word.onSelect)
+  const pending = word.onSelect()
+  word.onSelect()
+  assert.deepEqual([presses, notices.map(n => n.message)], [1, ['Making the file…']])
+  resolve()
+  await pending
+  const [progress, result] = notices
+  assert.ok(progress && 'replaceKey' in progress && progress.replaceKey)
+  assert.ok(result && 'replaceKey' in result)
+  assert.deepEqual([asked, result.replaceKey, said().slice(1)], [[], progress.replaceKey, [UNSAVED]])
+})
+
+const forbidden = () => Response.json({ error: { code: 'forbidden', message: 'Not allowed.' } }, { status: 400 })
+
+test('when editing is no longer allowed Download asks before leaving out unsaved text and keeps it on the page', async t => {
+  const { asked, filed } = await signedIn(t, { body: para('Old text') }, { save: forbidden })
+  patch('documents', 'd', { body: para('New text') })
+  question.asked.length = 0
+  question.accept = false
+  await downloadDocument('d')
+  const prompt = { title: 'Download without your unsaved changes?', body: 'They stay on this page, but won’t be in the file.', confirm: 'Download' }
+  assert.deepEqual(question.asked, [prompt])
+  assert.deepEqual([asked, await filed(), notices], [['save'], [], []])
+  assert.match(typed(), /New text/)
+  question.accept = true
+  await downloadDocument('d')
+  assert.deepEqual(question.asked, [prompt, prompt])
+  assert.deepEqual([asked, notices], [['save', 'save', 'export'], []])
+  const files = await filed()
+  assert.equal(files.length, 1)
+  assert.match(files[0]!, /Old text/)
+  assert.doesNotMatch(files[0]!, /New text/)
+  assert.match(typed(), /New text/)
+  assert.ok(remote()!.held('documents', 'd'))
+})
+
+test('when a download without unsaved changes is refused, the page keeps the typed text', async t => {
+  const { asked, filed } = await signedIn(t, { body: para('Old text') }, { save: forbidden, denyExport: true })
+  patch('documents', 'd', { body: para('New text') })
+  question.accept = true
+  await downloadDocument('d', { format: 'pdf' })
+  assert.deepEqual([asked, await filed(), said()], [['save', 'export'], [], [line('Could not download this document. Try again.')]])
+  assert.match(typed(), /New text/)
+})
+
+test('a 403 without a forbidden code reports unsaved changes without asking to download', async t => {
+  const { asked, filed } = await signedIn(t, { body: para('Old text') }, { save: () => new Response(null, { status: 403 }) })
+  patch('documents', 'd', { body: para('New text') })
+  question.asked.length = 0
+  question.accept = false
+  await downloadDocument('d')
+  assert.deepEqual([asked, question.asked, await filed(), said()], [['save'], [], [], [UNSAVED]])
   assert.match(typed(), /New text/)
 })

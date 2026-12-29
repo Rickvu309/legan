@@ -1,7 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { canAgentRead } from '../../lib/issueFields.ts'
-import { parseCsv, guessAll, mapRows, importedIssues } from './importRows.ts'
+import { readCsv, guessAll, mapRows, importedIssues } from './importRows.ts'
+
+const parseCsv = (input: string | Uint8Array) => readCsv(input).rows
 
 const session = { me: 'me' }
 const teams = [
@@ -157,4 +159,24 @@ test('empty and mark-only files still have no rows', () => {
 
 test('a literal question mark is valid UTF-8 and stays in the imported name', () => {
   assert.deepEqual(parseCsv(new TextEncoder().encode('Title\nNguy?n')), [['Title'], ['Nguy?n']])
+})
+
+function skippedNumbers(file: string) {
+  const { rows: [header, ...rows], spreadsheetRows } = readCsv(file)
+  return mapRows(rows, guessAll(header!), { ...state, defaultTeam: teams[0], spreadsheetRows: spreadsheetRows.slice(1) }).skipped.map(s => [s.row, s.error])
+}
+
+test('a skipped row has the number that the spreadsheet shows, where the heading is row 1', () => {
+  assert.deepEqual(skippedNumbers('Title,Owner\nPlan,me\n,me\n"Two\nlines",nobody'), [[3, 'Missing title'], [4, 'Unknown owner']])
+})
+
+test('empty rows count in the number, above the heading too, and are not imported', () => {
+  for (const end of ['\n', '\r\n', '\r']) {
+    assert.deepEqual(skippedNumbers(['', 'Title;Owner', '', ';;', 'Plan;me', ' ; ', ';me', 'Call;nobody', ''].join(end)), [[7, 'Missing title'], [8, 'Unknown owner']])
+  }
+})
+
+test('rows that come without their numbers are counted from the row below the heading', () => {
+  const { ready, skipped } = mapRows([['Plan'], ['']], ['Title'], { ...state, defaultTeam: teams[0] })
+  assert.deepEqual([...ready, ...skipped].map(r => r.row), [2, 3])
 })

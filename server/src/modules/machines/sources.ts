@@ -45,6 +45,11 @@ const checkingAt = (computer: Computer): Pick<SourceComputer, 'checking'> => {
   return checking.length ? { checking } : {}
 }
 
+const signedOutAt = (computer: Computer): Pick<SourceComputer, 'signedOut'> => {
+  const signedOut = AGENT_IDS.filter(agent => computer.agents.some(({ id, problem }) => id === agent && problem === 'signed_out'))
+  return signedOut.length ? { signedOut } : {}
+}
+
 export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'>, refusal: WorkFailure | null): SourceState {
   const state = computerState(computer)
   if (state !== 'ready') return state
@@ -58,7 +63,7 @@ export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'
 
 export function sourceFacts(computers: readonly Computer[], signIns: readonly SignInFacts[]): SourceFacts {
   return {
-    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c) })),
+    computers: computers.map(c => ({ id: c.id, name: c.name, owner: c.owner, state: computerState(c), repositories: c.repos?.filter(repo => !repo.problem).map(repo => repo.key) ?? [], ...checkingAt(c), ...signedOutAt(c) })),
     places: computers.flatMap(computer => signIns.filter(signIn => signIn.machine === computer.id).map((signIn): SourcePlace => {
       const { id, version, agent, label, on } = signIn
       const state = placeState(computer, signIn, signIn.refusal)

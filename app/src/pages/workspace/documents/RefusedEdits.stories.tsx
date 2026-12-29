@@ -6,6 +6,7 @@ import { startRemote } from '../../../lib/remote/index.ts'
 import { standInSync } from '../../../lib/remote/testing/sync.ts'
 import { getState } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
+import { downloadFile } from './downloadFile.ts'
 import { DocPage } from './index.ts'
 
 const meta = {
@@ -34,7 +35,7 @@ const timeout = { timeout: 8000 }
 const storageKey = 'legan.drafts.documents.acct_story'
 let server: ReturnType<typeof standInSync>
 
-type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; denied?: boolean; refuse?: boolean; why?: string }
+type Setup = { name?: string; own?: boolean; copies?: { content: object; reason?: string }[]; full?: boolean; denied?: boolean; refuse?: boolean | 'forbidden'; why?: string }
 
 function Page({ setup }: { setup: Setup }) {
   const [ready, setReady] = useState(false)
@@ -57,8 +58,11 @@ function Page({ setup }: { setup: Setup }) {
     }
     if (setup.refuse) {
       const send = globalThis.fetch
+      const denied = setup.refuse === 'forbidden'
       globalThis.fetch = async (url, init) => String(url).endsWith(`/documents/${id}/save`)
-        ? Response.json({ error: { code: 'too_large', message: reason } }, { status: 413 })
+        ? denied
+          ? Response.json({ error: { code: 'forbidden', message: 'Not allowed.' } }, { status: 400 })
+          : Response.json({ error: { code: 'too_large', message: reason } }, { status: 413 })
         : send(url, init)
     }
     let live = true
@@ -260,5 +264,32 @@ export const LongTitleAndReasonFit: Story = {
     } finally {
       stack.style.removeProperty('--toast-room')
     }
+  },
+}
+
+async function askToDownload() {
+  const field = await edit()
+  await notice(`“${title}” wasn’t saved. Not allowed.`)
+  void downloadFile(id, undefined, 'docx')
+  const dialog = await screen.findByRole('dialog', { name: 'Download without your unsaved changes?' }, timeout)
+  await seen(within(dialog).getByText('They stay on this page, but won’t be in the file.'))
+  return { field, dialog }
+}
+
+export const DownloadAsksFirst: Story = {
+  render: page({ refuse: 'forbidden' }),
+  play: async () => {
+    const { dialog } = await askToDownload()
+    for (const name of ['Cancel', 'Download']) await seen(within(dialog).getByRole('button', { name }))
+  },
+}
+
+export const DownloadWithoutUnsavedChanges: Story = {
+  render: page({ refuse: 'forbidden' }),
+  play: async () => {
+    const { field, dialog } = await askToDownload()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    await expect(field).toHaveTextContent('Open at seven!')
   },
 }

@@ -53,7 +53,7 @@ export type SourcePlace = {
   custom?: { kind: OwnSourceKind; model: string | null }
 }
 
-export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[] }
+export type SourceComputer = { id: string; name: string; owner: string; state: 'ready' | 'offline' | 'paused'; repositories: readonly string[]; checking?: readonly AgentId[]; signedOut?: readonly AgentId[] }
 
 export type SourceSetting = { agent: AgentId; source: string | null; model: string | null }
 

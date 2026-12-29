@@ -551,13 +551,29 @@ export const DownloadWaits: Story = {
     try {
       await userEvent.click(canvas.getByRole('button', { name: 'Download' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
-      await new Promise(done => setTimeout(done, 200))
+      await waitFor(() => expect(screen.getByText('Making the file…')).toBeVisible())
+      await userEvent.click(canvas.getByRole('button', { name: 'Download' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
+      await expect(screen.getAllByText('Making the file…')).toHaveLength(1)
       await expect(served!.asked.some(path => path.endsWith('/export')), 'the file waits for the text').toBe(false)
       hold()
-      await waitFor(() => expect(served!.asked.some(path => path.endsWith('/export'))).toBe(true))
+      await waitFor(() => expect(screen.queryByText('Making the file…')).toBeNull())
+      await expect(served!.asked.filter(path => path.endsWith('/export'))).toHaveLength(1)
     } finally {
       HTMLAnchorElement.prototype.click = click
     }
+  },
+}
+
+export const DownloadInTheMaking: Story = {
+  ...editPage('edit-in-the-making'),
+  play: async ({ canvasElement }) => {
+    const { canvas } = await openAndType(canvasElement, 'Fixed just in time')
+    refuse = () => ({ body: desk.save(sent[0]!.edit), wait: new Promise<void>(() => {}) })
+    await userEvent.click(canvas.getByRole('button', { name: 'Download' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
+    await waitFor(() => expect(screen.getByText('Making the file…')).toBeVisible())
+    await expect(served!.asked.some(path => path.endsWith('/export')), 'the file waits for the text').toBe(false)
   },
 }
 
@@ -569,6 +585,7 @@ export const NotDownloaded: Story = {
     await userEvent.click(canvas.getByRole('button', { name: 'Download' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as PowerPoint' }))
     await waitFor(() => expect(screen.getByText('Not downloaded. Slide 2 isn’t saved.')).toBeVisible())
+    await expect(screen.queryByText('Making the file…')).toBeNull()
     await expect(canvas.getByRole('textbox', { name: 'Slide text' }), 'the typed text stays in its box').toHaveValue('A text that is refused')
     await expect(served!.asked.some(path => path.endsWith('/export')), 'no file is made').toBe(false)
   },
