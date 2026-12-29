@@ -348,7 +348,7 @@ test('after a program that died in the middle of an answer, the next message sta
   assert.deepEqual([one.pid === two.pid, after(one.args, '-s'), after(two.args, '-r')], [false, sessionId, sessionId])
   const records = join(grokHome(), 'conversations', sessionId, 'sessions')
   const [file] = readdirSync(records, { recursive: true }).filter(name => name.endsWith('chat_history.jsonl'))
-  assert.deepEqual(readFileSync(join(records, file), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(({ type }) => type === 'user').map(({ content }) => content[0].text.trim()), ['the first [killed]', 'the second'])
+  assert.deepEqual(readFileSync(join(records, file), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(({ type }) => type === 'user').map(({ content }) => content[0].text.split('\n\n').at(-1)), ['the first [killed]', 'the second'])
 })
 
 test('on Windows no computer names Grok Build, and work with it is refused with a sentence before anything starts', async t => {

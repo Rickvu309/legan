@@ -383,7 +383,8 @@ const kept = lines => {
   fs.mkdirSync(folder, { recursive: true })
   fs.appendFileSync(folder + '/chat_history.jsonl', lines.map(line => JSON.stringify(line) + '\\n').join(''))
 }
-const keep = (content, unkept) => kept([{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: 0 }, ...(unkept ? [] : [{ type: 'assistant', content, model_id: 'grok-one' }])])
+let saved = false
+const keep = (content, unkept) => kept([...(saved ? [] : [{ type: 'user', content: [{ type: 'text', text: prompt }], prompt_index: 0 }]), ...(unkept ? [] : [{ type: 'assistant', content, model_id: 'grok-one' }])])
 const end = (stopReason, more) => { if (stopReason === 'end_turn' && said) keep(more?.whole ?? said, more?.unkept); out({ type: 'end', stopReason, sessionId: session, requestId: 'r', cwd: process.cwd(), usage: { input_tokens: 60, output_tokens: 20, cache_read_input_tokens: 40, cache_creation_input_tokens: 0 }, num_turns: 1, modelUsage: { 'grok-one': { inputTokens: 60, outputTokens: 20, cacheReadInputTokens: 40, cacheCreationInputTokens: 0, modelCalls: 1 } } }) }
 const step = (id, toolName, rawInput, status = 'completed') => {
   out({ type: 'tool_call', toolCallId: id, title: toolName, status: 'pending', toolName, rawInput, content: [], locations: [] })
@@ -394,10 +395,13 @@ let prompt = ''
 process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   const opened = [...prompt.matchAll(/(?<![A-Za-z0-9])@([\\w./-]+)/g)].flatMap(([, path]) => fs.existsSync(path) ? [fs.readFileSync(path, 'utf8')] : [])
   if (prompt.startsWith('/')) { say('Unknown command'); return end('end_turn') }
+  const request = prompt.trim()
+  if (fs.existsSync(${JSON.stringify(join(dir, 'grok.prompts'))})) fs.appendFileSync(${JSON.stringify(join(dir, 'grok.prompts'))}, JSON.stringify([resume ? '-r' : '-s', session, prompt.slice(prompt.indexOf('\\n\\n') + 2)]) + '\\n')
   prompt = prompt.slice(prompt.indexOf('\\n\\n') + 2)
   ${SAY}
   if (prompt.includes('[copy]')) { begin(); write('c1', 'copy.md', prompt); say([prompt, ...opened].join('|')); return end('end_turn') }
   const talk = [process.env.GROK_HOME, 'sessions', encodeURIComponent(process.cwd()), session].join('/')
+  if (!resume && !process.env.GROK_HOME.includes('/runs/') && fs.existsSync(talk)) { console.error('Error: Session ID ' + session + ' is already in use.'); process.exitCode = 1; return }
   if (!resume) fs.mkdirSync(talk, { recursive: true })
   if (!fs.existsSync(talk)) {
     const message = process.env.GROK_SESSION_REGISTRY === '0' ? 'Session does not exist locally (session registry is disabled by GROK_SESSION_REGISTRY)' : 'No session found with ID: ' + resume + ". Sessions saved to the session registry weren't searched."
@@ -409,6 +413,23 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     process.on('SIGINT', () => { out({ type: 'end', stopReason: 'cancelled', sessionId: session, requestId: '', cwd: process.cwd(), usage_is_incomplete: true }); process.exit(130) })
     setInterval(() => {}, 1000)
   }
+  const history = talk + '/chat_history.jsonl'
+  const saves = () => {
+    const before = fs.existsSync(history) ? fs.readFileSync(history, 'utf8').split('"prompt_index"').length - 1 : 0
+    kept([{ type: 'user', content: [{ type: 'text', text: request }], prompt_index: before }])
+    saved = true
+  }
+  const cutAt = /\\[cut:([a-z-]+)\\]/.exec(prompt)?.[1]
+  if (cutAt && !fs.existsSync(${JSON.stringify(join(dir, 'cut-once'))})) {
+    fs.writeFileSync(${JSON.stringify(join(dir, 'cut-once'))}, '')
+    if (cutAt === 'saved') saves()
+    if (cutAt === 'torn') fs.appendFileSync(history, '{"type":"us')
+    if (cutAt === 'closed') fs.mkdirSync(history)
+    if (cutAt === 'step') write('c1', 'note.md', '# Note\\n')
+    if (cutAt === 'word') say('Half an ')
+    return hangs()
+  }
+  saves()
   const cost = () => out({ type: 'usage', usage: { input_tokens: 6, output_tokens: 2, cache_read_input_tokens: 4, cache_creation_input_tokens: 0 } })
   const refused = () => {
     const message = 'Internal error: ' + JSON.stringify({ message: 'Unauthorized (401) from https://ai.example/v1/responses: made up', http_status: 401 }, null, 2)

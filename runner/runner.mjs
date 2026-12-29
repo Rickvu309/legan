@@ -738,7 +738,7 @@ export function createRunner({
     const { name, args, promptOf = text => text, parser, defaultModel, stopSignal, envOf, reachOf, settles, endsAfterFailure, unheld, goesOn, useOf, shutOut, saidAtLast, usualModel, silentMs: mostSilentMs } = AGENTS[run.agent]
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
-    const sessionId = again ? run.sessionId : run.resumeSessionId
+    const sessionId = again ? before.sessionId : run.resumeSessionId
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     const tools = toolsOf(run, api.origin)
     const elsewhere = !!(run.source || run.hub)
@@ -753,7 +753,7 @@ export function createRunner({
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${error.message}` }) })
     }
@@ -789,6 +789,7 @@ export function createRunner({
     let launched
     const began = Promise.withResolvers()
     const since = clock()
+    const last = goesOn && !run.chat ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
     try {
       const given = args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach })
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
@@ -856,7 +857,7 @@ export function createRunner({
         differs = refused ? goesOn.refusal : goesOn.failure
         return
       }
-      cut = { ...soFar, told: !!run.sessionId, heard: !!run.sessionId && !run.chat, refused }
+      cut = { ...soFar, told: !!run.sessionId, sessionId: sessionId ?? reach.newSession, refused }
       sendRest(run)
     }
     unwatch = accounts.during(run.agent, kept, found => {
@@ -919,14 +920,17 @@ export function createRunner({
       }
       told = told.slice(told.lastIndexOf('\n') + 1).slice(0, 2000)
     })
-    child.stdin.end(promptOf(again ? goesOn.prompt : run.prompt + copyNote(run.seen)))
+    const said = promptOf(again ? goesOn.prompt : run.prompt + copyNote(run.seen))
+    child.stdin.end(said)
     run.near?.gone.addEventListener('abort', () => { if (run.state === 'running' && ending.outcome?.type !== 'done') kill(run) })
     void launched.closed.then(async ({ code, error, left }) => {
       clearTimeout(lingering)
       clearInterval(listening)
-      if (cut && run.state === 'running' && !lifetime.signal.aborted) {
+      const request = cut && !run.chat && run.state === 'running' ? goesOn.requestIs({ home: reach.env?.GROK_HOME, last, said, resumed: !!sessionId, ...cut }) : 'missing'
+      if (request === 'unclear') differs = goesOn.unclear
+      else if (cut && run.state === 'running' && !lifetime.signal.aborted) {
         await drop()
-        if (run.state === 'running') return goOn(run, cut)
+        if (run.state === 'running') return goOn(run, { ...cut, heard: request === 'there' })
         run.work.abort()
         return dispatch(run, { type: 'closed' })
       }

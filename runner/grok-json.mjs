@@ -21,6 +21,7 @@ const WEB = new Set(['web_search', 'web_fetch'])
 const STATE = { pending: 'pending', in_progress: 'inProgress', completed: 'completed' }
 const ENDS_TEXT = new Set(['thought', 'tool_call', 'end', 'error'])
 const ENDS_THOUGHT = new Set(['text', 'tool_call', 'end', 'error'])
+const ANSWERS = new Set(['text', 'thought', 'tool_call', 'plan', 'usage'])
 const ENDED = {
   cancelled: `${NAME} stopped before it finished. Try again.`,
   max_tokens: `The answer got too long for ${NAME} before it was finished. Ask for a smaller part, then try again.`,
@@ -109,6 +110,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
   let shutOut = before.shutOut ?? false
   let wrote = before.wrote ?? false
   let stepped = false
+  let answering = false
 
   const thoughtOver = () => {
     const text = clean(thinking)
@@ -206,7 +208,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     }
   }
 
-  const soFar = () => ({ texts: live ? texts - 1 : texts, web, unclear, shutOut, wrote, stepped, counts: sum(earlier, counts) })
+  const soFar = () => ({ answering, texts: live ? texts - 1 : texts, web, unclear, shutOut, wrote, stepped, counts: sum(earlier, counts) })
 
   return Object.assign(parse, { soFar, working: () => open.size > 0, refused: () => refused, trouble: () => trouble, shutOut: () => shutOut && !wrote, rest: () => live ? flush(live.block, true) : [], usedWeb: () => web || (ended && !unclear ? false : undefined), whole })
 
@@ -226,6 +228,7 @@ export function createGrokParser({ cwd, sessionId, model, now = Date.now, stream
     if (typeof message?.type !== 'string') return []
     const begun = started || message.type === 'error' ? [] : [{ type: 'started', sessionId }]
     started ||= begun.length > 0
+    answering ||= ANSWERS.has(message.type)
     return [...begun, ...(ENDS_THOUGHT.has(message.type) ? thoughtOver() : []), ...(ENDS_TEXT.has(message.type) ? textOver() : []), ...take(message)]
   }
 }

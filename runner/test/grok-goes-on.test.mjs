@@ -8,6 +8,7 @@ import test from 'node:test'
 import { watchAccounts } from '../accounts.mjs'
 import { bootOf, startOf } from '../family.mjs'
 import { grokUse } from '../grok-account.mjs'
+import { keptLastAsked, keptRequest, lastAskedIn, requestIn } from '../grok-session.mjs'
 import { calls } from './fake-agents.mjs'
 import { OUT, fakeGrok as account, listed, named } from './fake-grok.mjs'
 import { eventually, sleep, types } from './harness.mjs'
@@ -210,6 +211,96 @@ test('a run that had not begun to answer starts with its own request', UNIX, asy
   const events = await over(run)
   assert.deepEqual([run.status, types(events)[0], events.at(-1).text], ['done', 'started', 'Wrote note.md.'])
   assert.ok(calls(dir, 'grok').every(({ args }) => args.includes('-s') && !args.includes('-r')))
+})
+
+async function cutOnce(t, { before = [], prompt, until = 'started' }) {
+  const ctx = await walled(t)
+  const { dir, backend, opened, over } = ctx
+  writeFileSync(join(dir, 'cut-once'), '')
+  let resumeSessionId
+  for (const earlier of before) {
+    const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt: earlier, folder: 'one', ...(resumeSessionId && { resumeSessionId }) })
+    resumeSessionId = (await over(run))[0].sessionId
+  }
+  writeFileSync(join(dir, 'grok.prompts'), '')
+  rmSync(join(dir, 'cut-once'), { force: true })
+  const run = backend.queueRun({ agent: 'grok', mode: 'work', prompt, folder: 'one', ...(resumeSessionId && { resumeSessionId }) })
+  await backend.until(() => types(backend.events(run.id)).includes(until) && existsSync(join(dir, 'cut-once')), 15000, until)
+  await sleep(200)
+  opened.at(-1).over()
+  const events = await over(run)
+  const asked = readFileSync(join(dir, 'grok.prompts'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  return { ...ctx, run, events, asked, resumeSessionId }
+}
+const LEGANS_WORDS = /^Your last answer in this conversation was cut off/
+const NOT_FOUND_OUT = 'The Grok Build sign-in on this computer had to be renewed, and Legan couldn’t check whether Grok Build has your request, so this work ended. If it changed files, they were not sent. Start the work again.'
+
+test('new work that Grok Build had not kept yet when the sign-in ran out starts again with its whole request, in the conversation that Legan knows', UNIX, async t => {
+  const { run, events, asked, backend, over } = await cutOnce(t, { prompt: 'Write a note [cut:unsaved]' })
+  const { sessionId } = events[0]
+  assert.deepEqual(asked, [['-s', sessionId, 'Write a note [cut:unsaved]'], ['-s', sessionId, 'Write a note [cut:unsaved]']])
+  assert.deepEqual([run.status, types(events), events.at(-1).tokens.turn], ['done', ['started', 'text', 'step', 'stepDone', 'text', 'done'], { fresh: 60, cached: 40, written: 0, output: 20 }])
+  const next = backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'And on', folder: 'one', resumeSessionId: sessionId })
+  assert.equal((await over(next)).at(-1).type, 'done')
+})
+
+test('a follow-up that Grok Build had not kept yet starts again with its own whole request, and nothing of the one before is asked again', UNIX, async t => {
+  const { run, events, asked, resumeSessionId } = await cutOnce(t, { before: ['The first wish'], prompt: 'The second wish [cut:unsaved]' })
+  assert.deepEqual(asked, [['-r', resumeSessionId, 'The second wish [cut:unsaved]'], ['-r', resumeSessionId, 'The second wish [cut:unsaved]']])
+  assert.deepEqual([run.status, events[0].sessionId, types(events).filter(type => type === 'started').length], ['done', resumeSessionId, 1])
+})
+
+test('a follow-up in the same words as the message before is not taken for that one', UNIX, async t => {
+  const same = 'Shorten it [cut:unsaved]'
+  const { run, asked, resumeSessionId } = await cutOnce(t, { before: [same, same], prompt: same })
+  assert.deepEqual([run.status, asked], ['done', [['-r', resumeSessionId, same], ['-r', resumeSessionId, same]]])
+})
+
+test('a request that Grok Build has kept is gone on with and not sent again, for new work and for a follow-up', UNIX, async t => {
+  for (const before of [[], ['The first wish']]) {
+    const { run, events, asked } = await cutOnce(t, { before, prompt: '\nWrite @notes  [cut:saved]\n\n' })
+    const { sessionId } = events[0]
+    assert.deepEqual([run.status, asked.length, asked[1].slice(0, 2), events.at(-1).text], ['done', 2, ['-r', sessionId], 'Whole answer.'])
+    assert.match(asked[1][2], LEGANS_WORDS)
+  }
+})
+
+for (const [name, cut, until] of [['its last line is broken off', 'torn', 'started'], ['it can’t be opened', 'closed', 'started'], ['it is not there though a step was done', 'step', 'step'], ['it is not there though a word was said', 'word', 'text']]) test(`when Legan can’t tell from what Grok Build keeps whether it has the request, because ${name}, the work ends and is not started again`, UNIX, async t => {
+  const { run, events, asked } = await cutOnce(t, { prompt: `Write a note [cut:${cut}]`, until: until === 'text' ? 'started' : until })
+  assert.deepEqual([run.status, events.at(-1).error, events.at(-1).reason, asked.length, run.uploads], ['failed', NOT_FOUND_OUT, undefined, 1, []])
+})
+
+test('the request of a run is found in what Grok Build keeps by its place and its words', () => {
+  const line = (index, text) => `${JSON.stringify({ type: 'user', content: [{ type: 'text', text }], ...(index !== null && { prompt_index: index }) })}\n`
+  const answer = `${JSON.stringify({ type: 'assistant', content: 'Done.' })}\n`
+  const long = 'A long wish. '.repeat(30000)
+  const [first, broken] = [line(0, 'Shorten it') + answer, '{"type":"us']
+  assert.deepEqual(['', line(null, 'About this computer'), first, first + line(null, 'x') + line(1, 'More'), first + broken].map(lastAskedIn), [-1, -1, 0, 1, 0])
+  for (const [kept, last, said, found] of [
+    ['', -1, 'Shorten it', 'missing'],
+    [line(null, 'Shorten it'), -1, 'Shorten it', 'missing'],
+    [first, 0, 'Shorten it', 'missing'],
+    [first + line(1, 'Shorten it'), 0, 'Shorten it', 'there'],
+    [line(0, 'Shorten it') + broken, -1, 'Shorten it', 'there'],
+    [line(0, long.trim()), -1, `${long}\n\n`, 'there'],
+    [line(0, 'Write to @\u2060notes'), -1, 'Write to @\u2060notes ', 'there'],
+    [broken, -1, 'Shorten it', 'unclear'],
+    [first + broken, 0, 'Shorten it', 'unclear'],
+    [`${broken}\n${first}`, 0, 'Shorten it', 'missing'],
+    [line(0, 'Shorten'), -1, 'Shorten it', 'unclear'],
+  ]) assert.equal(requestIn(kept, last, said), found, `${kept.slice(0, 200)} | ${last}`)
+})
+
+test('a conversation that could not be read before the start counts as unclear after it, and one without any file as new', UNIX, async t => {
+  const { dir } = await withGrok(t)
+  const [home, id] = [join(dir, 'made-up'), randomUUID()]
+  assert.deepEqual([keptLastAsked(home, id), keptRequest(home, id, -1, 'Write')], [-1, 'missing'])
+  const history = join(home, 'sessions', 'work', id, 'chat_history.jsonl')
+  mkdirSync(history, { recursive: true })
+  assert.deepEqual([keptLastAsked(home, id), keptRequest(home, id, -1, 'Write')], [null, 'unclear'])
+  rmSync(history, { recursive: true })
+  writeFileSync(history, `${JSON.stringify({ type: 'user', content: [{ type: 'text', text: 'Write' }], prompt_index: 0 })}\n`)
+  assert.deepEqual([-1, 0, null].map(last => keptRequest(home, id, last, 'Write')), ['there', 'missing', 'unclear'])
 })
 
 test('a stop while the sign-in is renewed wins at once, and the renewal goes on to its end', UNIX, async t => {

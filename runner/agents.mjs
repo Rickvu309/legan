@@ -16,7 +16,7 @@ import { NAMES_OF_A_SOURCE } from './source.mjs'
 import { usesOwnProvider } from './codex-app.mjs'
 import { createCodexParser } from './codex-json.mjs'
 import { openGrokHome } from './grok-home.mjs'
-import { NOT_CHECKED, keptAnswer, keptTrouble } from './grok-session.mjs'
+import { NOT_CHECKED, forgetConversation, keptAnswer, keptLastAsked, keptRequest, keptTrouble } from './grok-session.mjs'
 import { createGrokParser, grokServiceFailed, grokTrouble } from './grok-json.mjs'
 import { grokPrompt, isSigned } from './grok-prompt.mjs'
 import { grokWallProblem } from './grok-wall.mjs'
@@ -110,8 +110,7 @@ export function grokArgs({ model, sessionId, newSession, closed = false, web = t
   ]
 }
 
-async function grokReach({ command, cwd, sessionId, prompt, model, web, closed, signal }) {
-  const newSession = randomUUID()
+async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, prompt, model, web, closed, signal }) {
   const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, signed: isSigned(prompt), model, web: web && !closed, closed, signal })
   return { newSession, env, fence, close, clears, place }
 }
@@ -129,6 +128,21 @@ const GROK_GOES_ON = {
   prompt: 'Your last answer in this conversation was cut off, and you have been started again. The request above, your finished steps and the files in this folder all stand. Only the sentence you were writing is lost. Look at what is done, do not do any of it a second time, and finish the request. If a step may have changed something outside this folder, read how it is now before you do it again. Do not mention the break, unless you can’t tell whether a step was done. Then say which one.',
   failure: { error: 'The Grok Build sign-in on this computer ran out while Legan worked, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_signed_out' },
   refusal: { error: 'Grok Build’s service refused the sign-in on this computer, so this work ended. If it changed files, they were not sent. Sign in to Grok Build there again, then start the work again.', reason: 'account_expired' },
+  unclear: { error: 'The Grok Build sign-in on this computer had to be renewed, and Legan couldn’t check whether Grok Build has your request, so this work ended. If it changed files, they were not sent. Start the work again.' },
+  lastAsked: (home, sessionId) => sessionId ? keptLastAsked(home, sessionId) : -1,
+  requestIs: grokRequestIs,
+}
+
+function grokRequestIs({ home, sessionId, last, said, answering, resumed }) {
+  const found = keptRequest(home, sessionId, last, said)
+  if (found !== 'missing') return found
+  if (answering) return 'unclear'
+  try {
+    if (!resumed) forgetConversation(home, sessionId)
+    return found
+  } catch {
+    return 'unclear'
+  }
 }
 
 function grokSettles({ outcome, parse, reach, sessionId, source, since }) {

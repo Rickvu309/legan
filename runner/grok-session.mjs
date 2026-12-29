@@ -1,8 +1,9 @@
-import { readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { grokNotReached, grokTurnedAway } from './grok-account.mjs'
-import { readLine } from './grok-prompt.mjs'
+import { JOINER, readLine } from './grok-prompt.mjs'
 
+const HISTORY = 'chat_history.jsonl'
 const PLAIN = /^[A-Za-z0-9_-]+$/
 export const NOT_CHECKED = 'Legan couldn’t check whether this answer is complete. Read it before you use it.'
 
@@ -31,18 +32,72 @@ export function troubleIn(updates, since) {
   return grokNotReached(cause) ? tries.findLast(grokTurnedAway) ?? cause : cause
 }
 
-function kept(home, sessionId, name, read) {
-  if (!home || !PLAIN.test(sessionId ?? '')) return null
-  const sessions = join(home, 'sessions')
+const bare = text => text.replaceAll(JOINER, '').replace(/^[\s\u0085]+|[\s\u0085]+$/g, '')
+
+const linesOf = history => history.split('\n').filter(Boolean).map(line => { try { return readLine(line) } catch { return null } })
+const askedAt = line => line?.type === 'user' && Number.isInteger(line.prompt_index) ? line.prompt_index : -1
+
+export const lastAskedIn = history => linesOf(history).reduce((last, line) => Math.max(last, askedAt(line)), -1)
+
+export function requestIn(history, last, said) {
+  const lines = linesOf(history)
+  const asked = lines.filter(line => askedAt(line) > last)
+  if (asked.some(({ content }) => Array.isArray(content) && typeof content[0]?.text === 'string' && bare(content[0].text) === bare(said))) return 'there'
+  const after = lines.slice(lines.findLastIndex(line => askedAt(line) >= 0 && askedAt(line) <= last) + 1)
+  return asked.length || after.includes(null) ? 'unclear' : 'missing'
+}
+
+const orNothing = read => {
   try {
-    for (const folder of readdirSync(sessions, { withFileTypes: true }).filter(entry => entry.isDirectory())) {
-      let text
-      try { text = readFileSync(join(sessions, folder.name, sessionId, name), 'utf8') } catch { continue }
-      return read(text)
-    }
-  } catch {}
+    return read()
+  } catch (error) {
+    if (error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
+function placesOf(home, sessionId) {
+  if (!home || !PLAIN.test(sessionId ?? '')) throw new Error('The conversation has no place.')
+  const sessions = join(home, 'sessions')
+  return (orNothing(() => readdirSync(sessions, { withFileTypes: true })) ?? []).filter(entry => entry.isDirectory()).map(({ name }) => join(sessions, name, sessionId))
+}
+
+function textOf(home, sessionId, name) {
+  for (const place of placesOf(home, sessionId)) {
+    const text = orNothing(() => readFileSync(join(place, name), 'utf8'))
+    if (text !== null) return text
+  }
   return null
 }
 
-export const keptAnswer = (home, sessionId) => kept(home, sessionId, 'chat_history.jsonl', answerIn)
+function kept(home, sessionId, name, read) {
+  try {
+    const text = textOf(home, sessionId, name)
+    return text === null ? null : read(text)
+  } catch {
+    return null
+  }
+}
+
+export function keptLastAsked(home, sessionId) {
+  try {
+    return lastAskedIn(textOf(home, sessionId, HISTORY) ?? '')
+  } catch {
+    return null
+  }
+}
+
+export function keptRequest(home, sessionId, last, said) {
+  try {
+    return last === null ? 'unclear' : requestIn(textOf(home, sessionId, HISTORY) ?? '', last, said)
+  } catch {
+    return 'unclear'
+  }
+}
+
+export function forgetConversation(home, sessionId) {
+  for (const place of placesOf(home, sessionId)) rmSync(place, { recursive: true, force: true })
+}
+
+export const keptAnswer = (home, sessionId) => kept(home, sessionId, HISTORY, answerIn)
 export const keptTrouble = (home, sessionId, since) => kept(home, sessionId, 'updates.jsonl', text => troubleIn(text, since))
