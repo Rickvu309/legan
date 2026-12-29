@@ -26,6 +26,8 @@ async function leftOut(id: string): Promise<LeftOut | null> {
     return {}
   }
   await Promise.race([client?.idle(), new Promise(resolve => setTimeout(resolve, WAIT))])
+  const remaining = leftOpen(id)
+  if (remaining) return { slides: remaining }
   return client?.held('documents', id) || changeOnItsWay(id) ? {} : null
 }
 

@@ -34,7 +34,7 @@ globalThis.history ??= { state: null, replaceState() {} } as unknown as History
 const { downloadDocument } = await import('./documentMenu.ts')
 const { holdEdits, unsavedSlides } = await import('./openEdits.ts')
 const { createSlideEdits } = await import('./slideEdits.ts')
-const { ApiError, signOut, startRemote } = await import('../../../lib/remote/index.ts')
+const { ApiError, remote, signOut, startRemote } = await import('../../../lib/remote/index.ts')
 const { standInSync } = await import('../../../lib/remote/testing/sync.ts')
 const { getState, patch, startStore } = await import('../../../lib/store.ts')
 hooks.deregister()
@@ -253,4 +253,16 @@ test('a document is not downloaded without a connection, and the typed text stay
   await downloadDocument('d')
   assert.deepEqual([asked.includes('export'), said()], [false, [UNSAVED]])
   assert.match(typed(), /New text/)
+})
+
+test('a title refused while Download waits stops the file until the title is corrected', async t => {
+  const { asked, filed } = await signedIn(t, { body: [] })
+  let refused = false
+  t.after(holdEdits({ id: () => 'd', flush() {}, left: () => refused ? [] : null }))
+  t.mock.method(remote()!, 'idle', async () => { refused = true }, { times: 1 })
+  await downloadDocument('d')
+  assert.deepEqual([asked, await filed(), said()], [[], [], [UNSAVED]])
+  refused = false
+  await downloadDocument('d')
+  assert.deepEqual(asked, ['export'])
 })

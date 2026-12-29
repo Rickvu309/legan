@@ -643,7 +643,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
 
   const latest = useRef(flush)
   latest.current = flush
-  useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current() }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => holdEdits({ id: () => idRef.current, flush: () => latest.current(), left: () => refused.current ? [] : null }) as () => void, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   return { idRef, title, titleRef, titleField, titleNotice, onTitle, onBody, flush, incoming, headings, addPage }
 }
