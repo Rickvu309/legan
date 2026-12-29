@@ -1,4 +1,4 @@
-import type { DataOf } from '../../../../shared/index.ts'
+import type { DataOf, DocAccessRole } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Module, type Queryable, type Tx } from '../../platform/index.ts'
 import { identity, type IdentityHandle } from '../identity/index.ts'
 import { noteLinked, type LinkedFiles } from './attaching.ts'
@@ -9,7 +9,8 @@ import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPla
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason, type WhenRead } from './policy.ts'
 import { applyInParts } from './parts.ts'
 import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
-import { soleOwner, storedPerson } from './reading.ts'
+import { replayKey } from './replay.ts'
+import { readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { openBeside, sourcesOpenIn, type Sources } from './visible.ts'
@@ -79,6 +80,8 @@ type Options = { tx?: Tx }
 type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
+  replayKey(reader: Reader, id: string): string
+  documentWriter(tx: Tx, reader: Reader, id: string): Promise<DocAccessRole | null>
   mutate<C extends string>(writer: AccountId | Reader, origin: Origin, mutations: readonly Mutation<C>[], options?: { tx?: Tx }): Promise<MutationResult[]>
   mutateInParts(writer: AccountId | Reader, mutations: readonly Mutation[]): Promise<MutationResult[] | null>
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
@@ -156,6 +159,13 @@ export const workspace: Module<WorkspaceHandle> = {
     }
     const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, signedIn, accountId, 'server:workspace', [], 'workspace')
     const handle: WorkspaceHandle = {
+      replayKey: (reader, id) => replayKey(reader, id).key,
+      async documentWriter(tx, reader, id) {
+        await lockForWrite(tx, reader.workspace)
+        const doc = await readOne(tx, reader.workspace, 'documents', id)
+        if (!doc?.data || doc.deleted) return null
+        return (await readingIn(tx, reader, signedIn.membershipIn)).documentRole(doc.data)
+      },
       mutate: async (writer, origin, mutations, options = {}) => {
         const accountId = typeof writer === 'string' ? writer : writer.workspace
         const onDeleted = async (tx: Tx, issues: readonly { id: string; isPrivate: boolean }[]) => {

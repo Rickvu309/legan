@@ -138,7 +138,7 @@ async function setup() {
   const { sample: _sample, ...copy } = (await dataOf('sample-deck')) ?? {}
   await write({ op: 'put', id: DECK, data: copy })
   await save(DECK, { title: DECK_TITLE })
-  return { home: owner.accountId, db: platform.db, hasPicture: h.documents.hasVersionPicture, owner, picture, painting, seen, opens, isMissing, write, patch, remove, dataOf, save, joins, visits, share, during: (work: () => Promise<void>) => { meanwhile = work } }
+  return { call, stored, oldBody, records, home: owner.accountId, db: platform.db, hasPicture: h.documents.hasVersionPicture, owner, picture, painting, seen, opens, isMissing, write, patch, remove, dataOf, save, joins, visits, share, during: (work: () => Promise<void>) => { meanwhile = work } }
 }
 
 test('one person alone keeps every version of a deleted document, and its present slides are gone', async () => {
@@ -299,4 +299,94 @@ test('the run and the checks of a version are shown to an Owner who is alone, an
   const viewer = await s.joins('Member')
   await s.share({ who: viewer, role: 'Can view' })
   for (const who of [s.owner, viewer]) assert.deepEqual(await given(who), [[null, null, proposals], [null, null, proposals]])
+})
+
+const longest = '0' + 'Aa9_.:-'.repeat(14) + 'zZ'
+const savePath = `/documents/${NOTE}/save`
+const slidePath = `/documents/${DECK}/slides/edit`
+const change = { requestId: longest, baseRev: 1, body: [], title: 'Walnut' }
+
+test('one person alone keeps the shortest and longest save keys and their answers', async () => {
+  const s = await setup()
+  for (const requestId of ['A', longest]) {
+    const save = () => s.call(s.owner, 'POST', savePath, { ...change, requestId })
+    const result = await save()
+    assert.equal(result.status, 200)
+    assert.deepEqual(await result.json(), await (await save()).json())
+    assert.equal((await s.db.query('select key from documents_requests where key = $1', [`save:${requestId}`])).rows.length, 1)
+  }
+})
+
+test('two writers save under the same key and each gets their own answer only while allowed to write', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  const send = (person: TestSignIn) => s.call(person, 'POST', savePath, { ...change, title: person.accountId })
+  for (const writer of [s.owner, who]) {
+    const first = await send(writer)
+    assert.equal(first.status, 200)
+    const answer = await first.json() as { version: { by: string; title: string } }
+    assert.deepEqual([answer.version.by, answer.version.title], [writer.accountId, writer.accountId])
+    assert.deepEqual(await (await send(writer)).json(), answer)
+  }
+  await s.share({ who, role: 'Can view' })
+  assert.equal((await send(who)).status, 403)
+  await s.share()
+  assert.equal((await send(who)).status, 404)
+})
+
+test('save and slide edit ask before reading a form, even when it is incomplete', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  for (const path of [savePath, slidePath]) {
+    await s.share({ who, role: 'Can view' })
+    assert.equal((await s.call(who, 'POST', path, {})).status, 403)
+    await s.share()
+    assert.equal((await s.call(who, 'POST', path, {})).status, 404)
+  }
+})
+
+test('a save cannot bring a closed picture back from an old version', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  const save = (file: string) => s.call(who, 'POST', savePath, { ...change, body: [{ ...s.oldBody[1], file }] })
+  const denied = await save(s.picture.id)
+  assert.equal(denied.status, 400)
+  assert.deepEqual(await denied.json(), await (await save('file_missing')).json())
+})
+
+test('losing the right while a picture is measured leaves no conflict version or saved answer', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  const pic = await s.stored.put(s.home, { name: 'ridge.png', body: png(50, 30), source: 'upload', uploader: who.accountId })
+  let measured = false
+  const { open } = s.stored
+  s.stored.open = async (...args) => {
+    measured = true
+    await s.share()
+    return open(...args)
+  }
+  const versions = () => s.opens(s.owner, NOTE_PATHS[0]!)
+  const before = await versions()
+  const result = await s.call(who, 'POST', savePath, { ...change, body: [{ ...s.oldBody[1], file: pic.id }] })
+  assert.ok(measured)
+  assert.equal(result.status, 404)
+  assert.deepEqual(await versions(), before)
+  assert.equal((await s.db.query('select key from documents_requests where key like $1', ['save:@%'])).rows.length, 0)
+})
+
+test('two writers edit a slide with the same key and the slide stays closed if access ends while painting', async () => {
+  const s = await setup()
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can edit' })
+  const deck = JSON.parse((await s.opens(s.owner, DECK_PATHS[2]!)).body) as { slides: { texts: { node: string; text: string }[] }[] }
+  const { node, text } = deck.slides[0]!.texts[0]!
+  const edit = (writer: TestSignIn, was: string, next: string) => s.call(writer, 'POST', slidePath, { requestId: longest, edit: { kind: 'text', node, was, text: next } })
+  assert.equal((await edit(s.owner, text, 'April')).status, 200)
+  assert.equal((await edit(who, 'April', 'May')).status, 200)
+  assert.equal((await s.dataOf(DECK))?.['updatedBy'], who.accountId)
+  s.painting.after = () => s.share()
+  assert.equal((await edit(who, 'April', 'May')).status, 404)
 })

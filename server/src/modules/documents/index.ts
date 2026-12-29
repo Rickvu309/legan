@@ -123,7 +123,7 @@ export const documents: Module<DocumentsHandle> = {
     const judged = judgeOf(platform, records, stored, agentRuns)
     const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => { throw notOpened(error) })
     const pictures = createPictures(stored)
-    const store = createStore(platform, records, wroteOutside, behind, pictures)
+    const store = createStore(platform, records, wroteOutside, behind, pictures, stored)
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
@@ -136,7 +136,12 @@ export const documents: Module<DocumentsHandle> = {
     })
     const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
-    const editSlides = createSlideEdits(platform.db, store, engine)
+    const editSlides = createSlideEdits(platform.db, store, engine, records)
+    const writer = async (c: Context<Env>, id: string) => {
+      const reader = await accounts.requireReader(c)
+      await store.writing(reader, id, async () => {})
+      return reader
+    }
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })
     const opened = <T>(reader: Reader, id: string, read: (tx: Tx, live: WorkspaceRecord | null, isAlone: boolean) => Promise<T>): Promise<T> => platform.db.tx(async tx => {
       await tx.query('set transaction isolation level repeatable read, read only')
@@ -178,10 +183,10 @@ export const documents: Module<DocumentsHandle> = {
       ...handle,
       routes(app) {
         app.post('/documents/:id/save', takesUpTo(MAX_SAVE_BODY, 'This document is too large to save. Split it into two documents.'), async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          const body = saveBody.parse(await c.req.json())
-          return c.json(await store.save(accountId, id, accountId, body))
+          const reader = await writer(c, id)
+          const result = await store.save(reader, id, saveBody.parse(await c.req.json()))
+          return c.json(await opened(reader, id, async (_tx, _live, alone) => ({ ...result, version: shown(result.version, alone) })))
         })
         app.get('/documents/:id/versions', async c => {
           const reader = await accounts.requireReader(c)
@@ -214,10 +219,12 @@ export const documents: Module<DocumentsHandle> = {
           return c.json(slides)
         })
         app.post('/documents/:id/slides/edit', takesUpTo(MAX_SAVE_BODY, 'This change is too large for a slide.'), async c => {
-          const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
-          const { status, doc } = await editSlides(accountId, id, slideEditBody.parse(await c.req.json()))
-          return c.json({ status, deck: await slidesOf(accountId, doc) })
+          const reader = await writer(c, id)
+          const { status, doc } = await editSlides(reader, id, slideEditBody.parse(await c.req.json()))
+          const deck = await slidesOf(reader.workspace, doc)
+          await stillOpen(reader, id)
+          return c.json({ status, deck })
         })
         app.get('/documents/:id/versions/:n/slides', async c => {
           const reader = await accounts.requireReader(c)

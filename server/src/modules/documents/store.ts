@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import type { ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
 import { HttpError, whole, type AccountId, type Platform, type Queryable, type Row, type Tx } from '../../platform/index.ts'
 import type { DeckFile } from '../decks/index.ts'
-import type { Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { FilesHandle } from '../files/index.ts'
+import type { Reader, Origin, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { parseDeck, parseDocumentBody, type DocumentBody, type Problem, type Slide } from './model.ts'
 import { behindThen, type Behind } from './origins.ts'
-import type { Pictures } from './pictures.ts'
+import { checkPictures, type Pictures } from './pictures.ts'
 import { SAVED_GROUP_MS, contentHash, createVersions, type DocumentKind, type DocumentVersion, type VersionContent, type VersionReason, type VersionSummary, type Versions } from './versions.ts'
 
 export const DOCUMENTS_COLLECTION = 'documents'
@@ -29,6 +30,11 @@ export type SaveResult =
   | { status: 'conflict'; rev: number; version: VersionSummary }
 
 export type RestoreResult = { status: 'restored'; rev: number; version: VersionSummary }
+
+function sameDocument<T extends SaveResult | RestoreResult>(answer: T, id: string): T {
+  if (answer.version.document !== id) throw notFound()
+  return answer
+}
 
 export type Commit = { status: 'applied'; rev: number; version: VersionSummary } | { status: 'conflict'; rev: number }
 
@@ -91,11 +97,12 @@ export type Store = {
   remembered<T>(q: Queryable, accountId: AccountId, key: string): Promise<T | null>
   remember(tx: Tx, accountId: AccountId, key: string, response: unknown): Promise<void>
   commit(tx: Tx, accountId: AccountId, doc: DocState, next: VersionContent, how: { seen: DocState | null; origin: Origin; by: string; reason: VersionReason; run?: string | null; restoredFrom?: number | null; title?: string | undefined; kept?: boolean; unchecked?: boolean; checks?: VersionChecks | null; proposals?: ProposedIssue[] | null; outside?: boolean; behind?: string[] }): Promise<Commit>
-  save(accountId: AccountId, documentId: string, by: string, input: SaveInput): Promise<SaveResult>
+  writing<T>(reader: Reader, id: string, work: (tx: Tx) => Promise<T>): Promise<T>
+  save(reader: Reader, documentId: string, input: SaveInput): Promise<SaveResult>
   restore(accountId: AccountId, documentId: string, n: number, by: string, requestId: string): Promise<RestoreResult>
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, wroteOutside: WroteOutside, behind: Behind, pictures: Pictures, files: FilesHandle): Store {
   const { db, clock } = platform
   const versions = createVersions(records, () => clock.now())
 
@@ -162,21 +169,31 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     return { status: 'applied', rev, version: written }
   }
 
-  const save: Store['save'] = async (accountId, documentId, by, input) => {
-    const key = `save:${input.requestId}`
+  const writing: Store['writing'] = (reader, id, work) => locked(reader.workspace, id, async tx => {
+    const role = await records.documentWriter(tx, reader, id)
+    if (!role) throw notFound()
+    if (role === 'Can view') throw new HttpError(403, 'forbidden', 'You can only view this document.')
+    return work(tx)
+  })
+
+  const save: Store['save'] = async (reader, documentId, input) => {
+    const { workspace: accountId, person: by } = reader
+    const key = `save:${records.replayKey(reader, input.requestId)}`
     const first = await remembered<SaveResult>(db, accountId, key)
-    if (first) return first
+    if (first) return sameDocument(first, documentId)
     const before = await read(accountId, documentId)
     if (!before) throw notFound()
     const titleOnly = 'design' in before.content && input.body === undefined && input.slides === undefined
     const checked = titleOnly ? { ok: true as const, content: before.content } : contentFor(before.kind, input)
     if (!checked.ok) throw new HttpError(400, 'invalid_content', checked.problems.map(p => p.message).join('; '))
+    if (hasPictures(checked.content)) await db.tx(tx => checkPictures(tx, files, reader, checked.content, before.content))
     const { content, outside } = await pictures.settle(accountId, checked.content, before.content)
-    return locked(accountId, documentId, async tx => {
+    return writing(reader, documentId, async tx => {
       const again = await remembered<SaveResult>(tx, accountId, key)
-      if (again) return again
+      if (again) return sameDocument(again, documentId)
       const doc = await read(accountId, documentId, { tx })
       if (!doc || doc.kind !== before.kind) throw notFound()
+      await checkPictures(tx, files, reader, content, doc.content)
       const title = records.fittedTitle(whole(input.title ?? '').trim(), doc.title).trim() || undefined
       const stale = async (rev: number): Promise<SaveResult> => {
         const version = await versions.add(tx, accountId, documentId, { kind: doc.kind, reason: 'conflict', by, rev: input.baseRev, title: title ?? doc.title, content, outside: doc.outside || outside })
@@ -218,5 +235,5 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
     })
   }
 
-  return { versions, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore }
+  return { versions, writing, read, outside: pictures.outside, locked, remembered, remember, commit, save, restore }
 }

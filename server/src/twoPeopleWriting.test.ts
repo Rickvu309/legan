@@ -133,7 +133,7 @@ test('D5 of two changes to one person at the same moment the smaller right stays
   assert.deepEqual(ends, [[], [], [entry(colleague, 'Can view')], [entry(colleague, 'Can view')]])
 })
 
-test('D6 a write under the key of another person’s write is told nothing of it', async t => {
+test('D6 a write under the key of another person’s write is told nothing of it', async () => {
   const words = await document(member, 'keyed', { visibility: 'Restricted' })
   await document(colleague, 'own-keyed', { visibility: 'Restricted' })
   const sends = { mutationId: 'key-of-a-change', collection: 'documents', id: 'keyed', op: 'patch', data: { description: 'Zennor' } }
@@ -146,9 +146,9 @@ test('D6 a write under the key of another person’s write is told nothing of it
   const answers = [
     await colleague.ask('POST', { path: '/sync/mutations', body: { mutations: [{ ...sends, id: 'own-keyed', data: { description: 'Other' } }] } }),
     await colleague.ask('POST', { path: '/documents/keyed/save', body: save }),
-    await colleague.ask('POST', { path: '/documents/own-keyed/save', body: { ...save, body: [paragraph('Other')] } }),
+    await colleague.ask('POST', { path: '/documents/own-keyed/save', body: { ...save, title: 'Other', body: [paragraph('Other')] } }),
   ]
-  await waitsFor(t, '3a', async () => assert.deepEqual(answers.map(({ text }) => ['Zennor', 'Yarrow', ...words].filter(word => text.includes(word))), [[], [], []]))
+  assert.deepEqual(answers.map(({ text }) => ['Zennor', 'Yarrow', ...words].filter(word => text.includes(word))), [[], [], []])
 })
 
 const send = async (who: Person, words: string) => {

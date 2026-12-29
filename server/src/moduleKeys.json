@@ -51,11 +51,11 @@
     "`documents:${id}`": []
   },
   "documents/slideEdits.ts": {
-    "`slide:${requestId}`": ["requestId"]
+    "`slide:${records.replayKey(reader, requestId)}`": ["requestId"]
   },
   "documents/store.ts": {
     "`documents:${randomUUID()}`": [],
-    "`save:${input.requestId}`": ["input.requestId"],
+    "`save:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
     "`restore:${requestId}`": ["requestId"]
   },
   "documents/versions.ts": {
