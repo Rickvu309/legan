@@ -68,7 +68,7 @@ export type UnseenWords = { title: string; text: string; command?: string }
 
 export function unseenWords({ reason, error }: Pick<NonNullable<WorkDelivery['unseen']>, 'reason' | 'error'>, { computer, repository }: Omit<Place, 'os'>, checks = true): UnseenWords {
   const title = 'Legan can’t check this pull request now'
-  if (!checks || reason === 'starter_left') return { title, text: 'Follow this pull request on GitHub.' }
+  if (!checks || reason === 'not_by_itself') return { title, text: 'Follow this pull request on GitHub.' }
   switch (reason) {
     case 'gh_signed_out': return { title, text: `GitHub’s command line is signed out on ${computer}. Sign in there, then choose Check GitHub.`, command: 'gh auth login' }
     case 'gh_missing': return { title, text: `GitHub’s command line isn’t on ${computer}. Install it there and sign in, then choose Check GitHub.` }

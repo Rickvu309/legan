@@ -131,7 +131,7 @@ test('nobody but the starter is asked to deliver or to check, and a refused pres
   for (const one of pulls) assert.deepEqual([one?.check, one?.text.at(-1)], [false, ONLY_STARTER])
   assert.deepEqual([failed.text, failed.act, failed.command, failed.link], [ONLY_STARTER, 'none', undefined, undefined])
   assert.equal(unseenWords({ reason: 'gh_missing', error: '' }, place, false).text, 'Follow this pull request on GitHub.')
-  assert.equal(unseenWords({ reason: 'starter_left', error: 'Legan stopped.' }, place).text, 'Follow this pull request on GitHub.')
+  assert.equal(unseenWords({ reason: 'not_by_itself', error: 'Legan stopped.' }, place).text, 'Follow this pull request on GitHub.')
   assert.deepEqual([{ code: 'not_starter' }, { code: 'busy' }, null].map(refusedWords), [ONLY_STARTER, null, null])
 })
 

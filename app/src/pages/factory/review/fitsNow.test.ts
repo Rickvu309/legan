@@ -57,9 +57,9 @@ test('without a word from the server, a merge seen after the comparison is still
 })
 
 test('a word that this page does not know still says that the comparison ended', () => {
-  for (const why of ['starter_left', 'a_later_word', 'constructor', 'toString']) {
+  for (const why of ['not_by_itself', 'a_later_word', 'constructor', 'toString']) {
     const { note } = shown(own({ old: old(why as FitsWait) })) ?? {}
     assert.match(note ?? '', /^WO-8 was merged after this comparison\. Legan c(an’t|ouldn’t) compare (it|this build) again/, why)
   }
-  assert.equal(shown(own({ old: old('starter_left' as FitsWait) }))?.note, 'WO-8 was merged after this comparison. Legan can’t compare this build again. It will compare a new build.')
+  assert.equal(shown(own({ old: old('not_by_itself' as FitsWait) }))?.note, 'WO-8 was merged after this comparison. Legan can’t compare this build again. It will compare a new build.')
 })

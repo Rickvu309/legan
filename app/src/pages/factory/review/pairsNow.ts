@@ -62,16 +62,16 @@ const cannot = (id: string, why: string): Reason => ({ id, say: keys => `Can’t
 
 const MOST_COMPARED = 20
 
-const NO_MORE: Reason = { id: 'starter_left', say: keys => `Can’t compare with ${keys} any more.` }
+const NO_MORE: Reason = { id: 'not_by_itself', say: keys => `Can’t compare with ${keys} any more.` }
 
 const TOO_MANY = cannot('too_many', 'Legan compares only the 20 newest open results.')
 
-type Wait = FitsWait | 'starter_left'
+type Wait = FitsWait | 'not_by_itself'
 
 const WAIT: Record<Wait, ((machine: string) => Reason) | null> = {
   runner_outdated: machine => notYet('runner_outdated', `Legan on ${machine} is too old. It updates itself when it is idle.`),
   machine_revoked: machine => cannot('machine_revoked', `${machine} was removed.`),
-  starter_left: () => NO_MORE,
+  not_by_itself: () => NO_MORE,
   too_many: null,
   branch_moved: null,
   not_fetched: null,
@@ -90,7 +90,7 @@ function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer:
   const waits: (Wait | undefined)[] = [ownFits(own)?.wait, ownFits(other)?.wait]
   const wait = crowded && waits.includes('too_many') ? TOO_MANY : waits[0] && WAIT[known(WAIT, waits[0], 'failed')]?.(machineName)
   if (wait) return wait
-  if (waits[1] === 'starter_left') return NO_MORE
+  if (waits[1] === 'not_by_itself') return NO_MORE
   if (computer?.pausedAt) return notYet('paused', `Legan compares when you resume ${machineName}.`)
   return computer?.status === 'offline' ? notYet('offline', `${machineName} is offline.`) : notYet('soon', '')
 }

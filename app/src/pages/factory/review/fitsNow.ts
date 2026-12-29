@@ -3,7 +3,7 @@ import { mergedSince, mergedWords, type Facts } from './mergedSince.ts'
 
 type Place = Pick<Computer, 'status' | 'pausedAt'> | undefined
 
-type Wait = FitsWait | 'starter_left'
+type Wait = FitsWait | 'not_by_itself'
 
 const WAIT: Record<Wait, (machine: string) => string> = {
   runner_outdated: machine => `Legan on ${machine} is too old to compare again. It updates itself when it is idle.`,
@@ -11,7 +11,7 @@ const WAIT: Record<Wait, (machine: string) => string> = {
   too_many: () => 'Legan compares only the 20 newest open results again.',
   branch_moved: () => 'Its pull request has newer commits, so Legan can’t compare it again.',
   not_fetched: machine => `${machine} couldn’t get the newest commits of that branch. Legan will try again.`,
-  starter_left: () => 'Legan can’t compare this build again. It will compare a new build.',
+  not_by_itself: () => 'Legan can’t compare this build again. It will compare a new build.',
   failed: () => 'Legan couldn’t compare it again.',
 }
 
