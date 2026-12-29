@@ -8,8 +8,8 @@ import { BOTH, listSays, NEITHER, ONLY_CODEX } from './testing/otherAgent.ts'
 
 type Started = { run?: { id: string; agent: AgentId; queuedReason: string | null }; error?: { code: string; message: string } }
 
-async function bench(runner: Record<string, unknown> = BOTH) {
-  const s = await setupAgent()
+async function bench(runner: Record<string, unknown> = BOTH, options: Parameters<typeof setupAgent>[0] = {}) {
+  const s = await setupAgent(options)
   await s.desk.claim([], runner)
   let n = 0
   const send = async (more: Record<string, unknown> = {}) =>
@@ -83,6 +83,25 @@ test('a Factory chat goes on with the agent that began it', async t => {
   assert.equal((await s.send({ message: 'And now?' })).run?.agent, 'codex')
   const next = await s.claimed()
   assert.deepEqual([next.agent, next.resumeSessionId], ['codex', 'agent-session-1'])
+})
+
+test('with ROUTER=off a Factory chat goes on with the agent that began it, as long as that agent can answer it, and a person can name another', async t => {
+  listSays(t, 'codex', { factoryChat: true, byChoice: true })
+  const s = await bench(BOTH, { router: false })
+  const answer = async (more: Record<string, unknown> = {}) => {
+    const { run, error } = await s.send(more)
+    assert.equal(error, undefined)
+    const spec = await s.claimed()
+    assert.equal(spec.agent, run?.agent)
+    await s.desk.report(spec, [{ seq: 1, type: 'started', sessionId: `agent-session-${spec.id}` }, { seq: 2, type: 'done', text: 'Ready.', files: [] }])
+    return run?.agent
+  }
+  assert.deepEqual([await answer({ agent: 'codex' }), await answer()], ['codex', 'codex'])
+  await s.byDefault('codex')
+  assert.deepEqual([await answer({ sessionId: 'second', agent: 'claude' }), await answer({ sessionId: 'second' })], ['claude', 'claude'])
+  assert.deepEqual([await answer({ sessionId: 'second', agent: 'codex' }), await answer({ sessionId: 'second' })], ['codex', 'codex'])
+  Object.assign(AGENTS.codex.can, { factoryChat: false })
+  assert.equal(await answer(), 'claude')
 })
 
 test('a Factory chat never goes to an agent that a person has to choose when nobody chose it', async t => {
