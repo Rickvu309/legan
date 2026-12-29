@@ -227,6 +227,21 @@ export const NeverUsed: Story = {
   },
 }
 
+let arrived = false
+export const FirstCountsArrive: Story = {
+  ...shows([hubOn('desktop', [caller('laptop')])], { calls: { countsAfterMs: 0, usage: async (hub, from) => arrived ? usage(hub, from) : neverUsed(hub, from) } }),
+  name: 'The first counts show while the page is open',
+  play: async ({ canvasElement }) => {
+    arrived = false
+    await expect(await within(canvasElement).findByText('Counts show here a few minutes after a computer first uses the hub.')).toBeVisible()
+    arrived = true
+    put([caller('laptop', { lastUsedAt: ago(0) })])
+    await expect(await within(canvasElement).findByText('Used in the last half hour.')).toBeVisible()
+    await waitFor(async () => expect((await table(canvasElement)).at(-1)).toBe(WEEK))
+    arrived = false
+  },
+}
+
 let answers = false
 export const TokensFail: Story = {
   ...shows([FULL], { calls: { usage: async (hub, from) => { if (!answers) throw new ApiError({ code: 'network', message: '', status: 0 }); return usage(hub, from) } } }),
