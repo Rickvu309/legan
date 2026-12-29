@@ -340,13 +340,18 @@ test('H3 a line of activity about a document is read by who reads the document',
 })
 
 test('H6 the settings, sidebar, recent pages, favorites, views and drafts of the owner are read by the owner', async () => {
-  const names = ['sidebar', 'recents', 'favorites', 'issuesList', 'pins']
-  const words = [...names, 'settings', 'view', 'draft'].map(name => `Own ${name}.`)
+  const names = ['sidebar', 'recents', 'favorites', 'issuesList']
+  const words = [...names, 'settings', 'draft'].map(name => `Own ${name}.`)
   for (const name of names) await owner.put('storeValues', name, { value: [`Own ${name}.`] })
   await owner.put('storeValues', 'settings', { value: { username: 'Own settings.' } })
-  await owner.put('savedViews', 'own', { name: 'Own view.' })
   await owner.put('drafts', 'own', { value: { text: 'Own draft.' } })
   assert.deepEqual(await whoFinds([...everyone, stranger], words, read), eachFinds([owner], words))
+})
+
+test('H6 pins and saved views follow their own sharing rules', async t => {
+  await owner.put('storeValues', 'pins', { value: ['Own pins.'] })
+  await owner.put('savedViews', 'own', { name: 'Own view.' })
+  await onlyFor(t, '2b, 2c', ['Own pins.', 'Own view.'], [owner])
 })
 
 test('H7 issues, teams, projects and labels are read by everybody but a guest', async t => {
