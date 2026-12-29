@@ -2,8 +2,10 @@ import { useState } from 'react'
 import { reduced } from '../foundations/motion.ts'
 
 let viaKey = false
+let pointerType = ''
 let movedByKey = false
 export const isViaKey = (): boolean => viaKey
+export const isViaTouch = (): boolean => !isViaKey() && (pointerType === 'touch' || (pointerType !== 'mouse' && matchMedia('(pointer: coarse)').matches))
 export const focusMovedByKey = (): boolean => movedByKey
 if (typeof document !== 'undefined') {
   const mark = (key: boolean) => { viaKey = key; document.documentElement.dataset['input'] = key ? 'key' : 'pointer' }
@@ -18,7 +20,12 @@ if (typeof document !== 'undefined') {
   document.addEventListener('focusin', () => {
     if (viaKey) document.documentElement.dataset['focus'] = 'key'
   }, true)
-  document.addEventListener('pointerdown', () => { mark(false); movedByKey = false; delete document.documentElement.dataset['focus'] }, true)
+  document.addEventListener('pointerdown', e => {
+    pointerType = e.pointerType
+    mark(false)
+    movedByKey = false
+    delete document.documentElement.dataset['focus']
+  }, true)
 }
 export const useInstant = (): boolean => useState(() => viaKey)[0]
 export { reduced }

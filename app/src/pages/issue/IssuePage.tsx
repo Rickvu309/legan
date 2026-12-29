@@ -7,7 +7,7 @@ import {
   Inline, Spinner, Stack, WorkSessionMark, Text, copyWithToast, Chip, Field, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, sendsMessage, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog,
+  Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog, isViaTouch,
 } from '../../design-system/index.ts'
 import { branchName } from './creation.ts'
 import { useMissingDocument } from './linkWords.ts'
@@ -871,7 +871,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
     void confirmDialog({
       title: 'Delete this comment?', body: <DeletedToo issueId={issueId} comment={c.id} />, confirm: 'Delete comment', tone: 'danger',
       onConfirm: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)),
-    }).then(deleted => { if (deleted) next?.focus({ preventScroll: true }) })
+    }).then(deleted => { if (deleted && !isViaTouch()) next?.focus({ preventScroll: true }) })
   }
   const tools = (
     <span className="cm-tools">
