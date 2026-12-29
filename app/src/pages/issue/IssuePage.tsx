@@ -141,6 +141,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   useHotkey('escape', () => navigate(list!.to), { enabled: !!list })
 
   const [title, setTitle] = useState(issue.title)
+  const titleCanceled = useRef(false)
   const titleProblem = titleTooLong(title, issue.title)
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
@@ -371,8 +372,18 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
         <div className="iss-main">
           <Field {...(titleProblem && { error: titleProblem })}><Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
-            onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t }) }} /></Field>
+            onKeyDown={e => {
+              if (e.key !== 'Enter' && e.key !== 'Escape') return
+              e.preventDefault()
+              titleCanceled.current = e.key === 'Escape'
+              e.currentTarget.blur()
+            }}
+            onBlur={() => {
+              const t = titleCanceled.current ? '' : title.trim()
+              titleCanceled.current = false
+              if (!t) setTitle(issue.title)
+              else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t })
+            }} /></Field>
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
           {actions.IssueResults && <actions.IssueResults issueId={id} />}
