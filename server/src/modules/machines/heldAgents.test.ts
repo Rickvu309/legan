@@ -33,7 +33,7 @@ async function computer(t: TestContext, knows: string[] | null) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, machines, probe])
+  const { app, platform } = await testApp([identity, workspace, machines, probe], knows ? { grokBuild: 'open' } : {})
   setPollHold(platform, 200)
   const polls: Poll[] = []
   const fetch = async (req: Request) => {
