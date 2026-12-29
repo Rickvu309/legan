@@ -4,11 +4,9 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSy
 import { rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { fence } from './grok-fence.mjs'
+import { allowVersion, refuseOld } from './grok-versions.mjs'
 import { resolveCommand } from './launch.mjs'
 import { closedPlaces, folderProblem, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
-import { newer } from './update.mjs'
-
-export const PROVEN = ['1.0.121']
 
 const GUARD = join(import.meta.dirname, 'grok-guard.mjs')
 const GUARD_MS = 10000
@@ -46,12 +44,6 @@ const problem = (error, reason) => Object.assign(new Error(error), { reason })
 const NOT_CLOSED = 'Legan can’t keep Grok Build inside the folder of its work on this computer, so it didn’t start it.'
 
 export const grokHome = () => join(landing(leganHomes()[0]), 'grok')
-
-export function versionProblem(version) {
-  if (typeof version !== 'string' || !version) return 'missing'
-  if (PROVEN.includes(version)) return null
-  return /^\d+\.\d+\.\d+$/.test(version) && newer(PROVEN[0], version) ? 'outdated' : 'unchecked'
-}
 
 const gone = pid => { try { process.kill(pid, 0); return false } catch (error) { return error.code === 'ESRCH' } }
 const remove = path => rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
@@ -184,14 +176,7 @@ export function guardInForce(inspected, home) {
   return own.length === 1 && own[0].event === 'pre_tool_use' && own[0].target === SHELL && (own[0].matcher ?? null) === null
 }
 
-function notProven(version) {
-  const wrong = versionProblem(version)
-  if (wrong === 'outdated') return problem(`Grok Build ${version} is too old to be kept inside the folder of its work. Update it on this computer to ${PROVEN.at(-1)}.`, 'agent_outdated')
-  if (wrong === 'unchecked') return problem(`Legan hasn’t checked Grok Build ${version} yet, so it didn’t start it. Update Legan on this computer, or choose another agent.`, 'sandbox_unavailable')
-  return null
-}
-
-export async function openGrokHome({ command, cwd, conversation, web = false, closed = false, reads = [], tools = [], signal }) {
+export async function openGrokHome({ command, cwd, conversation, web = false, closed = false, reads = [], tools = [], checking = false, prove, signal }) {
   signal?.throwIfAborted()
   if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
   if (process.platform === 'win32') throw problem('Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder')
@@ -210,9 +195,9 @@ export async function openGrokHome({ command, cwd, conversation, web = false, cl
     const env = grokEnv(home)
     const inspected = await printed(command, ['inspect', '--json'], { cwd: folder, env, signal })
     const version = parsed(inspected)?.grokVersion
-    const refused = notProven(version)
-    if (refused) throw refused
+    refuseOld(version)
     if (!version || !guardInForce(inspected, home)) throw problem(`${NOT_CLOSED} The settings of Grok Build here, or of your company, leave out the check that Legan adds. Choose another agent, or ask whoever looks after this computer.`, 'sandbox_unavailable')
+    await allowVersion(version, { command, record: join(grokHome(), 'checked.json'), checking, prove, signal })
     return { env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, close }
   } catch (error) {
     close()

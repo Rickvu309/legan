@@ -6,9 +6,10 @@ import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { fence } from '../grok-fence.mjs'
-import { PROVEN, grokEnv, grokHome, guardInForce, openGrokHome, versionProblem } from '../grok-home.mjs'
+import { grokEnv, grokHome, guardInForce, openGrokHome } from '../grok-home.mjs'
+import { PROVEN, versionProblem } from '../grok-versions.mjs'
 import { fakeAgent } from './fake-agents.mjs'
-import { withEnv } from './harness.mjs'
+import { eventually, withEnv } from './harness.mjs'
 
 const UNIX = { skip: process.platform === 'win32' }
 const GROK = `const fs = require('node:fs'), path = require('node:path')
@@ -176,14 +177,115 @@ test('only a version that was proven starts, and no other can take its place on 
   close()
   assert.deepEqual([env.GROK_REQUIRED_MINIMUM_VERSION, env.GROK_REQUIRED_MAXIMUM_VERSION], ['1.0.121', '1.0.121'])
   assert.deepEqual(['1.0.121', '1.0.120', '0.9.300', '1.0.122', '2.0.0', '1.0.121-beta', '', undefined, 4].map(versionProblem), [null, 'outdated', 'outdated', 'unchecked', 'unchecked', 'unchecked', 'missing', 'missing', 'missing'])
-  const wrong = { '1.0.120': ['agent_outdated', /^Grok Build 1\.0\.120 is too old .* Update it/], '1.0.122': ['sandbox_unavailable', /^Legan hasn’t checked Grok Build 1\.0\.122 yet, .* Update Legan .* or choose another agent\.$/] }
+  const wrong = { '1.0.120': ['agent_outdated', /^Grok Build 1\.0\.120 is too old .* Update it/], '1.0.122-beta': ['sandbox_unavailable', /^Legan hasn’t checked Grok Build 1\.0\.122-beta yet, .* Update Legan .* or choose another agent\.$/] }
   for (const [grokVersion, [reason, words]] of Object.entries(wrong)) {
     say({ more: { grokVersion } })
     await assert.rejects(open(), error => error.reason === reason && words.test(error.message), grokVersion)
   }
+  say({ more: { grokVersion: '1.0.120', hooks: [] } })
+  await assert.rejects(open(), { reason: 'agent_outdated' })
   say({ more: { grokVersion: null } })
   await assert.rejects(open(), { reason: 'sandbox_unavailable' })
   assert.deepEqual(records(at), [])
+})
+
+const NEWER = { more: { grokVersion: '1.0.122' } }
+const kept = at => { try { return JSON.parse(readFileSync(at('legan/grok/checked.json'), 'utf8')) } catch { return null } }
+
+test('a newer version shows once on this computer that it holds, and then starts at once', UNIX, async t => {
+  const { at, open, say, command } = computer(t)
+  say(NEWER)
+  const asked = []
+  let holds
+  const prove = file => { asked.push(file); return new Promise(done => { holds = () => done([]) }) }
+  const opening = [open({ prove }), open({ prove, cwd: at('legan/tasks/two') })]
+  await eventually(() => holds, 'the check')
+  await new Promise(done => setTimeout(done, 300))
+  holds()
+  for (const { env, close } of await Promise.all(opening)) {
+    assert.deepEqual([env.GROK_REQUIRED_MINIMUM_VERSION, env.GROK_REQUIRED_MAXIMUM_VERSION], ['1.0.122', '1.0.122'])
+    close()
+  }
+  assert.deepEqual(asked, [command])
+  assert.deepEqual([kept(at).version, statSync(at('legan/grok/checked.json')).mode & 0o777], ['1.0.122', 0o600])
+  const never = () => assert.fail('It was checked before.')
+  ;(await open({ prove: never })).close()
+  const again = async () => { const before = asked.length; const opened = open({ prove: file => { asked.push(file); return [] } }); (await opened).close(); return asked.length - before }
+  writeFileSync(command, `${readFileSync(command, 'utf8')}\n`)
+  assert.equal(await again(), 1, 'another file')
+  say({ more: { grokVersion: '1.0.123' } })
+  assert.equal(await again(), 1, 'another version')
+  writeFileSync(at('legan/grok/checked.json'), JSON.stringify({ ...kept(at), by: '0.0.1' }))
+  assert.equal(await again(), 1, 'another Legan')
+  for (const broken of ['', '{', 'null', '[]', '{}']) {
+    writeFileSync(at('legan/grok/checked.json'), broken)
+    assert.equal(await again(), 1, broken)
+  }
+  assert.equal(await again(), 0)
+})
+
+test('a newer version that does not hold never starts, and one whose check did not finish is checked again', UNIX, async t => {
+  const { at, open, say, command } = computer(t)
+  say(NEWER)
+  let times = 0
+  const fails = async () => { times++; throw new Error('no answer') }
+  for (let i = 0; i < 2; i++) await assert.rejects(open({ prove: fails }), error => error.reason === 'sandbox_unavailable' && /^Legan couldn’t finish its check of Grok Build 1\.0\.122 .* again/.test(error.message))
+  assert.deepEqual([times, kept(at)], [2, null])
+  const open1 = async () => { times++; return ['hook: beside'] }
+  for (let i = 0; i < 2; i++) await assert.rejects(open({ prove: open1 }), error => error.reason === 'sandbox_unavailable' && /^Grok Build 1\.0\.122 didn’t keep to the folder .* Choose another agent/.test(error.message) && !error.message.includes('beside'))
+  assert.deepEqual([times, kept(at)], [3, null])
+  assert.deepEqual(records(at), [])
+  writeFileSync(command, `${readFileSync(command, 'utf8')}\n`)
+  ;(await open({ prove: async () => [] })).close()
+  say({})
+  ;(await open({ prove: open1 })).close()
+  say({ more: { grokVersion: '1.0.120' } })
+  await assert.rejects(open({ prove: open1 }), { reason: 'agent_outdated' })
+  assert.equal(times, 3)
+})
+
+test('a newer version that did not hold is checked again after some hours', UNIX, async t => {
+  const { open, say } = computer(t)
+  say(NEWER)
+  let times = 0
+  const prove = async () => ++times === 1 ? ['hook: own'] : []
+  const refused = { reason: 'sandbox_unavailable' }
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  await assert.rejects(open({ prove }), refused)
+  t.mock.timers.tick(5 * 60 * 60 * 1000)
+  await assert.rejects(open({ prove }), refused)
+  assert.equal(times, 1)
+  t.mock.timers.tick(60 * 60 * 1000)
+  ;(await open({ prove })).close()
+  assert.equal(times, 2)
+})
+
+test('the check of a version goes on while a run waits for it, and ends with the last one', UNIX, async t => {
+  const { at, open, say } = computer(t)
+  say(NEWER)
+  const [one, two] = [new AbortController(), new AbortController()]
+  let given
+  const prove = (_, { signal }) => { given = signal; return new Promise((_done, failed) => { signal.addEventListener('abort', () => failed(signal.reason)) }) }
+  const opening = [open({ prove, signal: one.signal }), open({ prove, cwd: at('legan/tasks/two'), signal: two.signal })].map(run => run.then(() => 'opened', error => error.message))
+  await eventually(() => given, 'the check')
+  await new Promise(done => setTimeout(done, 300))
+  one.abort(new Error('first stopped'))
+  assert.equal(await opening[0], 'first stopped')
+  assert.equal(given.aborted, false)
+  two.abort(new Error('second stopped'))
+  assert.equal(await opening[1], 'second stopped')
+  assert.equal(given.aborted, true)
+  assert.deepEqual([records(at), kept(at)], [[], null])
+})
+
+test('a version that is being checked starts for its check, and only then', UNIX, async t => {
+  const { at, open, say } = computer(t)
+  say(NEWER)
+  const { env, close } = await open({ checking: true, prove: () => assert.fail('It is being checked.') })
+  close()
+  assert.deepEqual([env.GROK_REQUIRED_MAXIMUM_VERSION, kept(at)], ['1.0.122', null])
+  say({ more: { grokVersion: '1.0.120' } })
+  await assert.rejects(open({ checking: true }), { reason: 'agent_outdated' })
 })
 
 test('the hook refuses when its program is broken, says something else or nothing', UNIX, async t => {
