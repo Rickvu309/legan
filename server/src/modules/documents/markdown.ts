@@ -8,6 +8,7 @@ import { gfmTaskListItem } from 'micromark-extension-gfm-task-list-item'
 import { nfc } from '../../platform/whole.ts'
 import { nestedContainers } from './containers.ts'
 import { blockRuns, inlineFields, markOfTag, MARK_ORDER, openMarks, pushRun, safeHref, tableFields, tableRuns, textOf, withoutControls, type Mark, type Run } from './inline.ts'
+import { nextNumber } from './docxText.ts'
 import { itemLimit, LIMITS, problem, problemsOf, type Block, type DocumentBody, type Problem, type Result } from './model.ts'
 import { readReportChart, REPORT_CHART, reportChartIn, reportChartTable, writeReportChart } from './reportChart.ts'
 import { DocumentBodySchema } from './schemas.ts'
@@ -148,7 +149,7 @@ function guard(markdown: string): Problem | null {
   return null
 }
 
-type Walk = { src: string; defs: Map<string, string>; out: Draft[]; misplaced?: string }
+type Walk = { src: string; defs: Map<string, string>; out: Draft[]; starts?: ReadonlySet<number>; misplaced?: string }
 
 function phrasing(nodes: PhrasingContent[], walk: Walk): Run[] {
   const runs: Run[] = []
@@ -291,7 +292,8 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
       return
     }
     case 'list': {
-      node.children.forEach(item => {
+      node.children.forEach((item, at) => {
+        const number = (node.start ?? 1) + at
         const [first, ...rest] = item.children
         let checked = item.checked
         let lead: Run[] = []
@@ -311,7 +313,8 @@ function flow(node: RootContent | BlockContent, walk: Walk, as: As) {
         }
         const fields = inlineFields(lead)
         if (checked !== null && checked !== undefined) push({ type: 'check', done: checked, ...fields })
-        else push({ type: node.ordered ? 'ol' : 'li', ...fields })
+        else if (!node.ordered) push({ type: 'li', ...fields })
+        else push({ type: 'ol', ...(walk.out.at(-1)?.type !== 'ol' && walk.starts?.has(number) && { start: number }), ...fields })
         for (const child of extra) flow(child, walk, null)
       })
       return
@@ -333,7 +336,8 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
   const tree = parseTree(source)
   const defs = new Map<string, string>()
   for (const node of tree.children) if (node.type === 'definition') defs.set((node as Definition).identifier.toLowerCase(), (node as Definition).url)
-  const walk: Walk = { src: source, defs, out: [] }
+  const previous = options.previous ?? []
+  const walk: Walk = { src: source, defs, out: [], starts: new Set(previous.flatMap(b => (b.type === 'ol' && b.start ? [b.start] : []))) }
   for (const node of tree.children) {
     if (!options.reportCharts || node.type !== 'code' || node.lang !== REPORT_CHART) { flow(node, walk, null); continue }
     const chart = readReportChart(node.value)
@@ -342,7 +346,6 @@ export function markdownToBlocks(markdown: string, options: MarkdownToBlocksOpti
 
   if (walk.misplaced) return { ok: false, problems: [problem(walk.misplaced, 'stands inside a list, a table or a line of text. Give it a line of its own, with an empty line before and after it')] }
 
-  const previous = options.previous ?? []
   const pictures = previous.filter(b => b.type === 'picture')
   for (const [at, draft] of walk.out.entries()) {
     if (draft.type !== 'picture') continue
@@ -535,7 +538,7 @@ export function blocksToMarkdown(body: DocumentBody): string {
   let number = 0
   body.forEach((block, i) => {
     const prev = body[i - 1]
-    number = block.type === 'ol' ? number + 1 : 0
+    number = nextNumber(number, block)
     const want = canonical(cleanDraft(block as Draft))
     let md = serialize(want, number, inlineMarkdown)
     if (!(want.type === 'table' && want.chartKind) && !roundTrips(md, want)) md = serialize(want, number, inlineHtml)

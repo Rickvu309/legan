@@ -145,7 +145,7 @@ function ownerItems(doc: Pick<Doc, 'id' | 'owner'>): MenuItem[] {
 const markdownLine = (b: Block) => {
   if (b.type === 'h') return '## ' + b.text
   if (b.type === 'li') return '- ' + b.text
-  if (b.type === 'ol') return '1. ' + b.text
+  if (b.type === 'ol') return `${b.start ?? 1}. ${b.text}`
   if (b.type === 'check') return `- [${b.done ? 'x' : ' '}] ` + b.text
   if (b.type === 'table') return b.rows.map(r => '| ' + r.join(' | ') + ' |').join('\n')
   if (b.type === 'picture') return pictureWords(b.alt)

@@ -20,6 +20,7 @@ import { DocumentPane } from './DocumentPane.tsx'
 import type { SlideCount } from './deckPreview.ts'
 import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
 import { DETAILS, paneHref, paneOf } from './paneQuery.ts'
+import { arrive, isWriting } from './paneArrivals.ts'
 import { isDeck, itemFor, sessionName, threadDocumentId } from '../workList.ts'
 import { openRename, workItemMenu } from './rowMenu.tsx'
 import { markUnread } from './triage.ts'
@@ -141,19 +142,33 @@ function usePane(session: Session, docs: Doc[]) {
   const closed = useRef(false)
   const known = useRef<Set<string> | null>(null)
   known.current ??= new Set(sessionDocumentIds(session))
+  const waiting = useRef<readonly string[]>([])
   const ids = docs.map(d => d.id)
   const { open, tab, expanded } = paneOf(query, ids)
   const write = (next: Pane) => {
+    waiting.current = []
     const route = getRoute()
     navigate(paneHref(route, { open, tab, expanded, ...next }), { replace: true })
   }
+  const take = (fresh: readonly string[]) => {
+    const next = arrive({
+      fresh, waiting: waiting.current, ids, closed: closed.current, visible: document.visibilityState === 'visible',
+      reading: open && tab !== DETAILS, writing: isWriting(document.activeElement),
+    })
+    waiting.current = next.waiting
+    if (next.open) write({ open: true, tab: next.open })
+  }
   useEffect(() => {
-    const fresh = docs.filter(d => !known.current!.has(d.id))
+    const fresh = ids.filter(id => !known.current!.has(id))
     if (!fresh.length) return
-    for (const d of fresh) known.current!.add(d.id)
-    if (closed.current || document.visibilityState !== 'visible') return
-    write({ open: true, tab: fresh.at(-1)!.id })
+    for (const id of fresh) known.current!.add(id)
+    take(fresh)
   }, [docs]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const back = () => take([])
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  })
   return {
     open,
     tab,

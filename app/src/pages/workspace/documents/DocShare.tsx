@@ -6,6 +6,8 @@ import { available } from '../../../lib/available.ts'
 import { accessOf } from '../../../lib/access/access.ts'
 import { PickButton } from '../kit/pick.tsx'
 import { docUrl, documentPlace, moveItems } from './DocumentActions.tsx'
+import { downloadFormats } from './documentMenu.ts'
+import { isDeck } from './deckModel.ts'
 import { added, shareDocument, withRole } from './documentAccess.ts'
 import { documentRole, documentTeam } from './documentState.ts'
 import './DocShare.css'
@@ -62,6 +64,8 @@ function ShareBody({ id }: BodyProps) {
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
   const place = documentPlace(doc, { projects, teams, workspace })
   const shareable = available('members')
+  const solo = people.length === 1 && people[0]!.id === me
+  const formats = solo ? downloadFormats(doc) : ''
   return (
     <>
       {shareable && <div className="ws-sp-add">
@@ -114,6 +118,7 @@ function ShareBody({ id }: BodyProps) {
           </div>}
         </div>
       )}
+      {solo && !query && <p className="ws-sp-solo">Only you can open the link.{formats && ` To send this ${isDeck(doc) ? 'deck' : 'document'}, download it as ${formats}.`}</p>}
       <div className="ws-sp-foot">
         {!doc.sample && <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
           {place.kind === 'workspace' ? <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /> : <Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />}

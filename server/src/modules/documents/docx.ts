@@ -6,7 +6,7 @@ import JSZip from 'jszip'
 import { blockRuns, isWebHref, type Run } from './inline.ts'
 import { clean, HOUSE_LOOK, half, layoutFor, mmToTwips, textWidth, type DocxTemplate, type Layout } from './docxLayout.ts'
 import { createTables, LINK, MONO, targetOf, type TableColors, type Tables } from './docxTable.ts'
-import { chartInLanguage, leadsInto, namesProject, openingOf, typeset, withoutTitle } from './docxText.ts'
+import { chartInLanguage, leadsInto, namesProject, nextNumber, openingOf, typeset, withoutTitle } from './docxText.ts'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import type { DocumentBody } from './model.ts'
 import type { DrawnPicture } from './pictures.ts'
@@ -123,17 +123,17 @@ type BodyOptions = { column: number; height: number; firstLine: number; colors: 
 
 function body(blocks: DocumentBody, options: BodyOptions, parts: Parts): (Paragraph | Table)[] {
   const { inline } = parts
-  let list = 0
+  let list = 0, start = 1
   return blocks.flatMap((b, i) => {
     const spacing = LIST_TYPES.has(blocks[i + 1]?.type ?? '') ? { after: 60 } : {}
-    if (b.type === 'ol' && blocks[i - 1]?.type !== 'ol') list++
+    if (b.type === 'ol' && blocks[i - 1]?.type !== 'ol') { list++; start = nextNumber(0, b) }
     switch (b.type) {
       case 'h': {
         const heading = b.level === 1 ? HeadingLevel.HEADING_1 : b.level === 3 ? HeadingLevel.HEADING_3 : HeadingLevel.HEADING_2
         return [new Paragraph({ heading, children: inline(b) })]
       }
       case 'li': return [new Paragraph({ numbering: { reference: 'bullet', level: 0 }, spacing, children: inline(b) })]
-      case 'ol': return [new Paragraph({ numbering: { reference: 'number', level: 0, instance: list }, spacing, children: inline(b) })]
+      case 'ol': return [new Paragraph({ numbering: { reference: numbersFrom(start), level: 0, instance: list }, spacing, children: inline(b) })]
       case 'check': return [new Paragraph({ numbering: { reference: b.done ? 'checkDone' : 'checkOpen', level: 0 }, spacing, children: inline(b) })]
       case 'quote': return [new Paragraph({ style: 'Quote', children: inline(b) })]
       case 'callout': return [new Paragraph({ style: 'Callout', children: inline(b) })]
@@ -146,6 +146,8 @@ function body(blocks: DocumentBody, options: BodyOptions, parts: Parts): (Paragr
     }
   })
 }
+
+const numbersFrom = (start: number) => (start === 1 ? 'number' : `number-${start}`)
 
 const bulletLevel = (text: string) => ({
   level: 0, format: LevelFormat.BULLET, text, alignment: AlignmentType.LEFT,
@@ -305,10 +307,10 @@ function build(document: ExportableDocument, parts: Parts): Document {
         { reference: 'bullet', levels: [bulletLevel(look.bullet)] },
         { reference: 'checkOpen', levels: [bulletLevel('☐')] },
         { reference: 'checkDone', levels: [bulletLevel('☑')] },
-        {
-          reference: 'number',
-          levels: [{ level: 0, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: INDENT * 2, hanging: INDENT } } } }],
-        },
+        ...[...new Set([1, ...document.body.map((b, i) => (b.type === 'ol' && document.body[i - 1]?.type !== 'ol' ? nextNumber(0, b) : 1))])].map(start => ({
+          reference: numbersFrom(start),
+          levels: [{ level: 0, start, format: LevelFormat.DECIMAL, text: '%1.', alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: INDENT * 2, hanging: INDENT } } } }],
+        })),
       ],
     },
     sections: sections({ ...document, body: document.body.map(b => (b.type === 'table' ? chartInLanguage(b, language) : b)) }, look, layout, parts),

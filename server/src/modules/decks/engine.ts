@@ -63,9 +63,19 @@ const PICTURE_KINDS = [['too_heavy', 'it is too heavy to paint '], ['busy', 'the
 export type MissedPicture = { why: (typeof PICTURE_KINDS)[number][0] | 'other'; length: number }
 
 export function missedPicture(body: Uint8Array): MissedPicture | null {
-  const said = NO_PICTURE.exec(new TextDecoder().decode(body))?.[1]
-  if (said === undefined) return null
-  return { why: PICTURE_KINDS.find(([, start]) => said.startsWith(start))?.[0] ?? 'other', length: said.length }
+  const bytes = Buffer.from(body.buffer, body.byteOffset, body.byteLength)
+  const prefix = 'No screenshot of '
+  let from = 0
+  for (let hit = 0; hit < 20; hit++) {
+    const at = bytes.indexOf(prefix, from)
+    if (at < 0) break
+    from = at + prefix.length
+    const match = NO_PICTURE.exec(new TextDecoder().decode(bytes.subarray(at, at + 1280)))
+    if (match?.index !== 0) continue
+    const said = match[1]!
+    return { why: PICTURE_KINDS.find(([, start]) => said.startsWith(start))?.[0] ?? 'other', length: said.length }
+  }
+  return null
 }
 
 const RUN_HEAP_MB = 384

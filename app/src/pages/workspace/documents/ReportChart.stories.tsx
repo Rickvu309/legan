@@ -87,6 +87,28 @@ export const Numbers: Story = {
   },
 }
 
+export const InvalidValue: Story = {
+  name: 'Report chart, invalid values',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const field = canvas.getByRole('textbox', { name: 'Q2, Net margin (%)' })
+    const other = canvas.getByRole('textbox', { name: 'Q4, Last year (%)' })
+    await userEvent.type(field, 'abc')
+    await expect(canvas.getByRole('alert')).toHaveTextContent('Every value needs to be a number, or empty.')
+    await userEvent.clear(field)
+    await expect(canvas.queryByRole('alert')).toBeNull()
+    await userEvent.type(field, '12')
+    await expect(canvas.queryByRole('alert')).toBeNull()
+    await userEvent.clear(field)
+    await userEvent.type(field, '12.5.1')
+    await expect(canvas.getByRole('alert')).toBeVisible()
+    await userEvent.type(other, 'abc')
+    await expect(canvas.getByRole('alert')).toBeVisible()
+    await userEvent.clear(other)
+    await expect(canvas.getByRole('alert')).toBeVisible()
+  },
+}
+
 type Controls = Parameters<NonNullable<ComponentProps<typeof Editor>['controls']>>[0]
 function WithUndo(props: ComponentProps<typeof Editor>) {
   const [controls, setControls] = useState<Controls>(null)

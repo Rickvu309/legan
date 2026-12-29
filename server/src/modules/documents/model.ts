@@ -14,7 +14,7 @@ export type Block =
   | { type: 'p'; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'h'; level?: 1 | 2 | 3 | undefined; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'li'; id: string; text: string; html?: string | undefined; by?: string | undefined }
-  | { type: 'ol'; id: string; text: string; html?: string | undefined; by?: string | undefined }
+  | { type: 'ol'; start?: number | undefined; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'check'; done: boolean; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'quote'; id: string; text: string; html?: string | undefined; by?: string | undefined }
   | { type: 'callout'; id: string; text: string; html?: string | undefined; by?: string | undefined }

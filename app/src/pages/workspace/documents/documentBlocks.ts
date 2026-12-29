@@ -1,6 +1,7 @@
 import type { Block, BlockType, TemplateField } from '../../../../../shared/index.ts'
 import { cutText } from '../../../lib/cutText.ts'
 import { block } from './documentTemplates.ts'
+import { nextNumber } from './docxText.ts'
 import { pictureWords } from './pictures.ts'
 import { blockRuns, concatRuns, plainRuns, sliceRuns, withRuns, withText } from './richText.ts'
 
@@ -18,9 +19,9 @@ export const cloneBlocks = <B extends DraftBlock>(blocks: B[], freshIds = false)
 const comparable = (blocks: DraftBlock[]) => blocks.map(b => b.type === 'table' ? { type: b.type, chartKind: b.chartKind, rows: b.rows, cellHtml: b.cellHtml } : b.type === 'picture' ? { type: b.type, file: b.file, alt: b.alt } : { type: b.type, level: b.level, text: b.text, html: b.html })
 export const sameBlocks = (a: DraftBlock[], b: DraftBlock[]) => JSON.stringify(comparable(a)) === JSON.stringify(comparable(b))
 
-export function listNumbers(blocks: { type: string }[]) {
+export function listNumbers(blocks: { type: string; start?: number | undefined }[]) {
   let n = 0
-  return blocks.map(b => (b.type === 'ol' ? ++n : (n = 0, 0)))
+  return blocks.map(b => (n = nextNumber(n, b)))
 }
 
 export function blockLines(blocks: DraftBlock[]) {

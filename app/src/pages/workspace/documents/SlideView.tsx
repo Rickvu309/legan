@@ -7,7 +7,7 @@ import './deckIcons.ts'
 import { TAKEAWAY, deckLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
 import { cellItems, cellKey, cellKeyDown, oneLine, useTableActions } from './tableActions.ts'
-import { chartPoints, chartValuesShown, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
+import { chartPoints, chartValuesShown, isEstimate, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
 import { rowsMore, rowsOff } from './tableEdits.ts'
 import { chainScale, fitKey, fitOf, onFits, tellFit } from './tableFits.ts'
 
@@ -271,7 +271,7 @@ export function Bars({ chart, format, onAddData }: BarsProps) {
       <div className="dk-chart-plot" data-below={floor < 0 || undefined} style={zeroStyle}>
         {points.map((p, i) => (
           <div key={i} className="dk-chart-col">
-            <span className={'dk-chart-bar' + (p.label.endsWith('E') ? ' estimate' : '') + (p.value < 0 ? ' below' : '')} style={{ height: (Math.abs(p.value) / span) * 100 + '%' }}>
+            <span className={'dk-chart-bar' + (isEstimate(p.label) ? ' estimate' : '') + (p.value < 0 ? ' below' : '')} style={{ height: (Math.abs(p.value) / span) * 100 + '%' }}>
               <span className="dk-chart-value" data-thin={!value(i) || undefined}><ValueText text={values[i]!} /></span>
             </span>
           </div>

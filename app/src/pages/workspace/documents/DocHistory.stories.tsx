@@ -403,7 +403,7 @@ export const AutosavesAndVersions: Story = {
     await expect(top).toHaveTextContent('Current')
     await expect(top).not.toHaveTextContent('You')
     await expect(top).not.toHaveTextContent(/Version \d/)
-    await expect(d.getByRole('option', { name: named('Autosaved, Jan 15 12:40 PM, versions 6 to 7, Current') })).toBe(top)
+    await expect(d.getByRole('option', { name: named('Autosaved, Jan 15 12:40 PM, versions 6 to 7, Current, Show all 2') })).toBe(top)
     await expect(d.getByRole('option', { name: named('Autosaved, Jan 15 10:30 AM, version 4, ' + LONG_NAME) })).toBe(older)
     await expect(older).not.toHaveTextContent(/Version \d/)
     await expect(older).toHaveTextContent(LONG_NAME)
@@ -424,10 +424,42 @@ export const FoldedAutosaveAddress: Story = {
   name: 'A link to a folded autosave',
   play: async () => {
     const d = within(await dialog())
-    const top = d.getAllByRole('option')[0]
-    await expect(top).toHaveAttribute('aria-selected', 'true')
-    await expect(top).toHaveTextContent('versions 6 to 7')
+    const [top, held] = d.getAllByRole('option')
+    await expect(titles(d)).toEqual(['Autosaved', 'Autosaved', 'Version 5', 'Autosaved', 'Version 3', 'Version 1'])
+    await expect(top).toHaveTextContent('version 7')
+    await expect(held).toHaveTextContent('version 6')
+    await expect(held).toHaveAttribute('aria-selected', 'true')
     await expect(d.queryByText(/There is no version/)).toBeNull()
+  },
+}
+
+const severalDays = (): Row[] => [
+  { n: 6, date: 'Jan 15, 2027', time: '12:40 PM', reason: 'saved', kept: false },
+  { n: 5, date: 'Jan 15, 2027', time: '9:20 AM', reason: 'saved', kept: false },
+  { n: 4, date: 'Jan 14, 2027', time: '6:10 PM', reason: 'saved', kept: false },
+  { n: 3, date: 'Jan 13, 2027', time: '4:30 PM', reason: 'saved', kept: false },
+  { n: 2, date: 'Jan 13, 2027', time: '2:15 PM', reason: 'saved', kept: false },
+  { n: 1, date: 'Jan 12, 2027', time: '9:00 AM' },
+]
+
+export const AutosavesOfSeveralDays: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory(severalDays()) }),
+  name: 'Each day has one autosave row, and a row that holds several opens to show them',
+  play: async () => {
+    const d = within(await dialog())
+    const holding = (text: string) => d.getAllByRole('option').find(row => row.textContent.includes(text))!
+    await expect(titles(d)).toEqual(['Autosaved', 'Autosaved', 'Autosaved', 'Version 1'])
+    await expect(holding('versions 2 to 3')).toHaveTextContent('Show all 2')
+    await expect(holding('version 4')).not.toHaveTextContent('Show all')
+    await userEvent.click(holding('versions 2 to 3'))
+    await expect(titles(d)).toEqual(['Autosaved', 'Autosaved', 'Autosaved', 'Autosaved', 'Version 1'])
+    await expect(holding('version 3')).toHaveFocus()
+    await expect(holding('versions 5 to 6')).toHaveTextContent('Show all 2')
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() => expect(holding('version 2')).toHaveAttribute('aria-selected', 'true'))
+    await waitFor(() => expect(d.getByText(/^Restoring the 2:15 PM autosave /)).toBeVisible())
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    await waitFor(() => expect(getState().documents.find(x => x.id === ID)!.revisions![0]).toMatchObject({ n: 7, reason: 'restore', restoredFrom: 2 }))
   },
 }
 
@@ -437,11 +469,11 @@ export const AutosaveNumbersAt320: Story = {
   ...inFrame(FOLDED, 320, 'Version history with autosaves at 320 pixels'),
   name: 'Autosave rows keep their number, date and person inside at 320 pixels',
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, FOLDED, found => found.querySelectorAll('.ws-vh-rev').length === 5)
+    const { doc } = await frameReady(canvasElement, FOLDED, found => found.querySelectorAll('.ws-vh-rev').length === 6)
     await doc.fonts.ready
-    const [top, , older] = within(doc.body).getAllByRole('option')
+    const [top, , , older] = within(doc.body).getAllByRole('option')
     await expect(top).toHaveTextContent('12:40 PM')
-    await expect(top).toHaveTextContent('versions 6 to 7')
+    await expect(top).toHaveTextContent('version 7')
     await expect(older).toHaveTextContent('10:30 AM')
     await expect(older).toHaveTextContent('version 4')
     await expect(older).toHaveTextContent(LONG_NAME)
