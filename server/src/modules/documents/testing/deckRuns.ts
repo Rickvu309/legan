@@ -59,9 +59,13 @@ export async function setup(engine: { on?: boolean; working?: number } = {}) {
     newest = run.id
     return run
   }
-  const claim = async ({ version = LATEST_RUNNER_VERSION, agents = [CLAUDE, CODEX] }: { version?: string; agents?: unknown[] } = {}): Promise<RunSpec> => {
+  const poll = async ({ version = LATEST_RUNNER_VERSION, agents = [CLAUDE, CODEX] }: { version?: string; agents?: unknown[] } = {}): Promise<RunnerCommand[]> => {
     const res = await app.request('/api/runner/poll', { method: 'POST', headers: auth, body: JSON.stringify({ agents, running: [], version, accounts: ACCOUNTS }) })
-    const given = ((await res.json()) as { commands: RunnerCommand[] }).commands.flatMap(c => (c.type === 'run' ? [c.run] : []))
+    assert.equal(res.status, 200)
+    return ((await res.json()) as { commands: RunnerCommand[] }).commands
+  }
+  const claim = async (options?: Parameters<typeof poll>[0]): Promise<RunSpec> => {
+    const given = (await poll(options)).flatMap(c => (c.type === 'run' ? [c.run] : []))
     const run = given.find(({ id }) => id === newest) ?? given[0]
     if (!run) throw new Error('nothing to claim')
     return run
@@ -96,11 +100,20 @@ export async function setup(engine: { on?: boolean; working?: number } = {}) {
     assert.equal(res.status, 200, await res.clone().text())
     return (await res.json()) as Painted
   }
-  return { ...handles, runnerAuth: auth.authorization, app, platform, browser, get, post, start, again, claim, report, finish, send, call, title, documentOf, painted, close: () => platform.close() }
+  return { ...handles, runnerAuth: auth.authorization, app, platform, browser, get, post, start, again, poll, claim, report, finish, send, call, title, documentOf, painted, close: () => platform.close() }
 }
 
 export const s = await setup()
 after(() => s.close())
+
+export const endedBeforeTake = async (run: RunView, error: string) => {
+  assert.deepEqual(await s.poll(), [])
+  await s.platform.outbox.drain()
+  const result = await s.runs.get(s.browser.accountId, run.id)
+  assert.deepEqual([result?.state, result?.error, result?.files], ['failed', error, []])
+  assert.equal(await s.documentOf(run.id), undefined)
+  assert.equal(await s.records.get(s.browser.accountId, 'documents', `doc-${run.id}`), null)
+}
 
 export const ended = async (spec: RunSpec) => s.report(spec, { type: 'stopped' })
 

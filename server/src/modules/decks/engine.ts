@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import type { DeckFile, DeckOutline, EditOutcome, PaintedDeck, SlideEdit } from 'legan-deck-engine'
 import type { Log } from '../../platform/index.ts'
 import { createTurns } from '../../platform/turns/turns.ts'
+import type { OldSlides } from './legacyReader.ts'
 import { createPainters, isForPainter } from './painter.ts'
 import { isFromEngine } from './messages.ts'
 import { memoryMb as memoryNow, startConfined } from './sandbox.ts'
@@ -16,6 +17,7 @@ export type EngineRequest = { url: string; method: string; headers: [string, str
 export type EngineJob =
   | { op: 'start'; title: string }
   | { op: 'check'; deck: unknown }
+  | { op: 'slides'; old: OldSlides }
   | { op: 'outline' | 'paint' | 'pptx' | 'pdf'; deck: DeckFile }
   | { op: 'edit'; deck: DeckFile; edit: SlideEdit }
   | { op: 'request'; id: string; request: EngineRequest; deck: DeckFile | null }
@@ -72,6 +74,8 @@ const SHARED_HEAP_MB = 600
 const RUN_CALL_MS = 45_000
 const SHARED_JOB_MS = 60_000
 const RUN_IDLE_MS = 20_000
+const READ_JOB_MS = 20_000
+const READ_WAIT_MS = 4_000
 const SHARED_IDLE_MS = 5 * 60_000
 const SLOT_WAIT_MS = 90_000
 const LONG_WAIT_MS = 2_000
@@ -96,6 +100,7 @@ export type EngineCall = {
 
 export type Engine = {
   check(account: string, deck: unknown): Promise<DeckFile | null>
+  fromSlides(account: string, old: OldSlides): Promise<DeckFile | null>
   outline(account: string, deck: DeckFile): Promise<DeckOutline>
   paint(account: string, deck: DeckFile): Promise<PaintedDeck>
   edit(account: string, deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
@@ -211,6 +216,7 @@ function createLane({ heapMb, memoryMb, painters: perJob, jobMs, idleMs, told }:
 }
 
 const SHARED = 'shared'
+const READING = 'reading'
 
 const inOwn: Told = reason => reason
 const inShared: Told = (reason, { now, ever }) => {
@@ -220,11 +226,11 @@ const inShared: Told = (reason, { now, ever }) => {
 
 const wasUsed = (reply: EngineReply) => reply.op === 'failed' && reply.reason === MEMORY_USED
 
-export type EngineLimits = { working: number; awake: number; memoryMb: number; togetherMb: number }
+export type EngineLimits = { working: number; awake: number; memoryMb: number; togetherMb: number; readMs?: number; readWaitMs?: number }
 
 type Asked = { key: string; since: number; waits: boolean; ended: string | null; end: (reason: string) => void }
 
-export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLimits, log: Pick<Log, 'info' | 'warn'>): Engine {
+export function createEngine({ working, awake, memoryMb, togetherMb, readMs = READ_JOB_MS, readWaitMs = READ_WAIT_MS }: EngineLimits, log: Pick<Log, 'info' | 'warn'>): Engine {
   const lanes = new Map<string, Lane>()
   const leaving = new Map<string, Lane>()
   const calls = new Map<string, number>()
@@ -272,7 +278,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
       lanes.set(key, held)
       return held
     }
-    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, painters: 0, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS, told: inShared } : { memoryMb, heapMb: RUN_HEAP_MB, painters: PAINTERS_PER_CALL, jobMs: RUN_CALL_MS, idleMs: RUN_IDLE_MS, told: inOwn }
+    const limits = key === SHARED ? { memoryMb, heapMb: SHARED_HEAP_MB, painters: 0, jobMs: SHARED_JOB_MS, idleMs: SHARED_IDLE_MS, told: inShared } : { memoryMb, heapMb: RUN_HEAP_MB, painters: PAINTERS_PER_CALL, jobMs: key === READING ? readMs : RUN_CALL_MS, idleMs: RUN_IDLE_MS, told: inOwn }
     const made: Lane = createLane(limits, {
       rest() {
         if (lanes.get(key) !== made) return
@@ -322,7 +328,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
     },
   })
 
-  const inSlot = async <T>(account: string, key: string, work: (call: Asked) => Promise<T>, { open, signal }: { open?: () => Promise<boolean>; signal?: AbortSignal | undefined } = {}): Promise<T> => {
+  const inSlot = async <T>(account: string, key: string, work: (call: Asked) => Promise<T>, { open, signal, waitMs }: { open?: () => Promise<boolean>; signal?: AbortSignal | undefined; waitMs?: number | undefined } = {}): Promise<T> => {
     if (ended) throw new DeckEngineError('stopped')
     const leave = new AbortController()
     const call: Asked = {
@@ -343,7 +349,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
       } finally {
         release(key)
       }
-    }, { line: 'decks', account, signal: signal ? AbortSignal.any([signal, leave.signal]) : leave.signal, room: roomFor(call) })
+    }, { line: 'decks', account, signal: signal ? AbortSignal.any([signal, leave.signal]) : leave.signal, room: roomFor(call), ...(waitMs !== undefined && { until: call.since + waitMs }) })
     if (call.waits) log.info('decks.waiting', { runId: key, waiting: inLine(), working: inWorking() })
     try {
       return await turn
@@ -360,7 +366,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
     const reply = await inSlot(account, key, async call => {
       const first = await ask(call, job)
       return key === SHARED && wasUsed(first) ? ask(call, job) : first
-    })
+    }, { waitMs: key === READING ? readWaitMs : undefined })
     if (reply.op === 'failed') {
       const error = new DeckEngineError(wasUsed(reply) ? MEMORY_SHARED : reply.reason)
       if (OVER.test(reply.reason)) log.warn('decks.job_failed', { job: job.op, ...error.kind })
@@ -372,6 +378,7 @@ export function createEngine({ working, awake, memoryMb, togetherMb }: EngineLim
 
   return {
     check: async (account, deck) => (await expect(account, 'deck', { op: 'check', deck })).deck,
+    fromSlides: async (account, old) => (await expect(account, 'deck', { op: 'slides', old }, READING)).deck,
     outline: async (account, deck) => (await expect(account, 'outline', { op: 'outline', deck })).outline,
     paint: async (account, deck) => (await expect(account, 'painted', { op: 'paint', deck })).painted,
     edit: async (account, deck, edit) => (await expect(account, 'edited', { op: 'edit', deck, edit })).outcome,

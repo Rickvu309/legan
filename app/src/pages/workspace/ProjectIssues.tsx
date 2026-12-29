@@ -9,7 +9,7 @@ import { actions } from '../../shell/actions.ts'
 import { PROP_MENUS } from '../issue/menus.tsx'
 import { DisplayMenu } from '../issues-list/DisplayMenu.tsx'
 import { Board, columnShown } from '../issues-list/Board.tsx'
-import { IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.tsx'
+import { copyIssueIds, copyIssueLinks, IssueListRow, RowMenu, noAnchor } from '../issues-list/Parts.tsx'
 import '../issues-list/icons.ts'
 import '../issues-list/issues-list.css'
 import { applyFilters, defaultPrefs, groupDefaults, moveToGroup, groupIssues, nest, setFilters, setPrefs, sortIssues, isClosed, valueLabel, FILTER_FIELDS, DUE_OPTIONS } from '../issues-list/model.ts'
@@ -153,6 +153,9 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   useHotkey('k|arrowup', () => move(-1), { enabled: live })
   useHotkey('enter', () => focusId && open(focusId), { enabled: live && !!focusId })
   useHotkey('x', () => { const id = focusId ?? hoverRef.current; if (id) { toggleSel(id); setFocusId(id) } }, { enabled: live })
+  const copied = selIds.length ? selIds : focusId && flatIds.includes(focusId) ? [focusId] : EMPTY
+  useHotkey('mod+.', () => copyIssueIds(copied), { enabled: live && copied.length > 0 })
+  useHotkey('mod+shift+,|mod+<', () => copyIssueLinks(copied), { enabled: live && copied.length > 0 })
   useHotkey('s', keyMenu('status'), { enabled: live })
   useHotkey('a', keyMenu('assignee'), { enabled: live })
   useHotkey('l', keyMenu('labels'), { enabled: live })

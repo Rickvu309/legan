@@ -66,6 +66,15 @@ for (const kind of ['document', 'chat', 'build']) {
   })
 }
 
+test('a model server counts the questions to a model, not the calls of a runner', async t => {
+  const { address, asked } = await modelServer(t)
+  const headers = { authorization: `Bearer ${KEY}` }
+  assert.equal((await fetch(`${address}/api/runner/poll`, { method: 'POST', headers, body: '{}' })).status, 404)
+  assert.deepEqual(asked, [])
+  await fetch(`${address}/v1/responses`, { method: 'POST', headers, body: '{}' })
+  assert.deepEqual(asked, [[null, KEY, null]])
+})
+
 test('each piece of work names its provider anew, and without a source the arguments stay as they were', UNIX, t => {
   const opened = () => openSource({ address: 'https://models.example/v1/', key: KEY }, { agent: 'codex', sources: place(t), managed: null })
   for (const kind of ['document', 'chat', 'build']) {

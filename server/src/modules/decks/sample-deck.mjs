@@ -1,6 +1,8 @@
 import { writeFileSync } from 'node:fs'
 import { createDeckEngine } from 'legan-deck-engine'
 import { LOOK } from './look.ts'
+import { scriptedDeck } from './scriptedDeck.ts'
+
 const NAME = 'Second kitchen: board deck'
 
 const [OUT, pictures] = process.argv.slice(2)
@@ -55,34 +57,9 @@ asks.forEach((words, i) => {
 screenshot({ target: s })`,
 ]
 
-const engine = createDeckEngine({ look: LOOK })
-const held = { deck: engine.start(NAME) }
-const session = engine.session({ id: 'sample', deck: held.deck, onChange: async next => { held.deck = next } })
-
-async function call(name, args) {
-  const response = await session.fetch(new Request('https://legan.app/tools', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'mcp-protocol-version': '2025-06-18' },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
-  }))
-  const text = await response.text()
-  const { result } = JSON.parse(text.startsWith('{') ? text : /^data: (.*)$/m.exec(text)[1])
-  if (!result || result.isError) throw new Error(text.slice(0, 2000))
-  const words = result.content.flatMap(part => (part.type === 'text' ? [part.text] : []))
-  return { answer: JSON.parse(words[0]), pictures: result.content.filter(part => part.type === 'image') }
-}
-
-const { answer: { decks: [{ deck }] } } = await call('airdesign_get_app_state', {})
-let runId
-for (const [i, script] of SLIDES.entries()) {
-  const { answer, pictures: [picture] } = await call('airdesign_execute', { deck, script, ...(runId && { runId }) })
-  if (!answer.ok) throw new Error(JSON.stringify(answer))
-  runId = answer.runId
-  process.stdout.write([i + 1, JSON.stringify({ problems: answer.problems, advisories: answer.advisories })].join(' ') + '\n')
-  if (pictures && picture) writeFileSync(`${pictures}/slide-${i + 1}.jpg`, Buffer.from(picture.data, 'base64'))
-}
-const { answer: finding } = await call('airdesign_execute', { deck, script: 'findings()', runId })
-process.stdout.write([JSON.stringify(finding.result)].join(' ') + '\n')
-await call('airdesign_stop_run', { deck, runId })
-if (!engine.check(held.deck)) throw new Error('The engine does not accept the deck.')
-writeFileSync(OUT, JSON.stringify(held.deck) + '\n')
+const { deck, findings } = await scriptedDeck(createDeckEngine({ look: LOOK }), NAME, SLIDES, (n, { problems, advisories }, picture) => {
+  process.stdout.write([n, JSON.stringify({ problems, advisories })].join(' ') + '\n')
+  if (pictures && picture) writeFileSync(`${pictures}/slide-${n}.jpg`, Buffer.from(picture.data, 'base64'))
+})
+process.stdout.write(JSON.stringify(findings) + '\n')
+writeFileSync(OUT, JSON.stringify(deck) + '\n')

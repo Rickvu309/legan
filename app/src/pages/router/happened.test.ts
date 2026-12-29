@@ -72,3 +72,7 @@ test('a waiting job of the Factory names this page, in the words the Task app ha
     assert.equal(says(task, { choice: choice() }), task)
   }
 })
+
+test('a job in a state this page does not know says so', () => {
+  assert.equal(shown([run('a', 1, { state: 'newer_state' as never })])[0]!.state, 'Unknown state')
+})

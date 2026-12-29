@@ -1,4 +1,5 @@
-import type { TestAgentRun, TestCase, TestPlanItem, TestRun, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentId, TestAgentRun, TestCase, TestPlanItem, TestRun, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import { AGENTS, NEEDS, can, firstAble } from '../../../lib/agent/computer.ts'
 import { proofOf } from '../caseLinks.ts'
 import { stageIs } from '../kit/stages.ts'
 import { accountOptions, computerOptions, explain, type Facts } from '../target/target.ts'
@@ -34,16 +35,19 @@ export function askOf(run: TestRun, cases: Cases, results: Results): Ask | null 
 
 type Built = Pick<WorkAttempt, 'repository' | 'target'>
 
-export function cantRun(facts: Facts, { repository, target: { machine } }: Built, order: Pick<WorkOrder, 'key' | 'stage'>): string | null {
+const testerOf = (setForBuilds: AgentId | null, builtBy: AgentId): AgentId => [setForBuilds, builtBy].find(agent => can(agent, NEEDS.test!)) ?? firstAble(NEEDS.test!)
+
+export function cantRun(facts: Facts, { repository, target: { machine, agent } }: Built, order: Pick<WorkOrder, 'key' | 'stage'>, setForBuilds: AgentId | null = null): string | null {
   if (stageIs(order.stage, 'beingBuilt')) return `${order.key} is being built. Wait for that build to end.`
   if (facts.failed) return explain('unchecked').says
   if (!facts.answer) return 'Legan is still checking your computers.'
   const computer = computerOptions(facts, repository).find(one => one.computer.id === machine)
   if (!computer) return null
   if (computer.blocked) return computer.blocked.says
-  const accounts = accountOptions(facts, machine).filter(({ account }) => account.machine === machine && account.agent === 'claude')
+  const tester = testerOf(setForBuilds, agent)
+  const accounts = accountOptions(facts, machine).filter(({ account }) => account.machine === machine && account.agent === tester)
   if (accounts.some(one => !one.blocked)) return null
-  return accounts[0]?.blocked?.says ?? `The agent needs a Claude Code account on ${computer.computer.name}.`
+  return accounts[0]?.blocked?.says ?? `The agent needs a ${AGENTS[tester].label} account on ${computer.computer.name}.`
 }
 
 export const recordedBy = (run: string, agentRun: Pick<TestAgentRun, 'run' | 'cases'>, results: Results): number =>

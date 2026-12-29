@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, fork } from 'node:child_process'
 import { once } from 'node:events'
-import { appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, rmSync, symlinkSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,7 +12,7 @@ import { legan } from '../home.mjs'
 import { recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { createUsage, readTotals, usedOf } from '../hub-usage.mjs'
-import { eventually, sleep } from './harness.mjs'
+import { eventually, sleep, wholeLines } from './harness.mjs'
 import { ask, begin, bytesOf, standInProvider } from './hub-provider.mjs'
 
 const HUB = fileURLToPath(new URL('./hub-process.mjs', import.meta.url))
@@ -74,7 +74,7 @@ async function world(t, options = {}) {
   return {
     home, provider, folder, file, lines, start,
     end: () => open.shift()(),
-    rows: day => existsSync(file(day)) ? readFileSync(file(day), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)) : [],
+    rows: day => wholeLines(file(day)).map(line => JSON.parse(line)),
     totals: async () => (await readTotals(home))?.days ?? {},
     used: limit => usedOf(home, { guest: 'c1', limit }, { now: new Date(NOON) }),
   }

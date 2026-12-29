@@ -2,7 +2,7 @@ import { useDisplayPeople } from '../../lib/presentation.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent, type ReactNode } from 'react'
 import type { Issue, IssueFilter, IssueListPrefs } from '../../../../shared/index.ts'
-import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, IssueRow, VirtualList, toDate } from '../../design-system/index.ts'
+import { Button, IconButton, Icon, Collection, EmptyState, EmptyChord, Avatar, Collapse, toast, Tooltip, useHotkey, Panel, Crumbs, GroupHead, SelectionBar, FilterBar, FilterMenu, IssueRow, VirtualList, toDate, isViaKey } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { useStore, update, getState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
@@ -19,13 +19,15 @@ import {
 import { keptFilters, overrideOf, viewChanges, withOverride } from './viewChanges.ts'
 import { deleteIssues, PROP_MENUS } from '../issue/menus.tsx'
 import { todayISO } from '../../lib/issueFields.ts'
-import { openFromList } from '../issue/issueNav.ts'
+import { openFromList, takeReturnedIssue } from '../issue/issueNav.ts'
 import { DisplayMenu } from './DisplayMenu.tsx'
 import { barFiltersOf, issueFilterFields, toggleIn } from './filterFields.tsx'
 import { openViewDialog } from './ViewDialog.tsx'
 import { Insights, Details } from './SidePanels.tsx'
 import { Board, columnShown, inHiddenColumns } from './Board.tsx'
-import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex } from './Parts.tsx'
+import { IssueListRow, RowMenu, HiddenByDisplay, noAnchor, byIdIndex, childrenIndex, copyIssueIds, copyIssueLinks } from './Parts.tsx'
+import { menuAnchor } from './menuAnchor.ts'
+import { extendRange, type RangeStep } from './rangeSelection.ts'
 
 type Prefs = ReturnType<typeof prefsOf>
 type PrefsChange = Parameters<typeof setPrefs>[1]
@@ -187,6 +189,10 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   }, [board, groups, grouping, activityTab, prefs.subGrouping, prefs.collapsed, issues, nested, unlisted, ctx])
   const flat = board ? boardOrder : model.visible
   const flatIds = useMemo(() => flat.map(i => i.id), [flat])
+  useLayoutEffect(() => {
+    const id = takeReturnedIssue()
+    if (id && isViaKey() && flatIds.includes(id)) setFocusId(id)
+  }, [flatIds])
   const keyColumn = useMemo(() => IssueRow.keyColumn(flatIds), [flatIds])
   const selIds = useMemo(() => flatIds.filter(id => sel.has(id)), [flatIds, sel])
 
@@ -299,33 +305,20 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     if (board) rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
   const targetId = () => focusId ?? hoverRef.current
-  const extend = (dir: number) => {
-    const at = flatIds.indexOf(targetId() ?? '')
-    if (at < 0) return move(dir)
-    const cur = flatIds[at]!
-    if (!sel.has(cur) || !flatIds.includes(anchorRef.current!)) {
-      anchorRef.current = cur
-      setFocusId(cur)
-      setSel(s => new Set([...s, cur]))
-      return
-    }
-    const to = Math.min(flatIds.length - 1, Math.max(0, at + dir))
-    const from = flatIds.indexOf(anchorRef.current!)
-    const span = (x: number, y: number) => flatIds.slice(Math.min(x, y), Math.max(x, y) + 1)
-    setSel(s => {
-      const next = new Set(s)
-      for (const id of span(from, at)) next.delete(id)
-      for (const id of span(from, to)) next.add(id)
-      return next
-    })
-    setFocusId(flatIds[to]!)
-    if (board) rowEls.current[flatIds[to]!]?.scrollIntoView({ block: 'nearest' })
+  const extend = (step: RangeStep) => {
+    const current = targetId()
+    if (!current || !flatIds.includes(current)) return move(step === -1 || step === 'first' ? -1 : 1)
+    const next = extendRange({ ids: flatIds, selected: sel, anchor: anchorRef.current, current }, step)
+    anchorRef.current = next.anchor
+    setSel(next.selected)
+    setFocusId(next.focus)
+    if (board) rowEls.current[next.focus]?.scrollIntoView({ block: 'nearest' })
   }
   const keyMenu = (kind: string) => () => {
     const ids = selIds.length ? selIds : targetId() ? [targetId()!] : []
     if (!ids.length) return
-    const el = rowEls.current[ids[0]!]
-    if (el) setMenu({ kind, anchor: el.querySelector<HTMLElement>('.title') || el, ids })
+    const anchor = menuAnchor(rowEls.current, ids, actionsBtn.current)
+    if (anchor) setMenu({ kind, anchor, ids })
   }
   const actionsBtn = useRef<HTMLButtonElement>(null)
   const openActions = () => setMenu(m => m?.bar ? null : { kind: 'row', bar: true, anchor: actionsBtn.current, ids: selIds, side: 'top', align: 'center' })
@@ -335,6 +328,9 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('x', () => { const id = targetId(); if (id) { toggleSel(id); anchorRef.current = id; setFocusId(id) } })
   useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) })
   useHotkey('mod+a', () => setSel(new Set(flatIds)))
+  const copied = selIds.length ? selIds : focusId ? [focusId] : EMPTY
+  useHotkey('mod+.', () => copyIssueIds(copied), { enabled: copied.length > 0 })
+  useHotkey('mod+shift+,|mod+<', () => copyIssueLinks(copied), { enabled: copied.length > 0 })
   useHotkey('s', keyMenu('status'))
   useHotkey('a', keyMenu('assignee'))
   useHotkey('l', keyMenu('labels'))
@@ -347,6 +343,8 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   useHotkey('mod+k', openActions, { enabled: selIds.length > 0 })
   useHotkey('shift+j|shift+arrowdown', () => extend(1))
   useHotkey('shift+k|shift+arrowup', () => extend(-1))
+  useHotkey('shift+home', () => extend('first'), { enabled: !!focusId })
+  useHotkey('shift+end', () => extend('last'), { enabled: !!focusId })
   useHotkey('mod+backspace', () => { const id = targetId(); if (id || selIds.length) removeIssues(selIds.length ? selIds : [id!]) })
   useEffect(() => {
     if (focusId && !flatIds.includes(focusId)) setFocusId(null)

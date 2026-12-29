@@ -1,7 +1,9 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentRun, Computer, Hub, HubLimit, HubUsageWeek, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentId, AgentRun, Computer, Hub, HubLimit, HubUsageWeek, HubUse, HubUsedWeek, SourceSetting } from '../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
+import { Button, OverlayHost } from '../../design-system/index.ts'
+import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getRoute } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
@@ -679,3 +681,57 @@ export const FirstPickLongNameOnAPhone: Story = {
   },
 }
 export const WorstOnRouterOnAPhone: Story = phone('pages-router-shared-hub--worst-on-router', 'Worst case, Router with an unbroken name on a phone', /What happened/)
+
+const GROK = 'grok' as AgentId
+const picks: string[] = []
+const grokBuild = (): Story => ({
+  render: () => <OverlayHost><main style={{ padding: 24 }}><Button onClick={() => beforePick(null, () => { picks.push(GROK) }, { agent: GROK })}>Grok Build</Button></main></OverlayHost>,
+  beforeEach: () => {
+    const { computer, computers, agentRuns, workView } = getState()
+    picks.length = 0
+    update({ computer: { ...computer, agent: 'claude', routes: {} }, computers: [LAPTOP], agentRuns: [], workView: { ...workView, runWith: undefined } })
+    return () => { update({ computer, computers, agentRuns, workView }) }
+  },
+})
+const pressGrokBuild = (canvasElement: HTMLElement) => userEvent.click(within(canvasElement).getByRole('button', { name: 'Grok Build', hidden: true }))
+
+export const FirstGrokBuild: Story = {
+  ...grokBuild(),
+  name: 'The question before Grok Build is used the first time',
+  play: async ({ canvasElement }) => {
+    await pressGrokBuild(canvasElement)
+    const dialog = await question('Use Grok Build?')
+    await expect(dialog).toHaveTextContent('Under your own account, Grok Build sends xAI what you write, the conversation so far, the text that Legan adds, such as documents, issues and project notes, what it looks up in Legan, and the files it reads, with their names and pictures. It also sends details about the computer and the conversation, such as the operating system and the path of the work’s folder.')
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Use Grok Build' })).toBeVisible())
+    await expect(picks).toEqual([])
+  },
+}
+export const FirstGrokBuildDark: Story = { ...FirstGrokBuild, globals: { theme: 'dark' } }
+export const FirstGrokBuildNoThenYes: Story = {
+  ...grokBuild(),
+  name: 'A no chooses nothing, a yes chooses Grok Build, and after its first work no question comes',
+  play: async ({ canvasElement }) => {
+    const answer = async (name: string) => {
+      await pressGrokBuild(canvasElement)
+      await userEvent.click(within(await question('Use Grok Build?')).getByRole('button', { name }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    }
+    update({ agentRuns: [jobOn('a-teammates', { agent: GROK, machine: 'elsewhere' })] })
+    await answer('Cancel')
+    await expect(picks).toEqual([])
+    await answer('Use Grok Build')
+    await expect(picks).toEqual([GROK])
+    update({ agentRuns: [jobOn('mine', { agent: GROK })] })
+    await pressGrokBuild(canvasElement)
+    await expect(picks).toEqual([GROK, GROK])
+    await expect(screen.queryByRole('dialog')).toBeNull()
+  },
+}
+export const FirstGrokBuildOnAPhone: Story = {
+  ...inFrame('pages-router-shared-hub--first-grok-build', 360, 'The question before Grok Build, on a phone'),
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-router-shared-hub--first-grok-build', (found: Document) => !!found.querySelector('.confirm-dialog'))
+    const dialog = doc.querySelector('.confirm-dialog')!
+    await expect(dialog.scrollWidth).toBeLessThanOrEqual(dialog.clientWidth)
+  },
+}

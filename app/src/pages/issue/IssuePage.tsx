@@ -7,7 +7,7 @@ import {
   Inline, Spinner, Stack, WorkSessionMark, Text, copyWithToast, Chip, Field, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout, useCut, breakable,
+  Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog,
 } from '../../design-system/index.ts'
 import { branchName } from './creation.ts'
 import { useMissingDocument } from './linkWords.ts'
@@ -19,10 +19,10 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AccountLine, COMPUTER_LINK, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, knowsAgent, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
-import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
+import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime, useSessionOrPending } from '../assist/SessionView.tsx'
 import { Markdown } from '../assist/kit/Markdown.tsx'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { feedTime, placeByTime } from '../../lib/feed.ts'
@@ -142,6 +142,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   useHotkey('escape', () => navigate(list!.to), { enabled: !!list })
 
   const [title, setTitle] = useState(issue.title)
+  const titleCanceled = useRef(false)
   const titleProblem = titleTooLong(title, issue.title)
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
@@ -160,16 +161,20 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
   const agentOpen = useStore(s => !!s.agentPanel)
   const session = useStore(s => sessionOfIssue(s, id))
-  const inputs = useMemo(() => buildInputs(getState(), id), [issue, id])
+  const members = useStore(s => s.people)
+  const settings = useStore(s => s.settings)
+  const inputs = useMemo(() => buildInputs({
+    issues: [issue], documents, projects, teams, session: reader, people: members, settings,
+  }, issue.id), [issue, documents, projects, teams, reader, members, settings])
   const runTarget = useRunTarget({ ...inputs, sessionId: session?.id, issueId: id, projectId: issue.project, pick: pickFor({ issue, issueSession: session }) })
   const lastRun = session && latestRun(session)?.id
   const record = useStore(s => lastRun ? s.agentRuns?.find(r => r.id === lastRun) ?? null : null)
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session, record })
   const { agent: buildAgent, model: buildModel } = buildChoice
-  const pickBuild = (agent: AgentId, model: string) => {
+  const pickBuild = (agent: AgentId, model: string) => beforeBuild(id, agent, () => {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
     if (session && (latestRun(session)?.agent ?? session.agent) === agent) setSessionModel(session.id, model)
-  }
+  })
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
   const waiting = useWaiting(session)
@@ -372,8 +377,18 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
         <div className="iss-main">
           <Field {...(titleProblem && { error: titleProblem })}><Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
-            onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t }) }} /></Field>
+            onKeyDown={e => {
+              if (e.key !== 'Enter' && e.key !== 'Escape') return
+              e.preventDefault()
+              titleCanceled.current = e.key === 'Escape'
+              e.currentTarget.blur()
+            }}
+            onBlur={() => {
+              const t = titleCanceled.current ? '' : title.trim()
+              titleCanceled.current = false
+              if (!t) setTitle(issue.title)
+              else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t })
+            }} /></Field>
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
           {actions.IssueResults && <actions.IssueResults issueId={id} />}
@@ -724,7 +739,7 @@ function threadSessions(feed: FeedItem[]) {
 
 function SessionEntry({ a }: { a: FeedItem }) {
   const time = useTime()
-  const session = useStore(s => sessionById(s, a.session as string))
+  const session = useSessionOrPending(a.session)
   return session ? <SessionCard session={session} time={time(feedTime(a))} /> : null
 }
 
@@ -838,6 +853,11 @@ function sentBy(c: FeedItem) {
   return { sender: c.source.name || c.source.from || src.label, icon: src.icon, action: src.via }
 }
 
+function DeletedToo({ issueId, comment }: { issueId: string; comment: string }) {
+  const replies = useStore(s => s.activity[issueId]?.find(a => a.id === comment)?.replies?.length ?? 0)
+  return <>{replies > 0 && `Its ${replies === 1 ? 'reply is' : 'replies are'} deleted too. `}This can’t be undone.</>
+}
+
 const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
   const time = useTime()
   const nameOf = usePersonName()
@@ -845,7 +865,8 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
   const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
   const outside = isSaidByOther(c, useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))), meId)
-  const session = useStore(s => thread && sessionById(s, thread.id as string))
+  const session = useSessionOrPending(thread?.id)
+  const replied = useStore(s => !!thread?.id && !!pendingOf(s, thread.id)?.tried?.some(attempt => attempt.added))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
   const replies = c.replies || []
   const [editing, setEditing] = useState<string | null>(null)
@@ -855,6 +876,13 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   const saveEdit = () => { const t = editing!.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
   const mine = c.who === meId
   const sent = sentBy(c)
+  const remove = () => {
+    const next = options.ref.current?.closest('.iss-activity')?.querySelector<HTMLElement>('.actfeed-foot textarea')
+    void confirmDialog({
+      title: 'Delete this comment?', body: <DeletedToo issueId={issueId} comment={c.id} />, confirm: 'Delete comment', tone: 'danger',
+      onConfirm: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)),
+    }).then(deleted => { if (deleted) next?.focus({ preventScroll: true }) })
+  }
   const tools = (
     <span className="cm-tools">
       <ReactionButton size="sm" onPick={react} />
@@ -865,7 +893,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
         { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(commentPath(issueId, c.id)), 'Link copied') },
         mine && { separator: true },
-        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)) },
+        mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: remove },
       ] satisfies (MenuItem | false)[]).filter(item => !!item)} />}
     </span>
   )
@@ -920,7 +948,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
             <div className="rp ses-threaded">
               <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
-              <SessionBody session={session} skipFirstPrompt />
+              <SessionBody session={session} skipFirstPrompt={!replied} />
             </div>
           )}
         </div>

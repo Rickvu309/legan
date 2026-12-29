@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ChangeEvent, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
+import { Button, Inline, Tabs, Input, Textarea, Dialog, Field, Menu, Tooltip, confirmDialog, openDialog, toast, Text, Icon, Avatar, LeganLogo, StatusIcon, PriorityIcon, IconButton, SplitButton, STATUSES, PRIORITIES, useCut } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { useStore, getState, insert, update, uid } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -18,6 +18,7 @@ import { FileChip, OfficeInputs, toolItems, useOffice, type ChipData } from './O
 import { isOutside } from './lifecycle.ts'
 import { useMissingDocument } from './linkWords.ts'
 import { hasInputs, toolOf } from './office.ts'
+import { useSplitPaste } from './useSplitPaste.ts'
 import { asked, finishForm, keptForm, startForm, worthKeeping, type Draft } from './issueDrafts.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 import type { Doc, IssueTemplate, NewActivityItem, NewIssueInput, Team } from '../../../../shared/index.ts'
@@ -29,7 +30,7 @@ type Opened = Defaults & { team: string }
 type AgentContext = NonNullable<Parameters<NonNullable<typeof actions.askLegan>>[1]>
 type Anchor = ComponentProps<typeof Menu>['anchor']
 type Pop = { kind: string; el: Anchor }
-type ModelPick = { agent: string; model: string | null }
+type ModelPick = { agent: string; model: string | null; chosen?: true }
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
 
 const opened = (o: Defaults): o is Opened => !!o.team
@@ -106,7 +107,6 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
     setD(o => ({ ...o, subs: [...o.subs.slice(0, at), '', ...o.subs.slice(at)] }))
     setTimeout(() => subRefs.current[at]?.focus(), 0)
   }
-  const setSub = (i: number, v: string) => setD(o => ({ ...o, subs: o.subs.map((s, j) => j === i ? v : s) }))
   const dropSub = (i: number) => {
     setD(o => ({ ...o, subs: o.subs.filter((_, j) => j !== i) }))
     setTimeout(() => (i > 0 ? subRefs.current[i - 1] : desc.current)?.focus(), 0)
@@ -189,7 +189,7 @@ function useIssueForm(opts: Opened, chosen: Opts, onCreated: () => void, seed = 
 
   return {
     office, openTool, closeTool, state, d, setD, set, error, setError, pop, setPop, open, shut, openAt, later, team, canDraft, files, setFiles, localFiles, uploads, fileChips,
-    stillUploading, title, desc, file, moreChip, subRefs, addSub, setSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
+    stillUploading, title, desc, file, moreChip, subRefs, addSub, dropSub, linkable, documentOf, dropLink, toggleLink, create, keys, pickFile,
   }
 }
 
@@ -223,7 +223,8 @@ function IssueFields({ f }: { f: Form }) {
   const labels = useStore(s => s.labels)
   const projects = useStore(s => s.projects)
   const issues = useStore(s => s.issues)
-  const { d, set, setError, error, title, desc, subRefs, setSub, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
+  const { d, set, setError, error, title, desc, subRefs, addSub, dropSub, open, pop, team, canDraft, moreChip, file, create } = f
+  const splitting = useSplitPaste(d.subs, subs => set('subs', subs), i => subRefs.current[i]?.focus())
   const missing = useMissingDocument()
   const issueChips = [
     ...(d.tool ? [] : f.fileChips),
@@ -253,16 +254,18 @@ function IssueFields({ f }: { f: Form }) {
         {d.tool ? <OfficeInputs office={f.office} /> : <Textarea bare autoSize ref={desc} className="ni-desc" rows={1} placeholder="Add description…" aria-label="Description" value={d.description}
           onChange={e => set('description', e.target.value)} />}
         {d.subs.length > 0 && (
-          <div className="ni-subs">
+          <div className="ni-subs" key={splitting.version}>
             {d.subs.map((s, i) => { const problem = titleTooLong(s); return (
               <div key={i} className="ni-sub">
                 <StatusIcon status="backlog" />
                 <Field {...(problem && { error: problem })}><Input bare ref={el => { subRefs.current[i] = el }} className="ni-sub-title" value={s} placeholder="Sub-issue title" aria-label={`Sub-issue ${i + 1} title`}
-                  onChange={e => setSub(i, e.target.value)}
+                  onPaste={e => splitting.paste(i, e)}
+                  onChange={e => splitting.change(i, e)}
                   onKeyDown={e => {
                     if (e.key === 'Enter' && !e.metaKey && !e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); addSub(i + 1) }
                     else if (e.key === 'Backspace' && !s) { e.preventDefault(); dropSub(i) }
                   }} /></Field>
+                {splitting.offered?.index === i && <Button size="sm" className="ni-split-subs" onClick={splitting.split}>Split into {splitting.offered.lines.length} sub-issues</Button>}
                 <IconButton size="sm" icon="close" label={`Remove sub-issue ${i + 1}`} tooltip={false} onClick={() => dropSub(i)} />
               </div>
             ) })}
@@ -410,6 +413,11 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   ]
   const connectionItems = connections.map(c => ({ id: c.id, label: c.name, radio: true, checked: c.id === connection, onSelect: () => setConnection(c.id) }))
 
+  const clear = () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) }
+  const askToClear = () => {
+    if (!worthKeeping(d, uploads.files.length + files.length + sources.length) && !text.trim()) return clear()
+    void confirmDialog({ title: 'Clear this form?', body: 'Everything you wrote and added here is removed. This can’t be undone.', confirm: 'Clear form', tone: 'danger', onConfirm: clear })
+  }
   const teamList = teams.filter(availableTeam)
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
   const applyTemplate = (t: IssueTemplate) => {
@@ -463,7 +471,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
                 {mode === 'action' && (
                   <>
                     {connectable && <button className="ni-drop" onClick={e => open('conn', e)}><Icon name="connection" />{selectedConnection?.name || 'No connection'}<Icon name="isCCaret" /></button>}
-                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null) => setChosenModel({ agent, model })} />}
+                    {ModelChip && <ModelChip pick={chosenModel} about={about} onPick={(agent: string, model: string | null, mark: Pick<ModelPick, 'chosen'>) => setChosenModel({ agent, model, ...mark })} />}
                   </>
                 )}
                 <button className="ni-drop" onClick={e => open('cproject', e)}>
@@ -485,7 +493,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
       {pop?.kind === 'cproject' && <ProjectMenu anchor={pop.el} onClose={shut} value={project} onPick={setProject} allowedTeams={teams.filter(t => canAssign(state, t.id)).map(t => t.id)} />}
       {pop?.kind === 'head' && (
         <Menu anchor={pop.el} onClose={shut} width={200} items={[
-          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: () => { setD(o => ({ ...o, title: '', description: '', priority: 'none', assignee: null, labels: [], due: null, delegate: false, links: [], subs: [], tool: null })); setText(''); setFiles([]); uploads.clear(); setSources([]); setConnection(null); setProject(null); setError(false) } },
+          { id: 'clear', label: 'Clear form', icon: 'trash', onSelect: askToClear },
         ]} />
       )}
       {pop?.kind === 'tpl' && (

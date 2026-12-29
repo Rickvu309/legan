@@ -784,6 +784,40 @@ test('a whole request as a reply stays behind only when the message was a questi
   }
 })
 
+test('an agreement stays in the chat but its proposal needs the document to start work', async t => {
+  const c = await proposing(t)
+  await c.doc('d-1')
+  await c.propose(async one => assert.match(await one.use('read_work', { id: 'd-1' }), /30 days/))
+  const yes = await c.turn('Yes')
+  assert.match(await yes.start(), /goes with it/)
+  await yes.reply('All right.')
+  const [keys = []] = c.taken
+  assert.match(String(await c.handed(keys)), /I would cut/)
+  const [deleted] = await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'remove-doc', op: 'delete', collection: 'documents', id: 'd-1' }])
+  assert.equal(deleted?.status, 'applied')
+  assert.equal(await c.db.tx(tx => c.handle.standing(tx, c.accountId, [{ agreed: true, keys }])), true)
+  await assert.rejects(c.handed(keys), /What this work was started from can’t be read now/)
+})
+
+test('a proposal based on an issue and one document needs that document to start work', async t => {
+  const c = await proposing(t)
+  await c.item('ISS-1', false)
+  await c.doc('d-1')
+  await c.propose(async one => {
+    await one.use('read_work', { id: 'ISS-1' })
+    assert.match(await one.use('read_work', { id: 'd-1' }), /30 days/)
+  })
+  const yes = await c.turn('Yes')
+  assert.match(await yes.start(), /goes with it/)
+  await yes.reply('All right.')
+  const keys = c.taken.flat()
+  const found = await c.db.tx(tx => c.handle.proposed(tx, c.accountId, keys))
+  assert.ok(found && typeof found === 'object' && found.given.includes('ISS-1') && found.given.includes('d-1'))
+  const [deleted] = await c.records.mutate(c.accountId, 'browser', [{ mutationId: 'remove-doc', op: 'delete', collection: 'documents', id: 'd-1' }])
+  assert.equal(deleted?.status, 'applied')
+  await assert.rejects(c.handed(keys), /can’t be read now/)
+})
+
 test('what work was agreed to stands while the proposal and the answer to it are there', async t => {
   const c = await proposing(t)
   await c.propose()

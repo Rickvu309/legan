@@ -136,7 +136,10 @@ const evidence = z.object({
   unread: unreadTests.optional().catch(undefined),
 }).transform(({ touched: files, without: comparison, fits: trial, packages, patchWhole, left, unread, ...rest }) => ({ ...rest, ...(files && { touched: files }), ...(comparison && { without: comparison }), ...(trial && { fits: trial }), ...(packages && { packages }), ...(patchWhole && { patchWhole }), ...(left && Object.keys(left).length && { left }), ...(unread && { unread }) }))
 
-const checked = z.object({ commit, install: check.nullable(), checks: z.array(check).max(50) })
+const shownBranch = line(300).regex(/^[^\s\p{Cc}\p{Cf}]+$/u)
+
+const checked = z.object({ commit, branch: shownBranch.optional().catch(undefined), install: check.nullable(), checks: z.array(check).max(50) })
+  .transform(({ branch, ...rest }): CheckedCommit => ({ ...rest, ...(branch && { branch }) }))
 
 const pullRequest = z.object({
   url: z.url({ protocol: /^https$/ }).max(500),

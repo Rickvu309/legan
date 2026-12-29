@@ -13,9 +13,9 @@ Object.assign(globalThis, { seenByDownload: seen })
 
 const STUBS: [string, string][] = [
   ['/design-system/index.ts', 'export const Button = null, Textarea = null, copyWithToast = null, toast = text => { seenByDownload.toasts.push(text) }, openDialog = render => { seenByDownload.dialog = render(() => {}) }'],
-  ['/lib/remote/index.ts', 'export const api = null, flushDocument = null, remote = null, newRequestId = null'],
+  ['/lib/remote/index.ts', 'export const api = null, flushDocument = null, remote = null, newRequestId = null, saveDocument = null, same = null'],
   ['/lib/docs/docs.ts', 'export const openDocs = null'],
-  ['/documents/openEdits.ts', 'export const settleOpenEdits = null'],
+  ['/documents/openEdits.ts', 'export const settleOpenEdits = null, leftOpen = null'],
   ['/shell/AgentButton.tsx', 'export const AgentButton = null'],
   ['/kit/WsDialog.tsx', 'export const WsDialog = null'],
   ['/documents/DocumentActions.tsx', 'export const docUrl = null'],

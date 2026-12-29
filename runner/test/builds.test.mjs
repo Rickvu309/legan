@@ -9,11 +9,12 @@ import { runCheck } from '../checks.mjs'
 import { anywhere } from '../command.mjs'
 import { repo } from '../repos.mjs'
 import { NotArranged, codexFix, contained, linuxFix, switchedOff, told } from '../sandbox.mjs'
+import { legan } from '../home.mjs'
 import { claimFolder } from '../place.mjs'
 import { build, forgetOld, parseChanges } from '../work.mjs'
 import { TOKENS, FIX, SLOW_BUILD, UNIX, builder as anyBuilder, editOnly, plainly } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
-import { alive, WIDE, eventually, hasPid, keeperMisses, pidIn, setup, types, withEnv } from './harness.mjs'
+import { alive, WIDE, eventually, hasPid, keeperMisses, linkedHome, pidIn, setup, types, withEnv } from './harness.mjs'
 import { offerUpdate } from './offered.mjs'
 
 const ready = mkdtempSync(join(tmpdir(), 'legan-builds-source-'))
@@ -706,6 +707,22 @@ test('build folders older than the limit are removed, and newer ones stay', UNIX
   await eventually(() => !existsSync(join(b.home.work, old.id)), 'the old folder to go')
   assert.ok(existsSync(join(b.home.work, fresh.id)))
   assert.ok(run(b.folder, 'rev-parse', 'legan/wo-1-attempt-1'), 'its commit stays')
+})
+
+test('a held build folder stays in place through either name of a link', UNIX, async t => {
+  const { home } = linkedHome(t, 'inside')
+  const claim = await claimFolder({ repository: 'app', key: 'WO-1' }, { id: buildId(1), home, repo: { install: 'true' }, signal: new AbortController().signal, log: assert.fail })
+  mkdirSync(claim.kept)
+  const work = legan(realpathSync(home.home)).work
+  await forgetOld(work, [], { olderThanMs: 0, now: Date.now() + DAY_MS, log: () => {} })
+  assert.ok(existsSync(claim.dir) && existsSync(claim.kept))
+  await claim.release()
+})
+
+test('the Linux sandbox gives a command the home it mounts through a link', { skip: process.platform !== 'linux' }, t => {
+  const { root } = linkedHome(t, 'home')
+  const box = contained('true', { folder: root, temp: root, ownHome: root })
+  assert.equal(box.env.HOME, join(root, 'person'))
 })
 
 test('the runner clears only its own old entries from the work folder', async t => {

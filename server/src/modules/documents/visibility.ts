@@ -1,5 +1,5 @@
 import type { AccountId } from '../../platform/index.ts'
-import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { Policy, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 
 const SETTINGS = { collection: 'storeValues', id: 'settings' }
 
@@ -23,9 +23,27 @@ export const openTeam = (record: WorkspaceRecord | null): boolean => {
 
 const available = (t: Team) => !t.archived && (!t.private || t.joined)
 
+const reserved = new Set(['Only you', 'Restricted', 'Workspace'])
+
+async function projectVisibility(records: WorkspaceHandle, accountId: AccountId, id: string): Promise<string> {
+  const project = await records.get<string>(accountId, 'projects', id)
+  if (!project?.data || project.deleted) return 'Restricted'
+  const teamId = project.data['team']
+  if (teamId !== null && teamId !== undefined) {
+    if (typeof teamId !== 'string' || !teamId.trim()) return 'Restricted'
+    const team = await records.get<string>(accountId, 'teams', teamId)
+    if (team && !team.deleted) return str(team.data?.['name']) || 'Restricted'
+  }
+  const members = project.data['members']
+  if (!Array.isArray(members)) return 'Restricted'
+  for (const member of members) if (!str(member)) return 'Restricted'
+  const name = str(project.data['name'])
+  return name && !reserved.has(name) ? name : 'Restricted'
+}
+
 export async function documentScope(records: WorkspaceHandle, accountId: AccountId, place: { project: string | null; team: string | null }): Promise<Scope> {
+  if (place.project) return { visibility: await projectVisibility(records, accountId, place.project) }
   const teams = (await records.list(accountId, 'teams')).flatMap(r => teamOf(r) ?? [])
-  if (place.project) return { visibility: teams.find(t => t.id === place.team)?.name || 'Restricted' }
   const chosen = teams.find(t => available(t) && t.id === place.team)
   if (chosen) return { team: chosen.id, visibility: chosen.name }
   const settings = await records.get(accountId, SETTINGS.collection, SETTINGS.id)
@@ -33,4 +51,25 @@ export async function documentScope(records: WorkspaceHandle, accountId: Account
   const joined = access === 'Team' ? teams.find(t => available(t) && t.joined) : undefined
   if (joined) return { team: joined.id, visibility: joined.name }
   return { visibility: access === 'Workspace' ? 'Workspace' : 'Only you' }
+}
+
+type Change = Parameters<NonNullable<Policy['rewrite']>>[0]
+
+const CLOSED = ['Only you', 'Restricted']
+const timeOf = (value: unknown): number => (typeof value === 'number' ? value : 0)
+
+async function namesPlace({ before, next, read }: Change): Promise<boolean> {
+  const [team, visibility] = [str(next['team']), str(next['visibility'])]
+  const isMove = timeOf(next['movedAt']) > timeOf(before?.['movedAt'])
+  if (!team) return visibility === 'Workspace' && (isMove || visibility !== str(before?.['visibility']))
+  if (!isMove && team === str(before?.['team'])) return false
+  const target = await read('teams', team)
+  return target !== null && target['archived'] !== true
+}
+
+export async function closesWithoutPlace(change: Change): Promise<Change['next']> {
+  const { before, next } = change
+  if (!str(before?.['project']) || str(next['project']) || await namesPlace(change)) return next
+  const { team: _team, ...rest } = next
+  return { ...rest, visibility: CLOSED.includes(str(next['visibility'])) ? next['visibility'] : 'Restricted', ...(next['pinnedToTeam'] ? { pinnedToTeam: null } : {}) }
 }

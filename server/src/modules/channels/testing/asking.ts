@@ -16,6 +16,8 @@ export const mail = (text: string, { id = 'm1', subject = 'Lease', to = 'task@in
   'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', '', text, '',
 ].join('\r\n')
 
+const REPLY_TOKEN = 'a'.repeat(16)
+
 export type Asked = { s: Setup; accountId: AccountId; computer: Runner; run: RunSpec; headers: Record<string, string> }
 
 export async function byMail(t: TestContext, text: string, subject?: string): Promise<Asked> {
@@ -24,6 +26,7 @@ export async function byMail(t: TestContext, text: string, subject?: string): Pr
   s.platform.mail.sent.length = 0
   const computer = await runner(s, accountId)
   await computer.claim()
+  await s.platform.db.query('insert into channels_reply_tokens (token, account_id, work_item_id, created_at) values ($1, $2, $3, $4)', [REPLY_TOKEN, accountId, 'ISS-1', s.platform.clock.now()])
   await sendEmail(s, Buffer.from(mail(text, subject === undefined ? {} : { subject })))
   await settleAll(s)
   const [run] = await computer.claim()

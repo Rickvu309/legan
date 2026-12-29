@@ -75,3 +75,7 @@ test('days, held notices and the recap read as plain words', () => {
   assert.equal(recapOf(at(18), [need('a', 'A', 'finished'), need('b', 'B', 'waiting')], NOW), 'Since Monday: 1 finished, 1 needs you.')
   assert.equal(recapOf(at(20), [need('a', 'A', 'finished')], NOW), null)
 })
+
+test('work for a reason this page does not know needs the person', () => {
+  assert.deepEqual(nowRows([need('a', 'A', 'finished'), need('b', 'B', 'newer_reason' as never)]).map(row => [row.id, row.state]), [['b', 'Needs you'], ['a', 'Finished']])
+})

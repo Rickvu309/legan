@@ -36,7 +36,7 @@ for (const left of [['One page'], ['One page', 'In French']]) test(`a message de
   await c.settle()
   assert.deepEqual([await c.steps(), await c.open()], [[], left.length])
   c.platform.clock.advance(CLAIM_LEASE_MS)
-  assert.match((await c.settle()).join('\n'), /^Got it\. This is a new task, ISS-1 \(One page\)/)
+  assert.match((await c.settle()).join('\n'), /^Got it\. This is a new issue, ISS-1 \(One page\)/)
   const runs = await c.work()
   assert.equal(runs.length, 1)
   for (const text of left) assert.match(runs[0]?.prompt ?? '', new RegExp(text))

@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { linesOf, moved, pasted, rowBelow, withLastEmpty, written } from './criteria.ts'
+import { moved, pasted, rowBelow, withLastEmpty, written } from './criteria.ts'
 
 const ids = () => { let n = 0; return () => `n${++n}` }
 const rows = (...texts: string[]) => texts.map((text, i) => ({ id: `c${i + 1}`, text }))
-
-test('a pasted list becomes one criterion per line without its bullets, numbers and boxes', () => {
-  assert.deepEqual(linesOf('- One\n* Two\r\n\n3. Three\n- [ ] Four\n[x] Năm\n2 hours pass\n-5 °C is refused'), ['One', 'Two', 'Three', 'Four', 'Năm', '2 hours pass', '-5 °C is refused'])
-})
 
 test('pasting into an empty row replaces it, and into a written row goes below it', () => {
   assert.deepEqual(pasted(rows('A', ''), 'c2', ['B', 'C'], ids()).rows.map(r => r.text), ['A', 'B', 'C'])

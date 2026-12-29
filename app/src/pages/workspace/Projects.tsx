@@ -1,7 +1,7 @@
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import type { Milestone, PriorityId, ProjectStatus, ProjectsView, Team } from '../../../../shared/index.ts'
-import { PRIORITIES, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
+import { PRIORITIES, confirmDialog, Dialog, Input, Textarea, Avatar, AvatarStack, Board, BoardCard, BoardColumn, Button, Crumbs, DataTable, DisplayPopover, EmptyChord, EmptyState, FilterBar, FilterMenu, HealthBadge, Icon, IconButton, Menu, Popover, Select, Sparkline, Collection, openDialog, toast, useHotkey } from '../../design-system/index.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
 import { getState, insert, patch, uid, update, useStore } from '../../lib/store.ts'
@@ -88,13 +88,18 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
     if (onCreated) onCreated(id)
     else navigate('/project/' + id)
   }
+  const leave = () => {
+    const written = [f.name, f.summary, f.description, ms?.name].some(text => text?.trim()) || [f.milestones, f.resources, f.members, f.labels].some(added => added.length > 0)
+    if (!written) return close()
+    void confirmDialog({ title: 'Discard this new project?', body: 'Everything you wrote and added here is removed. This can’t be undone.', confirm: 'Discard project', tone: 'danger' }).then(sure => { if (sure) close() })
+  }
   const draftWithLegan = () => {
     close()
     actions.askLegan?.(f.name.trim() ? `Draft a project brief for ${f.name.trim()}` : 'Help me plan a new project', { type: 'team', id: f.team })
   }
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id])
   return (
-    <Dialog onClose={close} width={920} top={54} label="New project" className="ws-dlg ws-newproj">
+    <Dialog onClose={leave} width={920} top={54} label="New project" className="ws-dlg ws-newproj">
       <div className="ws-np-head">
         <PickButton className="ws-np-team" width={220} label="Team" text={team?.name || 'Team'} items={teams.map(t => ({ id: t.id, label: t.name, icon: teamIcon(t), checked: f.team === t.id, onSelect: () => set({ team: t.id }) }))}>
           <Icon name={teamIcon(team) || 'teamClient'} />
@@ -103,7 +108,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
         <span className="ws-np-title">New project</span>
         <span className="spacer" />
         {available('localRunner') && <Button size="sm" className="ws-np-agent" icon="agent" aria-label="Create with Legan" onClick={draftWithLegan}><span className="ws-np-agent-text">Create with Legan</span></Button>}
-        <IconButton icon="close" label="Discard project" onClick={close} />
+        <IconButton icon="close" label="Discard project" onClick={leave} />
       </div>
       <div className="ws-pform">
         <IconTileSmall color={projectColor(f)} colorId={f.color} onColor={color => set({ color })} />

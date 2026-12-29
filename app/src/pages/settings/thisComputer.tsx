@@ -10,6 +10,7 @@ import { Page, Val, MetaGap } from './kit.tsx'
 import {
   AGENTS, AGENT_IDS, agentOf, modelOf, modelsOf, isEnabled, mayPick, setComputer, anyAgent,
 } from '../../lib/agent/computer.ts'
+import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { AGENT_STATE, agentIssue } from '../../lib/agent/fixes.ts'
 import { ComputersPlace } from './computerFacts.ts'
 import { givenHere } from './givenAgents.ts'
@@ -127,7 +128,7 @@ function Agents({ c }: { c: ThisComputer }) {
         <SettingsRow label="Default agent" description="Chats you start with Legan use this agent">
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200}
             options={given.map(value => ({ value, label: AGENTS[value].label, disabled: !enabled.includes(value) }))}
-            onChange={v => { const agent: AgentId = v as AgentId; setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }} />
+            onChange={v => { const agent: AgentId = v as AgentId; beforePick(null, () => { setComputer({ agent }); toast(`Legan uses ${AGENTS[agent].label}`) }, { agent }) }} />
         </SettingsRow>
       </SettingsCard>
       {given.map(id => <AgentCard key={id} c={c} id={id} />)}

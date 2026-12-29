@@ -9,6 +9,7 @@ import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
+import { closedOf, copyHeaders } from './cache.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
 import { changedList, doesNothing, entriesOf, fieldsAfter, isList, listChange, saidIn, withoutGone } from './lists.ts'
 import type { ListChange } from './lists.ts'
@@ -36,14 +37,14 @@ export type StreamSource = {
 
 export type StreamSourceClass = new (url: string, init: { withCredentials: boolean }) => StreamSource
 
-export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number> }
+export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number>; closed?: string[] }
 
 export type SnapshotStore = {
   read(): Promise<unknown>
   write(snap: Snapshot): unknown
 }
 
-export type PrefetchedSnapshot = Promise<{ res: SyncResponse; seq: number }>
+export type PrefetchedSnapshot = Promise<{ res: SyncResponse; seq: number; closed?: string[] }>
 
 export type ClientOptions = {
   store: ClientStore
@@ -238,6 +239,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let complete = false
   let numbers: Record<string, number> = {}
   let counted = false
+  let closed: string[] = []
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
   let derivedTimer: ReturnType<typeof setTimeout> | undefined
   let derivedAt: number | null = null
@@ -406,7 +408,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cacheTimer = setTimeout(() => {
       cacheTimer = null
       if (stopped || echoed.size) return
-      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
+      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }), ...(closed.length && { closed }) })).catch(() => {})
     }, CACHE_DELAY)
   }
 
@@ -514,16 +516,17 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (at != null && (soonest === null || at < soonest)) soonest = at
     }
     if (soonest === derivedAt) return
+    const overdue = derivedAt !== null && derivedAt <= Date.now()
     clearTimeout(derivedTimer)
     derivedAt = soonest
-    if (soonest === null) return
-    derivedTimer = setTimeout(() => {
+    if (soonest !== null) derivedTimer = setTimeout(() => {
       derivedAt = null
       derivedInputs.clear()
       if (stopped) return
       refreshDerived()
       scheduleDerived()
     }, Math.min(MAX_TIMER, Math.max(0, soonest - Date.now()) + 50))
+    if (overdue) refreshDerived()
   }
 
   function revOf(collection: string, id: string): number {
@@ -1440,8 +1443,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const early = prefetched
     prefetched = null
     const answer = early && (await early.catch(() => null))
-    const usable = answer && (answer.res.status !== 304 || (known > 0 && answer.seq === known))
-    const headers = known > 0 ? { 'if-none-match': `W/"${known}"` } : undefined
+    const usable = answer && (answer.res.status !== 304 || (known > 0 && answer.seq === known && closedOf(answer).join() === closed.join()))
+    const headers = known > 0 ? copyHeaders(known, closed) : undefined
     const res = usable ? answer.res : await fetch(`${base}/sync/snapshot`, headers ? { credentials: 'same-origin', headers } : { credentials: 'same-origin' })
     if (res.status === 401) return false
     if (res.status === 304 && known > 0) {
@@ -1452,6 +1455,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot
     fill(snap.records, snap.seq, true)
+    closed = closedOf(snap)
     counted = !!snap.numbers
     raiseNumbers(snap.numbers)
     copyChecked()
@@ -1489,7 +1493,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function connect() {
     if (stopped || signedOut) return
     if (transport !== 'offline') setStatus('connecting')
-    const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
+    const es = new EventSource(`${base}/sync/stream?after=${cursor}&closed=${encodeURIComponent(closed.join())}`, { withCredentials: true })
     source = es
     streaming = false
     for (const entry of undone.values()) entry.pings = 0
@@ -1603,6 +1607,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const cached = await readCache()
     if (cached) {
       fill(cached.records, cached.seq)
+      closed = closedOf(cached)
       counted = !!cached.numbers
       raiseNumbers(cached.numbers)
       begin()

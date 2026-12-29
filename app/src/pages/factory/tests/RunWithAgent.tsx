@@ -1,5 +1,6 @@
 import type { TestAgentRun, TestCase, TestPlanItem, TestRun, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, CodeBlock, Dialog, Icon, openDialog, toast } from '../../../design-system/index.ts'
+import { useStore } from '../../../lib/store.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { factoryApi } from '../api.ts'
 import { useSend } from '../attempts/useSend.ts'
@@ -19,8 +20,9 @@ function useAgentRun({ id, agentRun }: Pick<TestRun, 'id' | 'agentRun'>, act: 's
 
 export function RunWithAgent({ run, attempt, order, removed, ask: { count, total, reason } }: { run: TestRun; attempt: WorkAttempt; order: WorkOrder; removed: (message: string | null) => void; ask: Ask }) {
   const facts = useTargetFacts(attempt.repository)
+  const setForBuilds = useStore(s => s.computer?.routes?.build?.agent ?? null)
   const { busy, press } = useAgentRun(run, 'start', removed)
-  return <ReasonButton icon="agent" loading={busy} reason={reason ?? cantRun(facts, attempt, order)} onClick={press}>Run with agent <span className="tst-of">{count} of {total}</span></ReasonButton>
+  return <ReasonButton icon="agent" loading={busy} reason={reason ?? cantRun(facts, attempt, order, setForBuilds)} onClick={press}>Run with agent <span className="tst-of">{count} of {total}</span></ReasonButton>
 }
 
 type AgentStateProps = { run: TestRun; agentRun: TestAgentRun; cases: ReadonlyMap<string, TestCase>; results: Results }
