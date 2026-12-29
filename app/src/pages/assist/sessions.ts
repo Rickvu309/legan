@@ -5,6 +5,7 @@ import { getRoute, navigate } from '../../lib/router.ts'
 import { statusLabel, toast } from '../../design-system/index.ts'
 import { agentDocument, agentIssue, canAssign } from './access.ts'
 import { addActivity, createSession, folderOf, isLive, latestRun, projectBrief, promptActivity, responseOf, sourcesBrief } from '../../lib/agent/agentSession.ts'
+import { isStoppable } from '../../lib/stopping/stopping.ts'
 import { STOP_FAILED, createRunner } from './agentRunner.ts'
 import { transport } from '../../lib/agent/agentTransport.ts'
 import { agentChoice, recordAgents } from '../../lib/agent/computer.ts'
@@ -964,8 +965,8 @@ export function stopRun(id: string, say = sayStop): Promise<void> {
   }
   const session = sessionById(getState(), id)
   const run = session && latestRun(session)
-  if (!isLive(run) || run!.state === 'stopping') return Promise.resolve()
-  return send(id, () => runs.stop(run!.id), error => stopFailure(error, say)).then(() => {})
+  if (!run || !isStoppable(run, getState())) return Promise.resolve()
+  return send(id, () => runs.stop(run.id), error => stopFailure(error, say)).then(() => {})
 }
 
 export const stopWork = (id: string): Promise<void> => stopRun(id).catch(() => {})

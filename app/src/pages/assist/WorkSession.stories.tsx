@@ -845,6 +845,32 @@ export const SessionLost: Story = {
   },
 }
 
+const lostOnDesk = (stopRequested: boolean) => update({
+  computers: [{ ...DESK_MAC, status: 'offline' }],
+  agentRuns: [{ ...chosenRun('run-story-2', 'lost', undefined), stopRequested, lostWhile: stopRequested ? 'stopping' : 'running' }],
+})
+export const SessionLostStop: Story = {
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2, lost: true, computer: 'offline' })
+      lostOnDesk(false)
+      return to
+    },
+    beforeEach: () => {
+      scriptRuns(hosted({ stop: async runId => { lostOnDesk(true); return { id: runId, state: 'lost' } } }))
+      return () => scriptRuns(null)
+    },
+  }),
+  name: 'Session lost contact, then stopped',
+  play: async ({ canvasElement }) => {
+    const t = within(thread(canvasElement))
+    const block = within((await t.findByText('Lost contact with “Bàn làm việc”')).closest<HTMLElement>('.ses-end')!)
+    await userEvent.click(await block.findByRole('button', { name: 'Stop' }))
+    await waitFor(() => expect(block.getByText('It stops when Bàn làm việc is back.')).toBeVisible())
+    await expect(block.queryByRole('button', { name: 'Stop' })).toBeNull()
+  },
+}
+
 export const SessionLostComputerBack: Story = {
   ...page('/workbench', { setup: () => codeSession({ runs: 2, lost: true, computer: 'online' }) }),
   name: 'Session lost contact, its computer back',
