@@ -18,7 +18,7 @@ export function startForm(drafts: Drafts | undefined, opts: Opened, chosen: obje
   const blank: Draft = {
     team: opts.team, status: opts.status || 'backlog', priority: opts.priority || 'none', assignee: opts.assignee ?? null, labels: opts.labels || [],
     project: opts.project ?? null, due: opts.due ?? null, parent: opts.parent ?? null, title: opts.title || '', description: opts.description || '',
-    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }), ...(opts.importedPrivate && { importedPrivate: true }),
+    delegate: false, links: [], subs: [], ...(opts.outside && { outside: true }), ...(opts.importedPrivate && { importedPrivate: true }), ...((opts.title || opts.description) && { filled: true }),
   }
   const slot = (blank.title || blank.description ? freeSlot : savedSlot)(drafts ?? {}, opts.team)
   const saved = drafts?.[slot]

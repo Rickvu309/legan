@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { DeviceStorage } from './device.ts'
+import { unsavedIn } from './leave.ts'
 import { removeMissing } from './removed.ts'
 
 const ME = 'acct_1'
@@ -90,4 +91,27 @@ test('a record the browser would not rewrite loses the text of others at the nex
   await removeMissing(storage, null, list)
   assert.deepEqual(words(), ['My message'])
   assert.equal(storage.getItem(GONE), null)
+})
+
+const FORM = { description: '', links: [], subs: [] }
+
+test('only text a person typed is kept after a removal, and drafts without a mark count as typed', async () => {
+  const mark = (filled: string, more = {}) => JSON.stringify({ sources: [], quote: null, filled, ...more })
+  const { storage, words } = device({ 'legan.drafts.acct_1~acct_9': {
+    composerDrafts: {
+      work: 'Legan’s words', 'work:extras:unsent': mark('Legan’s words'),
+      bot: 'Legan’s words, edited', 'bot:extras:unsent': mark('Legan’s words'),
+      'session:s': 'With a source', 'session:s:extras:unsent': mark('Older words', { sources: ['doc-1'] }),
+      'comment:i': 'Without a mark',
+    },
+    issueDrafts: { a: { ...FORM, title: 'From a comment', filled: true }, b: { ...FORM, title: 'Typed issue' } },
+  } })
+  await removeMissing(storage, null, list)
+  assert.deepEqual(words(), ['Legan’s words, edited', 'Typed issue', 'Without a mark'])
+})
+
+test('the question at logout names a marked draft once, as it names any other', () => {
+  const composerDrafts = { work: 'Legan’s words', 'work:extras:unsent': '{"sources":[],"quote":null,"filled":"Legan’s words"}' }
+  const asked = (drafts: Record<string, string>) => unsavedIn({ composerDrafts: drafts, askedChanges: [], pendingWork: {}, pendingReplies: {} }, { waiting: () => [] }, null, false)
+  assert.deepEqual(asked(composerDrafts), asked({ work: 'Legan’s words' }))
 })

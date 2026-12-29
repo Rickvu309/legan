@@ -11,7 +11,7 @@ import { agentIssue, canAssign } from '../access.ts'
 import { useSources } from '../Sources.tsx'
 import { WorkFiles } from '../workFiles.tsx'
 import { useKeptUploads } from '../keptUploads.ts'
-import { extrasOf, keepExtras, useKeptExtras } from '../keptExtras.ts'
+import { extrasOf, fromLegan, keepExtras, putDraft, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
 import { useReplySending } from '../replies.ts'
 import { runModel, touched } from '../runModel.ts'
@@ -320,7 +320,8 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   }
 
   const start = (prompt: string) => {
-    setText(prompt)
+    fromLegan(prompt)
+    putDraft('work', prompt)
     requestAnimationFrame(() => {
       const input = wrap.current?.querySelector<HTMLTextAreaElement>('.composer-input')
       input?.focus()

@@ -69,3 +69,14 @@ test('creating an issue clears its slot with just the files sent on that issue',
   finishForm('mkt', { clear: sent => calls.push(sent) }, ready)
   assert.deepEqual([getState().issueDrafts, calls], [{ 'mkt:2': blank }, [ready]])
 })
+
+test('an issue begun from a comment or as a copy is marked until its draft is gone, however much is edited', () => {
+  for (const own of [{ description: 'The lift is late' }, { title: 'Pay', description: 'By Friday' }]) {
+    const { form, slot } = open({}, own)
+    assert.equal(form.filled, true)
+    const { drafts, slot: kept } = keptForm({}, slot, { ...form, title: 'Mine', description: 'All mine' })
+    assert.equal(open(drafts).form.filled, true)
+    assert.equal('filled' in open(keptForm(drafts, kept, null).drafts).form, false)
+  }
+  assert.equal('filled' in blank, false)
+})

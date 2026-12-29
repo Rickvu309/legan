@@ -51,6 +51,7 @@ type IssueDraft = {
   team: string
   outside?: true
   importedPrivate?: true
+  filled?: true
   status: string
   priority: string
   assignee: string | null

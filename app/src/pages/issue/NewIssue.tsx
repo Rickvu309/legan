@@ -413,11 +413,11 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
   const teamList = teams.filter(availableTeam)
   const issueTemplates = (templates || []).filter(t => t.type === 'issue' && (!t.team || teamList.some(x => x.id === t.team)))
   const applyTemplate = (t: IssueTemplate) => {
-    const { team: was, project: held, title: named, description, tool } = d
-    if (hasInputs(tool)) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(o => ({ ...o, team: was, project: held, title: named, description, tool })) })
+    const { team: was, project: held, title: named, description, tool, filled } = d
+    if (hasInputs(tool)) toast('Inputs discarded', { action: 'Undo', onAction: () => setD(({ filled: _applied, ...o }) => ({ ...o, team: was, project: held, title: named, description, tool, ...(filled && { filled }) })) })
     setD(o => ({
       ...o, ...(t.team && t.team !== o.team && { team: t.team, project: null }),
-      title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '', tool: null,
+      title: t.subject.replace(/\{\{[^}]*\}\}/g, '').replace(/:\s*$/, '').trim(), description: t.body || '', tool: null, filled: true,
     }))
   }
   const templateGroups = [...teamList.filter(t => t === team), ...teamList.filter(t => t !== team), null].flatMap((g: Team | null): MenuItem[] => {

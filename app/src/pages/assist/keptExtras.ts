@@ -7,15 +7,15 @@ import { quotesIn, type QuotedFrom } from './followUpInput.ts'
 type DraftKey = Parameters<typeof saveDraft>[0]
 type Quote = NonNullable<NonNullable<AppState['agentPanel']>['quote']>
 
-type Extras = { sources: string[]; quote: Quote | null; quoted?: QuotedFrom[] | undefined }
+type Extras = { sources: string[]; quote: Quote | null; quoted?: QuotedFrom[] | undefined; filled?: string | undefined }
 type Saved = Extras & { placed?: string[] }
 
 export const extrasKey = (draft: DraftKey): DraftKey => `${draft}:extras:unsent`
 
 function read(saved: string): Saved {
   try {
-    const { sources, quote, quoted, placed } = JSON.parse(saved || '{}')
-    return { sources: Array.isArray(sources) ? sources.filter(id => typeof id === 'string') : [], quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null, ...(Array.isArray(quoted) && { quoted, placed: Array.isArray(placed) ? placed : [] }) }
+    const { sources, quote, quoted, placed, filled } = JSON.parse(saved || '{}')
+    return { sources: Array.isArray(sources) ? sources.filter(id => typeof id === 'string') : [], quote: typeof quote?.text === 'string' && typeof quote.label === 'string' ? quote : null, ...(Array.isArray(quoted) && { quoted, placed: Array.isArray(placed) ? placed : [] }), ...(typeof filled === 'string' && { filled }) }
   } catch {
     return { sources: [], quote: null }
   }
@@ -36,13 +36,31 @@ export function keepExtras(draft: DraftKey, next: Partial<Extras>): void {
   const { placed, ...held } = read(savedOf(extrasKey(draft)))
   const extras: Saved = { ...held, ...next }
   if (extras.quoted) extras.placed = next.quoted ? quotesIn(savedOf(draft)) : placed ?? []
-  const saved = extras.sources.length || extras.quote || extras.quoted?.length ? JSON.stringify(extras) : ''
+  if (extras.filled !== savedOf(draft)) delete extras.filled
+  const saved = extras.sources.length || extras.quote || extras.quoted?.length || extras.filled ? JSON.stringify(extras) : ''
   if (saved !== savedOf(extrasKey(draft))) saveDraft(extrasKey(draft), saved)
 }
 
 export function typeDraft(draft: DraftKey, text: string): void {
   saveDraft(draft, text)
-  if (!text.trim() && read(savedOf(extrasKey(draft))).quoted) keepExtras(draft, { quoted: undefined })
+  const { quoted, filled } = read(savedOf(extrasKey(draft)))
+  if (!text.trim() && quoted) keepExtras(draft, { quoted: undefined })
+  else if (filled) keepExtras(draft, {})
+}
+
+let given = ''
+
+export function fromLegan(words: string): void {
+  given = words.trim()
+}
+
+export const isFilled = (draft: DraftKey): boolean => !!savedOf(draft) && read(savedOf(extrasKey(draft))).filled === savedOf(draft)
+
+export function putDraft(draft: DraftKey, text: string, added?: string): void {
+  const joinsTyped = added !== undefined && !!savedOf(draft).trim() && !isFilled(draft)
+  const isLegans = !!given && (added ?? text).trim() === given && !joinsTyped
+  saveDraft(draft, text)
+  keepExtras(draft, { filled: isLegans ? text : undefined })
 }
 
 export function useKeptExtras(draft: DraftKey): Extras {

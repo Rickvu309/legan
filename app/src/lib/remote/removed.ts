@@ -8,15 +8,25 @@ const composer = /^(?:work|bot|(?:session|factory-chat|comment|reply):[^:]+|atte
 
 type Word = { slice: Slice; id: string; text: string }
 
+function isTyped(text: string, extras: unknown): boolean {
+  if (extras === undefined) return true
+  try {
+    const { filled, ...others } = JSON.parse(String(extras)) as { filled?: unknown }
+    return typeof filled === 'string' && filled !== text && Object.values(others).every(value => value === null || (Array.isArray(value) && !value.length))
+  } catch {
+    return false
+  }
+}
+
 function newWords({ composerDrafts = {}, issueDrafts = {} }: Stored): Word[] {
   const words: Word[] = []
   for (const [key, text] of Object.entries(composerDrafts)) {
     if (!composer.test(key) || typeof text !== 'string' || !text.trim()) continue
-    if (composerDrafts[key + ':sources'] || composerDrafts[key + ':extras:unsent']) continue
+    if (composerDrafts[key + ':sources'] || !isTyped(text, composerDrafts[key + ':extras:unsent'])) continue
     words.push({ slice: 'composerDrafts', id: key, text })
   }
   for (const [id, draft] of Object.entries(issueDrafts)) {
-    if (!isData(draft) || draft['tool'] || draft['outside'] || draft['importedPrivate']) continue
+    if (!isData(draft) || draft['tool'] || draft['outside'] || draft['importedPrivate'] || draft['filled']) continue
     const { title, description, subs } = draft
     if (typeof title !== 'string' || typeof description !== 'string' || !Array.isArray(subs)) continue
     const text = [title, description, ...subs.filter((s): s is string => typeof s === 'string')].filter(s => s.trim()).join('\n')

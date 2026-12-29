@@ -1,11 +1,11 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Composer, IconButton, Spinner, Stack } from '../../design-system/index.ts'
-import { useDraft } from '../../lib/drafts.ts'
 import { navigate } from '../../lib/router.ts'
 import type { AppState } from '../../lib/store.ts'
 import { LoadFailed } from './Bot.tsx'
 import { Conversation } from './Conversation.tsx'
 import type { Source } from './conversation.ts'
+import { useMessage } from './message.ts'
 import { useConversation, useNow } from './useConversation.ts'
 import './bot.css'
 
@@ -19,7 +19,7 @@ function putCursor(field: HTMLTextAreaElement, place: Place | null): void {
 
 function UntilLoaded({ place, leave }: { place: Place | null; leave: (place: Place, focused: boolean) => void }) {
   const foot = useRef<HTMLElement>(null)
-  const [draft, setDraft] = useDraft('bot')
+  const [draft, setDraft] = useMessage()
   useLayoutEffect(() => {
     const field = foot.current!.querySelector('textarea')!
     putCursor(field, place)
