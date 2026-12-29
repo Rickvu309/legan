@@ -1,6 +1,7 @@
 import type { DeviceStorage } from './device.ts'
 import { slugShaped } from '../address.ts'
 import type { SyncedKey } from '../../../../shared/index.ts'
+import { ORDER } from './keys.ts'
 
 type Place = { id: string; slug: string; name: string; role: 'Owner' | 'Admin' | 'Member'; own?: true; oldSlugs?: string[] }
 export type Places = { person: string; workspaces: Place[] }
@@ -20,6 +21,9 @@ export const OWN_KEYS: readonly SyncedKey[] = [
   'settings', 'favorites', 'sidebar', 'recents', 'issuesList', 'inboxView', 'searchView', 'projectsView', 'initiativesView',
   'viewsView', 'workView', 'documentView', 'factoryViews', 'agentModel', 'agentStarred', 'homeDocumentViews', 'drafts', 'inbox',
 ]
+
+export const staysHere = ({ collection, id }: { collection: string; id: string }, role: Place['role'] | undefined): boolean =>
+  role !== 'Owner' && collection === ORDER && id !== 'inbox'
 
 const lastKey = (person: string) => 'legan.workspace.last.' + person
 

@@ -55,6 +55,7 @@ export type ClientOptions = {
   base?: string
   defaults?: () => Data
   shownWithout?: Data
+  staysHere?: (change: { collection: string; id: string }) => boolean
   sleep?: (ms: number) => unknown
   random?: () => number
   log?: (event: string, fields: Data) => void
@@ -190,7 +191,7 @@ export function retryWait(online = onOnline) {
   }
 }
 
-export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), shownWithout = {}, sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
+export function createClient({ store, fetch, EventSource, base = '/api', defaults = () => ({}), shownWithout = {}, staysHere = () => false, sleep, random = Math.random, log = () => {}, snapshot = null, cache = null, draftOwner, shared = false, onShared, before = null, now = Date.now, every = everyInterval, visible = onVisible, online, later = laterTimer }: ClientOptions) {
   const server = new Map<string, ServerRecord>()
   const pending: PendingEntry[] = []
   const pendingByRk = new Map<string, PendingEntry[]>()
@@ -880,6 +881,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       shadow[key] = state[key]
       try {
         for (const raw of changes(key, seen, state[key])) {
+          if (staysHere(raw)) continue
           const { change, fields, base } = hold(key, raw)
           if (fields) {
             const k = rk(raw.collection, raw.id)
