@@ -2604,7 +2604,7 @@ test('a run queued while Legan was current says the computer is too old once a l
   assert.equal((await s.runs.get(accountId, run.id))?.queuedReason, 'Legan on “Quan laptop” is too old. It updates itself when it is idle, and the work begins.')
 })
 
-const ON_WINDOWS = (computer: string) => `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.`
+const ON_WINDOWS = (next: string) => `“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.`
 
 test('a document or chat waits on a Windows computer and says why, until its workspace is one that may try Windows', async () => {
   const s = await setup()
@@ -2612,9 +2612,9 @@ test('a document or chat waits on a Windows computer and says why, until its wor
   const { token, machineId } = await s.pair(accountId, 'Quan PC', 'Windows 11 Pro')
   await s.poll(token)
   const chosen = await s.start(accountId, { machineId })
-  assert.deepEqual([chosen.queuedCause, chosen.queuedReason], ['chosen_not_ready', ON_WINDOWS('“Quan PC”')])
+  assert.deepEqual([chosen.queuedCause, chosen.queuedReason], ['chosen_not_ready', ON_WINDOWS('Choose a Mac or a Linux computer, then send this again')])
   const any = await s.start(accountId, { documentId: 'doc-1' })
-  assert.deepEqual([any.queuedCause, any.queuedReason], ['chosen_not_ready', ON_WINDOWS('“Quan PC”')])
+  assert.deepEqual([any.queuedCause, any.queuedReason], ['chosen_not_ready', ON_WINDOWS('Use the same account on a Mac or a Linux computer, and the work begins')])
   assert.deepEqual(await s.poll(token), [])
   const other = newAccount()
   s.platform.mayTryWindows(other)

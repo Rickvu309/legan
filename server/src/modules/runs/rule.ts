@@ -2,7 +2,7 @@ import type { AgentAbility, AgentId, ComputerReason, HubBecause, SourceComputer,
 import { can, isAgent } from '../../platform/agents/agentList.ts'
 import { isHubKey } from '../machines/index.ts'
 
-export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null }
+export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; hubBecause?: HubBecause }
 
 export type RuleFacts = { places: readonly SourcePlace[]; computers: readonly SourceComputer[]; home: string | null; starter: string }
 
@@ -176,7 +176,7 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     reason = ask.byHand ? 'sent_by_hand' : 'picked'
   } else if (earlier && (!needs || can(earlier.agent, needs))) {
     const only = ask.machine ?? null
-    bound = { agent: earlier.agent, source: earlier.source, only, prefer: earlier.machine, repository, lent: only !== null && earlier.source !== null && !isHubKey(earlier.source) && !facts.places.some(p => (p.custom || p.machine === only) && holds(p, earlier.source ?? '')) }
+    bound = { agent: earlier.agent, source: earlier.source, only, prefer: earlier.machine, repository, lent: only !== null && earlier.source !== null && !isHubKey(earlier.source) && !facts.places.some(p => (p.custom || p.machine === only) && holds(p, earlier.source ?? '')), ...(earlier.hubBecause && isHubKey(earlier.source) && { hubBecause: earlier.hubBecause }) }
     model = earlier.model
     reason = 'continues'
   } else {

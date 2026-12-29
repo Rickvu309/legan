@@ -71,6 +71,22 @@ test('nothing uses a source that costs money unless a person chose it', async ()
   assert.deepEqual(await alone.jobs(lab, [KEY], { accounts: [], agents: OUT }), [])
 })
 
+test('work on an address of a Windows computer says to choose another AI, because the same address on a Mac never takes it', async () => {
+  const s = await start()
+  const pc = await s.computer('Quan PC', undefined, 'Windows 11 Pro')
+  await s.report(pc, [KEY])
+  const { source } = await s.only()
+  const waiting = [await s.start({ pick: { source } }), await s.start({ pick: { source, machine: pc.machineId } })]
+  for (const run of waiting) assert.equal(run.queuedReason, '“Quan PC” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send this again.')
+  const desk = await s.computer('Desk')
+  await s.report(desk, [KEY])
+  assert.deepEqual(await s.jobs(desk, [KEY]), [])
+  await s.settled()
+  for (const { id } of waiting) assert.equal((await s.run(id)).state, 'queued')
+  const again = await s.start({ pick: { source: SIGN_IN, machine: desk.machineId } })
+  assert.deepEqual((await s.jobs(desk, [KEY])).map(run => run.id), [again.id])
+})
+
 test('choosing only a program never starts work on a source that costs money, and stays on one that the conversation uses', async () => {
   const s = await start()
   const desk = await s.pair(s.person.accountId, 'Desk')
