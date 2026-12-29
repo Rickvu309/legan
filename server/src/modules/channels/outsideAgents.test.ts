@@ -25,7 +25,7 @@ for (const [agent, names, step] of [
   const { outsideText } = AGENTS.grok.can
   t.after(() => Object.assign(AGENTS.grok.can, { outsideText }))
   Object.assign(AGENTS.grok.can, { outsideText: agent === 'grok' })
-  const s = await setup(t, { router: false })
+  const s = await setup(t, { router: false, grokBuild: 'open' })
   const { accountId } = await signIn(s, 'an@khachhang.vn')
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent, models: {} } }])
   const computer = await runner(s, accountId, [])
@@ -41,7 +41,7 @@ for (const agent of OTHERS) for (const router of [false, true]) {
   const name = nameOf(agent)
   const way = router ? 'with the choice of accounts' : 'without the choice of accounts'
   test(`a mail goes to Claude Code and its model when ${name} is the default agent, ${way}`, async t => {
-    const s = await setup(t, { router })
+    const s = await setup(t, { router, grokBuild: 'open' })
     const { accountId } = await signIn(s, 'an@khachhang.vn')
     await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent, models: { [agent]: 'own-model', claude: 'claude-opus-5-6' } } }])
     const run = await mailed(s, accountId)
@@ -52,7 +52,7 @@ for (const agent of OTHERS) for (const router of [false, true]) {
     const { can: abilities } = AGENTS[agent]
     t.after(() => Object.assign(abilities, { outsideText: false }))
     Object.assign(abilities, { outsideText: true })
-    const s = await setup(t, { router })
+    const s = await setup(t, { router, grokBuild: 'open' })
     const { accountId } = await signIn(s, 'an@khachhang.vn')
     await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent, models: { [agent]: 'own-model', claude: 'claude-opus-5-6' } } }])
     const run = await mailed(s, accountId)
@@ -60,7 +60,7 @@ for (const agent of OTHERS) for (const router of [false, true]) {
   })
 
   test(`a mail waits for Claude Code where only ${name} is ready, ${way}`, async t => {
-    const s = await setup(t, { router })
+    const s = await setup(t, { router, grokBuild: 'open' })
     const { accountId } = await signIn(s, 'an@khachhang.vn')
     await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent, models: {} } }])
     const computer = await runner(s, accountId, [{ id: agent, name, version: AGENTS[agent].oldest, model: 'own-model' }])

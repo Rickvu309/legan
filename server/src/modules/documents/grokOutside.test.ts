@@ -12,7 +12,7 @@ before(() => { Object.assign(AGENTS.grok.can, { outsideText: true }) })
 after(() => { Object.assign(AGENTS.grok.can, { outsideText }) })
 
 async function begin(agent: (typeof EACH)[number][1]) {
-  const s = await setup()
+  const s = await setup({ grokBuild: 'open' })
   const browser = await testSignIn(s.app, s.platform)
   const { accountId } = browser
   const token = await s.pair(accountId)

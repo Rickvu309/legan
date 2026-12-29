@@ -10,7 +10,7 @@ after(() => { Object.assign(AGENTS.grok.can, { outsideText }) })
 
 for (const [name, agent] of EACH) for (const router of [true, false]) {
   test(`${name}, ${router ? 'router on' : 'ROUTER=off'}: when ${name} is the default agent, a mail becomes its work, with the model set for it and without the web`, async t => {
-    const s = await setup(t, { router })
+    const s = await setup(t, { router, grokBuild: 'open' })
     const { accountId } = await signIn(s, 'an@khachhang.vn')
     const { token } = await runner(s, accountId)
     const { name: label, oldest, modesFrom, planSignIn } = AGENTS[agent]
@@ -31,3 +31,19 @@ for (const [name, agent] of EACH) for (const router of [true, false]) {
     assert.deepEqual([run?.mode, run?.web], ['outside', false])
   })
 }
+
+test('mail for a closed default agent keeps the message in its issue and gives the reason once', async t => {
+  const s = await setup(t, { router: false, grokBuild: 'open' })
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
+  const [saved] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'set', collection: 'settings', id: 'computer', op: 'put', data: { agent: 'grok', models: { grok: 'model-of-choice' } } }])
+  assert.equal(saved?.status, 'applied')
+  s.platform.config.openAgents = async () => agent => agent !== 'grok'
+  s.platform.mail.sent.length = 0
+  const start = t.mock.method(s.runs, 'start')
+  assert.equal((await sendEmail(s, fixture('1-new-request.eml'))).status, 202)
+  while (await s.handle.processNext()) {}
+  await s.platform.outbox.drain()
+  assert.deepEqual(start.mock.calls.map(call => call.arguments[1].whenHeld), [{ agent: 'grok', model: 'model-of-choice' }])
+  assert.deepEqual(await s.records.list(accountId, 'agentRuns'), [])
+  assert.deepEqual(s.platform.mail.sent.map(mail => mail.text), ['The agent chosen for this work isn’t open to you now. Open the issue in Legan and go on there with another agent. Your message is kept in the issue. For new issues, you can also choose another default agent.'])
+})

@@ -82,23 +82,25 @@ test('Telegram with no computer: one message says it is saved and starts by itse
   assert.deepEqual(texts(s).slice(1), ['Báo cáo xong.'])
 })
 
-for (const router of [true, false]) test(`a private chat offers the ready agent just as the page does, ${router ? 'with' : 'without'} the choice of accounts`, async t => {
-  const s = await setup(t, { router })
+for (const agent of ['codex', 'grok'] as const) for (const router of [true, false]) test(`a private chat offers ${AGENTS[agent].name} just as the page does, ${router ? 'with' : 'without'} the choice of accounts`, async t => {
+  const { name, oldest, planSignIn, byChoice } = AGENTS[agent]
+  t.after(() => Object.assign(AGENTS[agent], { byChoice }))
+  Object.assign(AGENTS[agent], { byChoice: true })
+  const s = await setup(t, { router, grokBuild: 'open' })
   const accountId = await account(s)
   await telegram(s, accountId)
   const { token } = await runner(s, accountId)
-  const { name, oldest, runsFrom, planSignIn } = AGENTS.grok
-  const agents = [{ id: 'grok', name, version: oldest, model: null }]
-  const accounts = [{ agent: 'grok', method: planSignIn.method, fingerprint: 'b'.repeat(64), mark: null, plan: null, label: null, address: null, expiresAt: null }]
+  const agents = [{ id: agent, name, version: oldest, model: null }]
+  const accounts = [{ agent, method: planSignIn.method, fingerprint: 'b'.repeat(64), mark: null, plan: null, label: null, address: null, expiresAt: null }]
   const reported = await s.app.request('/api/runner/poll', {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ agents, accounts, running: [], version: runsFrom }),
+    body: JSON.stringify({ agents, accounts, running: [], version: AGENTS.grok.runsFrom }),
   })
   assert.equal(reported.status, 200)
   await deliver(s, privateMessage(an, { text: 'Soạn thư mời họp' }))
   const run = await onlyRun(s, accountId)
   const next = router ? 'run it again' : 'send a new message'
-  const offer = `Grok Build is ready on “CI laptop”. Choose it as your default agent, then stop this work and ${next}.`
+  const offer = `${name} is ready on “CI laptop”. Choose it as your default agent, then stop this work and ${next}.`
   assert.equal(run.queuedReason, offer)
   assert.deepEqual(texts(s), [`Got it. This is a new issue, ISS-1 (Soạn thư mời họp). ${offer}`])
 })

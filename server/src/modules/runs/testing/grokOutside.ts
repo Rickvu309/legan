@@ -22,7 +22,7 @@ export const blocksOf = (prompt: string) => [...prompt.matchAll(BLOCKS)].map(fou
 export const withoutBlocks = (prompt: string) => prompt.replace(BLOCKS, '')
 
 export async function outsideBench(agent: AgentId, router = true) {
-  const s = await bench({ router })
+  const s = await bench({ router, grokBuild: 'open' })
   const desk = await s.computer('Desk')
   const beat = async (on: Paired = desk, running: string[] = [], more: object = {}): Promise<RunSpec[]> =>
     (await s.poll(on, BOTH_ACCOUNTS, running, WITH_GROK, { version: VERSION, ...more })).flatMap(command => (command.type === 'run' ? [command.run] : []))
