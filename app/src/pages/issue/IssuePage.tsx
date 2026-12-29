@@ -27,7 +27,7 @@ import { Markdown } from '../assist/kit/Markdown.tsx'
 import { canAgentRead } from '../../lib/issueFields.ts'
 import { feedTime, placeByTime } from '../../lib/feed.ts'
 import { sourceOf } from '../../lib/triage.ts'
-import { api } from '../../lib/remote/index.ts'
+import { api, remote } from '../../lib/remote/index.ts'
 import { useKeptUploads } from '../../lib/uploads/keptUploads.ts'
 import { useUploads } from '../../lib/uploads/uploads.ts'
 import { AgentButton } from '../../shell/AgentButton.tsx'
@@ -35,6 +35,7 @@ import { OfficeInputs, toolItems, useOffice } from './OfficeInputs.tsx'
 import { parseTool, type ToolFile } from './office.ts'
 import './icons.ts'
 import './issue.css'
+import { whenAttached } from './attached.ts'
 import { deleteIssues, StatusMenu, PriorityMenu, AssigneeMenu, LabelsMenu, ProjectMenu, DueDateMenu } from './menus.tsx'
 import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
@@ -216,7 +217,12 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const attachRef = useRef<HTMLInputElement>(null)
   const descUploads = useUploads({ onReady: f => {
     patch('issues', id, x => ({ files: [...(x.files || []), { fileId: f.fileId, name: f.name, size: f.size, text: f.text, lineCount: f.lineCount, truncated: f.truncated, ...(f.damaged && { damaged: f.damaged }) }] }))
-    logActivity(id, `attached ${f.name}`)
+    const client = remote()
+    if (!client) return logActivity(id, `attached ${f.name}`)
+    void whenAttached(client, id, f.fileId).then(end => {
+      if (end === 'taken') logActivity(id, `attached ${f.name}`)
+      if (end === 'refused') toast(`${f.name} wasn’t added to this issue.`, { tone: 'error' })
+    })
   } })
   const removeFile = (file: IssueFile) => {
     const at = (issue.files || []).findIndex(f => f.fileId === file.fileId)
