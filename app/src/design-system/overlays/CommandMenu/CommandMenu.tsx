@@ -104,6 +104,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const active = chosen ? placeOf(keys, chosen) : start
   const byKey = !!chosen?.byKey
   const last = !page && !flat.length && q.trim() ? fallback?.(q.trim()) : undefined
+  const none = !flat.length && !last
 
   useEffect(() => {
     const list = listRef.current
@@ -187,10 +188,10 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       )}
       <Input bare ref={input} className="cmdm-input" value={q} onChange={e => search(e.target.value)}
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
-        role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
+        role="combobox" aria-expanded={!none} aria-controls={none ? undefined : `${id}-list`} aria-autocomplete="list"
         aria-activedescendant={flat[active] || (last && !chosen) ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
       {toolbar}
-      <div ref={listRef} id={`${id}-list`} className="cmdm-list" role="listbox" aria-label="Commands">
+      {!none && <div ref={listRef} id={`${id}-list`} className="cmdm-list" role="listbox" aria-label="Commands">
         {windowed ? (
           <VirtualList role="group" className="cmdm-group" items={flat} itemKey={itemKey}
             activeKey={flat[active] && itemKey(flat[active])} renderItem={option} />
@@ -207,7 +208,9 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
             {last.hint && <CutText className="cmdm-label cmdm-hint">{last.hint}</CutText>}
           </div>
         )}
-        {flat.length === 0 && !last && <div className="cmdm-empty" role="status"><span className="cmdm-icon"><Icon name="search" /></span>{page?.children?.length === 0 ? page.empty ?? emptyText : emptyText}</div>}
+      </div>}
+      <div className="cmdm-none" role="status">
+        {none && <div className="cmdm-empty"><span className="cmdm-icon"><Icon name="search" /></span>{page?.children?.length === 0 ? page.empty ?? emptyText : emptyText}</div>}
       </div>
     </div>
   )
