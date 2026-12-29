@@ -617,7 +617,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         return result.rows.length === 1
       })
     },
-    agentClosed: agent => ({ reason: 'agent_not_open', text: `${nameOf(agent)} isn’t open to you in this workspace yet. Choose another agent.` }),
+    agentClosed: agent => ({ reason: 'agent_not_open', text: `${nameOf(agent)} isn’t open to you yet. Choose another agent.` }),
     onWorkspaceCreated: fill => void fills.push(fill),
     async accountIds({ after = null, limit }) {
       const { rows } = await db.query<{ id: AccountId }>('select account_id as id from identity_workspaces where $1::text is null or account_id > $1 order by account_id limit $2', [after, limit])

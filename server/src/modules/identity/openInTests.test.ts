@@ -32,5 +32,5 @@ test('a test platform keeps Grok Build closed, and opens it to everybody when th
 
 test('an agent that is closed to a person is refused with its name and with what to do instead', async t => {
   const { accounts } = await started(t)
-  assert.deepEqual(accounts.agentClosed('grok'), { reason: 'agent_not_open', text: 'Grok Build isn’t open to you in this workspace yet. Choose another agent.' })
+  assert.deepEqual(accounts.agentClosed('grok'), { reason: 'agent_not_open', text: 'Grok Build isn’t open to you yet. Choose another agent.' })
 })

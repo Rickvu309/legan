@@ -4,7 +4,7 @@ import type { MutationResult } from '../workspace/index.ts'
 import { bench } from './testing/router.ts'
 
 const PAGE = { 'x-legan-agents': 'claude,codex,grok' }
-const TEXT = 'Grok Build isn’t open to you in this workspace yet. Choose another agent.'
+const TEXT = 'Grok Build isn’t open to you yet. Choose another agent.'
 const USUAL = { agent: 'claude', source: null, model: null }
 const GROK = { agent: 'grok', source: null, model: null }
 
