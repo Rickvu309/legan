@@ -93,7 +93,8 @@ function intact({ dir, files }) {
 }
 
 async function stage(home, origin, manifest, nodeVersion) {
-  if (manifest.node?.version !== nodeVersion) return { state: 'needs-installer', version: manifest.version }
+  const needed = manifest.node?.version
+  if (needed !== nodeVersion) return { state: isVersion(needed) && newer(needed, nodeVersion) ? 'needs-installer' : 'other-node', version: manifest.version }
   const files = Array.isArray(manifest.files) ? manifest.files : []
   if (!files.length || !files.every(f => FILE.test(f?.path ?? '') && /^[0-9a-f]{64}$/.test(f?.sha256 ?? ''))) throw new Error('The runner manifest lists files Legan does not expect.')
   const root = join(home.home, 'runner')
@@ -257,6 +258,9 @@ export function createUpdater({
       } else if (result.state === 'needs-installer' && newer(result.version, known)) {
         known = result.version
         log(`Legan runner ${result.version} is out and needs a newer Node.js. To update, run the command on this computer’s page in Legan (Router).`)
+      } else if (result.state === 'other-node' && newer(result.version, known)) {
+        known = result.version
+        log(`Legan runner ${result.version} is out, but Legan can’t tell whether it works with the Node.js on this computer. Version ${version} goes on, and Legan checks again later. There’s nothing you need to do.`)
       }
     } catch (error) {
       if (pinned) return log('This computer couldn’t check for a runner update. Legan will try again later.')

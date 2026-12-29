@@ -347,7 +347,7 @@ test('a version that needs a newer runtime is reported once and its hint asks fo
   const { dir, updater, checks, morePolls, begin, time, lines } = await hinted(t, { newest: '9.0.0' })
   const file = join(dir, 'dist/runner/manifest.json')
   const manifest = JSON.parse(readFileSync(file, 'utf8'))
-  writeFileSync(file, JSON.stringify({ ...manifest, node: { ...manifest.node, version: '1.2.3' } }))
+  writeFileSync(file, JSON.stringify({ ...manifest, node: { ...manifest.node, version: '9999.0.0' } }))
   begin()
   await eventually(() => lines.length === 1, 'the line about the runtime')
   assert.match(lines[0], /9\.0\.0 is out and needs a newer Node\.js/)
@@ -359,6 +359,21 @@ test('a version that needs a newer runtime is reported once and its hint asks fo
   await eventually(() => checks() === 2, 'the check for the version after it')
 })
 
+for (const [names, node] of [['an older Node.js', { version: '1.2.3' }], ['no Node.js', undefined], ['a Node.js version Legan can’t read', { version: 'latest' }]]) test(`a version that names ${names} asks for no command, is logged once, and a later check takes the next good version`, async t => {
+  const { dir, home, updater, publish, checks, current, lines } = await hinted(t, { firstMs: 0, everyMs: 50 })
+  const file = join(dir, 'dist/runner/manifest.json')
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), node }))
+  updater.watch({ busy: () => [], close() {} })
+  await eventually(() => checks() > 3, 'later checks of the same version')
+  assert.equal(updater.notTaken(), null)
+  assert.deepEqual(lines, ['Legan runner 9.0.0 is out, but Legan can’t tell whether it works with the Node.js on this computer. Version 0.0.1 goes on, and Legan checks again later. There’s nothing you need to do.'])
+  assert.equal(existsSync(join(home.home, 'runner/9.0.0')), false)
+  assert.equal(current(), '0.0.1')
+  publish('9.0.1')
+  await eventually(() => updater.switched(), 'a later check to take the next version')
+  assert.equal(current(), '9.0.1')
+})
+
 test('a version that needs a newer runtime is told until a check finds none, also after a failed check and beside a version that did not start', async t => {
   const { dir, home, again } = await hinted(t)
   const file = join(dir, 'dist/runner/manifest.json')
@@ -368,7 +383,7 @@ test('a version that needs a newer runtime is told until a check finds none, als
   const unstarted = { version: '8.0.0', why: 'not_started' }
   const updater = again()
   assert.deepEqual(updater.notTaken(), unstarted)
-  publishes({ node: { ...manifest.node, version: '1.2.3' } })
+  publishes({ node: { ...manifest.node, version: '9999.0.0' } })
   assert.equal(await updater.takeNow(), false)
   assert.deepEqual(updater.notTaken(), { version: '9.0.0', why: 'needs_command' })
   assert.deepEqual(again().notTaken(), unstarted)
