@@ -41,6 +41,8 @@ function computer(t, { system = 'Linux', uid = 1000, manager = true, linger = 'n
   tool('getconf', 'echo "glibc 2.39"')
   tool('sysctl', 'exit 1')
   tool('id', `case "$1" in -un) echo ada ;; *) echo ${uid} ;; esac`)
+  tool('ps', `case "$*" in '-ww -U ${uid} '*) set -- -ww -U "$UID" "\${@:4}" ;; esac
+exec /usr/bin/env PATH=/usr/bin:/bin ps "$@"`)
   for (const name of ['sudo', 'su', 'useradd', 'adduser', 'launchctl']) tool(name, `echo "${name} $*" >>'${calls}'; exit 1`)
   tool('systemctl', manager ? 'exit 0' : 'exit 1')
   tool('loginctl', `echo "loginctl $*" >>'${calls}'
@@ -60,7 +62,7 @@ esac`)
   }
   const functions = (body, env = {}) => start(['-c', `${SOURCE}${body}`], [], env)
   const installed = (args, env = {}) => start([join(env.LEGAN_HOME ?? legan, 'bin/legan-setup')], args, env)
-  return { dir, home, main, functions, installed, command, legan, calls: () => readFileSync(calls, 'utf8'), linger: value => writeFileSync(state, value), state: () => readFileSync(state, 'utf8') }
+  return { dir, home, tools, main, functions, installed, command, legan, calls: () => readFileSync(calls, 'utf8'), linger: value => writeFileSync(state, value), state: () => readFileSync(state, 'utf8') }
 }
 
 test('the tests here only read an installer that does not start by itself', () => {
@@ -290,6 +292,20 @@ for (const [route, uninstall] of Object.entries(ROUTES)) for (const where of ['.
   same(folder, OTHERS)
   assert.equal(output.split('\n').filter(line => line === `Everything else in ${folder} is left as it is.`).length, 1, output)
   assert.deepEqual(filesIn(join(here.dir, 'far')), ['a.txt'])
+})
+
+test('an uninstall in these tests sees the programs of whoever runs them, and waits only while a program of Legan goes on', POSIX, async t => {
+  const here = computer(t, { uid: 2 ** 30 })
+  const waits = () => {
+    const { status, stdout } = spawnSync('bash', ['-c', `${onlyFunctions(['legan_still_works', 'legan_work_ended'])}\nsleep() { echo wait; }\nlegan_work_ended`], { encoding: 'utf8', env: { PATH: `${here.tools}:/usr/bin:/bin`, HOME: here.home, LEGAN_HOME: here.legan } })
+    return [status, stdout.split('wait').length - 1]
+  }
+  assert.deepEqual(waits(), [0, 0])
+  const work = await running(t, join(realpathSync(here.legan), 'runner/0.2.0/keeper.mjs'), [])
+  assert.deepEqual(waits(), [1, 40])
+  work.kill('SIGKILL')
+  await once(work, 'exit')
+  assert.deepEqual(waits(), [0, 0])
 })
 
 test('an uninstall takes a folder that is written with a slash at its end', CI_ONLY, t => {
