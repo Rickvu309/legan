@@ -43,9 +43,8 @@
 .as-md :is(th, td) { padding: var(--space-1-5) var(--space-3); border: 1px solid var(--hairline); text-align: left; vertical-align: top; }
 .as-md th { font-weight: var(--weight-medium); color: var(--heading); background: var(--row-highlight); }
 .as-md a { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
-.as-md li.as-md-task { list-style: none; display: flex; align-items: baseline; column-gap: var(--space-1-5); margin-left: calc(-1 * var(--space-5)); flex-wrap: wrap; }
-.as-md li.as-md-task > .checkbox { flex: none; width: 14px; height: 14px; align-self: center; }
-.as-md li.as-md-task > .as-md-sub { flex-basis: 100%; margin-left: var(--space-5); }
+.as-md li.as-md-task { position: relative; list-style: none; }
+.as-md li.as-md-task > .checkbox { position: absolute; top: calc((1lh - 14px) / 2); left: calc(-1 * var(--space-5)); width: 14px; height: 14px; }
 .as-md li > .as-md-sub { margin: var(--space-1) 0 0; }
 .as-md :is(th, td) { overflow-wrap: normal; min-width: 64px; }
 :is(.as-record, .as-md .as-record) { display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%; padding: 0 var(--space-1); border-radius: var(--r-item); background: var(--row-highlight); color: var(--heading); text-decoration: none; vertical-align: bottom; }
