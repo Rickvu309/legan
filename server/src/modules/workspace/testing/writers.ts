@@ -7,7 +7,7 @@ import { membersFor } from '../../identity/testing/members.ts'
 import { workspace, type Mutation, type MutationResult } from '../index.ts'
 
 type Data = Record<string, unknown>
-type Sent = Partial<Pick<Mutation, 'mutationId' | 'baseRev' | 'from'>>
+type Sent = Partial<Pick<Mutation, 'mutationId' | 'baseRev' | 'from' | 'fromLong'>>
 type Change = readonly [op: Mutation['op'], collection: string, id: string, data?: Data, more?: Sent]
 
 export const ADMIN_ADDRESS = 'admin@studio.test'

@@ -1,12 +1,14 @@
+import { isDeepStrictEqual } from 'node:util'
 import type { AccountId, Tx } from '../../platform/index.ts'
 import type { Rule } from './documentWrites.ts'
 import type { Mutation, Reader } from './index.ts'
 import { recordTooLarge } from './limits.ts'
 import { projectFiles } from './policy.ts'
-import { gateIn } from './visible.ts'
+import type { gateIn } from './visible.ts'
 
 type Data = Readonly<Record<string, unknown>>
-type Membership = NonNullable<Awaited<ReturnType<Parameters<typeof gateIn>[2]>>>
+type Gate = Awaited<ReturnType<typeof gateIn>>
+type Pending = Parameters<Rule>[1]['pending']
 type Held = ReadonlyMap<string, Data>
 
 const NONE: ReadonlySet<string> = new Set()
@@ -60,30 +62,48 @@ async function readLastTexts(tx: Tx, workspace: AccountId, project: string, file
   return rows.map(row => row.item)
 }
 
-export function projectWritesIn(tx: Tx, reader: Reader, membership: Membership): Rule {
-  const shownOf = async (id: string, data: Data, rev: number) => {
-    const gate = await gateIn(tx, reader, async () => membership)
-    return (await gate?.filter([{ collection: 'projects', id, data, rev, deleted: false }]))?.[0]?.record.data
+const plain = (files: unknown) => (Array.isArray(files) ? files.map((item: unknown) => (isData(item) ? Object.fromEntries(Object.entries(item).filter(([, value]) => value !== null && value !== undefined)) : item)) : files)
+const same = (a: unknown, b: unknown) => isDeepStrictEqual(plain(a) ?? null, plain(b) ?? null)
+const omitFiles = ({ files: _files, ...rest }: Data): Data => rest
+
+export function projectFilesIn(tx: Tx, reader: Reader, gate: () => Promise<Gate>) {
+  const shownTo = (id: string, stored: Data, rev: number) => async (files: unknown): Promise<unknown> => {
+    if (!Array.isArray(files)) return files
+    const [shown] = await (await gate())?.filter([{ collection: 'projects', id, data: { ...stored, files }, rev, deleted: false }]) ?? []
+    return (shown?.record.data ?? projectFiles({ files }, NONE))['files']
   }
-  const lastTexts = async (id: string, back: readonly Data[], pending: Parameters<Rule>[1]['pending']): Promise<Data[]> => {
+  const lastTexts = async (id: string, back: readonly Data[], pending: Pending): Promise<Data[]> => {
     const asked = new Set(back.map(fileOf))
     const recent = new Map(pending.flatMap(({ data }) => itemsOf(data).filter(hasText).filter(item => asked.has(fileOf(item))).map(item => [fileOf(item), item])))
     const older = back.filter(item => !recent.has(fileOf(item)))
     return [...recent.values(), ...(older.length ? await readLastTexts(tx, reader.workspace, id, older) : [])]
   }
-  return async (m, { row, last, pending }) => {
-    const stored = row?.deleted ? await last() : row?.data
-    if (!row || !stored || !isData(m.data)) return { m }
-    const { from } = m
-    const kept = withHeld(m.data, heldBack(stored, projectFiles(stored, NONE)))
-    const back = comingBack(kept, stored)
-    const texts = back.length ? { files: await lastTexts(m.id, back, pending) } : null
-    const whole = texts && withHeld(kept, heldBack(texts, projectFiles(texts, NONE)))
-    const fits = whole && !recordTooLarge(m.op === 'patch' ? { ...stored, ...whole } : whole, row.data)
-    return { m: {
-      ...m,
-      data: fits ? whole : kept,
-      ...(isData(from) && { from: withHeld(from, heldBack(stored, await shownOf(m.id, stored, row.rev))) }),
-    } as Mutation }
+  return {
+    async seen(id: string, stored: Data, rev: number): Promise<Data> {
+      return 'files' in stored ? { ...stored, files: await shownTo(id, stored, rev)(stored['files']) } : stored
+    },
+    async kept(m: Mutation, data: Data, stored: Data, row: { data: Data | null; rev: number }, pending: Pending): Promise<{ m: Mutation } | { conflict: true }> {
+      const { from, fromLong } = m
+      const shown = shownTo(m.id, stored, row.rev)
+      const isLong = isData(fromLong) && 'files' in fromLong
+      const hasStart = !!row.data && (isLong || (isData(from) && 'files' in from))
+      const sent = await shown(data['files'])
+      const isPlain = same(data['files'], sent)
+      const start = hasStart && !isLong ? await shown(from?.['files']) : undefined
+      const isUnchanged = hasStart && !isLong && isPlain && same(sent, start)
+      if (hasStart && (m.op === 'put' || 'files' in data) && !isUnchanged) {
+        const now = await shown(stored['files'])
+        if ((isLong || !same(start, now)) && !(isPlain && same(sent, now))) return { conflict: true }
+      }
+      const change = { ...m, data, ...(isData(from) && { from: omitFiles(from) }), ...(isData(fromLong) && { fromLong: omitFiles(fromLong) }) } as Mutation
+      if (!('files' in data)) return { m: change }
+      if (isUnchanged) return { m: { ...change, data: { ...data, files: stored['files'] } } as Mutation }
+      const kept = withHeld(data, heldBack(stored, projectFiles(stored, NONE)))
+      const back = m.baseRev === undefined || m.baseRev === row.rev ? comingBack(kept, stored) : []
+      const texts = back.length ? { files: await lastTexts(m.id, back, pending) } : null
+      const whole = texts && withHeld(kept, heldBack(texts, projectFiles(texts, NONE)))
+      const fits = whole && !recordTooLarge(m.op === 'patch' ? { ...stored, ...whole } : whole, row.data)
+      return { m: { ...change, data: fits ? whole : kept } as Mutation }
+    },
   }
 }

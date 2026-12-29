@@ -1,0 +1,319 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { AccountId, Module } from '../../platform/index.ts'
+import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
+import { workspace, type MutationResult, type WorkspaceHandle } from './index.ts'
+import { syncRead } from './read.ts'
+
+const VALUES = 'storeValues'
+const FAVORITES = [VALUES, 'favorites'] as const
+const SETTINGS = [VALUES, 'settings'] as const
+const OWN: readonly (readonly [collection: string, id: string])[] = [
+  ...['settings', 'favorites', 'sidebar', 'recents', 'issuesList', 'inboxView', 'searchView', 'projectsView', 'initiativesView', 'viewsView', 'workView', 'documentView', 'factoryViews', 'agentModel', 'agentStarred'].map(id => [VALUES, id] as const),
+  ['homeDocumentViews', 'home'],
+  ['drafts', 'launch'],
+]
+
+type Data = Record<string, unknown>
+type Person = { name: string; id: AccountId; headers: Record<string, string> }
+type Sent = { mutationId: string; op: 'put' | 'patch' | 'delete'; collection: string; id: string; data?: Data; baseRev?: number }
+type Row = { collection: string; id: string; data: Data | null }
+
+const storedId = (id: string, { id: person }: Person) => `${id}\u001f${person}`
+const valueOf = ({ name }: Person, id: string) => ({ value: { preferences: { chosen: `${name} ${id}` } } })
+const listsOf = (who: Person): Row[] => OWN.map(([collection, id]) => ({ collection, id, data: valueOf(who, id) }))
+const inOrder = (rows: readonly Row[]) => rows.map(({ collection, id, data }) => JSON.stringify([collection, id, data])).toSorted()
+
+async function setup(t: TestContext) {
+  const workspaceOf = new Map<AccountId, AccountId>()
+  const home = (person: AccountId) => workspaceOf.get(person) ?? person
+  const held: { records?: WorkspaceHandle } = {}
+  const joined: Module = {
+    name: 'joined',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      held.records = use(workspace)
+      const handle = use(identity)
+      const { requireAccount, requireReader } = handle
+      handle.requireAccount = async c => home(await requireAccount(c))
+      handle.requireReader = async c => {
+        const { person } = await requireReader(c)
+        return { workspace: home(person), person }
+      }
+      return {}
+    },
+  }
+  const { app, platform } = await testApp([identity, workspace, joined])
+  t.after(() => platform.close())
+  const { db } = platform
+  const records = held.records!
+  const people = identity.start(platform, () => { throw new Error('Unexpected dependency') })
+  const person = async (name: string): Promise<Person> => {
+    const { accountId, headers } = await testSignIn(app, platform)
+    return { name, id: accountId, headers }
+  }
+  const owner = await person('Kestrel')
+  assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
+  const [admin, member, guest] = [await person('Avocet'), await person('Merlin'), await person('Plover')]
+  const members = membersFor(db, owner.id)
+  await members.allowSeveral()
+  const join = async (who: Person, role: 'Admin' | 'Member' | 'Guest') => {
+    await members.join(who.id, role)
+    workspaceOf.set(who.id, owner.id)
+  }
+  const everybodyJoins = async () => {
+    for (const [who, role] of [[admin, 'Admin'], [member, 'Member'], [guest, 'Guest']] as const) await join(who, role)
+  }
+  const store = (collection: string, id: string, data: Data | null, by: Person | null = null, rev = 1) => db.query(
+    `with written as (
+       insert into workspace_records(account_id, collection, id, data, rev, deleted, person) values ($1,$2,$3,$4,$5,$6,$7)
+       on conflict (account_id, collection, id) do update set data = excluded.data, rev = excluded.rev, deleted = excluded.deleted
+       returning *)
+     insert into workspace_changes(account_id, collection, id, data, rev, person, op, mutation_id, origin, created_at)
+     select account_id, collection, id, data, rev, person, $8, $9, 'browser', now() from written`,
+    [owner.id, collection, id, data, rev, !data, by?.id ?? null, data ? 'put' : 'delete', [collection, id, rev].join(':')],
+  )
+  const storeLists = async (...all: Person[]) => {
+    for (const who of all) for (const { collection, id, data } of listsOf(who)) await store(collection, who === owner ? id : storedId(id, who), data, who)
+  }
+  const readerOf = (who: Person) => ({ workspace: owner.id, person: who.id })
+  const sync = (who: Person, sources?: Parameters<typeof syncRead>[3]) => {
+    const reads = syncRead(db, people, readerOf(who), sources)
+    return {
+      snapshot: async () => (await reads.snapshot())!.value.records,
+      async changes() {
+        const page = await reads.changes('fresh', 200)
+        assert.ok(!page.resync)
+        return page.changes
+      },
+    }
+  }
+  const ask = async (who: Person, path: string, init: RequestInit = {}) => {
+    const response = await app.request(`/api${path}`, { headers: who.headers, ...init })
+    const text = await response.text()
+    assert.equal(response.status, 200, text)
+    return text
+  }
+  const send = async (who: Person, ...mutations: Sent[]) => {
+    const text = await ask(who, '/sync/mutations', { method: 'POST', body: JSON.stringify({ mutations }) })
+    return { text, results: (JSON.parse(text) as { results: MutationResult[] }).results }
+  }
+  const plainRows = async () => (await db.query<Row & { rev: string }>('select collection, id, data, rev from workspace_records where account_id = $1 and id <> all($2::text[]) and position(chr(31) in id) = 0 order by collection, id', [owner.id, ['open', 'closed']])).rows
+  return { db, records, owner, admin, member, guest, members, join, everybodyJoins, store, storeLists, readerOf, sync, ask, send, plainRows }
+}
+
+let sent = 0
+const put = (who: Person, [collection, id]: readonly [string, string], more: Partial<Sent> = {}): Sent => ({ mutationId: `own-${++sent}`, op: 'put', collection, id, data: valueOf(who, id), ...more })
+const statuses = (results: readonly MutationResult[]) => results.map(result => (result.status === 'refused' ? `refused:${result.reason}` : result.status))
+
+test('a snapshot and the change pages hold each person’s own lists, under the ids a page knows', async t => {
+  const { owner, admin, member, guest, everybodyJoins, storeLists, sync } = await setup(t)
+  await everybodyJoins()
+  await storeLists(owner, admin, member)
+  for (const who of [owner, admin, member, guest]) {
+    const expected = inOrder(who === guest ? [] : listsOf(who))
+    assert.deepEqual(inOrder(await sync(who).snapshot()), expected, `${who.name}: snapshot`)
+    assert.deepEqual(inOrder(await sync(who).changes()), expected, `${who.name}: changes`)
+  }
+})
+
+test('one record, a list, the ids and the past of a person’s own lists are theirs alone', async t => {
+  const { records, owner, admin, member, guest, everybodyJoins, storeLists, readerOf } = await setup(t)
+  await everybodyJoins()
+  await storeLists(owner, admin, member)
+  const collections = [...new Set(OWN.map(([collection]) => collection))]
+  for (const who of [owner, admin, member, guest]) {
+    const reader = readerOf(who)
+    const own = who === guest ? [] : listsOf(who)
+    for (const [collection, id] of OWN) {
+      const data = own.length ? valueOf(who, id) : null
+      const record = await records.get<string>(reader, collection, id)
+      assert.deepEqual(record && [record.id, record.data], data && [id, data], `${who.name}: ${id}`)
+      assert.deepEqual(await records.past(reader, collection, id, ['value']), data ? [data] : [], `${who.name}: past of ${id}`)
+      for (const other of [admin, member].filter(one => one !== who)) assert.equal(await records.get<string>(reader, collection, storedId(id, other)), null, `${who.name}: ${id} of ${other.name}`)
+    }
+    for (const collection of collections) {
+      const expected = own.filter(row => row.collection === collection)
+      assert.deepEqual(inOrder(await records.list<string>(reader, collection)), inOrder(expected), `${who.name}: list of ${collection}`)
+      assert.deepEqual((await records.everyId(reader, collection)).toSorted(), expected.map(row => row.id).toSorted(), `${who.name}: ids of ${collection}`)
+    }
+    assert.deepEqual(inOrder(await records.list<string>(reader, VALUES, { ids: ['favorites'] })), inOrder(own.filter(row => row.id === 'favorites')), `${who.name}: one id`)
+  }
+})
+
+test('a read that names only the workspace finds the row under the plain id and nobody else’s', async t => {
+  const { records, owner, admin, member, everybodyJoins, storeLists } = await setup(t)
+  await everybodyJoins()
+  await storeLists(owner, admin, member)
+  for (const { collection, id, data } of listsOf(owner)) assert.deepEqual((await records.get<string>(owner.id, collection, id))?.data, data, id)
+  assert.deepEqual(inOrder(await records.list<string>(owner.id, VALUES)), inOrder(listsOf(owner).filter(row => row.collection === VALUES)))
+  assert.deepEqual(inOrder((await records.snapshot(owner.id)).records), inOrder(listsOf(owner)))
+})
+
+test('lists saved before they had a person are read by the owner only, not by an admin', async t => {
+  const { records, owner, admin, member, guest, everybodyJoins, store, readerOf, sync } = await setup(t)
+  await everybodyJoins()
+  for (const { collection, id, data } of listsOf(owner)) await store(collection, id, data)
+  for (const who of [owner, admin, member, guest]) {
+    const expected = inOrder(who === owner ? listsOf(owner) : [])
+    assert.deepEqual(inOrder(await sync(who).snapshot()), expected, `${who.name}: snapshot`)
+    assert.deepEqual(inOrder(await sync(who).changes()), expected, `${who.name}: changes`)
+    assert.equal((await records.get<string>(readerOf(who), ...SETTINGS)) !== null, who === owner, `${who.name}: settings`)
+  }
+})
+
+test('lists saved before they had a person follow the role of owner, not the account of the workspace', async t => {
+  const { owner: first, admin: next, members, everybodyJoins, store, sync } = await setup(t)
+  await everybodyJoins()
+  for (const { collection, id, data } of listsOf(first)) await store(collection, id, data)
+  await members.setRole(first.id, 'Member')
+  await members.setRole(next.id, 'Owner')
+  assert.deepEqual(inOrder(await sync(next).snapshot()), inOrder(listsOf(first)))
+  assert.deepEqual(inOrder(await sync(first).snapshot()), [])
+  const later = { collection: VALUES, id: 'settings', data: { value: { preferences: { chosen: 'later' } } } }
+  await store(VALUES, storedId('settings', first), later.data, first)
+  assert.deepEqual(inOrder(await sync(first).snapshot()), inOrder([later]))
+  assert.deepEqual(inOrder(await sync(next).snapshot()), inOrder(listsOf(first)))
+})
+
+const notice = (who: Person, id: string) => ({ collection: 'inbox', id, data: { title: `${who.name} ${id}` } })
+const bindings: Parameters<typeof syncRead>[3] = async (_tx, _scope, batch) => new Map(batch.map(row => [row, { documents: [row.id === 'one' ? 'closed' : 'open'] }]))
+
+test('a change of one person is checked against their own record, not another’s with the same id', async t => {
+  const { owner, member, everybodyJoins, store, sync } = await setup(t)
+  await everybodyJoins()
+  await store('documents', 'open', { owner: owner.id, visibility: 'Workspace' })
+  await store('documents', 'closed', { owner: owner.id, visibility: 'Restricted' })
+  for (const id of ['one', 'two', 'three']) {
+    await store('inbox', id, notice(owner, id).data, owner)
+    await store('inbox', storedId(id, member), notice(member, id).data, member)
+  }
+  await store('inbox', storedId('two', member), null, member, 2)
+  await store('inbox', 'three', null, owner, 2)
+  for (const [who, ids] of [[owner, ['one', 'two']], [member, ['one', 'three']]] as const) {
+    const expected = inOrder(ids.map(id => notice(who, id)))
+    const reads = sync(who, bindings)
+    assert.deepEqual(inOrder((await reads.changes()).filter(change => change.collection === 'inbox')), expected, `${who.name}: changes`)
+    assert.deepEqual(inOrder((await reads.snapshot()).filter(record => record.collection === 'inbox')), expected, `${who.name}: snapshot`)
+  }
+})
+
+test('an owner alone again gets the same bytes, and a person who returns finds their lists', async t => {
+  const { records, owner, member, members, join, storeLists, sync, ask } = await setup(t)
+  await storeLists(owner)
+  const answers = async () => {
+    const page = await records.changesSince(owner.id, 0, { person: owner.id })
+    assert.ok(!page.resync)
+    return { snapshot: await ask(owner, '/sync/snapshot'), changes: page.changes }
+  }
+  const before = await answers()
+  assert.deepEqual(inOrder(before.changes), inOrder(listsOf(owner)))
+  await join(member, 'Member')
+  await storeLists(member)
+  await members.leave(member.id)
+  assert.deepEqual(await answers(), before)
+  await join(member, 'Member')
+  assert.deepEqual(inOrder(await sync(member).snapshot()), inOrder(listsOf(member)))
+})
+
+test('one person alone gets the recorded answers, and each saved change adds one row', async t => {
+  const { db, owner, ask, send, plainRows } = await setup(t)
+  const favorites = '{"collection":"storeValues","id":"favorites","data":{"value":["one"]},"rev":1,"deleted":false}'
+  const asked: [Sent, string][] = [
+    [{ mutationId: 'a1', op: 'put', collection: VALUES, id: 'favorites', data: { value: ['one'] }, baseRev: 0 }, `{"mutationId":"a1","status":"applied","seq":1,"record":${favorites}}`],
+    [{ mutationId: 'a2', op: 'put', collection: VALUES, id: 'favorites', data: { value: ['two'] }, baseRev: 0 }, `{"mutationId":"a2","status":"conflict","record":${favorites}}`],
+    [{ mutationId: 'a1', op: 'put', collection: VALUES, id: 'favorites', data: { value: ['one'] }, baseRev: 0 }, `{"mutationId":"a1","status":"duplicate","first":{"status":"applied","seq":1,"record":${favorites}}}`],
+    [{ mutationId: 'a2', op: 'put', collection: VALUES, id: 'favorites', data: { value: ['two'] }, baseRev: 0 }, `{"mutationId":"a2","status":"duplicate","first":{"status":"conflict","record":${favorites}}}`],
+    [{ mutationId: 'a3', op: 'patch', collection: VALUES, id: 'settings', data: { value: {} } }, '{"mutationId":"a3","status":"refused","reason":"not_found","message":"No record has this id."}'],
+    [{ mutationId: 'a4', op: 'put', collection: 'drafts', id: 'launch', data: { value: { text: 'Soon' } } }, '{"mutationId":"a4","status":"applied","seq":2,"record":{"collection":"drafts","id":"launch","data":{"value":{"text":"Soon"}},"rev":1,"deleted":false}}'],
+    [{ mutationId: 'a5', op: 'delete', collection: 'drafts', id: 'launch' }, '{"mutationId":"a5","status":"applied","seq":3,"record":{"collection":"drafts","id":"launch","data":null,"rev":2,"deleted":true}}'],
+  ]
+  for (const [mutation, answer] of asked) assert.equal((await send(owner, mutation)).text, `{"results":[${answer}]}`)
+  assert.equal(await ask(owner, '/sync/snapshot'), `{"seq":3,"records":[${favorites}],"numbers":{}}`)
+  assert.deepEqual((await plainRows()).map(({ collection, id, rev }) => [collection, id, rev]), [['drafts', 'launch', '2'], [VALUES, 'favorites', '1']])
+  const { rows } = await db.query<{ records: string; changes: string }>('select (select count(*) from workspace_records) as records, (select count(*) from workspace_changes) as changes')
+  assert.deepEqual(rows, [{ records: '2', changes: '3' }])
+})
+
+const chosen = (who: Person) => ({ chosen: `${who.name} settings` })
+
+test('a change of settings by one person leaves another’s settings and their revision as they were', async t => {
+  const { owner, member, everybodyJoins, sync, send, plainRows } = await setup(t)
+  await everybodyJoins()
+  const seenBy = async (who: Person) => {
+    const row = (await sync(who).snapshot()).find(({ collection, id }) => collection === VALUES && id === 'settings')
+    return row && [(row.data as { value: { preferences: unknown } }).value.preferences, row.rev]
+  }
+  assert.deepEqual(statuses((await send(owner, put(owner, SETTINGS))).results), ['applied'])
+  const before = await plainRows()
+  assert.deepEqual(await seenBy(owner), [chosen(owner), 1])
+  const [first] = (await send(member, put(member, SETTINGS, { baseRev: 0 }))).results
+  assert.equal(first?.status, 'applied')
+  assert.deepEqual([first.record.id, first.record.rev], ['settings', 1])
+  assert.deepEqual(await plainRows(), before)
+  assert.deepEqual([await seenBy(owner), await seenBy(member)], [[chosen(owner), 1], [chosen(member), 1]])
+  const changed = { value: { preferences: { chosen: 'again' } } }
+  assert.deepEqual(statuses((await send(owner, put(owner, SETTINGS, { data: changed }))).results), ['applied'])
+  assert.deepEqual([await seenBy(owner), await seenBy(member)], [[{ chosen: 'again' }, 2], [chosen(member), 1]])
+})
+
+test('the first lists a new page sends are saved for their person and answer with nothing of the owner’s', async t => {
+  const { owner, member, everybodyJoins, sync, send, plainRows } = await setup(t)
+  await everybodyJoins()
+  await send(owner, ...OWN.map(key => put(owner, key)))
+  const before = await plainRows()
+  assert.equal(before.length, OWN.length)
+  const again = await send(owner, put(owner, FAVORITES, { baseRev: 0 }))
+  assert.deepEqual(statuses(again.results), ['conflict'])
+  assert.ok(again.text.includes(owner.name))
+  const { text, results } = await send(member, ...OWN.map(key => put(member, key, { baseRev: 0 })))
+  assert.equal(text.includes(owner.name), false)
+  assert.deepEqual(statuses(results), OWN.map(() => 'applied'))
+  assert.deepEqual(results.map(result => (result.status === 'applied' ? [result.record.collection, result.record.id, result.record.rev] : null)), OWN.map(([collection, id]) => [collection, id, 1]))
+  const later = await send(member, ...OWN.map(key => put(member, key)))
+  assert.equal(later.text.includes(owner.name), false)
+  assert.deepEqual(await plainRows(), before)
+  const kept = JSON.stringify(await sync(member).snapshot())
+  assert.deepEqual([kept.includes(member.name), kept.includes(owner.name)], [true, false])
+})
+
+const answered = (who: Person, ...status: string[]) => ({ status, id: 'favorites', names: [who.name] })
+const saved = (who: Person) => put(who, FAVORITES, { mutationId: 'shared-1' })
+const late = (who: Person) => put(who, FAVORITES, { mutationId: 'shared-2', baseRev: 7 })
+
+test('two people who send the same request id each get their own answer, also when they repeat it', async t => {
+  const { owner, admin, member, everybodyJoins, send } = await setup(t)
+  await everybodyJoins()
+  const people = [owner, admin, member]
+  const says = async (who: Person, request: Sent) => {
+    const { text, results } = await send(who, request)
+    const [result] = results
+    assert.ok(result)
+    const first = result.status === 'duplicate' ? result.first : result
+    assert.ok(first.status !== 'refused' && first.record, text)
+    return { status: [result.status, first.status], id: first.record.id, names: people.filter(({ name }) => text.includes(name)).map(({ name }) => name) }
+  }
+  for (const who of people) assert.deepEqual(await says(who, saved(who)), answered(who, 'applied', 'applied'), who.name)
+  for (const who of people) assert.deepEqual(await says(who, saved(who)), answered(who, 'duplicate', 'applied'), `${who.name}: again`)
+  for (const who of people) assert.deepEqual(await says(who, late(who)), answered(who, 'conflict', 'conflict'), `${who.name}: late`)
+  for (const who of people) assert.deepEqual(await says(who, late(who)), answered(who, 'duplicate', 'conflict'), `${who.name}: late again`)
+})
+
+const fromModule = (id: string, i: number) => ({ mutationId: `probe:${i}`, op: 'put' as const, collection: 'probeValues', id, data: {} })
+
+test('an id with a control character is refused from a page and from a module, and saves nothing', async t => {
+  const { db, records, owner, member, everybodyJoins, send } = await setup(t)
+  await everybodyJoins()
+  records.policy('probeValues', { owner: 'probe', reads: 'owner' })
+  const ids = [storedId('favorites', member), storedId('favorites', owner), '\u001ffavorites', 'favorites\u001f', 'favor\u0000ites', 'favorites\u007f']
+  for (const who of [owner, member]) {
+    const { results } = await send(who, ...ids.map(id => put(who, [VALUES, id])))
+    assert.deepEqual(statuses(results), ids.map(() => 'refused:invalid_id'), who.name)
+  }
+  assert.deepEqual(statuses(await records.mutate<string>(owner.id, 'server:probe', ids.map(fromModule))), ids.map(() => 'refused:invalid_id'))
+  assert.deepEqual((await db.query('select id from workspace_records')).rows, [])
+  assert.deepEqual(statuses(await records.mutate<string>(owner.id, 'server:probe', [fromModule('favorites', 9)])), ['applied'])
+  assert.deepEqual(statuses((await send(owner, put(owner, FAVORITES))).results), ['applied'])
+})
