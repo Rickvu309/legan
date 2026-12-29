@@ -3,6 +3,7 @@ import { IconButton, Menu, ResourceLink, usePopover } from '../../design-system/
 import { agentDocument, agentIssue } from './access.ts'
 import { useStore } from '../../lib/store.ts'
 import { documentMark } from '../../lib/documentMark.ts'
+import { keepFocus } from './keepFocus.ts'
 
 const PER_KIND = 30
 
@@ -62,7 +63,7 @@ export function useSources(ids: string[], onChange: (ids: string[]) => void, { o
   const chips = ids.length > 0 && ids.map(id => {
     const doc = docs.find(d => d.id === id)
     if (!doc && !issues.some(i => i.id === id)) return null
-    return <ResourceLink key={id} title={doc?.title || id} icon={doc ? documentMark(doc) : 'issues'} onRemove={() => toggle(id)} />
+    return <ResourceLink key={id} title={doc?.title || id} icon={doc ? documentMark(doc) : 'issues'} onRemove={e => { keepFocus(e.currentTarget); toggle(id) }} />
   })
   const selected = chips && (
     <div className="as-sources" role="group" aria-label="Chat sources">{chips}</div>

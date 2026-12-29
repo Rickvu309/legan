@@ -155,15 +155,14 @@ test('a search goes on past its first 50, and lands on a message 5,000 back with
   assert.equal(top, 5200)
 })
 
-test('among 7,000 messages the answer still comes, also when half of them are from strangers', async t => {
+test('a search among 7,000 messages finds the same ones, half of them from strangers, and asks the database once for each 500', async t => {
   const c = await searching(t)
   await c.fill(7000, 'Cuộc họp về ngân sách và kế hoạch quý. '.repeat(12), 'outside')
-  for (const words of ['message 7000', 'ngan sach', 'khong co gi']) {
-    const from = performance.now()
-    await c.find(words)
-    const took = performance.now() - from
-    t.diagnostic(`${words}: ${Math.round(took)} ms`)
-    assert.ok(took < 1000, `${words}: ${took} ms`)
+  const asked = t.mock.method(c.db, 'query')
+  for (const [words, ids, most] of [['message 7000', ['ent_7000'], 15], ['ngan sach', run(7000, 6951).map(n => `ent_${n}`), 1], ['khong co gi', [], 15]] as const) {
+    asked.mock.resetCalls()
+    assert.deepEqual((await c.find(words)).hits.map(hit => hit.id), ids, words)
+    assert.equal(asked.mock.calls.filter(({ arguments: [sql] }) => sql.includes('string_agg')).length, most, words)
   }
 })
 

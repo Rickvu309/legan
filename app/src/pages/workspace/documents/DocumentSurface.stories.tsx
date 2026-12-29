@@ -2964,7 +2964,7 @@ const laterBackspace = async (p: Typing) => {
   await waitFor(() => expect(blockState(p.doc, id), 'after more typing, Backspace only turns the heading back into a paragraph').toEqual({ kind: 'p', text: 'Morning sales' }))
 }
 
-const nativeUndo = async (p: Typing) => {
+const undoTyping = async (p: Typing) => {
   const id = await freshLine(p)
   await typeKeys(p.doc, 'Morning sales')
   let prevented: boolean | null = null
@@ -2972,8 +2972,8 @@ const nativeUndo = async (p: Typing) => {
   p.doc.defaultView!.addEventListener('keydown', see)
   await undo(p.user)
   p.doc.defaultView!.removeEventListener('keydown', see)
-  await expect(prevented, 'with no conversion to undo, Mod+Z is left to the browser').toBe(false)
-  await expect(blockState(p.doc, id)).toEqual({ kind: 'p', text: 'Morning sales' })
+  await expect(prevented, 'Mod+Z never reaches the undo of the browser, which does not know every step').toBe(true)
+  await waitFor(() => expect(blockState(p.doc, id), 'the words typed in one go are gone, the line stays').toEqual({ kind: 'p', text: '' }))
 }
 
 const inlineUndo = async (p: Typing) => {
@@ -2993,7 +2993,7 @@ export const TypedMarkerBackspaceAt390 = typing(390, 'Backspace right after "- "
 export const TypedMarkerBackspaceAt1440 = typing(1440, 'Backspace right after "- " gives the marker back as text', backspaceMarker)
 export const TypedMarkerLaterBackspaceAt390 = typing(390, 'Backspace after more typing only turns the heading back into a paragraph', laterBackspace)
 export const TypedMarkerLaterBackspaceAt1440 = typing(1440, 'Backspace after more typing only turns the heading back into a paragraph', laterBackspace)
-export const TypedPlainUndoAt1440 = typing(1440, 'Mod+Z with no conversion to undo is left to the browser', nativeUndo)
+export const TypedPlainUndoAt1440 = typing(1440, 'Mod+Z with no conversion to undo takes back the words typed in one go', undoTyping)
 export const TypedInlineUndoAt1440 = typing(1440, 'Mod+Z right after *up* gives the stars back as text', inlineUndo)
 
 const headingsInOutline = async (p: Typing) => {

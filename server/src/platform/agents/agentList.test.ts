@@ -24,6 +24,10 @@ test('only Grok Build needs a sign-in that names its account and a certain Legan
   assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].needsFingerprint, AGENTS[id].runsFrom, AGENTS[id].buildsFrom, can(id, 'addresses')]), [[false, '0.2.30', null, true], [false, '0.2.34', null, true], [true, AGENTS.grok.runsFrom, AGENTS.grok.runsFrom, false]])
 })
 
+test('an agent that answers a Factory chat may also have text from others', () => {
+  assert.deepEqual(AGENT_IDS.filter(id => can(id, 'factoryChat') && !can(id, 'outsideText')), [])
+})
+
 test('an agent that is missing or not on the list can do nothing', () => {
   for (const agent of [null, undefined, '', 'third', 'Claude', 'constructor', 'toString', '__proto__']) {
     assert.equal(isAgent(agent), false, String(agent))
@@ -45,6 +49,7 @@ test('Legan may pick Claude Code and Codex by itself, and passes over one that a
 
 test('a sentence names every agent that can do the work, also one that a person has to choose', t => {
   assert.deepEqual([namesOf('outsideText'), namesOf('builds'), namesOf('documents')], ['Claude Code', 'Claude Code or Codex', 'Claude Code, Codex or Grok Build'])
+  assert.deepEqual([namesOf('outsideText', 'claude'), namesOf('documents', 'claude')], ['', 'Codex or Grok Build'])
   t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
   Object.assign(AGENTS.claude, { byChoice: true })
   assert.equal(namesOf('outsideText'), 'Claude Code')
@@ -54,19 +59,21 @@ test('Claude Code and Grok Build have their own start for the names of Legan’s
   assert.deepEqual(AGENT_IDS.map(id => [AGENTS[id].toolPrefix, AGENTS[id].picturesAtOnce]), [['mcp__legan__', null], [null, null], ['legan__', 5]])
 })
 
+test('only Grok Build finds the tools it is given through a search of its own', () => {
+  assert.deepEqual(AGENT_IDS.map(id => AGENTS[id].searchesTools), [false, false, true])
+  assert.equal(listed('third')?.searchesTools ?? false, false)
+})
+
 const MODULES = join(import.meta.dirname, '../../modules')
 
 const PICKS: Record<string, number> = {
   'bot/computers.ts': 2,
   'channels/steps.ts': 1,
   'factory/agentTests.ts': 1,
-  'runs/read.ts': 1,
   'runs/setting.ts': 2,
-  'runs/store.ts': 3,
-  'runs/turn.ts': 1,
 }
 
-const LOOKS_WITHOUT_PICKING: Record<string, number> = { 'machines/hubPlaces.ts': 1, 'machines/left.ts': 1 }
+const LOOKS_WITHOUT_PICKING: Record<string, number> = { 'bot/computers.ts': 1, 'machines/hubPlaces.ts': 1, 'machines/left.ts': 1 }
 
 function counted(pattern: RegExp): Record<string, number> {
   const files = readdirSync(MODULES, { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.ts') && !file.endsWith('.test.ts') && !file.includes('testing/')).toSorted()

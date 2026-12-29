@@ -344,3 +344,92 @@ export const RowsWithLines: Story = {
     await expect(height(/^Copy link/)).toBeLessThan(50)
   },
 }
+
+const LONG_ISSUE = 'ADV-17 Review the renewal terms for the Đà Nẵng office lease before the board meets in March'
+const LEASES = ['Open the signed office lease for Đà Nẵng, floors 4 to 6, first draft', 'Open the signed office lease for Đà Nẵng, floors 4 to 6, second draft']
+
+const atPhoneWidth = (items: CommandItem[]) => (args: CommandStoryArgs) => <div style={{ width: 360, maxWidth: '100%' }}><CommandMenu {...args} items={items} /></div>
+
+const showsWhole = async (cut: HTMLElement, whole: string) => {
+  await userEvent.hover(cut)
+  await waitFor(() => expect(screen.getByRole('tooltip')).toHaveTextContent(whole), { timeout: 2000 })
+  await userEvent.unhover(cut)
+  await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull())
+}
+
+export const LongHeading: Story = {
+  name: 'A long group heading stays on one line and shows whole on hover at 360 px',
+  render: atPhoneWidth([{ id: 'status', label: 'Change status…', group: LONG_ISSUE }, { id: 'copy', label: 'Copy title', group: LONG_ISSUE }]),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(canvas.getByRole('group', { name: LONG_ISSUE }), 'a screen reader hears the whole title').toBeVisible()
+    const heading = canvas.getByText(LONG_ISSUE)
+    const words = document.createRange()
+    words.selectNodeContents(heading)
+    const { top, bottom } = words.getBoundingClientRect()
+    await expect(bottom - top, 'the words fit in the 30 px of the heading').toBeLessThanOrEqual(30)
+    await expect(top).toBeGreaterThanOrEqual(canvas.getByRole('combobox').getBoundingClientRect().bottom)
+    await expect(bottom).toBeLessThanOrEqual(canvas.getByRole('option', { name: 'Change status…' }).getBoundingClientRect().top)
+    await showsWhole(heading, LONG_ISSUE)
+  },
+}
+
+export const LongLabels: Story = {
+  name: 'Rows that differ only at the end show their whole name on hover at 360 px',
+  render: atPhoneWidth(LEASES.map(label => ({ id: label, label, icon: 'file' }))),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    for (const label of LEASES) {
+      await expect(canvas.getByRole('option', { name: label })).toBeVisible()
+      await showsWhole(canvas.getByText(label), label)
+    }
+  },
+}
+
+export const LongRowsWithLines: Story = {
+  name: 'Rows with more lines show all their words on hover at 360 px',
+  render: atPhoneWidth(LEASES.map((label, i) => ({ id: label, label, content: <span className="cmdm-label has-lines">{label}<Text tone="muted">REQ-{i + 1}, Requirement</Text></span> }))),
+  play: async ({ canvasElement }) => {
+    for (const [i, label] of LEASES.entries()) {
+      const row = within(canvasElement).getByRole('option', { name: new RegExp(label) })
+      await expect(row.getBoundingClientRect().height).toBe(50)
+      await showsWhole(within(row).getByText(new RegExp(label)), `${label} REQ-${i + 1}, Requirement`)
+    }
+  },
+}
+
+const rest = () => new Promise(resolve => setTimeout(resolve, 900))
+
+export const KeysShowWhole: Story = {
+  name: 'The row chosen with the arrow keys shows its whole name, one hint at a time, and typing takes it away',
+  render: atPhoneWidth(LEASES.map(label => ({ id: label, label, icon: 'file' }))),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const tops = () => canvas.getAllByRole('option').map(row => row.getBoundingClientRect().top)
+    const hint = (label: string) => waitFor(() => {
+      const hints = screen.getAllByRole('tooltip')
+      expect(hints).toHaveLength(1)
+      expect(hints[0]).toHaveTextContent(label)
+    }, { timeout: 2000 })
+    const before = tops()
+    await userEvent.click(canvas.getByRole('combobox'))
+    await rest()
+    await expect(screen.queryByRole('tooltip'), 'no hint before a key is pressed').toBeNull()
+    await userEvent.keyboard('{ArrowDown}')
+    await hint(LEASES[1]!)
+    await expect(tops(), 'no row moves').toEqual(before)
+    await userEvent.keyboard('{ArrowUp}')
+    await expect(screen.queryByRole('tooltip'), 'the next key takes the hint away').toBeNull()
+    await hint(LEASES[0]!)
+    await userEvent.keyboard('Open')
+    await expect(screen.queryByRole('tooltip')).toBeNull()
+    await rest()
+    await expect(screen.queryByRole('tooltip'), 'no hint after typing').toBeNull()
+    await userEvent.hover(canvas.getByText(LEASES[0]!))
+    await hint(LEASES[0]!)
+    await userEvent.keyboard('{ArrowDown}')
+    await hint(LEASES[1]!)
+    await rest()
+    await hint(LEASES[1]!)
+  },
+}

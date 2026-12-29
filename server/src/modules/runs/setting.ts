@@ -16,11 +16,23 @@ export function defaultAgent(settings: unknown, only?: AgentId): { agent: AgentI
   return { agent: chosen, model: modelName.nullable().catch(null).parse(part(part(settings, 'models'), chosen) ?? null) }
 }
 
-export function settingFor(kind: WorkKind, settings: unknown, outside = false, ended: (source: string | null) => boolean = () => false): SourceSetting {
-  const set = route.safeParse(part(part(settings, 'routes'), SET_BY[kind] ?? kind))
+export const savedFor = (kind: WorkKind, settings: unknown) => route.safeParse(part(part(settings, 'routes'), SET_BY[kind] ?? kind)).data ?? null
+
+export const namedIn = (kind: WorkKind, settings: unknown): AgentId => (savedFor(kind, settings) ?? defaultAgent(settings)).agent
+
+const FOLLOWS_DEFAULT: ReadonlySet<WorkKind> = new Set(['thread', 'factory_chat'])
+
+export function agentFor(kind: WorkKind, settings: unknown): AgentId | undefined {
   const needs = NEEDS[kind]
-  const only = needs && firstAble(needs)
-  const found = set.success && (!needs || can(set.data.agent, needs)) && !ended(set.data.source) ? set.data : { ...defaultAgent(settings, only), source: null }
+  const usual = part(settings, 'agent')
+  return needs && (FOLLOWS_DEFAULT.has(kind) && isAgent(usual) && can(usual, needs) ? usual : firstAble(needs))
+}
+
+export function settingFor(kind: WorkKind, settings: unknown, outside = false, ended: (source: string | null) => boolean = () => false): SourceSetting {
+  const set = savedFor(kind, settings)
+  const needs = NEEDS[kind]
+  const only = agentFor(kind, settings)
+  const found = set && (!needs || can(set.agent, needs)) && !ended(set.source) ? set : { ...defaultAgent(settings, only), source: null }
   return outside && found.source === null && isAgent(found.agent) && !can(found.agent, 'outsideText') ? { ...defaultAgent(settings, firstAble('outsideText')), source: null } : found
 }
 

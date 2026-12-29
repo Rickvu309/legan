@@ -1,12 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
-import { can } from '../../platform/agents/agentList.ts'
+import { listed } from '../../platform/agents/agentList.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
+import { mayFit, type OldSlides } from './legacyReader.ts'
 import { DECK_FONT } from './look.ts'
 import { asksForDeck } from './wants.ts'
+import { MAX_DECK_BYTES } from './wire.ts'
 
 export { asksForDeck, DECK_FONT, DeckEngineError }
 export type { DeckFile }
@@ -18,6 +20,7 @@ type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'do
 export type DecksHandle = {
   on: boolean
   check(accountId: AccountId, deck: unknown): Promise<DeckFile | null>
+  fromSlides(accountId: AccountId, key: string, old: OldSlides): Promise<DeckFile | null>
   outline(accountId: AccountId, deck: DeckFile): Promise<DeckOutline>
   paint(accountId: AccountId, key: string, deck: DeckFile): Promise<PaintedDeck>
   edit(accountId: AccountId, deck: DeckFile, edit: SlideEdit): Promise<EditOutcome>
@@ -35,9 +38,7 @@ const nameIn = (names: readonly string[], name: unknown): string | undefined => 
 
 const TOOLS_PATH = '/api/decks/tools'
 const DECK_RUNNER = [0, 2, 21]
-const DECK_CLAUDE = [2, 1, 168]
 const MAX_REQUEST_BYTES = 4_000_000
-const MAX_DECK_BYTES = 800_000
 const PAINTED_KEPT = 20
 const PASSED_HEADERS = new Set(['content-type', 'mcp-session-id', 'mcp-protocol-version', 'cache-control'])
 
@@ -112,6 +113,32 @@ export const decks: Module<DecksHandle> = {
       return made
     }
 
+    const read = new Map<string, Promise<DeckFile | null>>()
+    const fromSlides: DecksHandle['fromSlides'] = (accountId, key, old) => {
+      const held = read.get(key)
+      if (held) return held
+      const convert = async () => {
+        const began = performance.now()
+        try {
+          const design = mayFit(old) && (await engine.fromSlides(accountId, old))
+          if (design) {
+            log.info('decks.old_read', { slides: old.slides.length, ms: Math.round(performance.now() - began) })
+            return design
+          }
+          log.info('decks.stays_old', { reason: design === null ? 'not_whole' : 'too_large' })
+        } catch (error) {
+          read.delete(key)
+          log.warn('decks.stays_old', error instanceof DeckEngineError ? error.kind : { reason: 'other' })
+          throw error
+        }
+        return null
+      }
+      const made = convert()
+      read.set(key, made)
+      for (const first of [...read.keys()].slice(0, -PAINTED_KEPT)) read.delete(first)
+      return made
+    }
+
     const paint = (accountId: AccountId, key: string, deck: DeckFile): Promise<PaintedDeck> => {
       const held = painted.get(key)
       if (held) return held
@@ -123,7 +150,8 @@ export const decks: Module<DecksHandle> = {
     }
 
     agentRuns.tools(async (tx, run) => {
-      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || !can(run.agent, 'slideTools') || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
+      const agent = listed(run.agent)
+      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || !agent?.can.slideTools || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, agent.oldest.split('.').map(Number))) return null
       const wanted = await target?.(run.accountId, run, { tx })
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`
@@ -241,6 +269,7 @@ export const decks: Module<DecksHandle> = {
         return platform.config.decks.on
       },
       check: engine.check,
+      fromSlides,
       outline: engine.outline,
       paint,
       edit: engine.edit,

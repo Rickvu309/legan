@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import type { Hono } from 'hono'
 import pg from 'pg'
 import { fixedClock, type FixedClock } from '../clock.ts'
-import { PACKAGE_VERSION, Secret, type Config } from '../config.ts'
+import { loadConfig, PACKAGE_VERSION, Secret, type Config } from '../config.ts'
 import { createDb } from '../db.ts'
 import { diskFileStore } from '../files.ts'
 import { createApp } from '../http.ts'
@@ -289,7 +289,7 @@ const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
 const checkKey = (topic: string, key: string) => assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; limitHold?: ReadonlySet<string> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; limitHold?: ReadonlySet<string> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -350,6 +350,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     router: options.router ?? true,
     runnerHost: options.runnerHost ?? null,
     bot: { thread: 'off', accounts: new Set(), notices: true, ...options.bot },
+    openAgents: options.grokBuild === 'open' ? async () => () => true : loadConfig({ DATABASE_URL: 'unused', SITE_ORIGIN: TEST_SITE_ORIGIN }).openAgents,
     ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
     decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },

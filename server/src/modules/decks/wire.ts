@@ -1,5 +1,6 @@
 export const CHANNEL_FD = 3
 export const MOST_BYTES = 20_000_000
+export const MAX_DECK_BYTES = 800_000
 export const MOST_TEXT = 8_000_000
 export const MOST_PAINTED = 16_000_000
 export const HEAD_BYTES = 9

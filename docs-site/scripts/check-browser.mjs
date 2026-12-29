@@ -10,6 +10,14 @@ import { FREE_FILES } from '../worker/headers.js'
 import worker from '../worker/index.js'
 import { readConfig, serveLikeCloudflare } from './routing.mjs'
 import { checkWorstCase, worstCasePages } from './worst-case.mjs'
+import { PAGE_SHARDS, pagesOf } from './browser-parts.mjs'
+
+const part = process.argv[2]
+const shard = part?.match(/^([1-9]\d?)\/([1-9]\d?)$/)
+if (process.argv.length > 3 || (part !== undefined && part !== 'frame' && !(shard && Number(shard[2]) === PAGE_SHARDS && Number(shard[1]) <= PAGE_SHARDS))) {
+  console.error('Usage: node scripts/check-browser.mjs [1/3|2/3|3/3|frame]')
+  process.exit(2)
+}
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(root, 'dist')
@@ -59,7 +67,8 @@ const browser = await launch()
 
 try {
   const matrix = []
-  for (const path of [...pages, '/no-such-page']) {
+  const checked = pagesOf(pages, part)
+  for (const path of part === 'frame' || !part ? [...checked, '/no-such-page'] : checked) {
     for (const width of [390, 1440]) {
       for (const scheme of ['light', 'dark']) {
         matrix.push({ path, width, scheme })
@@ -67,7 +76,7 @@ try {
     }
   }
   const tabs = []
-  const tabCount = Math.max(1, Math.min(TABS, matrix.length))
+  const tabCount = Math.max(1, Math.min(TABS, Math.max(matrix.length, 1)))
   for (let i = 0; i < tabCount; i++) tabs.push(await browser.openTab())
 
   const matrixFailures = matrix.map(() => [])
@@ -90,23 +99,25 @@ try {
   }))
   for (const list of matrixFailures) failures.push(...list)
 
-  made = await worstCasePages({ root, dist, origin })
-  tabs[0].takeErrors()
-  await checkWorstCase({ cdp: tabs[0], origin, fail, until: (where, expression, timeout) => until(tabs[0], where, expression, timeout) })
-  made = new Map()
+  if (!part || part === 'frame') {
+    made = await worstCasePages({ root, dist, origin })
+    tabs[0].takeErrors()
+    await checkWorstCase({ cdp: tabs[0], origin, fail, until: (where, expression, timeout) => until(tabs[0], where, expression, timeout) })
+    made = new Map()
 
-  const interactiveChecks = [checkTheme, checkSidebar, checkInteractive, checkSearch]
-  const interactiveFailures = interactiveChecks.map(() => [])
-  let nextInteractive = 0
-  await Promise.all(tabs.map(async tab => {
-    while (nextInteractive < interactiveChecks.length) {
-      const index = nextInteractive++
-      const record = (at, message) => interactiveFailures[index].push(`${at}: ${message}`)
-      tab.takeErrors()
-      await interactiveChecks[index](tab, record)
-    }
-  }))
-  for (const list of interactiveFailures) failures.push(...list)
+    const interactiveChecks = [checkTheme, checkSidebar, checkInteractive, checkSearch]
+    const interactiveFailures = interactiveChecks.map(() => [])
+    let nextInteractive = 0
+    await Promise.all(tabs.map(async tab => {
+      while (nextInteractive < interactiveChecks.length) {
+        const index = nextInteractive++
+        const record = (at, message) => interactiveFailures[index].push(`${at}: ${message}`)
+        tab.takeErrors()
+        await interactiveChecks[index](tab, record)
+      }
+    }))
+    for (const list of interactiveFailures) failures.push(...list)
+  }
 } finally {
   await browser.close()
   server.close()
@@ -116,7 +127,7 @@ if (failures.length) {
   console.error(`check:browser found ${failures.length} problem(s):\n  ` + failures.join('\n  '))
   process.exit(1)
 }
-console.log(`check:browser passed on ${pages.length} pages and the 404 page`)
+console.log(part && part !== 'frame' ? `check:browser passed on ${pagesOf(pages, part).length} pages` : `check:browser passed on ${pages.length} pages and the 404 page`)
 
 async function checkTheme(cdp, record = fail) {
   const where = 'theme switch'

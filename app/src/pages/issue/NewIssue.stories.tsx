@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, update } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 
@@ -400,5 +400,205 @@ export const NewIssueTitleTooLong: Story = {
     await userEvent.paste('Step '.repeat(120))
     await expect(await dialog.findByRole('alert')).toHaveTextContent(TOO_LONG)
     await expect(sub).toHaveAccessibleDescription(TOO_LONG)
+  },
+}
+
+const CLEAR_WORDS = 'Everything you wrote and added here is removed. This can’t be undone.'
+const clearForm = async (dialog: Awaited<ReturnType<typeof compose>>) => {
+  await userEvent.click(dialog.getByRole('button', { name: 'More options' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Clear form' }))
+}
+const writtenIssue = async (canvasElement: HTMLElement) => {
+  const dialog = await compose(canvasElement)
+  await userEvent.type(dialog.getByRole('textbox', { name: 'Issue title' }), 'Book the launch venue')
+  await userEvent.keyboard('{Control>}{Shift>}o{/Shift}{/Control}')
+  await userEvent.type(await dialog.findByRole('textbox', { name: 'Sub-issue 1 title' }), 'Ask about parking')
+  await clearForm(dialog)
+  const question = within(await screen.findByRole('alertdialog', { name: 'Clear this form?' }))
+  await waitFor(() => expect(question.getByText(CLEAR_WORDS)).toBeVisible())
+  await waitFor(() => expect(question.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return { dialog, question }
+}
+const noClearQuestion = () => waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+
+export const NewIssueClearForm: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Clear form asks and then clears everything',
+  play: async ({ canvasElement }) => {
+    const { dialog, question } = await writtenIssue(canvasElement)
+    await userEvent.click(question.getByRole('button', { name: 'Clear form' }))
+    await noClearQuestion()
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('')
+    await expect(dialog.queryByRole('textbox', { name: 'Sub-issue 1 title' })).toBeNull()
+    await waitFor(() => expect(getState().issueDrafts).toEqual({}))
+    await clearForm(dialog)
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Clear form' })).toBeNull())
+    await expect(screen.queryByRole('alertdialog'), 'an empty form clears without a question').toBeNull()
+  },
+}
+
+export const NewIssueClearFormCanceled: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Clear form canceled keeps what was written',
+  play: async ({ canvasElement }) => {
+    const { dialog, question } = await writtenIssue(canvasElement)
+    await userEvent.click(question.getByRole('button', { name: 'Cancel' }))
+    await noClearQuestion()
+    await expect(dialog.getByRole('textbox', { name: 'Issue title' })).toHaveValue('Book the launch venue')
+    await expect(dialog.getByRole('textbox', { name: 'Sub-issue 1 title' })).toHaveValue('Ask about parking')
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'More options' })).toHaveFocus())
+  },
+}
+
+export const NewIssueClearFormAsks: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, the question before the form is cleared',
+  play: async ({ canvasElement }) => { await writtenIssue(canvasElement) },
+}
+
+type Dialog = Awaited<ReturnType<typeof compose>>
+type Written = 'Chat' | 'Code'
+const ASKED = 'Compare the three offers for the kitchen'
+const FIELD: Record<Written, string> = { Chat: 'Ask about your work…', Code: 'What should Legan do?' }
+const issueWindow = async () => within(await screen.findByRole('dialog', { name: 'New issue' }))
+const windowClosed = () => waitFor(() => expect(screen.queryByRole('dialog', { name: 'New issue' })).toBeNull())
+const fieldOf = async (dialog: Dialog, tab: Written) => {
+  await userEvent.click(dialog.getByRole('tab', { name: tab }))
+  return dialog.findByRole('textbox', { name: FIELD[tab] })
+}
+const write = async (dialog: Dialog, tab: Written) => {
+  const field = await fieldOf(dialog, tab)
+  await userEvent.click(field)
+  await userEvent.paste(ASKED)
+  await expect(field).toHaveValue(ASKED)
+}
+const closeBeside = async () => {
+  await userEvent.click(screen.getByRole('dialog', { name: 'New issue' }).closest('.scrim')!)
+  await windowClosed()
+  await expect(screen.queryByRole('alertdialog'), 'closing never asks').toBeNull()
+}
+const openAt = (mode: 'chat' | 'action') => {
+  actions.newIssue!({ team: 'mkt', mode })
+  return issueWindow()
+}
+const reloaded = () => {
+  const { composerDrafts } = JSON.parse(JSON.stringify(getState())) as ReturnType<typeof getState>
+  reset()
+  update(s => ({ session: { ...s.session, signedIn: true }, composerDrafts }))
+}
+const keptIn = (tab: Written, mode: 'chat' | 'action'): Story => ({
+  ...page('/team/mkt/issues'),
+  name: `New issue, text in ${tab} is kept when the window closes and after a reload`,
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), tab)
+    await closeBeside()
+    await expect(await fieldOf(await compose(canvasElement), tab)).toHaveValue(ASKED)
+    await closeBeside()
+    reloaded()
+    const dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+  },
+})
+export const NewIssueChatKept = keptIn('Chat', 'chat')
+export const NewIssueCodeKept = keptIn('Code', 'action')
+
+const sentFrom = (tab: Written, mode: 'chat' | 'action'): Story => ({
+  ...page('/team/mkt/issues'),
+  name: `New issue, text kept in ${tab} is gone once it was sent`,
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), tab)
+    await closeBeside()
+    let dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+    await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    await windowClosed()
+    dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue('')
+  },
+})
+export const NewIssueChatSent = sentFrom('Chat', 'chat')
+export const NewIssueCodeSent = sentFrom('Code', 'action')
+
+const refusing = () => {
+  const { askLegan, startWork } = actions
+  Object.assign(actions, { askLegan: () => undefined, startWork: () => null })
+  return () => { Object.assign(actions, { askLegan, startWork }) }
+}
+const refusedIn = (tab: Written, mode: 'chat' | 'action'): Story => ({
+  ...page('/team/mkt/issues', { beforeEach: refusing }),
+  name: `New issue, text in ${tab} stays when sending is refused`,
+  play: async ({ canvasElement }) => {
+    let dialog = await compose(canvasElement)
+    await write(dialog, tab)
+    await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    await expect(dialog.getByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+    await closeBeside()
+    dialog = await openAt(mode)
+    await expect(await dialog.findByRole('textbox', { name: FIELD[tab] })).toHaveValue(ASKED)
+  },
+})
+export const NewIssueChatRefused = refusedIn('Chat', 'chat')
+export const NewIssueCodeRefused = refusedIn('Code', 'action')
+
+export const NewIssueChatCleared: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, Clear form asks for kept text in Chat and removes it',
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), 'Chat')
+    await closeBeside()
+    await clearForm(await compose(canvasElement))
+    const question = within(await screen.findByRole('alertdialog', { name: 'Clear this form?' }))
+    await userEvent.click(question.getByRole('button', { name: 'Clear form' }))
+    await noClearQuestion()
+    await closeBeside()
+    const dialog = await openAt('chat')
+    await expect(await dialog.findByRole('textbox', { name: FIELD.Chat })).toHaveValue('')
+  },
+}
+
+export const NewIssueGivenTextBesideChat: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, opened with a given text shows it and keeps the text in Chat',
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), 'Chat')
+    await closeBeside()
+    actions.newIssue!({ team: 'mkt', description: 'Ask the venue about parking' })
+    const dialog = await issueWindow()
+    await expect(dialog.getByRole('tab', { name: 'Issue' })).toHaveAttribute('aria-selected', 'true')
+    await expect(dialog.getByRole('textbox', { name: 'Description' })).toHaveValue('Ask the venue about parking')
+    await expect(await fieldOf(dialog, 'Chat')).toHaveValue(ASKED)
+  },
+}
+
+export const NewIssueChatReopened: Story = {
+  ...page('/team/mkt/issues'),
+  name: 'New issue, opened again with the kept text in Chat',
+  play: async ({ canvasElement }) => {
+    await write(await compose(canvasElement), 'Chat')
+    await closeBeside()
+    await expect(await fieldOf(await compose(canvasElement), 'Chat')).toHaveValue(ASKED)
+  },
+}
+
+const noComputer = () => {
+  const { canStartWork } = actions
+  actions.canStartWork = () => false
+  return () => { actions.canStartWork = canStartWork }
+}
+export const NewIssueChatNoComputer: Story = {
+  ...page('/team/mkt/issues', { beforeEach: noComputer }),
+  name: 'New issue, a chat no computer can take keeps the window with its text and files',
+  play: async ({ canvasElement }) => {
+    let dialog = await compose(canvasElement)
+    await write(dialog, 'Chat')
+    await userEvent.upload(dialog.getByLabelText('Attach files'), new File(['Row 14'], 'Offers.xlsx'))
+    await dialog.findByRole('button', { name: 'Remove Offers.xlsx' })
+    await userEvent.click(dialog.getByRole('button', { name: 'Send' }))
+    await expect(getState().agentPanel, 'nothing was sent').toBeNull()
+    await expect(dialog.getByRole('textbox', { name: FIELD.Chat })).toHaveValue(ASKED)
+    await expect(dialog.getByRole('button', { name: 'Remove Offers.xlsx' })).toBeVisible()
+    await closeBeside()
+    dialog = await openAt('chat')
+    await expect(await dialog.findByRole('textbox', { name: FIELD.Chat })).toHaveValue(ASKED)
   },
 }

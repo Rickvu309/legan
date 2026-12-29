@@ -49,6 +49,7 @@ type NewIssueOptions = Partial<Pick<Issue, 'team' | 'status' | 'priority' | 'ass
 }
 
 type StartWorkOptions = {
+  includeIssueInputs?: boolean
   issue?: string | null
   prompt?: string
   project?: string | null
@@ -144,7 +145,8 @@ type Actions = {
   ModelChip: ComponentType<Record<string, unknown>> | null
   AccountLine: ComponentType<Record<string, unknown>> | null
   PromptExtras: ComponentType<{ draft: Parameters<typeof useDraft>[0]; project: string; children: (extras: PromptExtras) => ReactNode }> | null
-  BuildSends: ComponentType<{ issueId: string }> | null
+  assigneeInputs: ((state: AppState, ids: readonly string[]) => string) | null
+  BuildSends: ComponentType<{ issueId: string } | { draft: Pick<Issue, 'project' | 'files'> }> | null
   IssueResults: ComponentType<{ issueId: string }> | null
   resultsOf: ((issues: readonly string[], facts: ResultFacts) => IssueResult[]) | null
   SessionBody: ComponentType<{ session: AgentSession; skipFirstPrompt?: boolean; hideEnding?: boolean; onReply?: () => void }> | null
@@ -192,6 +194,7 @@ export const actions: Actions = {
   ModelChip: null,
   AccountLine: null,
   PromptExtras: null,
+  assigneeInputs: null,
   BuildSends: null,
   IssueResults: null,
   resultsOf: null,

@@ -116,6 +116,7 @@ export type Doc = {
   draft?: boolean
   sample?: true
   outside?: boolean
+  web?: { by: string; at: string } | null
   visibility?: string
   team?: string | null
   project?: string | null
@@ -138,6 +139,7 @@ export type Doc = {
   editor?: string
   viewed?: number
   restoredAt?: number
+  movedAt?: number
   revision?: number
   revisions?: DocRevision[]
   versions?: DeckVersion[]

@@ -23,11 +23,10 @@ import { askedText, promptTitle, withQuote } from './kit/quote.ts'
 import { blankDocument, documentSession, panelWork, suggestionsFor } from './panelContext.ts'
 import { norm } from './snippet.ts'
 import { historyPage, panelHistory } from './panelHistory.ts'
-import { pickFor, runModel, touched } from './runModel.ts'
-import type { Touched } from './pick.ts'
+import { pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
 import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
-import { useWorkTarget } from './workTarget.ts'
+import { useWorkPick, useWorkTarget } from './workTarget.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
 import { lower } from './work/sendReason.ts'
@@ -171,6 +170,7 @@ function openInFactory(place: Place, prompt: string | undefined, context: Contex
     return
   }
   if (onChats(getRoute().path)) {
+    if (prompt) return askInAgents(prompt)
     document.querySelector<HTMLElement>('.ap-page textarea')?.focus()
     return true
   }
@@ -392,7 +392,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const runId = latestRun(session ?? issueSession ?? NO_RUNS)?.id
   const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
-  const pick = useStore(s => s.workView?.runWith ?? null) as Touched | null
+  const pick = useWorkPick(kind)
   const own = session || issue?.build || issueSession || (needs && !can(pick?.agent, needs)) ? null : pick
   const { target, agentIds: known, uses } = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : pickFor({ issue, issueSession, pick: own }) })
   const agentIds = needs ? known.filter(id => can(id, needs)) : known
@@ -401,7 +401,8 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const choose = (value: string) => {
     if (session) return setSessionModel(session.id, value)
     if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
-    update(s => ({ workView: { ...s.workView, runWith: { ...own, agent: choice.agent, model: value } } }))
+    const runWith = pickWorkModel(choice.agent, value, own?.machine)
+    update(s => ({ workView: { ...s.workView, runWith } }))
   }
   const pill = ready && knowsAgent(choice.agent) ? {
     value: choice.model ?? undefined,

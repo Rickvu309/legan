@@ -319,6 +319,7 @@ export type WorkFailure =
   | 'account_unnamed'
   | 'account_disconnected'
   | 'account_folder'
+  | 'account_not_lent'
   | 'computer_folder'
   | 'hub_off'
   | 'hub_limit'
@@ -331,9 +332,14 @@ export type WorkFailure =
   | 'machine_paused'
   | 'machine_unsupported'
   | 'runner_outdated'
+  | 'runner_outdated_for_agent'
   | 'agent_missing'
   | 'agent_outdated'
   | 'agent_signed_out'
+  | 'agent_not_for_builds'
+  | 'model'
+  | 'conversation_too_long'
+  | 'source_unreachable'
   | 'proxy_version'
   | 'proxy_busy'
   | 'proxy_cut'
@@ -566,6 +572,7 @@ export type AgentAccount = {
   person?: string | null
   source?: string
   address?: AccountAddress | null
+  whose?: 'team' | 'organization' | 'unclear'
   state: AgentAccountState
   connectedAt: string | null
   checkedAt: string | null

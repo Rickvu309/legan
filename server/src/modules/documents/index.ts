@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
+import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { Block } from '../../../../shared/index.ts'
 import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
@@ -11,7 +12,7 @@ import { runs, type RunView } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { SETTLED_TOPIC, createAgentWork, needsConverter, notOpened, toldOutside, type AgentOutcome } from './agent.ts'
 import { CHECKS_FILE } from './checks.ts'
-import { contentDisposition, createExporter } from './exporting.ts'
+import { contentDisposition, createExporter, designOf } from './exporting.ts'
 import type { ExportedFile } from './files.ts'
 import { ConvertError, messageDeadline, readReport, writeReports } from './convert.ts'
 import { BUSY, LOST } from './files.ts'
@@ -29,6 +30,7 @@ import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
+import { closesWithoutPlace } from './visibility.ts'
 
 export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
@@ -65,6 +67,7 @@ const saveBody = z.object({
 })
 const answerBody = z.object({ decision: z.enum(['accept', 'decline', 'reopen']), person: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/) })
 const restoreBody = z.object({ requestId })
+const webBody = z.object({ requestId, allowed: z.boolean(), seen: z.number().int().min(0).max(MAX_VERSION) })
 const askBody = z.object({
   requestId,
   sessionId: recordId,
@@ -116,13 +119,14 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
+    const keeps = keepsOrigins(records)
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample', 'web'], undeletedFields: ['web'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
     const wroteOutside: typeof judged = (accountId, runId) => judged(accountId, runId).catch((error: unknown) => { throw notOpened(error) })
     const pictures = createPictures(stored)
-    const store = createStore(platform, records, wroteOutside, behind, pictures)
+    const store = createStore(platform, records, wroteOutside, behind, pictures, (accountId, version) => designOf(engine, accountId, version))
     accounts.onWorkspaceCreated(createSamples(records, store, platform.clock))
     const { judgeAll } = createJudging(platform, records, judgeOf(platform, records, stored, agentRuns, 'background'))
     const judge = () => judgeAll().catch((error: unknown) => platform.log.warn('documents.judging_failed', { error }))
@@ -196,9 +200,10 @@ export const documents: Module<DocumentsHandle> = {
           const accountId = await accounts.requireAccount(c)
           const id = documentParam(c)
           const version = await store.versions.one(platform.db, accountId, id, versionParam(c))
-          if (!version?.design) throw notFound()
+          const design = version && (await designOf(engine, accountId, version))
+          if (!design) throw notFound()
           c.header('cache-control', 'no-store')
-          const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, version.design)
+          const painted = await engine.paint(accountId, `version:${accountId}:${id}:${version.n}:${version.at}`, design)
           return c.json({ rev: version.n, ...painted, slides: painted.slides.map(({ texts: _texts, charts: _charts, ...slide }) => slide) })
         })
         app.post('/documents/:id/versions/:n/restore', async c => {
@@ -207,6 +212,11 @@ export const documents: Module<DocumentsHandle> = {
           const n = versionParam(c)
           const body = restoreBody.parse(await c.req.json())
           return c.json(await store.restore(accountId, id, n, accountId, body.requestId))
+        })
+        app.post('/documents/:id/web', async c => {
+          const accountId = await accounts.requireAccount(c)
+          await store.allowWeb(accountId, documentParam(c), webBody.parse(await c.req.json()))
+          return c.json({})
         })
         app.post('/documents/:id/versions/:n/proposals/:proposal', async c => {
           const accountId = await accounts.requireAccount(c)
@@ -218,8 +228,9 @@ export const documents: Module<DocumentsHandle> = {
           const id = documentParam(c)
           const body = askBody.parse(whole(await c.req.json()))
           await agentRuns.checkStart(accountId, body)
-          const run: RunView = await work.ask(accountId, id, { ...body, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
-          return c.json({ run })
+          const page = pageAgents(c)
+          const run: RunView = await work.ask(accountId, id, { ...body, knows: page.knows, pick: agentRuns.readPick(body.pick), machineId: (body.machineId ?? null) as MachineId | null })
+          return c.json({ run: page.run(run) })
         })
         app.get('/documents/:id/export', async c => {
           const accountId = await accounts.requireAccount(c)

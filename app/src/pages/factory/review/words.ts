@@ -1,4 +1,5 @@
-import type { CheckStatus, Criterion, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
+import type { AgentId, CheckStatus, Criterion, ReviewGap, TouchedFile, WithoutChange, WorkCheck } from '../../../../../shared/index.ts'
+import { AGENTS, said } from '../../../lib/agent/computer.ts'
 import { visibleText } from './changes/parse.ts'
 import type { Verdict } from './draft.ts'
 
@@ -135,5 +136,7 @@ export const tookText = (startedAt: string, endedAt: string | null): string | nu
   if (!(ms >= 0)) return null
   return ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000).toLocaleString('en-US')} min`
 }
+
+export const builtBy = (agent: AgentId): string => said(`Built by ${AGENTS[agent].label}`).replace('by another agent', 'by an agent')
 
 export const REMOVE_KEY = 'These changes contain what looks like a key. Remove it, and read it from the environment instead.'

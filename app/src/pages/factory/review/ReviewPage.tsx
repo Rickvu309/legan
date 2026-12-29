@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Crumbs, EmptyState, Icon, Menu, Panel, SegmentedControl, usePopover, useToastClearance } from '../../../design-system/index.ts'
 import { FACTORY_START } from '../frame/paths.ts'
-import { AGENT_NAME } from '../../../lib/agent/agentSession.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
@@ -21,7 +20,7 @@ import { oldNames, pathsOf, unexplained } from './said.ts'
 import { SpecChangeEditor } from './SpecChange.tsx'
 import { useStoredText } from './storedText.ts'
 import { useAttempts, useReview, useReviewKeys, useReviews, useSpecs, type ReviewState } from './useReview.ts'
-import { tookText } from './words.ts'
+import { builtBy, tookText } from './words.ts'
 import './review.css'
 
 const NO_BREAK = '\u00a0'
@@ -36,7 +35,7 @@ function Intro({ review }: { review: ReviewState }) {
   return (
     <header className="fac-rv-intro">
       <h1 className="type-section"><a href={hrefTo(orderPath(order.key))}>{attempt.title}</a></h1>
-      <p className="fac-rv-by">{order.key}, attempt {attempt.n}. Built by {AGENT_NAME[attempt.target.agent]} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
+      <p className="fac-rv-by">{order.key}, attempt {attempt.n}. {builtBy(attempt.target.agent)} on {attempt.target.machineName}{took ? ` in ${took}` : ''}.</p>
       {before && judging && before.review.decision === 'changes_requested' && (
         <Callout tone="pending" size="sm" icon="reply" title={`You asked after attempt ${before.n}`}><p className="fac-rv-pre">{before.review.note || 'See the criteria you marked below.'}</p></Callout>
       )}

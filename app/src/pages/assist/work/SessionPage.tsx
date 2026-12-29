@@ -17,6 +17,7 @@ import { SessionActivities, SessionBadge, SessionFiles, SessionPlan, SessionSour
 import { useWaiting } from '../../../lib/waiting/waiting.ts'
 import { sessionDocumentIds, useSessionDocuments } from '../sessionDocuments.ts'
 import { DocumentPane } from './DocumentPane.tsx'
+import type { SlideCount } from './deckPreview.ts'
 import { SlideSteps, useBuildingDeck } from './buildingDeck.ts'
 import { DETAILS, paneHref, paneOf } from './paneQuery.ts'
 import { isDeck, itemFor, sessionName, threadDocumentId } from '../workList.ts'
@@ -190,7 +191,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
   const setQuote = (next: Quote | null) => keepExtras(replyDraftKey(session.id), { quote: next })
   useQuoteBack(session, quote, setQuote)
   const docs = useSessionDocuments(session)
-  const [slideSteps, setSlideSteps] = useState(0)
+  const [slideSteps, setSlideSteps] = useState<SlideCount | null>(null)
   const { building, docs: shownDocs } = useBuildingDeck(session, slideSteps, issue, docs)
   const pane = usePane(session, shownDocs)
   const { target, agentIds, uses } = useWorkTarget({
@@ -261,6 +262,7 @@ export function SessionPage({ session, back = null }: { session: Session; back?:
           <div ref={column} className="as-sess-col as-ses-col">
             {stamp && <div className="as-stamp">{stamp}</div>}
             <SessionActivities session={session} showRequest openDocument={pane.document} onOpenDocument={id => pane.show(id)}
+              onChoose={choice => { followUp(session.id, choice) }}
               onReply={a => { setQuote({ label: promptTitle(a.body), text: a.body!, runId: a.runId }); reply.current?.focus() }} replyBox={reply} />
             {last?.type !== 'error' && last?.discard && <div className="ses-end-actions"><Button size="sm" variant="ghost" onClick={last.discard}>Discard</Button></div>}
             <SessionFiles session={session} />

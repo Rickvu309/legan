@@ -31,7 +31,7 @@ import { isPainted, keptHere, prebuiltDeck, type AnySlide, type ShownDoc } from 
 import { usePaintedDeck } from './paintedDeck.ts'
 import { isDeck, setSlides, versionsOf } from './deckModel.ts'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.tsx'
-import { canEditDocument, documentLocationChange, documentRole, documentTeam, toPrivate } from './documentState.ts'
+import { canEditDocument, documentLocationChange, documentRole, documentTeam, toPrivate, withoutProject } from './documentState.ts'
 import type { LocationChange } from './documentState.ts'
 import { editorIdOf, ownerIdOf, personOf } from './documentPeople.ts'
 import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.ts'
@@ -475,7 +475,7 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
   const { projects, teams: allTeams } = getState()
   const teams = allTeams.filter(availableTeam)
   const projectItems = [
-    { id: 'none', label: 'No project', checked: !doc.project, onSelect: () => place({ project: undefined }) },
+    { id: 'none', label: 'No project', checked: !doc.project, onSelect: () => place(withoutProject) },
     ...projects.map(p => ({ id: p.id, label: p.name, icon: 'projects', checked: doc.project === p.id, onSelect: () => place({ project: p.id, team: p.team, draft: false, visibility: teams.find(t => t.id === p.team)?.name || 'Restricted' }) })),
   ]
   const teamItems = [

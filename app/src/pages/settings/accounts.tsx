@@ -3,7 +3,7 @@ import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.t
 import { getState, useStore } from '../../lib/store.ts'
 import { api } from '../../lib/remote/index.ts'
 import type { ApiError } from '../../lib/remote/index.ts'
-import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, knowsAgent } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { Banner, Button, Icon, ModelLogo, SettingsCard, SettingsRow, toast } from '../../design-system/index.ts'
 import { RowMenu, confirmDialog, setIn } from './kit.tsx'
@@ -51,10 +51,11 @@ export function useAccountChoice() {
 
   const disconnect = async ({ computer, account }: { computer: Computer; account: AgentAccount }) => {
     const { label } = AGENTS[account.agent]
+    const isNamed = knowsAgent(account.agent)
     const stored = storedOf(account.id)
     const done = await confirmDialog({
-      title: `Disconnect ${label} on ${namesApart(getState().computers ?? []).get(computer.id) ?? computer.name}?`, tone: 'danger', confirm: 'Disconnect account',
-      body: `Work that uses this account stops, and Legan starts nothing new with it. ${label} stays signed in on the computer.`,
+      title: `Disconnect ${isNamed ? label : 'this account'} on ${namesApart(getState().computers ?? []).get(computer.id) ?? computer.name}?`, tone: 'danger', confirm: 'Disconnect account',
+      body: `Work that uses this account stops, and Legan starts nothing new with it. ${isNamed ? label : 'The agent'} stays signed in on the computer.`,
       onConfirm: async () => {
         try {
           await api().machines.disconnectAccount(computer.id, account.id)
@@ -133,7 +134,7 @@ export function AllOn({ accounts }: { accounts: readonly AgentAccount[] }) {
 
 export function ComputerAccounts({ computer }: DetailProps) {
   const accounts = useStore(s => s.agentAccounts)
-  const own = accounts?.filter(a => a.machine === computer.id) ?? []
+  const own = accounts?.filter(a => a.machine === computer.id && !notHereYet(computer, a.agent)) ?? []
   return (
     <>
       <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. Legan doesn’t send the sign-in to its server.">
@@ -141,7 +142,7 @@ export function ComputerAccounts({ computer }: DetailProps) {
         <SettingsCard flush>
           {own.length === 0
             ? <NoAccount computer={computer} />
-            : AGENT_IDS.filter(id => agentsShown(computer).includes(id) || (own.some(a => a.agent === id) && !notHereYet(computer, id))).map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
+            : AGENT_IDS.filter(id => agentsShown(computer).includes(id) || own.some(a => a.agent === id)).map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
         </SettingsCard>
       </DetailSection>
       <OwnSources computer={computer} />

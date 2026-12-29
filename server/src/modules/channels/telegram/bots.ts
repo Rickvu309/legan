@@ -72,8 +72,10 @@ export const unavailable = (): HttpError => new HttpError(404, 'channel_unavaila
 
 const notConnected = () => new HttpError(503, 'not_connected', 'Connecting the bot didn’t work. Try again in a minute.')
 
+const tokenRejected = (error: unknown) => error instanceof TelegramError && (error.status === 401 || error.status === 404)
+
 function fromTelegram(error: unknown): HttpError {
-  if (error instanceof TelegramError && (error.status === 401 || error.status === 404)) {
+  if (tokenRejected(error)) {
     return new HttpError(400, 'token_rejected', 'Telegram did not accept this token. Copy it again from BotFather, or send /token to BotFather for a new one.')
   }
   return new HttpError(503, 'telegram_unreachable', 'Legan could not reach Telegram. Try again in a minute.')
@@ -139,7 +141,7 @@ export function createBots(platform: Platform): Bots {
       return (await pointsHere(api(token, LOOK_TIMEOUT_MS), row.hook_id)) ? 'here' : 'elsewhere'
     } catch (error) {
       log.warn('channels.telegram_look_failed', { accountId: row.account_id, botId: row.bot_id, status: error instanceof TelegramError ? error.status : null })
-      return 'unknown'
+      return tokenRejected(error) ? 'elsewhere' : 'unknown'
     }
   }
 

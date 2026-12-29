@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, reset, update } from '../../../lib/store.ts'
-import { demoComputer } from '../../../lib/agent/computer.ts'
+import { anyAgent, demoComputer } from '../../../lib/agent/computer.ts'
 import { api } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
@@ -314,6 +314,7 @@ export const Untitled = story('Issue, a document without a title is called Untit
   await userEvent.click(form.getByRole('button', { name: 'Start' }))
   await waitFor(() => expect(server.starts).toHaveLength(1))
   await expect(server.starts[0]!.message).toContain('Report: Untitled')
+  await waitFor(() => expect(within(canvasElement.querySelector<HTMLElement>('.iss-activity .ses-card')!).getByRole('link', { name: 'Untitled' })).toBeVisible())
 }, () => update(s => ({ documents: s.documents.map(doc => (doc.id === 'doc-run-1' ? { ...doc, title: ' ' } : doc)) })))
 
 export const DocumentGone = story('Issue, a file takes the place of a deleted document', PAGE, async ({ canvasElement }) => {
@@ -491,12 +492,12 @@ export const OnIssue = story('Issue, cancel gives the page back, and Stop ends t
   await expect(form.getByLabelText('Email thread')).toHaveValue(THREAD)
   await fill(form, 'Reader', 'Finance director')
   await userEvent.keyboard('{Control>}{Enter}{/Control}')
-  await working(canvasElement)
-  await waitFor(() => expect(c.getByRole('button', { name: 'Stop' })).toHaveFocus())
+  const line = within((await working(canvasElement)).closest<HTMLElement>('[role=status]')!)
+  await waitFor(() => expect(line.getByRole('button', { name: 'Stop' })).toHaveFocus())
   await expect(c.queryByRole('button', { name: 'Use a tool' })).toBeNull()
   await expect(server.starts).toHaveLength(1)
   await expect(c.queryByRole('button', { name: 'Build' })).toBeNull()
-  await userEvent.click(c.getByRole('button', { name: 'Stop' }))
+  await userEvent.click(line.getByRole('button', { name: 'Stop' }))
   await waitFor(() => expect(server.stops).toEqual(['run-story-office']))
   await expect(await c.findByRole('button', { name: 'Use a tool' })).toBeVisible()
   await expect(getState().issues.find(issue => issue.id === ISSUE)!.description).toBe(before.description)
@@ -840,3 +841,34 @@ const phone = (id: string, inside: string, name: string): Story => ({
 export const Phone = phone('pages-office-tools--vietnamese', '.office-inputs', 'New issue, a tool at 320px')
 export const PhoneIssue = phone('pages-office-tools--vietnamese-issue', '.iss-office', 'Issue, a tool at 320px')
 export const PhoneNames = phone('pages-office-tools--long-names', '.menu-popup', 'Issue, long template names at 320px')
+
+const outsideFile = (paid: boolean) => story(paid ? 'Issue, the cost is shown beside the file retry' : 'Issue, retry a file with the same inputs on a ready account', PAGE, async ({ canvasElement }) => {
+  const name = anyAgent('outsideText')
+  server.answer = () => Promise.reject(Object.assign(new Error(`Choose ${name} for this work, then run it again.`), { code: 'not_held', status: 409 }))
+  const form = await openOn(canvasElement, MEMO)
+  await fill(form, 'Email thread', THREAD)
+  await fill(form, 'Reader', VI_READER)
+  await attach(form, 'Costs.xlsx')
+  await userEvent.click(form.getByRole('button', { name: 'Start' }))
+  const refusedForm = () => within(within(canvasElement).getByRole('group', { name: MEMO }))
+  const button = { name: `Run with ${name}` }
+  const retry = await waitFor(() => refusedForm().getByRole('button', button))
+  if (paid) {
+    const cost = refusedForm().getByText('Charged per use')
+    await expect(cost).toBeVisible()
+    await expect(cost.parentElement).toHaveTextContent(`${name}, API key`)
+    return
+  }
+  await waitFor(() => expect(within(canvasElement.querySelector<HTMLElement>('.iss-activity .ses-card')!).getByRole('button', button)).toBeVisible())
+  server.answer = accepts
+  await userEvent.click(retry)
+  await waitFor(() => expect(server.starts).toHaveLength(2))
+  const { files, message, tool } = server.starts[0]!
+  await expect(server.starts[1]).toMatchObject({ files, message, tool, pick: { source: 'claude/mark/one' } })
+}, () => update({
+  computers: [{ id: 'desk', name: 'Desk', status: 'online', os: 'Linux', lastSeenAt: null, updateAvailable: false, runnerVersion: null, agents: [{ id: 'claude', name: anyAgent('outsideText'), version: '2.1.347', model: null }] }],
+  agentAccounts: [{ id: 'one', machine: 'desk', agent: 'claude', method: paid ? 'api_key' : 'claude.ai', source: 'claude/mark/one', label: 'Plan', plan: null, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null }],
+}))
+
+export const OutsideFile = outsideFile(false)
+export const OutsideFilePaid = outsideFile(true)

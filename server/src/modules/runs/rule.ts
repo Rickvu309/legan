@@ -16,7 +16,7 @@ export type RuleAsk = {
   byHand?: boolean
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; hub?: string; guest?: true; name?: string; costs?: boolean }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean }
 
 export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; hubBecause?: HubBecause }
 
@@ -24,9 +24,9 @@ export type Placed = { source: string | null; label: string | null; machine: str
 
 export type Chosen = Placed & { agent: AgentId | null; model: string | null; reason: SourceReason; bound: Bound | null }
 
-export type Refusal = 'agent_unknown' | 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
+export type Refusal = 'agent_unknown' | 'agent_not_for_builds' | 'account_not_lent' | 'not_your_source' | 'source_unknown' | 'needs_claude' | 'machine_unknown' | 'only_its_own_account' | 'cannot_start'
 
-export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null }
+export type Decision = Chosen | { refused: Refusal; waits: WaitsFor | null; source?: string | null; agent?: AgentId }
 
 export const NO_AI: ReadonlySet<WorkKind> = new Set(['delivery', 'checks'])
 export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread: 'botConversation', factory_chat: 'factoryChat', test: 'agentTests' }
@@ -68,7 +68,7 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
-export const waitAt = ({ state, machineName, version, unchecked, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
+export const waitAt = ({ state, machineName, version, unchecked, unnamed, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(unnamed && state === 'agent_not_ready' && { unnamed }), ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
 
 const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
   const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }
@@ -171,9 +171,11 @@ export function decide(ask: RuleAsk, given: RuleFacts): Decision {
     reason = bound.source === null ? 'default_agent' : 'your_setting'
   }
   if (!isAgent(bound.agent)) return { refused: 'agent_unknown', waits: null }
+  if (kind === 'build' && !can(bound.agent, 'builds')) return { refused: 'agent_not_for_builds', waits: null, agent: bound.agent }
   const address = NEVER_WAITS.has(kind) && facts.places.find(p => p.custom && holds(p, bound.source ?? ''))
   if (address) model = address.custom?.model ?? null
   if (notYours(bound, all)) return { refused: 'not_your_source', waits: null }
+  if (kind === 'build' && bound.lent && !can(bound.agent, 'lending')) return { refused: 'account_not_lent', waits: null, agent: bound.agent }
   if (needs && !can(bound.agent, needs)) return { refused: 'needs_claude', waits: null }
   const placed = placeFor(bound, facts)
   if (OWN_ACCOUNT_ONLY.has(kind) && (bound.lent || placed.waits?.state === 'only_by_choice' || [bound.source, placed.source].some(source => isHubKey(source) || facts.places.some(p => p.custom && holds(p, source ?? ''))))) return { refused: 'only_its_own_account', waits: null }

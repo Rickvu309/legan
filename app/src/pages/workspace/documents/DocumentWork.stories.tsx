@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../../lib/store.ts'
-import { getRoute } from '../../../lib/router.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
 import { page, pageParameters } from '../../StoryPage.tsx'
 import { addCongVan, addServerDocuments } from './storySetups.ts'
 import type { AgentSession } from '../../../../../shared/index.ts'
@@ -155,6 +155,31 @@ export const DeckWorkItem: Story = {
     const item = await deckChips(canvasElement).findByRole('link', { name: new RegExp(id) })
     await expect(item).toHaveAttribute('href', expect.stringContaining('/issue/' + id))
     await expect(deckChips(canvasElement).queryByRole('link', { name: /Make the land review deck/ })).toBeNull()
+  },
+}
+const deckInLibrary = () => {
+  const path = deckFrom(() => [])()
+  update(s => ({
+    documents: s.documents.map(d => d.id === 'deck-run-1' ? { ...d, owner: s.session.me, visibility: 'Advisory' } : d),
+    library: [{ id: 'lib-land-deck', doc: 'deck-run-1', group: 'Project files' }, ...s.library],
+  }))
+  return path
+}
+
+export const DeckWithoutProject: Story = {
+  ...page('/documents', { setup: deckInLibrary }), name: 'Document work, a deck taken out of its project is Restricted',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(canvasElement.querySelector('.ws-doc-chips')).not.toBeNull())
+    await userEvent.click(deckChips(canvasElement).getByRole('button', { name: /Tax alert/ }))
+    await userEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'No project' }))
+    await deckChips(canvasElement).findByRole('button', { name: 'Add project' })
+    navigate('/library')
+    const row = await waitFor(() => {
+      const found = [...canvasElement.querySelectorAll<HTMLElement>('[role=row]')].find(one => one.textContent.includes('Land review deck'))
+      if (!found) throw new Error('The Library does not list the deck yet.')
+      return found
+    })
+    await expect(within(row).getByText('Restricted')).toBeVisible()
   },
 }
 export const DeckWorkChatStaysPut: Story = {

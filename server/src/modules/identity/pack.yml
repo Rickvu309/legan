@@ -2,6 +2,7 @@ layer: server-identity
 dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
+  - server/src/platform/agents
 public:
   runtime: [index.ts]
   site: [address.json]

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent } from 'react'
 import type { ActivityNote, HealthLabel, Person, Project, Update, UpdateLink } from '../../../../shared/index.ts'
-import { HealthBadge, Avatar, Button, Icon, IconButton, Menu, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
+import { HealthBadge, Avatar, Button, confirmDialog, Icon, IconButton, Menu, SegmentedControl, Textarea, Tooltip, toast, useCut, usePopover } from '../../design-system/index.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate } from '../../lib/router.ts'
@@ -223,6 +223,12 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
     navigate(getRoute().path + '?tab=' + (kind === 'project' ? 'activity' : 'updates'), { replace: true })
   }, [compose, kind])
   const discard = () => { setU(blank()); if (draft) update(s => { const d = { ...s.drafts }; delete d[target]; return { drafts: d } }) }
+  const askToDiscard = (e: MouseEvent<HTMLButtonElement>) => {
+    if (![...u.lines.map(l => l.text), ...(draft?.lines ?? [])].some(text => text.trim()) && !u.links.length && !draft?.links.length) return discard()
+    const composer = e.currentTarget.closest('.ws-composer')
+    void confirmDialog({ title: 'Discard this draft?', body: 'This can’t be undone.', confirm: 'Discard draft', tone: 'danger', onConfirm: discard })
+      .then(sure => { if (sure) composer?.querySelector<HTMLElement>('[role=textbox]')?.focus() })
+  }
   const author = u.author || me
   const pct = kind === 'project' ? pctOf(record.counts) : null
   const prev = list[0]
@@ -272,7 +278,7 @@ export function UpdatesTab({ kind, target, record, compose }: UpdatesTabProps) {
         <footer>
           {mode === 'update' && <Button size="sm" className="ws-writewith" icon="agent" onClick={writeWithLegan}>Write with Legan</Button>}
           <span className="ws-cacts">
-            {mode === 'update' && draft && <IconButton icon="trash" size="sm" label="Discard draft" onClick={discard} />}
+            {mode === 'update' && draft && <IconButton icon="trash" size="sm" label="Discard draft" onClick={askToDiscard} />}
             {mode === 'update' && <AddLink target={target} kind={kind} links={u.links} onAdd={l => setU({ ...u, links: [...u.links, l] })} />}
             {mode === 'comment'
               ? <Button size="sm" onClick={send}>Comment</Button>

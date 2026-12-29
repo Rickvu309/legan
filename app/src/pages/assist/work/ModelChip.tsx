@@ -9,7 +9,7 @@ import { MODELS } from '../data.ts'
 import { COMPUTER_LINK } from '../sessions.ts'
 import { AGENTS, knowsAgent, modelShortName, type modelOf, type modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesHeader } from '../AccountLine.tsx'
-import { useWorkTarget, type WillUse } from '../workTarget.ts'
+import { useWorkPick, useWorkTarget, type WillUse } from '../workTarget.ts'
 import { choiceOn, type ModelPick } from '../modelChoice.ts'
 import { byHand, startPick, type ByHand } from '../pick.ts'
 import { modelRows, needsSetup } from '../runModel.ts'
@@ -80,7 +80,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
       items={MODELS.map(m => ({ id: m, label: m, iconNode: <ModelLogo model={m} />, radio: true, checked: m === chatModel, onSelect: () => update({ agentModel: m }) }))} />
   )
   if (existing) return (
-    <DockChip lead={<ModelLogo agent={existing.agent ?? runsWith} />} label={AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label} aria={`Model: ${AGENTS[existing.agent]?.label ?? AGENTS[runsWith].label}, kept by ${issueId}`}
+    <DockChip lead={<ModelLogo agent={existing.agent ?? runsWith} />} label={AGENTS[existing.agent ?? runsWith].label} aria={`Model: ${AGENTS[existing.agent ?? runsWith].label}, kept by ${issueId}`}
       items={why(`${issueId} keeps the model it started with.`, { id: 'open', label: `Open ${issueId}`, icon: 'arrowRight', onSelect: () => navigate('/workbench/' + existing.id) })} />
   )
   if (checking) return (
@@ -108,18 +108,23 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   )
 }
 
-type AskedPick = { pick: ModelPick; only?: AgentId; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
+type AskedPick = { pick?: ModelPick; only?: AgentId; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
 
 const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null, ...(pick.chosen && { chosen: pick.chosen }) } : null)
 
-const useAsked = (asked: AskedPick) => useWorkTarget({ ...asked.about, kind: asked.only ? 'factory_chat' : 'chat', pick: startPick(ownPick(asked)) })
+function useAsked(asked: AskedPick) {
+  const kind = asked.only ? 'factory_chat' : 'chat'
+  const saved = useWorkPick(kind)
+  const own = asked.only ? saved?.agent === asked.only ? saved : null : ownPick(asked)
+  const found = useWorkTarget({ ...asked.about, kind, pick: startPick(own) })
+  return { found, own }
+}
 
-export const PickAccountLine = (asked: AskedPick) => <AccountLine uses={useAsked(asked).uses} />
+export const PickAccountLine = (asked: AskedPick) => <AccountLine uses={useAsked(asked).found.uses} />
 
 export function PickModelChip({ onPick, ...asked }: AskedPick & { onPick: ModelChipProps['onPick'] }) {
   const { only } = asked
-  const own = ownPick(asked)
-  const found = useAsked(asked)
+  const { found, own } = useAsked(asked)
   const choice = choiceOn(only ? { ...found, target: { ...found.target, agent: only }, agentIds: found.agentIds.filter(id => id === only) } : found, own)
   const onAdd = () => (actions.addComputer ? actions.addComputer() : navigate(COMPUTER_LINK))
   return <ModelChip {...choice} uses={found.uses} onPick={onPick} onAdd={onAdd} />

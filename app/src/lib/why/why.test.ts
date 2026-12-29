@@ -91,6 +91,15 @@ test('a job that took a hub nobody named says why, also when nothing else is kno
   assert.equal(why({ reason: 'default_agent', computer: 'your_default', hubBecause: 'no_sign_in' }), 'None of your computers had a connected Claude Code account, so the hub was used. The computer was your default.')
 })
 
+test('an agent without a name reads right at the start and in the middle of a sentence', () => {
+  const quill = 'quill' as AgentId
+  assert.match(whyOf({ agent: quill, choice: choice() }, DESK).what, /^Another agent, .+ on Desk\.$/)
+  assert.equal(why({ reason: 'picked', computer: 'your_default' }, quill), 'You chose another agent. The computer was your default.')
+  assert.equal(why({ reason: 'picked', computer: 'picked' }, quill), 'You chose another agent and the computer.')
+  assert.equal(why({ reason: 'default_agent', computer: null }, quill), 'No account was set for documents and decks, so Legan chose another agent.')
+  assert.equal(why({ reason: 'continues', computer: null }, quill), 'It continued earlier work, so it kept another agent.')
+})
+
 test('a reason this page does not know is left out, and the rest is still said', () => {
   assert.equal(why({ reason: 'newer_reason' as SourceReason }), 'The computer was your default.')
   assert.equal(why({ computer: 'newer_reason' as ComputerReason }), 'You set this account for documents and decks.')
