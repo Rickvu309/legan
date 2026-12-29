@@ -77,11 +77,16 @@ export function overlapOf(phases: readonly FactoryPhase[], phase: FactoryPhase):
   return before ? { name: before.name, days: daysBetween(phase.start, before.end < phase.end ? before.end : phase.end) + 1 } : null
 }
 
-export function reordered(shown: readonly FactoryPhase[], id: string, to: number, today: string): FactoryPhase[] {
+export function moved<T extends { id: string }>(shown: readonly T[], id: string, to: number): T[] {
   const from = shown.findIndex(one => one.id === id)
   const place = Math.max(0, Math.min(shown.length - 1, to))
   if (from < 0 || from === place) return []
-  const next = shown.toSpliced(from, 1).toSpliced(place, 0, shown[from]!)
+  return shown.toSpliced(from, 1).toSpliced(place, 0, shown[from]!)
+}
+
+export function reordered(shown: readonly FactoryPhase[], id: string, to: number, today: string): FactoryPhase[] {
+  const next = moved(shown, id, to)
+  if (!next.length) return []
   const orders = shown.map(one => one.order).toSorted((a, b) => a - b)
   const distinct = new Set(orders).size === orders.length
   const waits = (phase: FactoryPhase): phase is Dated => isDated(phase) && phase.start > today

@@ -23,6 +23,8 @@ export const DEMO_MARKS = {
   'pages/workspace/demo.ts': 'Writing project updates',
 }
 
+export const DEMO_SIGN_IN = 'Demo inbox'
+
 const attribute = (tag, name) => tag.match(new RegExp(`\\b${name}\\s*=\\s*["']([^"']+)["']`, 'i'))?.[1]
 const fileOf = href => href.split('/').pop()
 
@@ -96,13 +98,19 @@ export function unshared({ app, signIn }) {
   return []
 }
 
+const pagesAndScripts = dir => readdirSync(dir, { recursive: true }).filter(name => /\.(js|html)$/.test(name))
+
 export function demoRows(dir) {
-  const files = readdirSync(dir, { recursive: true }).filter(name => /\.(js|html)$/.test(name))
-  return files.flatMap(name => {
+  return pagesAndScripts(dir).flatMap(name => {
     const text = readFileSync(join(dir, name), 'utf8')
     return Object.entries(DEMO_MARKS).filter(([, mark]) => text.includes(mark))
       .map(([file]) => `${name} holds demo rows from app/src/${file}, so customers would download them. Only app/src/demoRows.ts may import that file, and only app/src/areas.ts loads it, outside the product build`)
   })
+}
+
+export function demoSignIn(dir) {
+  return pagesAndScripts(dir).filter(name => readFileSync(join(dir, name), 'utf8').includes(DEMO_SIGN_IN))
+    .map(name => `${name} holds the demo sign-in from app/src/auth/Auth.tsx, which customers never see. App.tsx and app/vite.config.js leave it out of the product build`)
 }
 
 export function report({ sizes, pages }, budgets = BUDGETS) {
@@ -123,7 +131,7 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   }
   const measured = measure(dir)
   console.log(report(measured))
-  const failures = [...unshared(measured.files), ...demoRows(dir), ...overBudget(measured.sizes)]
+  const failures = [...unshared(measured.files), ...demoRows(dir), ...demoSignIn(dir), ...overBudget(measured.sizes)]
   if (failures.length) {
     console.error(`\n${failures.join('\n')}\nFind what grew with the table above. Raise a budget in app/scripts/check-bundle.mjs only on purpose, and say why in the PR.`)
     process.exit(1)

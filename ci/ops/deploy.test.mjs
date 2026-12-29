@@ -31,9 +31,18 @@ async function setup(t, { tools = {}, platform: platformOptions = {} } = {}) {
 
 test('a dry run prints the plan, Worker first when the runner changed, and changes nothing', async t => {
   const { platform, repo, fakes, deploy } = await setup(t)
-  repo.commit({ 'runner/cli.mjs': 'export const r = 2\n', 'server/src/main.ts': 'export const s = 2\n' })
+  const fetch = globalThis.fetch
+  const releases = []
+  t.mock.method(globalThis, 'fetch', (url, options) => {
+    if (!String(url).startsWith('https://github.com/')) return fetch(url, options)
+    releases.push(url)
+    return new Response(null, { status: 404 })
+  })
+  repo.commit({ 'runner/package.json': '{"version":"0.2.3","runnerKeys":[]}', 'runner/cli.mjs': 'export const r = 2\n', 'server/src/main.ts': 'export const s = 2\n' })
   const { code, text } = await deploy('--dry-run')
   assert.equal(code, 0, text)
+  assert.deepEqual(releases, [])
+  assert.ok(text.includes('Signed release list: not switched on.'))
   assert.match(text, /^Plan: site, then backend \(the runner changed, so the Worker goes first\)\.$/m)
   const plan = text.split('\n').filter(line => /^ {2}(site|backend|smoke)/.test(line)).map(line => line.trim().split(/\s+/).slice(0, 3).join(' '))
   assert.deepEqual(plan, [

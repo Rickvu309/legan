@@ -192,8 +192,8 @@ click menuitem ~Log out
 find alertdialog ~yet
 click button ~Log out and lose
 url {site}/login
-signed-out factory
-signed-out site
+asks-for-sign-in factory
+asks-for-sign-in site
 note Going back from the split: the whole app is at Office's address again
 move on
 address office

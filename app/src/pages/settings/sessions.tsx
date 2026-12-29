@@ -42,7 +42,7 @@ function SessionList({ load, sessions, onRetry, onLogOut, onLogOutOthers }: Sess
   }
   const askOne = async (s: DeviceSession) => {
     const done = await confirmDialog({
-      title: s.browser ? `Log out ${s.browser}?` : 'Log out the unknown browser?', confirm: 'Log out', danger: true,
+      title: s.browser ? `Log out ${s.browser}?` : 'Log out the unknown browser?', confirm: 'Log out', tone: 'danger',
       body: <Stack gap={2}><span>{lastUsed(s.lastUsedAt)}. {loggedIn(s)}.</span><span>To use Legan there again, you’ll need to log in.</span></Stack>,
       onConfirm: () => onLogOut(s).catch(cause => { throw new Error(`Couldn’t log it out. ${RETRY}`, { cause }) }),
     })
@@ -50,7 +50,7 @@ function SessionList({ load, sessions, onRetry, onLogOut, onLogOutOthers }: Sess
   }
   const askOthers = async () => {
     const done = await confirmDialog({
-      title: 'Log out all other browsers?', confirm: 'Log out all others', danger: true,
+      title: 'Log out all other browsers?', confirm: 'Log out all others', tone: 'danger',
       body: `This logs out ${others} other browsers. You stay logged in here.`,
       onConfirm: () => onLogOutOthers().catch(cause => { throw new Error(`Couldn’t log them out. ${RETRY}`, { cause }) }),
     })

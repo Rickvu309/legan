@@ -86,7 +86,7 @@ test('a test in the testing directory can use a database through a sibling', () 
 test('quick checks the runner version first for additions, edits and deletions, including the installer', () => {
   const plan = (path, files) => quickPlan([path], { files, packs: {} }).steps.map(step => step.cmd)
   const check = 'node runner/install/release-check.mjs'
-  for (const path of ['runner/git.mjs', 'runner/package.json', 'runner/install/install.sh']) {
+  for (const path of ['runner/git.mjs', 'runner/package.json', 'runner/install/install.sh', 'runner/install/node.json', 'runner/install/build.mjs', 'runner/install/build-v1.mjs']) {
     assert.equal(plan(path, [path])[0], check)
     assert.equal(plan(path, [])[0], check)
   }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import { getState, reset, update } from '../../../lib/store.ts'
+import { getState, reset, subscribe, update } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
 import { DocPage } from './index.ts'
 import { scrollerOf } from './scroller.ts'
@@ -322,5 +322,32 @@ export const OutlineRailRestsOnTextEdits: Story = {
     await waitFor(() => expect(within(canvasElement).getByText('Morning sales held at 415 cups a day.')).toBeVisible())
     await settle()
     await expect(reads, 'heading positions read after a text edit').toBe(0)
+  },
+}
+
+export const OutlineRailFollowsTyping: Story = {
+  name: 'Outline rail, a heading shows as it is typed, before the text is saved',
+  render: page(),
+  play: async ({ canvasElement }) => {
+    const nav = await within(canvasElement).findByRole('navigation', { name: 'Document outline' })
+    await userEvent.hover(nav)
+    const listed = () => [...nav.querySelectorAll('.dr-list button')].map(button => button.textContent)
+    await waitFor(() => expect(listed()).toEqual(HEADINGS))
+    const stored = () => getState().documents.find(d => d.id === DOC)!.body!.filter((b): b is HeadingBlock => b.type === 'h').map(b => b.text)
+    let atSave: { stored: string[]; listed: (string | null)[] } | null = null
+    const stop = subscribe(() => { if (!atSave && stored()[1] !== HEADINGS[1]) atSave = { stored: stored(), listed: listed() } })
+    try {
+      const heading = canvasElement.querySelector<HTMLElement>(`[data-block="${DOC}-${LINES.length + 2}"]`)!
+      await expect(heading).toHaveTextContent(HEADINGS[1]!)
+      heading.focus()
+      getSelection()!.selectAllChildren(heading)
+      getSelection()!.collapseToEnd()
+      await userEvent.keyboard(' too')
+      await waitFor(() => expect(atSave, 'the text is saved').not.toBeNull(), { timeout: 4000 })
+      await expect(atSave!.listed, 'at the moment of the save the outline already had the words').toEqual(atSave!.stored)
+      await waitFor(() => expect(listed()[1]).toBe(HEADINGS[1] + ' too'))
+    } finally {
+      stop()
+    }
   },
 }

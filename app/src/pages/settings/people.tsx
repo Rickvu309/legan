@@ -41,7 +41,7 @@ export function Members() {
     toast(`${p.name} is now ${next === 'Admin' ? 'an admin' : 'a member'}`)
   }
   const removeMember = (p: Person) => p.role === 'Admin' && admins <= 1 ? toast('A workspace needs at least one admin') : confirmDialog({
-    title: `Remove ${p.name}?`, confirm: 'Remove', danger: true,
+    title: `Remove ${p.name}?`, confirm: 'Remove', tone: 'danger',
     body: `${p.name} loses access to the workspace and its teams. Their issues stay in place.`,
     onConfirm: () => {
       update(s => ({ people: s.people.filter(x => x.id !== p.id), teams: s.teams.map(t => ({ ...t, members: t.members.filter(m => m !== p.id), lead: t.lead === p.id ? s.session.me : t.lead })) }))
@@ -212,7 +212,7 @@ export function Teams() {
       { separator: true },
       t.archived
         ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', t.id, { archived: false, pinned: t.pinnedBeforeArchive ?? t.joined }); toast(`${t.name} restored`) } }
-        : { id: 'archive', label: 'Archive team', icon: 'trash', danger: true, onSelect: () => confirmDialog({ title: `Archive ${t.name}?`, confirm: 'Archive', danger: true, body: 'The team leaves the sidebar and the team list. You can restore it from the Archived view.', onConfirm: () => { patch('teams', t.id, { archived: true, pinnedBeforeArchive: t.pinned, pinned: false }); logAudit(me().id, `Archived the team ${t.name}`); toast(`${t.name} archived`) } }) },
+        : { id: 'archive', label: 'Archive team', icon: 'trash', danger: true, onSelect: () => confirmDialog({ title: `Archive ${t.name}?`, confirm: 'Archive', tone: 'danger', body: 'The team leaves the sidebar and the team list. You can restore it from the Archived view.', onConfirm: () => { patch('teams', t.id, { archived: true, pinnedBeforeArchive: t.pinned, pinned: false }); logAudit(me().id, `Archived the team ${t.name}`); toast(`${t.name} archived`) } }) },
     ])
   }
   const exportCsv = () => {
