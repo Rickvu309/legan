@@ -54,6 +54,24 @@ export function unseal(key: Uint8Array, sealed: Uint8Array, context: string): st
 
 export const hookSecret = (key: Uint8Array, hookId: string): string => createHmac('sha256', key).update(`telegram-hook:${hookId}`).digest('base64url')
 
-export function startCode(key: Uint8Array, hookId: string): string {
-  return createHmac('sha256', key).update(`telegram-start:${hookId}`).digest().subarray(0, 16).toString('base64url')
+const START_CODE_MS = 60 * 60_000
+
+function startCodeUntil(key: Uint8Array, hookId: string, seconds: number): string {
+  const end = Buffer.alloc(4)
+  end.writeUInt32BE(seconds)
+  const signed = createHmac('sha256', key).update(`telegram-start-until:${hookId}:${seconds}`).digest()
+  return Buffer.concat([end, signed.subarray(0, 12)]).toString('base64url')
+}
+
+export function startCode(key: Uint8Array, hookId: string, connectedAt: Date, now: Date): string {
+  const half = START_CODE_MS / 2
+  const made = connectedAt.getTime() + Math.floor((now.getTime() - connectedAt.getTime()) / half) * half
+  return startCodeUntil(key, hookId, Math.floor((made + START_CODE_MS) / 1000))
+}
+
+export function isStartCode(key: Uint8Array, hookId: string, given: string, now: Date): boolean {
+  const bytes = Buffer.from(given, 'base64url')
+  if (bytes.byteLength < 4) return false
+  const seconds = bytes.readUInt32BE(0)
+  return sameSecret(given, startCodeUntil(key, hookId, seconds)) && now.getTime() < seconds * 1000
 }

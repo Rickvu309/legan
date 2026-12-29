@@ -2,7 +2,6 @@ import type { Platform, Tx } from '../../../platform/index.ts'
 import type { BotHandle } from '../../bot/index.ts'
 import type { Origin } from '../channel.ts'
 import type { Hook } from './bots.ts'
-import { sameSecret } from '../crypto.ts'
 import { askedFor } from '../new.ts'
 import { storeInbound, type Decision, type Stored } from '../store.ts'
 import { telegramHeard } from './heard.ts'
@@ -28,6 +27,8 @@ export type TelegramPayload = {
 
 type Effect = (tx: Tx) => Promise<boolean>
 
+const SAID_AGAIN_MS = 60 * 60_000
+
 const held = (reason: Decision['reason'], kind: string): Decision => ({ status: 'held', reason, accountId: null, kind, continuesItemId: null })
 
 type Route = Awaited<ReturnType<BotHandle['route']>>
@@ -44,14 +45,14 @@ async function decide(tx: Tx, platform: Platform, conversation: BotHandle, hook:
     return true
   }
   if (!isOwner(hook, m)) {
-    if (hook.chatId === null && m.chat.type === 'private' && message.kind === 'start' && message.code && hook.startCode && sameSecret(message.code, hook.startCode)) {
+    if (hook.chatId === null && m.chat.type === 'private' && message.kind === 'start' && message.code && hook.links(message.code)) {
       const from = m.from
       return {
         decision: { status: 'ignored', reason: 'linked', accountId, kind: 'start', continuesItemId: null },
         effect: async t => {
           const bound = await t.query(
-            'update channels_telegram_bots set chat_id = $3, telegram_user_id = $4, chat_username = $5, linked_at = $6 where account_id = $1 and bot_id = $2 and chat_id is null',
-            [accountId, hook.botId, m.chat.id, from.id, from.username ?? null, platform.clock.now()],
+            'update channels_telegram_bots set chat_id = $3, telegram_user_id = $4, chat_username = $5, linked_at = $6 where account_id = $1 and bot_id = $2 and hook_id = $7 and chat_id is null',
+            [accountId, hook.botId, m.chat.id, from.id, from.username ?? null, platform.clock.now(), hook.hookId],
           )
           if (!bound.rowCount) return false
           return say('linked', 'linked')(t)
@@ -59,6 +60,7 @@ async function decide(tx: Tx, platform: Platform, conversation: BotHandle, hook:
       }
     }
     const reason = m.chat.type !== 'private' ? 'not_private' : message.kind === 'start' ? 'link_code_invalid' : 'unknown_sender'
+    if (hook.chatId === null && reason === 'link_code_invalid' && message.kind === 'start' && message.code) return { decision: held(reason, message.kind), effect: say('old_link', `old_link:${m.chat.id}:${Math.floor(platform.clock.now().getTime() / SAID_AGAIN_MS)}`) }
     return { decision: held(reason, message.kind), effect: say(hook.chatId === null ? 'unlinked' : 'private', String(m.chat.id)) }
   }
 
