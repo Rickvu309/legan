@@ -17,7 +17,7 @@ const isData = (value: unknown): value is Data => typeof value === 'object' && v
 
 export function fileLinksIn(tx: Tx, reader: Reader, files: readonly LinkedFiles[]): Rule {
   return async (m, { row, last }) => {
-    if (!files.length || m.op === 'delete' ||!isData(m.data) || (m.baseRev !== undefined && m.baseRev !== (row?.rev ?? 0))) return { m }
+    if (!files.length || m.op === 'delete' || !isData(m.data) || (m.baseRev !== undefined && m.baseRev !== (row?.rev ?? 0))) return { m }
     const before = row?.deleted ? await last() : row?.data ?? null
     const after = m.op === 'patch' ? { ...before, ...m.data } : m.data
     if (before && FIELDS.every(field => isDeepStrictEqual(before[field], after[field]))) return { m }
