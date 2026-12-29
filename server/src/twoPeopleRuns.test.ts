@@ -119,13 +119,13 @@ test('F1 a run, its question, steps and result are read by who may open everythi
   })
 })
 
-await owner.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId] })
-await owner.put('projects', 'launch', { id: 'launch', name: 'Lamorna', team: 'quiet', members: [member.accountId] })
+await member.put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: [member.accountId] })
+await member.put('projects', 'launch', { id: 'launch', name: 'Lamorna', team: 'quiet', members: [member.accountId] })
 
 test('F2 a closed document, issue, project and file is neither used nor named when work is started or asked about', async t => {
   await document(member, 'start-page')
   await document(member, 'start-source')
-  await member.put('issues', 'start-issue', { title: 'Title start-issue.', status: 'todo', team: 'quiet', project: null, priority: 'none', assignee: null, creator: null, labels: [] })
+  await owner.put('issues', 'start-issue', { title: 'Title start-issue.', status: 'todo', team: 'quiet', project: null, priority: 'none', assignee: null, creator: null, labels: [] })
   const closed: ReadonlyArray<readonly [word: string, id: string, more: (id: string) => Data]> = [
     ['Title start-page.', 'start-page', documentId => ({ documentId })],
     ['Text start-source.', 'start-source', id => ({ sources: [id] })],
