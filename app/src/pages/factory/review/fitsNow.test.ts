@@ -55,3 +55,10 @@ test('a comparison that gave no answer is not called old, and a deleted work ord
 test('without a word from the server, a merge seen after the comparison is still said', () => {
   assert.equal(shown(null)?.note, 'Legan saw WO-8 merged after this comparison, so it may be out of date.')
 })
+
+test('a word that this page does not know still says that the comparison ended', () => {
+  for (const why of ['starter_left', 'a_later_word', 'constructor', 'toString']) {
+    const { note } = shown(own({ old: old(why as FitsWait) })) ?? {}
+    assert.match(note ?? '', /^WO-8 was merged after this comparison\. Legan c(an’t|ouldn’t) compare it again/, why)
+  }
+})

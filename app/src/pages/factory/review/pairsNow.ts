@@ -64,11 +64,19 @@ const MOST_COMPARED = 20
 
 const TOO_MANY = cannot('too_many', 'Legan compares only the 20 newest open results.')
 
-const WAIT: Partial<Record<FitsWait, (machine: string) => Reason>> = {
+type Wait = FitsWait | 'starter_left'
+
+const WAIT: Record<Wait, ((machine: string) => Reason) | null> = {
   runner_outdated: machine => notYet('runner_outdated', `Legan on ${machine} is too old. It updates itself when it is idle.`),
   machine_revoked: machine => cannot('machine_revoked', `${machine} was removed.`),
+  starter_left: () => cannot('starter_left', 'The person who started this build left the workspace. A new build is compared.'),
+  too_many: null,
+  branch_moved: null,
+  not_fetched: null,
   failed: () => cannot('failed', 'Comparing failed.'),
 }
+
+const known = <K extends string>(words: Record<K, unknown>, word: string, other: K): K => Object.hasOwn(words, word) ? word as K : other
 
 function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer: Place, crowded: boolean): Reason {
   const { machine, machineName } = own.attempt.target
@@ -76,9 +84,9 @@ function reasonOf(own: Open, other: Open, pair: OtherFits | undefined, computer:
   if (own.moved) return cannot('own_moved', 'The pull request of this build has newer commits.')
   if (other.moved) return { id: 'moved', say: (keys, many) => `Can’t compare with ${keys}. ${many ? 'Their pull requests have' : 'Its pull request has'} newer commits.` }
   if (target.machine !== machine) return { id: `on:${target.machine}`, say: (keys, many) => `Can’t compare with ${keys}. ${many ? 'They were' : 'It was'} built on ${target.machineName}.` }
-  if (pair?.answer === 'unknown') return { id: pair.why, say: keys => `Legan doesn’t know whether this conflicts with ${keys}. ${UNKNOWN[pair.why](machineName)}` }
+  if (pair?.answer === 'unknown') return { id: pair.why, say: keys => `Legan doesn’t know whether this conflicts with ${keys}. ${UNKNOWN[known(UNKNOWN, pair.why, 'failed')](machineName)}` }
   const waits = [ownFits(own)?.wait, ownFits(other)?.wait]
-  const wait = crowded && waits.includes('too_many') ? TOO_MANY : waits[0] && WAIT[waits[0]]?.(machineName)
+  const wait = crowded && waits.includes('too_many') ? TOO_MANY : waits[0] && WAIT[known(WAIT, waits[0], 'failed')]?.(machineName)
   if (wait) return wait
   if (computer?.pausedAt) return notYet('paused', `Legan compares when you resume ${machineName}.`)
   return computer?.status === 'offline' ? notYet('offline', `${machineName} is offline.`) : notYet('soon', '')
