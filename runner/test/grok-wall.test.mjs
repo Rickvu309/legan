@@ -301,6 +301,18 @@ test('a stop reaches Grok Build inside the wall, and nothing of the wall stays',
   await assert.rejects(asking(join(at('legan/run'), 'tmp'), TARGET))
 })
 
+test('company settings that lead to a closed place stop the start with a sentence, and others don’t', WALL, async t => {
+  const { at, open } = await walled(t)
+  const wrong = { reason: 'sandbox_unavailable', message: /settings that a company made for Grok Build/ }
+  mkdirSync(at('company'))
+  symlinkSync(at('me/secret.txt'), at('company/requirements.toml'))
+  await assert.rejects(open({}, { company: at('company') }), wrong)
+  symlinkSync('/etc/no-such-place', at('gone'))
+  for (const company of [at('gone'), '/etc/no-such-place', '/etc/ssl']) (await open({}, { company })).close()
+  symlinkSync(at('company'), at('linked'))
+  await assert.rejects(open({}, { company: at('linked') }), wrong)
+})
+
 test('without the settings Legan made, or with a program that isn’t there, nothing starts', WALL, async t => {
   const { home, open } = await walled(t)
   await assert.rejects(open({ file: '/no/such/grok' }), /isn’t installed/)
