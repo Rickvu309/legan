@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream'
 import type { Context } from 'hono'
 import { z } from 'zod'
 import type { Block } from '../../../../shared/index.ts'
@@ -207,6 +208,32 @@ export const documents: Module<DocumentsHandle> = {
           })
           if (!version) throw notFound()
           return c.json({ version })
+        })
+        app.get('/documents/:id/versions/:n/files/:file', async c => {
+          const reader = await accounts.requireReader(c)
+          const [id, n] = [documentParam(c), versionParam(c)]
+          const file = parseId('file', c.req.param('file'))
+          if (!file || !await hasVersionPicture(reader, id, n, file)) throw notFound()
+          const picture = await stored.open(reader.workspace, file)
+          if (!picture) throw notFound()
+          const { meta, stream } = picture
+          try {
+            await stillOpen(reader, id)
+            if (!await hasVersionPicture(reader, id, n, file)) throw notFound()
+            return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+              headers: {
+                'content-type': meta.contentType,
+                'content-length': String(meta.size),
+                'content-disposition': contentDisposition(meta.name).replace(/"[^"]*"/, name => name.replace(/[;%]/g, '_')),
+                'x-content-type-options': 'nosniff',
+                'content-security-policy': "default-src 'none'; sandbox",
+                'cache-control': 'private, no-store',
+              },
+            })
+          } catch (error) {
+            stream.destroy()
+            throw error
+          }
         })
         app.get('/documents/:id/slides', async c => {
           const reader = await accounts.requireReader(c)

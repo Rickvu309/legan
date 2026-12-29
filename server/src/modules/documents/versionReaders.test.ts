@@ -390,3 +390,22 @@ test('two writers edit a slide with the same key and the slide stays closed if a
   s.painting.after = () => s.share()
   assert.equal((await edit(who, 'April', 'May')).status, 404)
 })
+
+test('a picture opens only through the version that names it and only while that version stays open', async () => {
+  const s = await setup()
+  const path = `${NOTE_PATHS[1]}/files/${s.picture.id}`
+  const raw = await s.opens(s.owner, `/files/${s.picture.id}`)
+  assert.deepEqual(await s.opens(s.owner, path), raw)
+  const who = await s.joins('Member')
+  await s.share({ who, role: 'Can view' })
+  assert.deepEqual(await s.opens(who, path), raw)
+  for (const wrong of [path.replace('/1/', '/2/'), path.replace('/1/', '/99/'), path.replace(s.picture.id, 'file_other')]) await s.isMissing(who, wrong)
+  const { open } = s.stored
+  s.stored.open = async (...args) => {
+    const file = await open(...args)
+    await s.share()
+    return file
+  }
+  await s.isMissing(who, path)
+  await s.isMissing(who, path)
+})
