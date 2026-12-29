@@ -1,6 +1,8 @@
 import { accessSync, constants, existsSync, statSync } from 'node:fs'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { homedir, userInfo } from 'node:os'
+import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
+import { grokHomes, holds, landing } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
 
 const SHOWN_ON_MAC = false
@@ -16,6 +18,14 @@ const quoted = text => `'${String(text).replaceAll("'", `'\\''`)}'`
 const isProgram = path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
 const whole = (file, path = process.env.PATH ?? '') => file.includes('/') ? [resolve(file)].find(isProgram) ?? null : path.split(delimiter).filter(Boolean).map(folder => join(folder, file)).find(isProgram) ?? null
 
+export const CHECK_FOLDER = 'legan-proof-'
+
+function madeUp(signIn) {
+  const [home, root] = [landing(homedir()), dirname(landing(homedir()))]
+  const at = landing(resolve(signIn))
+  return basename(root).startsWith(CHECK_FOLDER) && home !== landing(userInfo().homedir) && holds(root, at) && !grokHomes().some(place => holds(landing(place), at))
+}
+
 export async function grokWallProblem({ sandboxState = sandbox.sandboxState, mac = MAC, shownOnMac = SHOWN_ON_MAC } = {}) {
   if (mac && !shownOnMac) return { error: 'Legan can’t start Grok Build on a Mac yet. Choose another agent on this computer.', reason: 'sandbox_unavailable' }
   const state = await sandboxState()
@@ -26,15 +36,17 @@ const inner = (port, name) => `(trap '' INT; exec socat TCP-LISTEN:${port},bind=
 n=0; until socat -u OPEN:/dev/null TCP:127.0.0.1:${port} 2>/dev/null; do n=$((n+1)); [ $n -lt ${TRIES} ] || exit 1; sleep 0.02; done
 `
 
-export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports = [], onSignInEnded, reach }, { contained = sandbox.contained, state } = {}) {
+export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, reach }, { contained = sandbox.contained, state } = {}) {
   const missing = await grokWallProblem(state)
   if (missing) throw problem(missing.error, missing.reason)
+  if (standIn !== undefined && (own.length || !env.GROK_AUTH_PATH || !madeUp(env.GROK_AUTH_PATH))) throw new Error('A stand-in is only for a check with a made-up sign-in in a temporary home.')
+  const ports = standIn === undefined ? own : [standIn]
   const program = whole(file)
   if (!program) throw new Error('Couldn’t start Grok Build: it isn’t installed on this computer in a way Legan can start.')
   const kept = KEPT.map(name => join(home, name))
   if (!kept.every(path => existsSync(path))) throw problem(`${NOT_STARTED} The settings that Legan made for this work are missing. Start the work again.`, 'sandbox_unavailable')
   if (ports.some(port => !Number.isInteger(port) || port < 1024 || port > 65535 || port === INNER)) throw new Error('A port of this run is not one that Legan can open to it.')
-  const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, env, onSignInEnded, reach })
+  const door = await openGrokDoor({ folder: MAC ? undefined : temp, ports, serves: standIn === undefined, env, onSignInEnded, reach })
   try {
     const at = MAC ? door.port : INNER
     const ways = MAC ? '' : [[INNER, 'door'], ...ports.map(port => [port, `port-${port}`])].map(([port, name]) => inner(port, name)).join('')
@@ -42,10 +54,10 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
       folder, temp, ownHome: join(home, 'home'), writes: [home], kept, online: false, ports: [at, ...ports],
       reads: [program, dirname(process.execPath), import.meta.dirname, env.GROK_AUTH_PATH, ...reads].filter(Boolean),
     })
-    const own = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)))
+    const others = Object.fromEntries(Object.entries(env).filter(([name]) => !PROXIES.test(name)))
     const address = `http://127.0.0.1:${at}`
     return {
-      start: { file: start.file, args: start.args, cwd: start.cwd, env: { ...own, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
+      start: { file: start.file, args: start.args, cwd: start.cwd, env: { ...others, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
       trouble: door.trouble, close: door.close,
     }
   } catch (error) {

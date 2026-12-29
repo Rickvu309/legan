@@ -1,7 +1,7 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { connect, createServer as plain } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -173,8 +173,8 @@ const out = target => new Promise(done => { const { hostname, port } = new URL(p
 let prompt = ''
 process.stdin.on('data', part => prompt += part).on('end', async () => { console.log(JSON.stringify(await eval('(async () => {' + prompt + '})()'))) })`
 
-async function walled(t, more = {}) {
-  const dir = folderOf(t)
+async function walled(t, more = {}, name) {
+  const dir = folderOf(t, name)
   const at = path => join(dir, path)
   for (const path of ['work', 'legan/run/home', 'legan/run/tmp', 'legan/run/hooks', 'me/.grok', 'bin']) mkdirSync(at(path), { recursive: true, mode: 0o700 })
   for (const path of ['work/a.txt', 'legan/run/config.toml', 'legan/run/limits.json', 'legan/run/hooks/legan.json', 'legan/other.txt', 'me/.grok/auth.json', 'me/.grok/other.txt', 'me/secret.txt']) writeFileSync(at(path), path)
@@ -223,6 +223,27 @@ test('from inside the wall only the service and the ports of this run can be rea
   assert.deepEqual(result, { service: '200 the service', renewal: '403 ', other: '403 ', past: '403 ', given: 'the tools', beside: 'no', internet: 'no', early: '0', proxies: ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY'] })
   assert.equal(ended, 1)
   assert.equal(await run(`return heard(${given})`, { ports: [] }), 'no')
+})
+
+test('a check with a stand-in reaches only that, and never starts with the person’s sign-in', WALL, async t => {
+  const service = await saying(t, 'the service')
+  const [standIn, beside] = await neighbours(t, 'the stand-in', 'beside')
+  const { at, env, open, run } = await walled(t, { standIn, reach: to(service) }, 'legan-proof-')
+  mkdirSync(at('keys'))
+  writeFileSync(at('keys/auth.json'), 'made up')
+  const checked = { env: { ...env, GROK_AUTH_PATH: at('keys/auth.json') } }
+  const result = await run(`return { standIn: await heard(${standIn}), beside: await heard(${beside}), service: await out('${TARGET}'), renewal: await out('auth.x.ai:443') }`, checked)
+  assert.deepEqual(result, { standIn: 'the stand-in', beside: 'no', service: '403 ', renewal: '403 ' })
+  const refused = /only for a check with a made-up sign-in/
+  await assert.rejects(open(), refused)
+  symlinkSync(env.GROK_AUTH_PATH, at('keys/link.json'))
+  await assert.rejects(open({ env: { ...env, GROK_AUTH_PATH: at('keys/link.json') } }), refused)
+  await assert.rejects(open({ ...checked, ports: [beside] }), refused)
+  await assert.rejects(open({ env: { ...env, GROK_AUTH_PATH: undefined } }), refused)
+  const other = await walled(t, { standIn })
+  mkdirSync(other.at('keys'))
+  writeFileSync(other.at('keys/auth.json'), 'made up')
+  await assert.rejects(other.open({ env: { ...other.env, GROK_AUTH_PATH: other.at('keys/auth.json') } }), refused)
 })
 
 test('a stop reaches Grok Build inside the wall, and nothing of the wall stays', WALL, async t => {

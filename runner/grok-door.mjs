@@ -82,8 +82,8 @@ const join = (one, other) => {
   }
 }
 
-export async function openGrokDoor({ folder, ports = [], env = process.env, onSignInEnded = () => {}, resolve = host => lookup(host, { all: true }), reach }) {
-  const proxy = proxyFor(SERVICE, env)
+export async function openGrokDoor({ folder, ports = [], serves = true, env = process.env, onSignInEnded = () => {}, resolve = host => lookup(host, { all: true }), reach }) {
+  const proxy = serves ? proxyFor(SERVICE, env) : null
   const onward = reach ?? (host => proxy ? through(proxy, `${host}:${PORT}`) : direct(host, resolve))
   const held = new Set()
   const servers = []
@@ -102,7 +102,7 @@ export async function openGrokDoor({ folder, ports = [], env = process.env, onSi
   door.on('clientError', (_, socket) => socket.destroy())
   door.on('upgrade', (_, socket) => socket.destroy())
   door.on('connect', async ({ url }, socket, head) => {
-    if (url !== `${SERVICE}:${PORT}`) {
+    if (!serves || url !== `${SERVICE}:${PORT}`) {
       socket.end(REFUSED)
       if (closed || ended || url.slice(0, url.lastIndexOf(':')) !== RENEWAL) return
       ended = true
