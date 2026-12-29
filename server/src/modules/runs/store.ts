@@ -32,7 +32,7 @@ import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Befor
 import { agentFor, defaultAgent, defaultComputer, movedRoutes, savedFor, settingFor } from './setting.ts'
 import { RUN_NOTICE, type RunState } from './states.ts'
 import { fitSession, SESSION_BYTES, sessionForWrite } from './fit.ts'
-import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnKeeper, type TurnText, type TurnWait } from './turn.ts'
+import { cleanPage, readyForTurn, TURN_CLEARED, TURN_TEXT_TYPES, turnOutcome, turnWait, writtenIn, type TurnChoice, type TurnKeeper, type TurnRefusal, type TurnText, type TurnWait } from './turn.ts'
 import { afterSearch, buildsSlides, namedToolsRule, picturesRule, searchRule, suggestsInFactory, toolsNamedFor } from './toolWords.ts'
 import { heldBefore, ownTokens, reportedTokens, shownTokens, type JobBefore, type Reported, type StoredTokens } from './tokens.ts'
 import { AGENT_UNKNOWN, COMPUTERS_PAGES, buildsAgain, computersPage, isAddress, onlyWith, saysChoose, saysLine, saysWaiting, waitsForAgent, waitsForClosed, waitsUnnamed } from './waits.ts'
@@ -1313,7 +1313,7 @@ export type Store = {
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: Going) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   going(accountId: AccountId, runIds: readonly RunId[]): Promise<RunId[]>
-  turnChoice(accountId: AccountId, tx?: Tx): Promise<{ agent: AgentId; routed: boolean }>
+  turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
   turnWaits(accountId: AccountId): Promise<TurnWait | null>
   queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stopTurn(accountId: AccountId, turn: string): Promise<void>
@@ -2802,21 +2802,25 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return done
   }
 
-  async function turnChoice(accountId: AccountId, tx?: Tx) {
-    const { settings } = await settingsOf(accountId, tx)
+  async function turnRefusal(accountId: AccountId, agent: AgentId, tx?: Tx, known?: Settings): Promise<TurnRefusal | null> {
+    if (!listedAgent(agent)?.byChoice) return null
+    const { settings } = known ?? await settingsOf(accountId, tx)
+    const refused = await asksFirst(tx ?? db, { accountId, person: accountId, settings, door }, agent, null)
+    return refused && { refused }
+  }
+
+  async function turnChoice(accountId: AccountId, tx?: Tx): Promise<TurnChoice> {
+    const known = await settingsOf(accountId, tx)
+    const { settings } = known
     const { agent, source } = settingFor('thread', settings)
     if (isHubKey(source)) {
       const { state } = await machines.hubs.others(tx ?? db, accountId)
-      if (state.ended(source)) return { agent: settingFor('thread', settings, false, state.ended).agent, routed: false }
+      if (state.ended(source)) {
+        const next = settingFor('thread', settings, false, state.ended).agent
+        return await turnRefusal(accountId, next, tx, known) ?? { agent: next, routed: false }
+      }
     }
-    return { agent, routed: savedFor('thread', settings)?.agent === agent }
-  }
-
-  async function checkTurnAgent(accountId: AccountId, agent: AgentId, tx?: Tx): Promise<void> {
-    if (!listedAgent(agent)?.byChoice) return
-    const { settings } = await settingsOf(accountId, tx)
-    const refused = await asksFirst(tx ?? db, { accountId, person: accountId, settings, door }, agent, null)
-    if (refused) throw new HttpError(409, refused.reason, refused.text)
+    return await turnRefusal(accountId, agent, tx, known) ?? { agent, routed: savedFor('thread', settings)?.agent === agent }
   }
 
   async function placeTurn(accountId: AccountId): Promise<{ agent: AgentId; waits: TurnWait; chosen: null } | { agent: AgentId; waits: null; chosen: Choice | null }> {
@@ -2824,7 +2828,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const settings = await settingsOf(accountId)
     const agent = talksWith(settings)
     if (!platform.config.router && !namesItsOwn({ kind: 'thread' }, settings.settings)) {
-      await checkTurnAgent(accountId, agent)
+      const refused = await turnRefusal(accountId, agent, undefined, settings)
+      if (refused) return { agent, waits: refused, chosen: null }
       const own = ownOnly(computers, await machines.hubs.places(db, accountId, computers), await machines.signIns(db, accountId))
       const through = standIns(own.places, own.signIns, null)
       const all = asSignedIn(computers, own.signIns, through, own.places.some(place => place.hub !== undefined))
@@ -2839,15 +2844,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const chosen = choose({ kind: 'thread', starter: accountId, modes: true }, await chooserFacts(db, accountId, computers, settings))
     const by = chosen.agent ?? agent
-    await checkTurnAgent(accountId, by)
+    const refused = await turnRefusal(accountId, by, undefined, settings)
+    if (refused) return { agent: by, waits: refused, chosen: null }
     return chosen.waits ? { agent: by, waits: turnWait(chosen.waits, by), chosen: null } : { agent: by, waits: null, chosen }
   }
 
   async function queueTurn(accountId: AccountId, turn: string): Promise<TurnWait | null> {
     const { agent, waits, chosen } = await placeTurn(accountId)
     if (waits) return waits
-    await db.tx(async tx => {
-      await checkTurnAgent(accountId, agent, tx)
+    return db.tx(async tx => {
+      const refused = await turnRefusal(accountId, agent, tx)
+      if (refused) return refused
       await tx.query('update runs_runs set request_id = null where account_id = $1 and request_id = $2 and turn is not null and not (state = any($3))', [accountId, turn, LIVE])
       const inserted = await one(
         tx,
@@ -2863,11 +2870,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
            and (agent, model, bound) is distinct from ($9::text, $3::text, $8::jsonb) returning ${COLUMNS}`,
         [accountId, turn, chosen?.model ?? null, ...choiceColumns(chosen), agent],
       )
-      if (!placed) return
+      if (!placed) return null
       await wake.notify(tx, accountId)
       logFor(placed).info(inserted ? 'runs.turn_queued' : 'runs.turn_placed_again', { turn })
+      return null
     })
-    return null
   }
 
   async function stopTurn(accountId: AccountId, turn: string): Promise<void> {
@@ -3275,7 +3282,10 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             await endWithoutRunner(tx, row, cannot)
             continue
           }
-          if (row.turn && !row.claimed_at && row.agent !== (await turnChoice(row.account_id, tx)).agent) continue
+          if (row.turn && !row.claimed_at) {
+            const current = await turnChoice(row.account_id, tx)
+            if ('refused' in current || row.agent !== current.agent) continue
+          }
           if (!mayTake(row, caller, triesWindows(poll.accountId))) continue
           if (row.factory && !poll.closes) continue
           const look = looks.get(row.id)

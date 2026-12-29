@@ -133,7 +133,9 @@ export const bot: Module<BotHandle> = {
     const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     const readyToTalk = async (accountId: AccountId, tx?: Tx) => {
-      const { agent, routed } = await chatTurns.choice(accountId, tx)
+      const choice = await chatTurns.choice(accountId, tx)
+      if ('refused' in choice) return choice
+      const { agent, routed } = choice
       const ready = readiness(await computers.list(accountId, tx), config.windowsTries.has(accountId), agent)
       return { ready, agent, routed }
     }
@@ -187,7 +189,9 @@ export const bot: Module<BotHandle> = {
         if (commandIn(typed)) return 'command'
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
-        const { ready: { is } } = await readyToTalk(accountId)
+        const choice = await readyToTalk(accountId)
+        if ('refused' in choice) return 'turn'
+        const { ready: { is } } = choice
         if (is === 'other_only') return 'needs_claude'
         return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
@@ -204,8 +208,8 @@ export const bot: Module<BotHandle> = {
         if (route === 'turn' || route === 'question') return turns.hear(tx, accountId, { ...message, writtenAt, pressed })
         if (route === 'needs_claude') {
           const day = clock.now().toISOString().slice(0, 10)
-          const { ready, agent, routed } = await readyToTalk(accountId, tx)
-          const text = toTalk(ready, agent, routed)
+          const choice = await readyToTalk(accountId, tx)
+          const text = 'refused' in choice ? choice.refused.text : toTalk(choice.ready, choice.agent, choice.routed)
           await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
           return
         }

@@ -163,17 +163,20 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     }
   }
 
-  async function saysWait(turn: Waiting, wait: Wait | null, now: Date): Promise<boolean> {
+  async function saysWait(turn: Waiting, wait: Wait, now: Date): Promise<void> {
     const accountId = turn.account_id
+    if ('refused' in wait) {
+      const { reason, text } = wait.refused
+      return inTurn(turn, tx => sayOf(tx, turn, reason, text))
+    }
     const when = answersWhen(wait, await computers.list(accountId), platform.config.windowsTries.has(accountId))
-    if (!when) return false
+    if (!when) return
     const { about, until, since } = when
     const still = since && now >= after(turn.first_at, STILL_OFF_MS) ? `Still off since ${clockTime(since, now, await needs().zone(accountId))}.` : null
     await inTurn(turn, async tx => {
       await sayOf(tx, turn, about, `I’ll answer when ${until}.`)
       if (still) await sayOf(tx, turn, 'still_off', still)
     })
-    return true
   }
 
   async function lookAt(turn: Waiting, mind: Thinking): Promise<void> {
@@ -185,7 +188,11 @@ export function createTurns({ platform, records, work, documents, names, steps, 
         await end(tx, turn.id, 'stopped')
       })
     }
-    if (await saysWait(turn, await mind.waits(accountId), now)) return
+    const wait = await mind.waits(accountId)
+    if (wait) {
+      await saysWait(turn, wait, now)
+      if (!('refused' in wait)) return
+    }
     if (now >= after(turn.first_at, DAY)) {
       return inTurn(turn, async tx => {
         const question = await sayOf(tx, turn, `wanted:${now.getTime()}`, 'Still want these answered? Answer yes or no.', { asks: { reason: 'still_wanted', expiresAt: after(now, 7 * DAY) } })
@@ -193,6 +200,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
         else await end(tx, turn.id, 'stopped')
       })
     }
+    if (wait) return
     const perHour = platform.config.channels.perHour.chat
     const started = await db.query<{ n: number }>('select count(*)::int as n from bot_turns where account_id = $1 and started_at > $2', [accountId, after(now, -HOUR)])
     if ((started.rows[0]?.n ?? 0) >= perHour) return inTurn(turn, tx => sayOf(tx, turn, 'limit', `That is more than ${perHour} answers in one hour. I’ll go on by myself as soon as I can. You do not need to send it again.`))

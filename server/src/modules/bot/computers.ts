@@ -1,6 +1,6 @@
 import { hashOf } from './pages.ts'
-import type { AgentId, SourceState } from '../../../../shared/index.ts'
-import { can, firstAble, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import type { AgentId, SourcePlace, SourceState } from '../../../../shared/index.ts'
+import { can, firstAble, isAgent, listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { Computer } from '../machines/index.ts'
 
 export type Readiness = { is: 'ready' } | { is: 'other_only'; choose: { agent: AgentId; computer: string } | null } | { is: 'off'; until: string; since: Date | null }
@@ -36,7 +36,7 @@ export function toTalk(ready: Readiness, agent: AgentId, routed = false): string
   return `${choose ? `${nameOf(choose.agent)} is ready on “${choose.computer}”. ${how}` : `To talk with me here, connect a computer with ${nameOf(agent)}.`} Until then, each message becomes a piece of work.`
 }
 
-export type Wait = { agent?: AgentId; state: string; computer: string | null; guest?: true }
+export type Wait = { agent?: AgentId; state: string; computer: string | null; guest?: true; unnamed?: SourcePlace['unnamed'] } | { refused: { reason: string; text: string } }
 
 type Until = { about: string; until: string; since: Date | null }
 
@@ -68,9 +68,14 @@ const RULE: Record<Exclude<SourceState, 'ready'> | 'choose', Says> & Partial<Rec
 }
 
 export function answersWhen(wait: Wait | null, all: readonly Seen[], triesWindows: boolean): Until | null {
-  if (!wait) return null
+  if (!wait || 'refused' in wait) return null
   const agent = wait.agent ?? firstAble('botConversation')
   const name = nameOf(agent)
+  if (wait.unnamed) {
+    const computer = wait.computer ?? 'your computer'
+    const until = wait.unnamed === 'key' ? `you sign in to ${name} on ${computer} with a ${listed(agent)?.planSignIn.label}` : `${name} on ${computer} tells Legan which account it uses. Check the sign-in there`
+    return { about: `unnamed:${wait.unnamed}:${hashOf(computer)}`, until, since: null }
+  }
   const ready = readiness(all, triesWindows, agent)
   if (wait.computer || wait.state === 'choose' || ready.is === 'ready') {
     const named = wait.state === 'offline' ? all.filter(c => c.name === wait.computer).toSorted((a, b) => seenAt(b) - seenAt(a))[0] : undefined

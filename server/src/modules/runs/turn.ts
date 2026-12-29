@@ -13,13 +13,15 @@ export type TurnKeeper = {
   cleaner?(accountId: AccountId, turn: string, written: string): Promise<Clean | null>
 }
 
-export type TurnWait = Pick<WaitsFor, 'state' | 'computer' | 'guest'> & { agent: AgentId }
+export type TurnRefusal = { agent?: never; state?: never; computer?: never; refused: { reason: 'agent_not_open' | 'agent_not_chosen'; text: string } }
+export type TurnChoice = { agent: AgentId; routed: boolean } | TurnRefusal
+export type TurnWait = (Pick<WaitsFor, 'state' | 'computer' | 'guest' | 'unnamed'> & { agent: AgentId }) | TurnRefusal
 
-export const turnWait = ({ state, computer, hub, guest }: WaitsFor, agent: AgentId): TurnWait => ({ agent, state, computer: hub ?? computer, ...(guest && { guest }) })
+export const turnWait = ({ state, computer, hub, guest, unnamed }: WaitsFor, agent: AgentId): TurnWait => ({ agent, state, computer: hub ?? computer, ...(guest && { guest }), ...(unnamed && { unnamed }) })
 
 export type ChatTurns = {
   questionPrefix: string
-  choice(accountId: AccountId, tx?: Tx): Promise<{ agent: AgentId; routed: boolean }>
+  choice(accountId: AccountId, tx?: Tx): Promise<TurnChoice>
   waits(accountId: AccountId): Promise<TurnWait | null>
   queue(accountId: AccountId, turn: string): Promise<TurnWait | null>
   stop(accountId: AccountId, turn: string): Promise<void>
