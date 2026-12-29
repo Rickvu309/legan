@@ -45,7 +45,7 @@ export function rowsOf(orders: readonly WorkOrder[], { attempts, deliveries, blu
     const run = queued && runBy.get(queued.run)
     const hold = queued && holdOf(queued, run)
     const { words, short, group, tone } = order.line ? { ...stageOf(order.stage), ...IN_LINE } : { ...stageOf(order.stage, state), ...(hold && { words: HELD }) }
-    const why = order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold)) : saidOf(run) || null
+    const why = order.line ? lineWords(order.line.why, known) : hold ? time(heldWords(hold, true)) : saidOf(run) || null
     const under = parent ? byId.get(parent) : undefined
     const source = order.pins ? sources.get(order.pins.blueprint.id) : undefined
     const own = children.get(order.id) ?? []

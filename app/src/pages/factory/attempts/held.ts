@@ -11,9 +11,9 @@ export const holdOf = ({ state, hold }: Pick<WorkAttempt, 'state' | 'hold'>, run
 
 export const saidOf = (run: Said): string | null => (run?.queuedCause === 'plan_limit' ? null : run?.queuedReason ?? null)
 
-export function heldWords({ waits, resetsAt }: WorkHold): string {
+export function heldWords({ waits, resetsAt }: WorkHold, inRow = false): string {
   if (waits === 'trial') return 'One build goes first, to see if the account has room again.'
   const reset = resetsAt && `${Date.parse(resetsAt) > Date.now() ? 'resets' : 'was due to reset'} ${whenText(resetsAt, { mid: true })}.`
   if (waits === 'reset' && reset) return `${HELD}. Its limit ${reset}`
-  return `The account’s limit ${reset ?? 'was reached, and Legan doesn’t know when it ends.'} Select Go on to start.`
+  return `The account’s limit ${reset ?? (inRow ? 'was reached.' : 'was reached, and Legan doesn’t know when it ends.')} Select Go on to start.`
 }
