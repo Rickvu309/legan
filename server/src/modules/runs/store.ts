@@ -1450,6 +1450,11 @@ type Based = Pick<RunRow, 'id' | 'repeats' | 'agreed' | 'agreed_from' | 'agent_s
 const agreementOf = ({ id, repeats, agreed, agreed_from: from }: Based): RunId | null =>
   (agreed === 'own' ? repeats ?? id : agreed === 'held' ? from : null) as RunId | null
 
+const TOLD = '\u0001'
+const toldOf = (runs: readonly Based[]): string[] => [...new Set(runs.map(agreementOf))].flatMap(id => (id ? TOLD + id : []))
+const toldIn = (given: readonly string[] | null): Agreement[] => (given ?? []).flatMap(id => (id.startsWith(TOLD) ? { id: id.slice(TOLD.length) as RunId, agreed: true } : []))
+const isRecord = (id: string): boolean => !id.startsWith(TOLD)
+
 function basedOn(runs: readonly Based[], gone: ReadonlySet<RunId>): Set<string> {
   const based = new Set<string>()
   const conversations = new Set<string>()
@@ -1656,13 +1661,16 @@ export async function runsRead(tx: Tx, accountId: AccountId, sessionId: string, 
   return rows
 }
 
-async function agreementsIn(tx: Tx, row: RunRow): Promise<(Agreement & { open: boolean })[]> {
-  const { rows } = await tx.query<Agreement & { open: boolean }>(
-    `with heard as (select id, repeats, agreed, agreed_from, state <> 'done' and coalesce(agreed in ('own', 'held'), false) and n = max(n) over () as open from runs_runs
+type Heeded = Agreement & { own: boolean | null; open: boolean }
+
+async function agreementsIn(tx: Tx, row: RunRow): Promise<Heeded[]> {
+  const { rows } = await tx.query<Heeded>(
+    `with heard as (select id, repeats, agreed, agreed_from, given, state <> 'done' and coalesce(agreed in ('own', 'held'), false) and n = max(n) over () as open from runs_runs
        where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) and claimed_by is not null and (agent_session_id = $4 or resume_session_id = $4))
-     select x.id, bool_or(x.agreed) as agreed, bool_or(h.open) as open from heard h
-       cross join lateral (values (coalesce(h.repeats, h.id), h.agreed is not distinct from 'own'), (h.agreed_from, true)) x(id, agreed) where x.id is not null group by x.id`,
-    [row.account_id, row.session_id, row.id, row.resume_session_id],
+     select x.id, bool_or(x.agreed) as agreed, bool_or(x.own) as own, bool_or(h.open and x.own is not null) as open from heard h
+       cross join lateral (values (coalesce(h.repeats, h.id), h.agreed is not distinct from 'own', h.agreed is not distinct from 'own'), (h.agreed_from, true, true)
+         union all select substr(told, 2), true, null from unnest(h.given) told where starts_with(told, $5)) x(id, agreed, own) where x.id is not null group by x.id`,
+    [row.account_id, row.session_id, row.id, row.resume_session_id, TOLD],
   )
   return rows
 }
@@ -2260,7 +2268,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       [accountId, [...new Set(runIds)]],
     )
     const also = Map.groupBy(await handedTo(accountId, rows.map(({ id }) => id), tx), ({ run }) => run)
-    return rows.map(row => ({ ...row, given: [...new Set([...row.given, ...(also.get(row.id) ?? []).map(({ id }) => id)])] }))
+    return rows.map(row => ({ ...row, given: [...new Set([...row.given.filter(isRecord), ...(also.get(row.id) ?? []).map(({ id }) => id)])] }))
   }
 
   const upTo = (rows: readonly Given[], runId: string): Given[] => {
@@ -2272,7 +2280,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const asked = typeof runIds === 'string' ? [runIds] : runIds
     if (currentOnly) {
       const { rows } = await (tx ?? db).query<{ id: string }>('select distinct unnest(given) as id from runs_runs where account_id = $1 and id = any($2)', [accountId, asked])
-      return rows.map(row => row.id)
+      return rows.map(row => row.id).filter(isRecord)
     }
     const rows = await givenIn(accountId, asked, tx)
     return [...new Set(asked.flatMap(id => upTo(rows, id)).flatMap(({ given }) => given))]
@@ -2444,7 +2452,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return messages.length && rules.deletedMessages ? rules.deletedMessages(tx, account, messages) : new Set()
   }
 
-  async function missedBefore(tx: Tx, row: RunRow): Promise<{ messages: PromptMessage[]; groundless: number; since: boolean } | null> {
+  async function missedBefore(tx: Tx, row: RunRow): Promise<{ messages: PromptMessage[]; groundless: number; since: boolean; told: string[] } | null> {
     const { rows } = await tx.query<Attempt & { read: boolean }>(
       `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${BEGAN} as began,
          coalesce(agent_session_id = $4 and ${hasRead('$5')}, false) or (${LATE_BEGAN} and coalesce(late->>'session', agent_session_id, resume_session_id) is not distinct from $4) as read from runs_runs
@@ -2461,12 +2469,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const keep = new Set<string>(missed.flatMap(run => (deleted.has(run.id) ? [] : run.id)))
     const began = missed.some(run => run.began)
     const history = began ? (await runsBefore(row.account_id, row.session_id, { last: row.id, tx })).slice(0, -1) : []
+    const groundless = await groundlessOf(row.account_id, history, tx)
     const said = await saidBefore(tx, row.account_id, { sessionId: row.session_id, ask: true, message: row.message, quoted: null }, {
-      attempts: rows, without: row.without, groundless: await groundlessOf(row.account_id, history, tx),
+      attempts: rows, without: row.without, groundless,
       clean: began && outsideRules.on ? cleanRuns(history) : null, notes: new Map(history.map(run => [run.id, run.note])),
       include: activity => !!activity.runId && keep.has(activity.runId) && !(activity.type === 'prompt' && answered.has(activity.runId)),
     })
-    return { messages: said.earlier, groundless: said.groundless, since: began && read.length > 0 }
+    return { messages: said.earlier, groundless: said.groundless, since: began && read.length > 0, told: toldOf(history.filter(run => keep.has(run.id) && !groundless.has(run.id) && !row.without.includes(run.id))) }
   }
 
   async function handOver(tx: Tx, row: RunRow, proposed: boolean): Promise<RunFile[]> {
@@ -2476,6 +2485,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (files.length) row.prompt = withEarlierFiles(row.prompt, files.map(file => file.path))
       const missed = await missedBefore(tx, row)
       if (missed && (missed.messages.length || missed.groundless)) row.prompt = withEarlierMessages(row.prompt, missed.messages, row.message, { ...missed, proposed })
+      if (missed?.told.length) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, missed.told])
     }
     if (!missing) return files
     if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)
@@ -2572,7 +2582,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const textLater = inputs.filter(f => f.textLater && !f.path.endsWith('.txt')).map(f => f.path)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
-    const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
+    const origins = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
+    const noted = [...origins, ...toldOf(earlier.filter(run => !groundless.has(run.id)))]
     const instructions = added?.instructions ?? null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
@@ -3274,12 +3285,17 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return without
   }
 
+  const allStand = async (tx: Tx, accountId: AccountId, agreements: readonly Agreement[]): Promise<boolean> =>
+    !agreements.length || !rules.standing || rules.standing(tx, accountId, agreements)
+
   async function heardIn(tx: Tx, row: RunRow, machineId: MachineId): Promise<Heard> {
     if (row.resume_session_id === null || !(await continuesThere(tx, row, machineId))) return { knows: false, lost: false }
     const agreements = await agreementsIn(tx, row)
-    if (!agreements.length || !rules.standing || (await rules.standing(tx, row.account_id, agreements))) return { knows: agreements.some(({ agreed }) => agreed), lost: false }
+    if (await allStand(tx, row.account_id, agreements)) return { knows: agreements.some(({ own }) => own), lost: false }
+    const own = agreements.flatMap(({ id, own: agreed }) => (agreed === null ? [] : { id, agreed }))
+    const lost = agreements.some(({ open }) => open) && (own.length === agreements.length || !(await allStand(tx, row.account_id, own)))
     await startAnew(tx, records, row)
-    return { knows: false, lost: agreements.some(({ open }) => open) }
+    return { knows: false, lost }
   }
 
   async function materialFor(tx: Tx, row: RunRow, machineId: MachineId, left: Left, checking = false): Promise<{ text: string | null; decides: boolean } | null> {
@@ -4080,7 +4096,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const legacy = active.filter(run => !run.given)
     const extra = legacy.length ? await handedTo(account, legacy.map(run => run.id), tx) : []
     const refs = active.flatMap(run => {
-      const ids = run.given ?? [...run.sources, ...(run.quote ?? []).map(place => place.document), ...extra.filter(item => item.run === run.id).map(item => item.id)]
+      const ids = run.given?.filter(isRecord) ?? [...run.sources, ...(run.quote ?? []).map(place => place.document), ...extra.filter(item => item.run === run.id).map(item => item.id)]
       return [...new Set([...ids, run.document_id, ...run.inputs.map(file => file.document)])].flatMap(id => id ? [{ id, run: run.id, at: run.created_at }] : [])
     })
     const issues = rows.flatMap(run => run.issue_id ? [{ id: run.issue_id, at: run.created_at }] : [])
@@ -4126,7 +4142,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       : !!row.document_id && !!webFor(row, rows.slice(0, -1), await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
     const web = row.web && (!outside || await isAllowed())
     const isOutdated = !web && !!row.document_id && advisesNewChat(row.prompt) && !isAllowedInNewChat(await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
-    if (!isRead && !removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
+    const isWithdrawn = !(await allStand(tx, account, toldIn(row.given)))
+    if (!isRead && !isWithdrawn && !removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
       preparations.delete(row.id)
       return false
     }

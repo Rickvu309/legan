@@ -289,7 +289,10 @@ for (const when of ['never', 'before', 'while'] as const) test(`an answer of the
   const agreed = await s.work(BETWEEN, 'codex', undefined, { requestId: 'agreed' })
   if (when === 'before') withdrawn = agreed.id
   await s.send(NEXT, 'claude')
-  if (when === 'while') withdrawn = agreed.id
+  if (when === 'while') {
+    withdrawn = agreed.id
+    assert.deepEqual(await s.claim(s.desk), [], 'its text is written again first')
+  }
   const back = await s.take()
   assert.equal(times(back.prompt, ANSWER), when === 'never' ? 1 : 0)
   assert.equal(times(back.prompt, '(1 earlier answer of yours is left out, because what it was based on is gone. If the request needs it, ask.)'), when === 'never' ? 0 : 1)
