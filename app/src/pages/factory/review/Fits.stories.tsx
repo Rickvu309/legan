@@ -138,6 +138,19 @@ export const WillCompareAgain: Story = {
   },
 }
 
+export const ComputerRemoved: Story = {
+  ...again({ old: { since: at('01:40'), merged: 'wor-merged-912', why: 'machine_revoked' } }),
+  name: 'Not compared again, its computer was removed',
+  play: async ({ canvasElement }) => {
+    const said = await answer(canvasElement)
+    await expect(said).toHaveTextContent('Git finds no conflicting lines with main.')
+    await expect(said).toHaveTextContent('WO-912 was merged after this comparison. Legan can’t compare again, because Studio Mac was removed.')
+    await expect(within(canvasElement).getByRole('button', { name: 'Accept' })).toBeEnabled()
+  },
+}
+
+export const ComputerRemovedDark: Story = { ...ComputerRemoved, name: 'Not compared again, its computer was removed, dark', globals: { theme: 'dark' } }
+
 export const ComparedAgain: Story = {
   ...again({ main: { answer: 'no', branch: 'main', commit: '9f8e7d6c5b4a39281706f5e4d3c2b1a098765432', at: at('01:45'), files: ['server/schedule.ts'] } }),
   name: 'Compared again after a merge, one file conflicts',

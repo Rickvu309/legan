@@ -8,13 +8,15 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.ref_name || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'push' && (github.run_attempt == '1' && github.sha || format('{0}-attempt-{1}', github.sha, github.run_attempt)) || github.event_name == 'pull_request' && (github.run_attempt == '1' && github.event.pull_request.number || format('{0}-{1}', github.event.pull_request.number, github.event.pull_request.head.sha)) || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   PLAYWRIGHT: 1.65.0
+  CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
 
 jobs:
   changes:
@@ -72,7 +74,7 @@ jobs:
           git update-ref refs/remotes/origin/main HEAD^1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - id: map
         env:
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
@@ -88,6 +90,10 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = merge_group ]; then mode=(changed); git update-ref refs/remotes/origin/main "$GROUP_BASE"; fi
           lanes=$(node ci/run.mjs "${mode[@]}" --json)
           echo "lanes=$lanes" >> "$GITHUB_OUTPUT"
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: changes-failures
 
   static:
     name: static (${{ matrix.part }})
@@ -119,6 +125,12 @@ jobs:
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: *fetch
+      - &halt-watch
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: node ci/halt.mjs start
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: ${{ (matrix.part == 'dev-tests' || matrix.part == 'move-tests') && 'none' || 'app' }}
@@ -128,6 +140,10 @@ jobs:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
           LEGAN_CI_TESTS: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).tests) }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: static-${{ matrix.part }}-failures
 
   ui:
     name: ui (${{ matrix.part }})
@@ -139,17 +155,17 @@ jobs:
       fail-fast: false
       matrix:
         part: [slow, rest]
-    env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
       - *checkout-default
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
+          save-cache: ${{ matrix.part == 'slow' && 'true' || 'false' }}
       - run: exec node ci/run.mjs "ui:$PART"
         env:
           PART: ${{ matrix.part }}
@@ -160,12 +176,9 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: ui-${{ matrix.part }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   storybook:
     needs: changes
@@ -177,20 +190,30 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
-      - id: storybook-cache
+      - id: storybook-inputs
+        run: node ci/storybook-cache.mjs hash
+      - id: storybook-static
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: app/node_modules/.cache
-          key: ${{ runner.os }}-storybook-${{ hashFiles('app/bun.lock', 'app/.storybook/**') }}
-          restore-keys: |
-            ${{ runner.os }}-storybook-
-      - run: exec node ci/run.mjs storybook
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.storybook-cache.outputs.cache-hit != 'true'
+          path: app/storybook-static
+          key: ${{ runner.os }}-storybook-static-${{ steps.storybook-inputs.outputs.hash }}
+      - id: storybook-ready
+        run: |
+          if [ "${{ steps.storybook-static.outputs.cache-hit }}" = 'true' ] && node ci/storybook-cache.mjs ready; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            node ci/storybook-cache.mjs clear
+          fi
+      - if: steps.storybook-ready.outputs.hit != 'true'
+        run: exec node ci/run.mjs storybook
+      - run: node ci/storybook-cache.mjs stamp
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.storybook-ready.outputs.hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
-          path: app/node_modules/.cache
-          key: ${{ steps.storybook-cache.outputs.cache-primary-key }}
+          path: app/storybook-static
+          key: ${{ runner.os }}-storybook-static-${{ steps.storybook-inputs.outputs.hash }}
       - if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'stories')
         run: cp -RL app/node_modules/axe-core app/storybook-static/ci-axe-core
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -199,6 +222,10 @@ jobs:
           path: app/storybook-static
           retention-days: 1
           if-no-files-found: error
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: storybook-failures
 
   stories:
     name: stories (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -207,7 +234,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
       LEGAN_STORIES: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).selection) }}
       LEGAN_A11Y_CHECKS: ${{ github.event_name == 'push' && '1' || '' }}
     strategy:
@@ -260,6 +286,7 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           SPARSE: *stories-sparse-checkout
         run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -278,12 +305,9 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: stories-${{ matrix.shard }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   parity:
     name: parity (${{ matrix.shard }}/${{ strategy.job-total }})
@@ -292,7 +316,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
       LEGAN_STORIES: ${{ toJSON(fromJSON(needs.changes.outputs.lanes).selection) }}
     strategy:
       fail-fast: false
@@ -303,6 +326,7 @@ jobs:
       - *clean-checkout
       - *retry-stories
       - *fallback-stories
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: none
@@ -320,12 +344,9 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: parity-${{ matrix.shard }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   cli-unit:
     needs: changes
@@ -337,6 +358,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: exec node ci/run.mjs cli-unit
         env:
@@ -345,9 +367,13 @@ jobs:
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          name: shaky-${{ github.job }}-0
           path: ci-shaky
           retention-days: 1
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: cli-unit-failures
 
   cli:
     needs: changes
@@ -359,6 +385,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
@@ -367,9 +394,13 @@ jobs:
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          name: shaky-${{ github.job }}-0
           path: ci-shaky
           retention-days: 1
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: cli-failures
 
   server:
     name: server (${{ matrix.part }})
@@ -386,13 +417,13 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - id: bun-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -419,6 +450,10 @@ jobs:
           name: shaky-${{ github.job }}-${{ strategy.job-index }}
           path: ci-shaky
           retention-days: 1
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: server-${{ strategy.job-index }}-failures
 
   runner:
     name: runner (${{ matrix.part }})
@@ -437,6 +472,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - id: content
         run: |
           trees=$(git rev-parse HEAD:runner HEAD:shared/router.ts HEAD:app/src/pages/factory/review/OnlineChecks.tsx HEAD:server/src/modules/runs/index.ts HEAD:.node-version HEAD:.bun-version HEAD:ci/runner-tests.mjs)
@@ -454,7 +490,6 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - if: steps.passed.outputs.cache-hit != 'true' && hashFiles('runner/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd runner
       - if: steps.passed.outputs.cache-hit != 'true'
@@ -466,6 +501,10 @@ jobs:
         with:
           path: runner-passed
           key: ${{ steps.passed.outputs.cache-primary-key }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: runner-${{ matrix.part }}-failures
 
   site:
     name: site (${{ matrix.part }})
@@ -477,37 +516,34 @@ jobs:
       fail-fast: false
       matrix:
         part: ${{ fromJSON(needs.changes.outputs.lanes).site }}
-    env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
-      - &checkout-history
-        id: checkout
+      - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         continue-on-error: true
-        with: &history-options
-          fetch-depth: 0
+        with: &site-options
+          fetch-depth: &site-fetch-depth ${{ matrix.part == 'stack' && '0' || '1' }}
       - *clean-checkout
-      - &retry-history
-        id: retry
+      - id: retry
         continue-on-error: true
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
-        with: *history-options
-      - &fallback-history
-        if: steps.retry.outcome == 'failure'
+        with: *site-options
+      - if: steps.retry.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          DEPTH: 0
+          DEPTH: *site-fetch-depth
         run: *fetch
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
-          browser: 'true'
+          browser: ${{ matrix.part == 'pages' && 'true' || 'false' }}
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server-site
+          save-cache: ${{ matrix.part == 'pages' && 'true' || 'false' }}
       - run: exec node ci/run.mjs site --only "$PART"
         env:
           PART: ${{ matrix.part }}
@@ -518,45 +554,52 @@ jobs:
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: site-${{ matrix.part }}-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   docs:
     needs: changes
     if: contains(fromJSON(needs.changes.outputs.lanes).lanes, 'docs')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
       - *checkout-default
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
+      - id: docs-cache
+        if: hashFiles('docs-site/bun.lock') != ''
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-app-docs-${{ hashFiles('app/bun.lock', 'docs-site/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-app-docs-
+            ${{ runner.os }}-bun-app-
       - if: hashFiles('docs-site/bun.lock') != ''
         run: bun install --frozen-lockfile --cwd docs-site
+      - if: hashFiles('docs-site/bun.lock') != '' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.docs-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.docs-cache.outputs.cache-primary-key }}
       - run: exec node ci/run.mjs docs
       - if: always() && hashFiles('ci-shaky/*') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shaky-${{ github.job }}-${{ strategy.job-index }}
+          name: shaky-${{ github.job }}-0
           path: ci-shaky
           retention-days: 1
       - if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        uses: ./.github/actions/upload-failures
         with:
           name: docs-failures
-          path: ci-artifacts
-          if-no-files-found: ignore
-          retention-days: 7
 
   journeys:
     name: journeys (${{ matrix.group }})
@@ -575,11 +618,13 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           browser: 'true'
           playwright-version: ${{ env.PLAYWRIGHT }}
           cache-scope: app-server
+          save-cache: ${{ matrix.group == 'group-1' && 'true' || 'false' }}
       - run: exec node ci/run.mjs journeys --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
@@ -592,6 +637,10 @@ jobs:
           path: verify-evidence
           retention-days: 7
           if-no-files-found: ignore
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: journeys-${{ matrix.group }}-failures
 
   factory:
     name: factory (${{ matrix.group }})
@@ -608,12 +657,17 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: ./.github/actions/setup-app
         with:
           cache-scope: app-server
       - run: exec node ci/run.mjs factory --only "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: factory-${{ matrix.group }}-failures
 
   image:
     needs: changes
@@ -625,13 +679,13 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - id: bun-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
@@ -649,6 +703,10 @@ jobs:
         env:
           NX_SELF_HOSTED_REMOTE_CACHE_SERVER: https://nx-cache.legan.app
           NX_SELF_HOSTED_REMOTE_CACHE_ACCESS_TOKEN: ${{ vars.NX_CACHE != 'off' && (github.event_name == 'push' && secrets.NX_CACHE_MAIN_TOKEN || github.event_name != 'push' && secrets.NX_CACHE_PR_TOKEN) || '' }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: image-failures
 
   install:
     name: install (${{ matrix.os }}, ${{ matrix.part }})
@@ -679,6 +737,7 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
@@ -686,9 +745,21 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+      - id: bun-cache
+        if: matrix.part == 'programs' || matrix.part == 'build'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-server-${{ hashFiles('server/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-server-
       - if: matrix.part == 'programs' || matrix.part == 'build'
         run: bun install --frozen-lockfile --cwd server
+      - if: runner.os == 'macOS' && matrix.part == 'build' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.bun-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ steps.bun-cache.outputs.cache-primary-key }}
       - if: matrix.part == 'programs' || matrix.part == 'build'
         run: |
           node server/src/modules/factory/testing/secondPrompt.ts > "$RUNNER_TEMP/second-prompt.json"
@@ -713,6 +784,10 @@ jobs:
       - run: exec node ci/run.mjs install --only ${{ matrix.part }}
         env:
           LEGAN_CHECK_SUDO: '1'
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: install-${{ matrix.os }}-${{ matrix.part }}-failures
 
   windows:
     name: windows (${{ matrix.part }})
@@ -729,26 +804,58 @@ jobs:
       - *clean-checkout
       - *retry-default
       - *fallback-default
+      - *halt-watch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
         with:
           bun-version-file: .bun-version
-          no-cache: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
       - run: node ci/run.mjs windows --shard ${{ matrix.part }}/${{ strategy.job-total }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: windows-${{ matrix.part }}-failures
 
   comments:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - *checkout-history
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: *changes-options
       - *clean-checkout
-      - *retry-history
-      - *fallback-history
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *changes-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          DEPTH: *changes-fetch-depth
+        run: *fetch
+      - *halt-watch
+      - *tested-main
+      - if: github.event_name == 'pull_request' && github.base_ref == 'main'
+        run: |
+          if [ "$(git rev-parse --is-shallow-repository)" = true ] && [ -n "$(git diff --name-only --diff-filter=A origin/main -- 'server/src/platform/migrations/*.sql' 'server/src/modules/*/migrations/*.sql')" ]; then
+            git fetch --unshallow
+          fi
       - uses: ./.github/actions/setup-app
+        with:
+          save-cache: 'true'
       - run: node ci/comments.mjs
       - run: node ci/checks.mjs
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: comments-failures
 
   title:
     if: github.event_name == 'pull_request'
@@ -765,6 +872,10 @@ jobs:
         with: &title-options
           sparse-checkout: &title-sparse-checkout |
             ci/title.mjs
+            ci/fail-artifacts.mjs
+            ci/failing-lines.mjs
+            .github/actions/upload-failures/action.yml
+            .node-version
           sparse-checkout-cone-mode: false
       - *clean-checkout
       - id: retry
@@ -782,11 +893,15 @@ jobs:
         run: *fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
         run: node ci/title.mjs "$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .title)"
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: title-failures
 
   pr-body:
     if: github.event_name == 'pull_request'
@@ -805,7 +920,11 @@ jobs:
           sparse-checkout: &pr-body-sparse-checkout |
             ci/pr-body.mjs
             ci/diff.mjs
+            ci/fail-artifacts.mjs
+            ci/failing-lines.mjs
             .github/pull_request_template.md
+            .github/actions/upload-failures/action.yml
+            .node-version
           sparse-checkout-cone-mode: false
       - *clean-checkout
       - id: retry
@@ -825,11 +944,39 @@ jobs:
       - *tested-main
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - run: node ci/pr-body.mjs --pr "$PR"
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: pr-body-failures
+
+  halt:
+    if: always() && github.event_name == 'pull_request' && (needs.title.result == 'failure' || needs.pr-body.result == 'failure')
+    needs: [title, pr-body]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - *checkout-default
+      - *clean-checkout
+      - *retry-default
+      - *fallback-default
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node ci/halt.mjs report
+      - if: failure()
+        uses: ./.github/actions/upload-failures
+        with:
+          name: halt-failures
 
   ci:
     if: always()
@@ -842,13 +989,86 @@ jobs:
       actions: read
       issues: read
     steps:
-      - *checkout-default
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &verdict-options
+          sparse-checkout: &verdict-sparse-checkout |
+            .github/workflows/ci.yml
+            .github/workflows/remote.yml
+            .github/workflows/shaky.yml
+            .node-version
+            app/.storybook/PartDocs.jsx
+            app/.storybook/preview.jsx
+            app/bun.lock
+            app/choose.html
+            app/index.html
+            app/lint/outtrue-baseline.json
+            app/login.html
+            app/oxlint.config.ts
+            app/package.json
+            app/scripts/a11y-width.mjs
+            app/src/demoRows.ts
+            app/src/design-system/tokens/tokens.css
+            app/src/pagePacks.lazy.ts
+            app/src/pagePacks.ts
+            app/src/pages/factory/review/OnlineChecks.tsx
+            app/src/pages/workspace/countedAs.ts
+            app/unsent.html
+            app/vite.config.js
+            ci/acceptance.mjs
+            ci/acceptance.test.mjs
+            ci/changes.mjs
+            ci/dev.mjs
+            ci/failing-lines.mjs
+            ci/local-site.mjs
+            ci/not-yours.mjs
+            ci/nx/projects.json
+            ci/shaky.mjs
+            ci/smoke.mjs
+            ci/smoke.test.mjs
+            ci/stories.mjs
+            ci/verdict.mjs
+            docs-site/public/shots/pages-factory--blueprint-approved-light.webp
+            docs-site/scripts/ask-wrangler.mjs
+            docs-site/scripts/routing.mjs
+            docs-site/src/products.mjs
+            nx.json
+            packwerk.yml
+            runner/install/check.mjs
+            runner/package.json
+            runner/report.mjs
+            runner/test/whole-report.mjs
+            server/src/modules/documents/promptReads.json
+            server/src/modules/documents/tools.json
+            server/src/modules/factory/testing/homeCases.json
+            server/src/modules/runs/promptReads.json
+            server/src/modules/workspace/countedAs.ts
+            server/src/platform/config.ts
+            server/src/platform/products.json
+            shared/factory.ts
+            site/package.json
+            site/products.js
+            site/scripts/check-browser.mjs
+          sparse-checkout-cone-mode: false
       - *clean-checkout
-      - *retry-default
-      - *fallback-default
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *verdict-options
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SPARSE: *verdict-sparse-checkout
+        run: *fetch
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
-          node-version: '24'
+          node-version-file: .node-version
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: shaky-*
