@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { AGENT_IDS, can, nameOf } from '../../platform/agents/agentList.ts'
 import type { AgentId, AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
-import { agentBlock, buildBlock, computerBlock, needingNoSignIn, warningFor } from './availability.ts'
+import { agentBlock, buildBlock, computerBlock, needingNoSignIn, notForBuilds, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
@@ -95,7 +95,7 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
     if (!computer) return []
     const state = placeState(row, computer, inUse)
     const blocked = state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer))?.reason : null
-    const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'sandbox_unavailable' ? 'agent_not_ready' : state
+    const buildState = blocked === 'agent_outdated' || blocked === 'runner_outdated' ? blocked : blocked === 'sandbox_unavailable' || blocked === 'agent_not_for_builds' ? 'agent_not_ready' : state
     const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
     return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), shares: false, custom: { kind: row.kind, model: row.model } }]
   })
@@ -114,6 +114,8 @@ const SAYS: Partial<Record<SourceState, (name: string, computer: string, program
 }
 
 function addressBlock(row: OwnSource, computer: Computer, inUse: boolean): WorkBlock | null {
+  const unable = notForBuilds(row.agent)
+  if (unable) return unable
   const place = ownPlaces([computer], [row], inUse)[0]
   const at = place?.buildState ?? place?.state ?? 'source_removed'
   if (at === 'ready') return null
