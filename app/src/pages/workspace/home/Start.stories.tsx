@@ -206,16 +206,21 @@ const ARRIVING_FRAMES = ARRIVING.flatMap(story => WIDTHS.map(width => ({ ...stor
 const headingTops = (page: HTMLElement) => Object.fromEntries([...page.querySelectorAll('.home-content :is(h2, h3)')].map(heading => [heading.textContent, Math.round(heading.getBoundingClientRect().top)]))
 
 export const HomeStartStaysPut: Story = {
-  render: () => <>{ARRIVING_FRAMES.map(({ id, width, title }) => <iframe key={title} title={title} src={'iframe.html?id=' + id + '&viewMode=story'} style={{ display: 'block', width, height: 900, border: 0 }} />)}</>,
+  render: () => <>{ARRIVING_FRAMES.map(({ width, title }) => <iframe key={title} title={title} style={{ display: 'block', width, height: 900, border: 0 }} />)}</>,
   name: 'Home, nothing moves while get started loads',
   play: async ({ canvasElement }) => {
-    await Promise.all(ARRIVING_FRAMES.map(async ({ title, heading, not, settled }) => {
+    const opened = []
+    for (const { id, title, ...expected } of ARRIVING_FRAMES) {
       const frame = await within(canvasElement).findByTitle<HTMLIFrameElement>(title)
+      frame.src = 'iframe.html?id=' + id + '&viewMode=story'
       const body = await waitFor(() => {
         const found = frame.contentDocument!.body
         expect(within(found).getByRole('heading', { name: 'Recently updated' })).toBeVisible()
         return found
       }, { timeout: 20_000 })
+      opened.push({ ...expected, title, frame, body })
+    }
+    await Promise.all(opened.map(async ({ title, heading, not, settled, frame, body }) => {
       await frame.contentDocument!.fonts.ready
       const first = headingTops(body)
       await expect(Object.keys(first), title).toContain(heading)
