@@ -11,6 +11,7 @@ import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
+import { saysWhatTheySee } from './firstInvite.ts'
 import { personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
 import './members.css'
@@ -336,6 +337,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
   const teams = useStore(s => s.teams).filter(availableTeam)
   const people = useStore(s => s.people)
   const invites = useStore(s => s.invites)
+  const me = useStore(s => s.session.me)
   const [chips, setChips] = useState<string[]>([])
   const [text, setText] = useState('')
   const [error, setError] = useState('')
@@ -377,7 +379,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
   }
   const ROLE_TEXT: Record<string, string> = {
     Member: 'Works in the teams you choose below.',
-    Guest: 'Sees only issues and documents shared with them.',
+    Guest: 'Sees only projects they are a member of, with their issues, and documents shared with them. Sees no chats or work of others.',
   }
   return (
     <Dialog onClose={close} width={556} top={141} title="Invite people" className="oinvite" footer={<>
@@ -406,6 +408,11 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
           )
         })}
 
+        {saysWhatTheySee({ people, me, role }) && (
+          <p className="oinvite-sees">
+            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} onClick={close}>Settings</a> and check the visibility of your teams.
+          </p>
+        )}
         {role !== 'Guest' && <>
         <div className="olabel" style={{ marginTop: 24, marginBottom: 14 }}>Teams</div>
         <div className="oteamgrid">
@@ -417,7 +424,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
                 <Checkbox checked={on} onChange={flip} label={t.name} />
                 <span style={{ width: 14, display: 'inline-flex', justifyContent: 'center', marginLeft: 0 }}><Icon name={t.icon} /></span>
                 <span style={{ marginLeft: -2, color: t.access === 'invite' && !on ? 'var(--body)' : undefined }}>{t.name}</span>
-                {t.access === 'invite' && <span className="tag"><Icon name="shield" />Invite only</span>}
+                {t.access === 'invite' && <span className="tag"><Icon name="shield" />Private</span>}
               </label>
             )
           })}
