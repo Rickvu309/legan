@@ -340,6 +340,7 @@ export const StopJob: Story = {
     const computers = await part(canvasElement, 'My computers')
     await userEvent.click(computers.getByRole('button', { name: 'Stop Spring catalogue' }))
     const box = within(await screen.findByRole('alertdialog', { name: 'Stop “Spring catalogue”?' }))
+    await expect(box.getByText('The steps so far stay. A document or deck that isn’t finished may not be saved.')).toBeVisible()
     await withApi({ runs: { stop: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } } }, async () => {
       await userEvent.click(box.getByRole('button', { name: 'Stop job' }))
       await waitFor(() => expect(box.getByRole('alert')).toHaveTextContent('Legan can’t be reached right now, so this job still runs. Try again.'))
