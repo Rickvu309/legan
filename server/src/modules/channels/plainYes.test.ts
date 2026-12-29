@@ -278,3 +278,32 @@ for (const owner of ['owner', 'implicit owner', 'shared session', 'colleague alo
     await c.end(await c.work())
   })
 }
+
+for (const read of [false, true]) test(`${read ? 'a colleague’s web result that the proposal used calls for the full request' : 'a short yes goes on from the sender’s question'}`, async t => {
+  const c = await withShopWork(t)
+  const [first] = c.first
+  assert.ok(first)
+  await c.computer.ask(first, 'Which day?')
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.runs.start(c.accountId, { sessionId: 'dates', issueId: 'ISS-1', message: 'Check the dates' })
+  const [later] = await c.work()
+  assert.ok(later)
+  await markRun(c.platform.db, later.id, { startedBy: account() })
+  assert.equal((await c.computer.events(later, [{ seq: 1, type: 'started' }, { seq: 2, type: 'done', text: 'The shop opens on Monday.', files: [], usedWeb: true }])).status, 200)
+  await c.settle()
+  c.platform.clock.advance(1000)
+  await c.write('Suggest a day and ask me')
+  const proposal = await c.turn()
+  assert.doesNotMatch(proposal.run.prompt, /The shop opens on Monday/)
+  if (read) assert.match(await proposal.use('read_work', { id: 'ISS-1' }), /The shop opens on Monday/)
+  await proposal.done('LEGAN_ASKS: Shall I use Monday?')
+  await c.settle()
+  c.platform.clock.advance(2000)
+  assert.match((await c.answer())[0] ?? '', read ? REFUSED : KEPT)
+  if (read) {
+    assert.deepEqual(await c.work(), [])
+    assert.match((await c.answer('Set the opening day to Monday in ISS-1.'))[0] ?? '', /^Noted/)
+  }
+  assert.deepEqual((await c.work()).map(run => run.sessionId), [first.sessionId])
+})
