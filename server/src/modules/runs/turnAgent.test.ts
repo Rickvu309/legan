@@ -20,7 +20,13 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   assert.equal(await turns.queue(s.person.accountId, 'turn_1'), null)
   assert.equal(await turns.queue(s.person.accountId, 'turn_2'), null)
   assert.deepEqual(await rows(), [turn(router ? 'sonnet' : null), turn(router ? 'sonnet' : null)])
-  assert.deepEqual((await s.claim(desk)).map(run => [run.sessionId, run.agent]), [['turn_1', 'claude'], ['turn_2', 'claude']])
+  const given = await s.claim(desk)
+  if (router) {
+    assert.equal(given.length, 1)
+    await s.finish(desk, given[0]!.id, given[0]!.leaseToken)
+    given.push(...await s.claim(desk))
+  }
+  assert.deepEqual(given.map(run => [run.sessionId, run.agent]), [['turn_1', 'claude'], ['turn_2', 'claude']])
 })
 
 for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTER=off'} a turn goes to the agent the person chose, and one that already waits or runs keeps the agent it was sent to`, async t => {
@@ -41,11 +47,16 @@ for (const router of [true, false]) test(`with ${router ? 'the rule on' : 'ROUTE
   await turns.queue(accountId, 'turn_2')
   assert.deepEqual([await row('turn_1'), await row('turn_2')], [all('claude', 'none'), all('codex', 'gpt-5.5')])
   const given = await s.claim(desk)
+  if (router) {
+    assert.equal(given.length, 1)
+    await s.finish(desk, given[0]!.id, given[0]!.leaseToken)
+    given.push(...await s.claim(desk))
+  }
   assert.deepEqual(given.map(run => [run.sessionId, run.agent, run.prompt]), [['turn_1', 'claude', 'Answer this'], ['turn_2', 'codex', 'Answer this']])
   await s.set({ routes: { thread: { agent: 'claude', source: null, model: null } }, agent: 'codex' })
   await turns.queue(accountId, 'turn_2')
   assert.deepEqual(await row('turn_2'), all('codex', 'gpt-5.5'))
-  for (const run of given) await s.finish(desk, run.id, run.leaseToken)
+  for (const run of given.slice(router ? 1 : 0)) await s.finish(desk, run.id, run.leaseToken)
   await turns.queue(accountId, 'turn_3')
   assert.deepEqual([heard, await row('turn_3')], [['turn_1 done claude', 'turn_2 done codex'], all('claude', 'none')])
 })

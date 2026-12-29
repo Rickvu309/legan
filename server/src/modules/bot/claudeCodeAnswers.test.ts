@@ -30,6 +30,7 @@ test('the conversation tells a person with Claude Code when it answers, in the s
 })
 
 test('a computer with Claude Code is ready, off or paused, whatever else is on it', () => {
+  assert.equal(is(on([CODEX])), 'other_only')
   for (const others of [[], [CODEX]]) {
     assert.equal(is(on([CLAUDE, ...others])), 'ready')
     assert.equal(is(on([{ ...CLAUDE, problem: 'signed_out' }, ...others])), 'Claude Code is ready on Desk')

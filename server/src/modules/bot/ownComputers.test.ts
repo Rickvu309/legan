@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import { chat, CODEX } from './testing/chat.ts'
 
 const HOUR = 60 * 60_000
@@ -39,4 +40,15 @@ test('a waiting turn gives the name and last connection time of the person’s o
   c.at(HOUR)
   await c.handle.look()
   assert.deepEqual([...first, ...await c.said()], ['I’ll answer when Home is on.', 'Still off since 17:00.'])
+})
+
+test('a person with only Grok Build hears how to connect Claude Code and has no turn waiting', async t => {
+  const c = await chat(t, { ownRuns: true })
+  const desk = await c.computer('Desk', [{ id: 'grok', name: 'Grok Build', version: '1.0.121' }], AGENTS.grok.runsFrom)
+  await c.write('Hello')
+  c.at(1000)
+  await c.handle.look()
+  assert.deepEqual(await c.said(), ['To talk with me here, connect a computer with Claude Code. Until then, each message becomes a piece of work.'])
+  assert.deepEqual(await c.states(), [])
+  assert.deepEqual(await desk.poll(), [])
 })

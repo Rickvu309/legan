@@ -6,7 +6,7 @@ import { HttpError } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
 import { bench } from './testing/router.ts'
 
-const SAYS = /^[\p{Lu}“][^]*Codex[^]{10,}\.$/u
+const SAYS = 'This conversation can’t use Codex yet. Choose another agent, then send this again.'
 
 function codexCan(t: TestContext, abilities: Partial<Record<AgentAbility, boolean>>) {
   const before = { ...LIST.codex.can }
@@ -22,7 +22,7 @@ for (const router of [true, false]) {
     codexCan(t, { botConversation: false })
     const s = await bench({ router })
     const desk = await s.computer('Desk')
-    await assert.rejects(s.start(withCodex), error => error instanceof HttpError && error.status === 422 && SAYS.test(error.message))
+    await assert.rejects(s.start(withCodex), error => error instanceof HttpError && error.status === 422 && error.message === SAYS)
     assert.deepEqual(await s.claim(desk), [])
   })
 
@@ -36,7 +36,7 @@ for (const router of [true, false]) {
     assert.deepEqual((await s.claim(desk)).map(run => run.id), [other.id])
     const { state, agent, error } = await s.run(id)
     assert.deepEqual([state, agent], ['failed', 'codex'])
-    assert.match(error ?? '', SAYS)
+    assert.equal(error, SAYS)
   })
 
   test(`a chat without files, ${how}: ordinary work still goes to an agent that can’t hold such a chat`, async t => {

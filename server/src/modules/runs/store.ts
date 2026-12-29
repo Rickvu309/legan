@@ -1693,7 +1693,7 @@ async function computersJoin(tx: Tx, { accountId, from, to, kept: pairs }: Joini
 
 const cannotConverse = ({ mode, agent }: Pick<RunRow, 'mode' | 'agent'>): { reason: string; error: string } | null =>
   mode === 'chat' && isAgent(agent) && !can(agent, 'botConversation')
-    ? { reason: 'agent_not_for_conversation', error: `This conversation can’t use ${nameOf(agent)} yet. Choose another default agent, then send this again.` }
+    ? { reason: 'agent_not_for_conversation', error: `This conversation can’t use ${nameOf(agent)} yet. Choose another agent, then send this again.` }
     : null
 
 const talksWith = ({ settings }: { settings: unknown }): AgentId => settingFor('thread', settings).agent
