@@ -3957,7 +3957,8 @@ export const SessionWaitingForFilesStill: Story = {
     const c = within(canvasElement)
     const callout = await waitingCallout(c, 'Waiting to start')
     await expect(within(callout).getByText('Reading files.')).toBeVisible()
-    await expect(c.getByRole('button', { name: /^1 file/ })).toBeVisible()
+    await expect(within(callout).queryByRole('button', { name: 'Open Router' })).toBeNull()
+    await expect(c.getByRole('button', { name: '1 file' })).toBeVisible()
     await expect(c.queryByText('Starting…')).toBeNull()
   },
 }

@@ -52,6 +52,17 @@ test('the run’s own read status wins over the file record, and an image is not
   assert.deepEqual(files.map(f => f.image), [false, false, true, false, false, false])
 })
 
+test('a file that is still read is not marked while its run is queued, and is marked once the run went out', () => {
+  const inputs = [
+    { fileId: 'g1', path: 'inputs/Lease.docx', text: 'waiting' },
+    { fileId: 'g2', path: 'inputs/Returns.docx', text: 'unread' },
+    { fileId: 'g3', path: 'inputs/Scan.pdf', text: 'failed' },
+    { fileId: 'g4', path: 'inputs/Old ledger.xls', text: 'unsupported' },
+  ]
+  assert.deepEqual(sentFiles(inputs, new Map(), true).map(f => f.unread), [null, 'unread', 'failed', 'unsupported'])
+  assert.deepEqual(sentFiles(inputs, new Map()).map(f => f.unread), ['waiting', 'unread', 'failed', 'unsupported'])
+})
+
 test('an answer run’s empty sources are its own, not the session’s', () => {
   assert.deepEqual(sentSources({ sources: [] }, { runs: [{ id: 'r1' }], sources: ['doc-a'] }, { id: 'r1' }), [])
 })

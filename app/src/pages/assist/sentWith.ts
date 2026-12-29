@@ -22,11 +22,11 @@ export function knownFiles(projects: readonly FilesHolder[] = [], issues: readon
 const isCopy = (input: SentInput, inputs: readonly SentInput[]) => input.path.endsWith('.txt') && inputs.some(other => other.path + '.txt' === input.path)
 const isAttached = (input: SentInput) => input.path.startsWith('inputs/')
 
-export function sentFiles(inputs: readonly SentInput[] = [], known: Map<string, KnownFile> = new Map()) {
+export function sentFiles(inputs: readonly SentInput[] = [], known: Map<string, KnownFile> = new Map(), queued = false) {
   return inputs.filter(input => isAttached(input) && !isCopy(input, inputs)).map(input => {
     const file = known.get(input.fileId)
     const read = input.text ?? file?.text ?? null
-    return { fileId: input.fileId, name: file?.name || input.path.split('/').at(-1), unread: UNREAD.has(read) ? read : null, image: read === 'none' }
+    return { fileId: input.fileId, name: file?.name || input.path.split('/').at(-1), unread: UNREAD.has(read) && !(queued && read === 'waiting') ? read : null, image: read === 'none' }
   })
 }
 
