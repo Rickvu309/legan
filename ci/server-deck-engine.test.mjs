@@ -14,23 +14,23 @@ function check(server, status) {
   return result.stderr
 }
 
-function entry(name, content) {
+function entry(name, content, type = '0') {
   const block = Buffer.alloc(1024)
-  block.write(`package/${name}`)
+  block.write(name, 0, 100)
   block.write('0000644\0' + '0000000\0' + '0000000\0', 100)
   block.write(Buffer.byteLength(content).toString(8).padStart(11, '0'), 124)
-  block.write('00000000000\0        0', 136)
+  block.write(`00000000000\0        ${type}`, 136)
   block.write(block.reduce((sum, byte) => sum + byte, 0).toString(8).padStart(6, '0') + '\0 ', 148)
   block.write(content, 512)
   return block
 }
 
-function fixture(t) {
+function fixture(t, extra = []) {
   const dir = mkdtempDisposableSync(join(tmpdir(), 'legan-deck-'))
   t.after(() => dir.remove())
   const server = dir.path
   const manifest = JSON.stringify({ name: 'legan-deck-engine', version: '0.0.0-3d35d1a26ec9' })
-  const archive = Buffer.concat([entry('package.json', manifest), entry('dist/index.js', 'export default 2'), Buffer.alloc(1024)])
+  const archive = Buffer.concat([...extra, entry('package/package.json', manifest), entry('package/dist/index.js', 'export default 2'), Buffer.alloc(1024)])
   mkdirSync(join(server, 'vendor'))
   writeFileSync(join(server, 'vendor/legan-deck-engine.tgz'), gzipSync(archive))
   const installed = join(server, 'node_modules/legan-deck-engine')
@@ -73,4 +73,18 @@ test('an obsolete file in the installed deck engine is a mismatch', t => {
   install('export default 2')
   writeFileSync(join(installed, 'dist/old.js'), 'old')
   assert.match(check(server, 1), /legan-deck-engine/)
+})
+
+test('a matching 120-byte name in a GNU tar long name entry passes', t => {
+  const name = 'package/dist/'.padEnd(120, 'a')
+  const { server, installed, install } = fixture(t, [entry('././@LongLink', `${name}\0`, 'L'), entry(name, 'long')])
+  install('export default 2')
+  writeFileSync(join(installed, name.slice('package/'.length)), 'long')
+  assert.equal(check(server, 0), '')
+})
+
+test('an unknown tar entry type reports an unreadable deck engine archive', t => {
+  const { server, install } = fixture(t, [entry('package/unknown', 'unknown', 'Z')])
+  install('export default 2')
+  assert.equal(check(server, 1), "The check of legan-deck-engine can't read its archive.\n")
 })

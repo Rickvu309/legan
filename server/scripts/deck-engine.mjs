@@ -17,16 +17,22 @@ function deckEngineProblem(server) {
   }
 
   const tar = gunzipSync(readFileSync(join(server, 'vendor/legan-deck-engine.tgz')))
+  let longName
   for (let offset = 0; tar[offset];) {
     const header = tar.subarray(offset, offset + 512)
-    const name = header.toString('utf8', 0, 100).replace(/\0.*$/, '')
     const size = parseInt(header.toString('ascii', 124, 136), 8)
     offset += 512
     const content = tar.subarray(offset, offset + size)
     offset += Math.ceil(size / 512) * 512
     const type = header.toString('ascii', 156, 157)
+    if (type === 'L') {
+      longName = content.toString('utf8').replace(/\0$/, '')
+      continue
+    }
+    const name = longName ?? header.toString('utf8', 0, 100).replace(/\0.*$/, '')
+    longName = undefined
     if (type === '5') continue
-    if (type !== '0' && type !== '\0') return mismatch
+    if (type !== '0' && type !== '\0') return "The check of legan-deck-engine can't read its archive."
     const path = files.get(name)
     if (!path || !content.equals(readFileSync(path))) return mismatch
     files.delete(name)
