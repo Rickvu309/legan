@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import type { Block } from '../../../../../shared/index.ts'
-import { Button, Crumbs, EmptyState, Panel, Textarea, toast } from '../../../design-system/index.ts'
+import { Button, Crumbs, EmptyState, Panel, Textarea, Tooltip, toast, useCut } from '../../../design-system/index.ts'
 import { FACTORY_START } from '../frame/paths.ts'
 import { hrefTo, navigate } from '../../../lib/router.ts'
 import { Editor } from '../../workspace/documents/index.ts'
@@ -95,10 +95,13 @@ export function Section({ title, count, action, children }: { title: string; cou
 }
 
 export function RefRow({ kind, record, mark, end, onClick }: { kind: RecordKind; record: { key: string; title: string }; mark?: ReactNode; end?: ReactNode; onClick?: () => void }) {
+  const [title, cut] = useCut<HTMLSpanElement>()
   return (
-    <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))} onClick={onClick}>
-      {mark}<span className="type-id fac-ref-id">{record.key}</span><span className="fac-ref-title" dir="auto">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
-    </a>
+    <Tooltip label={cut ? record.title : ''} align="start">
+      <a className="fac-ref" href={hrefTo(recordPath(kind, record.key))} onClick={onClick}>
+        {mark}<span className="type-id fac-ref-id">{record.key}</span><span ref={title} className="fac-ref-title" dir="auto">{record.title}</span>{end && <span className="fac-ref-end">{end}</span>}
+      </a>
+    </Tooltip>
   )
 }
 

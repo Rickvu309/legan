@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { mayPick } from '../../platform/agents/agentList.ts'
 import type { FilesRead, RunRead, SourceFacts } from '../../../../shared/index.ts'
 import { mayUse } from './rule.ts'
 
@@ -21,7 +22,7 @@ export const repositoryOf = (project: Record<string, unknown> | null | undefined
 
 export function readElsewhere(repository: string, facts: SourceFacts | null, starter: string): RunRead {
   const seen = (facts?.computers ?? []).filter(computer => mayUse(computer, starter) && computer.repositories.includes(repository)).map(({ id, name, state }) => {
-    const places = facts?.places.filter(one => one.machine === id && one.agent === 'claude' && !one.guest) ?? []
+    const places = facts?.places.filter(one => one.machine === id && mayPick(one.agent, 'factoryChat') && !one.guest) ?? []
     const place = places.find(one => one.state === 'ready') ?? places[0]
     const reason = state !== 'ready' ? state : !place ? 'computer_not_ready' : place.state === 'ready' ? 'elsewhere' : SIGN_IN.has(place.state) ? 'signed_out' : 'computer_not_ready'
     return { repository, reason, computer: name } as const

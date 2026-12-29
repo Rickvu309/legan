@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from 'hono'
 import { z } from 'zod'
-import type { AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
+import { AGENT_IDS, isAgent, nameOf } from '../../platform/agents/agentList.ts'
+import type { AgentId, AiSource, SourcePlace, SourceState, TargetAnswer, TargetAsk, WorkAvailability, WorkBlock, WorkFailure, WorkTargets } from '../../../../shared/index.ts'
 import { HttpError, newId, parseId, type AccountId, type Env, type Id, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { agentBlock, buildBlock, computerBlock, needingNoSignIn, warningFor } from './availability.ts'
 import { isBehind, SOURCES_FROM } from './install.ts'
 import { modelName } from './model-name.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type Part, type PartContext } from './parts.ts'
-import { computerState } from './sources.ts'
+import { computerState, uncheckedAt } from './sources.ts'
 import { computerOwner, ownComputer, type Computer } from './store.ts'
 
 const COLLECTION = 'aiSources'
@@ -21,7 +22,7 @@ export type OwnSource = {
   account_id: AccountId
   machine_id: MachineId
   local_id: string
-  agent: 'claude' | 'codex'
+  agent: AgentId
   name: string
   kind: 'key' | 'local'
   host: string
@@ -40,7 +41,7 @@ const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
 
 const sourceSchema = z.object({
   id: z.string().regex(/^[a-z0-9_-]{4,40}$/i),
-  agent: z.enum(['claude', 'codex']),
+  agent: z.enum(AGENT_IDS),
   name: z.string().trim().min(1).max(60).refine(name => name.isWellFormed() && !UNREADABLE.test(name)),
   kind: z.enum(['key', 'local']),
   host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u),
@@ -94,11 +95,9 @@ export function ownPlaces(computers: readonly Computer[], rows: readonly OwnSour
     const blocked = state === 'ready' ? agentBlock(row.agent, needingNoSignIn(computer))?.reason : null
     const buildState = blocked === 'agent_outdated' ? blocked : blocked === 'sandbox_unavailable' ? 'agent_not_ready' : state
     const old = buildState === 'agent_outdated' && { version: computer.agents.find(a => a.id === row.agent)?.version ?? null }
-    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, shares: false, custom: { kind: row.kind, model: row.model } }]
+    return [{ source: keyOf(row), own: keyOf(row), agent: row.agent, label: row.name, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState, on: inUse && row.is_on && !row.gone_at, ...old, ...uncheckedAt(computer, row.agent), shares: false, custom: { kind: row.kind, model: row.model } }]
   })
 }
-
-const PROGRAMS = { claude: 'Claude Code', codex: 'Codex' }
 
 const SAYS: Partial<Record<SourceState, (name: string, computer: string, program: string) => { reason: WorkFailure; text: string }>> = {
   sources_off: name => ({ reason: 'source_missing', text: `Legan isn’t using AI addresses of your own at the moment, so “${name}” can’t be used. Choose another AI.` }),
@@ -116,7 +115,7 @@ function addressBlock(row: OwnSource, computer: Computer, inUse: boolean): WorkB
   const place = ownPlaces([computer], [row], inUse)[0]
   const at = place?.buildState ?? place?.state ?? 'source_removed'
   if (at === 'ready') return null
-  const says = SAYS[at]?.(row.name, computer.name, PROGRAMS[row.agent]) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
+  const says = SAYS[at]?.(row.name, computer.name, nameOf(row.agent)) ?? { reason: 'source_missing' as const, text: `“${row.name}” can’t be used now.` }
   return { ...says, about: 'account' }
 }
 
@@ -183,7 +182,7 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
         )
         if (rows[0]) await mirror(tx, rows[0])
       }
-      for (const row of known.filter(r => !r.gone_at && !sources.some(s => s.id === r.local_id))) {
+      for (const row of known.filter(r => isAgent(r.agent) && !r.gone_at && !sources.some(s => s.id === r.local_id))) {
         await tx.query('update machines_sources set gone_at = $2 where id = $1', [row.id, now])
         await mirror(tx, { ...row, gone_at: now })
       }

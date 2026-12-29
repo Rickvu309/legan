@@ -6,7 +6,7 @@ const asState = (fields: object) => fields as Parameters<typeof buildInputs>[0]
 
 const doc = (id: string, title: string, fields: object) => ({ id, title, team: 'mkt', draft: false, owner: null, visibility: 'Workspace', ...fields })
 const state = asState({
-  session: { me: 'me' },
+  session: { me: 'me', alone: false },
   settings: {},
   people: [{ id: 'me', role: 'Admin' }],
   teams: [{ id: 'mkt', members: ['me'] }],

@@ -3,6 +3,7 @@ import type { Feedback, FeedbackTheme } from '../../../../../shared/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { recordPath } from '../kit/kinds.ts'
+import { useShortList } from '../kit/ShortList.tsx'
 import { useRecords } from '../kit/useEdits.ts'
 import { newestFirst, saidBy } from './model.ts'
 import { Quote } from './Quote.tsx'
@@ -28,13 +29,15 @@ export function useCustomerVoice(kind: WorkKind, id: string, project: string): V
 }
 
 const SHOWN = 2
+const FIRST = 20
 
 export function CustomerVoice({ kind, id, project }: { kind: WorkKind; id: string; project: string }) {
   const voices = useCustomerVoice(kind, id, project)
+  const { shown, more } = useShortList(voices, { first: FIRST })
   if (!voices.length) return null
   return (
     <section className="fb-voice" aria-label="From customers">
-      {voices.map(({ kind: from, record, said, words }) => (
+      {shown.map(({ kind: from, record, said, words }) => (
         <div key={record.id} className="fb-voice-one">
           {from === 'theme' && (
             <a className="fb-voice-head" href={hrefTo(recordPath('theme', record.key))}><span className="fb-voice-title">{record.title}</span><span className="type-id">{record.key}</span><span className="fb-voice-words">{words}</span></a>
@@ -42,6 +45,7 @@ export function CustomerVoice({ kind, id, project }: { kind: WorkKind; id: strin
           {said.slice(0, SHOWN).map(item => <a key={item.id} className="fb-quote-link" href={hrefTo(recordPath('feedback', item.key))}><Quote item={item} /></a>)}
         </div>
       ))}
+      {more}
     </section>
   )
 }

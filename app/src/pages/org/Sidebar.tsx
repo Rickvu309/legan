@@ -69,7 +69,7 @@ function Customize({ close }: { close: () => void }) {
         {sidebar.folders.length > 0 && <div className="olabel" style={{ marginTop: 16 }}>Folders</div>}
         {sidebar.folders.map(f => (
           <div key={f.id} style={{ display: 'flex', alignItems: 'center', gap: 10, height: 36, fontSize: 13, color: 'var(--heading)' }}>
-            <Icon name="docRow" /><span style={{ flex: 1 }}>{f.name}</span>
+            <Icon name="docRow" /><Text tone="inherit" truncate title={f.name} style={{ flex: 1 }}>{f.name}</Text>
             <IconButton icon="trash" size="sm" label={`Remove ${f.name}`} onClick={() => removeFolder(f.id)} />
           </div>
         ))}

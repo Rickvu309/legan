@@ -1,9 +1,10 @@
 import { setImmediate as nextTurn } from 'node:timers/promises'
 import type { VersionChecks } from '../../../../shared/index.ts'
+import { nameOf } from '../../platform/agents/agentList.ts'
 import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { Agent, RunSettled, RunsHandle, RunView } from '../runs/index.ts'
+import type { RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
@@ -56,8 +57,6 @@ const WORKING_FILES = new Set(READ_BACK_FILES)
 type QueuedCause = NonNullable<RunView['queuedCause']>
 export type RunWaiting = { runId: RunView['id']; accountId: AccountId; cause: QueuedCause; gone?: true }
 
-const AGENT_NAMES: Record<Agent, string> = { claude: 'Claude Code', codex: 'Codex' }
-
 const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> = {
   no_computer: () => 'No computer is connected to Legan yet, so it starts by itself once you connect one in Router.',
   all_offline: () => 'None of your computers is online right now, so it starts by itself as soon as one is back online.',
@@ -67,8 +66,8 @@ const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> =
 
 export function untilItStarts(run: RunView | null): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
-  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') return `${AGENT_NAMES[run.agent]} is not ready on any online computer. Only ${AGENT_NAMES[run.agent]} may do this work for now, because it includes a file or text from someone else. Set it up on a computer, and the work starts by itself.`
-  return UNTIL_IT_STARTS[run.queuedCause]?.(AGENT_NAMES[run.agent]) ?? run.queuedReason ?? 'It has not started yet.'
+  if (run.queuedCause === 'agent_not_ready' && run.mode === 'outside') return `${nameOf(run.agent)} is not ready on any online computer. Only ${nameOf(run.agent)} may do this work for now, because it includes a file or text from someone else. Set it up on a computer, and the work starts by itself.`
+  return UNTIL_IT_STARTS[run.queuedCause]?.(nameOf(run.agent)) ?? run.queuedReason ?? 'It has not started yet.'
 }
 
 const SAID_GONE = ':gone'

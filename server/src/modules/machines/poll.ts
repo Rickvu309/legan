@@ -17,15 +17,17 @@ const UNREADABLE = /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u
 const readable = (value: string): boolean => value.isWellFormed() && !UNREADABLE.test(value)
 export const text = (max: number): z.ZodType<string> => z.string().trim().min(1).max(max).refine(readable, 'No control characters.')
 
+const NEEDS_NO_VERSION: ReadonlySet<string | undefined> = new Set(['missing', 'unchecked'])
+
 const agentSchema = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
   name: text(80),
-  version: text(40),
+  version: text(40).nullish().transform(version => version ?? null),
   model: modelName.nullable().catch(null),
   problem: z.string().regex(/^[a-z][a-z0-9_-]{0,31}$/).transform(word => word in {} ? 'unknown' : word).optional(),
   settings: z.literal('too_wide').optional().catch(undefined),
   models: z.array(modelName).max(50).optional().catch(undefined),
-}).transform(({ models, settings, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
+}).refine(({ version, problem }) => version !== null || NEEDS_NO_VERSION.has(problem), 'A version is needed.').transform(({ models, settings, ...agent }) => ({ ...agent, ...(settings && { settings }), ...(models?.length && { models }) }))
 
 const repoKey = z.string().max(200).regex(/^[a-z0-9][a-z0-9.-]*(:\d{1,5})?(\/[\w~-][\w.~-]*)+$/i)
 
@@ -72,7 +74,7 @@ const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/
 const gitHubSchema: z.ZodType<MachineGitHub | null> = z.object({ host: z.literal('github.com'), state: z.enum(['signed_in', 'signed_out', 'no_cli']) }).nullable().catch(null)
 
 export const pollBody = (loopback: boolean) => z.object({
-  agents: z.array(agentSchema).max(10),
+  agents: z.array(agentSchema).max(10).transform(agents => agents.filter(({ version, problem }) => version !== null || problem !== 'missing')),
   looked: z.object({ mark: z.number().int().min(0), agoMs: z.number().int().min(0).max(LONGEST_LOOK_MS) }).optional().catch(undefined).transform(value => value ?? null),
   running: z.array(z.string().max(64)).max(200),
   stopping: z.array(z.string().max(64)).max(200).optional().catch(undefined),

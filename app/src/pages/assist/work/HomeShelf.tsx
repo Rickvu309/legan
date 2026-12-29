@@ -38,8 +38,8 @@ export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
   const sessions = useStore(s => s.agentSessions)
   const documents = useStore(s => s.documents)
   const fresh = useStore(s => !s.agentSessions.length && !s.runs?.length)
-  const me = useStore(s => s.session.me)
-  const results = useMemo(() => recentResults(sessions, documents, me), [sessions, documents, me])
+  const session = useStore(s => s.session)
+  const results = useMemo(() => recentResults(sessions, documents, session), [sessions, documents, session])
   if (!results.length && !fresh) return null
   return (
     <section className="as-shelf" aria-labelledby={heading}>

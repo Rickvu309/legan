@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { addDeck, addProjectFiles, addServerDocuments } from './documents/storySetups.ts'
-import { update } from '../../lib/store.ts'
+import { getState, update } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
 import type { ProjectFile } from '../../../../shared/index.ts'
 import { icons } from '../../design-system/index.ts'
@@ -60,6 +60,36 @@ export const InitiativesDisplayOptions: Story = {
   },
 }
 export const InitiativeDetail: Story = { ...page('/initiative/q1-growth'), name: 'Initiative detail' }
+const askToDelete = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Initiative actions' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  const dialog = within(await screen.findByRole('alertdialog', { name: 'Delete “Practice growth”?' }))
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveFocus())
+  return dialog
+}
+const practiceGrowth = () => getState().initiatives.some(one => one.id === 'q1-growth')
+export const InitiativeDeleteQuestion: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative, a question before it is deleted',
+  play: async ({ canvasElement }) => {
+    const dialog = await askToDelete(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+    await expect(practiceGrowth()).toBe(true)
+    await askToDelete(canvasElement)
+    await expect(practiceGrowth()).toBe(true)
+  },
+}
+export const InitiativeDelete: Story = {
+  ...page('/initiative/q1-growth'),
+  name: 'Initiative, deleted after the question',
+  play: async ({ canvasElement }) => {
+    const dialog = await askToDelete(canvasElement)
+    await userEvent.click(dialog.getByRole('button', { name: 'Delete initiative' }))
+    await within(canvasElement).findByRole('table', { name: 'Initiatives' })
+    await expect(practiceGrowth()).toBe(false)
+  },
+}
 export const Projects: Story = {
   ...page('/projects'), name: 'All projects',
   play: async ({ canvasElement }) => {
@@ -248,7 +278,7 @@ export const ProjectUpdateGoneDocument: Story = {
     const c = within(canvasElement)
     const post = (await c.findByText('Old notes moved into the brief.')).closest<HTMLElement>('.ws-titem')!
     const chips = [...post.querySelectorAll('.ws-lchip')]
-    await expect(chips.map(chip => chip.textContent.trim())).toEqual(['Document not found', 'Tax alert brief'])
+    await expect(chips.map(chip => chip.textContent.trim())).toEqual(['A document you can’t open', 'Tax alert brief'])
     await expect(chips[0]!.querySelector('a')).toBeNull()
     await expect(getComputedStyle(chips[0]!.querySelector('.ico path')!).stroke).toBe(getComputedStyle(chips[0]!).color)
     await expect(getComputedStyle(chips[1]!.querySelector('.ico path')!).stroke).not.toBe(getComputedStyle(chips[1]!).color)
@@ -263,7 +293,7 @@ export const ProjectUpdateDraftRemovesGoneDocument: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const composer = within(await c.findByRole('region', { name: 'New update' }))
-    const remove = await composer.findByRole('button', { name: 'Remove Document not found' })
+    const remove = await composer.findByRole('button', { name: 'Remove the link to a document you can’t open' })
     await expect(remove).toBeVisible()
     const brief = composer.getByRole('link', { name: 'Tax alert brief' })
     brief.focus()
@@ -271,7 +301,7 @@ export const ProjectUpdateDraftRemovesGoneDocument: Story = {
     await userEvent.tab({ shift: true })
     await expect(document.activeElement, 'Shift+Tab reaches the gone chip remove button').toBe(remove)
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(composer.queryByText('Document not found')).toBeNull())
+    await waitFor(() => expect(composer.queryByText('A document you can’t open')).toBeNull())
     await expect(document.activeElement, 'focus moves to the next chip').toBe(composer.getByRole('link', { name: 'Tax alert brief' }))
     await userEvent.tab()
     await expect(document.activeElement, 'Tab reaches the live chip remove button').toBe(composer.getByRole('button', { name: 'Remove Tax alert brief' }))
@@ -478,3 +508,22 @@ export const ProjectDocumentMarksNewProject: Story = {
   },
 }
 
+
+export const UpdateLinkChoices: Story = {
+  ...page('/project/q1-launch?tab=activity&compose=update', { setup: () => {
+    goneDocumentDraft()
+    update(s => ({ documents: [...s.documents, { ...s.documents.find(d => d.id === 'q1-brief')!, id: 'notes', title: 'Planning notes' }] }))
+  } }),
+  name: 'An update links the documents you can open',
+  play: async ({ canvasElement }) => {
+    const composer = within(await within(canvasElement).findByRole('region', { name: 'New update' }))
+    await composer.findByRole('link', { name: 'Tax alert brief' })
+    await userEvent.click(composer.getByRole('button', { name: 'Link an issue or document' }))
+    await screen.findByRole('menuitem', { name: 'Planning notes' })
+    update(s => ({ documents: s.documents.map(d => d.id === 'notes' || d.id === 'q1-brief' ? { ...d, visibility: 'Only you', owner: 'ln', access: [] } : d) }))
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'Planning notes' })).toBeNull())
+    await userEvent.keyboard('{Escape}')
+    await expect(composer.getAllByRole('button', { name: 'Remove the link to a document you can’t open' })).toHaveLength(2)
+    await expect(composer.queryByText('Tax alert brief')).toBeNull()
+  },
+}

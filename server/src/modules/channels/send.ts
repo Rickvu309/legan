@@ -123,7 +123,7 @@ export function createSender({ db, clock }: Platform, conversation: BotHandle, c
     async send(key, thread, outgoing, origin, about) {
       const { adapter } = channels.of(thread.channel)
       const { accountId, workItemId: itemId, channel } = thread
-      const recorded = await recordOnce({ db }, conversation, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now() }, about)
+      const recorded = await recordOnce({ db }, conversation, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now(), apart: !!outgoing.closed }, about)
       if (!recorded) return 'deleted'
       return sendRecorded(key, thread, { ...outgoing, ...(await conversation.shown(accountId, outgoing.text)) })
     },

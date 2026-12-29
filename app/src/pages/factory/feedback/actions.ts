@@ -1,9 +1,10 @@
 import { createElement, type ReactNode } from 'react'
 import type { Feedback, FeedbackStatus, FeedbackTheme, PriorityId } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
-import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { arrived, factoryApi } from '../api.ts'
+import { sendOnce } from '../kit/sendOnce.ts'
 import { editRecord } from '../kit/useEdits.ts'
 import { Made } from './Made.tsx'
 import { counted } from './model.ts'
@@ -77,12 +78,19 @@ export const setThemeAssignee = (themes: readonly FeedbackTheme[], assignee: str
 
 export const archiveThemes = (themes: readonly FeedbackTheme[]): void => change('feedbackThemes', themes, { archivedAt: nowISO() }, `${nameOf(themes, 'themes')} archived`)
 
-export const problemOf = (error: unknown, kept: string): string =>
-  error instanceof ApiError && !error.network && error.status < 500 ? error.message : `Legan can’t be reached. ${kept}`
+const refused = (error: unknown): error is ApiError => error instanceof ApiError && !error.network && error.status < 500
+
+export const problemOf = (error: unknown, kept: string): string => refused(error) ? error.message : `Legan can’t be reached. ${kept}`
+
+const unsavedThemes = new Map<string, () => void>()
 
 export async function newThemeWith(project: string, title: string, items: readonly Feedback[], fields: Partial<FeedbackTheme> = {}): Promise<FeedbackTheme | null> {
+  const input = { project, title: oneLine(title).slice(0, 300), type: items[0]?.type ?? 'other', ...fields, feedback: items.map(item => item.id) }
+  const words = JSON.stringify(input)
   try {
-    const theme = await factoryApi().createTheme({ requestId: newRequestId('theme'), project, title: oneLine(title).slice(0, 300), type: items[0]?.type ?? 'other', ...fields, feedback: items.map(item => item.id) })
+    const theme = await sendOnce(['theme', input], requestId => factoryApi().createTheme({ requestId, ...input }))
+    unsavedThemes.get(words)?.()
+    unsavedThemes.delete(words)
     await arrived('feedbackThemes', theme.id)
     const back = items.filter(item => item.status === 'dismissed')
     for (const item of back) editRecord('feedback', item.id, { status: 'new' })
@@ -92,7 +100,11 @@ export async function newThemeWith(project: string, title: string, items: readon
     })
     return theme
   } catch (error) {
-    toast(problemOf(error, 'No theme was made.'), { tone: 'error' })
+    const dismiss = toast(problemOf(error, `The theme “${input.title}” may not be saved yet.`), {
+      tone: 'error', replaceKey: `theme:${input.title}`,
+      ...(!refused(error) && { duration: Infinity, action: 'Try again', onAction: () => void newThemeWith(project, title, items, fields) }),
+    })
+    if (dismiss) unsavedThemes.set(words, dismiss)
     return null
   }
 }

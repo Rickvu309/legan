@@ -5,6 +5,7 @@ import type { Issue } from '../../../../shared/index.ts'
 
 registerHooks({
   load(url, context, nextLoad) {
+    if (url.endsWith('/design-system/index.ts')) return { format: 'module', shortCircuit: true, source: "export { findsIn } from './foundations/fold.ts'" }
     const loaded = nextLoad(url, context)
     if (!url.endsWith('/data/seed.ts')) return loaded
     return { ...loaded, source: String(loaded.source).replace(/TODAY = '[^']+'/, `TODAY = '2027-01-01'`) }

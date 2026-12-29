@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { changedSince, mergeBase } from './diff.mjs'
+import { reportLaneFailure } from './fail-artifacts.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const TEMPLATE = join(root, '.github/pull_request_template.md')
@@ -237,8 +238,9 @@ async function main() {
   found.push(...await missing(proofLinks(body, repository)))
   if (found.length) {
     console.log(found.map(fault => `- ${fault}`).join('\n'))
-    const fix = pr ? ` Fix it with node ci/dev.mjs pull edit ${pr} --body-file <file>, then gh run rerun <run-id> --failed.` : ''
+    const fix = pr ? ` Fix it with node ci/dev.mjs pull edit ${pr} --body-file <file>, then gh run rerun <run-id>.` : ''
     console.log(`${found.length} fault${found.length === 1 ? '' : 's'} in the pull request body. The template is .github/pull_request_template.md.${fix}`)
+    reportLaneFailure('pr-body', [{ name: 'pr-body', cmd: 'node ci/pr-body.mjs', output: found.join('\n') }])
     process.exit(1)
   }
   const shown = paths.filter(seen).length

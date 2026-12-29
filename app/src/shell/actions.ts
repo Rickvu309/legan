@@ -87,7 +87,7 @@ type FactoryAgent = {
 
 type IssueResult = { kind: 'document' | 'deck' | 'file'; id: string; title: string; at: string; says: string[]; kept: boolean }
 
-type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me'> }
+type ResultFacts = Pick<AppState, 'activity' | 'documents' | 'documentVersions'> & { session: Pick<AppState['session'], 'me' | 'alone'> }
 
 type ComputersAt = {
   part?: 'computers' | 'ai' | 'work' | 'models'
@@ -122,6 +122,7 @@ type Actions = {
   shortcuts: (() => void) | null
   finding: ((state: AppState, path: string) => Finding | null) | null
   NotFound: ComponentType<{ path: string }> | null
+  PageBoundary: ComponentType<{ at: string; panel?: boolean; children: ReactNode }> | null
   ProjectResults: ComponentType<{ project: string; query: { q?: string; type?: string } }> | null
   ProjectChat: ComponentType<{ project: string; session?: string; chatId?: string; onOpen: (id: string | null) => void }> | null
   startWork: ((options: StartWorkOptions) => unknown) | null
@@ -169,6 +170,7 @@ export const actions: Actions = {
   shortcuts: null,
   finding: null,
   NotFound: null,
+  PageBoundary: null,
   ProjectResults: null,
   ProjectChat: null,
   startWork: null,
