@@ -20,7 +20,10 @@ export function namedAgent({ kind, pick, earlier }: Pick<Asked, 'kind' | 'pick' 
   if (NO_AI.has(kind)) return null
   if (pick) return pickedAgent(pick, places)
   const needs = NEEDS[kind]
-  return earlier && (!needs || can(earlier.agent, needs)) ? earlier.agent : namedIn(kind, settings)
+  const able = (agent: AgentId) => !needs || can(agent, needs)
+  if (earlier && able(earlier.agent)) return earlier.agent
+  const saved = namedIn(kind, settings)
+  return able(saved) ? saved : null
 }
 
 export async function closedTo(q: Queryable, { accountId, person, door }: Who, agent: AgentId | string | null): Promise<Closed | null> {
