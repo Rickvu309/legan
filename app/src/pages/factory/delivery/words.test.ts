@@ -124,3 +124,10 @@ test('the Factory shows a waiting reason as the server wrote it, with the name o
   assert.ok(reasons.filter(text => text.includes('Settings, Computers')).length > 9)
   for (const queuedReason of reasons) assert.equal(waitingWords({ state: 'queued', queuedCause: 'sign_in', queuedReason }, 'Studio Mac', 'It starts then.'), queuedReason)
 })
+
+test('a delivery awaiting confirmation keeps the pull request status unknown', () => {
+  const error = "GitHub took the pull request but doesn't list it yet. Try again, and Legan will link it."
+  const reason = 'pull_request_refused'
+  const words = failureWords({ reason, error }, place)
+  assert.deepEqual([openedOf([{ n: 1, state: 'failed', reason }]), words.title, words.text, words.act], ['unknown', 'Legan couldn’t confirm the pull request', error, 'deliver'])
+})

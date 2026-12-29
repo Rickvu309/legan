@@ -61,7 +61,7 @@ export const branchPlace = (branch: string | undefined, computer: string): strin
 
 export type Opened = 'no' | 'unknown' | 'closed'
 
-const NEVER_LOOKED = new Set(['gh_missing', 'gh_signed_out', 'repo_missing', 'commit_missing', 'no_changes', 'not_github', 'pull_request_refused', 'machine_paused', 'factory_off'])
+const NEVER_LOOKED = new Set(['gh_missing', 'gh_signed_out', 'repo_missing', 'commit_missing', 'no_changes', 'not_github', 'machine_paused', 'factory_off'])
 const FOUND_NONE = new Set(['push_refused', 'branch_moved'])
 
 export function openedOf(tries: readonly Pick<WorkDelivery, 'n' | 'state' | 'reason'>[]): Opened {
@@ -97,7 +97,7 @@ const WORDS: Record<string, (place: Place, error: string | null, pull: PullReque
   }),
   gh_signed_out: ({ computer }) => ({ title: `GitHub’s command line is signed out on ${computer}`, text: 'The branch is safe on that computer. Sign in there, then deliver again.', command: 'gh auth login', act: 'deliver' }),
   push_refused: ({ computer, repository }, error) => ({ title: 'GitHub refused the branch', text: joined(after(error, 'GitHub refused the push.'), `Check that ${computer} can push to ${repositoryName(repository)}, then deliver again.`), act: 'deliver' }),
-  pull_request_refused: (_place, error) => ({ title: 'GitHub refused the pull request', text: sentence(after(error, 'GitHub refused the pull request.')) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }),
+  pull_request_refused: (_place, error) => ({ title: error?.startsWith('GitHub refused the pull request.') ? 'GitHub refused the pull request' : 'Legan couldn’t confirm the pull request', text: sentence(after(error, 'GitHub refused the pull request.')) || 'GitHub gave no reason. Deliver again.', act: 'deliver' }),
   machine_offline: ({ computer }) => ({ title: `Lost contact with ${computer}`, text: `${NOT_KNOWN} Check that ${computer} is on and connected first.`, act: 'deliver' }),
   machine_paused: ({ computer }) => ({ title: `${computer} is paused`, text: 'The accepted work is on that computer. Resume it in Settings, Computers, then deliver again.', act: 'deliver' }),
   machine_revoked: ({ computer }) => ({ title: `${computer} was removed`, text: `The accepted work was only on that computer. Build again on another one. ${REVIEWED_AGAIN}`, act: 'build' }),
