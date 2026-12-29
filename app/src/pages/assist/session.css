@@ -13,7 +13,8 @@
 .ses-label span { font-weight: var(--weight-normal); color: var(--caption); font-variant-numeric: tabular-nums; }
 
 .ses-plan ul { display: flex; flex-direction: column; gap: var(--space-0-5); margin: 0; padding: 0; list-style: none; }
-.ses-plan li { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; font-size: var(--text-sm); line-height: 18px; color: var(--body); }
+.ses-plan li { display: flex; align-items: flex-start; gap: var(--space-2); padding-block: 3px; font-size: var(--text-sm); line-height: 18px; color: var(--body); overflow-wrap: anywhere; }
+.ses-plan li > :first-child { flex: none; margin-top: 2px; }
 .ses-plan li.is-completed span { color: var(--muted); }
 .ses-plan li.is-canceled span { color: var(--caption); text-decoration: line-through; }
 .ses-plan li.is-inProgress span { font-weight: var(--weight-medium); color: var(--heading); }
@@ -77,6 +78,8 @@
 .ses-reply-box > .as-sources { padding: var(--space-3) var(--space-4) 0; }
 .ses-callout-actions { display: flex; align-items: center; gap: var(--space-2); }
 .ses-callout .callout-text { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
+.ses-callout .callout-text > p { white-space: pre-line; }
+.ses-callout .as-md { width: 100%; font-size: inherit; line-height: inherit; }
 
 .ses-file-list { container: reslink / inline-size; display: flex; flex-wrap: wrap; gap: var(--space-1-5); }
 .ses-response > .ses-file-list { margin-top: var(--space-2); }
