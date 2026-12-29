@@ -16,6 +16,19 @@ type RunsAsk = {
 
 const UNREACHABLE = 'Legan can’t be reached right now. Check your connection, then try again.'
 
+const WORDS: Partial<Record<number, string>> = {
+  403: 'Legan didn’t allow this.',
+  404: 'Legan couldn’t find this. It may be gone.',
+  408: 'That didn’t work. Try again.',
+  409: 'This changed in the meantime. Look at it again, then try once more.',
+  413: 'This is too large to send. Make it smaller, then try again.',
+  429: 'Too many tries right now. Wait a minute, then try again.',
+}
+
+const wordsFor = (status: number): string => WORDS[status] ?? (status >= 500 ? 'Something went wrong on our side. Try again.' : 'That didn’t work.')
+
+const cameWithoutWords = (code: unknown): boolean => typeof code === 'string' && (code.startsWith('http_') || code === 'invalid_request' || code === 'invalid_json')
+
 export interface ApiErrorFields {
   code: string
   message?: string
@@ -39,6 +52,10 @@ export class ApiError extends Error {
 
   get signedOut(): boolean {
     return this.status === 401
+  }
+
+  get wordless(): boolean {
+    return cameWithoutWords(this.code)
   }
 
   get forNow(): boolean {
@@ -141,11 +158,9 @@ export function createApi({
       onSignedOut()
     }
     const error = errorOf(body)
-    return new ApiError({
-      code: typeof error?.code === 'string' ? error.code : status === 401 ? 'unauthenticated' : `http_${status}`,
-      message: typeof error?.message === 'string' ? error.message : '',
-      status,
-    })
+    const code = typeof error?.code === 'string' ? error.code : status === 401 ? 'unauthenticated' : `http_${status}`
+    const said = typeof error?.message === 'string' && !cameWithoutWords(error.code) ? error.message : ''
+    return new ApiError({ code, message: said || wordsFor(status), status })
   }
 
   const unreachable = () => new ApiError({ code: 'network', message: UNREACHABLE, status: 0 })

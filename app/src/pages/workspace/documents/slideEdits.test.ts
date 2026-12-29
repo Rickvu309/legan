@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { PaintedDeck, SlideEdit } from '../../../../../shared/index.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { createSlideEdits, NOT_A_NUMBER, type OpenEdit, type SendEdit } from './slideEdits.ts'
 
 const deckOf = (text: string, rev = 1, values: (number | null)[] = [1, 2]): PaintedDeck => ({
@@ -74,6 +75,16 @@ test('a refused save keeps the text and the reason, and the same text is sent ag
   edits.write('a', textEdit('Old', 'Longer'))
   await edits.save('a')
   assert.deepEqual(calls.map(c => c.id), ['req-1', 'req-1', 'req-2'])
+})
+
+test('a save refused without a sentence of the server says what was not saved', async () => {
+  for (const code of ['http_400', 'http_500', 'invalid_request']) {
+    const { edits } = setUp(async () => { throw new ApiError({ code, message: 'That didn’t work.', status: 400 }) })
+    edits.open('s1', textEdit('Old'))
+    edits.write('a', textEdit('Old', 'New'))
+    await edits.save('a')
+    assert.deepEqual(edits.entries().map(e => [e.reason, e.edit]), [['Couldn’t save this text. Try again in a moment.', textEdit('Old', 'New')]])
+  }
 })
 
 test('saves go one after another, and leaving sends open ones at once and reports what could not be kept', async () => {

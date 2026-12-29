@@ -43,8 +43,14 @@ for (const [name, ask] of Object.entries(SAVE_FIRST)) {
 test('a refusal without words never shows its code', async () => {
   const { request } = createApi({ fetch: async () => new Response('', { status: 404 }) })
   const error = await createCalls(request).leaveLine('a', { requestId: 'one' }).then(() => assert.fail('answered'), (found: unknown) => found)
-  assert.equal((error as ApiError).message, 'http_404')
-  for (const words of [refusalOf(error), refusalOf(error, 'Look at the list.'), loadProblem(error)]) assert.doesNotMatch(words, /http_|404/)
+  assert.equal((error as ApiError).code, 'http_404')
+  for (const words of [refusalOf(error), refusalOf(error, 'Look at the list.'), loadProblem(error)]) assert.match(words, /^(No answer from Legan|Couldn’t load this)/)
+})
+
+test('a text about the form of a request is not shown', async () => {
+  const { request } = createApi({ fetch: async () => Response.json({ error: { code: 'invalid_request', message: 'body: Expected string' } }, { status: 400 }) })
+  const error = await createCalls(request).leaveLine('a', { requestId: 'one' }).then(() => assert.fail('answered'), (found: unknown) => found)
+  assert.equal(refusalOf(error), 'That didn’t work.')
 })
 
 test('edits that wait to be saved are still tried again later', () => {
