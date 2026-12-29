@@ -397,7 +397,7 @@ test('a whole item and the next edit in a batch keep web access cleared', async 
   assert.equal((await stored('issues', id))?.data['web'], null)
 })
 
-test.todo('web access applies only to work started by the person who allowed it')
+test('web access applies only to work started by the person who allowed it', { todo: '6a' })
 
 test('a whole item still needs a readable place when the team field is left out', async () => {
   const id = await holds({ team: null })
