@@ -232,7 +232,7 @@ export function documentActions(doc: Doc, { team, page }: { team?: ActionTeam | 
     { separator: true },
     addTo.some(item => !item.header) && { id: 'add', label: 'Add to', icon: 'plus', submenu: addTo, submenuWidth: 220 },
     { id: 'fav', label: doc.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥ F', onSelect: () => { patch('documents', doc.id, { starred: !doc.starred }); toast(doc.starred ? 'Removed from favorites' : 'Added to favorites') } },
-    (!page || !!page.address) && available('members') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
+    (!page || !!page.address) && available('members') && may('subscriptions') && { id: 'sub', label: doc.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', shortcut: '⇧ S', onSelect: () => { patch('documents', doc.id, { unsubscribed: !doc.unsubscribed }); toast(doc.unsubscribed ? 'Subscribed' : 'Unsubscribed') } },
     ...(available('reminders') ? [{ id: 'remind', label: 'Remind me', icon: 'clock', shortcut: '⇧ H', submenu: reminderItems(doc), submenuWidth: 184 }] : []),
     { separator: true },
     history && { id: 'history', label: 'Version history', icon: 'docHistory', onSelect: () => (page?.history ? page.history() : navigate(`/document/${doc.id}?v=history`)) },

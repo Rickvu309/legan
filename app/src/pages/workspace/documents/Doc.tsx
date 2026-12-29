@@ -4,6 +4,7 @@ import { ActionMenu, copyText, copyWithToast, Badge, Button, confirmDialog, Empt
 import { getRoute, navigate, onRoute } from '../../../lib/router.ts'
 import { getState, patch, insert, subscribe, update, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
+import { may } from '../../../lib/rights/rights.ts'
 import { actions } from '../../../shell/actions.ts'
 import { useWait } from '../../../shell/wait/useWait.tsx'
 import { unseenResults } from './documentMadeBy.ts'
@@ -126,6 +127,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const teams = useStore(s => s.teams).filter(availableTeam)
   const me = useStore(s => s.session.me)
   const workspace = useStore(s => s.workspace)
+  const follows = useStore(s => available('members') && may('subscriptions', 'change', s))
   const preferences = useStore(s => s.settings.features?.documents)
   const scope = home?.place ?? documentScope(query, teams, preferences?.access)
   const initialTeam = isNew ? teams.find(t => t.id === scope.team) : null
@@ -282,7 +284,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
       {doc && !readOnly && <Button ref={share.ref} kind="ghost" icon="building" className="ws-share-btn" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle}>Share</Button>}
       {shareMenu}
       <IconButton icon="link" label="Copy link" disabled={!doc} onClick={() => copyWithToast(docUrl(id!), 'Link copied')} />
-      {available('members') && <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
+      {follows && <IconButton icon="bell" label={doc?.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} disabled={!doc}
         onClick={() => { patch('documents', id!, { unsubscribed: !doc!.unsubscribed }); toast(doc!.unsubscribed ? 'Subscribed' : 'Unsubscribed') }} />}
     </>
   )

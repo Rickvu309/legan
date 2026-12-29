@@ -90,6 +90,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   const meId = useStore(s => s.session.me)
   const agentOpen = useStore(s => !!s.agentPanel)
   const edits = useStore(s => may('initiatives', 'change', s))
+  const follows = useStore(s => available('members') && may('subscriptions', 'change', s))
   const [side, setSide] = useState<string | null>(null)
   const [descOpen, setDescOpen] = useState(true)
   const shown = agentOpen ? null : side
@@ -133,7 +134,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
           ] },
           { separator: true },
           ...(!edits ? [] : [{ id: 'fav', label: ini.starred ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: ALT + ' F', onSelect: favorite },
-          ...(available('members') ? [{ id: 'sub', label: ini.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: toggleSub }] : []),
+          ...(follows ? [{ id: 'sub', label: ini.unsubscribed ? 'Subscribe' : 'Unsubscribe', icon: 'bell', onSelect: toggleSub }] : []),
           { separator: true }]),
           { id: 'activity', label: 'Show updates and activity', icon: 'insights', onSelect: () => go('updates') },
           ...(edits ? [{ separator: true }, { id: 'del', label: 'Delete', icon: 'trash', onSelect: del }] : []),
@@ -144,7 +145,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   const actionsRight = (
     <>
       <IconButton icon="link" label="Copy initiative link" onClick={() => copyWithToast(link, 'Link copied')} />
-      {edits && available('members') && <IconButton icon="bell" label={ini.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={toggleSub} />}
+      {edits && follows && <IconButton icon="bell" label={ini.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={toggleSub} />}
     </>
   )
   const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'projects', label: 'Projects' }, { id: 'updates', label: 'Updates' }]

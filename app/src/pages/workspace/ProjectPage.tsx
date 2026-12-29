@@ -4,6 +4,7 @@ import { copyWithToast, Avatar, AvatarStack, Button, Crumbs, EmptyState, Icon, I
 import { useDisplayPeople } from '../../lib/presentation.ts'
 import { titleTooLong } from '../../lib/titles/titles.ts'
 import { navigate } from '../../lib/router.ts'
+import { may } from '../../lib/rights/rights.ts'
 import { uid, useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
 import { actions } from '../../shell/actions.ts'
@@ -235,6 +236,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const [keyPick, setKeyPick] = useState<'labels' | null>(null)
   const plusRef = useRef<HTMLSpanElement>(null)
   const issueList = useProjectIssues(p, { active: tab === 'issues' })
+  const follows = useStore(s => available('members') && may('subscriptions', 'change', s))
   const who = people.find(x => x.id === meId)?.first || 'Someone'
   const latest = updates.find(u => u.kind === 'project' && u.target === p.id)
   const lead = people.find(x => x.id === p.lead)
@@ -279,7 +281,7 @@ function ProjectBody({ p, tab, compose }: ProjectBodyProps) {
   const actionsRight = (
     <>
       <IconButton icon="link" label="Copy project link" onClick={() => copyWithToast(link, 'Link copied')} />
-      {available('members') && <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />}
+      {follows && <IconButton icon="bell" label={p.unsubscribed ? 'Subscribe to notifications' : 'Unsubscribe from notifications'} onClick={() => toggleSubscribed(p)} />}
     </>
   )
   const tabs = [{ id: 'overview', label: 'Overview' }, { id: 'activity', label: 'Activity' }, { id: 'issues', label: 'Issues' }, ...(factory ? [{ id: 'factory', label: 'Factory' }] : [])]
