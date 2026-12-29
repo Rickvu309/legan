@@ -1,6 +1,6 @@
 import { useId, type HTMLAttributes } from 'react'
 import { Icon } from '../../../icons/Icon.tsx'
-import { arriving } from './arriving.ts'
+import { arriving } from './marks/arriving.ts'
 
 const useMarks = arriving(() => import('../../../foundations/modelMarks.ts'))
 

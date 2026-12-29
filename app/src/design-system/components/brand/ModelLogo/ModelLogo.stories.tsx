@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, waitFor, within } from 'storybook/test'
 import { ModelLogo } from './ModelLogo.tsx'
-import { arriving } from './arriving.ts'
+import { arriving } from './marks/arriving.ts'
 import { Inline, Stack } from '../../primitives/Stack/Stack.tsx'
 
 const MODELS = [
