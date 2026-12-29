@@ -1,5 +1,5 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, readlinkSync } from 'node:fs'
-import { basename, dirname, resolve } from 'node:path'
+import { closeSync, constants, existsSync, fstatSync, openSync, readFileSync, readlinkSync } from 'node:fs'
+import { basename, dirname, extname, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { JOINER } from './grok-prompt.mjs'
 import { holds, landing } from './reach.mjs'
@@ -7,6 +7,17 @@ import { holds, landing } from './reach.mjs'
 const LONGEST_PATH = 4096
 const LARGEST_FILE = 8 * 1024 * 1024
 const SIGNED = `@${JOINER}`
+const TEXT_ONLY = String.raw`\\[\\&]`
+const AT = String.raw`@|\\u0040|&(?:#0*64|#[xX]0*40|commat);|%40`
+const [AS_JSON, ...AS_WORDS] = [String.raw`\\u2060`, '&(?:#0*8288|#[xX]0*2060|NoBreak);', '%[eE]2%81%[aA]0']
+const NAMED = new RegExp(`${TEXT_ONLY}|(${AT})(?:${[JOINER, AS_JSON, ...AS_WORDS].join('|')})+`, 'g')
+const without = forms => {
+  const sign = new RegExp(`(${TEXT_ONLY})|${[JOINER, ...forms].join('|')}`, 'g')
+  return value => value.replace(sign, (_, kept = '') => kept)
+}
+const [inPlain, inWords, inJson] = [without([]), without(AS_WORDS), without([AS_JSON, ...AS_WORDS])]
+const CHARTS = /legan-chart[\s\S]*?(?:```|~~~|$)/g
+const READ_AS = { '.json': inJson, '.md': value => inWords(value.replace(CHARTS, inJson)), '.markdown': inWords, '.html': inWords, '.htm': inWords, '.xml': inWords, '.svg': inWords }
 const LEGANS = /^legan__[a-z0-9_]+$/
 const AT_THE_EDGE = String.raw`[\s\p{Z}\p{Cc}\p{Cf}\p{Pi}\p{Pf}"'\u0060]`
 const WRAPPED = new RegExp(`^${AT_THE_EDGE}|${AT_THE_EDGE}$`, 'u')
@@ -119,38 +130,61 @@ export function grokRefusal({ tool, input, limits }) {
 
 const sound = limits => record(limits) && some(limits.folder) && some(limits.signIn) && ['reads', 'tools', 'closed', 'never'].every(name => texts(limits[name])) && ['writes', 'web', 'signed'].every(name => flag(limits[name]))
 
-function unsigned(value) {
-  if (text(value)) return value.replaceAll(SIGNED, '@')
-  if (Array.isArray(value)) return value.map(unsigned)
-  return record(value) ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, unsigned(one)])) : value
+function eachText(value, change) {
+  if (text(value)) return change(value)
+  if (Array.isArray(value)) return value.map(one => eachText(one, change))
+  return record(value) ? Object.fromEntries(Object.entries(value).map(([name, one]) => [name, eachText(one, change)])) : value
 }
 
-function holdsSigned(path) {
+const unsigned = value => eachText(value, one => one.replaceAll(SIGNED, '@'))
+const behindAt = value => value.replace(NAMED, (found, at) => at ?? found)
+
+function contentOf(path) {
   let at
   try {
     at = openSync(path, constants.O_RDONLY | constants.O_NONBLOCK)
   } catch (error) {
-    if (error.code === 'ENOENT') return false
+    if (error.code === 'ENOENT') return ''
     throw error
   }
   try {
     const { size } = fstatSync(at)
     if (!fstatSync(at).isFile() || size > LARGEST_FILE) throw new Error('This file can not be looked into.')
-    return readFileSync(at, 'utf8').includes(SIGNED)
+    return readFileSync(at, 'utf8')
   } finally {
     closeSync(at)
   }
 }
 
-function toRun(input, clean, kind, folder) {
-  const { [kind.path]: path, ...texts } = clean
-  if (!kind.writes || isDeepStrictEqual({ ...texts, [kind.path]: input[kind.path] }, input)) return clean
-  return holdsSigned(placeOf(path, folder)) ? { ...input, [kind.path]: path } : clean
+function nameWithout(path, folder) {
+  if (!path?.includes(JOINER)) return path
+  const parts = []
+  for (const part of path.split('/')) parts.push(existsSync(resolve(folder, [...parts, part].join('/') || '/')) ? part : inPlain(part))
+  return parts.join('/')
 }
 
-function asWritten(whole, clean, kind, folder) {
-  if (isDeepStrictEqual(clean, whole)) return {}
-  const runs = toRun(whole, clean, kind, folder)
+function textsWithout(texts, path, folder) {
+  const named = eachText(texts, behindAt)
+  const anywhere = READ_AS[extname(path).toLowerCase()] ?? inPlain
+  const bare = eachText(named, anywhere)
+  if (isDeepStrictEqual(bare, texts)) return texts
+  const held = contentOf(placeOf(path, folder))
+  if (behindAt(held) !== held) return texts
+  return anywhere(held) !== held || (texts.old_string && !bare.old_string) ? named : bare
+}
+
+function asKept(input, clean, kind, folder) {
+  if (kind.must === LEGAN_CALL.must) return { ...input, tool_input: eachText(input.tool_input, one => inJson(behindAt(one))) }
+  if (!kind.path || clean[kind.path] === undefined) return clean
+  const path = nameWithout(clean[kind.path], folder)
+  const { [kind.path]: _, ...texts } = input
+  return { ...input, ...(kind.writes ? textsWithout(texts, path, folder) : clean), [kind.path]: path }
+}
+
+function asWritten(whole, clean, tool, limits) {
+  const runs = asKept(whole, clean, kindOf(tool), limits.folder)
+  const reason = grokRefusal({ tool, input: runs, limits })
+  if (reason) return { reason }
   return isDeepStrictEqual(runs, whole) ? {} : { changed: runs }
 }
 
@@ -167,7 +201,7 @@ function judged(call, file) {
   if (reason) return { reason }
   if (event.resolvedPath !== undefined && kind.path && !(text(event.resolvedPath) && landing(resolve(event.resolvedPath)) === placeOf(input[kind.path], limits.folder))) return { reason: SAID.limits }
   if (!limits.signed) return {}
-  return cut ? { reason: kind.writes ? SAID.parts : SAID.pieces } : asWritten(input, clean, kind, limits.folder)
+  return cut ? { reason: kind.writes ? SAID.parts : SAID.pieces } : asWritten(input, clean, tool, limits)
 }
 
 export function answerTo(call, file) {

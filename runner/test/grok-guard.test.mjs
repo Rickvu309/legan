@@ -224,8 +224,12 @@ test('what Legan put behind an @ goes from every text of a call, and nothing els
     assert.deepEqual(say(tool, of(signed)), changedTo(of(plain)), tool)
     assert.deepEqual(say(tool, of(plain)), yes, tool)
   }
-  for (const text of [`a${SIGN}b`, `${SIGN}@anna`, SIGN, '@']) assert.deepEqual(say('write', calls.write(text)), yes, JSON.stringify(text))
-  assert.deepEqual(say('write', calls.write(`@${SIGN}${SIGN}anna`)), changedTo(calls.write(`@${SIGN}anna`)))
+  assert.deepEqual(say('write', calls.write('@')), yes)
+  for (const text of [`a${SIGN}b`, `${SIGN}ab`, `ab${SIGN}${SIGN}`]) {
+    for (const tool of ['write', 'use_tool']) assert.deepEqual(say(tool, calls[tool](text)), changedTo(calls[tool]('ab')), `${tool} ${JSON.stringify(text)}`)
+    for (const tool of ['grep', 'todo_write']) assert.deepEqual(say(tool, calls[tool](text)), yes, `${tool} ${JSON.stringify(text)}`)
+  }
+  assert.deepEqual(say('write', calls.write(`@${SIGN}${SIGN}anna`)), changedTo(calls.write('@anna')))
   const raw = JSON.stringify(call(here.at, { tool: 'write', input: calls.write(signed), fields: { tool_input: calls.write(plain) } }))
   assert.equal(answerTo(raw, file).decision, 'deny')
 })
@@ -265,6 +269,91 @@ test('a file that already holds such a pair keeps it', UNIX, t => {
   here.put('outside/held.txt', `@${SIGN}x`)
   assert.equal(say('write', { file_path: here.at('outside/held.txt'), content: edit.new_string }).decision, 'deny')
   assert.ok(existsSync(here.at('work/held.txt')))
+})
+
+const SPELLED = [SIGN, '\\u2060', '&#8288;', '&#08288;', '&#x2060;', '&#X02060;', '&NoBreak;', '%E2%81%A0', '%e2%81%a0']
+
+function inSigned(t) {
+  const here = computer(t)
+  const file = kept({ ...here, limits: { ...here.limits, signed: true, tools: ['legan__save'] } })
+  const say = (tool, input) => answerTo(JSON.stringify(call(here.at, { tool, input })), file)
+  const written = (file_path, content) => {
+    const { decision, hookSpecificOutput: made } = say('write', { file_path, content })
+    assert.equal(decision, 'allow', file_path)
+    if (made) assert.equal(made.updatedInput.file_path, file_path)
+    return made ? made.updatedInput.content : content
+  }
+  return { ...here, say, written }
+}
+
+test('however a file spells what Legan put behind an @, it goes', UNIX, t => {
+  const { say, written } = inSigned(t)
+  for (const path of ['new.json', 'new.md', 'new.html', 'new.txt', 'new.js', 'new']) for (const sign of SPELLED) for (const at of ['@', '\\u0040', '&#64;', '&#x40;', '&commat;', '%40']) {
+    assert.equal(written(path, `"For ${at}${sign}anna, ${at}${sign}${SIGN}bob"`), `"For ${at}anna, ${at}bob"`, `${path} ${at} ${JSON.stringify(sign)}`)
+  }
+  for (const sign of SPELLED) {
+    const edit = name => ({ file_path: 'a.txt', old_string: `For ${name}`, new_string: `Hello ${name}` })
+    assert.deepEqual(say('search_replace', edit(`@${sign}anna`)), changedTo(edit('@anna')), sign)
+    for (const tool of ['use_tool', 'legan__save']) {
+      const save = text => ({ tool_name: 'legan__save', tool_input: { parts: [{ text }] } })
+      assert.deepEqual(say(tool, save(`@${sign}anna, a${sign}b`)), changedTo(save('@anna, ab')), `${tool} ${sign}`)
+    }
+  }
+})
+
+test('a sign that no longer stands behind an @ goes where the kind of file reads it as one', UNIX, t => {
+  const { written } = inSigned(t)
+  const goes = { json: SPELLED, md: SPELLED.filter(sign => sign !== '\\u2060'), html: SPELLED.filter(sign => sign !== '\\u2060'), txt: [SIGN], js: [SIGN] }
+  for (const [kind, signs] of Object.entries(goes)) for (const sign of SPELLED) {
+    const text = `"For ${sign}anna: ${sign}"`
+    assert.equal(written(`new.${kind}`, text), signs.includes(sign) ? '"For anna: "' : text, `${kind} ${sign}`)
+  }
+  assert.equal(written('NEW.JSON', '"\\u2060anna"'), '"anna"')
+  const report = sign => `Text \\u2060 here.\n\n\`\`\`legan-chart\n{"categories":["${sign}anna"]}\n\`\`\`\n\nText \\u2060 there.\n`
+  assert.equal(written('report.md', report('\\u2060')), report(''))
+})
+
+test('text that only names the sign stays', UNIX, t => {
+  const { written } = inSigned(t)
+  for (const text of ['"@\\\\u2060anna"', '"\\\\u2060"', '"@\\\\\\\\u2060"', '"@&amp;#8288;"', '"@\\u2061"', '"@&#82880;"', '"2060 8288"']) assert.equal(written('new.json', text), text, text)
+  assert.equal(written('new.json', '"\\\\\\u2060anna @\\\\\\u2060"'), '"\\\\anna @\\\\"')
+  assert.equal(written('new.md', 'Write \\&#8288; so.'), 'Write \\&#8288; so.')
+})
+
+test('a sign that the file held before stays, and what Legan put in still goes', UNIX, t => {
+  const { put, say, written } = inSigned(t)
+  for (const [i, sign] of SPELLED.entries()) {
+    put(`work/own${i}.json`, `"a${sign}b"`)
+    assert.equal(written(`own${i}.json`, `"a${sign}b @${sign}anna"`), `"a${sign}b @anna"`, sign)
+    put(`work/pair${i}.json`, `"@${sign}b"`)
+    assert.equal(written(`pair${i}.json`, `"@${sign}b a${sign}b"`), `"@${sign}b a${sign}b"`, sign)
+  }
+  const only = { file_path: 'a.txt', old_string: SIGN, new_string: '' }
+  assert.deepEqual(say('search_replace', only), yes)
+})
+
+test('a new name loses the sign, and a name that is there keeps it', UNIX, t => {
+  const { put, at, say } = inSigned(t)
+  put(`work/o${SIGN}wn/a.txt`)
+  symlinkSync(at('outside'), at('work/anna'))
+  for (const [tool, of] of Object.entries(reaching)) {
+    assert.deepEqual(say(tool, of(`sub/a${SIGN}b.txt`)), changedTo(of('sub/ab.txt')), tool)
+    assert.deepEqual(say(tool, of(at(`work/a${SIGN}b.txt`))), changedTo(of(at('work/ab.txt'))), tool)
+    assert.deepEqual(say(tool, of(`o${SIGN}wn/a.txt`)), yes, tool)
+    assert.deepEqual(say(tool, of(`./o${SIGN}wn/a${SIGN}b.txt`)), changedTo(of(`./o${SIGN}wn/ab.txt`)), tool)
+    assert.equal(say(tool, of(`an${SIGN}na/s.txt`)).decision, 'deny', tool)
+    assert.equal(say(tool, of(`.g${SIGN}it/config`)).decision, tool === 'write' || tool === 'search_replace' ? 'deny' : 'allow', tool)
+  }
+})
+
+test('a long text is looked through in time', UNIX, t => {
+  const { say } = inSigned(t)
+  for (const part of ['\\', '&#0', '&', '@', '`', 'legan-chart', `@${SIGN}`]) {
+    const started = performance.now()
+    assert.equal(say('use_tool', { tool_name: 'legan__save', tool_input: { text: part.repeat(300_000) } }).decision, 'allow')
+    assert.equal(say('write', { file_path: 'new.md', content: part.repeat(300_000) }).decision, 'allow')
+    assert.ok(performance.now() - started < 4000, part)
+  }
 })
 
 test('a text that is too long to be seen whole is written, but not when a message held a sign', UNIX, t => {
