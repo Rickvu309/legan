@@ -2,7 +2,7 @@ import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkS
 import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
 import type { ActivityFile, ActivityLink } from './work.ts'
 
-export type AgentId = 'claude' | 'codex'
+export type AgentId = 'claude' | 'codex' | 'grok'
 
 export type RunState = 'queued' | 'running' | 'stopping' | 'waiting_input' | 'done' | 'failed' | 'stopped' | 'lost'
 

@@ -25,7 +25,7 @@ import { norm } from './snippet.ts'
 import { historyPage, panelHistory } from './panelHistory.ts'
 import { pickFor, runModel, touched } from './runModel.ts'
 import type { Touched } from './pick.ts'
-import { modelsOf } from '../../lib/agent/computer.ts'
+import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
 import { useWorkTarget } from './workTarget.ts'
 import { documentRun } from '../workspace/documents/index.ts'
@@ -381,35 +381,36 @@ export function AgentPanel({ path }: { path: string }) {
   )
 }
 
+const BOTH = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 const NO_RUNS: Pick<Session, 'runs'> = { runs: [] }
 
 type RunAbout = Pick<Parameters<typeof useWorkTarget>[0], 'documentId' | 'projectId' | 'sources' | 'files' | 'quote'> & { kind: 'chat' | 'document' | 'factory_chat' }
 
 function useRunChoice(session: Session | null, issueId: string | null | undefined, { kind, ...about }: RunAbout) {
-  const claudeOnly = kind === 'factory_chat'
+  const needs = NEEDS[kind]
   const issueSession = useStore(s => issueId && !session ? sessionOfIssue(s, issueId) ?? null : null)
   const runId = latestRun(session ?? issueSession ?? NO_RUNS)?.id
   const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
   const pick = useStore(s => s.workView?.runWith ?? null) as Touched | null
-  const own = session || issue?.build || issueSession || (claudeOnly && pick?.agent !== 'claude') ? null : pick
+  const own = session || issue?.build || issueSession || (needs && !can(pick?.agent, needs)) ? null : pick
   const { target, agentIds: known, uses } = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : pickFor({ issue, issueSession, pick: own }) })
-  const agentIds = claudeOnly ? known.filter(id => id === 'claude') : known
-  const choice = runModel({ target: claudeOnly ? { ...target, agent: 'claude' } : target, agentIds, session, record, issue, issueSession, pick: own })
+  const agentIds = needs ? known.filter(id => can(id, needs)) : known
+  const choice = runModel({ target: needs && !can(target.agent, needs) ? { ...target, agent: firstAble(needs) } : target, agentIds, session, record, issue, issueSession, pick: own })
   const ready = agentIds.includes(choice.agent)
   const choose = (value: string) => {
     if (session) return setSessionModel(session.id, value)
     if (issue) return patch('issues', issue.id, { build: { agent: choice.agent, model: value, at: new Date().toISOString() } })
     update(s => ({ workView: { ...s.workView, runWith: { ...own, agent: choice.agent, model: value } } }))
   }
-  const pill = ready ? {
+  const pill = ready && knowsAgent(choice.agent) ? {
     value: choice.model ?? undefined,
     placeholder: 'Default',
     note: uses && usesText(uses),
     options: modelsOf(target, choice.agent).map(m => ({ value: m.value, label: m.short, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: choose,
   } : undefined
-  return { ...choice, touched: touched(choice, own), ready, pill, uses, onlyCodex: claudeOnly && !agentIds.length && known.length > 0 }
+  return { ...choice, touched: touched(choice, own), ready, pill, uses, unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
 }
 
 const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -670,7 +671,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
       return
     }
     if (!canStartWork()) return
-    const id = startWork(panelWork({ prompt: withQuote(quote, q), quote, agent: about ? 'claude' : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
+    const id = startWork(panelWork({ prompt: withQuote(quote, q), quote, agent: about ? can(runChoice.agent, 'factoryChat') ? runChoice.agent : firstAble('factoryChat') : runChoice.ready ? runChoice.agent : undefined, model: runChoice.model, touched: runChoice.touched, issue: context.issue ?? null, project: context.project ?? null, document: dropped ? null : st.document ?? null, factory: about, sources: about ? [...sources, ...mentioned(q)] : sources, files: context.files as Parameters<typeof panelWork>[0]['files'] }))
     if (!id) return toast('Legan doesn’t have access here')
     setText('')
     if (quote) setQuote(null)
@@ -687,7 +688,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   }
   const send = () => {
     const q = text.trim()
-    if (!q || runChoice.onlyCodex) return
+    if (!q || runChoice.unable.length) return
     if (!session && holder) return setToldHeld(true)
     if (remote || session || place) return startSession(q)
     if (conv.busy) return
@@ -720,9 +721,9 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   )
   const foot = (
     <div key="foot" ref={footer} className="ap-foot" onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
-      {runChoice.onlyCodex && (
-        <Callout tone="pending" size="sm" icon="server" title="The Factory needs Claude Code">
-          <p>Only Codex is ready on your computer. Install Claude Code there or sign in to it, then send your message.</p>
+      {runChoice.unable.length > 0 && (
+        <Callout tone="pending" size="sm" icon="server" title={`The Factory needs ${anyAgent('factoryChat')}`}>
+          <p>Only {BOTH.format(runChoice.unable)} {runChoice.unable.length > 1 ? 'are' : 'is'} ready on your computer. Install {anyAgent('factoryChat')} there or sign in to it, then send your message.</p>
           <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open Router</Button>
         </Callout>
       )}

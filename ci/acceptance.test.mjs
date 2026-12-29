@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { mkdtempSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { freePort } from './acceptance/local.mjs'
 import { parseCli, readCookie, refuseOnlineComputers, removeLeftovers, sortComputers } from './acceptance.mjs'
 
 test('live mode needs an https origin and a cookie file', () => {
@@ -67,4 +70,21 @@ test('an online computer named like the script’s own is still someone else’s
   const computers = [computer('mach_x', 'Acceptance computer', 'online')]
   assert.match(refuseOnlineComputers(computers), /1 computer online/)
   assert.deepEqual(sortComputers(computers), { leftovers: [], others: [] })
+})
+
+test('a port is given out once, only while it is free, and never from the numbers the system hands out by itself', async () => {
+  const ports = await Promise.all(Array.from({ length: 40 }, () => freePort()))
+  assert.equal(new Set(ports).size, 40)
+  assert.ok(ports.every(port => port >= 20_000 && port < 32_768))
+  const taken = createServer().listen(0, '127.0.0.1')
+  await once(taken, 'listening')
+  const [first, second] = ports
+  const free = await freePort()
+  const next = [first, second, taken.address().port, free, free + 1]
+  try {
+    const got = await freePort(() => next.shift() ?? 20_000 + Math.floor(Math.random() * 12_768))
+    assert.ok(![...ports, taken.address().port, free].includes(got))
+  } finally {
+    taken.close()
+  }
 })

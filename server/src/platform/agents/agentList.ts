@@ -1,6 +1,8 @@
 import type { AgentAbility, AgentId, ListedAgent } from '../../../../shared/index.ts'
 
-export const AGENT_IDS = ['claude', 'codex'] as const satisfies readonly AgentId[]
+export const AGENT_IDS = ['claude', 'codex', 'grok'] as const satisfies readonly AgentId[]
+
+const GROK_FROM = '0.2.211'
 
 export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> = {
   claude: {
@@ -11,13 +13,11 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     byChoice: false,
     can: {
       documents: true,
-      chat: true,
       slideTools: true,
       outsideText: true,
       hub: true,
       lending: true,
       builds: true,
-      buildCommands: true,
       buildsWithoutCommands: true,
       agentTests: true,
       pictures: true,
@@ -25,10 +25,13 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
       windows: true,
       factoryChat: true,
       botConversation: true,
+      addresses: true,
     },
     oldest: '2.1.319',
     oldestOnMac: '2.1.319',
     oldestBuilder: '2.1.341',
+    runsFrom: '0.2.30',
+    buildsFrom: null,
     updateCommand: 'npm install -g @anthropic-ai/claude-code@latest',
     planSignIn: { method: 'claude.ai', label: 'Claude account' },
     models: 'any',
@@ -36,6 +39,7 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     toolPrefix: 'mcp__legan__',
     picturesAtOnce: null,
     addressTells: true,
+    needsFingerprint: false,
     readBeforeStop: true,
   },
   codex: {
@@ -46,13 +50,11 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     byChoice: false,
     can: {
       documents: true,
-      chat: true,
       slideTools: false,
       outsideText: false,
       hub: false,
       lending: true,
       builds: true,
-      buildCommands: true,
       buildsWithoutCommands: false,
       agentTests: false,
       pictures: true,
@@ -60,10 +62,13 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
       windows: true,
       factoryChat: false,
       botConversation: false,
+      addresses: true,
     },
     oldest: '0.139.0',
     oldestOnMac: '0.156.0',
     oldestBuilder: null,
+    runsFrom: '0.2.34',
+    buildsFrom: null,
     updateCommand: 'npm install -g @openai/codex@latest',
     planSignIn: { method: 'chatgpt', label: 'ChatGPT account' },
     models: 'reported',
@@ -71,6 +76,44 @@ export const AGENTS: Readonly<Record<(typeof AGENT_IDS)[number], ListedAgent>> =
     toolPrefix: null,
     picturesAtOnce: null,
     addressTells: false,
+    needsFingerprint: false,
+    readBeforeStop: false,
+  },
+  grok: {
+    name: 'Grok Build',
+    command: 'grok',
+    maker: 'xAI',
+    protocol: 'openai-chat',
+    byChoice: true,
+    can: {
+      documents: true,
+      slideTools: false,
+      outsideText: false,
+      hub: false,
+      lending: false,
+      builds: false,
+      buildsWithoutCommands: false,
+      agentTests: false,
+      pictures: false,
+      planShare: false,
+      windows: false,
+      factoryChat: false,
+      botConversation: false,
+      addresses: false,
+    },
+    oldest: '1.0.121',
+    oldestOnMac: '1.0.121',
+    oldestBuilder: null,
+    runsFrom: GROK_FROM,
+    buildsFrom: GROK_FROM,
+    updateCommand: 'grok update',
+    planSignIn: { method: 'grok.com', label: 'grok.com account' },
+    models: 'reported',
+    tokens: 'of_one_run',
+    toolPrefix: 'legan__',
+    picturesAtOnce: 5,
+    addressTells: false,
+    needsFingerprint: true,
     readBeforeStop: false,
   },
 }
@@ -83,7 +126,10 @@ export const can = (agent: string | null | undefined, ability: AgentAbility): bo
 
 export const nameOf = (agent: string): string => listed(agent)?.name ?? agent
 
-export const namesOf = (ability: AgentAbility): string => AGENT_IDS.filter(id => can(id, ability)).map(nameOf).join(' or ')
+export function namesOf(ability: AgentAbility): string {
+  const names = AGENT_IDS.filter(id => can(id, ability)).map(nameOf)
+  return [names.slice(0, -1).join(', '), ...names.slice(-1)].filter(Boolean).join(' or ')
+}
 
 export const mayPick = (agent: string | null | undefined, ability: AgentAbility): boolean => can(agent, ability) && listed(agent)?.byChoice === false
 

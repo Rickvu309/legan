@@ -6,10 +6,12 @@ import { update } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { MODELS } from '../data.ts'
 import { COMPUTER_LINK } from '../sessions.ts'
-import { AGENTS, AGENT_IDS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
+import { AGENTS, knowsAgent, modelShortName, type modelOf, type modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine, usesHeader } from '../AccountLine.tsx'
 import { useWorkTarget, type WillUse } from '../workTarget.ts'
+import { choiceOn, type ModelPick } from '../modelChoice.ts'
 import { startPick } from '../pick.ts'
+import { modelRows, needsSetup } from '../runModel.ts'
 import './ModelChip.css'
 
 type MenuItems = NonNullable<ComponentProps<typeof Menu>['items']>
@@ -28,8 +30,6 @@ type DockChipProps = {
   search?: boolean
   chipRef?: ChipRef | undefined
 }
-
-type ModelPick = { agent?: AgentId | undefined; model?: string | null | undefined } | null | undefined
 
 type ModelChipProps = {
   chat?: boolean
@@ -96,29 +96,18 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   )
   const items = [...usesHeader(uses), ...agentIds.flatMap(id => [
     { header: AGENTS[id].label },
-    ...modelsOf(target, id).map(m => ({
-      id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: runsWith === id && runs.value === m.value,
+    ...modelRows(target, id, runsWith, runs).map(m => ({
+      id: `${id}-${m.value}`, label: m.label, disabled: !knowsAgent(id), iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: runsWith === id && runs.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),
-  ])]
+  ]), ...(needsSetup(agentIds) ? [{ id: 'setup', label: 'Set up an agent…', icon: 'computer', onSelect: onAdd }] : [])]
   return (
     <DockChip lead={<ModelLogo model={offered ? runs.value : usual.name} agent={runsWith} />} label={offered ? runs.short ?? modelShortName(runs.value) ?? runs.label : usual.chip}
       aria={`Model: ${offered ? runs.label : usual.name}`} items={items} />
   )
 }
 
-function choiceOn({ synced, chosen, target, agentIds }: Pick<ReturnType<typeof useWorkTarget>, 'synced' | 'chosen' | 'target' | 'agentIds'>, pick: ModelPick) {
-  const runsWith = [pick?.agent, target.agent].find((id): id is AgentId => !!id && agentIds.includes(id)) ?? agentIds[0] ?? target.agent ?? AGENT_IDS[0]!
-  const models = modelsOf(target, runsWith)
-  const runs = models.find(m => pick?.agent === runsWith && m.value === pick.model) ?? modelOf(target, runsWith)
-  const offered = agentIds.includes(runsWith) && models.some(m => m.value === runs.value)
-  const fallback = modelOf(target, runsWith)
-  const known = models.some(m => m.value === fallback.value)
-  const usual = known ? { chip: modelShortName(fallback.value) ?? fallback.label, name: modelName(fallback.value) ?? fallback.label } : { chip: AGENTS[runsWith].label, name: AGENTS[runsWith].label }
-  return { chosen, agentIds, runsWith, runs, target, offered, usual, checking: synced && !!chosen && !chosen.lastSeenAt, agent: runsWith, model: offered ? runs.value : null }
-}
-
-type AskedPick = { pick: ModelPick; only?: 'claude'; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
+type AskedPick = { pick: ModelPick; only?: AgentId; about?: Omit<Parameters<typeof useWorkTarget>[0], 'kind' | 'pick'> }
 
 const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null } : null)
 

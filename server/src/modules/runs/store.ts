@@ -226,6 +226,7 @@ type RunRow = {
   late: Late | null
   agreed: 'own' | 'held' | 'asked' | null
   agreed_from: string | null
+  instead_of: string[] | null
 }
 
 export const RUNS_COLLECTION = 'agentRuns'
@@ -725,7 +726,7 @@ function sessionRun(row: RunRow, startedIn: string | null | undefined): SessionR
 
 const COLUMNS = `id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, chosen, agent, model, message, prompt, inputs, resume_session_id, folder,
   machine_id, claimed_by, state, lost_while, stop_requested_at, stop_sent_at, lease_hash, lease_expires_at, last_seq, agent_session_id, agent_model,
-  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from`
+  question, result_text, error, reason, plan_limit, result_files, cost_usd, tokens, duration_ms, queued_reason, queued_cause, rev, shown_seq, shown_at, created_at, claimed_at, ended_at, saving_since, not_kept_at, no_document, streamed, confirmed_at, offered_at, held_since, draft, unchecked, check_rules, slides_check, work, evidence, said, pull_request, checked, compared, factory, continued, mode, web, note, sign_in, kind, source, source_label, source_reason, computer_reason, bound, ${STARTER}, started_from, tool, turn, repeats, without, read, tests, late, agreed, agreed_from, instead_of`
 
 const MUTABLE = [
   'machine_id', 'claimed_by', 'state', 'lost_while', 'stop_requested_at', 'stop_sent_at', 'lease_hash', 'lease_expires_at', 'last_seq', 'agent_session_id', 'agent_model',
@@ -817,7 +818,6 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
-const HOLDS_FROM: Record<Agent, readonly number[]> = { claude: [0, 2, 30], codex: [0, 2, 34] }
 const MODES_FROM = [0, 2, 40]
 const READS_FROM = [0, 2, 105]
 export const FACTORY_CHARS = 160_000
@@ -834,8 +834,13 @@ type Held = { runnerVersion?: string | null; os: string | null }
 
 const startsWork = (computer: Pick<Held, 'os'>, triesWindows: boolean): boolean => computer.os !== null && (triesWindows || !/^windows/i.test(computer.os))
 
+function runsIt(agent: Agent, version: string | null): boolean {
+  const from = listedAgent(agent)?.runsFrom
+  return from !== undefined && isAtLeast(version, from.split('.').map(Number))
+}
+
 export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
-  isAgent(agent) && isAtLeast(computer.runnerVersion ?? null, HOLDS_FROM[agent]) && startsWork(computer, triesWindows)
+  runsIt(agent, computer.runnerVersion ?? null) && startsWork(computer, triesWindows)
 const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
@@ -1020,8 +1025,8 @@ async function artifactsOf(q: Queryable, row: RunRow): Promise<Map<string, RunFi
 
 const latestBuildOf = (q: Queryable, accountId: AccountId, sessionId: string) => one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and session_id = $2 and work->>'action' = 'build' order by n desc limit 1`, [accountId, sessionId])
 
-async function newestOn(q: Queryable, accountId: AccountId, issueId: string): Promise<RunView | null> {
-  const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and issue_id = $2 and turn is null and kind is distinct from 'checks' order by n desc limit 1`, [accountId, issueId])
+async function newestOn(q: Queryable, accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null> {
+  const row = await one(q, `select ${COLUMNS} from runs_runs where account_id = $1 and issue_id = $2 and turn is null and kind is distinct from 'checks' and ($3::text is null or coalesce(started_by, account_id) = $3) order by n desc limit 1`, [accountId, issueId, person ?? null])
   return row && view(row)
 }
 
@@ -1152,6 +1157,7 @@ export type QueueInput = {
   whenHeld: Program | null
   machineId: MachineId | null
   sources: string[]
+  replyToRun?: string
   chosen?: Chosen
   stillChosen?: readonly string[]
   inputs: RunFile[]
@@ -1201,14 +1207,14 @@ function chosenNow({ sources, chosen = [], issueId }: Pick<QueueInput, 'sources'
   })
 }
 
-const endedUnasked = (run: Pick<RunRow, 'state' | 'stop_requested_at'>): boolean => ENDED_UNDONE.has(run.state) && run.stop_requested_at === null
+const canContinue = (run: Pick<RunRow, 'id' | 'state' | 'stop_requested_at'>, replyToRun?: string): boolean => ENDED_UNDONE.has(run.state) && (run.stop_requested_at === null || run.id === replyToRun)
 
 const isList = (chosen: Chosen | undefined): chosen is readonly string[] => chosen !== undefined && chosen !== 'by the person in the app'
 
-type EndedRun = Pick<RunRow, 'state' | 'stop_requested_at' | 'chosen' | 'started_by' | 'issue_id'>
+type EndedRun = Pick<RunRow, 'id' | 'state' | 'stop_requested_at' | 'chosen' | 'started_by' | 'issue_id'>
 
-function leftByFailed(input: Pick<QueueInput, 'previous' | 'chosen' | 'startedBy' | 'issueId' | 'quoted' | 'sources'>, before: EndedRun | undefined): string[] {
-  if (!before || input.previous || isList(input.chosen) || !endedUnasked(before)) return []
+function leftByFailed(input: Pick<QueueInput, 'replyToRun' | 'previous' | 'chosen' | 'startedBy' | 'issueId' | 'quoted' | 'sources'>, before: EndedRun | undefined): string[] {
+  if (!before || input.previous || isList(input.chosen) || !canContinue(before, input.replyToRun)) return []
   if (before.started_by !== input.startedBy || before.issue_id !== input.issueId || input.quoted?.length) return []
   return (before.chosen ?? []).filter(id => !input.sources.includes(id))
 }
@@ -1256,7 +1262,7 @@ export type Store = {
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx }): Promise<string[]>
-  newestOn(accountId: AccountId, issueId: string): Promise<RunView | null>
+  newestOn(accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
@@ -1521,7 +1527,7 @@ async function takeSpent(tx: Tx, row: RunRow, tokens: unknown) {
   if (row.cost_usd === null && !reported) return
   const before = await jobsBefore(tx, row)
   const goesOn = row.resume_session_id !== null && (row.agent_session_id ?? row.resume_session_id) === row.resume_session_id
-  row.cost_usd = ownCost(row.cost_usd, reported, before, goesOn)
+  if (listedAgent(row.agent)?.tokens !== 'of_one_run') row.cost_usd = ownCost(row.cost_usd, reported, before, goesOn)
   if (reported) row.tokens = { total: reported.total, own: ownTokens(reported, { agent: row.agent, resumed: row.resume_session_id !== null, before }) }
 }
 
@@ -1952,7 +1958,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const bytes = meta ? { sha256: meta.sha256, size: meta.size } : {}
       sent.push(meta && !copy ? { ...file, ...bytes, text: text?.status ?? meta.text.status } : { ...file, ...bytes })
       const read = text ?? meta?.text
-      if (read?.damaged) damaged.push(input.path)
+      if (read?.damaged && read.status !== 'failed') damaged.push(input.path)
       if (read?.truncated) cutShort.push(input.path)
       if (!meta || !isCopied || text?.status !== 'ok') continue
       const body = new TextEncoder().encode(text.lines.map(textLine).join('\n') + '\n')
@@ -2161,11 +2167,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { refused: gathered.refused, factory: gathered.factory, ...(await judge(accountId, gathered, inputs, pages.outside)) }
   }
 
-  async function stillToDo(tx: Tx, run: RunRow): Promise<void> {
+  async function stillToDo(tx: Tx, run: RunRow, reply = false): Promise<void> {
     if (!ENDED_UNDONE.has(run.state)) throw movedOn()
     if (!run.issue_id) return
     const issue = await records.issue(run.account_id, run.issue_id, { tx })
     if (!issue || ITEM_CLOSED.has(String(issue.status))) throw movedOn()
+    if (reply) return
     const newer = await tx.query('select 1 from runs_runs where account_id = $1 and issue_id = $2 and turn is null and n > (select n from runs_runs where id = $3) and not (state = any($4)) limit 1', [run.account_id, run.issue_id, run.id, [...ENDED_UNDONE]])
     if (newer.rowCount) throw superseded()
   }
@@ -2232,7 +2239,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const id = newId('run', clock.now().getTime())
     const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
-    const left = leftByFailed(input, earlier.at(-1))
+    const left = leftByFailed(input, earlier.at(-1)).filter(doc => !input.replyToRun || read.some(record => record.collection === 'documents' && record.id === doc && record.data && (!record.data['issue'] || record.data['issue'] === input.issueId)))
     const isLeft = left.length > 0 && ![...(await originsOf(accountId, input.inputs)).values()].some(file => file.outside)
     const handedOn = isList(input.chosen) ? [] : [...(input.stillChosen ?? []), ...(isLeft ? left : [])].filter(chosenId => earlier.at(-1)?.chosen?.includes(chosenId))
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
@@ -2297,7 +2304,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (input.previous && input.ask && latest?.state !== 'waiting_input') throw notWaiting()
       if (input.unlessMoved && latest) await stillToDo(tx, latest)
       if (latest && LIVE.includes(latest.state)) throw busy()
-      if (latest?.id !== earlier.at(-1)?.id || (isLeft && latest && !endedUnasked(latest))) return null
+      if (input.requestId && await one(tx, `select id from runs_runs where account_id = $1 and session_id = $2 and $3 = any(instead_of) and coalesce(started_by, account_id) = $4 limit 1`, [accountId, input.sessionId, input.requestId, input.startedBy])) throw arrivedBefore()
+      if (latest?.id !== earlier.at(-1)?.id || (isLeft && latest && !canContinue(latest, input.replyToRun))) return null
+      if (input.replyToRun) {
+        if (latest?.id !== input.replyToRun || !input.issueId || (await newestOn(tx, accountId, input.issueId, input.startedBy))?.id !== latest.id) throw movedOn()
+        await stillToDo(tx, latest, true)
+      }
       if (still.some(chosenId => !latest?.chosen?.includes(chosenId)) || (still.length > 0 && !(await agreementStands(tx, accountId, input.sessionId)))) return null
       if (input.tool && !rules.toolCheck) throw noTool()
       if (input.tool) await rules.toolCheck?.(accountId, input.tool, { tx })
@@ -2363,12 +2375,12 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         tx,
         `insert into runs_runs (id, account_id, session_id, request_id, issue_id, document_id, project_id, sources, agent, model, message, prompt, inputs,
            resume_session_id, folder, machine_id, state, queued_reason, queued_cause, created_at, fresh_prompt, check_rules, slides_check, factory,
-           kind, source, source_label, source_reason, computer_reason, bound, mode, web, note, tool, started_by, started_from, without, given, repeats, read, quote, chosen, rev, shown_at)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, coalesce((select repeats from runs_runs where account_id = $2 and id = $38), $38), $39, $40, $41, 1, $19)
+           kind, source, source_label, source_reason, computer_reason, bound, mode, web, note, tool, started_by, started_from, without, given, repeats, read, quote, chosen, rev, shown_at, instead_of)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 'queued', $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32, $33, $34, $35, $36, $37, coalesce((select repeats from runs_runs where account_id = $2 and id = $38), $38), $39, $40, $41, 1, $19, $42)
          on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
         [id, accountId, input.sessionId, input.requestId, input.issueId, input.documentId, context.projectId, JSON.stringify(input.sources),
           agent, model, input.message, prompt, JSON.stringify(inputs), resume, folder, target.machineId,
-          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web && !repository, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, without, noted, input.repeats ?? null, repository && JSON.stringify({ repository }), quotes.length > 0 ? JSON.stringify(from) : null, JSON.stringify(mayChange)],
+          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web && !repository, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, without, noted, input.repeats ?? null, repository && JSON.stringify({ repository }), quotes.length > 0 ? JSON.stringify(from) : null, JSON.stringify(mayChange), input.insteadOf?.length ? input.insteadOf : null],
       )
       if (!inserted) {
         const first = await byRequest(tx, accountId, input)
@@ -3865,7 +3877,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     wroteOutside,
     cleanSessions,
     givenTo,
-    newestOn: (accountId, issueId) => newestOn(db, accountId, issueId),
+    newestOn: (accountId, issueId, person) => newestOn(db, accountId, issueId, person),
     issueOf,
     ownFiles,
     quoteOf,

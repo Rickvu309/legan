@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { DatabaseTimeout, HttpError, type AccountId } from '../../platform/index.ts'
+import { SOUND_PDF } from '../files/testing/pdfs.ts'
 import { email, MAIL_RAW_BUDGET } from './email/adapter.ts'
 import { asksForPdf } from './pdf.ts'
 import { ASK_LIMITS, askedFor } from './store.ts'
@@ -226,7 +227,7 @@ test('only the messages of the run’s own account can ask for its PDF', async t
 
 const LEGAN_MAKES_IT = /\nIf the person wants the document as a PDF, save only report\.md and make no PDF of it yourself: Legan makes the PDF from the document\. Do not write about that PDF in your reply: not that it is attached or missing, and not how to get one\.\n/
 const UNCHANGED = /\nIf they want that PDF and you leave report\.md as it is, no file goes out with your reply: tell them that they can download the document as a PDF in Legan\.\n/
-const FORM = { path: 'Rent form.pdf', content: '%PDF-1.7 filled' }
+const FORM = { path: 'Rent form.pdf', content: SOUND_PDF }
 
 test('by mail and on Telegram the work is told that Legan makes the PDF, and one PDF goes out with its own words', async t => {
   const asked = await byMail(t, 'Send me the report as a PDF.')
@@ -459,6 +460,17 @@ for (const earlier of [false, true]) for (const [what, place, files, reads] of [
     assert.equal(read.length, reads)
   })
 }
+
+test('an address with pdf in it does not count as a message that names a PDF', async t => {
+  const read = reading(t)
+  const asked = await byMail(t, 'Send a PDF.')
+  await alsoSaid(asked, Array.from({ length: ASK_LIMITS.messages + 5 }, () => 'Add the deposit.'))
+  await asked.s.platform.db.query(`update channels_inbound set payload = jsonb_set(jsonb_set(payload, '{envelope,to}', '"task+4pdf7@in.legan.app"'), '{parsed,messageId}', '"<9pdf2@mail.khachhang.vn>"') where run_id = $1`, [asked.run.id])
+  await finished(asked)
+  assert.deepEqual(mailed(asked.s).map(m => m.files), [[WORD, PDF]])
+  assert.equal(mailed(asked.s)[0]?.text.includes(NOT_SEARCHED), false)
+  assert.equal(read.length, 1)
+})
 
 test('the messages of the answered work are looked at before those of earlier work, and share one limit', async t => {
   const read = reading(t)
