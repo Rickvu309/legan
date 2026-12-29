@@ -3,10 +3,12 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { signedInNow, watchAccounts } from '../accounts.mjs'
+import { grokAgain } from '../grok-account.mjs'
 import { grokNamed } from '../grok-mark.mjs'
 import { legan } from '../home.mjs'
 import { alive, eventually, withEnv } from './harness.mjs'
@@ -16,7 +18,7 @@ import { logsOf } from './otel-record.mjs'
 const UNIX = { skip: process.platform === 'win32' && 'Legan doesn’t offer Grok Build on Windows' }
 const RAW = ['made-up-user', 'made-up-team', 'other-user', 'other-team', EMAIL]
 
-function place(t, planned) {
+function place(t, planned, times = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'legan-grok-mark-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const grok = fakeGrok(dir, planned)
@@ -29,7 +31,7 @@ function place(t, planned) {
   const home = legan(join(dir, 'home'))
   home.writeConfig({ server: 'https://legan.test', machineId: 'mach_1', name: 'Desk', token: 'made-up-device-token' })
   const logged = []
-  const accounts = watchAccounts({ commands: { grok: grok.command }, home, log: line => logged.push(line), grokMs: { limitMs: 2500, againMs: 100, lookMs: 50, laterMs: 200 } })
+  const accounts = watchAccounts({ commands: { grok: grok.command }, home, log: line => logged.push(line), grokMs: { limitMs: 2500, againMs: 100, lookMs: 50, laterMs: 200, ...times } })
   const seal = value => `sealed ${value}`
   return { ...grok, dir, home, accounts, logged, signIn, replace, calls, marks: (more = {}) => grokNamed({ command: grok.command, scratch: join(dir, 'scratch'), seal, limitMs: 2500, againMs: 100, ...more }) }
 }
@@ -127,8 +129,8 @@ test('the check closes prompts and contents, holds no key of the person and keep
   assert.deepEqual(gates, { OTEL_LOG_USER_PROMPTS: '0', OTEL_LOG_ASSISTANT_RESPONSES: '0', OTEL_LOG_TOOL_DETAILS: '0', OTEL_LOG_TOOL_CONTENT: '0', OTEL_METRICS_EXPORTER: 'none', OTEL_TRACES_EXPORTER: 'none' })
 })
 
-async function working(t, planned) {
-  const g = place(t, planned)
+async function working(t, times) {
+  const g = place(t, {}, times)
   await g.accounts.check()
   const { kept } = await g.accounts.before('grok', sentOf(g.accounts.report()[0]))
   const ended = []
@@ -219,6 +221,164 @@ test('one answer that fails, then a good one with the same mark, ends nothing', 
     await new Promise(ok => setTimeout(ok, 1500))
     assert.deepEqual(g.ended, [])
   }
+})
+
+test('without an answer the work ends once at the limit, which a further change of the file doesn’t move', UNIX, async t => {
+  const g = await working(t, { giveUpMs: 2500 })
+  g.plant({ account: { ...named(), logs: [] } })
+  g.replace()
+  const began = performance.now()
+  const changes = setInterval(() => g.replace(JSON.stringify({ at: Date.now() })), 400)
+  t.after(() => clearInterval(changes))
+  await eventually(() => g.ended.length, 'the end')
+  const took = performance.now() - began
+  assert.ok(took > 2300 && took < 4500, `${took} ms`)
+  await new Promise(ok => setTimeout(ok, 700))
+  assert.equal(g.ended.length, 1)
+  assert.deepEqual([g.ended[0].reason, /couldn’t check/.test(g.ended[0].error), /changed/.test(g.ended[0].error)], ['account_unnamed', true, false])
+})
+
+test('an answer with the same mark within the limit lets the work go on past it', UNIX, async t => {
+  const g = await working(t, { giveUpMs: 4000 })
+  g.plant({ account: { ...named(), logs: [] } })
+  g.replace()
+  await new Promise(ok => setTimeout(ok, 1000))
+  g.plant({})
+  await new Promise(ok => setTimeout(ok, 5500))
+  assert.deepEqual(g.ended, [])
+})
+
+test('new work can wait until a changed sign-in is answered for', UNIX, async t => {
+  const g = await working(t, { giveUpMs: 20_000 })
+  const waits = (signal, agent = 'grok') => { const one = { over: false }; one.done = (async () => { await g.accounts.steady(agent, signal); one.over = true })(); return one }
+  await waits().done
+  const before = g.questions()
+  g.plant({ account: { ...named(), logs: [] } })
+  g.replace()
+  const stop = new AbortController()
+  const [waiting, stopped] = [waits(), waits(stop.signal)]
+  await waits(undefined, 'codex').done
+  await eventually(() => g.questions() > before + 1, 'the question to be asked again')
+  assert.deepEqual([waiting.over, stopped.over], [false, false])
+  stop.abort()
+  await stopped.done
+  assert.equal(waiting.over, false)
+  g.plant({})
+  await waiting.done
+  assert.deepEqual(g.ended, [])
+  g.plant({ account: named('other-user') })
+  g.replace('{"another":1}')
+  await waits().done
+  assert.equal(g.ended[0].reason, 'account_changed')
+  g.replace('{"more":1}')
+  await waits().done
+})
+
+test('a sign-in counts as one without a mark only after two clear answers', UNIX, async t => {
+  const [bare, silent, good] = [{ ...named(), team: 'another-team' }, { ...named(), logs: [] }, named()]
+  for (const [account, state] of [[[bare, bare], 'bare'], [[silent, bare], null], [[bare, silent], null], [[bare, good], 'marked'], [[silent, good], 'marked']]) {
+    const g = place(t, { account })
+    await g.accounts.check()
+    assert.deepEqual(g.accounts.report().map(({ fingerprint }) => fingerprint ? 'marked' : 'bare'), state ? [state] : [], JSON.stringify([account.map(one => [bare, silent, good].indexOf(one)), state]))
+  }
+  const later = place(t)
+  rmSync(later.signIn)
+  later.plant({ renews: later.signIn, renewsFrom: 1 })
+  await later.accounts.check()
+  assert.match(later.accounts.report()[0].fingerprint, /^[0-9a-f]{64}$/)
+})
+
+test('a person’s own sign-in works, also when it names a team, and one signed in as a team or an organization, or that doesn’t plainly say so, gets no work', UNIX, async t => {
+  const person = { is_team_principal: false, is_organization_principal: false }
+  const g = place(t)
+  await g.accounts.check()
+  const sent = sentOf(g.accounts.report()[0])
+  for (const team of ['made-up-team', null]) {
+    g.plant({ account: { ...named('made-up-user', team), stands: person } })
+    grokAgain()
+    await g.accounts.check()
+    assert.match(g.accounts.report()[0].fingerprint, /^[0-9a-f]{64}$/)
+    assert.equal(await g.accounts.problem('grok', sentOf(g.accounts.report()[0])), null, `its team: ${team}`)
+  }
+  for (const [stands, team, organisation] of [
+    [{ ...person, is_team_principal: true }, true, false], [{ ...person, is_organization_principal: true }, false, true], [{ is_team_principal: false }, false, null],
+    [{ is_organization_principal: false }, null, false], [{}, null, null], [{ ...person, is_team_principal: null }, null, false], [{ ...person, is_team_principal: 'false' }, null, false],
+  ]) {
+    g.plant({ account: { ...named(), stands } })
+    const said = JSON.stringify(stands)
+    assert.deepEqual(await g.marks(), { state: team || organisation ? 'team' : 'unsaid', stands: { team, organisation, named: true } }, said)
+    const { reason, error } = await g.accounts.problem('grok', sent)
+    assert.deepEqual([reason, /is signed in as a team or an organization\./.test(error), /can’t tell if .* your own account/.test(error)], ['account_unnamed', !!(team || organisation), !(team || organisation)], said)
+    grokAgain()
+    await g.accounts.check()
+    assert.deepEqual(g.accounts.report().map(({ method, fingerprint }) => [method, fingerprint]), [['grok.com', null]], said)
+  }
+  g.plant({ account: { ...named('made-up-user', null), stands: person } })
+  assert.equal((await g.marks()).mark, 'sealed ["grok","made-up-user",null]')
+})
+
+test('work ends when a sign-in of a team takes the place of the person’s', UNIX, async t => {
+  const g = await working(t)
+  g.plant({ account: { ...named(), stands: { is_team_principal: true, is_organization_principal: false } } })
+  g.replace()
+  await eventually(() => g.ended.length, 'the end')
+  assert.deepEqual(g.ended.map(({ reason }) => reason), ['account_changed'])
+})
+
+test('rules of a company that arrive with the check are seen before they are cleared, and no work starts', UNIX, async t => {
+  const g = place(t)
+  await g.accounts.check()
+  const sent = sentOf(g.accounts.report()[0])
+  for (const rules of ['requirements.toml', 'managed_config.toml', 'team_hooks.json']) {
+    g.plant({ rules })
+    assert.deepEqual(await g.marks(), { state: 'rules' }, rules)
+    assert.deepEqual(await g.marks({ working: true }), { state: 'rules' }, rules)
+    assert.deepEqual(readdirSync(join(g.dir, 'scratch', 'check')).sort(), ['empty', 'home'])
+  }
+  assert.match((await g.accounts.problem('grok', sent)).error, /company/)
+})
+
+test('a program that is too old is never asked about its sign-in', UNIX, async t => {
+  const g = place(t, { version: 'grok 1.0.100 (made-up)' })
+  assert.deepEqual(await g.marks(), { state: 'outdated' })
+  assert.deepEqual(g.calls().map(({ args }) => args), [['--version']])
+  await g.accounts.check()
+  assert.deepEqual(g.accounts.report(), [])
+  assert.match((await g.accounts.problem('grok', { agent: 'grok', method: 'grok.com', fingerprint: 'made-up' })).error, /too old/)
+})
+
+test('whatever a stranger sends to the check is refused, and the check goes on to its answer', UNIX, async t => {
+  const g = place(t, { account: { ...named(), logs: [] } })
+  const code = `import { grokNamed } from ${JSON.stringify(new URL('../grok-mark.mjs', import.meta.url).href)}
+console.log(JSON.stringify(await grokNamed({ command: ${JSON.stringify(g.command)}, scratch: ${JSON.stringify(join(g.dir, 'scratch'))}, seal: String, limitMs: 25000, againMs: 100 })))`
+  const runner = spawn(process.execPath, ['--input-type=module', '-e', code], { stdio: ['ignore', 'pipe', 'inherit'] })
+  t.after(() => runner.kill('SIGKILL'))
+  let said = ''
+  runner.stdout.on('data', part => { said += part })
+  const over = once(runner, 'close')
+  await eventually(() => g.calls().some(({ authenticate }) => authenticate), 'the question')
+  const [address, header] = g.calls().find(({ authenticate }) => authenticate).stream
+  const [name, secret] = header.split('=')
+  const { hostname, port } = new URL(address)
+  const sends = (bytes, cut = false) => new Promise(ok => {
+    let answer = ''
+    const socket = connect(Number(port), hostname, () => { socket.write(Buffer.from(bytes, 'latin1')); if (cut) setTimeout(() => socket.resetAndDestroy(), 50) })
+    socket.on('data', part => { answer += part }).on('error', () => {}).on('close', () => ok(answer.split('\r\n')[0]))
+    setTimeout(() => socket.destroy(), 1500).unref()
+  })
+  const request = (value, { method = 'POST', path = '/v1/logs', body = 'no record', length = body.length, more = '' } = {}) => `${method} ${path} HTTP/1.1\r\nHost: ${hostname}\r\n${value === null ? '' : `${name}: ${value}\r\n`}${more}Content-Length: ${length}\r\n\r\n${body}`
+  const wrong = { 'as many letters, more bytes': 'é'.repeat(secret.length), 'as many letters': 'a'.repeat(secret.length), 'fewer letters': 'a', 'more letters': `${secret}a`, empty: '', none: null, twice: `${secret}\r\n${name}: ${secret}` }
+  for (const [what, value] of Object.entries(wrong)) assert.match(await sends(request(value)), / 404 /, what)
+  assert.match(await sends(request(secret, { path: '/v1/traces' })), / 404 /)
+  assert.match(await sends(request(secret, { method: 'PUT' })), / 404 /)
+  assert.match(await sends(request('a', { body: 'x'.repeat(3_000_000) })), /^$| 404 /)
+  for (const bytes of ['no request at all\r\n\r\n', '\0\xff\xfe', `GET / HTTP/1.1\r\nA: ${'a'.repeat(100_000)}\r\n\r\n`, `CONNECT made-up.example:443 HTTP/1.1\r\nHost: a\r\n\r\n`, request('a', { more: 'Connection: Upgrade\r\nUpgrade: websocket\r\n' }), request('a', { more: 'Expect: 100-continue\r\n' }), request('a', { more: 'Expect: made-up\r\n' })]) assert.doesNotMatch(await sends(bytes), / 200 /)
+  await sends(request('a', { length: 5000 }), true)
+  await sends(request(secret, { length: 5000 }), true)
+  assert.equal(runner.exitCode, null)
+  g.plant({})
+  await over
+  assert.deepEqual(JSON.parse(said).mark, JSON.stringify(['grok', 'made-up-user', 'made-up-team']))
 })
 
 test('the question for the account is gone when its runner is killed', UNIX, async t => {

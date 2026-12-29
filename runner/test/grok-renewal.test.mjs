@@ -2,7 +2,7 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -169,6 +169,16 @@ test('a real Grok Build names its account', NEEDS, async t => {
     const found = await later.mark({ working: true, limitMs: 6000 })
     t.diagnostic(`while the service is down it is: ${found.state}`)
   })
+  await t.test('and no file of the check names it afterwards', async t => {
+    const g = await ended(t, { life: 3600 })
+    assert.ok((await g.mark()).mark)
+    const own = join(g.scratch, '..', 'mark')
+    const files = readdirSync(own, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
+    assert.ok(files.length)
+    const { key, refresh_token: next } = g.file()
+    const raw = ['made-up-team', 'a@b.example', next, ...(key ? [key] : [])]
+    assert.deepEqual(files.filter(file => { const text = readFileSync(file, 'latin1'); return raw.some(one => text.includes(one)) || /"user_id"|"key_prefix"|"rt_prefix"/.test(text) }).map(file => file.slice(own.length)), [])
+  })
   await t.test('also when it has no team', async t => {
     const g = await ended(t, { who: { sub: 'made-up' }, life: 3600 })
     assert.deepEqual([(await g.mark()).mark, g.service.asked], [JSON.stringify(['grok', 'made-up', null]), 0])
@@ -177,7 +187,7 @@ test('a real Grok Build names its account', NEEDS, async t => {
     const g = await ended(t, { life: 3600 })
     const kept = await g.mark()
     const found = []
-    const stop = watchGrok({ kept, named: signal => g.mark({ signal, working: true }), onChanged: now => found.push([now.mark, performance.now()]) })
+    const { stop } = watchGrok({ kept, named: signal => g.mark({ signal, working: true }), onChanged: now => found.push([now.mark, performance.now()]) })
     t.after(stop)
     await g.login()
     await sleep(4000)

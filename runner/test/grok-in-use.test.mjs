@@ -7,10 +7,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { bootOf, startOf } from '../family.mjs'
+import { watchAccounts } from '../accounts.mjs'
+import { bootOf, markOf, marked, startOf } from '../family.mjs'
 import { grokUse } from '../grok-account.mjs'
 import { grokNamed } from '../grok-mark.mjs'
-import { dropUse, takeUse } from '../in-use.mjs'
+import { legan } from '../home.mjs'
+import { clearAllBut, dropUse, takeUse } from '../in-use.mjs'
 import { fakeGrok, named } from './fake-grok.mjs'
 import { alive, eventually, sleep, withEnv } from './harness.mjs'
 
@@ -69,6 +71,41 @@ test('the first step finishes by itself when its runner is killed, also when it 
   g.release()
   await eventually(() => g.models().some(({ ended }) => ended) && !alive(pid), 'its own end')
   await eventually(() => !g.notes().length, 'its note to go')
+  assert.deepEqual(readdirSync(join(g.dir, 'scratch', 'check')).sort(), ['empty', 'home'], 'what the program wrote down is gone')
+})
+
+test('what a check that was cut off left lying is gone after the next start of the runner, never under a living check', UNIX, async t => {
+  const g = place(t)
+  g.release()
+  const home = legan(join(g.dir, 'legan'))
+  const own = join(home.grok, 'check')
+  const files = () => readdirSync(own).sort()
+  const leave = () => { for (const path of ['home', 'empty', 'logs']) mkdirSync(join(own, path), { recursive: true }); for (const path of ['agent_id', 'logs/unified.jsonl', 'something-new.json']) writeFileSync(join(own, path), 'made-up-user') }
+  leave()
+  const starts = () => watchAccounts({ commands: {}, home })
+  const [use, note] = [grokUse('ask', 0), randomUUID()]
+  assert.equal(await takeUse(use, note), null)
+  starts()
+  await sleep(700)
+  assert.equal(files().length, 5)
+  dropUse(use, note)
+  starts()
+  await eventually(() => files().length === 3, 'the rest to go')
+  assert.deepEqual(files(), ['agent_id', 'empty', 'home'])
+  await eventually(() => !g.notes().length, 'its note to go')
+})
+
+test('clearing a folder follows no link', UNIX, t => {
+  const g = place(t)
+  const [folder, elsewhere, link] = ['cleared', 'elsewhere', 'link'].map(name => join(g.dir, name))
+  for (const one of [folder, elsewhere]) mkdirSync(one)
+  for (const one of ['one', 'stays']) writeFileSync(join(elsewhere, one), '')
+  symlinkSync(elsewhere, join(folder, 'inside'))
+  symlinkSync(elsewhere, link)
+  clearAllBut({ folder, keeps: [] })
+  clearAllBut({ folder: link, keeps: ['stays'] })
+  clearAllBut({ folder: join(g.dir, 'nowhere'), keeps: [] })
+  assert.deepEqual([readdirSync(folder), readdirSync(elsewhere).sort(), existsSync(link)], [[], ['one', 'stays'], true])
 })
 
 test('a first step that hangs is ended at its limit, with no runner alive', UNIX, async t => {
@@ -84,7 +121,7 @@ test('beside a living first step there is no second one, no question and no work
   const g = place(t)
   await orphan(g)
   assert.deepEqual(await g.known(), { state: 'busy' })
-  assert.equal(g.calls().length, 1)
+  assert.deepEqual([g.models().length, g.asks().length], [1, 0])
   g.release()
   assert.equal((await g.known({ waitMs: 10_000 })).state, 'in')
   assert.deepEqual(g.models().map(({ ended }) => !!ended), [false, true, false, true])
@@ -109,7 +146,7 @@ test('of several starts at the same moment one goes first, and each gets its tur
   const runners = Array.from({ length: 4 }, (_, i) => g.runner(`console.log((await grokState({ ...g, scratch: g.scratch + ${i}, answerMs: 40000, waitMs: 30000 })).state)`))
   await Promise.all(runners.map(({ over }) => over))
   assert.deepEqual(runners.map(({ said }) => said()), Array(4).fill('signed_in'))
-  assert.deepEqual(g.models().map(({ ended }) => !!ended), Array(4).fill([false, true]).flat())
+  assert.deepEqual(g.models().map(({ ended }) => !!ended), [false, true, false, true, false, true, false, true])
   assert.deepEqual(g.notes(), [])
 })
 
@@ -209,7 +246,7 @@ test('a note that nobody holds blocks nothing, and one that can’t be read bloc
   assert.deepEqual(g.notes(), [])
 })
 
-test('an unknown start of the computer or of a process never frees a note, and nothing is taken without knowing both', UNIX, async t => {
+test('an unknown start of the computer or of a process frees no note while its process lives, and nothing is taken without knowing both', UNIX, async t => {
   const g = place(t)
   const use = { ...grokUse('check', 0), folder: join(g.dir, 'notes') }
   const holder = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
@@ -218,12 +255,14 @@ test('an unknown start of the computer or of a process never frees a note, and n
   const living = join(use.folder, randomUUID())
   const note = { kind: 'check', pid: holder.pid, started: startOf(holder.pid), boot: bootOf() }
   const own = randomUUID()
-  const once = value => { let first = true; return () => first ? (first = false, value) : null }
+  const first = value => { let unasked = true; return () => unasked ? (unasked = false, value) : null }
   for (const [name, written, knows] of [
-    ['a boot that isn’t known now', note, { boot: once(bootOf()) }],
+    ['a boot that isn’t known now', note, { boot: first(bootOf()) }],
+    ['a boot that isn’t known now, so that a start says less', note, { boot: first(bootOf()), startNow: () => ' 123' }],
     ['a start that isn’t known now', note, { startNow: () => undefined }],
     ['a boot that wasn’t known then', { ...note, boot: null }, {}],
     ['a start that wasn’t known then', { ...note, started: null }, {}],
+    ['a boot that wasn’t known then, and another start', { ...note, boot: null, started: `${note.started}1` }, {}],
   ]) {
     writeFileSync(living, JSON.stringify(written))
     utimesSync(living, new Date(), new Date(Date.now() - 3_600_000))
@@ -231,6 +270,21 @@ test('an unknown start of the computer or of a process never frees a note, and n
     assert.deepEqual(readdirSync(use.folder), [living.split('/').at(-1)], name)
   }
   rmSync(living)
+  const dead = spawn(process.execPath, ['-e', ''])
+  await once(dead, 'close')
+  const behind = randomUUID()
+  const carries = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { env: { ...process.env, ...markOf(behind) } })
+  t.after(() => carries.kill('SIGKILL'))
+  await once(carries, 'spawn')
+  await eventually(() => marked(behind), 'the process to carry the mark')
+  const ended = { ...note, pid: dead.pid }
+  for (const [name, written, found, knows] of [['its boot', { ...ended, boot: null }, null], ['its start', { ...ended, started: null }, null], ['nothing', ended, 'check'], ['the boot now', ended, 'check', { boot: first(bootOf()) }]]) {
+    writeFileSync(join(use.folder, behind), JSON.stringify(written))
+    assert.equal(await takeUse(use, own, undefined, knows), found, `its process is gone, and ${name} is unknown`)
+    dropUse(use, own)
+    assert.equal(existsSync(join(use.folder, behind)), !!found)
+  }
+  dropUse(use, behind)
   for (const knows of [{ boot: () => null }, { start: () => null }]) {
     assert.equal(await takeUse(use, own, undefined, knows), 'unknown')
     assert.deepEqual(readdirSync(use.folder), [])

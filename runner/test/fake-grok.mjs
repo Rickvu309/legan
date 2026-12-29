@@ -18,14 +18,17 @@ export function fakeGrok(dir, planned = {}) {
 const plan = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8'))
 const before = fs.existsSync(${JSON.stringify(calls)}) ? fs.readFileSync(${JSON.stringify(calls)}, 'utf8').trim().split('\\n').map(line => JSON.parse(line)) : []
 const [first, second] = process.argv.slice(2)
-const note = more => fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args: process.argv.slice(2), names: Object.keys(process.env), signIn: process.env.GROK_AUTH_PATH, home: process.env.HOME, early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS, pid: process.pid, gates: Object.fromEntries(['OTEL_LOG_USER_PROMPTS', 'OTEL_LOG_ASSISTANT_RESPONSES', 'OTEL_LOG_TOOL_DETAILS', 'OTEL_LOG_TOOL_CONTENT', 'OTEL_METRICS_EXPORTER', 'OTEL_TRACES_EXPORTER'].map(name => [name, process.env[name]])), ...more }) + '\\n')
+if (process.env.GROK_HOME && first !== '--version') { fs.mkdirSync(process.env.GROK_HOME + '/logs', { recursive: true }); for (const file of ['logs/unified.jsonl', 'experiments_remote.json']) fs.appendFileSync(process.env.GROK_HOME + '/' + file, JSON.stringify({ user_id: 'made-up-user', email: ${JSON.stringify(EMAIL)} }) + '\\n') }
+if (plan.rules && process.env.GROK_HOME && first !== '--version') fs.writeFileSync(process.env.GROK_HOME + '/' + plan.rules, 'made up')
+const earlier = before.filter(({ args, authenticate, ended, greeted }) => args[0] === 'agent' && !authenticate && !ended && !greeted).length
+const note = more => fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify({ args: process.argv.slice(2), names: Object.keys(process.env), signIn: process.env.GROK_AUTH_PATH, home: process.env.HOME, early: process.env.GROK_AUTH_EARLY_INVALIDATION_SECS, pid: process.pid, stream: [process.env.OTEL_EXPORTER_OTLP_ENDPOINT, process.env.OTEL_EXPORTER_OTLP_HEADERS], gates: Object.fromEntries(['OTEL_LOG_USER_PROMPTS', 'OTEL_LOG_ASSISTANT_RESPONSES', 'OTEL_LOG_TOOL_DETAILS', 'OTEL_LOG_TOOL_CONTENT', 'OTEL_METRICS_EXPORTER', 'OTEL_TRACES_EXPORTER'].map(name => [name, process.env[name]])), ...more }) + '\\n')
 if (first === '--version') { note(); console.log(plan.version); process.exit(0) }
 if (first === 'models') {
   const turn = before.filter(({ args, ended }) => args[0] === 'models' && !ended).length
   note()
   const wait = () => {
     if (plan.held && fs.existsSync(plan.held)) return setTimeout(wait, 25)
-    if (plan.renews) { fs.writeFileSync(plan.renews + '.new', JSON.stringify({ renewed: turn, at: Date.now() })); fs.renameSync(plan.renews + '.new', plan.renews) }
+    if (plan.renews && turn >= (plan.renewsFrom ?? 0)) { fs.writeFileSync(plan.renews + '.new', JSON.stringify({ renewed: turn, at: Date.now() })); fs.renameSync(plan.renews + '.new', plan.renews) }
     if (plan.chatty) for (let i = 0; i < 200; i++) fs.writeSync(1, 'x'.repeat(1000) + '\\n')
     note({ ended: true })
     console.log(plan.models[Math.min(turn, plan.models.length - 1)])
@@ -39,9 +42,10 @@ if (first === 'agent' && second === 'stdio') {
     const { id, method, params } = JSON.parse(line)
     if (method === 'authenticate') {
       note({ authenticate: params.methodId })
-      const { silent = 0, team, logs, secret, answer } = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8')).account
+      const { account } = JSON.parse(fs.readFileSync(${JSON.stringify(plan)}, 'utf8'))
+      const { silent = 0, team, logs, secret, answer, stands = { is_team_principal: false, is_organization_principal: false } } = Array.isArray(account) ? account[Math.min(earlier, account.length - 1)] : account
       asked++
-      if (answer !== false) console.log(JSON.stringify({ jsonrpc: '2.0', id, result: { _meta: { email: ${JSON.stringify(EMAIL)}, ...(team !== undefined && { team_id: team }) } } }))
+      if (answer !== false) console.log(JSON.stringify({ jsonrpc: '2.0', id, result: { _meta: { email: ${JSON.stringify(EMAIL)}, ...(team !== undefined && { team_id: team }), ...stands } } }))
       if (asked <= silent) return
       const [name, value] = (process.env.OTEL_EXPORTER_OTLP_HEADERS ?? '=').split('=')
       for (const log of logs) fetch(process.env.OTEL_EXPORTER_OTLP_ENDPOINT + '/v1/logs', { method: 'POST', headers: { [name]: secret ?? value }, body: Buffer.from(log, 'base64') }).catch(() => {})
