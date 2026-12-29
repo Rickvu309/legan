@@ -2,7 +2,7 @@ import type { SyncedKey } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
 import type { EnqueueOptions, Mutation, Outcome, PendingEntry } from './client.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
-import { ASKED, ORDER } from './keys.ts'
+import { ASKED, ORDER, TOGETHER } from './keys.ts'
 import { changedList, doesNothing, entriesOf, fieldsAfter, linesOf, listChange, ownEdit, saidIn, unsaid, withoutGone, withoutText } from './lists.ts'
 import type { Entry, EntryEdit, ListChange, Said } from './lists.ts'
 import { belongsTo, groupOf, isKeptIssue, isNewIssue, namedIn, renumbered, staying, withoutIssue } from './newIssues.ts'
@@ -133,6 +133,11 @@ function replaces(next: KeptChange, last: KeptChange): boolean {
 }
 
 const inPlaceOf = (next: KeptChange, last: KeptChange): KeptChange => ({ ...next, from: { ...next.from, ...last.from }, own: [...last.own ?? [], shorten(last.data)].slice(-HISTORY_KEPT) })
+
+function decidedBy(kept: KeptChange, field: string): string {
+  const group = TOGETHER[kept.collection]
+  return group?.fields.includes(field) && group.by in kept.data ? group.by : field
+}
 
 const asked = (kept: KeptChange): boolean => kept.collection in ASKED
 
@@ -473,7 +478,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     }
   }
 
-  const newerEdit = (item: KeptChange, field: string): boolean => madeOf(rk(item.collection, item.record), field).some(one => one.at > item.at)
+  const newerEdit = (item: KeptChange, field: string): boolean => madeOf(rk(item.collection, item.record), decidedBy(item, field)).some(one => one.at > item.at)
 
   const newest = (issue: string, list: readonly KeptChange[]): KeptChange[] => list.flatMap(item => {
     const isMine = item.collection === 'issues' && (item.record === issue || list.some(one => isKeptIssue(one) && one.record === item.record))
@@ -481,7 +486,10 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
     return Object.keys(data).length ? [{ ...item, data }] : []
   })
 
-  const fits = (item: KeptChange, field: string, copy: Data): boolean => [item.from, ...item.own ?? []].some(known => same(short(copy[field]), short(known[field]))) || same(copy[field], item.data[field]) || madeOf(rk(item.collection, item.record), field).some(one => one.at < item.at && same(one.value, copy[field]))
+  function fits(item: KeptChange, given: string, copy: Data): boolean {
+    const field = decidedBy(item, given)
+    return [item.from, ...item.own ?? []].some(known => same(short(copy[field]), short(known[field]))) || same(copy[field], item.data[field]) || madeOf(rk(item.collection, item.record), field).some(one => one.at < item.at && same(one.value, copy[field]))
+  }
 
   function toSend(item: KeptChange, record: ServerRecord | undefined): { data: Data; baseRev: number } {
     const copy = record && !record.deleted ? record.data : null
@@ -601,7 +609,7 @@ export function keepChanges(queue: Queue, { storage, account, locks = null, tell
       if (!key || saysNothing(item) || pendingIds.has(sentId(item)) || inQuestion(item.id)) continue
       const copy = server.get(k)?.data
       const isOnMine = (item.apart?.[item.record] ?? THERE) !== THERE
-      if (item.ask && item.op === 'patch' && !isOnMine && copy && fieldsOf(item).every(f => same(copy[f], item.data[f]))) continue
+      if (item.ask && item.op === 'patch' && !isOnMine && copy && fieldsOf(item).every(f => same(copy[decidedBy(item, f)], item.data[decidedBy(item, f)]))) continue
       if (waitsForAnswer(item) || (item.op === 'patch' && !item.changed && now() - item.at > OLD_MS)) {
         ask(item, item.ask ?? 'old')
         continue

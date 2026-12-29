@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Button, Dialog, SettingsCard, SettingsRow, copyWithToast, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
-import { issueIdSource } from '../../lib/issueFields.ts'
+import { dueFields, dueISO, issueIdSource } from '../../lib/issueFields.ts'
 import { onConflict, remote } from '../../lib/remote/index.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
@@ -17,8 +17,16 @@ const nameOf = ({ mine, theirs, record }: Ask) => {
   const name = theirs?.['title'] ?? theirs?.['name'] ?? mine['title'] ?? mine['name']
   return name ? quoted(name) : record
 }
-const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee' }
+const FIELDS: Record<string, string> = { title: 'Title', name: 'Name', status: 'Status', description: 'Description', priority: 'Priority', assignee: 'Assignee', project: 'Project', dueDate: 'Due date' }
 const fieldsOf = (ask: Ask) => Object.keys(ask.mine).filter(field => field in FIELDS)
+
+function projectOf(id: unknown, unknown: string): string {
+  if (!id) return 'no project'
+  const name = getState().projects.find(project => project.id === id)?.name
+  return name ? quoted(name) : unknown
+}
+
+const dueOf = (side: Ask['theirs'] | undefined): string => dueFields(dueISO(side)).due ?? 'no due date'
 
 function valueOf(ask: Ask, field: string, value: unknown, other: unknown): string {
   if (field === 'description') return excerpt(value, other)
@@ -30,11 +38,13 @@ function valueOf(ask: Ask, field: string, value: unknown, other: unknown): strin
 
 const pair = (ask: Ask, field: string) => {
   const [mine, theirs] = [ask.mine[field], ask.theirs?.[field]]
+  if (field === 'dueDate') return { mine: dueOf(ask.mine), theirs: dueOf(ask.theirs) }
+  if (field === 'project') return { mine: projectOf(mine, 'a project you can’t open now'), theirs: projectOf(theirs, 'a project you can’t open') }
   return { mine: valueOf(ask, field, mine, theirs), theirs: valueOf(ask, field, theirs, mine) }
 }
 
 const NOT_SAVED: Record<string, Record<string, (id: string) => string>> = {
-  issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved`, description: () => 'Description wasn’t saved', priority: id => `Priority of ${id} wasn’t saved`, assignee: id => `Assignee of ${id} wasn’t saved` },
+  issues: { title: id => `Title of ${id} wasn’t saved`, status: id => `Status of ${id} wasn’t saved`, description: () => 'Description wasn’t saved', priority: id => `Priority of ${id} wasn’t saved`, assignee: id => `Assignee of ${id} wasn’t saved`, project: id => `Project of ${id} wasn’t saved`, dueDate: id => `Due date of ${id} wasn’t saved` },
   projects: { name: () => 'Project name wasn’t saved', status: () => 'Project status wasn’t saved' },
   documents: { title: () => 'Document title wasn’t saved' },
 }

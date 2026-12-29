@@ -166,6 +166,15 @@ export function computerLine(computer: Computer, { seen, builds, accounts = [], 
   return `${computer.os}, ${buildWords(computer, accounts)}`
 }
 
+export function seenLine(computer: Computer, { seen, accounts, list }: { seen: string; accounts?: readonly AgentAccount[] | undefined; list: readonly Account[] }): string {
+  if (computer.sameAs) return SAME_COMPUTER
+  const at = computer.status === 'online'
+    ? computerMark(computer, list, accounts).label !== 'Online' && 'Online.'
+    : computer.lastSeenAt ? `Last seen ${seen}.` : 'Not connected yet.'
+  const more = computer.pausedAt ? 'Paused for new work.' : isWindows(computer) && `${ON_WINDOWS}.`
+  return [at, more].filter(Boolean).join(' ')
+}
+
 export const repositoryName = (repo: Pick<MachineRepository, 'key'>): string => repo.key.replace(/^github\.com\//, '')
 
 export const checkWords = (checks: MachineRepository['checks']): string => checks.length
