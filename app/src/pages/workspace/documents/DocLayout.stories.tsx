@@ -18,6 +18,8 @@ const TEXT = 'The shop on the corner sells more coffee in the first hour than in
 const body = Array.from({ length: 40 }, (_, i): Block[] => [{ id: `head-${i}`, type: 'h', level: 1, text: `Part ${i + 1}` }, { id: `text-${i}`, type: 'p', text: TEXT }]).flat()
 const { design: _design, kind: _kind, ...paper } = paintedDoc('late-font')
 
+const nextFrame = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+
 let late: HTMLStyleElement
 
 export const LateFont: StoryObj = {
@@ -34,10 +36,14 @@ export const LateFont: StoryObj = {
     const sheets = () => within(canvasElement).queryAllByRole('region', { name: /^Page \d+ of/ })
     await waitFor(() => expect(sheets().length).toBeGreaterThan(5))
     await document.fonts.ready
-    const heading = () => within(canvasElement).getByRole('heading', { name: 'Part 30' })
+    const sheet = sheets()[4]!
+    const name = within(sheet).getAllByRole('heading').at(-1)!.textContent
+    const heading = () => within(canvasElement).getByRole('heading', { name })
+    await expect(heading().getBoundingClientRect().top - sheet.getBoundingClientRect().top, 'the heading is low on its page').toBeGreaterThan(sheet.getBoundingClientRect().height / 2)
     const pane = scrollerOf(heading())!
     const place = () => heading().getBoundingClientRect().top - pane.getBoundingClientRect().top
     pane.scrollTop += place() - 78
+    await nextFrame()
     await expect(Math.abs(place() - 78)).toBeLessThan(2)
     const count = sheets().length
     document.head.append(late)
@@ -71,6 +77,7 @@ export const PageBreakStays: StoryObj = {
     const pane = scrollerOf(next)!
     pane.scrollTop += next.getBoundingClientRect().top - pane.getBoundingClientRect().top - READING_LINE - 10
     const before = pane.scrollTop
+    await nextFrame()
     await divideAgain(canvasElement)
     await expect(Math.abs(pane.scrollTop - before), 'the pages stay where they were').toBeLessThan(1)
   },
@@ -97,6 +104,7 @@ export const ShortLastPageStays: StoryObj = {
     pane.scrollTop += only[0]!.getBoundingClientRect().bottom - pane.getBoundingClientRect().top - READING_LINE + 10
     const before = pane.scrollTop
     await expect(pane.scrollHeight - pane.clientHeight - before, 'there is room below').toBeGreaterThan(20)
+    await nextFrame()
     await divideAgain(canvasElement)
     await expect(Math.abs(pane.scrollTop - before), 'the last page stays where it was').toBeLessThan(1)
   },
