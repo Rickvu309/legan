@@ -389,7 +389,7 @@ function LatestEvent({ events, opened }: { events: Note[]; opened: string | unde
     <div className="in-latest" role="group" aria-label={t('Latest notification')}>
       <Avatar id={n.who} size={16} />
       <span className="in-latest-text">
-        <span className="in-event-line">{n.line}</span>
+        <span className="in-event-line">{n.line || t('An earlier update on Legan’s work')}</span>
         {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
       </span>
       <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
@@ -418,7 +418,7 @@ function Events({ events, opened, onOpen }: { events: Note[]; opened: string | u
           <li key={n.id} className={'in-event' + (i ? ' older' : '')}>
             <Avatar id={n.who} size={18} />
             <span className="in-event-text">
-              <span className="in-event-line">{n.line}</span>
+              <span className="in-event-line">{n.line || t('An earlier update on Legan’s work')}</span>
               {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
             </span>
             <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
@@ -431,6 +431,7 @@ function Events({ events, opened, onOpen }: { events: Note[]; opened: string | u
 }
 
 function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext, tabbable, position }: RowProps) {
+  const t = useNavigationLabel()
   const badge = BADGES[n.kind]
   const state = OUTCOME_STATE[n.outcome ?? '']
   return (
@@ -451,7 +452,7 @@ function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext
           <span className="in-time">{asleep ? <><Icon name="clock" />{whenText(n.snoozed, { short: true })}</> : whenText(n.at ?? n.time, { short: true })}</span>
         </div>
         <div className="in-bottom">
-          <div className="as-row-line">{n.line}</div>
+          <div className="as-row-line">{n.line || t('An earlier update on Legan’s work')}</div>
           {issue && <StatusIcon status={issue.status} />}
         </div>
       </div>

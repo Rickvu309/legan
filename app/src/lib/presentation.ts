@@ -24,6 +24,7 @@ const vi: Record<string, string> = {
   Home: 'Trang chủ', Inbox: 'Hộp thư', Work: 'Công việc', Reviews: 'Duyệt', Search: 'Tìm kiếm',
   Settings: 'Cài đặt', 'Legan agent': 'Trợ lý Legan', 'Sidebar options': 'Tùy chọn thanh bên',
   Help: 'Trợ giúp', 'Team menu': 'Menu nhóm', 'No notifications': 'Không có thông báo',
+  'An earlier update on Legan’s work': 'Cập nhật trước đây về việc Legan làm',
   Issues: 'Nhiệm vụ', Documents: 'Tài liệu', 'New issue': 'Tạo nhiệm vụ', Favorites: 'Yêu thích',
   Workspace: 'Không gian làm việc', Initiatives: 'Sáng kiến', Projects: 'Dự án', Views: 'Chế độ xem',
   Automations: 'Tự động hóa', Members: 'Thành viên', Teams: 'Nhóm', More: 'Thêm', 'Your teams': 'Nhóm của bạn',
