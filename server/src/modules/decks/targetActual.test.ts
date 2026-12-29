@@ -10,7 +10,7 @@ type Node = { id: string; box?: Box; layout?: { y?: { max: number } }; name?: st
 const engine = createDeckEngine({ look: LOOK })
 const nodes = (deck: DeckFile) => Object.values((deck.fold as { nodes: Record<string, Node> }).nodes)
 
-async function stored(rows: Row[], width: number, edits: [string, object][] = []) {
+async function stored(rows: Row[], width: number, edits: [string, object][] = [], suffix = '') {
   let deck = engine.start('Sales')
   const session = engine.session({ id: 'sales', deck, onChange: async next => { deck = next } })
   const call = async (name: string, args: object) => {
@@ -27,7 +27,7 @@ async function stored(rows: Row[], width: number, edits: [string, object][] = []
   assert.ok(id)
   const chart = {
     kind: 'block', block: 'target-against-actual', box: { x: 120, y: 80, w: width, h: 900 },
-    title: 'Sales against plan', subtitle: 'Regional sales', source: '', target: 'Plan', focus: 'South', order: 'given', rows,
+    title: 'Sales against plan', subtitle: 'Regional sales', source: '', target: 'Plan', focus: 'South', order: 'given', rows, suffix,
   }
   await call('airdesign_execute', { deck: id, script: `const slide = insert({ kind: "slide" }); insert({ parent: slide, ...${JSON.stringify(chart)} })` })
   for (const [name, changes] of edits) {
@@ -147,6 +147,26 @@ test('an actual just under the word for the plan stays clear of it', async () =>
       }
     }
   }
+})
+
+test('beside the largest plan, actuals with a unit keep clear of the mark and the name and say the same on the slide, in the outline and in PowerPoint', async () => {
+  const rows = Array.from({ length: 12 }, (_, at): Row => [['South', 'Miền Trung và Tây Nguyên', 'Nam'][at] ?? `N${at + 1}`, at, at + 1])
+  rows[11] = ['Huế', 287.5, 288]
+  const saved = await stored(rows, 640, [], ' tỷ đồng')
+  const { drawn, exported, html, shapeOf } = await drawing(saved)
+  const outline = JSON.stringify(engine.outline(saved))
+  for (const [row, actual] of rows) {
+    const said = `${actual.toFixed(1)} tỷ đồng`
+    assert.equal(nodes(saved).find(node => node.name === `Value: ${row}`)?.text?.chars.replaceAll('\u00a0', ' '), said)
+    for (const text of [html, outline, shapeOf(`Value: ${row}`) ?? '']) assert.ok(text.replaceAll('\u00a0', ' ').includes(said), said)
+    for (const box of [drawn, exported]) {
+      const [value, mark] = [box(`Value: ${row}`), box(`Target: ${row}`)]
+      const found = JSON.stringify({ row, value, mark })
+      assert.ok(value.x >= mark.x + mark.w / 2 + gap - 0.1 && end(value) <= 640.1, found)
+      assert.ok(rows.every(([name]) => apart(value, box(`Name: ${name}`))), found)
+    }
+  }
+  await assert.rejects(stored([['South', -3, 5], ['Nam', 1, 2]], 640))
 })
 
 test('in a chart with many rows, actuals after the plan marks stay inside the chart and clear of every name', async () => {
