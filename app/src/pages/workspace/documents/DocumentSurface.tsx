@@ -6,6 +6,7 @@ import { cutTitle, titleTooLong } from '../../../lib/titles/titles.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { getState, patch, useStore } from '../../../lib/store.ts'
 import type { AppState } from '../../../lib/store.ts'
+import { markTold } from '../../../lib/told/told.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { actions } from '../../../shell/actions.ts'
 import { STATE_LABEL, latestRun, sessionMark, sessionState } from '../../../lib/agent/agentSession.ts'
@@ -622,6 +623,7 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
   }, [doc?.title]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => remote()?.onRefused((change, reason) => {
     if (change.op !== 'patch' || change.collection !== 'documents' || change.id !== idRef.current || change.data?.['title'] !== storedTitle(titleRef.current)) return
+    markTold(change)
     refused.current = true
     setRefusal(reason === 'too_large' ? 'This title isn’t saved, because the document has reached its size limit.' : 'Couldn’t save this title. Try again in a moment.')
   }), [])

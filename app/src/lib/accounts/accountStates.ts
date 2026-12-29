@@ -253,9 +253,9 @@ export function noAccountView(computer: Seen, ids: readonly AgentId[]): NoAccoun
   return { line: signInThere(computer), agents }
 }
 
-type Failure = { code?: string; network?: boolean; message?: string } | null | undefined
+type Failure = { code?: string; network?: boolean; wordless?: boolean; message?: string } | null | undefined
 
-const said = (error: Failure): string | null => error?.message && error.message !== error.code ? error.message : null
+const said = (error: Failure): string | null => error?.message && !error.wordless ? error.message : null
 
 export const accountRefusal = {
   connect(error: Failure, computer: string): string {

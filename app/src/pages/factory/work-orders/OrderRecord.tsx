@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, PropertyList, Textarea } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -64,6 +64,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const closed = settled(order)
   const [writing, setWriting] = useState<'body' | 'scope' | null>(null)
   const stopWriting = () => setWriting(null)
+  const scopeNote = useId()
   const { AttemptLine, AttemptsSlot, DeliverySlot, FoundBy, TargetSlot } = slots
 
   const next = <OrderNext order={order} step={step} latest={latest} />
@@ -97,7 +98,8 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
         {inline && <OrderRest {...properties} attempts={attempts} />}
         {FoundBy && <FoundBy order={order} />}
         {(!closed || !!order.outOfScope.trim() || writing === 'scope') && <Section title="Out of scope">
-          <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" onFocus={() => setWriting('scope')} onBlur={stopWriting} placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />
+          <Textarea bare autoSize rows={1} className="wo-scope type-reading" aria-label="Out of scope" aria-describedby={closed ? undefined : scopeNote} onFocus={() => setWriting('scope')} onBlur={stopWriting} placeholder="What should the agent leave alone?" value={order.outOfScope} onChange={event => edits.edit({ outOfScope: event.target.value })} />
+          {!closed && <p id={scopeNote} className="fac-hint">What you write here before a build also goes into its pull request.</p>}
         </Section>}
         <OrderCriteria order={order} attempts={attempts} onChange={criteria => edits.edit({ criteria })} />
         <OrderChildren order={order} rows={rows} />

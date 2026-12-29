@@ -350,6 +350,12 @@ function queue(id: string, input: StartInput): Promise<RunReply | boolean> {
       } else if (current?.stopping) setPending(id, () => undefined)
       return false
     }
+    if (error?.code === 'start_arrived') {
+      const kept = keptStarts(getState())[id]
+      if (kept && inputOf(kept).requestId === input.requestId) update(forgetKept(id))
+      setPending(id, start => start && inputOf(start).requestId === input.requestId ? { ...start, sent: true, input: { ...inputOf(start), requestId: undefined } } : start)
+      return false
+    }
     return unsent(id, await namingFiles(error, (input.files ?? []) as SentFile[], startOver))
   })
   void started.then(sent => {
@@ -561,12 +567,21 @@ function watchKept(id: string): void {
     update({})
   })
 }
+function inNewer(session: AgentSession, start: Start): boolean {
+  const words = inputOf(start).message?.trim()
+  return !!words && !!start.waitingForFirst && !start.tried?.some(({ requestId }) => session.runs.some(run => run.requestId === requestId))
+    && session.activities.some(entry => entry.type === 'prompt' && entry.body?.includes(words))
+}
 function tendKept(): void {
   const state = getState() as AppState | undefined
   if (!state) return
   for (const [id, kept] of Object.entries(pendingStarts(state))) {
     const session = kept.tried && sessionById(state, id)
-    if (session && !caughtUp(session, kept) && isIdle(kept)) void tendArrived(id)
+    if (session && inNewer(session, kept)) {
+      if (kept.stopping) dropStop(id, kept.tried![0]!.requestId)
+      clearPending(id)
+    }
+    else if (session && !caughtUp(session, kept) && isIdle(kept)) void tendArrived(id)
   }
   for (const [id, kept] of Object.entries(keptStarts(state))) {
     const session = sessionById(state, id)

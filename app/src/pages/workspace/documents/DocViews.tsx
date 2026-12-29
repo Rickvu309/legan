@@ -9,12 +9,14 @@ import './DocViews.css'
 type SavedPosition =
   | { top: true; end?: undefined; id?: undefined; progress?: undefined }
   | { end: true; top?: undefined; id?: undefined; progress?: undefined }
-  | { id: string | undefined; progress: number; top?: undefined; end?: undefined }
+  | { id: string | undefined; progress: number; gap: number; top?: undefined; end?: undefined }
+
+const ROUNDING = 0.01
 
 function fragments(root: HTMLElement, id: string | undefined) {
   return [...root.querySelectorAll<HTMLElement>('[data-block]')].filter(el => el.dataset['block'] === id).map(el => el.getBoundingClientRect())
 }
-export function rememberPosition(root: HTMLElement): SavedPosition {
+export function rememberPosition(root: HTMLElement, { keepGap = false } = {}): SavedPosition {
   const pane = scrollerOf(root)!
   if (pane.scrollTop < 2) return { top: true }
   const bounds = pane.getBoundingClientRect()
@@ -27,7 +29,7 @@ export function rememberPosition(root: HTMLElement): SavedPosition {
   const rects = fragments(root, id)
   const total = rects.reduce((h, r) => h + r.height, 0)
   const above = rects.reduce((h, r) => h + Math.max(0, Math.min(line - r.top, r.height)), 0)
-  return { id, progress: above / total }
+  return { id, progress: above / total, gap: keepGap ? Math.max(0, block.getBoundingClientRect().top - line) : 0 }
 }
 export function restorePosition(root: HTMLElement, pending: { current: SavedPosition | null }) {
   const saved = pending.current
@@ -38,8 +40,8 @@ export function restorePosition(root: HTMLElement, pending: { current: SavedPosi
   const rects = fragments(root, saved.id)
   let offset = saved.progress * rects.reduce((h, r) => h + r.height, 0)
   for (const rect of rects) {
-    if (offset < rect.height) {
-      pane.scrollTop += rect.top + offset - pane.getBoundingClientRect().top - 84
+    if (offset < rect.height - ROUNDING) {
+      pane.scrollTop += rect.top + offset - saved.gap - pane.getBoundingClientRect().top - 84
       return
     }
     offset -= rect.height
