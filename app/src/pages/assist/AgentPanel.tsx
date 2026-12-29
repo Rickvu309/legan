@@ -392,7 +392,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const runId = latestRun(session ?? issueSession ?? NO_RUNS)?.id
   const record = useStore(s => runId ? s.agentRuns?.find(r => r.id === runId) ?? null : null)
   const issue = useStore(s => issueId ? s.issues.find(i => i.id === issueId) ?? null : null)
-  const pick = useWorkPick()
+  const pick = useWorkPick(kind)
   const own = session || issue?.build || issueSession || (needs && !can(pick?.agent, needs)) ? null : pick
   const { target, agentIds: known, uses } = useWorkTarget({ ...about, kind, sessionId: (session ?? issueSession)?.id, issueId, pick: session ? null : pickFor({ issue, issueSession, pick: own }) })
   const agentIds = needs ? known.filter(id => can(id, needs)) : known

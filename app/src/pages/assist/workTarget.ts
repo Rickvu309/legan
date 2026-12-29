@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { AgentId, AiKind, SourceAnswer, ThisComputer } from '../../../../shared/index.ts'
 import { isAddress } from '../../lib/accounts/accounts.ts'
 import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hubs/hubs.ts'
-import { AGENT_IDS, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
+import { AGENT_IDS, NEEDS, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
 import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, workPick, type RunRecord } from './runModel.ts'
@@ -101,12 +101,28 @@ export function useRunRecord(run: string | undefined): RunRecord {
   return useMemo(() => ({ requestedModel, choice: { source } }), [requestedModel, source])
 }
 
-export function useWorkPick() {
+type PickKind = 'chat' | 'document' | 'factory_chat'
+
+function usualFor(kind: PickKind, computer: ThisComputer, places: readonly HubPlace[]) {
+  const needs = NEEDS[kind]
+  const route = computer.routes?.[kind]
+  if (route && (!needs || can(route.agent, needs)) && (!isHubSource(route.source, 'guest') || places.some(place => place.source === route.source))) {
+    return { agent: route.agent, model: route.model }
+  }
+  const agent = needs ? firstAble(needs) : computer.agent ?? firstAble('documents')
+  return { agent, model: computer.models?.[agent] ?? null }
+}
+
+export function useWorkPick(kind: PickKind) {
   const saved = useStore(s => s.workView?.runWith)
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
+  const hubs = useStore(s => s.hubs)
+  const uses = useStore(s => s.hubUses)
+  const places = isHubSource(computer.routes?.[kind]?.source, 'guest') ? hubPlaces(hubs, uses, listed) : []
+  const usual = usualFor(kind, computer, places)
   const there = saved?.machine ? workTarget(computer, listed, { machine: saved.machine }).agentIds : []
-  return workPick(saved, computer?.agent ?? firstAble('documents'), there)
+  return workPick(saved, usual.agent, there, usual.model)
 }
 
 export function useWorkTarget(ask: RunsAsk) {

@@ -107,7 +107,7 @@ export function pickWorkModel(agent: AgentId, model: string, machine?: string | 
 
 const keepsAgent = (saved: WorkRunWith | undefined) => saved?.agent && (!saved.machine || saved.pickedAgent || !knowsAgent(saved.agent))
 
-export function workPick(saved: WorkRunWith | undefined, usual: AgentId, there: readonly AgentId[]): Touched | null {
+export function workPick(saved: WorkRunWith | undefined, usual: AgentId, there: readonly AgentId[], usualModel: string | null = null): Touched | null {
   if (!saved) return null
   const { agent, model, machine } = saved
   if (keepsAgent(saved)) {
@@ -115,7 +115,7 @@ export function workPick(saved: WorkRunWith | undefined, usual: AgentId, there: 
     return machine ? { ...onComputer(there, choice), machine } : choice
   }
   if (!machine) return null
-  return { ...onComputer(there, { agent: usual, model: null }), machine }
+  return { ...onComputer(there, { agent: usual, model: usualModel }), machine }
 }
 
 export function moveWork(saved: WorkRunWith | undefined, machine: string): WorkRunWith {
@@ -130,4 +130,8 @@ export function moveAccount(pick: Touched, machine: string, there: readonly Agen
     : there.includes(pick.agent) && signIns.some(one => one.machine === machine && one.source === pick.source && one.state === 'ready'))
   const runWith: WorkRunWith = { agent: pick.agent, model: pick.model, machine, pickedAgent: true }
   return { selected: here ? { ...pick, machine } : null, runWith }
+}
+
+export function chooseAccount(pick: Touched, machine: string | null | undefined, agentsOn: (id: string) => AgentId[], listed: readonly Account[], signIns: readonly AgentAccount[] = []) {
+  return machine ? moveAccount(pick, machine, agentsOn(machine), listed, signIns).selected ?? pick : pick
 }

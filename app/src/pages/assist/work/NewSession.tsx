@@ -14,7 +14,7 @@ import { useKeptUploads } from '../keptUploads.ts'
 import { extrasOf, keepExtras, pickedSources, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, hostedRuns, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
 import { useReplySending } from '../replies.ts'
-import { chosenModel, moveAccount, moveWork, pickFor, pickWorkModel, runModel, sentModel, touched } from '../runModel.ts'
+import { chosenModel, chooseAccount, moveAccount, moveWork, pickFor, pickWorkModel, runModel, sentModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
@@ -179,7 +179,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const [issueRound, setIssueRound] = useState(0)
   const [text, setText] = useDraft('work')
   const [selected, setSelected] = useState<Touched | null>(null)
-  const stored = useWorkPick()
+  const stored = useWorkPick('chat')
   const own = selected ?? stored
   const { agent = null, model = null } = own ?? {}
   const accounts = useStore(s => s.agentAccounts)
@@ -288,7 +288,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const settle = () => {
     if (outside) {
       if (!outside.account) return navigate(COMPUTER_LINK)
-      return outside.choose(pick => { setSelected(pick); focusText() })
+      return outside.choose(pick => { setSelected(chooseAccount(pick, stored?.machine, agentsOn, listed, accounts)); focusText() })
     }
     return reason?.action === 'choose' ? computerChip.current?.click() : reason?.action === 'agent' ? modelSlot.current?.querySelector('button')?.click() : reason?.action === 'computers' ? navigate(COMPUTER_LINK) : addComputer()
   }

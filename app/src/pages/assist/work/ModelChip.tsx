@@ -113,9 +113,10 @@ type AskedPick = { pick?: ModelPick; only?: AgentId; about?: Omit<Parameters<typ
 const ownPick = ({ pick, only }: AskedPick) => (pick?.agent && (!only || pick.agent === only) ? { agent: pick.agent, model: pick.model ?? null, ...(pick.chosen && { chosen: pick.chosen }) } : null)
 
 function useAsked(asked: AskedPick) {
-  const saved = useWorkPick()
+  const kind = asked.only ? 'factory_chat' : 'chat'
+  const saved = useWorkPick(kind)
   const own = asked.only ? saved?.agent === asked.only ? saved : null : ownPick(asked)
-  const found = useWorkTarget({ ...asked.about, kind: asked.only ? 'factory_chat' : 'chat', pick: startPick(own) })
+  const found = useWorkTarget({ ...asked.about, kind, pick: startPick(own) })
   return { found, own }
 }
 
