@@ -209,14 +209,14 @@ for (const [what, open, proposal, words, title] of [
   assert.match(run.prompt, new RegExp(words))
 })
 
-test('a yes whose proposal can’t go along names its work as before', async t => {
+test('a yes whose proposal can’t go along starts no work', async t => {
   const c = await withDocuments(t)
   await c.propose(['doc-rules1'], 'I would cut the first rule.')
   c.platform.clock.advance(25 * 60 * 60_000)
-  const turn = await agreedTo(c, 'Yes, change it.', /^Noted\. /)
+  const turn = await agreedTo(c, 'Yes, change it.', /^REFUSED: The person’s short answer /)
   await turn.done()
   await c.settle()
-  assert.deepEqual(await itemOf(c), ['Yes, change it', 'Yes, change it.', false])
+  assert.deepEqual(await c.items(), [])
 })
 
 test('someone else’s words in the document since then, or a document closed since, never name the work', async t => {

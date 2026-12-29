@@ -605,6 +605,10 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       const proposal: Proposal | null = last ? { id: last.id, why: elsewhere.length ? 'other_message' : last.why } : elsewhere.some(message => message.wasQuestion) ? { id: '', why: 'other_message' } : null
       const id = newId('step', clock.now().getTime())
       const handed = proposal && proposal.why === null ? proposal.id : null
+      if (item === null && handed === null && await onlyYes(tx, accountId, wanted)) {
+        log.info('bot.yes_alone', { turnId, accountId })
+        throw new ToolRefused(SHORT_ANSWER)
+      }
       const changes = change && change !== 'none' && !handed ? change : null
       if (changes && others) throw new ToolRefused('That item has another document. Start it as new work with start_work.')
       const doc = change || handed ? null : await documentNamed(tx, accountId, wanted)

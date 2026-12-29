@@ -398,15 +398,15 @@ for (const [what, pass] of [
   ['a day later', async c => void c.platform.clock.advance(25 * 60 * 60_000)],
   ['after another question', async c => { await c.write('What is VAT?'); await (await c.turn()).done('A tax.'); await c.settle() }],
 ] as [string, (c: Awaited<ReturnType<typeof talking>>) => Promise<void>][]) {
-  test(`a “yes” ${what} hands over no proposal`, async t => {
+  test(`a “yes” ${what} hands over no proposal and starts nothing`, async t => {
     const c = await talking(t)
     await propose(c)
     await pass(c)
     const { turn, told } = await agree(c)
-    assert.match(told, /^Noted\. /)
-    await turn.done('All right.')
+    assert.match(told, /^REFUSED: The person’s short answer .+ Nothing starts\./)
+    await turn.done('Please write what you need in one sentence.')
     await c.settle()
-    assert.doesNotMatch((await c.work())[0]?.prompt ?? 'What Legan proposed', /What Legan proposed/)
+    assert.deepEqual([await c.items(), await c.work()], [[], []])
   })
 }
 
