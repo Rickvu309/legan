@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { outsideSetup } from './testing/documents.ts'
+
+type Data = Record<string, unknown>
+
+test('what Legan makes for a person alone is stored where it always was', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  const put = async (collection: string, id: string, data: Data) => assert.equal((await s.sync(s.browser, [{ mutationId: `put-${collection}-${id}`, collection, id, op: 'put', data }]))[0]?.status, 'applied')
+  const change = async (id: string, data: Data | null) => assert.equal((await s.sync(s.browser, [{ mutationId: `change-${id}`, collection: 'documents', id, op: data ? 'patch' : 'delete', ...(data && { data }) }]))[0]?.status, 'applied')
+  await put('teams', 'studio', { id: 'studio', name: 'Studio', access: 'open', members: ['mv'], joined: true })
+  await put('teams', 'quiet', { id: 'quiet', name: 'Quiet', access: 'invite', members: ['mv'], joined: true })
+  await put('projects', 'launch', { id: 'launch', name: 'Launch', team: 'quiet', members: ['mv'] })
+  await s.issue('nobody', { team: null, project: null, assignee: null, creator: null })
+  await s.issue('mine', { team: null, project: null, assignee: null, creator: 'mv' })
+  await s.issue('of-another', { team: null, project: null, assignee: 'anna', creator: 'mv' })
+  await s.issue('in-team', { team: 'studio', project: null, assignee: 'mv', creator: 'mv' })
+  await s.issue('in-project', { team: 'quiet', project: 'launch', assignee: null, creator: 'mv' })
+  await s.newDocument(s.browser, 'notes', { owner: 'mv', title: 'Notes', body: [{ id: 'b1', type: 'p', text: 'Bembridge' }], visibility: 'Restricted' })
+  await s.newDocument(s.browser, 'gone', { owner: 'mv', title: 'Gone', body: [{ id: 'b1', type: 'p', text: 'Chale' }], visibility: 'Restricted' })
+  const file = await s.files.put(s.accountId, { name: 'notes.txt', body: new TextEncoder().encode('Niton'), source: 'upload' })
+
+  const made = async (more: Parameters<typeof s.work>[0]) => {
+    const { run } = await s.work({ sources: ['notes'], ...more })
+    const { data } = await s.doc(s.accountId, `doc-${run.id}`)
+    return Object.fromEntries(['owner', 'createdBy', 'visibility', 'team', 'project', 'access'].flatMap(key => (key in data ? [[key, data[key]]] : [])))
+  }
+  const legan = { createdBy: 'legan' }
+  const inConversation = { owner: null, ...legan, team: null, project: null }
+  assert.deepEqual(await made({}), inConversation)
+  assert.deepEqual(await made({ issueId: 'nobody' }), inConversation)
+  assert.deepEqual(await made({ issueId: 'mine' }), { owner: 'mv', ...legan, visibility: 'Only you', team: null, project: null })
+  assert.deepEqual(await made({ issueId: 'of-another' }), { owner: 'anna', ...legan, visibility: 'Only you', team: null, project: null })
+  assert.deepEqual(await made({ issueId: 'in-team' }), { owner: 'mv', ...legan, visibility: 'Studio', team: 'studio', project: null })
+  assert.deepEqual(await made({ issueId: 'in-project' }), { owner: 'mv', ...legan, visibility: 'Quiet', team: 'quiet', project: 'launch' })
+  assert.deepEqual(await made({ projectId: 'launch' }), { owner: null, ...legan, visibility: 'Quiet', team: 'quiet', project: 'launch' })
+  assert.deepEqual(await made({ projectId: 'launch', inputs: [{ fileId: file.id, path: 'notes.txt' }] }), { owner: null, ...legan, visibility: 'Quiet', team: 'quiet', project: 'launch' })
+  await change('gone', null)
+  assert.deepEqual(await made({ projectId: 'launch', sources: ['gone'] }), { owner: null, ...legan, visibility: 'Quiet', team: 'quiet', project: 'launch' })
+})
