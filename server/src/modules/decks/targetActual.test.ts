@@ -116,6 +116,52 @@ test('short and zero actuals stay separate from the row name and the nearby plan
   }
 })
 
+const apart = (a: Box, b: Box) => end(a) <= b.x + 0.1 || end(b) <= a.x + 0.1 || a.y + a.h <= b.y + 0.1 || b.y + b.h <= a.y + 0.1
+
+test('actuals that do not fit in their bars stand after the plan mark, whether the row name is short or long', async () => {
+  const rows: Row[] = [['South', 3, 5], ['Miền Trung và Tây Nguyên', 2, 4], ['Nam', 0, 1], ['Miền núi phía Bắc', 4, 6], ['Huế', 5, 7], ['Đồng bằng sông Hồng', 99, 100]]
+  const { drawn, exported } = await drawing(await stored(rows, 900))
+  for (const box of [drawn, exported]) {
+    for (const [row] of rows) {
+      const [value, mark] = [box(`Value: ${row}`), box(`Target: ${row}`)]
+      const fits = ['Huế', 'Đồng bằng sông Hồng'].includes(row)
+      const found = JSON.stringify({ row, value, mark })
+      if (fits) assert.ok(Math.abs(end(value) + gap - end(box(`Bar: ${row}`))) < 0.1, found)
+      else assert.ok(value.x >= end(mark) + gap, found)
+      assert.ok(apart(value, box(`Name: ${row}`)) && apart(value, box('Series: Plan')), found)
+    }
+    const spare = (row: string) => box(`Bar: ${row}`).w - box(`Value: ${row}`).w - 2 * gap
+    assert.ok(spare('Miền núi phía Bắc') < 0 && spare('Miền núi phía Bắc') > -8, String(spare('Miền núi phía Bắc')))
+    assert.ok(spare('Huế') >= 0 && spare('Huế') < 8, String(spare('Huế')))
+  }
+})
+
+test('an actual just under the word for the plan stays clear of it', async () => {
+  const rows: Row[] = [['South', 3, 5], ['Nam', 0, 1], ['Miền Trung và Tây Nguyên', 95, 96], ['Bắc', 99, 100]]
+  for (const width of [640, 900, 1680]) {
+    const { drawn, exported } = await drawing(await stored(rows, width))
+    for (const box of [drawn, exported]) {
+      for (const [row] of rows) {
+        const [value, plan] = [box(`Value: ${row}`), box('Series: Plan')]
+        assert.ok(apart(value, plan) && apart(value, box(`Target: ${row}`)) && end(value) <= width + 0.1, JSON.stringify({ width, row, value, plan }))
+      }
+    }
+  }
+})
+
+test('in a chart with many rows, actuals after the plan marks stay inside the chart and clear of every name', async () => {
+  const rows = Array.from({ length: 22 }, (_, at): Row => [at === 0 ? 'South' : at % 3 ? `N${at}` : `Miền Bắc ${at}`, 9_997 - at, 10_000 + at])
+  const { drawn, exported } = await drawing(await stored(rows, 900))
+  for (const box of [drawn, exported]) {
+    for (const [row] of rows) {
+      const [value, mark] = [box(`Value: ${row}`), box(`Target: ${row}`)]
+      const found = JSON.stringify({ row, value, mark })
+      assert.ok(value.x >= mark.x + mark.w / 2 + gap - 0.1 && end(value) <= 900.1, found)
+      assert.ok(rows.every(([name]) => apart(value, box(`Name: ${name}`))), found)
+    }
+  }
+})
+
 test('an uncrowded chart draws and exports exactly like its original saved shapes', async () => {
   const saved = await stored([['South', 42, 96], ['North', 116, 90], ['West', 80, 80], ['East', 22, 75]], 1680)
   const shapes = structuredClone(saved)
