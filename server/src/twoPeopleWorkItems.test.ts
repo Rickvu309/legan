@@ -398,3 +398,11 @@ test('a whole item and the next edit in a batch keep web access cleared', async 
 })
 
 test.todo('web access applies only to work started by the person who allowed it')
+
+test('a whole item still needs a readable place when the team field is left out', async () => {
+  const id = await holds({ team: null })
+  const { team: _team, ...other } = item()
+  const [answer] = await s.ways[1]!.send(member, [change('put', 'issues', id, other)])
+  assert.equal(answer?.status, 'refused')
+  assert.equal((await stored('issues', id))?.data['team'], null)
+})

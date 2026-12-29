@@ -200,3 +200,22 @@ test('a person adds events in their own name and even a moderator leaves the eve
   assert.deepEqual(answers.map(one => one.status), ['applied', 'refused', 'refused'])
   assert.equal((await way.send(owner, [change('delete', 'activity', id)]))[0]?.status, 'refused')
 })
+
+test('a writer or moderator can restore a removed comment exactly as it was', async () => {
+  const issue = await holds({ team: 'studio' })
+  const way = s.ways[1]!
+  for (const author of [member.accountId, null]) {
+    const data = line(author, issue, { replies: [reply('one', member)], reactions: { ok: [member.accountId] }, ...(!author && { source: { kind: 'mail', from: 'sender', name: null } }) })
+    for (const who of insiders) {
+      const id = await store('activity', next('comment'), data)
+      await way.send(owner, [change('delete', 'activity', id)])
+      for (const edits of [{ text: 'New' }, { replies: [] }, { reactions: {} }]) {
+        const [answer] = await way.send(who, [change('put', 'activity', id, { ...data, ...edits })])
+        assert.equal(answer?.status === 'refused' && answer.reason, 'not_found')
+      }
+      const [answer] = await way.send(who, [change('put', 'activity', id, data, { baseRev: 2 })])
+      const allowed = who === owner || who === admin || who.accountId === author
+      assert.equal(answer?.status === 'refused' ? answer.reason : answer?.status, allowed ? 'applied' : 'not_found')
+    }
+  }
+})

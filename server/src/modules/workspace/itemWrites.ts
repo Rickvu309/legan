@@ -121,7 +121,7 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
   }
 
   async function item(m: Mutation, before: Data | null, after: Data) {
-    const moved = !before || ['team', 'project', 'importedPrivate'].some(key => !same(before[key], after[key]))
+    const moved = !before || ['team', 'project', 'importedPrivate'].some(key => before[key] !== after[key])
     if (moved && (!await reads(person, after)
       || (after['team'] !== null && !await read('teams', after['team']))
       || (!absent(after['project']) && !await read('projects', after['project'])))) {
@@ -162,11 +162,13 @@ export function itemWritesIn(tx: Tx, reader: Reader, role: Members[number]['role
     const before = row?.deleted ? await last() : row?.data ?? null
     const issue = m.collection === ISSUES_COLLECTION
     if (row && (!before || !(issue ? await reads(person, before) : await open(before['issue'])))) return missing
-    if (m.op === 'delete') {
-      if (issue) return { m }
-      const who = before?.['who']
-      return before && before['kind'] === 'comment' && who !== 'legan' && (actor.mine(who) || (actor.moderator && (who || received(before)))) ? { m } : forbidden
+    if (!issue && before && (row?.deleted || m.op === 'delete')) {
+      const who = before['who']
+      const removable = before['kind'] === 'comment' && who !== 'legan' && (actor.mine(who) || (actor.moderator && (who || received(before))))
+      if (row?.deleted) return removable && isDeepStrictEqual(before, m.data) ? { m } : missing
+      return removable ? { m } : forbidden
     }
+    if (m.op === 'delete') return { m }
     if (!isData(m.data)) return missing
     const after = m.op === 'patch' ? { ...before, ...m.data } : m.data
     if (!absent(after['document']) && after['document'] !== before?.['document']) {
