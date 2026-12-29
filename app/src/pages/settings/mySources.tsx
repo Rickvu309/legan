@@ -85,14 +85,14 @@ export function MySources() {
   const unfolded = signedOut && opens.length > 0 && !ownReady && !lost
   const holdsMore = !unfolded || allOf(online).flatMap(one => one.agents).length > opens.flatMap(one => one.agents).length
   const signsIn = holdsMore && asked ? allOf(seen) : unfolded ? opens : []
-  const checking = online.find(computer => !commandsByItself(computer, accounts))
+  const checking = ownReady || lost ? undefined : online.find(computer => !commandsByItself(computer, accounts))
   return (
     <SettingsSection className="s-section" title="My AI" actions={holdsMore && seen.length > 0 && (
       <Button ref={choice.control} size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Sign-in commands'}</Button>
     )}>
       {sources.length > 0 && <AllOn accounts={accounts} />}
       {sources.length > 0 && <SettingsCard flush>{sources.map(source => <SourceRow key={source.key} source={source} choice={choice} left={left} />)}</SettingsCard>}
-      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label="No account found" description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : lost ? `${lost.title}. ${lost.text}` : checking ? checksByItself(checking) : 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
+      {!sources.length && !signsIn.length && <SettingsCard flush><SettingsRow label={checking ? 'Account not known yet' : 'No account found'} description={ownReady ? 'Legan can still work through a hub or an AI address that is ready.' : lost ? `${lost.title}. ${lost.text}` : checking ? checksByItself(checking) : 'Your sign-ins show here once a computer is online.'} /></SettingsCard>}
       {signsIn.map(({ computer, agents }) => <SignIn key={computer.id} computer={computer} agents={agents} accounts={accounts} title={signedOut && signsIn.length === 1 ? 'Choose a program' : computer.name} />)}
     </SettingsSection>
   )

@@ -167,6 +167,8 @@ export const UncheckedAgentFirst: Story = {
   play: async ({ canvasElement }) => {
     await expect(await heading(canvasElement, 'Grok Build isn’t checked yet')).toBeVisible()
     const ai = await part(canvasElement, 'My AI')
+    await expect(ai.getByText('Account not known yet')).toBeVisible()
+    await expect(ai.queryByText('No account found')).toBeNull()
     await expect(ai.getByText('Legan checks the sign-in on Desk by itself.')).toBeVisible()
     await expect(ai.queryByText(/account login/)).toBeNull()
     await userEvent.click(ai.getByRole('button', { name: 'Sign-in commands' }))
