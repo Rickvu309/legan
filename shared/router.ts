@@ -43,7 +43,7 @@ export type SourcePlace = {
   on: boolean
   unmarked?: boolean
   unchecked?: true
-  unnamed?: 'account' | 'key'
+  unnamed?: 'account' | 'key' | 'team' | 'organization' | 'unclear'
   version?: string | null
   shares: boolean
   hub?: string

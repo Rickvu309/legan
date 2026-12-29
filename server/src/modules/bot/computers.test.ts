@@ -47,3 +47,12 @@ test('an agent that a person has to choose is offered for the conversation, and 
   assert.equal(toTalk(readiness(only, false), 'claude'), 'Grok Build is ready on “Desk”. Choose it as your default agent to talk with me here. Until then, each message becomes a piece of work.')
   assert.equal(readiness(only, false, 'grok').is, 'ready')
 })
+
+const signInWait = (unnamed?: 'account' | 'key' | 'team' | 'organization' | 'unclear') => answersWhen({ agent: 'grok', state: 'agent_not_ready', computer: 'Desk', ...(unnamed && { unnamed }) }, [], false)
+
+test('a turn that waits because Grok Build isn’t signed in with the person’s own account says to sign in with it, as a message of its own', () => {
+  for (const unnamed of ['team', 'organization', 'unclear'] as const) assert.equal(signInWait(unnamed)?.until, 'you sign in to Grok Build on Desk with your own account')
+  assert.deepEqual([signInWait('account')?.until, signInWait('key')?.until, signInWait()?.until], ['Grok Build on Desk tells Legan which account it uses. Check the sign-in there', 'you sign in to Grok Build on Desk with a grok.com account', 'Grok Build is ready on Desk'])
+  assert.equal(new Set((['account', 'key', 'team', undefined] as const).map(unnamed => signInWait(unnamed)?.about)).size, 4)
+  assert.deepEqual([signInWait('organization')?.about, signInWait('unclear')?.about], [signInWait('team')?.about, signInWait('team')?.about])
+})
