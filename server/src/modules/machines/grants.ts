@@ -73,6 +73,8 @@ const unknown = () => refusal('grant_refused', 'Legan gave no permission for thi
 
 const ENDED: Partial<Record<string, string>> = { run: 'The run has ended in Legan.', finished: 'This permission was used already. Run the work order again.', replaced: 'A newer attempt has taken over from this one.' }
 
+const ENDS_BUILDS: Partial<Record<AccountNow['state'], WorkFailure>> = { changed: 'account_changed', disconnected: 'account_disconnected' }
+
 function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment): Refusal | null {
   const agent = account ? nameOf(account.agent) : 'the agent'
   const which = `The ${account ? `${agent} account` : 'account'} on ${holder.name}`
@@ -84,9 +86,8 @@ function accountRefusal(account: AccountNow | null, holder: Side, moment: Moment
     account_unasked: `Legan couldn’t check which account ${agent} on ${holder.name} uses, so this build did not start. Run the work order again.`,
     account_unnamed: account?.unnamed === 'key' ? usesPlanOnly(account.agent) : `${agent} on ${holder.name} didn’t say which account it uses, so this build did not start. Run the work order again. If it happens again, sign in again on that computer.`,
   }
-  const reason = !account ? 'account_disconnected' : moment === 'beat' ? account.running : account.refusal
+  const reason = !account ? 'account_disconnected' : moment === 'beat' ? ENDS_BUILDS[account.state] : account.refusal
   if (!reason || reason === 'machine_offline') return null
-  if (moment === 'beat' && reason !== 'account_disconnected' && reason !== 'account_changed') return null
   return refusal(reason, words[reason] ?? `${which} can’t be used now.`)
 }
 

@@ -24,7 +24,7 @@ type SignIn = Pick<DetectedAccount, 'agent' | 'method' | 'fingerprint' | 'mark' 
 type Choice = 'on' | 'off' | 'asks'
 
 export type Unnamed = NonNullable<SignInFacts['unnamed']>
-export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; running: WorkFailure | null; unnamed: Unnamed | null; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
+export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; unnamed?: Unnamed; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
 export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn'] }
 
 export const UNREAD = 'unread'
@@ -419,8 +419,8 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const row = rows[0]
       const facts = row?.connected ?? row?.detected
       if (!row || !facts) return null
-      const state = stateOf(row)
-      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: buildRefusalOf(row), running: REFUSALS[state], unnamed: unclear(row), expiresAt: row.detected?.expiresAt ?? null }
+      const [state, unnamed] = [stateOf(row), unclear(row)]
+      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null, ...(unnamed && { unnamed }) }
     },
   }
 }
