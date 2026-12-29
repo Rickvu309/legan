@@ -275,7 +275,7 @@ function cancellations(messages: readonly PromptMessage[], atEnd: boolean, messa
 const SO_FAR = 'This conversation so far, oldest first. The request to answer now comes after it.'
 const SINCE = 'This came in this conversation since your last turn, oldest first. “You:” marks the answers given here, also those of another agent. The request to answer now comes after it.'
 
-export const LATE_ELSEWHERE = 'This answer came from another computer. A change it names may be missing from the files you have here.'
+export const LATE_ELSEWHERE = 'This answer came from another computer. A change it names may be missing from the files you have here. Check the files before you rely on it.'
 const LATE = '\u0002'
 const lateLine = (runId: string) => `\n${LATE}${runId}${LATE}`
 
