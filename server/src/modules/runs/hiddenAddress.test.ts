@@ -42,7 +42,8 @@ test('a stored AI address of an agent that can’t use one stays as it is throug
   assert.notEqual(await machinesHeld(s, desk.machineId, String(hidden)), null)
 })
 
-test('a stored AI address of an agent that is closed to the owner of the computer stays as it is through every report, and is back once it is open', async () => {
+test('a stored AI address of an agent that is closed to the owner of the computer stays as it is through every report, and is back once it is open', async t => {
+  t.mock.property(AGENTS.codex, 'byChoice', true)
   const { platform, tell, sources, offered, before } = await world()
   const { openAgents } = platform.config
   platform.config.openAgents = async () => agent => agent !== 'codex'
