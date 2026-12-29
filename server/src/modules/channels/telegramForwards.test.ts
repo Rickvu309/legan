@@ -585,7 +585,7 @@ test('a forward sent with a refused comment is asked about once the message that
   gone.mock.restore()
   const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
   const [again] = await c.computer.claim()
   assert.ok(again)
   await c.computer.finish(again, 'Done.')

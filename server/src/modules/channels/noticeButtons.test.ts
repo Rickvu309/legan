@@ -570,7 +570,7 @@ test('work on a document can be tried again, and while its issue is private Lega
   const mail = await mailed(t)
   for (const c of [chat, mail]) {
     await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
-    await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+    await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
     await c.computer.fail(await c.claimed(), 'The disk is full.')
   }
   const { again, message } = await chat.sent()
@@ -593,7 +593,7 @@ test('work on a document can be tried again, and while its issue is private Lega
 test('“Try again” in the app on a document that Legan may not read says why, stays, and works once it is shared', async t => {
   const c = await told(t)
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-12', body: [] } as never }])
-  await c.s.runs.start(c.accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Shorten it' })
   await c.computer.fail(await c.claimed(), 'The disk is full.')
   await c.sent()
   const mark = (importedPrivate: boolean) => c.s.records.mutate(c.accountId, 'browser', [{ mutationId: `private:${importedPrivate}`, collection: 'issues', id: 'ABC-12', op: 'patch', data: { importedPrivate } }])

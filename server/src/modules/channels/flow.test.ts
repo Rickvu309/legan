@@ -94,7 +94,7 @@ test('mail from a second address the person allowed counts as started by them, a
   assert.equal(shown?.startedFrom, 'an@khachhang.vn')
   assert.doesNotMatch(JSON.stringify(s.platform.logs), /an@khachhang/)
   await computer.finish(spec!, 'Xong.', [])
-  assert.equal((await s.runs.rerun(accountId, spec!.id as RunView['id'])).startedFrom, null)
+  assert.equal((await s.runs.rerun(accountId, spec!.id as RunView['id'], { startedBy: accountId })).startedFrom, null)
 })
 
 test('a question goes back by email, and a reply to the item address answers it with the quote stripped', async t => {

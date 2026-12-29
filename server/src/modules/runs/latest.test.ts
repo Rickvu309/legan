@@ -13,7 +13,7 @@ test('the latest run of each session comes back once, with why it waits, what it
   await s.report(token, waits.id, spec!.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
   const [asked] = await s.runs.latest(accountId)
   assert.deepEqual([asked?.id, asked?.state, asked?.question, asked?.queuedCause, asked?.endedAt], [waits.id, 'waiting_input', 'Which year?', null, s.platform.clock.now().toISOString()])
-  const next = await s.runs.answer(accountId, waits.id, { text: '2026' })
+  const next = await s.runs.answer(accountId, waits.id, { startedBy: accountId, text: '2026' })
   const alone = await s.start(accountId, { sessionId: 'ses-factory', factory: { record: null } })
   await claimedRun(s)
   const latest = await s.runs.latest(accountId)

@@ -164,7 +164,7 @@ test('an id from another workspace gets the same answer as an id that never was'
   assert.notEqual(other.accountId, s.person.accountId)
   for (const collection of ['issues', 'documents', 'projects']) await s.write(collection, 'THEIRS', { title: 'Private', name: 'Private', outside: true }, other.accountId)
   const theirs = await s.file(other.accountId)
-  await s.runs.start(other.accountId, { sessionId: 'ses-theirs', message: 'Private', issueId: 'THEIRS' })
+  await s.runs.start(other.accountId, { startedBy: other.accountId, sessionId: 'ses-theirs', message: 'Private', issueId: 'THEIRS' })
   const never = { fileId: newId('file', s.platform.clock.now().getTime()) }
   for (const key of ['issueId', 'documentId', 'projectId', 'sessionId']) {
     const known = await s.ask({ [key]: key === 'sessionId' ? 'ses-theirs' : 'THEIRS' })

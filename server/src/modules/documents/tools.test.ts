@@ -987,7 +987,7 @@ const judgedByItsText = async (t: TestContext) => {
   assert.ok(given)
   on.platform.clock.advance(60_000)
   await on.put('issues', 'OPS-20', { ...PLACE, title: 'Site meeting', status: 'todo' })
-  const run = await on.runs.start(on.accountId, { sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
+  const run = await on.runs.start(on.accountId, { startedBy: on.accountId, sessionId: 'ses-judged', agent: 'claude', tool: { id: 'meeting-record' }, message: 'Meeting notes: Linh calls the builder.', issueId: 'OPS-20', inputs: [{ fileId: given.fileId, path: given.path }] })
   await on.finish(await on.claim(run.id), { 'report.md': '# Second record\n\nLinh calls the builder.\n', 'checks.json': JSON.stringify({ checks: [], issues: [STEP] }) })
   const id = `doc-${run.id}`
   await on.platform.db.query('update documents_versions set outside = null where document_id = $1', [id])

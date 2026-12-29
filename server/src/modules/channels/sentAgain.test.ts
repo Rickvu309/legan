@@ -96,7 +96,7 @@ test('a result mail that was refused and is tried again follows the state of wha
   await c.computer.finish(c.work, 'Read it.')
   await c.settle()
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'given', op: 'put', collection: 'issues', id: 'ABC-1', data: { title: 'Rent', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await c.s.runs.start(c.accountId, { sessionId: c.work.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: c.work.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
   const next = await c.claimed()
   c.tries.length = 0
   c.answers.push(REFUSED)
@@ -351,7 +351,7 @@ test('the issue says that only part of a result went when something its work was
   await c.computer.finish(c.next, TOLD)
   await c.settle()
   await c.s.records.mutate(c.accountId, 'browser', [{ mutationId: 'given', op: 'put', collection: 'issues', id: 'ABC-1', data: { title: 'Salary', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await c.s.runs.start(c.accountId, { sessionId: c.next.sessionId, issueId: 'ISS-2', agent: 'claude', message: 'Use the salary', sources: ['ABC-1'] })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: c.next.sessionId, issueId: 'ISS-2', agent: 'claude', message: 'Use the salary', sources: ['ABC-1'] })
   await c.computer.finish(await c.claimed(), TOLD)
   await c.settle()
   await postUpdate(c.s, privateMessage(an, { text: 'And the total.', reply_to_message: { message_id: c.asked, chat: { id: an.id } } }))

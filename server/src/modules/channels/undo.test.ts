@@ -256,7 +256,7 @@ test('“Not this” and /stop find work that was tried again', async t => {
     for (const [round, error] of ['Disk full', 'Disk full again'].entries()) {
       await c.computer.fail(last, error)
       await settleAll(c.s)
-      const { id } = await c.runs.rerun(c.accountId, last.id, { requestId: `again-${n}-${round}` })
+      const { id } = await c.runs.rerun(c.accountId, last.id, { startedBy: c.accountId, requestId: `again-${n}-${round}` })
       const next = (await c.work()).find(run => run.id === id)
       assert.ok(next)
       last = next
@@ -304,7 +304,7 @@ test('“Not this” and /stop end work that waits for an answer, and an answere
   assert.deepEqual(await c.work(), [])
 
   const three = await asks('Draw a plan')
-  const next = await c.runs.answer(c.accountId, three.run.id, { text: '2026', requestId: 'app-answer' })
+  const next = await c.runs.answer(c.accountId, three.run.id, { startedBy: c.accountId, text: '2026', requestId: 'app-answer' })
   const [answered] = await c.work()
   assert.equal(answered?.id, next.id)
   await c.computer.finish(answered, 'Done.')
@@ -317,7 +317,7 @@ for (const how of ['in the app', 'in the chat', 'by mail'] as const) test(`“No
   for (const [n, by] of (['press', '/stop'] as const).entries()) {
     const title = `Write memo ${n}`
     const { picked, run, item } = await c.asks(title)
-    if (how === 'in the app') await c.runs.answer(c.accountId, run.id, { text: '2026', requestId: `app-${n}` })
+    if (how === 'in the app') await c.runs.answer(c.accountId, run.id, { startedBy: c.accountId, text: '2026', requestId: `app-${n}` })
     else if (how === 'in the chat') await c.pick(['2026'], { item })
     else await c.byMail(item, '2026')
     await settleAll(c.s)
@@ -348,14 +348,14 @@ for (const [what, goesOn, state] of [
     assert.ok(run)
     await c.computer.fail(run, 'Disk full')
     await settleAll(c.s)
-    await c.runs.rerun(c.accountId, run.id, { requestId: `again-${n}` })
+    await c.runs.rerun(c.accountId, run.id, { startedBy: c.accountId, requestId: `again-${n}` })
     return (await c.work())[0]
   }, 'stopping'],
 ] as const) test(`“Not this” and /stop end answered work that ${what}`, async t => {
   const c = await picking(t)
   for (const [n, by] of (['press', '/stop'] as const).entries()) {
     const { picked, run, item } = await c.asks(`Write memo ${n}`)
-    await c.runs.answer(c.accountId, run.id, { text: '2026', requestId: `app-${n}` })
+    await c.runs.answer(c.accountId, run.id, { startedBy: c.accountId, text: '2026', requestId: `app-${n}` })
     const running = await goesOn(c, n)
     await settleAll(c.s)
     await c.ends(by, picked)
@@ -410,7 +410,7 @@ for (const by of ['press', '/stop'] as const) {
     for (const first of ['the answer', by]) {
       const c = await picking(t)
       const { picked, run } = await c.asks('Write a memo')
-      const jobs = [() => c.runs.answer(c.accountId, run.id as RunView['id'], { text: '2026', requestId: 'app' }).then(({ id }) => id, (error: { code: string }) => error.code), () => stop(c, picked)]
+      const jobs = [() => c.runs.answer(c.accountId, run.id as RunView['id'], { startedBy: c.accountId, text: '2026', requestId: 'app' }).then(({ id }) => id, (error: { code: string }) => error.code), () => stop(c, picked)]
       const [one, two] = await inThisOrder(c.platform, tx => c.runs.stopTogether(tx, c.accountId, [run.id as RunView['id']], () => false), first === by ? jobs.toReversed() : jobs)
       const answered = first === by ? two : one
       if (first === by) assert.equal(answered, 'not_waiting')
@@ -600,7 +600,7 @@ test('“Not this” and /stop on a second try stop the third', async t => {
       assert.ok(last)
       await c.computer.fail(last, 'Disk full')
       await settleAll(c.s)
-      await c.runs.rerun(c.accountId, last.id, { requestId: `again-${n}-${round}` })
+      await c.runs.rerun(c.accountId, last.id, { startedBy: c.accountId, requestId: `again-${n}-${round}` })
       tries.push(...(await c.work()))
     }
     const [first, second, third] = tries.map(run => run.id)
@@ -618,7 +618,7 @@ for (const what of ['a second try', 'an answer'] as const) test(`“Not this” 
   const { picked, run } = await c.asks('Write a memo')
   let from = run.id
   if (what === 'a second try') {
-    await c.runs.answer(c.accountId, run.id, { text: '2026', requestId: 'app' })
+    await c.runs.answer(c.accountId, run.id, { startedBy: c.accountId, text: '2026', requestId: 'app' })
     const [next] = await c.work()
     assert.ok(next)
     await c.computer.fail(next, 'Disk full')
@@ -626,7 +626,7 @@ for (const what of ['a second try', 'an answer'] as const) test(`“Not this” 
     from = next.id
   }
   const [queued, answer] = await inThisOrder(c.platform, tx => c.runs.stopTogether(tx, c.accountId, [from], () => false), [
-    () => (what === 'an answer' ? c.runs.answer(c.accountId, from, { text: '2026', requestId: 'late' }) : c.runs.rerun(c.accountId, from, { requestId: 'late' })),
+    () => (what === 'an answer' ? c.runs.answer(c.accountId, from, { startedBy: c.accountId, text: '2026', requestId: 'late' }) : c.runs.rerun(c.accountId, from, { startedBy: c.accountId, requestId: 'late' })),
     () => c.press(picked),
   ])
   assert.equal(answer, 'All right.')

@@ -85,8 +85,8 @@ type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (docume
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
 
-export type AnswerInput = { startedBy?: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen'] }
-export type RerunInput = { startedBy?: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
+export type AnswerInput = { startedBy: AccountId; text: string; quoted?: Array<[from: number, to: number]>; answer?: [from: number, to: number] | null; quote?: readonly QuoteSource[] | null; startedFrom?: string | null; requestId?: string | null; pick?: SourcePick | null; whenHeld?: StartInput['whenHeld']; inputs?: RunFile[]; sources?: string[]; chosen?: StartInput['chosen'] }
+export type RerunInput = { startedBy: AccountId; requestId?: string | null; pick?: SourcePick | null; agent?: Agent; model?: string | null; startedFrom?: string | null; unlessMoved?: boolean; ifWaiting?: boolean }
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx }): Promise<RunView>
@@ -94,7 +94,7 @@ export type RunsHandle = {
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView>
-  rerun(accountId: AccountId, runId: RunId, input?: RerunInput): Promise<RunView>
+  rerun(accountId: AccountId, runId: RunId, input: RerunInput): Promise<RunView>
   stop(accountId: AccountId, runId: RunId): Promise<RunView | null>
   stopTogether(tx: Tx, accountId: AccountId, runIds: readonly RunId[], stops: (work: { asked: RunId; runs: RunId[] }) => boolean | Promise<boolean>): Promise<Array<{ asked: RunId; state: RunState; stopped: boolean }>>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<Pick<HeldBuilds, 'resolve' | 'target' | 'owns'> & { start(input: StartInput): Promise<RunView> }>
@@ -405,13 +405,13 @@ export const runs: Module<RunsHandle> = {
         factory: input.factory ?? null,
         chat: input.mode === 'chat',
         tool: input.tool ?? null,
-        startedBy: input.startedBy ?? accountId,
+        startedBy: input.startedBy,
         startedFrom: input.startedFrom ?? null,
       })
     }
 
     const answer = async (accountId: AccountId, runId: RunId, input: AnswerInput): Promise<RunView> => {
-      const person = input.startedBy ?? accountId
+      const person = input.startedBy
       const { run, starter } = await store.forAction(accountId, runId)
       requireStarter(starter, person, 'answer')
       if (run.work && input.quoted?.length) throw new HttpError(422, 'build_takes_no_quotes', 'A build can’t read text from someone else with an answer. Write the answer in your own words.')
@@ -453,8 +453,8 @@ export const runs: Module<RunsHandle> = {
       })
     }
 
-    const rerun = async (accountId: AccountId, runId: RunId, input: RerunInput = {}): Promise<RunView> => {
-      const person = input.startedBy ?? accountId
+    const rerun = async (accountId: AccountId, runId: RunId, input: RerunInput): Promise<RunView> => {
+      const person = input.startedBy
       const { run, starter } = await store.forAction(accountId, runId)
       if (run.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
       if (input.pick && !platform.config.router) throw new HttpError(409, 'accounts_not_chosen', 'Legan can’t send work to another account right now. Try it again where it was.')

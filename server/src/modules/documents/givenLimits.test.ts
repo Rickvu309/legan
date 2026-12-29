@@ -326,7 +326,7 @@ test('trying again after the work failed gives the document as it is then', asyn
   const { run, spec } = await s.start()
   assert.equal(await s.send(spec, { type: 'failed', error: 'It broke.' }), 200)
   await s.edit('doc-rules', 'Open at eight on Monday.')
-  await s.runs.rerun(s.accountId, run.id)
+  await s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId })
   const again = await s.claim()
   const given = await s.read(again, RULES)
   assert.match(given, /Open at eight on Monday\./)
@@ -578,7 +578,7 @@ for (const [what, end, next] of [
   const s = await setup(t)
   await s.write('issues', 'ISS-1', 'put', { title: 'Open later' })
   await end(s, (await s.start()).spec)
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-1', agent: 'claude', ...NEXT, ...next })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', agent: 'claude', ...NEXT, ...next })
   assert.deepEqual(run.chosen, [])
 })
 
@@ -621,7 +621,7 @@ for (const [what, change] of [['closed to Legan', s => s.write('documents', 'doc
 test('of two messages at once after work that failed, one gets the right to change the document', async t => {
   const s = await setup(t)
   await s.send((await s.start()).spec, FAILS)
-  const both = await Promise.allSettled(['one', 'two'].map(requestId => s.runs.start(s.accountId, { sessionId: 'ses-1', requestId, agent: 'claude', ...NEXT })))
+  const both = await Promise.allSettled(['one', 'two'].map(requestId => s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', requestId, agent: 'claude', ...NEXT })))
   assert.deepEqual(both.flatMap(one => (one.status === 'fulfilled' ? one.value.chosen : [])), ['doc-rules'])
   assert.equal(both.filter(({ status }) => status === 'rejected').length, 1)
 })

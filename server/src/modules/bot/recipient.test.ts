@@ -118,7 +118,7 @@ test('an earlier notice still starts the same work once for the workspace accoun
   assert.equal(await press(), NEWER)
   const [spec] = await c.mine.poll()
   assert.ok(spec)
-  const same = await c.runs.rerun(c.accountId, c.run.id, { requestId: `tap:${c.entry.id}`, unlessMoved: true })
+  const same = await c.runs.rerun(c.accountId, c.run.id, { startedBy: c.accountId, requestId: `tap:${c.entry.id}`, unlessMoved: true })
   assert.deepEqual([same.id, same.sessionId], [spec.id, c.run.sessionId])
 })
 
