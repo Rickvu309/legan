@@ -168,6 +168,28 @@ test('a stop while a run waits for a check ends it before it has started', UNIX,
   assert.equal(calls(dir, 'grok').length, 0)
 })
 
+test('a sign-in that runs out while a run waits to start counts once the run has started, and ends nothing else', UNIX, async t => {
+  const ends = []
+  const { dir, backend, opened, over } = await walled(t, { atWall: () => { ends.push(checking()) } })
+  const queued = folder => backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'write', folder })
+  const stopped = queued('one')
+  await eventually(() => ends.length === 1, 'the first check')
+  await sleep(300)
+  backend.askStop(stopped.id)
+  await eventually(() => { opened[0].over(); return opened[0].closed }, 'the stop')
+  assert.deepEqual(types(await over(stopped)), ['stopped'])
+  ends[0]()
+  const run = queued('two')
+  await eventually(() => ends.length === 2, 'the second check')
+  opened[1].over()
+  ends[1]()
+  await eventually(() => ends.length === 3, 'the start with a new sign-in')
+  ends[2]()
+  assert.equal((await over(run)).at(-1).type, 'done')
+  assert.equal(opened.length, 3)
+  assert.ok(calls(dir, 'grok').length <= 2)
+})
+
 test('a step that is still open ends first, and is not done a second time', UNIX, async t => {
   const { home, opened, begins, over } = await walled(t)
   const run = await begins('[long-step]', 'step')

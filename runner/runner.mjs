@@ -761,6 +761,8 @@ export function createRunner({
     let source = null
     let outer = null
     let unwatch = () => {}
+    let ended = false
+    let hearEnded = () => {}
     const drop = () => {
       unwatch()
       source?.close()
@@ -792,7 +794,7 @@ export function createRunner({
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
-        outer = await wall({ file: commands[run.agent], args: given, env, ...reach.place, onSignInEnded: () => signInEnded() })
+        outer = await wall({ file: commands[run.agent], args: given, env, ...reach.place, onSignInEnded() { ended = true; hearEnded() } })
         if (!going()) return drop()
       }
       const start = outer?.start ?? { file: commands[run.agent], args: given, cwd: run.cwd, env }
@@ -828,7 +830,6 @@ export function createRunner({
     let differs = null
     let lingering = null
     let held = null
-    let ended = false
     let cut = null
     let silent = 0
     const quietMs = mostSilentMs && (silentMs ?? mostSilentMs)
@@ -844,7 +845,6 @@ export function createRunner({
     }, everyMs) : null
     listening?.unref()
     function signInEnded() {
-      ended = true
       if (differs || cut || parse.working() || ending.outcome || run.state !== 'running') return
       cutHere()
       kill(run)
@@ -864,6 +864,8 @@ export function createRunner({
       differs = found
       kill(run)
     })
+    hearEnded = signInEnded
+    if (ended) signInEnded()
     const differsIn = keyCheck(run)
     const lines = createInterface({ input: child.stdout })
     lines.on('line', line => {
