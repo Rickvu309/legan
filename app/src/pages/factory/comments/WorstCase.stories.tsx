@@ -215,3 +215,15 @@ export const RightToLeftComment: Story = {
     await expect(boxOf(text, end - 1, end).left).toBeLessThan(boxOf(text, 0, 1).left)
   },
 }
+
+const PASSAGE = Array.from({ length: 12 }, (_, i) => `Sentence ${i + 1} says when a client gets a reminder.`).join(' ')
+
+export const LongPassage: Story = {
+  ...withThreads(thread(1, 'Who checks this?', { quote: { block: 'r1', text: PASSAGE, start: 0 } })),
+  name: 'A comment on a long passage has a short name for a screen reader',
+  play: async ({ canvasElement }) => {
+    const card = (await openPane(canvasElement)).getByRole('article')
+    await expect(card.getAttribute('aria-label')).toMatch(/^Comment on “Sentence 1 says/)
+    await expect(card.getAttribute('aria-label')!.length).toBeLessThanOrEqual(80)
+  },
+}

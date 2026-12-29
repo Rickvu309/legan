@@ -19,7 +19,7 @@ export function ProposedIssues({ document, n, proposals }: At & { proposals: rea
   }
   const canEdit = useStore(s => {
     const doc = s.documents.find(d => d.id === document)
-    const role = doc && documentRole(doc, s.session.me)
+    const role = doc && documentRole(doc, s.session)
     return role === 'Owner' || role === 'Can edit'
   })
   const shown = proposals.map(over => ({ over, now: answered.find(answer => answer.over === over)?.now ?? over })).filter(({ now }) => now.decision?.kind !== 'declined')

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { TestCase, TestResult, TestRun } from '../../../../shared/index.ts'
+import { AGENTS } from '../../platform/agents/agentList.ts'
 import { startModules } from '../../platform/index.ts'
 import { eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import { decks } from '../decks/index.ts'
@@ -291,4 +292,11 @@ test('the agent tests for nobody else, and only where building is open', async (
   t.mayBuild(t.person, false)
   assert.equal((await t.act('p2')).code, 'build_not_open')
   assert.equal(await t.now(), undefined)
+})
+
+test('it never tests with an agent that a person has to choose', async t => {
+  const b = await bench(1)
+  t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
+  Object.assign(AGENTS.claude, { byChoice: true })
+  assert.equal((await b.act('p1')).code, 'account_missing')
 })

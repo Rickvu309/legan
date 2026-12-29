@@ -1,4 +1,5 @@
 import { HttpError, type AccountId, type FileId, type Platform, type Queryable, type Tx } from '../../platform/index.ts'
+import { firstAble } from '../../platform/agents/agentList.ts'
 import type { BotHandle } from '../bot/index.ts'
 import type { FilesHandle } from '../files/index.ts'
 import { modelName, type MachineChange, type MachineRef, type MachinesHandle } from '../machines/index.ts'
@@ -21,6 +22,7 @@ const ORIGIN = 'server:channels'
 const ONLY_STARTER = 'Legan didn’t use your answer, because only the person who started this work can answer.'
 const REASONS: ReadonlyMap<string, string> = new Map([
   ['starter_answers', ONLY_STARTER],
+  ['agent_unknown', 'This version of Legan doesn’t know the agent chosen for this work. Choose another one in Legan, then send your message again.'],
   ['template_gone', 'The document template you chose was deleted. Choose another one.'],
   ['tool_unknown', 'This tool is no longer in Legan. Choose another one.'],
   ['document_over_limit', 'This document is too large for Legan to work on. Split it into two documents.'],
@@ -170,7 +172,8 @@ export function createSteps({ platform, conversation, records, stored, work, kin
 
   async function whenHeld(accountId: AccountId): Promise<StartInput['whenHeld']> {
     const models = (await records.get(accountId, SETTINGS_COLLECTION, SETTINGS_ID))?.data?.['models'] as Record<string, unknown> | undefined
-    return { agent: 'claude', model: modelName.nullable().catch(null).parse(models?.['claude'] ?? null) }
+    const agent = firstAble('outsideText')
+    return { agent, model: modelName.nullable().catch(null).parse(models?.[agent] ?? null) }
   }
 
   async function mayComeBack(accountId: AccountId, runId: string | null): Promise<boolean> {

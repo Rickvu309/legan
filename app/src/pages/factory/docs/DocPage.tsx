@@ -73,6 +73,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   const { room, beside } = useRoom(row)
   const [bar, setBar] = useState<Bar>(null)
   const [pane, setPane] = useState<PaneId | null>(null)
+  const [whole, setWhole] = useState<string | null>(null)
   const content = useMemo(() => ({ title: record.title, body: record.body, criteria: record.criteria ?? NONE }), [record.title, record.body, record.criteria])
   const { changes } = useSuggestions(kind, id)
   const review = useReview({ kind, id, recordKey: key, value: content, changes })
@@ -98,7 +99,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   useCopyKeys(kind, key)
   const options = usePopover<HTMLButtonElement>()
   const close = useCallback(() => { setPane(null); setThread(null) }, [])
-  const toggle = (next: PaneId) => setPane(now => now === next ? null : next)
+  const toggle = (next: PaneId) => { setWhole(null); setPane(now => now === next ? null : next) }
   const paneButton = (next: PaneId, icon: string, label: string, count = 0) => (
     <IconButton icon={icon} label={label} pressed={pane === next} className={count ? 'doc-counted' : ''} onClick={() => toggle(next)}>
       {count > 0 && <span className="doc-count" aria-hidden="true">{count}</span>}
@@ -109,7 +110,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
   const parents = holdersOf(records, id)
   const above = parents.slice(0, -1), parent = parents.at(-1)
   const showsDetails = beside && !pane
-  const details = <PropertyList className="iss-props">{properties}<LinkedBeside groups={relations} onAll={() => setPane('relations')} /></PropertyList>
+  const details = <PropertyList className="iss-props">{properties}<LinkedBeside groups={relations} onAll={label => { setWhole(label); setPane('relations') }} /></PropertyList>
   const head = <>
     {!beside && (
       <div className="doc-facts">
@@ -183,7 +184,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
         )}
         {pane && (
           <SidePane id="factory" initial={300} title={{ relations: 'Relations', comments: 'Comments', history: 'History' }[pane]} onClose={close}>
-            {pane === 'relations' && <Relations groups={relations} empty={`Blueprints, work orders and tests that use ${key} show up here.`} />}
+            {pane === 'relations' && <Relations groups={relations} whole={whole} empty={`Blueprints, work orders and tests that use ${key} show up here.`} />}
             {pane === 'comments' && <CommentsList comments={comments} content={content} active={thread} onActive={setThread} onQuote={one => { setThread(one.comment.id); scrollToThread(column.current, one) }} />}
             {pane === 'history' && history}
           </SidePane>

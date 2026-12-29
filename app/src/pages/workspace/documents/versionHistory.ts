@@ -18,7 +18,7 @@ type NumberedSave = Saved & Required<Pick<Saved, 'version'>>
 export const numberedSave = (result: Saved | null | undefined): result is NumberedSave =>
   !!result?.version && Number.isInteger(result.version.n) && result.version.n > 0
 
-type Refusal = { code?: string; message?: string } | null | undefined
+type Refusal = { code?: string; message?: string; wordless?: boolean } | null | undefined
 
 export const versionsFor = (records: DocumentVersion[] | null | undefined, documentId: string | null | undefined): DocumentVersion[] =>
   (Array.isArray(records) ? records : []).filter(v => v && v.document === documentId && Number.isInteger(v.n)).toSorted((a, b) => b.n - a.n)
@@ -61,7 +61,7 @@ export function refusalText(error: unknown, action: string): string {
   const refusal = error as Refusal
   if (refusal?.code === 'network') return `Legan can’t be reached right now. Check your connection, then try to ${action} again.`
   if (refusal?.code === 'document_changed') return 'The document changed just now. Try the restore again.'
-  if (refusal?.message) return refusal.message
+  if (refusal?.message && !refusal.wordless) return refusal.message
   return `Could not ${action}. Try again.`
 }
 
