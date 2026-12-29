@@ -33,9 +33,8 @@ export const LateFont: StoryObj = {
   }),
   name: 'Document pages, the text you read stays in place when a font arrives late',
   play: async ({ canvasElement }) => {
-    const sheets = () => within(canvasElement).queryAllByRole('region', { name: /^Page \d+ of/ })
-    await waitFor(() => expect(sheets().length).toBeGreaterThan(5))
-    await document.fonts.ready
+    const sheets = () => pagesOf(canvasElement)
+    await dividedInItsFont(canvasElement, 5)
     const sheet = sheets()[4]!
     const name = within(sheet).getAllByRole('heading').at(-1)!.textContent
     const heading = () => within(canvasElement).getByRole('heading', { name })
@@ -54,6 +53,7 @@ export const LateFont: StoryObj = {
 }
 
 const pagesOf = (canvasElement: HTMLElement) => within(canvasElement).queryAllByRole('region', { name: /^Page \d+ of/ })
+const blocksOf = (sheet: HTMLElement) => [...sheet.querySelectorAll<HTMLElement>('[data-block]')]
 const READING_LINE = 84
 
 async function divideAgain(canvasElement: HTMLElement) {
@@ -63,6 +63,13 @@ async function divideAgain(canvasElement: HTMLElement) {
   document.fonts.dispatchEvent(new Event('loadingdone'))
   await waitFor(() => expect(divided, 'the pages are divided again').toHaveBeenCalled())
   observer.disconnect()
+  await nextFrame()
+}
+
+async function dividedInItsFont(canvasElement: HTMLElement, more: number) {
+  await waitFor(() => expect(pagesOf(canvasElement).length).toBeGreaterThan(more))
+  await document.fonts.ready
+  await divideAgain(canvasElement)
 }
 
 export const PageBreakStays: StoryObj = {
@@ -71,20 +78,21 @@ export const PageBreakStays: StoryObj = {
   }),
   name: 'Document pages, the gap between two pages stays in place when fonts finish loading',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(pagesOf(canvasElement).length).toBeGreaterThan(5))
-    await document.fonts.ready
+    await dividedInItsFont(canvasElement, 5)
     const next = pagesOf(canvasElement)[3]!
     const pane = scrollerOf(next)!
     pane.scrollTop += next.getBoundingClientRect().top - pane.getBoundingClientRect().top - READING_LINE - 10
     const before = pane.scrollTop
+    const opens = () => blocksOf(pagesOf(canvasElement)[3]!)[0]!.textContent
+    const first = opens()
     await nextFrame()
     await divideAgain(canvasElement)
+    await expect(opens(), 'the page begins with the same text').toBe(first)
     await expect(Math.abs(pane.scrollTop - before), 'the pages stay where they were').toBeLessThan(1)
   },
 }
 
 const lines = Array.from({ length: 200 }, (_, i): Block => ({ id: `line-${i}`, type: 'p', text: `Line ${i + 1}` }))
-const blocksOf = (sheet: HTMLElement) => [...sheet.querySelectorAll<HTMLElement>('[data-block]')]
 
 export const ShortLastPageStays: StoryObj = {
   ...page('/document/late-font?view=layout', {
@@ -92,8 +100,7 @@ export const ShortLastPageStays: StoryObj = {
   }),
   name: 'Document pages, a short last page stays in place when fonts finish loading',
   play: async ({ canvasElement }) => {
-    await waitFor(() => expect(pagesOf(canvasElement).length).toBeGreaterThan(2))
-    await document.fonts.ready
+    await dividedInItsFont(canvasElement, 2)
     const first = blocksOf(pagesOf(canvasElement)[2]!)[0]!.dataset['block']
     const kept = lines.slice(0, lines.findIndex(one => one.id === first) + 1)
     update(s => ({ documents: s.documents.map(one => (one.id === paper.id ? { ...one, body: kept } : one)) }))
