@@ -164,3 +164,15 @@ test('Factory phase names keep a full button target for mouse and touch', () => 
   assert.match(settings, /\.btn\.fac-set-name \{[^}]*min-width: var\(--control-md\)/)
   assert.match(settings, /@media \(pointer: coarse\) \{[^@]*\.btn\.fac-set-name \{[^}]*min-width: var\(--control-touch\)/)
 })
+
+test('Factory test cases, runs and results share the record title typography', () => {
+  const read = path => readFileSync(new URL('../src/pages/factory/' + path, import.meta.url), 'utf8')
+  const titleField = read('kit/RecordPage.tsx').match(/<Textarea [^>]+aria-label=\{label\}/)[0]
+  const missing = ['CaseRecord', 'RunPage', 'ResultRecord'].filter(name => {
+    const [, tag, classes] = read('tests/' + name + '.tsx').match(/<(Title|h1) className="([^"]*\btst-title\b[^"]*)"/)
+    return !classes.split(' ').includes('type-title') && !(tag === 'Title' && titleField.includes('type-title'))
+  })
+  assert.deepEqual(missing, [])
+  const layout = read('tests/tests.css').match(/\.tst-title \{([^}]+)\}/)[1]
+  assert.doesNotMatch(layout, /font(?:-[\w-]+)?:|letter-spacing:/)
+})
