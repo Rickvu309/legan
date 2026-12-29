@@ -116,6 +116,7 @@ export const LogInCodeResent = screen('code', { status: COPY.resent, wait: 60 },
 export const LogInCodeResentDark = { ...LogInCodeResent, ...dark, name: 'Code resent, dark' }
 export const LogInCodeResendLimited = screen('code', { error: startMessage({ code: 'auth_rate_limited', retryAfter: 42 }), wait: 42 }, 'Code resend limited')
 export const LogInCodeResendLimitedDark = { ...LogInCodeResendLimited, ...dark, name: 'Code resend limited, dark' }
+export const LogInCodeResendLimitedMinutes = screen('code', { error: startMessage({ code: 'auth_rate_limited', retryAfter: 2412 }), wait: 2412 }, 'Code resend limited for minutes')
 export const LogInCodeLongEmail = screen('code', { email: 'nguyen.thi.minh.chau.partner@longfirmname-legal-advisory.com.vn', wait: 60 }, 'Code long email')
 export const LogInCodeLongEmailDark = { ...LogInCodeLongEmail, ...dark, name: 'Code long email, dark' }
 export const LogInWorkspace: Story = { ...screen('workspace', {}, 'Workspace'), play: withoutHelp }
@@ -397,7 +398,7 @@ export const LogInDemoReturning: Story = {
     const code = await c.findByRole('textbox', { name: 'Sign-in code' }, { timeout: 3000 })
     await waitFor(() => expect(code).toHaveFocus())
     await expect(code).toHaveAttribute('autocomplete', 'one-time-code')
-    await expect(c.getByRole('button', { name: /Resend code in \d+s/ })).toBeDisabled()
+    await expect(c.getByRole('button', { name: /Resend code in (1 min|\d+s)/ })).toBeDisabled()
     await userEvent.keyboard('000000')
     await expect(await c.findByText(verifyMessage({ code: 'auth_code_invalid' }), {}, { timeout: 3000 })).toBeVisible()
     await expect(code).toHaveAttribute('aria-invalid', 'true')
