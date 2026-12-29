@@ -493,14 +493,13 @@ const THINKPAD_CODEX: Computer = { ...THINKPAD, agents: [ready[1]!] }
 
 export const WorkHomePickForAgentGone: Story = {
   ...page('/workbench', { setup: () => update(s => ({ computers: [{ ...STUDIO, agents: [ready[0]!] }], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-5-codex-mini' } } })) }),
-  name: 'Work home, a pick for an agent that is no longer ready runs on the ready agent’s default',
+  name: 'Work home, a pick for an agent that is no longer ready stays that pick',
   play: async ({ canvasElement }) => {
     const c = await home(canvasElement)
     await userEvent.click(c.getByRole('radio', { name: 'Code' }))
-    const chip = await c.findByRole('button', { name: /^Model: Claude/ })
-    const picked = chip.getAttribute('aria-label')
+    await expect(await c.findByRole('button', { name: 'Model: GPT-5 Codex Mini' })).toBeVisible()
     update(s => ({ workView: { ...s.workView, runWith: null as unknown as undefined } }))
-    await waitFor(() => expect(c.getByRole('button', { name: /^Model: / })).toHaveAttribute('aria-label', picked))
+    await waitFor(() => expect(c.getByRole('button', { name: /^Model: Claude/ })).toBeVisible())
   },
 }
 
