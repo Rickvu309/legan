@@ -242,7 +242,7 @@ for (const [collection, id, stored, shown] of PLACES) {
   })
 }
 
-for (const [collection, id, data] of [['computers', 'desk', COMPUTER], ['agentAccounts', 'other', { agent: 'madeup', machine: 'desk' }], ['aiSources', 'address', { agent: 'madeup', machine: 'desk' }], ...PLACES.filter(([place]) => place !== 'agentSessions'), ['settings', 'computer', { models: { madeup: 'one' } }], ['settings', 'computer', { routes: SETTINGS.routes }], ...['agents', 'enabled', 'models', 'routes'].map(field => ['storeValues', 'computer', { value: { agent: 'claude', [field]: COMPUTER_SETTING[field as 'agents'] } }] as const)] as const) {
+for (const [collection, id, data] of [['computers', 'desk', COMPUTER], ['agentAccounts', 'other', { agent: 'madeup', machine: 'desk' }], ['aiSources', 'address', { agent: 'madeup', machine: 'desk' }], ...PLACES, ['settings', 'computer', { models: { madeup: 'one' } }], ['settings', 'computer', { routes: SETTINGS.routes }], ...['agents', 'enabled', 'models', 'routes'].map(field => ['storeValues', 'computer', { value: { agent: 'claude', [field]: COMPUTER_SETTING[field as 'agents'] } }] as const)] as const) {
   test(`an old page that kept a copy with an agent it does not know in ${collection}/${id} (${Object.keys('value' in data ? data.value as object : data).join(', ')}) gets a fresh one`, async () => {
     const who = await testSignIn(app, platform)
     const last = await keep(who, collection, id, data)
@@ -252,6 +252,21 @@ for (const [collection, id, data] of [['computers', 'desk', COMPUTER], ['agentAc
     assert.equal((await load(who, undefined, tag)).status, 304)
   })
 }
+
+test('an old page that kept a conversation’s first agent gets a fresh copy after its waiting work moved to an agent the page knows', async () => {
+  const who = await testSignIn(app, platform)
+  const conversation = { title: 'Talk', agent: 'madeup', model: 'one' }
+  const run = { ...RUN, state: 'queued', text: '' }
+  await write(who, 'agentSessions', 'talk', { ...conversation, runs: [{ id: 'run', agent: 'madeup' }] })
+  await write(who, 'agentRuns', 'run', run)
+  await write(who, 'agentSessions', 'talk', { ...conversation, runs: [{ id: 'run', agent: 'claude' }] })
+  const last = await write(who, 'agentRuns', 'run', { ...run, agent: 'claude', choice: { ...run.choice, source: null } })
+  for (const tag of [`W/"${last}"`, '*']) assert.equal((await load(who, undefined, tag)).status, 200)
+  assert.equal((await load(who, undefined, '', `?after=${last}`)).status, 200)
+  const fresh = await snapshot(who)
+  assert.ok(!JSON.stringify(fresh).includes('madeup'))
+  assert.equal((await load(who, undefined, fresh.tag)).status, 304)
+})
 
 async function edited(place: typeof PLACES[number], change: Record<string, unknown>, agents?: string) {
   const [collection, id, stored] = place

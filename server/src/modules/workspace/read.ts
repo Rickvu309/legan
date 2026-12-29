@@ -30,7 +30,7 @@ export async function readLatestSeq(q: Queryable, accountId: AccountId, person?:
   return Number(rows[0]?.seq ?? 0)
 }
 
-const NAME_AGENTS = ['computers', 'agentAccounts', 'aiSources', 'agentRuns', 'workAttempts', 'issues', 'settings', 'storeValues']
+const NAME_AGENTS = ['computers', 'agentAccounts', 'aiSources', 'agentSessions', 'agentRuns', 'workAttempts', 'issues', 'settings', 'storeValues']
 
 export async function readAgentsNamed(q: Queryable, accountId: AccountId, person: AccountId): Promise<{ id: string; version: string | null }[]> {
   const { rows } = await q.query<{ id: string; version: string | null }>(
