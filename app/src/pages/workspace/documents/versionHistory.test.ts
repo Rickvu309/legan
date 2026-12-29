@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Block, DocRevision, DocumentVersion } from '../../../../../shared/index.ts'
+import { authorName } from './historyRows.ts'
 import { adoptKept, authorOf, headerState, localDocumentHeader, newestApplied, refusalText, savedText, saveStatus, versionKey, versionsFor } from './versionHistory.ts'
 
 const v = (n: number, over: Partial<DocumentVersion> = {}) => ({ id: `ver_x_${n}`, document: 'deck-1', n, kind: 'deck', reason: 'saved', by: 'acct_1', run: null, restoredFrom: null, rev: n, applied: true, title: 'Deck', bytes: 10, at: `2026-12-17T0${n}:00:00.000Z`, ...over }) as DocumentVersion
@@ -29,10 +30,17 @@ test('the header claims a saved version only when one exists, and says edited on
   assert.deepEqual(headerState([v(3, { reason: 'conflict', applied: false }), v(2)], { n: 2, content: slides }, slides), { n: 2, edited: false })
 })
 
-test('the author is Legan, the person or unknown', () => {
-  assert.equal(authorOf(v(1, { by: 'legan' }), 'mv'), 'legan')
-  assert.equal(authorOf(v(1), 'mv'), 'mv')
-  assert.equal(authorOf(v(1, { by: null }), 'mv'), null)
+test('alone the author is Legan, the reader or unknown', () => {
+  assert.equal(authorOf(v(1, { by: 'legan' }), 'mv', false), 'legan')
+  assert.equal(authorOf(v(1), 'mv', false), 'mv')
+  assert.equal(authorOf(v(1, { by: null }), 'mv', false), null)
+})
+
+test('beside others a version keeps the person who made it, so a colleague’s is not shown as one’s own', () => {
+  const nameOf = (id: string) => (id === 'acct_2' ? 'Hana Pham' : undefined)
+  const shown = (by: string | null) => authorName(authorOf(v(1, { by }), 'acct_1', true), 'acct_1', nameOf)
+  assert.deepEqual(['acct_1', 'acct_2', 'legan', null].map(shown), ['You', 'Hana Pham', 'Legan', ''])
+  assert.equal(authorOf(v(1, { by: 'acct_3' }), 'acct_1', true), 'acct_3')
 })
 
 test('a save answer and a refusal say what happened', () => {
