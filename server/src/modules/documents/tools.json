@@ -26,6 +26,7 @@
     "name": "One-page brief from a long file",
     "result": "Word",
     "kind": "document",
+    "onePage": true,
     "template": null,
     "fits": ["file"],
     "inputs": [
@@ -113,6 +114,7 @@
     "name": "Meeting record from notes",
     "result": "Word",
     "kind": "document",
+    "onePage": true,
     "template": null,
     "fits": [],
     "inputs": [

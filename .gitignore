@@ -19,3 +19,4 @@ coverage/
 acceptance-out/
 .legan/
 /.nx/
+ci-artifacts/

@@ -227,6 +227,10 @@ export async function startPlatform({ site = null, backend = null, upDelayMs = 5
       res.writeHead(302, { location: main() + req.url })
       return res.end()
     }
+    if (state.switching && path === '/' && (at === 'task' || at === 'next')) {
+      res.writeHead(302, { location: `${origins[at === 'task' ? 'next' : 'task']}/` })
+      return res.end()
+    }
     if (path.startsWith('/__control/')) {
       const what = path.slice('/__control/'.length)
       const json = await body(req)

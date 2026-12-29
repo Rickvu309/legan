@@ -6,13 +6,14 @@ import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason } from './changes.mjs'
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
+import { artifactsDir, reportLaneFailure } from './fail-artifacts.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickParts, quickPlan, testCount } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { DEV_TESTS, selectTests, testFiles } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
-import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
+import { GROUPS as JOURNEY_GROUPS, groupsFor, runnable as journeyRuns } from './journeys-lane.mjs'
 import { HALVED as STATIC_HALVES, filesOf as staticFiles, partsOf as staticParts, runnable as staticRuns } from './static-lane.mjs'
 import { HALF as STACK_HALF, PARTS as SITE_PARTS, runnable as siteRuns } from './site-lane.mjs'
 import { UI_SLOW, UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
@@ -20,6 +21,10 @@ import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
+if (!process.env.CI_ARTIFACTS_DIR) {
+  const dir = artifactsDir(process.env, root)
+  if (dir) process.env.CI_ARTIFACTS_DIR = dir
+}
 const app = join(root, 'app')
 const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui', 'ui:slow', 'ui:rest',
@@ -118,7 +123,9 @@ function ensureInstalled(dirs) {
     const secs = ((performance.now() - start) / 1000).toFixed(1)
     if (r.status !== 0) {
       console.log(`fail  ${dir.padEnd(9)}  ${secs}s  bun install --frozen-lockfile --cwd ${dir}`)
-      console.log(`${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
+      const output = `${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`
+      console.log(output.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
+      reportLaneFailure('install', [{ name: dir, cmd: `bun install --frozen-lockfile --cwd ${dir}`, output }])
       process.exit(1)
     }
     writeFileSync(join(root, dir, LOCK_STAMP), lockHash(dir) + '\n')
@@ -181,7 +188,7 @@ function quick() {
     console.log(blockLines((r.stdout || r.error?.message || '').split('\n').map(l => l.trim())).map(l => '    ' + l).join('\n'))
   }
   for (const line of skipped) console.log(`skip  ${line}`)
-  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. quick is not the bar: before you push, run node ci/run.mjs changed.`)
+  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. CI runs the lanes this change selects.`)
   process.exit(failed ? 1 : 0)
 }
 
@@ -190,10 +197,10 @@ if (mode === 'quick') {
   quick()
 }
 
-let selection, header, picked, baseText
+let selection, header, picked, baseText, paths = null
 let ciTests = process.env.LEGAN_CI_TESTS ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
 if (mode === 'changed' || mode === 'preflight') {
-  let paths = null
+  paths = null
   ciTests = { tests: 'all', why: ['the diff could not be read'] }
   try {
     const diff = changedPaths()
@@ -246,7 +253,7 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: mode === 'all' ? Object.keys(JOURNEY_GROUPS) : groupsFor(paths, path => changes([path]).lanes.includes('journeys')), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
@@ -606,8 +613,11 @@ for (const name of order) {
   console.log(`fail  ${tag}  ${elapsed}  ${failures.map(f => f.cmd).join('; ')}`)
   for (const failure of failures) {
     if (failures.length > 1) console.log(`  step ${failure.name} (${formatSecs(failure.ms)}): ${failure.cmd}`)
+    const cause = blockLines((failure.output || '').split('\n'))
+    if (cause.length) console.log(cause.map(l => '    ' + l).join('\n'))
     console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
   }
+  reportLaneFailure(name, failures)
   failed = true
   if (name === 'storybook') built = false
 }
