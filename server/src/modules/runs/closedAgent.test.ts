@@ -9,7 +9,7 @@ import { account, bench, MARK, REPO } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
 const SAYS = 'Codex isn’t open to you yet. Choose another agent.'
-const waitsClosed = (then: string) => ({ state: 'queued', agent: 'codex', queuedCause: 'agent_not_ready', queuedReason: `Codex isn’t open to you now. The work begins when it opens again. To go on now, ${then}.` })
+const waitsClosed = (then: string) => ({ state: 'queued', agent: 'codex', queuedCause: 'agent_not_ready', queuedReason: `Codex isn’t open to you now. The work waits, and begins if it opens to you again. To go on now, ${then}.` })
 const BOTH = [account('claude', MARK), account('codex', null)]
 const clicked = (agent: AgentId): SourcePick => ({ agent, chosen: true })
 
