@@ -4,7 +4,8 @@ import { api, useLiveSession } from '../../../lib/remote/index.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { useStore } from '../../../lib/store.ts'
 import { slideSteps } from '../resultDraft.ts'
-import { previewStatus, previewSteps, type SlideCount } from './deckPreview.ts'
+import { sessionDocumentIds } from '../sessionDocuments.ts'
+import { previewId, previewStatus, previewSteps, type SlideCount } from './deckPreview.ts'
 import type { DocumentSurface } from '../../workspace/documents/index.ts'
 
 export type Building = NonNullable<ComponentProps<typeof DocumentSurface>['liveDeck']>
@@ -104,12 +105,16 @@ export function useBuildingDeck(session: Session, count: SlideCount | null, issu
   const target = useStore(s => s.agentRuns?.find(r => r.id === run?.id)?.document) ?? issue?.document ?? session.document
   const changed = docs.find(d => d.id === target && d.design)
   const state = run?.state
+  useEffect(() => {
+    if (!run || isLive(run) || run.saving || !changed || !loaded.delete(run.id)) return
+    for (const tell of watching) tell()
+  }, [run, changed])
   const building = useMemo((): Building | null => {
     if (!made) return null
     const { deck } = made
     if (changed) return isLive({ state }) ? { doc: changed, deck, session, line: 'Legan is changing this deck. Slides update as it works.' } : null
-    const id = `deck-${made.run}`
-    if (docs.some(d => d.id === id)) return null
+    const id = previewId(made.run, docs, sessionDocumentIds(session))
+    if (!id) return null
     const project = session.project ?? issue?.project
     return {
       deck, session, ...previewStatus(run, progress(deck)),

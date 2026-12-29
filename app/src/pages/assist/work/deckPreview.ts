@@ -19,3 +19,8 @@ export function previewStatus(run: Pick<SessionRun, 'state' | 'saving'> | undefi
   const note = CUT_SHORT[run?.state ?? '']
   return { line: note ? '' : progress, note }
 }
+
+export function previewId(run: string, docs: readonly { id: string }[], linked: readonly string[]) {
+  const id = `deck-${run}`
+  return linked.includes(id) || docs.some(d => d.id === id) ? null : id
+}

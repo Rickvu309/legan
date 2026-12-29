@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { previewStatus, previewSteps } from './deckPreview.ts'
+import { previewId, previewStatus, previewSteps } from './deckPreview.ts'
 
 test('a follow-up waits for its own first slide step before asking for a preview', () => {
   const previous = { run: 'first', steps: 4 }
@@ -23,4 +23,13 @@ test('the slides beside a chat say when Legan needs an answer or the slides were
 test('the working strip shows slide progress and then says the deck is being saved', () => {
   assert.deepEqual(previewStatus({ state: 'running' }, progress), { line: progress, note: undefined })
   assert.deepEqual(previewStatus({ state: 'done', saving: true }, progress), { line: 'Saving the deck…', note: undefined })
+})
+
+test('a deck deleted from an open chat stays out of the preview', () => {
+  const deck = { id: 'deck-first' }
+  const linked = [deck.id]
+  assert.equal(previewId('first', [], []), deck.id)
+  assert.equal(previewId('first', [deck], linked), null)
+  assert.equal(previewId('first', [], linked), null)
+  assert.equal(previewId('next', [], linked), 'deck-next')
 })
