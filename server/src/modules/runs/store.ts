@@ -17,7 +17,7 @@ import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
 import { lineUp, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
-import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
+import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, lateIn, withEarlierFiles, withEarlierMessages, withLateLine, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
@@ -1395,7 +1395,8 @@ function isPassageOf(quote: string, own: string | null): boolean {
   return [label, lines.join('\n')].every(part => wordsIn(own).includes(wordsIn(part)))
 }
 
-type Attempt = Pick<RunRow, 'id' | 'repeats' | 'state' | 'stop_requested_at' | 'reason'> & { began: boolean; never: boolean }
+type Answered = { late_end: { type: 'done' | 'question'; text?: string } | null }
+type Attempt = Pick<RunRow, 'id' | 'repeats' | 'state' | 'stop_requested_at' | 'reason'> & Answered & { began: boolean; never: boolean }
 
 function beforeStart(runs: readonly Attempt[]) {
   const latest = new Map<string, Attempt>()
@@ -1418,7 +1419,22 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 
   const questions = new Set(activities.flatMap(a => (a.type === 'elicitation' && a.runId ? [a.runId] : [])))
   const asked = input.ask ? -1 : activities.findLastIndex(a => a.type === 'prompt' && (run ? a.runId === (run.repeats ?? run.id) : a.body === input.message))
   let dropped = 0
-  const earlier = (asked < 0 ? activities : activities.slice(0, asked)).flatMap((a): PromptMessage[] => {
+  const before = asked < 0 ? activities : activities.slice(0, asked)
+  const late = new Map<Activity, PromptMessage[]>()
+  for (const { id, repeats, late_end: end } of attempts) {
+    const after = before.findLast(a => a.runId === id || (repeats !== null && a.runId === repeats))
+    const asks = end?.type === 'question'
+    if (!end?.text?.trim() || !after || without.includes(id) || !include({ ...after, type: asks ? 'elicitation' : 'response', runId: id })) continue
+    if (groundless.has(id)) {
+      dropped += 1
+      continue
+    }
+    const own = asks ? end.text : agentsOwn(end.text, notes.get(id))
+    if (own === '') continue
+    const text = own ?? end.text
+    late.set(after, [...(late.get(after) ?? []), { from: 'legan', text, asks, late: id, ...((own === null || (clean && !clean.has(id))) && { quoted: [[0, text.length]] }) }])
+  }
+  const linesOf = (a: Activity): PromptMessage[] => {
     if (!a.body?.trim() || a.signal || a.about === 'result' || !include(a)) return []
     const isLeftOut = !!a.runId && without.includes(a.runId)
     if (a.type === 'prompt') {
@@ -1438,7 +1454,8 @@ async function saidBefore(tx: Tx, accountId: AccountId, input: Pick<QueueInput, 
     const body = own ?? a.body
     const text = !asks && a.runId && questions.has(a.runId) ? lastPart(body, MESSAGE_CHARS) : body
     return [{ from: 'legan', text, asks, ...((own === null || (clean && !(a.runId && clean.has(a.runId)))) && { quoted: [[0, text.length]] }) }]
-  })
+  }
+  const earlier = before.flatMap(a => [...linesOf(a), ...(late.get(a) ?? [])])
   const isCut = !!run && input.message.length > 0 && activities[asked]?.body !== input.message
   const quoted = isCut ? [[0, input.message.length] satisfies Span] : input.quoted ?? activities[asked]?.quoted
   const answer = isCut ? null : input.answer ?? activities[asked]?.answer
@@ -1453,7 +1470,9 @@ const agreementOf = ({ id, repeats, agreed, agreed_from: from }: Based): RunId |
 const TOLD = '\u0001'
 const toldOf = (runs: readonly Based[]): string[] => [...new Set(runs.map(agreementOf))].flatMap(id => (id ? TOLD + id : []))
 const toldIn = (given: readonly string[] | null): Agreement[] => (given ?? []).flatMap(id => (id.startsWith(TOLD) ? { id: id.slice(TOLD.length) as RunId, agreed: true } : []))
-const isRecord = (id: string): boolean => !id.startsWith(TOLD)
+const LATE_NOTED = '\u0002'
+const lateOf = (runs: readonly Pick<Attempt, 'id' | 'late_end'>[]): string[] => runs.flatMap(run => (run.late_end ? LATE_NOTED + run.id : []))
+const isRecord = (id: string): boolean => !id.startsWith(TOLD) && !id.startsWith(LATE_NOTED)
 
 function basedOn(runs: readonly Based[], gone: ReadonlySet<RunId>): Set<string> {
   const based = new Set<string>()
@@ -1480,6 +1499,7 @@ function documentPaths(inputs: readonly RunFile[], removed?: readonly string[]) 
 
 const LATE_BEGAN = "coalesce(late ? 'session' or late ? 'began' or late->'end'->>'type' in ('done', 'question'), false)"
 const BEGAN = `claimed_by is not null and (state = 'done' or (state = 'waiting_input' and agreed is distinct from 'asked') or exists (select 1 from runs_events e where e.run_id = runs_runs.id and e.type = 'started') or ${LATE_BEGAN})`
+const LATE_ANSWER = "case when late->'end'->>'type' in ('done', 'question') and late->>'again' is distinct from 'true' then late->'end' end"
 const NEVER_BEGAN = "coalesce((late->>'seq')::int = 1 and late->'end'->>'type' in ('failed', 'stopped'), false)"
 
 type SessionRow = { activities: Activity[]; runs: SessionRun[]; plan: PlanItem[] | null; agent_session_id: string | null }
@@ -1673,6 +1693,14 @@ async function agreementsIn(tx: Tx, row: RunRow): Promise<Heeded[]> {
     [row.account_id, row.session_id, row.id, row.resume_session_id, TOLD],
   )
   return rows
+}
+
+async function hasNewAnswer(tx: Tx, row: WaitingRow): Promise<boolean> {
+  if (row.state !== 'queued' || !row.given) return false
+  const { rowCount } = await tx.query(
+    `select 1 from runs_runs r where r.account_id = $1 and r.session_id = $2 and r.n < (select n from runs_runs where id = $3) and ${LATE_ANSWER} is not null
+       and not (r.id = any($4)) and not ($5 || r.id = any($6)) limit 1`, [row.account_id, row.session_id, row.repeats ?? row.id, row.without, LATE_NOTED, row.given])
+  return rowCount > 0
 }
 
 async function unfinishedBefore(tx: Tx, row: RunRow, machineId: MachineId): Promise<{ before: RunRow; read: boolean } | null> {
@@ -2073,7 +2101,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false, tx }: { last?: RunId | null; afresh?: boolean; tx?: Tx } = {}) {
-    const { rows } = await (tx ?? db).query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await (tx ?? db).query<Pick<RunRow, 'id' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & Answered & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean }>(`select id, ${NEVER_BEGAN} as never, ${LATE_ANSWER} as late_end, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2454,7 +2482,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function missedBefore(tx: Tx, row: RunRow): Promise<{ messages: PromptMessage[]; groundless: number; since: boolean; told: string[] } | null> {
     const { rows } = await tx.query<Attempt & { read: boolean }>(
-      `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${BEGAN} as began,
+      `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${LATE_ANSWER} as late_end, ${BEGAN} as began,
          coalesce(agent_session_id = $4 and ${hasRead('$5')}, false) or (${LATE_BEGAN} and coalesce(late->>'session', agent_session_id, resume_session_id) is not distinct from $4) as read from runs_runs
        where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n`,
       [row.account_id, row.session_id, row.id, row.resume_session_id, READ_BEFORE_STOP],
@@ -2478,6 +2506,15 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return { messages: said.earlier, groundless: said.groundless, since: began && read.length > 0, told: toldOf(history.filter(run => keep.has(run.id) && !groundless.has(run.id) && !row.without.includes(run.id))) }
   }
 
+  async function mayMiss(tx: Tx, row: RunRow, lateId: string): Promise<boolean> {
+    const { rows: [answered] } = await tx.query<{ next: RunId }>(
+      `select (select x.id from runs_runs x where x.account_id = $1 and x.session_id = $2 and x.n > r.n order by x.n limit 1) as next
+       from runs_runs r where r.account_id = $1 and r.session_id = $2 and r.id = $3 and r.claimed_by is distinct from $4`, [row.account_id, row.session_id, lateId, row.claimed_by])
+    if (!answered) return false
+    const files = await earlierFiles(tx, { accountId: row.account_id, sessionId: row.session_id, before: answered.next, inputs: [], without: row.without })
+    return (await stillThere(tx, row.account_id, files)).length > 0
+  }
+
   async function handOver(tx: Tx, row: RunRow, proposed: boolean): Promise<RunFile[]> {
     const { files, missing } = await movedFiles(tx, row)
     if (proposed) row.prompt = withoutGoingOn(row.prompt, row.message)
@@ -2487,6 +2524,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       if (missed && (missed.messages.length || missed.groundless)) row.prompt = withEarlierMessages(row.prompt, missed.messages, row.message, { ...missed, proposed })
       if (missed?.told.length) await tx.query('update runs_runs set given = array(select distinct unnest(given || $2::text[])) where id = $1 and given is not null', [row.id, missed.told])
     }
+    for (const id of lateIn(row.prompt)) row.prompt = withLateLine(row.prompt, id, await mayMiss(tx, row, id))
     if (!missing) return files
     if (!row.prompt.includes(OMITTED)) row.prompt = row.prompt.replace(PROMPT_BREAK, () => `${PROMPT_BREAK}${OMITTED}\n\n`)
     const { rowCount: heard } = await tx.query("select 1 from runs_runs where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) and state = 'done' and position($4 in note) > 0 limit 1", [row.account_id, row.session_id, row.id, LEFT_BEHIND])
@@ -2583,7 +2621,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
     const origins = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
-    const noted = [...origins, ...toldOf(earlier.filter(run => !groundless.has(run.id)))]
+    const noted = [...origins, ...toldOf(earlier.filter(run => !groundless.has(run.id))), ...lateOf(earlier)]
     const instructions = added?.instructions ?? null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
@@ -4085,7 +4123,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const isRead = lost || unready.some(file => file.text === 'waiting' || !reading.has(file.fileId))
     if (row.turn || row.work || row.factory) {
       if (await endForIssue(tx, row, await closedInSession(tx, row))) return true
-      return isRead && prepareAgain(tx, row, machineId, left, { removed: [], without: row.without, outside: (row.mode ?? 'outside') === 'outside', web: row.web })
+      return (isRead || (!!row.factory && await hasNewAnswer(tx, row))) && prepareAgain(tx, row, machineId, left, { removed: [], without: row.without, outside: (row.mode ?? 'outside') === 'outside', web: row.web })
     }
     const { rows } = await tx.query<Pick<WaitingRow, 'id' | 'issue_id' | 'document_id' | 'project_id' | 'given' | 'created_at' | 'inputs' | 'sources' | 'quote'>>(
       `select id, issue_id, document_id, project_id, given, created_at, inputs, sources, quote from runs_runs
@@ -4143,7 +4181,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const web = row.web && (!outside || await isAllowed())
     const isOutdated = !web && !!row.document_id && advisesNewChat(row.prompt) && !isAllowedInNewChat(await records.get(account, 'documents', row.document_id, { tx }), records.isOutside)
     const isWithdrawn = !(await allStand(tx, account, toldIn(row.given)))
-    if (!isRead && !isWithdrawn && !removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
+    const isAnswered = await hasNewAnswer(tx, row)
+    if (!isRead && !isWithdrawn && !isAnswered && !removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
       preparations.delete(row.id)
       return false
     }

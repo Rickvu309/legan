@@ -9,7 +9,7 @@ export type PromptDocument = { id: string; title: string; kind: 'document' | 'de
 export type PromptProject = { id: string; name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
 export type PromptSources = { documents: Array<{ id: string; title: string; lines: string[] }>; issues: PromptIssue[] }
 
-export type PromptMessage = { from: 'person' | 'legan'; text: string; unstarted?: 'stopped' | 'lost' | 'other'; asks?: boolean; quoted?: readonly Span[] }
+export type PromptMessage = { from: 'person' | 'legan'; text: string; unstarted?: 'stopped' | 'lost' | 'other'; asks?: boolean; quoted?: readonly Span[]; late?: string }
 
 export type PromptInput = {
   issue: PromptIssue | null
@@ -275,12 +275,20 @@ function cancellations(messages: readonly PromptMessage[], atEnd: boolean, messa
 const SO_FAR = 'This conversation so far, oldest first. The request to answer now comes after it.'
 const SINCE = 'This came in this conversation since your last turn, oldest first. “You:” marks the answers given here, also those of another agent. The request to answer now comes after it.'
 
+export const LATE_ELSEWHERE = 'This answer came from another computer. A change it names may be missing from the files you have here.'
+const LATE = '\u0002'
+const lateLine = (runId: string) => `\n${LATE}${runId}${LATE}`
+
+export const lateIn = (prompt: string): string[] => [...new Set([...prompt.matchAll(new RegExp(`\n${LATE}([^${LATE}\n]+)${LATE}`, 'g'))].map(found => found[1]!))]
+
+export const withLateLine = (prompt: string, runId: string, isElsewhere: boolean): string => prompt.replaceAll(lateLine(runId), isElsewhere ? `\n${LATE_ELSEWHERE}` : '')
+
 function earlierPart(messages: readonly PromptMessage[], groundless: number, { block, count }: ReturnType<typeof cancellations>, heading = SO_FAR): string | null {
   if (!messages.length && !groundless) return null
   const kept: string[] = []
   let left = block ? EARLIER_CHARS - block.length - 300 - count * (PLACEHOLDER.length + 1) : EARLIER_CHARS
   for (const message of messages.toReversed()) {
-    const { from, text, quoted, unstarted } = message
+    const { from, text, quoted, unstarted, late } = message
     if (cancelled(message)) {
       if (count-- > 0) kept.unshift(PLACEHOLDER)
       continue
@@ -289,9 +297,9 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number, { b
     const person = unstarted === 'other' ? 'Person (not started)' : 'Person'
     const line = `${from === 'person' ? person : 'You'}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
     if (block) left--
-    left -= line.length
+    left -= line.length + (late ? LATE_ELSEWHERE.length + 1 : 0)
     if (left < 0) continue
-    kept.unshift(line)
+    kept.unshift(line + (late ? lateLine(late) : ''))
   }
   const missing = messages.length - kept.length
   return [
