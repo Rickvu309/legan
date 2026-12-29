@@ -226,6 +226,42 @@ test('a run ends when the account on the computer changes while it works', UNIX,
   assert.deepEqual([type, reason], ['failed', 'account_changed'])
 })
 
+const DOUBT = { lookMs: 50, laterMs: 100, limitMs: 2000, againMs: 50 }
+
+async function doubted(t, grokMs) {
+  const ctx = await walled(t, { grokMs: { ...DOUBT, ...grokMs } })
+  const first = await ctx.begins('[hangs]')
+  account(join(ctx.dir, 'account'), { greeting: null })
+  writeFileSync(ctx.signedInAt, '{"another":true}')
+  const queue = spec => ctx.backend.queueRun({ agent: 'grok', mode: 'work', prompt: 'Write', ...spec })
+  return { ...ctx, first, queue }
+}
+
+test('while the account of a working run is in doubt no other work starts with it, and the same account lets it start', UNIX, async t => {
+  const { dir, backend, first, queue, over } = await doubted(t, { giveUpMs: 60_000 })
+  const [second, left] = ['two', 'three'].map(folder => queue({ folder }))
+  const other = queue({ agent: 'claude', folder: 'four' })
+  assert.equal((await over(other)).at(-1).type, 'done')
+  backend.askStop(left.id)
+  assert.equal((await over(left)).at(-1).type, 'stopped')
+  await sleep(500)
+  assert.deepEqual([types(backend.events(second.id)), calls(dir, 'grok').length], [[], 1])
+  account(join(dir, 'account'))
+  assert.equal((await over(second)).at(-1).type, 'done')
+  assert.equal(types(backend.events(first.id)).includes('failed'), false)
+})
+
+test('a doubt that nobody clears ends the working run with its files still there, and the next work asks for itself', UNIX, async t => {
+  const { dir, home, backend, first, queue, over } = await doubted(t, { giveUpMs: 2500 })
+  const second = queue({ folder: 'two' })
+  const ended = (await over(first)).at(-1)
+  assert.deepEqual([ended.type, ended.reason, first.uploads], ['failed', 'account_unnamed', []])
+  assert.match(ended.error, /couldn’t check whether Grok Build still uses the same account/)
+  assert.equal(readFileSync(join(home.tasks, 'one', 'note.md'), 'utf8'), '# Note\n')
+  const asked = (await over(second)).at(-1)
+  assert.deepEqual([asked.reason, types(backend.events(second.id)), calls(dir, 'grok').length], ['account_unnamed', ['failed'], 1])
+})
+
 test('a run without a line from the program for the longest time ends, but not while a step is open', UNIX, async t => {
   const { begins, over } = await walled(t, { silentMs: 900 })
   const run = await begins('[long-step]', 'step')
