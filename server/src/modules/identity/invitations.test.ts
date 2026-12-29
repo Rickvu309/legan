@@ -189,3 +189,45 @@ test('only ended invitations older than thirty days leave in a small batch', asy
   assert.equal(await invite.prune(), 1)
   assert.deepEqual((await rows()).map(row => row['email']), ['open@example.test'])
 })
+
+test('a Member cannot withdraw and another workspace cannot see the invitation', async t => {
+  const { send, first, members, outsider, invite, reader, rows, db, admin } = await studio(t)
+  await db.query("insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1,'other','Other',now(),now())", [outsider])
+  await membersFor(db, outsider).join(outsider, 'Owner')
+  await members.setRole(admin, 'Member')
+  await send()
+  const id = await first()
+  const before = await rows()
+  assert.equal(await invite.withdraw(reader(admin), id), 'forbidden')
+  assert.equal(await invite.withdraw(reader(outsider), id), 'missing')
+  assert.equal(await invite.withdraw({ workspace: outsider, person: outsider }, id), 'missing')
+  assert.deepEqual(await rows(), before)
+})
+
+test('accepting after joining another way closes the invitation and preserves the current role', async t => {
+  const { send, workspace, first, answer, members, person, db, service, reader, rows } = await studio(t)
+  await send(address, workspace, 'Admin')
+  const id = await first()
+  await members.join(person, 'Member')
+  assert.equal(await answer(id), 'accepted')
+  assert.equal((await db.tx(tx => service.membershipIn(tx, reader(person))))?.role, 'Member')
+  assert.ok((await rows())[0]?.['ended_at'])
+})
+
+test('sending to a current member reports membership without storing an invitation', async t => {
+  const { send, rows } = await studio(t)
+  assert.equal(await send('Admin@example.test'), 'member')
+  assert.deepEqual(await rows(), [])
+})
+
+test('an erased inviter stays unnamed in the export and is never replaced by the Owner', async t => {
+  const { send, first, answer, admin, actor, invite, erase, person } = await studio(t)
+  await send(address, admin)
+  await answer(await first(), false)
+  await erase(admin)
+  const exported = await invite.exportFor(actor)
+  assert.equal(exported.length, 1)
+  assert.equal(exported[0]?.inviter, null)
+  assert.doesNotMatch(JSON.stringify(exported), /Taylor/)
+  assert.deepEqual(await invite.forPerson(person), [])
+})
