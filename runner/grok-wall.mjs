@@ -58,7 +58,7 @@ export async function openGrokWall({ file, args, env, folder, reads = [], home, 
     })
     const address = `http://127.0.0.1:${at}`
     return {
-      start: { file: start.file, args: start.args, cwd: start.cwd, env: { ...others, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
+      start: { ...start, env: { ...others, HTTPS_PROXY: address, HTTP_PROXY: address, NO_PROXY: '127.0.0.1', GROK_AUTH_EARLY_INVALIDATION_SECS: '0' } },
       trouble: door.trouble, close: door.close,
     }
   } catch (error) {
