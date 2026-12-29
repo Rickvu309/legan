@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkAttempt, WorkDelivery, WorkOrder, WorkReview } from '../../../../shared/index.ts'
+import { parseId } from '../../platform/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
+import { setupBuilds } from './testing/builds.ts'
 import { setupOrders } from './testing/orders.ts'
 import type { AttemptInputs } from './workOrders.ts'
 
@@ -246,13 +248,20 @@ test('cancel keeps the order canceled whatever the build still reports, and reop
 })
 
 test('cancel stops the run that is building the order, also when it is asked again', async () => {
-  const t = await ready()
-  await t.act(t.an, t.id, 'ready')
-  const { run } = (await t.call<{ run: { id: string } }>(t.an, 'POST', '/runs', { requestId: 'run-1', sessionId: 'wo-1', agent: 'claude', message: 'Build it.' })).body
-  await t.record({ attempt: attemptOf(await t.start(), { run: run.id }) })
-  assert.equal((await t.act(t.an, t.id, 'cancel', { requestId: 'same' })).status, 200)
-  assert.equal((await t.act(t.an, t.id, 'cancel', { requestId: 'same' })).status, 200)
-  assert.equal((await t.call<{ run: { state: string } }>(t.an, 'GET', `/runs/${run.id}`)).body.run.state, 'stopped')
+  const t = await setupBuilds()
+  const { status, body: { attempt } } = await t.press('first')
+  assert.equal(status, 200)
+  const id = parseId('run', attempt.run)
+  assert.ok(id)
+  const run = await t.runs.get(t.person.accountId, id)
+  assert.equal(run?.work?.action, 'build')
+  assert.equal(run.work.order, t.id)
+  assert.equal(run.requestId, `attempt:${attempt.id}`)
+  assert.equal(run.state, 'queued')
+  const cancel = () => t.call(t.person, 'POST', `/factory/work-orders/${t.id}/cancel`, { requestId: 'same' })
+  assert.equal((await cancel()).status, 200)
+  assert.equal((await cancel()).status, 200)
+  assert.equal((await t.runs.get(t.person.accountId, id))?.state, 'stopped')
 })
 
 test('two starts at once give one attempt', async () => {

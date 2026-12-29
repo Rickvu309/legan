@@ -4,6 +4,7 @@ import { identity } from '../identity/index.ts'
 import { PARTIAL_IDLE_MS, sweepPartials } from './partials.ts'
 import { fileRoutes, readingRoutes } from './routes.ts'
 import { STORE_LIMITS, WAITING_EVERY_MS, fileStore, isGone, toRef, type FileMeta, type FileRef, type FileText, type PutInput } from './store.ts'
+import { dailyCount } from './unrecorded.ts'
 
 export type { FileKind, TextLine, TextStatus } from './text.ts'
 export type { FileMeta, FileRef, FileSource, FileText, PutInput } from './store.ts'
@@ -30,9 +31,14 @@ export const files: Module<FilesHandle> = {
   start(platform, use) {
     const accounts = use(identity)
     const store = fileStore(platform)
-    const sweep = () => sweepPartials(platform).catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
+    let sweeping: Promise<unknown> | null = null
+    const sweep = () =>
+      (sweeping ??= sweepPartials(platform)
+        .catch((error: unknown) => platform.log.warn('files.partials_sweep_failed', { error }))
+        .finally(() => (sweeping = null)))
     void sweep()
-    platform.every(PARTIAL_IDLE_MS, sweep)
+    const count = dailyCount(platform)
+    platform.every(PARTIAL_IDLE_MS, () => Promise.all([sweep(), count()]))
     platform.every(WAITING_EVERY_MS, store.readWaiting)
     return {
       limits: STORE_LIMITS,

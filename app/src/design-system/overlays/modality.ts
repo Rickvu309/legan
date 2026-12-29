@@ -15,6 +15,9 @@ if (typeof document !== 'undefined') {
     if (!['Shift', 'Meta', 'Control', 'Alt'].includes(e.key)) { mark(true); movedByKey = moves }
     if (moves) document.documentElement.dataset['focus'] = 'key'
   }, true)
+  document.addEventListener('focusin', () => {
+    if (viaKey) document.documentElement.dataset['focus'] = 'key'
+  }, true)
   document.addEventListener('pointerdown', () => { mark(false); movedByKey = false; delete document.documentElement.dataset['focus'] }, true)
 }
 export const useInstant = (): boolean => useState(() => viaKey)[0]

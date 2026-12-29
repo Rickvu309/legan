@@ -53,8 +53,8 @@ click button ~Workspace menu
 click menuitem ~Log out
 url {site}/login
 find textbox Email address
-signed-out office
-signed-out site
+asks-for-sign-in office
+asks-for-sign-in site
 address factory
 open /
 url {site}/login?app=factory

@@ -35,7 +35,7 @@ const failedOf = (list: Upload[], name: string): [number, number] => {
   return [Math.max(at, 0), at < 0 ? 0 : 1]
 }
 
-type Kept = { files: Upload[]; change: (fn: (list: Upload[]) => Upload[], file?: string) => void }
+type Kept = { files: Upload[]; remove?: (key: string) => void; change: (fn: (list: Upload[]) => Upload[], file?: string) => void }
 
 export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => void; kept?: Kept } = {}): Uploads {
   const own = useState<Upload[]>([])
@@ -83,7 +83,8 @@ export function useUploads({ onReady, kept }: { onReady?: (file: IssueFile) => v
   }
   const remove = (key: string): void => {
     stops.current.get(key)?.abort()
-    drop(key)
+    if (kept?.remove) kept.remove(key)
+    else drop(key)
   }
   return {
     files: files.some(isReading) ? files.map(file => (isReading(file) ? { ...file, reading: true } : file)) : files,

@@ -30,7 +30,7 @@ export function Repositories({ project: { id: project, repository = null } }: { 
             {list.map(computer => <TryRow key={computer.id} computer={computer} repository={line.key} project={project} />)}
           </Fragment>
         ))}
-        {!lines.length && <SettingsRow compact className="fac-set-none" label="No repositories yet" description={list.length ? 'Add one from its folder on a computer. The computer’s page has the command.' : 'Add a computer first, then a repository on it.'} />}
+        {!lines.length && <SettingsRow size="sm" className="fac-set-none" label="No repositories yet" description={list.length ? 'Add one from its folder on a computer. The computer’s page has the command.' : 'Add a computer first, then a repository on it.'} />}
       </SettingsCard>
     </SettingsSection>
   )

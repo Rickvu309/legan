@@ -140,7 +140,7 @@ function DemoEmail() {
           <SettingsCard flush>
             <SettingsRow label="Disconnect Email" description="Mail from your senders stops reaching this workspace. Issues already in Triage stay.">
               <Button onClick={() => confirmDialog({
-                title: 'Disconnect Email?', danger: true, confirm: 'Disconnect',
+                title: 'Disconnect Email?', tone: 'danger', confirm: 'Disconnect',
                 body: `Mail sent to ${ch.address} will no longer reach the workspace. Issues already in Triage stay where they are.`,
                 onConfirm: () => { disconnect('email'); logAudit(me().id, 'Disconnected Email'); toast('Email disconnected') },
               })}>Disconnect</Button>
@@ -213,7 +213,7 @@ function DemoTelegram() {
           <SettingsCard flush>
             <SettingsRow label="Unlink Telegram" description="Messages from Telegram are no longer accepted. Issues already in Triage stay.">
               <Button onClick={() => confirmDialog({
-                title: 'Unlink Telegram?', danger: true, confirm: 'Unlink',
+                title: 'Unlink Telegram?', tone: 'danger', confirm: 'Unlink',
                 body: `Messages from @${ch.username} will no longer reach the workspace. Issues already in Triage stay where they are.`,
                 onConfirm: () => { disconnect('telegram'); logAudit(me().id, 'Unlinked Telegram'); toast('Telegram unlinked') },
               })}>Unlink</Button>

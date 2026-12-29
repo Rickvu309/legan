@@ -74,8 +74,9 @@ function NewDocument({ project, onUpload }: { project: string; onUpload: () => v
 
 function DocumentLine({ row, focused }: { row: DocumentRow; focused: boolean }) {
   const people = useStore(s => s.people)
+  const workspace = useStore(s => s.workspace)
   const me = useStore(s => s.session.me)
-  const { person, name } = personOf(editorOf(row.doc), people, me)
+  const { person, name } = personOf(editorOf(row.doc), people, me, workspace)
   return (
     <Row className="fac-doc-row" title={row.label} to={row.to} focused={focused} depth={Math.min(row.depth, DEEPEST)} last={row.last} leading={<Icon name={row.icon} />}
       trailing={(
@@ -102,8 +103,9 @@ function Files({ files, uploads }: { files: readonly ProjectFile[]; uploads: Ret
 
 function FileLine({ file }: { file: ProjectFile }) {
   const people = useStore(s => s.people)
+  const workspace = useStore(s => s.workspace)
   const me = useStore(s => s.session.me)
-  const { person, name } = personOf(file.addedBy === 'me' ? me : file.addedBy, people, me)
+  const { person, name } = personOf(file.addedBy === 'me' ? me : file.addedBy, people, me, workspace)
   const added = dayText(file.addedAt)
   const open = () => openFilePreview({ fileId: file.fileId, name: file.name, size: file.size, kind: kindOf(file.name), text: file.text, lines: file.excerpt, meta: person ? `Added ${added} by ${name}` : `Added ${added}` })
   return (
