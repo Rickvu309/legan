@@ -4,7 +4,8 @@ import { useStore, update, getState, type AppState } from '../../lib/store.ts'
 import { availableTeam } from '../../lib/teamState.ts'
 import { available } from '../../lib/available.ts'
 import { stamped, whenText } from '../../lib/when.ts'
-import { ImportEncodingError, parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
+import { readImport } from '../../lib/importText/importText.ts'
+import { parseCsv, guessAll, mapRows, importedIssues, needsOwner } from './importRows.ts'
 import { navigate } from '../../lib/router.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { Select, SettingsSection, SettingsCard, SettingsRow, PrefixInput, Button, Icon, CutText, EmptyState, Dialog, openDialog, toast } from '../../design-system/index.ts'
@@ -87,16 +88,11 @@ export function ImportPage() {
     e.target.value = ''
     if (!f) return
     setFileError('')
-    let rows
-    try {
-      rows = parseCsv(new Uint8Array(await f.arrayBuffer()))
-    } catch (err) {
-      if (!fileRef.current?.isConnected) return
-      if (err instanceof ImportEncodingError) setFileError(err.message)
-      else toast(errorText(err))
-      return
-    }
+    const result = await readImport(f)
     if (!fileRef.current?.isConnected) return
+    if ('error' in result) return setFileError(result.error)
+    let rows
+    try { rows = parseCsv(result.text) } catch (err) { toast(errorText(err)); return }
     if (rows.length < 2) { toast('That file has no rows to import'); return }
     update({ importDraft: { file: f.name, source: 'CSV file', headers: rows[0]!.map(h => h.trim() || 'column'), rows: rows.slice(1) } })
     navigate('/settings/import/map')

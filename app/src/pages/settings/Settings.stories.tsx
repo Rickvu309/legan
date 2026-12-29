@@ -292,6 +292,12 @@ export const SettingsImportRetry: Story = {
   name: 'Import, choosing a readable file clears the error',
   play: async ({ canvasElement }) => {
     const input = await showImportError(canvasElement)
+    const blocked = new File(['Title'], 'blocked.csv', { type: 'text/csv' })
+    blocked.arrayBuffer = async () => { throw new Error('Mock browser detail') }
+    await userEvent.upload(input, blocked)
+    await expect(await within(canvasElement).findByText('Legan couldn’t open this file. Choose it again.')).toHaveAttribute('role', 'alert')
+    await expect(screen.queryByText(/Mock browser detail/)).toBeNull()
+    await expect(screen.queryByRole('button', { name: 'Dismiss notification' })).toBeNull()
     await userEvent.upload(input, new File(['Title,Team\nWrite a brief,ADV'], 'good.csv', { type: 'text/csv' }))
     const c = within(canvasElement)
     await c.findByRole('button', { name: 'Start import' })

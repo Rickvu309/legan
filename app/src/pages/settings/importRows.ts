@@ -3,8 +3,6 @@ import { decodeImport } from '../../lib/importText/importText.ts'
 import { cutTitle } from '../../lib/titles/titles.ts'
 import { dueFields, issueIdSource } from '../../lib/issueFields.ts'
 
-export { ImportEncodingError } from '../../lib/importText/importText.ts'
-
 type Column = ImportField | 'Skip column'
 type Match = { id: string; key?: string; name?: string; email?: string }
 type MatchField = keyof Match

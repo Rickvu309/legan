@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { canAgentRead } from '../../lib/issueFields.ts'
-import { ImportEncodingError, parseCsv, guessAll, mapRows, importedIssues } from './importRows.ts'
+import { parseCsv, guessAll, mapRows, importedIssues } from './importRows.ts'
 
 const session = { me: 'me' }
 const teams = [
@@ -145,7 +145,7 @@ test('Excel Unicode Text uses the mark to read both byte orders and tabs', () =>
 test('an invalid Windows byte or broken UTF-16 stops import before any row is used', () => {
   const windows = [...new TextEncoder().encode('Title\nValid\nNguy'), 0xea, 0x6e]
   for (const bytes of [windows, [0xff, 0xfe, 0x41], [0xfe, 0xff, 0x41], [0xff, 0xfe, 0, 0xd8], [0xfe, 0xff, 0xd8, 0]]) {
-    assert.throws(() => parseCsv(new Uint8Array(bytes)), ImportEncodingError)
+    assert.throws(() => parseCsv(new Uint8Array(bytes)), /CSV UTF-8/)
   }
 })
 
