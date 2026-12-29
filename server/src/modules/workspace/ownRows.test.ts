@@ -626,3 +626,19 @@ test('H13 the Owner retains notices after a member joins', { todo: 'move to main
   await join(member, 'Member')
   assert.deepEqual(inbox(await sync(owner).snapshot()), before)
 })
+
+test('D20 private drafts do not reserve team ids but shared issues do, including after deletion', async t => {
+  const { member, admin, everybodyJoins, store, send } = await setup(t)
+  await everybodyJoins()
+  for (const state of ['live', 'gone']) {
+    const draft = put(member, ['drafts', state], { data: { team: state } })
+    assert.deepEqual(statuses((await send(member, draft)).results), ['applied'])
+    await store('issues', state, { team: `shared-${state}` })
+    if (state === 'gone') {
+      assert.deepEqual(statuses((await send(member, { collection: 'drafts', id: state, mutationId: 'remove', op: 'delete' })).results), ['applied'])
+      await store('issues', state, null, null, 2)
+    }
+  }
+  const make = (id: string) => put(admin, ['teams', id], { data: { name: id, access: 'invite', members: [admin.id] } })
+  assert.deepEqual(statuses((await send(admin, ...['live', 'gone', 'shared-live', 'shared-gone', 'free'].map(make))).results), ['applied', 'applied', 'refused:not_found', 'refused:not_found', 'applied'])
+})
