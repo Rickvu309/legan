@@ -51,7 +51,7 @@ test('the page’s own calls leave out the computers’ agents, accounts, addres
   await platform.db.query("update machines_plan_windows set source = 'madeup/mark/' || $2 where sign_in_id = $1", [other, MARK])
   const [shown] = await records.mutate(accountId, 'server:machines', [{ mutationId: 'machines:made-up', collection: 'agentAccounts' as string, id: other, op: 'patch', person: accountId, data: { agent: 'madeup' } }])
   assert.equal(shown?.status, 'applied')
-  for (const [id, agent] of [['asrc_known', 'claude'], ['asrc_other', 'madeup']]) {
+  for (const [id, agent] of [['asrc_known', 'claude'], ['asrc_codex', 'codex'], ['asrc_other', 'madeup']]) {
     await platform.db.query("insert into machines_sources (id, account_id, machine_id, local_id, agent, name, kind, host, rev) values ($1, $2, $3, $1, $4, 'Mine', 'key', 'example.com', 1)", [id, accountId, machineId, agent])
   }
 
@@ -69,9 +69,12 @@ test('the page’s own calls leave out the computers’ agents, accounts, addres
       plans: plans.map(({ source }) => source.split('/')[0]).toSorted(),
     }
   }
-  const usual = { agents: [['claude', 'codex']], accounts: [known, 'asrc_known'].toSorted(), onComputer: [[known, 'asrc_known'].toSorted()], plans: ['claude'] }
+  const accounts = [known, 'asrc_known', 'asrc_codex'].toSorted()
+  const usual = { agents: [['claude', 'codex']], accounts, onComputer: [accounts], plans: ['claude'] }
   assert.deepEqual(await seen(), usual)
   assert.deepEqual(await seen('claude,codex'), usual)
-  const all = [known, other, 'asrc_known', 'asrc_other'].toSorted()
+  const withoutCodex = [known, 'asrc_known'].toSorted()
+  assert.deepEqual(await seen('claude'), { agents: [['claude']], accounts: withoutCodex, onComputer: [withoutCodex], plans: ['claude'] })
+  const all = [other, ...accounts].toSorted()
   assert.deepEqual(await seen('claude,codex,madeup'), { agents: [['claude', 'codex', 'madeup']], accounts: all, onComputer: [all], plans: ['claude', 'madeup'] })
 })
