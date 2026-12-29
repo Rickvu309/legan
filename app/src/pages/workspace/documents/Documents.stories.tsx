@@ -2576,6 +2576,13 @@ const smaller = (list: HTMLElement) => {
   expect(Number(scale), 'the points are smaller').toBeLessThan(1)
 }
 const pointsScale = (slide: Element) => slide.querySelector<HTMLElement>('.dk-slide-bullets')!.style.getPropertyValue('--dk-points-scale')
+const squaresFollow = async (slide: Element) => {
+  const point = slide.querySelector('.dk-slide-bullets li')!
+  const [text, square] = [getComputedStyle(point), getComputedStyle(point, '::before')]
+  const [font, line, top, width, height] = [text.fontSize, text.lineHeight, square.top, square.width, square.height].map(parseFloat) as [number, number, number, number, number]
+  await expect([width / font, height / font], 'the square is as large beside small text as beside large text').toEqual([expect.closeTo(3 / 7, 2), expect.closeTo(3 / 7, 2)])
+  await expect(Math.abs(top + height / 2 - line / 2) / font, 'the square stands in the middle of the line').toBeLessThan(.06)
+}
 export const DeckManyPointsPresented: Story = {
   ...page('/document/market-entry-deck', { setup: manyPoints(12) }), name: 'Deck, twelve short points fit on the slide while editing, in the strip and in Present',
   play: async ({ canvasElement }) => {
@@ -2632,7 +2639,9 @@ export const DeckPointsPastSlide: Story = {
     const hidden = [...shown.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility === 'hidden').length
     await expect(hidden).toBeGreaterThan(0)
     await expect(said(shown)).toBe(`+${hidden} points`)
+    await expect(said(edited), 'the count is the same while editing').toBe(said(shown))
     await expect(pointsOutside(shown)).toBe(0)
+    for (const slide of [edited, shown]) await squaresFollow(slide)
   },
 }
 export const DeckDeleteUndoKeepsLaterText: Story = {

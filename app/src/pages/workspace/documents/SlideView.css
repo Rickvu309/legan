@@ -19,7 +19,7 @@
 .dk-slide-points-more { flex: none; padding: .6cqw 0 0 2.4cqw; font-size: 1.05cqw; line-height: 1.35; color: var(--paper-caption); }
 .dk-slide-points-more:empty { display: none; }
 .dk-slide-bullets li { position: relative; padding-left: 2.4cqw; }
-.dk-slide-bullets li::before { content: ''; position: absolute; left: 0; top: .52em; width: .75cqw; height: .75cqw; background: var(--accent); }
+.dk-slide-bullets li::before { content: ''; position: absolute; left: 0; top: .52em; width: calc(.75cqw * var(--dk-points-scale, 1)); height: calc(.75cqw * var(--dk-points-scale, 1)); background: var(--accent); }
 
 .dk-slide-foot { margin-top: auto; display: flex; align-items: flex-end; gap: 3cqw; padding-top: 1.6cqw; font-size: 1.05cqw; line-height: 1.35; color: var(--paper-caption); flex: none; }
 .dk-slide-source { flex: 1; min-width: 0; color: var(--paper-caption); }
