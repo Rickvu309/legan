@@ -86,8 +86,9 @@ export function unreadyAgent(agent: AgentId, { chosen, list, target, ready, wait
   if (!answer || !chosen || ready.includes(agent) || refused?.reason === 'not_held') return null
   const missing = refused?.reason === 'machine_unknown' && chosen.lastSeenAt !== null && agentOf(target, agent).state === 'missing'
   const said = computerSaid(chosen, list)
+  const { label, on, onlyOnLinux } = AGENTS[agent]
   return {
-    text: missing ? `${AGENTS[agent].label} isn’t installed on ${said === ONLY_COMPUTER ? lower(said) : `“${said}”`}.` : answer.text,
+    text: on(chosen).unsupported ? onlyOnLinux : missing ? `${label} isn’t installed on ${said === ONLY_COMPUTER ? lower(said) : `“${said}”`}.` : answer.text,
     blocked: !!refused,
     others: chosen.status === 'online' ? ready.filter(id => knowsAgent(id) && (!needs || can(id, needs))) : [],
   }

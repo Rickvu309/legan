@@ -5,7 +5,7 @@ import type { Computer } from '../../../../shared/index.ts'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import { demoComputer } from '../../lib/agent/computer.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { STORY_NOW, atClock } from '../../design-system/testing/clock.ts'
 import { expectNoEntranceOnLoad, watchEntrances } from '../../design-system/testing/motion.ts'
 import { scriptRuns } from './replies.ts'
@@ -826,26 +826,29 @@ export const AgentPanelChatModel: Story = {
 
 const CLAUDE_THERE = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null } as const
 const CODEX_THERE = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, models: ['gpt-6-luna'] }
+const GROK_THERE = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, models: ['model-one'] }
 const computerWith = (id: string, name: string, ...agents: Computer['agents']): Computer => ({ id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: '2026-12-18T09:40:00.000Z', runnerVersion: '0.3.0', updateAvailable: false, agents })
 let asked: string[] = []
 
+const withoutCodex = (picked: Computer) => page(PATH, {
+  setup: () => {
+    const computers = [picked, computerWith('mach_desk', 'Office desktop', CLAUDE_THERE, CODEX_THERE)]
+    update(s => ({ computers, computer: { ...s.computer, machine: 'mach_desk', agent: 'claude', models: {}, routes: {} }, agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-6-luna', machine: picked.id, pickedAgent: true } } }))
+    return openWith(PATH, {})()
+  },
+  beforeEach: () => {
+    asked = []
+    const pending = () => new Promise<never>(() => {})
+    scriptRuns({ start: ({ agent }) => { asked.push(String(agent)); return pending() }, stop: pending, answer: pending, rerun: pending })
+    scriptWillRun(async ({ pick }) => pick?.agent === 'codex'
+      ? { chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }
+      : { chosen: { agent: 'claude', source: null, label: null, model: null, machine: picked.id, account: null, reason: 'picked', because: 'picked' }, waiting: null, refused: null })
+    return () => { scriptRuns(null); scriptWillRun(null) }
+  },
+})
+
 export const AgentPanelAgentNotThere: Story = {
-  ...page(PATH, {
-    setup: () => {
-      const computers = [computerWith('mach_studio', 'Studio Mac', CLAUDE_THERE), computerWith('mach_desk', 'Office desktop', CLAUDE_THERE, CODEX_THERE)]
-      update(s => ({ computers, computer: { ...s.computer, machine: 'mach_desk', agent: 'claude', models: {}, routes: {} }, agentAccounts: [], aiSources: [], hubs: [], hubUses: [], workView: { ...s.workView, runWith: { agent: 'codex', model: 'gpt-6-luna', machine: 'mach_studio', pickedAgent: true } } }))
-      return openWith(PATH, {})()
-    },
-    beforeEach: () => {
-      asked = []
-      const pending = () => new Promise<never>(() => {})
-      scriptRuns({ start: ({ agent }) => { asked.push(String(agent)); return pending() }, stop: pending, answer: pending, rerun: pending })
-      scriptWillRun(async ({ pick }) => pick?.agent === 'codex'
-        ? { chosen: null, waiting: null, refused: { reason: 'machine_unknown', text: 'That computer can’t use this account. Choose another computer, then send it again.', machine: null, account: null } }
-        : { chosen: { agent: 'claude', source: null, label: null, model: null, machine: 'mach_studio', account: null, reason: 'picked', because: 'picked' }, waiting: null, refused: null })
-      return () => { scriptRuns(null); scriptWillRun(null) }
-    },
-  }),
+  ...withoutCodex(computerWith('mach_studio', 'Studio Mac', CLAUDE_THERE)),
   name: 'Agent panel says that the picked computer doesn’t have the picked agent',
   play: async () => {
     const root = within(await panel())
@@ -872,6 +875,33 @@ export const AgentPanelAnotherAgentThere: Story = {
     await waitFor(() => expect(box).toHaveFocus())
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(asked).toEqual(['claude']))
+  },
+}
+
+export const AgentPanelTwoOtherAgents: Story = {
+  ...withoutCodex({ ...computerWith('mach_mini', 'Workshop mini', CLAUDE_THERE, GROK_THERE), os: 'Ubuntu 24.04' }),
+  name: 'Agent panel offers each agent that is ready on the picked computer',
+  play: async () => {
+    const root = within(await panel())
+    await waitFor(() => expect(root.getByText('Codex isn’t installed on “Workshop mini”.')).toBeVisible())
+    await expect(root.getAllByRole('button', { name: /^Choose / }).map(button => button.textContent)).toEqual(['Choose Claude Code', 'Choose Grok Build'])
+  },
+}
+
+export const AgentPanelTwoOtherAgentsAt360: Story = {
+  ...inFrame('pages--agent-panel-two-other-agents', 360, 'Agent panel on a phone'),
+  name: 'Agent panel offers two other agents at 360px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--agent-panel-two-other-agents', found => found.body.textContent!.includes('Choose Grok Build'))
+    const foot = doc.querySelector('.ap-foot')!
+    await expect(foot.scrollWidth).toBeLessThanOrEqual(foot.clientWidth)
+    const { left, right } = foot.getBoundingClientRect()
+    for (const button of [...foot.querySelectorAll('button')].filter(one => one.textContent.startsWith('Choose '))) {
+      const box = button.getBoundingClientRect()
+      await expect(box.left).toBeGreaterThanOrEqual(left)
+      await expect(box.right).toBeLessThanOrEqual(right)
+      await expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth)
+    }
   },
 }
 

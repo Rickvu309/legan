@@ -61,10 +61,10 @@ const issueThere = (id: AgentId, os: string | undefined, state: 'outdated' | 'sa
 const run = (command: string) => <span className="pc-run"><CopyChip text={command} /></span>
 
 export function readiness(computer: Partial<Pick<Computer, 'agents' | 'os' | 'status'>>, id: AgentId, through?: Account, unused?: ReturnType<typeof unusedSignIn>): Readiness {
-  const { label, signIn, installUrl, install, update } = AGENTS[id]
+  const { label, onlyOnLinux, signIn, installUrl, install, update } = AGENTS[id]
   const agent = computer.agents?.find(a => a.id === id)
   const { unsupported } = AGENTS[id].on(computer)
-  if (unsupported) return { ok: false, text: `Legan works with ${label} only on Linux.` }
+  if (unsupported) return { ok: false, text: onlyOnLinux }
   if ((!agent || agent.problem === 'missing') && !installUrl) return { ok: false, missing: true, text: <>{label} is not installed. To install it, run on that computer: {run(install)}</> }
   if (!agent || agent.problem === 'missing') return { ok: false, missing: true, text: <><span>{label} is not installed.</span> <a className="pc-link" href={installUrl} target="_blank" rel="noreferrer">How to install<span className="sr-only"> {label}</span></a></> }
   if (agent.problem === 'signed_out' && through?.own) return { ok: true, text: `${label} can use ${through.own.name}, and needs no sign-in for it.` }

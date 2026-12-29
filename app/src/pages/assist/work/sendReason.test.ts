@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { Computer, ThisComputer } from '../../../../../shared/index.ts'
+import type { AgentId, Computer, ThisComputer } from '../../../../../shared/index.ts'
 import { workTarget } from '../../../lib/agent/computer.ts'
 import { sendReason, unreadyAgent } from './sendReason.ts'
 
@@ -74,9 +74,9 @@ const CLAUDE_THERE = { id: 'claude', name: 'Claude Code', version: '2.1.347', mo
 const GROK_THERE = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null } as Computer['agents'][number]
 const CODEX_SIGNED_OUT = { id: 'codex', name: 'Codex', version: '0.177.3', model: null, problem: 'signed_out' } as Computer['agents'][number]
 const OTHER = studio([], { id: 'desk', name: 'Desk' })
-const beforeSend = (computer: Computer, will: Pick<Parameters<typeof unreadyAgent>[1], 'waiting' | 'refused'>, needs?: 'factoryChat', besides: Computer[] = [OTHER]) => {
+const beforeSend = (computer: Computer, will: Pick<Parameters<typeof unreadyAgent>[1], 'waiting' | 'refused'>, needs?: 'factoryChat', besides: Computer[] = [OTHER], agent: AgentId = 'codex') => {
   const found = workTarget({ agent: 'claude', agents: {}, enabled: {}, models: {}, machine: computer.id } as unknown as ThisComputer, [computer, ...besides])
-  return unreadyAgent('codex', { ...found, ready: found.agentIds, ...will }, needs)
+  return unreadyAgent(agent, { ...found, ready: found.agentIds, ...will }, needs)
 }
 
 test('a chat for an agent the picked computer doesn’t have says so before Send and offers the agents that are ready there', () => {
@@ -93,6 +93,15 @@ test('a chat for an agent that is signed out there says what the server says and
 
 test('a computer that hasn’t reported its agents yet is not said to lack one', () => {
   assert.equal(beforeSend(studio([], { lastSeenAt: null }), { waiting: null, refused: CODEX_GONE })?.text, CODEX_GONE.text)
+})
+
+test('Grok Build picked for a computer it can’t work on says that Legan works with it only on Linux', () => {
+  const grokOn = (computer: Computer) => beforeSend(computer, { waiting: null, refused: CODEX_GONE }, undefined, [OTHER], 'grok')
+  const only = { text: 'Legan works with Grok Build only on Linux.', blocked: true, others: ['claude'] }
+  assert.deepEqual(grokOn(studio([CLAUDE_THERE, { ...GROK_THERE, problem: 'not_on_mac' }])), only)
+  assert.deepEqual(grokOn(studio([CLAUDE_THERE], { os: 'Windows 11' })), only)
+  assert.equal(grokOn(studio([CLAUDE_THERE], { os: 'Ubuntu 24.04' }))?.text, 'Grok Build isn’t installed on “Studio Mac”.')
+  assert.equal(beforeSend(studio([CLAUDE_THERE]), { waiting: null, refused: CODEX_GONE })?.text, 'Codex isn’t installed on “Studio Mac”.')
 })
 
 test('an offline computer offers no other agent, because none can start there', () => {
