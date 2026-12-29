@@ -1199,14 +1199,14 @@ test('a joined workspace names both streams, mutations, uploads, downloads and v
 })
 
 const joinedPlaces = [{ ...LINH, id: 'acct_1', own: true, oldSlugs: ['old-name'], role: 'Owner' }, { id: 'acct_2', slug: 'shared-law', name: 'Shared Law', role: 'Member' }]
-async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage>, workspaces = joinedPlaces) {
+async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage>, workspaces = joinedPlaces, more: Parameters<typeof startRemote>[0] = {}) {
   fresh()
   const server = backend()
   const browser = at(path)
   const sent: [string, string][] = []
   const left: string[] = []
   const started = await startRemote({
-    ...browser, storage, EventSource: server.EventSource, leave: path => left.push(path),
+    ...browser, ...more, storage, EventSource: server.EventSource, leave: path => left.push(path),
     fetch: async (url, init) => {
       if (url.endsWith('/auth/sign-out')) return response(204)
       if (url.endsWith('/auth/workspaces')) return response(200, { person: 'acct_1', workspaces })
@@ -1474,5 +1474,19 @@ test('a full device leaves unsent words for another start and clears the other d
   } finally {
     await endPage()
     second.stop()
+  }
+})
+
+test('a joined page starts without asking another address for text, and a home page asks as before', async () => {
+  for (const [path, times] of [['/shared-law', []], ['/linh-law', ['acct_1']]] as const) {
+    const asked: string[] = []
+    const handover = Promise.resolve({ left: () => [], took: async () => false, freed: () => false, forget: async () => {}, bring: async ({ account }: { account: string }) => { asked.push(account); return { settled: Promise.resolve() } } })
+    const page = await joinedPage(path, memoryStorage(), joinedPlaces, { handover })
+    try {
+      assert.deepEqual(asked, times)
+    } finally {
+      await endPage()
+      page.stop()
+    }
   }
 })
