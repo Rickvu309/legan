@@ -16,7 +16,6 @@ const LOOK_MS = 20000
 const SHELL = '/bin/sh'
 const HOOK_FILE = 'legan.json'
 const RECORDS = 'sessions'
-const CONVERSATION = /^[A-Za-z0-9_-]{1,64}$/
 const OF_THE_RUNNER = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 export const UNUSED_DAYS = 30
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -194,7 +193,7 @@ function notProven(version) {
 
 export async function openGrokHome({ command, cwd, conversation, web = false, closed = false, reads = [], tools = [], signal }) {
   signal?.throwIfAborted()
-  if (conversation !== undefined && !(typeof conversation === 'string' && CONVERSATION.test(conversation))) throw new Error('The conversation has an id that is not valid.')
+  if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
   if (process.platform === 'win32') throw problem('Legan starts Grok Build on Linux and macOS. Choose another agent on this computer.', 'computer_folder')
   const wrong = folderProblem('grok')
   if (wrong) throw problem(wrong.error, 'account_folder')
