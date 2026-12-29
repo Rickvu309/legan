@@ -17,7 +17,7 @@ const MESSAGES = { rows: 40, tokens: 1000 } as const
 
 const words = z.string().max(200)
 const workId = z.string().trim().min(1).max(128)
-const change = workId.optional().describe('To edit one document named in the person’s words, give its id. For other work give "none".')
+const change = workId.optional().describe('To edit one document named in the person’s words, give its id. For other work give "none"; a document they name in their own words, outside quotation marks, goes along to read.')
 const asking = z.array(workId).min(1).max(5).describe('The ids of the messages that ask for it, for example ent_1.')
 
 type Turn = { id: string; account_id: AccountId; hash: string; zone: string | null; may_read: boolean }
