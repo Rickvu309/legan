@@ -6,6 +6,7 @@ import { startRemote } from '../../../lib/remote/index.ts'
 import { standInSync } from '../../../lib/remote/testing/sync.ts'
 import { getState } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
+import { downloadFile } from './downloadFile.ts'
 import { DocPage } from './index.ts'
 
 const meta = {
@@ -250,9 +251,8 @@ export const LongTitleAndReasonFit: Story = {
 
 async function askToDownload() {
   const field = await edit()
-  await userEvent.click(await action('Document options'))
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Download' }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Download as Word' }))
+  await notice(`“${title}” wasn’t saved. Not allowed.`)
+  void downloadFile(id, undefined, 'docx')
   const dialog = await screen.findByRole('dialog', { name: 'Download without your unsaved changes?' }, timeout)
   await seen(within(dialog).getByText('They stay on this page, but won’t be in the file.'))
   return { field, dialog }
