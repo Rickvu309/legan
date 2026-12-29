@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { IssueFile } from '../../../../../shared/index.ts'
-import { ActionMenu, ActivityItem, Avatar, Button, IconButton, Input, PropertyList, Tooltip } from '../../../design-system/index.ts'
+import { ActionMenu, ActivityItem, Avatar, Button, IconButton, Input, PropertyList, toast, Tooltip } from '../../../design-system/index.ts'
 import { FileRow, openFilePreview } from '../../../lib/files/FileView.tsx'
 import { ACCEPT } from '../../../lib/files/files.ts'
 import { useTime } from '../../../lib/presentation.ts'
@@ -9,7 +9,8 @@ import { useUploads } from '../../../lib/uploads/uploads.ts'
 import { RecordComments, type RecordEvent } from '../kit/RecordComments.tsx'
 import { RefRow, Section, Title } from '../kit/RecordPage.tsx'
 import { SaveNote, SaveProblem } from '../kit/SaveNote.tsx'
-import { editRecord, useEdits } from '../kit/useEdits.ts'
+import { currentRecord, editRecord, useEdits } from '../kit/useEdits.ts'
+import { restoreFile } from './restoreFile.ts'
 import { setItem, setItemStatus } from './actions.ts'
 import { PlaceTag, TypeTag } from './marks.tsx'
 import { labelItems, sourceItems, statusItems, themeItems, typeItems } from './menus.tsx'
@@ -130,6 +131,19 @@ function Files({ item, children }: { item: Item; children: ReactNode }) {
     latest.current = files
     editRecord('feedback', item.id, { files })
   }
+  const remove = (file: IssueFile) => {
+    const before = latest.current
+    save(before.filter(one => one.fileId !== file.fileId))
+    toast(`${file.name} removed`, {
+      action: 'Undo', duration: 6000,
+      onAction: () => {
+        const current = currentRecord('feedback', item.id)?.files
+        if (!current) return
+        const restored = restoreFile(before, file, current)
+        if (restored !== current) save(restored)
+      },
+    })
+  }
   const uploads = useUploads({ onReady: file => save([...latest.current, file]) })
   const add = () => input.current?.click()
   const any = item.files.length + uploads.files.length > 0
@@ -139,7 +153,7 @@ function Files({ item, children }: { item: Item; children: ReactNode }) {
       {any && (
         <Section title="Files" count={item.files.length} action={<IconButton size="sm" icon="plus" label="Add files" onClick={add} />}>
         <div className="fb-files">
-          {item.files.map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => save(item.files.filter(one => one.fileId !== file.fileId))} removeLabel="Remove file" />)}
+          {item.files.map(file => <FileRow key={file.fileId} file={file} onOpen={() => openFilePreview(file)} onRemove={() => remove(file)} removeLabel="Remove file" />)}
           {uploads.files.map(file => (
             <p key={file.key} className="fb-quiet">{file.name}: {file.error ?? 'Uploading…'} {file.error && <Button size="sm" kind="ghost" onClick={() => uploads.remove(file.key)}>Clear</Button>}</p>
           ))}
