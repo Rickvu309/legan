@@ -260,3 +260,52 @@ test('nothing is stored for a person whose account is erased while Legan works',
   assert.ok(!after.resync && after.changes.length > 0)
   assert.ok(!JSON.stringify(after.changes).includes(colleague.accountId))
 })
+
+const saysOn = async (spec: RunSpec) => (await records.list<string>(owner.accountId, 'activity')).flatMap(({ data }) => (data?.['run'] === spec.id && data['text'] !== 'Written.' ? [data] : []))
+
+const lines = async (id: string, act: (spec: RunSpec, id: string) => Promise<unknown>) => {
+  const spec = await begins(member, { issueId: 'in-open-team', documentId: id })
+  await act(spec, id)
+  const said = await saysOn(spec)
+  return { texts: said.map(({ text }) => text), attached: said.flatMap(({ attach }) => attach as unknown[]).length, all: JSON.stringify(said), conversation: JSON.stringify(await records.get(owner.accountId, 'agentSessions', spec.sessionId)) }
+}
+
+const updates = (spec: RunSpec) => ends(member, spec, 'New words')
+
+const breaks = async (spec: RunSpec) => {
+  const file = await deskOf(member).upload(spec, 'report.md', 'x'.repeat(1_000_000))
+  await deskOf(member).report(spec, { type: 'done', text: 'Written.', files: [file] })
+}
+
+test('a later change names a document on its work item only where everybody who reads the work item may read it', async () => {
+  const closed = await source('closed-title', { title: 'Cowes', visibility: 'Restricted' })
+  const open = await source('open-title', { title: 'Sandown', visibility: 'Studio', team: 'open' })
+  const updated = await lines(closed, updates)
+  assert.deepEqual(updated.texts, ['Legan updated a document for this work item. Only people who can open it see the change.'])
+  assert.deepEqual((await lines(open, updates)).texts, ['Legan updated “Sandown”. The earlier text is kept in the document’s history.'])
+
+  const edited = async (spec: RunSpec, id: string) => {
+    await member.ok('POST', `/documents/${id}/save`, { requestId: fresh(), baseRev: (await stored(id)).rev, body: [{ id: 'b1', type: 'p', text: `Edited ${spec.id}` }] })
+    await updates(spec)
+  }
+  const kept = await lines(closed, edited)
+  assert.match(String(kept.texts[0]), /^A document was edited while Legan worked, so Legan’s version was not applied/)
+  assert.match(String((await lines(open, edited)).texts[0]), /^“Sandown” was edited while Legan worked, so Legan’s version was not applied/)
+
+  const broken = await lines(closed, breaks)
+  assert.deepEqual([broken.texts, broken.attached], [['Legan’s changes to a document were not applied, because Legan could not use the file it wrote.'], 0])
+  assert.match(broken.conversation, /Legan’s changes to “Cowes” were not applied, because report\.md has a problem/)
+  const shown = await lines(open, breaks)
+  assert.match(String(shown.texts[0]), /^Legan’s changes to “Sandown” were not applied, because report\.md has a problem/)
+  assert.equal(shown.attached, 1)
+  for (const { all } of [updated, kept, broken]) assert.ok(!all.includes('Cowes'))
+})
+
+test('a document that Legan was given and left as it was is named on the work item only where everybody who reads it may read the document', async () => {
+  const [closed, other, open] = [await source('left-closed', { title: 'Totland', visibility: 'Restricted' }), await source('left-other', { title: 'Alverstone', visibility: 'Restricted' }), await source('left-open', { title: 'Newport', visibility: 'Studio', team: 'open' })]
+  const spec = await begins(member, { issueId: 'in-open-team', sources: [closed, other, open] })
+  await ends(member, spec, 'Something new')
+  const all = JSON.stringify(await saysOn(spec))
+  assert.match(all, /Legan didn’t change “Newport” and a document\./)
+  assert.doesNotMatch(all, /Totland|Alverstone/)
+})

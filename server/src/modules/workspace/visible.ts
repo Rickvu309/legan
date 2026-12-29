@@ -85,6 +85,19 @@ export async function visibleIn(tx: Tx, reader: Reader, membershipIn: Membership
   return gate ? (await gate.filter(rows)).map(item => item.record) : []
 }
 
+export async function openBeside(tx: Tx, workspace: Reader['workspace'], people: Pick<IdentityHandle, 'membershipIn' | 'membersIn'>, issue: string, documents: readonly string[]): Promise<ReadonlySet<string>> {
+  const rows = [['issues', issue] as const, ...documents.map(id => ['documents', id] as const)].map(([collection, id]): WorkspaceRecord => ({ collection, id, data: {}, rev: 1, deleted: false }))
+  const open = new Set(documents)
+  if (!open.size) return open
+  for (const { person } of await people.membersIn(tx, workspace)) {
+    const visible = await visibleIn(tx, { workspace, person }, people.membershipIn, rows)
+    if (!visible.some(({ collection }) => collection === 'issues')) continue
+    const read = new Set(visible.flatMap(({ collection, id }) => (collection === 'documents' ? [id] : [])))
+    for (const id of open) if (!read.has(id)) open.delete(id)
+  }
+  return open
+}
+
 export type Sources = { ids: readonly string[]; project: string | null }
 
 export async function sourcesOpenIn(tx: Tx, workspace: Reader['workspace'], people: Pick<IdentityHandle, 'membershipIn' | 'membersIn'>, place: unknown, { ids, project }: Sources): Promise<boolean> {

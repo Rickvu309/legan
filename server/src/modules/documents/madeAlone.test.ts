@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { LIMITS } from './model.ts'
 import { outsideSetup } from './testing/documents.ts'
 
 type Data = Record<string, unknown>
@@ -38,4 +39,24 @@ test('what Legan makes for a person alone is stored where it always was', async 
   assert.deepEqual(await made({ projectId: 'launch', inputs: [{ fileId: file.id, path: 'notes.txt' }] }), { owner: null, ...legan, visibility: 'Quiet', team: 'quiet', project: 'launch' })
   await change('gone', null)
   assert.deepEqual(await made({ projectId: 'launch', sources: ['gone'] }), { owner: null, ...legan, visibility: 'Quiet', team: 'quiet', project: 'launch' })
+})
+
+test('what the work item of a person alone says of a document names it as it always did', async () => {
+  const s = await outsideSetup()
+  await s.nameWorkspace()
+  await s.issue('work', { team: null, project: null, assignee: null, creator: 'mv' })
+  await s.newDocument(s.browser, 'plan', { owner: 'mv', title: 'Plan', body: [{ id: 'b1', type: 'p', text: 'Bembridge' }], visibility: 'Only you', issue: 'work' })
+  const said = async (id: string) => (await s.activity(s.accountId)).flatMap(data => (data['run'] === id && data['text'] !== 'Xong.' ? [[data['text'], (data['attach'] as unknown[]).length]] : []))
+
+  const made = await s.work({ issueId: 'work', message: 'Write a memo' })
+  assert.deepEqual(await said(made.run.id), [['Legan made the document “Memo” for this work item.', 0]])
+  const updated = await s.work({ issueId: 'work', documentId: 'plan' })
+  assert.deepEqual(await said(updated.run.id), [['Legan updated “Plan”. The earlier text is kept in the document’s history.', 0]])
+  const broken = await s.work({ issueId: 'work', documentId: 'plan' }, { 'report.md': 'x'.repeat(LIMITS.markdownBytes + 1) })
+  assert.deepEqual(await said(broken.run.id), [[`Legan’s changes to “Plan” were not applied, because report.md has a problem:\n- report.md: is larger than ${LIMITS.markdownBytes / 1_000_000} MB\nAsk Legan to fix report.md, or make the change yourself. The file is attached.`, 1]])
+  const other = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'edited', agent: 'claude', message: 'Write a memo', issueId: 'work', documentId: 'plan' })
+  const spec = await s.runner.claim()
+  assert.equal((await s.save(s.browser, 'plan', { requestId: 'edits', baseRev: (await s.doc(s.accountId, 'plan')).rev, body: [{ id: 'b1', type: 'p', text: 'Chale' }] })).status, 'saved')
+  await s.runner.finish(spec, { 'report.md': '# Memo\n\nLate.\n' })
+  assert.match(String((await said(other.id))[0]?.[0]), /^“Plan” was edited while Legan worked, so Legan’s version was not applied and nothing was overwritten\./)
 })
