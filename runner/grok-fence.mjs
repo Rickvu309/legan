@@ -4,6 +4,7 @@ export const fenceProblem = place => PLAIN.test(place) ? null
   : `Legan can keep Grok Build inside a folder only if the path has letters, digits, spaces, dots, dashes and underscores. This one has something else: ${place}. Rename the folder, set LEGAN_HOME to another one if it is Legan’s own, or choose another agent.`
 
 const within = (place, other) => place !== other && place.startsWith(`${other}/`)
+const NO_NAME_YET = /\/\.{0,2}$/
 const LAST = 0x10ffff
 const ONLY_A_COMMA = '[!\u0001-+.-\u{10ffff}-]'
 
@@ -28,7 +29,7 @@ function outsideOf(places) {
   const unseenBySearch = `/${places[0].split('/')[1]}/..`
   return [...next].flatMap(([start, letters]) => [
     ...otherThan(letters).flatMap(other => [start + other, `${start}${other}/**`]),
-    ...(start.endsWith('/') || letters.has('/') ? [] : [start, `${start}/**`]),
+    ...(NO_NAME_YET.test(start) || letters.has('/') ? [] : [start, `${start}/**`]),
   ]).map(path => unseenBySearch + path)
 }
 
