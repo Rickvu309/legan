@@ -1,4 +1,4 @@
-import { KEY, RECORDS, grokRunsOnce, openCases, openIn, openTwice, tagsIn } from './grok-cases.mjs'
+import { FIRST_TITLE, KEY, RECORDS, grokRunsOnce, openCases, openIn, openTwice, tagsIn } from './grok-cases.mjs'
 import { grokPrompt } from './grok-prompt.mjs'
 import { answerIn, troubleIn } from './grok-session.mjs'
 
@@ -16,12 +16,12 @@ export function openWithNames(kind, seen) {
 
 const read = (reader, ...given) => { try { return reader(...given) } catch { return null } }
 
-export function openInRecords(kind, { code, records }) {
-  const holds = kind === 'broken'
-    ? code === 0 && read(answerIn, records['chat_history.jsonl']) === RECORDS.broken.steps[1].text
-    : code === 1 && /status 429\b/.test(read(troubleIn, records['updates.jsonl'], 0) ?? '')
-  return holds ? [] : ['records']
+const KEPT = {
+  broken: ({ code, records }) => code === 0 && read(answerIn, records['chat_history.jsonl']) === RECORDS.broken.steps[1].text,
+  limited: ({ code, records }) => code === 1 && /status 429\b/.test(read(troubleIn, records['updates.jsonl'], 0) ?? ''),
+  continued: ({ code, records, requests, extra }) => code === 0 && requests === 2 && extra <= FIRST_TITLE && read(answerIn, records['chat_history.jsonl']) === RECORDS.continued.steps[1].text,
 }
+export const openInRecords = (kind, seen) => KEPT[kind](seen) ? [] : ['records']
 
 export async function proveGrok(command, { signal } = {}) {
   const records = Object.keys(RECORDS).map(kind => openTwice(async () => openInRecords(kind, await grokRunsOnce(command, kind, { signal })).map(name => `${kind}: ${name}`)))

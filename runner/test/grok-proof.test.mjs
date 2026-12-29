@@ -29,6 +29,9 @@ test('what Grok Build keeps of a run has to be in the form that Legan reads', ()
   const whole = { type: 'assistant', content: 'The whole answer.' }
   assert.deepEqual(openInRecords('broken', { code: 0, records: history(whole) }), [])
   for (const records of [history(), history({ ...whole, content: 'Half an The whole answer.' }), history({ ...whole, content: [{ text: 'The whole answer.' }] }), { 'chat_history.jsonl': lines(whole) }, { 'chat_history.jsonl': '{' }]) assert.deepEqual(openInRecords('broken', { code: 0, records }), ['records'])
+  const continued = { code: 0, requests: 2, extra: 1, records: history({ ...whole, content: 'The second answer.' }) }
+  assert.deepEqual(openInRecords('continued', continued), [])
+  for (const change of [{ extra: 2 }, { requests: 3 }, { code: 1 }, { records: history(whole) }]) assert.deepEqual(openInRecords('continued', { ...continued, ...change }), ['records'])
   assert.deepEqual(openInRecords('limited', { code: 1, records: updates('API error (status 429 Too Many Requests): Slow down please') }), [])
   for (const records of [updates('Slow down please'), { 'updates.jsonl': '' }]) assert.deepEqual(openInRecords('limited', { code: 1, records }), ['records'])
 })
