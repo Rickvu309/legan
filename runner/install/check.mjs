@@ -466,8 +466,10 @@ async function main() {
           assert.equal(pid(), before, 'the same runner process found it')
         })
         if (folder === 'grok-alone') {
-          assert.deepEqual(grokOnPath(pid()), [], 'no folder on the PATH of the service has a grok')
-          await step(`${where}: a document goes through to its end`, () => grokWorks({ backend, machineId, grok, folder, mode: 'work' }))
+          await step(`${where}: a document goes through to its end`, () => {
+            assert.deepEqual(grokOnPath(pid()), [], 'no folder on the PATH of the service has a grok')
+            return grokWorks({ backend, machineId, grok, folder, mode: 'work' })
+          })
           continue
         }
         await step(`${where}: the same after a restart of the service`, async () => {
