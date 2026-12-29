@@ -209,11 +209,12 @@ async function moveWorkspace(slug: string): Promise<Refusal | void> {
 function WorkspaceTimeZone() {
   const workspace = useStore(s => s.settings.workspace)
   const [zones] = useState(() => Intl.supportedValuesOf('timeZone'))
+  const chooses = useStore(s => may('region', 'change', s))
   const { description, ...picker } = workspaceZone(workspace, zones, setIn)
   return (
     <SettingsSection>
       <SettingsCard>
-        <SettingsRow label="Time zone" description={description} control={
+        <SettingsRow label="Time zone" description={description} control={!chooses ? picker.value.replaceAll('_', ' ') :
           <Pick {...picker} ariaLabel="Time zone" search searchPlaceholder="Search time zones" width={240} />
         } />
       </SettingsCard>
@@ -225,6 +226,7 @@ export function Workspace({ openDelete, local = available('localSettings') }: { 
   const ws = useStore(s => s.workspace)
   const w = useStore(s => s.settings.workspace)
   const names = useStore(s => may('workspace', 'change', s))
+  const chooses = useStore(s => may('region', 'change', s))
   const set = (k: keyof WorkspaceSettings, v: string) => setIn('workspace', { [k]: v })
 
   useEffect(() => { if (openDelete) { navigate('/settings/workspace', { replace: true }); openDeleteDialog() } }, [openDelete])
@@ -249,10 +251,10 @@ export function Workspace({ openDelete, local = available('localSettings') }: { 
       {local ? (
         <SettingsSection size="sm" title="Time & region">
           <SettingsCard>
-            <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly" control={
+            <SettingsRow label="First month of the fiscal year" description="Used when grouping projects and issues quarterly, half-yearly, and yearly" control={!chooses ? w.fiscalMonth :
               <Pick value={w.fiscalMonth} options={opts(MONTHS)} onChange={v => set('fiscalMonth', v)} ariaLabel="First month of the fiscal year" width={180} />
             } />
-            <SettingsRow label="Time zone" description="Default for due dates and reminders." control={
+            <SettingsRow label="Time zone" description="Default for due dates and reminders." control={!chooses ? w.timeZone :
               <Pick value={w.timeZone} options={opts(ZONES)} onChange={v => set('timeZone', v)} ariaLabel="Time zone" search searchPlaceholder="Search time zones" width={240} />
             } />
             <SettingsRow label="Region" description="Set when a workspace is created and cannot be changed." control={w.region} />
