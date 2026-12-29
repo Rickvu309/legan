@@ -116,6 +116,10 @@ test('line numbers, carets, step marks and hints are read in both themes, faded 
   const channels = hex => hex.slice(1).match(/../g).map(part => parseInt(part, 16))
   const over = (front, back, share) => '#' + channels(front).map((c, i) => Math.round(c * share + channels(back)[i] * (1 - share)).toString(16).padStart(2, '0')).join('')
   const marks = [
+    ['pages/issue/issue.css', '.ni-title.error::placeholder', ['--panel', '--raised'], 4.5],
+    ['pages/issue/issue.css', '.ev-delivery.is-not_sent', ['--panel', '--raised'], 4.5],
+    ['pages/issue/issue.css', '.ev-delivery.is-part, .ev-delivery.is-unknown', ['--panel', '--raised'], 4.5],
+    ['pages/org/org.css', '.operr', ['--panel', '--raised'], 4.5],
     ['design-system/components/data-display/CodeBlock/CodeBlock.css', '.cblock-num', ['--panel', '--raised'], 4.5],
     ['pages/workspace/home/HomePage.css', '.home-caret', ['--panel', '--raised'], 3],
     ['design-system/layout/WorkSession/WorkSession.css', '.wsess-caret-btn', ['--shell', '--panel'], 3],
