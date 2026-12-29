@@ -435,3 +435,46 @@ const askAtTopEdge = (width: number, height: number): Story => ({
 
 export const AskAtTopEdgeOnPhone: Story = askAtTopEdge(390, 664)
 export const AskAtTopEdgeWide: Story = askAtTopEdge(1280, 800)
+
+const LONG_CHART = 'pages--deck-chart-data-long-labels'
+const EIGHT_ROWS = 'pages--deck-table-fits-8'
+
+const deckIn = (id: string, width: number, height: number, title: string) => ({
+  render: () => <iframe title={title} src={`iframe.html?id=${id}&viewMode=story`} style={{ display: 'block', width, height, border: 0 }} />,
+})
+
+const notesReachable = (id: string, data: string, width: number, height: number): Story => ({
+  ...deckIn(id, width, height, `Speaker notes under ${data} at ${width} by ${height}`),
+  name: `Speaker notes under ${data} can be reached with a finger in a ${width} by ${height} window`,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, id, found => !!found.querySelector('.dk-data'))
+    await doc.fonts.ready
+    const notes = doc.querySelector('.dk-notes')!
+    const ancestors = (function* () { for (let at = notes.parentElement; at; at = at.parentElement) yield at })()
+    const box = [...ancestors].find(at => at.scrollHeight > at.clientHeight + 1 && win.getComputedStyle(at).overflowY !== 'visible')
+    if (box && /auto|scroll/.test(win.getComputedStyle(box).overflowY)) box.scrollTop = box.scrollHeight
+    await waitFor(() => {
+      const cut = Math.round(notes.getBoundingClientRect().bottom - doc.querySelector('.dk-doc-body')!.getBoundingClientRect().bottom)
+      const holding = ['.dk-canvas-wrap', '.dk-data'].filter(part => win.getComputedStyle(doc.querySelector(part)!).overscrollBehaviorY === 'contain')
+      const faults = [...(cut > 1 ? [`${cut}px of the speaker notes stay below the screen`] : []), ...holding.map(part => `${part} keeps the scroll of a finger to itself`)]
+      expect(faults.join(', '), 'what stops the finger').toBe('')
+    })
+  },
+})
+
+export const NotesUnderChartOnPhone: Story = notesReachable(LONG_CHART, 'chart data', 390, 664)
+export const NotesUnderChartSideways: Story = notesReachable(LONG_CHART, 'chart data', 844, 390)
+export const NotesUnderTableOnPhone: Story = notesReachable(EIGHT_ROWS, 'a table', 390, 664)
+
+export const NotesUnderChartWide: Story = {
+  ...deckIn(LONG_CHART, 1440, 900, 'Speaker notes under chart data on a wide screen'),
+  name: 'A slide, its chart data and the speaker notes fill a wide screen without scrolling',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LONG_CHART, found => !!found.querySelector('.dk-data'))
+    await doc.fonts.ready
+    const stage = doc.querySelector('.dk-stage')!
+    await waitFor(() => expect(stage.scrollHeight, 'nothing is left to scroll to').toBeLessThanOrEqual(stage.clientHeight + 1))
+    const end = doc.querySelector('.dk-doc-body')!.getBoundingClientRect().bottom
+    await expect(Math.abs(doc.querySelector('.dk-notes')!.getBoundingClientRect().bottom - end), 'the notes end at the bottom of the page').toBeLessThanOrEqual(1)
+  },
+}
