@@ -57,6 +57,33 @@ test('a press starts one try on that computer, and its result is kept for the co
   assert.deepEqual([again.id, again.state, again.commit, again.checks], [tried?.id, 'running', null, []])
 })
 
+test('a finished try keeps the branch and commit that were checked, whatever the default branch is later', async () => {
+  const t = await setup()
+  const naming = (defaultBranch: string) => t.desk.claim([], { ...RUNNER, repos: [{ key: REPO, name: 'client-portal', defaultBranch, host: 'github', checks: [{ name: 'Tests', command: 'npm test' }] }] })
+  await t.ask('t1')
+  await t.desk.report(await t.claimed(), done({ branch: 'nhánh/chính' }))
+  for (const later of ['nhánh/chính', 'next']) {
+    await naming(later)
+    const { state, branch, commit } = await t.only()
+    assert.deepEqual([state, branch, commit], ['done', 'nhánh/chính', COMMIT])
+  }
+  await t.ask('t2')
+  const again = await t.only()
+  assert.deepEqual([again.state, again.commit, 'branch' in again], ['running', null, false])
+  await t.desk.report(await t.claimed(), done())
+  assert.deepEqual([(await t.only()).state, 'branch' in await t.only()], ['done', false])
+})
+
+test('a result whose branch is missing or can not be shown counts without it', async () => {
+  const t = await setup()
+  for (const [i, branch] of [undefined, null, 7, '', ' ', 'two words', 'two\nlines', 'left\u202eright', 'x'.repeat(301)].entries()) {
+    await t.ask(`t${i}`)
+    await t.desk.report(await t.claimed(), done({ branch }))
+    const tried = await t.only()
+    assert.deepEqual([tried.state, tried.commit, tried.checks, 'branch' in tried], ['done', COMMIT, [passed, failed], false], JSON.stringify(branch))
+  }
+})
+
 test('a try is a run that can be stopped', async () => {
   const t = await setup()
   const kept = async (collection: string) => (await t.records.snapshot(t.person.accountId)).records.filter(r => r.collection === collection && r.data)

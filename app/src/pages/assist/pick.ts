@@ -2,12 +2,30 @@ import type { AgentId, SourcePick } from '../../../../shared/index.ts'
 import { isAddress, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, agentOf, knowsAgent, modelsOf } from '../../lib/agent/computer.ts'
 
-export type Touched = { agent: AgentId; model: string | null; machine?: string | null | undefined }
+export type ByHand = { chosen?: true }
+
+export type Touched = { agent: AgentId; model: string | null; machine?: string | null | undefined } & ByHand
+
+export const byHand = (agent: AgentId): ByHand => (AGENTS[agent].byChoice ? { chosen: true } : {})
+
+export const NEW_WORK = 'new_work'
+
+const clicks = new Map<string, AgentId>()
+
+export function pickedHere(place: string, agent: AgentId): void {
+  clicks.set(place, agent)
+}
+
+export function pickUsed(place: string): void {
+  clicks.delete(place)
+}
+
+export const byHandAt = (place: string, agent: AgentId): ByHand => (clicks.get(place) === agent ? byHand(agent) : {})
 
 type Ran = { agent?: AgentId | undefined; asked: string | null; source: string | null }
 
 export const startPick = (touched: Touched | null | undefined): SourcePick | null => touched
-  ? { agent: touched.agent, model: touched.model, ...(touched.machine && { machine: touched.machine }) }
+  ? { agent: touched.agent, model: touched.model, ...(touched.machine && { machine: touched.machine }), ...(touched.chosen && { chosen: true }) }
   : null
 
 export function followUpPick(ran: Ran | null, sessionModel: string | null | undefined, touched: Touched | null = null): SourcePick | null {
@@ -32,9 +50,10 @@ type Chosen = { agent: AgentId; model: string | null }
 export const chosenIn = ({ agent, pick }: Pick<Sendable, 'agent' | 'pick'>): Chosen => ({ agent, model: pick?.model ?? null })
 
 export function sentTo<Input extends Sendable>(input: Input, source: string, to: Pick<Account, 'agent' | 'computer' | 'ownModel'> | undefined, models: { usual: Partial<Record<string, string>>; before: readonly Chosen[] }, requestId: string): Input {
-  if (input.pick?.source === source) return input
   const agent = to?.agent ?? input.agent
+  const mark = byHand(agent)
+  if (input.pick?.source === source && input.pick.chosen === mark.chosen) return input
   const chosen = [...models.before, chosenIn(input)].findLast(one => one.agent === agent && one.model)
   const model = to?.ownModel ? null : chosen?.model ?? (Object.hasOwn(models.usual, agent) ? models.usual[agent] : null) ?? null
-  return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, ...(model && { model }) } }
+  return { ...input, requestId, agent, model, machineId: to?.computer?.id ?? input.machineId, pick: { source, ...(model && { model }), ...mark } }
 }

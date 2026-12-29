@@ -897,6 +897,17 @@ test('a poll keeps the repositories, whether commands can run, and the proxy, an
   assert.deepEqual(await details({}), [null, null, null])
 })
 
+test('a computer shows the default branch of its latest report, and none when the report names none', async () => {
+  const { handle, pair, poll, platform } = await setup()
+  setPollHold(platform, 0)
+  const account = newId('acct')
+  const { token, machineId } = await pair(account)
+  for (const defaultBranch of ['main', 'trunk', null]) {
+    assert.equal((await poll(token, { agents: [], running: [], repos: [{ ...REPO, defaultBranch }] })).status, 200)
+    assert.deepEqual((await handle.get(account, machineId))?.repos, [{ ...REPO, defaultBranch }])
+  }
+})
+
 test('a repository or proxy Legan cannot read is left out, and never costs the computer its link', async () => {
   const { handle, pair, poll, platform } = await setup()
   setPollHold(platform, 0)
