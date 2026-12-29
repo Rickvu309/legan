@@ -15,9 +15,9 @@ function changeOnItsWay(id: string) {
 }
 
 async function leftOut(id: string): Promise<LeftOut | null> {
-  await settleOpenEdits(id)
-  const slides = leftOpen(id)
-  if (slides) return { slides }
+  await settleOpenEdits(id, WAIT)
+  const left = leftOpen(id)
+  if (left) return left
   const client = remote()
   try {
     const answer = await flushDocument(id) ?? (client?.held('documents', id) ? await saveDocument(id, { newVersion: true }) : null)
@@ -27,7 +27,7 @@ async function leftOut(id: string): Promise<LeftOut | null> {
   }
   await Promise.race([client?.idle(), new Promise(resolve => setTimeout(resolve, WAIT))])
   const remaining = leftOpen(id)
-  if (remaining) return { slides: remaining }
+  if (remaining) return remaining
   return client?.held('documents', id) || changeOnItsWay(id) ? {} : null
 }
 

@@ -20,9 +20,11 @@ export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again
   return { message: `Could not download this ${noun}. Try again.` }
 }
 
-export type LeftOut = { slides?: number[]; version?: number | undefined }
+export type LeftOut = { picture?: 'uploading' | 'failed'; slides?: number[]; version?: number | undefined }
 
-function whatIsLeft({ slides = [], version }: LeftOut) {
+function whatIsLeft({ picture, slides = [], version }: LeftOut) {
+  if (picture === 'failed') return 'A picture couldn’t be added. Remove it or add it again.'
+  if (picture === 'uploading') return 'A picture is still being added.'
   if (version) return `Your changes are kept as version ${version}.`
   if (!slides.length) return 'Your changes aren’t saved.'
   return slides.length === 1 ? `Slide ${slides[0]} isn’t saved.` : `Slides ${new Intl.ListFormat('en').format(slides.map(String))} aren’t saved.`

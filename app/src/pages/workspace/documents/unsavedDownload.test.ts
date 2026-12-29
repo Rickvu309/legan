@@ -266,3 +266,46 @@ test('a title refused while Download waits stops the file until the title is cor
   await downloadDocument('d')
   assert.deepEqual(asked, ['export'])
 })
+
+const FAILED_PICTURE = line('Not downloaded. A picture couldn’t be added. Remove it or add it again.')
+const WAITING_PICTURE = line('Not downloaded. A picture is still being added.')
+
+for (const state of ['uploading', 'failed']) {
+  test(`a picture that is still ${state} stops the download until it is removed`, async t => {
+    const { asked, filed } = await signedIn(t, { body: [] })
+    const release = holdEdits({ id: () => 'd', flush() {}, picture: state === 'failed' ? null : new Promise<void>(() => {}) })
+    t.after(release)
+    await downloadDocument('d', { format: 'pdf' })
+    assert.deepEqual([asked, await filed(), said()], [[], [], [state === 'failed' ? FAILED_PICTURE : WAITING_PICTURE]])
+    release()
+    await downloadDocument('d')
+    assert.deepEqual(asked, ['export'])
+  })
+}
+
+test('Download reports a failed picture even when another picture is still uploading', async t => {
+  const { asked, filed } = await signedIn(t, { body: [] })
+  t.after(holdEdits({ id: () => 'd', flush() {}, picture: new Promise<void>(() => {}) }))
+  t.after(holdEdits({ id: () => 'd', flush() {}, picture: null }))
+  await downloadDocument('d')
+  assert.deepEqual([asked, await filed(), said()], [[], [], [FAILED_PICTURE]])
+})
+
+test('Download waits for a picture and saves it in the file', async t => {
+  const { asked, filed } = await signedIn(t, { body: [] })
+  const { promise, resolve } = Promise.withResolvers<void>()
+  const release = holdEdits({ id: () => 'd', flush() {}, picture: promise })
+  t.after(release)
+  let arrived = false
+  t.after(holdEdits({ id: () => 'd', flush() {
+    if (arrived) patch('documents', 'd', { body: [{ id: 'p', type: 'picture', file: 'harbour', width: 100, height: 100, alt: '' }] })
+  } }))
+  const pending = downloadDocument('d')
+  await new Promise(done => setTimeout(done, 10))
+  arrived = true
+  release()
+  resolve()
+  await pending
+  assert.deepEqual([asked, notices], [['save', 'export'], []])
+  assert.match((await filed()).join(), /harbour/)
+})

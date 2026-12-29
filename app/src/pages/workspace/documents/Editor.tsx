@@ -29,7 +29,8 @@ import { PictureFigure, type PictureHandlers } from './PictureBlock.tsx'
 import { ReportChart } from './ReportChart.tsx'
 import { documentLanguage, type DocumentLanguage } from './documentLanguage.ts'
 import { looksLikePicture } from './pictureFile.ts'
-import { filled, isLocal, isUnkept, pictureWords, sentOf, withWaiting } from './pictures.ts'
+import { filled, isLocal, isUnkept, isWaiting, pictureWords, sentOf, withWaiting } from './pictures.ts'
+import { holdEdits } from './openEdits.ts'
 import { usePictureUploads } from './pictureUploads.ts'
 import './editorIcons.ts'
 import './Editor.css'
@@ -356,6 +357,7 @@ function LinkField({ at, onApply, onClose }: LinkFieldProps) {
 }
 
 type Props = {
+  documentId?: RefObject<string | null | undefined>
   initial: Block[]
   incoming?: Block[] | undefined
   pressed?: RefObject<boolean> | undefined
@@ -372,7 +374,7 @@ type Props = {
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
+export function Editor({ documentId, initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -396,6 +398,14 @@ export function Editor({ initial, incoming, pressed, onChange, onAskLegan, onAsk
   const pictures = usePictureUploads(() => latest.current.arrived())
   const unkept = isUnkept(blocks, pictures.uploads)
   useEffect(() => (unkept ? askBeforeClosing(() => true) : undefined), [unkept])
+  const missing = blocks.filter(isWaiting)
+  const picture = !missing.length ? null : missing.some(block => pictures.uploads[block.id]?.state === 'failed') ? 'failed' : 'uploading'
+  useLayoutEffect(() => {
+    if (!documentId || !picture) return undefined
+    const { promise, resolve } = Promise.withResolvers<void>()
+    const release = holdEdits({ id: () => documentId.current, flush() {}, picture: picture === 'failed' ? null : promise })
+    return () => { release(); resolve() }
+  }, [documentId, picture])
   const show = (wanted: EdBlock[]) => { const next = filled(wanted, pictures.stored); setBlocks(next); onChange?.(sentOf(next) as Block[]) }
   const commit = (next: EdBlock[], separate = false, from = blocks, composition: number | null = null) => {
     history.note(from, next, separate, composition)
