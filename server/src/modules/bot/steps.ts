@@ -19,7 +19,7 @@ const MOST_DOCUMENTS = 3
 const MOST_DOCUMENT_CHARS = 160_000
 const PAGE_OWNER = 'mv'
 const DAY_MS = 24 * 60 * 60_000
-const SHORT_ANSWER = 'The person’s short answer is about the message it replies to, and nothing there waits for a yes or a no. Nothing starts. End your answer by asking the person to write the whole request in one sentence.'
+const SHORT_ANSWER = 'The person’s short answer is about the message it replies to, and nothing there waits for a yes or a no. Nothing starts. End your answer by asking the person to write the whole request in one sentence: what to do, and the issue or document if there is one.'
 const ASK_NOTHING = 'If your answer ends with a question, nothing starts. So ask nothing more in this answer.'
 const ENDED = new Set(['canceled', 'duplicate'])
 
@@ -389,7 +389,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     }
     if (blocked && !started) await voice.say(tx, accountId, {
       key: `turn:${place.turnId}:refused`, channel: place.channel, belongsTo: place.belongsTo, ownOnly: true,
-      text: 'I haven’t started anything yet. Please write the whole request in one sentence.',
+      text: 'I haven’t started anything yet. Please write the whole request in one sentence. Say what to do, and name the issue or document if there is one.',
     })
   }
 

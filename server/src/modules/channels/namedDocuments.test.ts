@@ -83,7 +83,7 @@ for (const mail of [false, true]) {
     const yes = await c.request('Yes, do exactly that.')
     if (mail) {
       assert.match(await yes.useStep(SHOP), /^REFUSED: The person’s short answer/)
-      await yes.done('LEGAN_ASKS: Please write the whole request in one sentence?')
+      await yes.done('LEGAN_ASKS: Could you write the whole request in one sentence? Say what to do, and name the issue or document if there is one.')
       await c.settle()
       assert.equal((await c.work()).length, 0)
       c.platform.clock.advance(2000)
@@ -913,7 +913,7 @@ for (const source of ['document', 'result', 'title', 'recalled document', 'recal
       const yes = await c.request('Yes, do exactly that.')
       if (ask) {
         assert.match(await yes.useStep(SHOP), /^REFUSED: The person’s short answer/)
-        await yes.done('LEGAN_ASKS: Please write the whole request in one sentence?')
+        await yes.done('LEGAN_ASKS: Could you write the whole request in one sentence? Say what to do, and name the issue or document if there is one.')
         assert.match((await c.settle()).join(' '), /whole request/)
         assert.equal((await c.work()).length, 0)
         c.platform.clock.advance(2000)

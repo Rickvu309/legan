@@ -1233,7 +1233,7 @@ test('a newer question from work leaves the proposal above a yes that still take
   assert.doesNotMatch(nowOf(turn.run.prompt), /The history|Is that fine/)
 })
 
-const WHOLE = 'I haven’t started anything yet. Please write the whole request in one sentence.'
+const WHOLE = 'I haven’t started anything yet. Please write the whole request in one sentence. Say what to do, and name the issue or document if there is one.'
 
 for (const choice of ['both messages', 'the yes alone', 'both messages in an item', 'the yes beside a forward']) test(`a bare yes to a proposal kept back starts nothing with ${choice}`, async t => {
   const c = await proposing(t)
@@ -1265,7 +1265,7 @@ for (const answer of ['In my document Shop rules, take out Rule 3 and leave the 
   await first.use('read_work', { id: 'ISS-1' })
   await first.reply('LEGAN_ASKS: Shall I cut Rule 2?')
   const short = await c.turn(before)
-  assert.match(await short.start(), /asking the person to write the whole request in one sentence\./)
+  assert.match(await short.start(), before === 'Yes, do exactly that.' ? /asking the person to write the whole request in one sentence: what to do, and the issue or document if there is one\./ : /asking the person to write the whole request in one sentence\./)
   await short.reply('LEGAN_ASKS: What is the whole request?')
   assert.deepEqual(c.taken, [])
   const whole = await c.turn(answer)
@@ -1366,7 +1366,7 @@ for (const old of [true, false]) test(`a question ${old ? 'from an answer still 
   const reply = await yes.start()
   if (old) {
     assert.match(reply, SHORT)
-    await yes.reply('LEGAN_ASKS: Please write the whole request in one sentence?')
+    await yes.reply('LEGAN_ASKS: Could you write the whole request in one sentence? Say what to do, and name the issue or document if there is one.')
     assert.deepEqual(c.taken, [])
   } else {
     assert.match(reply, /goes with it/)
