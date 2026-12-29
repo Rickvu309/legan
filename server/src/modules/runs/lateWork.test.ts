@@ -35,6 +35,7 @@ const PLACES = {
   'the same computer and conversation': { begins: 'A', next: 'A', resumes: true },
   'the same computer in a new conversation': { begins: null, next: 'A', resumes: false },
   'another computer in a new conversation': { begins: 'A', next: 'B', resumes: false },
+  'another computer in its own earlier conversation': { begins: 'B', next: 'B', resumes: true },
 } as const
 
 async function silent(place: keyof typeof PLACES) {

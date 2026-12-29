@@ -2436,12 +2436,13 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function stoppedWords(tx: Tx, row: RunRow): Promise<PromptMessage[]> {
-    const { rows } = await tx.query<Attempt>(
-      `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${BEGAN} as began from runs_runs
+    const { rows } = await tx.query<Attempt & { elsewhere: boolean }>(
+      `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${BEGAN} as began,
+         state = 'lost' and agent_session_id is null and coalesce(late->>'session', resume_session_id) is distinct from $4 as elsewhere from runs_runs
        where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n`,
-      [row.account_id, row.session_id, row.repeats ?? row.id],
+      [row.account_id, row.session_id, row.repeats ?? row.id, row.resume_session_id],
     )
-    const stopped = rows.slice(rows.findLastIndex(run => run.began) + 1)
+    const stopped = rows.slice(rows.findLastIndex(run => run.began && !run.elsewhere) + 1)
     if (!stopped.length) return []
     const deleted = await deletedBefore(tx, row.account_id, stopped)
     const keep = new Set<string>(stopped.filter(run => !deleted.has(run.id)).map(run => run.id))
