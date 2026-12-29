@@ -91,7 +91,7 @@
   .fb-preview-list li { flex-wrap: wrap; row-gap: var(--space-0-5); }
   .fb-preview-list .fb-preview-text { flex-basis: 75%; }
   .fb-preview-from { max-width: 100%; }
-  .fb-preview-list li > :has(> .fb-preview-text) + * { margin-inline-start: calc(var(--space-5) + var(--space-2)); }
+  .fb-preview-list li > :nth-child(3) { margin-inline-start: calc(var(--space-5) + var(--space-2)); }
 }
 
 .fb-more { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: var(--space-4) calc(-1 * var(--space-2)) 0; }
