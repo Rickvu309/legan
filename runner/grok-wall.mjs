@@ -1,8 +1,8 @@
-import { accessSync, constants, existsSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, statSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { openGrokDoor } from './grok-door.mjs'
-import { grokHomes, holds, landing } from './reach.mjs'
+import { everyBuildReads, grokHomes, holds, landing, real } from './reach.mjs'
 import * as sandbox from './sandbox.mjs'
 
 const SHOWN_ON_MAC = false
@@ -17,6 +17,10 @@ const problem = (error, reason) => Object.assign(new Error(error), { reason })
 const PLACES = ['HOME', 'TMPDIR', 'GROK_HOME', 'GROK_AUTH_PATH']
 const isProgram = path => { try { accessSync(path, constants.X_OK); return statSync(path).isFile() } catch { return false } }
 const whole = (file, path = process.env.PATH ?? '') => file.includes('/') ? [resolve(file)].find(isProgram) ?? null : path.split(delimiter).filter(Boolean).map(folder => join(folder, file)).find(isProgram) ?? null
+
+const COMPANY = '/etc/grok'
+const entries = folder => { try { return readdirSync(folder).map(name => join(folder, name)) } catch { return [] } }
+const outOfReach = folder => [folder, ...entries(folder)].map(landing).some(path => !everyBuildReads(real(path) ?? path))
 
 export const CHECK_FOLDER = 'legan-proof-'
 
@@ -36,9 +40,10 @@ const inner = (port, name) => `(trap '' INT; exec socat TCP-LISTEN:${port},bind=
 n=0; until socat -u OPEN:/dev/null TCP:127.0.0.1:${port} 2>/dev/null; do n=$((n+1)); [ $n -lt ${TRIES} ] || exit 1; sleep 0.02; done
 `
 
-export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, onAsked, reach }, { contained = sandbox.contained, state } = {}) {
+export async function openGrokWall({ file, args, env, folder, reads = [], home, temp, ports: own = [], standIn, onSignInEnded, onAsked, reach }, { contained = sandbox.contained, state, company = COMPANY } = {}) {
   const missing = await grokWallProblem(state)
   if (missing) throw problem(missing.error, missing.reason)
+  if (outOfReach(company)) throw problem('The settings that a company made for Grok Build on this computer lead to a place that Legan keeps closed to it, so Legan didn’t start it. Choose another agent, or ask whoever looks after this computer.', 'sandbox_unavailable')
   if (standIn !== undefined && (own.length || !env.GROK_AUTH_PATH || !madeUp(env.GROK_AUTH_PATH))) throw new Error('A stand-in is only for a check with a made-up sign-in in a temporary home.')
   const ports = standIn === undefined ? own : [standIn]
   const program = whole(file)
