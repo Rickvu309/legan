@@ -18,6 +18,7 @@ export const COMMANDS: ReadonlyArray<{ command: string; description: string }> =
   { command: 'now', description: 'See what is going on' },
   { command: 'stop', description: 'Stop what you started here' },
   { command: 'pause', description: 'Stop notices for a while' },
+  { command: 'help', description: 'See what you can write and send' },
 ]
 
 export type TelegramBot = {

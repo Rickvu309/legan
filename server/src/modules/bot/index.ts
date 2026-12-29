@@ -130,7 +130,7 @@ export const bot: Module<BotHandle> = {
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
     const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
-    const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
+    const commands = createCommands({ ...outside, records, turns, isOn, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     const readyToTalk = async (accountId: AccountId, tx?: Tx) => {
       const choice = await chatTurns.choice(accountId, tx)

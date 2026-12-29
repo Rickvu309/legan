@@ -412,6 +412,14 @@ for (const isAsked of [false, true]) test(`“Stop it” in the app ${isAsked ? 
   if (isAsked) assert.match((await c.turn()).run.prompt, /Stop it/)
 })
 
+test('/help in the app is answered with what to write and starts no work', async t => {
+  const c = await talking(t)
+  assert.equal(await c.send('/help'), 201)
+  await c.settle()
+  assert.match((await c.history()).at(-1)?.text ?? '', /^Ask me a question, or write what you need.*\n\n\/new and your request/)
+  assert.deepEqual(await c.s.records.list(c.accountId, 'issues'), [])
+})
+
 const ASKED = 'Look at the memo. Say what you would cut and ask me'
 const AGREED = 'Yes, do exactly that.'
 

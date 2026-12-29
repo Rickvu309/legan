@@ -58,6 +58,7 @@ test('connecting checks the token with getMe, points its webhook at a private ad
     { command: 'now', description: 'See what is going on' },
     { command: 'stop', description: 'Stop what you started here' },
     { command: 'pause', description: 'Stop notices for a while' },
+    { command: 'help', description: 'See what you can write and send' },
   ])
   const set = s.telegramCalls[1]?.body ?? {}
   assert.match(String(set['url']), new RegExp(`^${TEST_SITE_ORIGIN.replaceAll('.', '\\.')}/api/channels/telegram/hook/[A-Za-z0-9_-]{32}$`))
