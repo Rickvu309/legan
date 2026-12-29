@@ -161,7 +161,7 @@ for (const [what, messages, pdf] of [
 ] as ReadonlyArray<[string, Array<Record<string, unknown>>, boolean]>) {
   test(`on Telegram, ${what} ${pdf ? 'brings the PDF after the Word file' : 'brings the Word file alone'}`, async t => {
     const s = await setup(t)
-    const accountId = account()
+    const { accountId } = await signIn(s, 'an@khachhang.vn')
     await onTelegram(s, accountId)
     const computer = await runner(s, accountId)
     await computer.claim()
@@ -184,7 +184,7 @@ for (const [what, messages, pdf] of [
 test('on Telegram, a PDF that cannot be made is told in the message, and the Word file follows alone', async t => {
   drawing(t, format => (format === 'pdf' ? new HttpError(422, 'document_too_slow', 'internal words') : null))
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
   await onTelegram(s, accountId)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -236,7 +236,7 @@ test('by mail and on Telegram the work is told that Legan makes the PDF, and one
   assert.deepEqual(mailed(asked.s), [{ text: `Đã rà soát.\n\nAttached: ${WORD}, ${PDF}.`, files: [WORD, PDF] }])
 
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
   await onTelegram(s, accountId)
   const computer = await runner(s, accountId)
   await computer.claim()
