@@ -16,6 +16,7 @@ const PROGRAM = { id: 'grok', name: 'Grok Build', version: '1.0.121' }
 const PLAN = { agent: 'grok', method: 'grok.com', plan: null, label: null, fingerprint: null, mark: null, address: null, expiresAt: null }
 const KEY = { ...PLAN, method: 'api_key' }
 const ONE = { ...PLAN, fingerprint: 'a'.repeat(64) }
+const KEY_TEXT = 'Legan uses Grok Build with a grok.com account, not with an API key yet.'
 const OTHER = { ...PLAN, fingerprint: 'b'.repeat(64) }
 
 const facts = (agent: 'claude' | 'codex' | 'grok', fingerprint: string | null) => ({ agent, method: AGENTS[agent].planSignIn.method, fingerprint, mark: null, address: null })
@@ -58,7 +59,8 @@ async function connected(t: TestContext) {
   const connect = async (account: typeof PLAN | typeof ONE) => {
     const record = (await records.snapshot(accountId)).records.find(({ collection }) => collection === 'agentAccounts')
     const res = await app.request(`/api/machines/${machineId}/accounts`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ agent: 'grok', method: account.method, label: record?.data?.['label'], person: record?.data?.['person'] ?? null }) })
-    return { status: res.status, code: res.status === 200 ? null : ((await res.json()) as { error: { code: string } }).error.code }
+    const { error } = (await res.json()) as { error?: { code: string; message: string } }
+    return { status: res.status, code: error?.code ?? null, text: error?.message ?? null }
   }
   const signIn = async () => (await computers.signIns(platform.db, accountId))[0]
   const place = async () => sourceFacts(await computers.list(accountId), await computers.signIns(platform.db, accountId)).places[0]
@@ -71,12 +73,22 @@ async function connected(t: TestContext) {
     assert.equal(opened.status, 200)
     return issued.proxy.grant
   }
-  const redeem = async (grant: string, more: object) => {
-    const res = await send('grants/redeem', { grant, session: randomUUID(), address: null, ...more }, token)
+  const redeem = async (grant: string, more: object, session: string = randomUUID()) => {
+    const res = await send('grants/redeem', { grant, session, address: null, ...more }, token)
     const body = (await res.json()) as { agent?: string; error?: { code: string; message: string } }
     return { status: res.status, agent: body.agent, code: body.error?.code, text: body.error?.message }
   }
-  return { poll, shown, connect, signIn, place, issue, granted, redeem, computers, accountId }
+  const building = async () => {
+    const session = randomUUID()
+    assert.equal((await redeem(await granted(), signedIn(ONE.fingerprint), session)).status, 200)
+    return async () => {
+      const res = await send('grants/beat', { session }, token)
+      return res.status === 200 ? 'goes on' : ((await res.json()) as { error: { code: string } }).error.code
+    }
+  }
+  const disconnect = async () => assert.equal((await app.request(`/api/machines/${machineId}/accounts/${await id()}`, { method: 'DELETE', headers })).status, 204)
+  const connectedAt = async () => (await records.snapshot(accountId)).records.find(({ collection }) => collection === 'agentAccounts')?.data?.['connectedAt']
+  return { poll, shown, connect, connectedAt, disconnect, signIn, place, issue, granted, redeem, building, computers, accountId }
 }
 
 test('a Grok Build sign-in without a fingerprint starts no work: it is not connected, has no ready place and gets no grant', async t => {
@@ -84,10 +96,11 @@ test('a Grok Build sign-in without a fingerprint starts no work: it is not conne
   for (const unclear of [PLAN, KEY]) {
     await s.poll([unclear])
     assert.deepEqual((await s.shown()).map(one => [one.method, one.state]), [[unclear.method, 'unknown']])
-    assert.deepEqual(await s.connect(unclear), { status: 409, code: 'account_unnamed' })
+    const { status, code } = await s.connect(unclear)
+    assert.deepEqual([status, code], [409, 'account_unnamed'])
     assert.deepEqual([(await s.signIn())?.refusal, (await s.signIn())?.buildRefusal], ['account_unnamed', 'account_unnamed'])
     const place = await s.place()
-    assert.deepEqual([place?.state, place?.buildState, place?.unnamed], ['agent_not_ready', 'agent_not_ready', true])
+    assert.deepEqual([place?.state, place?.buildState, place?.unnamed], ['agent_not_ready', 'agent_not_ready', unclear === KEY ? 'key' : 'account'])
     const issued = await s.issue()
     assert.ok('reason' in issued)
     assert.equal(issued.reason, 'account_unnamed')
@@ -155,7 +168,6 @@ test('a build on the account’s own computer redeems its grant with the same Gr
   await s.poll([ONE])
   const grant = await s.granted()
   assert.deepEqual([(await s.redeem(grant, signedIn(null))).code, (await s.redeem(grant, signedIn(OTHER.fingerprint))).code], ['account_unnamed', 'account_changed'])
-  assert.equal((await s.redeem(grant, {})).code, 'account_unnamed')
   assert.deepEqual([(await s.redeem(grant, { signedIn: [], unasked: ['grok'] })).code, (await s.redeem(grant, { signedIn: [] })).code], ['account_unasked', 'account_signed_out'])
   const redeemed = await s.redeem(grant, signedIn(ONE.fingerprint))
   assert.deepEqual([redeemed.status, redeemed.agent], [200, 'grok'])
@@ -191,3 +203,80 @@ test('an unclear sign-in is refused for a build with a sentence about the accoun
   assert.equal(block?.reason, 'account_unnamed')
   assert.match(block?.text ?? '', /^Grok Build on Desk doesn’t say which account it uses/)
 })
+
+test('a computer that redeems without saying who is signed in is refused for Grok Build, and the grant isn’t used up', async t => {
+  const s = await connected(t)
+  await s.poll([ONE])
+  const grant = await s.granted()
+  const refused = await s.redeem(grant, {})
+  assert.deepEqual([refused.status, refused.code], [403, 'account_unnamed'])
+  assert.equal((await s.redeem(grant, signedIn(ONE.fingerprint))).status, 200)
+})
+
+for (const [what, reports] of [
+  ['an API key', [KEY]],
+  ['another account that then stops saying which one it is', [OTHER, PLAN]],
+] as const) {
+  test(`a running build ends when the sign-in changes to ${what}`, async t => {
+    const s = await connected(t)
+    await s.poll([ONE])
+    const beat = await s.building()
+    assert.equal(await beat(), 'goes on')
+    for (const report of reports) await s.poll([report])
+    assert.equal(await beat(), 'account_changed')
+  })
+}
+
+test('a running build ends when its account is disconnected, also while the sign-in doesn’t say which account it is', async t => {
+  const s = await connected(t)
+  await s.poll([ONE])
+  const beat = await s.building()
+  await s.poll([PLAN])
+  await s.disconnect()
+  await s.poll([PLAN])
+  assert.equal(await beat(), 'account_disconnected')
+})
+
+test('a running build goes on when its sign-in only stops saying which account it is, and no new build starts', async t => {
+  const s = await connected(t)
+  for (const report of [[PLAN], []]) {
+    await s.poll([ONE])
+    const beat = await s.building()
+    await s.poll(report)
+    assert.equal(await beat(), 'goes on', JSON.stringify(report))
+    const issued = await s.issue()
+    assert.equal('reason' in issued && issued.reason, 'account_unnamed')
+  }
+})
+
+test('a sign-in that says later which account it is connects once and asks nobody, also when it was known before', async t => {
+  const s = await connected(t)
+  await s.poll([PLAN])
+  await s.poll([ONE])
+  const [own, since] = [(await s.place())?.own, await s.connectedAt()]
+  assert.ok(own && since)
+  for (const [report, state] of [[ONE, 'ready'], [PLAN, 'unknown'], [PLAN, 'unknown'], [ONE, 'ready']] as const) {
+    await s.poll([report])
+    assert.deepEqual((await s.shown()).map(one => one.state), [state])
+    assert.deepEqual([(await s.place())?.own, await s.connectedAt()], [own, since])
+  }
+  assert.equal((await s.signIn())?.refusal, null)
+})
+
+for (const [when, reports] of [['from the start', [KEY]], ['after a grok.com account', [ONE, KEY]]] as const) {
+  test(`with an API key ${when}, the person reads that Legan needs a grok.com account`, async t => {
+    const s = await connected(t)
+    for (const report of reports) await s.poll([report])
+    assert.equal((await s.connect(KEY)).text, KEY_TEXT)
+    assert.equal((await s.place())?.unnamed, 'key')
+    const issued = await s.issue()
+    assert.ok('reason' in issued)
+    assert.deepEqual([issued.reason, issued.error], ['account_unnamed', KEY_TEXT])
+    const [computer] = await s.computers.list(s.accountId)
+    const [shown] = await s.shown()
+    assert.ok(computer && shown)
+    const account = { ...shown, id: 'account-1', machine: computer.id, connectedAt: null, checkedAt: null, expiresAt: null }
+    const { block } = workAvailability({ computer: { ...computer, repos: [] }, repository: null, account, accountComputer: computer })
+    assert.deepEqual([block?.reason, block?.text], ['account_unnamed', KEY_TEXT])
+  })
+}
