@@ -487,7 +487,7 @@ jobs:
         timeout-minutes: 2
         continue-on-error: true
         with: &site-options
-          fetch-depth: &site-fetch-depth ${{ matrix.part == 'stack' && 0 || 1 }}
+          fetch-depth: &site-fetch-depth ${{ matrix.part == 'stack' && '0' || '1' }}
       - *clean-checkout
       - id: retry
         continue-on-error: true
