@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, HubReport } from '../../../../shared/index.ts'
 import { AGENTS } from '../../platform/agents/agentList.ts'
+import type { RunView } from './index.ts'
 import { agentsStored, asGrok, beatWithGrok, buildWith, choosing, CLICKED, GROK, grokAccount, grokBench, outcomeOf, putIssue, saysPlainly, WITH_GROK } from './testing/grok.ts'
 import { account, MARK, SHARED, type Paired } from './testing/router.ts'
 
@@ -35,12 +36,13 @@ for (const router of [true, false]) {
     const desk = await s.computer('Desk')
     await beatWithGrok(s, desk)
     await putIssue(s, 'MKT-1', { outside: true })
-    const answer = await s.post('/api/runs', { sessionId: 'ses-new', issueId: 'MKT-1', message: 'Go on', ...choosing(router) })
-    const ended = answer.body.run && await s.run(answer.body.run.id)
+    const response = await s.request('POST', '/api/runs', { headers: { ...s.person.headers, 'x-legan-agents': `claude,codex,${GROK}` }, body: { requestId: 'http-outside', sessionId: 'ses-new', issueId: 'MKT-1', message: 'Go on', ...choosing(router) } })
+    const answer = (await response.json()) as { run?: RunView; error?: { code: string; message: string } }
+    const ended = answer.run && await s.run(answer.run.id)
     if (ended) assert.equal(ended.state, 'failed')
-    const code = answer.body.error?.code ?? ended?.reason
+    const code = answer.error?.code ?? ended?.reason
     assert.equal(code, 'not_held')
-    saysPlainly(answer.body.error?.message ?? ended?.error ?? null)
+    saysPlainly(answer.error?.message ?? ended?.error ?? null)
     assert.ok((await agentsStored(s.platform.db)).every(agent => agent === GROK))
   })
 
@@ -132,13 +134,17 @@ for (const router of [true, false]) {
   })
 }
 
-test('a build is refused for Grok Build when it is to use the account of another computer', async () => {
+test('a build that is to use Grok Build’s account on another computer ends with a sentence when its computer asks for work, and no computer gets it', async () => {
   const s = await grokBench()
   const [studio, laptop] = [await s.computer('Studio'), await s.computer('Laptop')]
-  await beatWithGrok(s, studio, [], { proxy: { address: '100.64.0.9:47810', name: null } })
+  const lend = () => beatWithGrok(s, studio, [], { proxy: { address: '100.64.0.9:47810', name: null } })
+  await lend()
   const { id, source } = await s.keyOf(studio, GROK)
-  const { state, sentence } = await outcomeOf(s, s.start({ ...buildWith(id), machineId: laptop.machineId, pick: { source, machine: laptop.machineId, ...CLICKED } }))
-  assert.ok(['refused', 'failed'].includes(state), `the build is ${state}`)
+  const build = await s.start({ ...buildWith(id), machineId: laptop.machineId, pick: { source, machine: laptop.machineId, ...CLICKED } })
+  assert.deepEqual(await beatWithGrok(s, laptop), [])
+  assert.deepEqual(await lend(), [])
+  const { state, error: sentence } = await s.run(build.id)
+  assert.equal(state, 'failed')
   saysPlainly(sentence)
   assert.match(sentence, /Grok Build/)
   assert.doesNotMatch(sentence, /too old|proxy on/, 'nothing the person does there would help')

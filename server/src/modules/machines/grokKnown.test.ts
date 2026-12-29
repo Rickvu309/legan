@@ -56,11 +56,11 @@ test('a computer that holds an agent back hears at once which agents Legan knows
   assert.deepEqual(await s.agentsShown(), ['claude'], 'an agent that is held back is not shown yet')
 })
 
-test('a computer that holds back an agent Legan doesn’t know hears the list, and its poll is held as usual', async t => {
+test('a computer that holds back only an agent Legan doesn’t know hears the agents nobody has to choose, and its poll is held as usual', async t => {
   const s = await connected(t)
   setPollHold(s.platform, 1500, 300)
   const { answer, held } = await s.poll({ agentsHeld: ['somebody'] })
-  assert.deepEqual(answer.agents, KNOWN)
+  assert.deepEqual(answer.agents, KNOWN.filter(agent => agent !== GROK))
   assert.equal(held, true)
 })
 
