@@ -410,7 +410,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
 
         {saysWhatTheySee({ people, me, role }) && (
           <p className="oinvite-sees">
-            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} onClick={close}>Settings</a> and check the visibility of your teams.
+            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
           </p>
         )}
         {role !== 'Guest' && <>
