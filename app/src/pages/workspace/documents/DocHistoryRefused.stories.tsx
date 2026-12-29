@@ -4,8 +4,9 @@ import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { OverlayHost } from '../../../design-system/index.ts'
 import { startRemote } from '../../../lib/remote/index.ts'
 import { standInSync } from '../../../lib/remote/testing/sync.ts'
-import { getState } from '../../../lib/store.ts'
+import { getState, useStore } from '../../../lib/store.ts'
 import { pageParameters } from '../../StoryPage.tsx'
+import { DocHistory } from './DocHistory.tsx'
 import { DocPage } from './index.ts'
 
 const meta = {
@@ -26,6 +27,7 @@ const timeout = { timeout: 8000 }
 
 function Page({ refusal }: { refusal: Refusal }) {
   const [ready, setReady] = useState(false)
+  const doc = useStore(s => s.documents.find(one => one.id === id))
   useEffect(() => {
     const data = { title, owner: getState().session.me, body: [{ id: 'hours', type: 'p', text: 'Open at seven.' }], pinned: false, updated: 'Jan 15', group: 'week', touched: Date.now() }
     const stand = standInSync({ records: [{ collection: 'documents', id, data }] })
@@ -49,7 +51,12 @@ function Page({ refusal }: { refusal: Refusal }) {
       void started.then(result => { if (result.state === 'signed-in') result.client.stop() })
     }
   }, [refusal])
-  return <OverlayHost>{ready && <div className="story-page" style={{ display: 'flex', flex: 1, height: '100dvh' }}><DocPage documentId={id} params={{ id }} query={{ v: 'history' }} /></div>}</OverlayHost>
+  return (
+    <OverlayHost>
+      {ready && <div className="story-page" style={{ display: 'flex', flex: 1, height: '100dvh' }}><DocPage documentId={id} params={{ id }} query={{}} /></div>}
+      {ready && doc && <DocHistory doc={doc} onClose={() => {}} />}
+    </OverlayHost>
+  )
 }
 
 const refused = (name: string, refusal: Refusal, says: string): Story => ({
