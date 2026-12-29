@@ -1,24 +1,26 @@
-import { clearOthers, keysOf, draftOwner, wipeText, type DeviceStorage, type MaybeIndexedDB } from './device.ts'
-import { isData, printOf, readDrafts, type Stored } from './stored.ts'
+import { PREFIX, clearOthers, keysOf, draftOwner, wipeText, type DeviceStorage, type MaybeIndexedDB } from './device.ts'
+import { SLICES, isData, keyOf, printOf, rawOlder, readDrafts, type Slice, type Stored } from './stored.ts'
 import { deviceKey, type Places } from './workspaces.ts'
 
 const WORDS = 'legan.unsent.'
 const prefixOf = (person: string) => WORDS + person + '.'
 const composer = /^(?:work|bot|(?:session|factory-chat|comment|reply):[^:]+|attempt:[^:]+:answer|factory:reply:[^:]+|factory:comment:[^:]+:[^:]+(?::[^:]+)?)$/
 
-function newWords({ composerDrafts = {}, issueDrafts = {} }: Stored): string[] {
-  const words: string[] = []
+type Word = { slice: Slice; id: string; text: string }
+
+function newWords({ composerDrafts = {}, issueDrafts = {} }: Stored): Word[] {
+  const words: Word[] = []
   for (const [key, text] of Object.entries(composerDrafts)) {
     if (!composer.test(key) || typeof text !== 'string' || !text.trim()) continue
     if (composerDrafts[key + ':sources'] || composerDrafts[key + ':extras:unsent']) continue
-    words.push(text)
+    words.push({ slice: 'composerDrafts', id: key, text })
   }
-  for (const draft of Object.values(issueDrafts)) {
+  for (const [id, draft] of Object.entries(issueDrafts)) {
     if (!isData(draft) || draft['tool'] || draft['outside'] || draft['importedPrivate']) continue
     const { title, description, subs } = draft
     if (typeof title !== 'string' || typeof description !== 'string' || !Array.isArray(subs)) continue
     const text = [title, description, ...subs.filter((s): s is string => typeof s === 'string')].filter(s => s.trim()).join('\n')
-    if (text) words.push(text)
+    if (text) words.push({ slice: 'issueDrafts', id, text })
   }
   return words
 }
@@ -90,6 +92,42 @@ export function forgetChoicesAndWords(storage: DeviceStorage, person: string) {
   if (active?.person === person) refresh(false)
 }
 
+function keepOnly(storage: DeviceStorage, key: string, words: Word[]) {
+  if (!words.length) return wipeText(storage, key)
+  const stays = (slice: Slice, id: string) => words.some(word => word.slice === slice && (id === word.id || (slice === 'composerDrafts' && id === word.id + ':files:unsent')))
+  const own = words.flatMap(({ slice, id }) => [keyOf(key, slice, id), ...(slice === 'composerDrafts' ? [keyOf(key, slice, id + ':files:unsent')] : [])])
+  for (const name of keysOf(storage)) if (name !== PREFIX + key && draftOwner(name) === key && !own.includes(name)) storage.removeItem(name)
+  const saved = storage.getItem(PREFIX + key)
+  if (saved === null) return
+  const older = rawOlder(storage, key)
+  const left = Object.fromEntries(SLICES.flatMap(slice => {
+    const map = older[slice]
+    const drafts = isData(map) ? Object.entries(map).filter(([id]) => stays(slice, id)) : []
+    return drafts.length ? [[slice, Object.fromEntries(drafts)]] : []
+  }))
+  const text = JSON.stringify(left)
+  if (!Object.keys(left).length) storage.removeItem(PREFIX + key)
+  else if (text !== saved) storage.setItem(PREFIX + key, text)
+}
+
+function moveWords(storage: DeviceStorage, person: string, key: string, typed: Stored = {}) {
+  const saved = readDrafts(storage, key)
+  const files = Object.keys(saved.composerDrafts).some(k => k.endsWith(':files:unsent'))
+  const stored = newWords(saved)
+  try { keepOnly(storage, key, stored) } catch {}
+  const moved = ({ text }: Word) => {
+    try {
+      storage.setItem(prefixOf(person) + printOf(text) + (files ? '.files' : ''), text)
+      return true
+    } catch {
+      return false
+    }
+  }
+  const left = stored.filter(word => !moved(word))
+  for (const word of newWords(typed)) moved(word)
+  try { keepOnly(storage, key, left) } catch {}
+}
+
 export async function removeMissing(storage: DeviceStorage | null, indexedDB: MaybeIndexedDB, list: Places, current?: { workspace: string; drafts: Stored }) {
   const { person, workspaces } = list
   const missing = new Set(storage ? joinedKeys(storage, person) : [])
@@ -97,16 +135,6 @@ export async function removeMissing(storage: DeviceStorage | null, indexedDB: Ma
   for (const entry of workspaces) missing.delete(deviceKey(person, entry.id))
   const allowed = new Set(workspaces.map(w => deviceKey(person, w.id)))
   const cleared = clearOthers(indexedDB, person, allowed).catch(() => {})
-  if (storage) for (const key of missing) {
-    const saved = readDrafts(storage, key)
-    const typed = current && deviceKey(person, current.workspace) === key ? current.drafts : undefined
-    const files = Object.keys(saved.composerDrafts).some(k => k.endsWith(':files:unsent'))
-    const words = new Set([...newWords(saved), ...(typed ? newWords(typed) : [])])
-    for (const text of words) {
-      const name = prefixOf(person) + printOf(text) + (files ? '.files' : '')
-      storage.setItem(name, text)
-    }
-    wipeText(storage, key)
-  }
+  if (storage) for (const key of missing) moveWords(storage, person, key, current && deviceKey(person, current.workspace) === key ? current.drafts : undefined)
   await cleared
 }
