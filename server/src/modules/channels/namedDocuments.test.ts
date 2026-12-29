@@ -101,8 +101,8 @@ test('a memo request makes a new document beside the one called Memo', async t =
   await c.put('documents', SHOP, { title: 'Memo' }, 'patch')
   const before = await c.records.get(c.accountId, 'documents', SHOP)
   const turn = await c.request('Write a one-page memo about planting trees in a schoolyard as a document.')
-  assert.match(await turn.useStep(SHOP), /^REFUSED: (?!input:)/)
-  assert.match(await turn.useStep(), /^Noted\./)
+  assert.match(await turn.useStep(SHOP), /^Noted\. .* can’t go along\./)
+  assert.match(await turn.useStep(), /^Noted already\./)
   await turn.done()
   await c.settle()
   const { run, view } = await c.started()
@@ -123,7 +123,8 @@ for (const [i, [reason, words]] of ([
   ['a sample', EDIT],
   ['reading off', EDIT],
   ['a private issue', EDIT],
-  ['a draft', EDIT],
+  ['a private document of another person', EDIT],
+  ['a deck', EDIT],
   ['an unlisted document', EDIT],
   ['an empty title', 'Change “” and ""'],
 ] as const).entries()) test(`work takes along only a document that Legan may change (${i + 1})`, async t => {
@@ -131,7 +132,8 @@ for (const [i, [reason, words]] of ([
   if (reason === 'two documents with one title') await c.put('documents', 'doc-other', c.doc)
   if (reason === 'a longer title') await c.put('documents', 'doc-other', { ...c.doc, title: 'Shop rules appendix' })
   if (reason === 'two names') await c.put('documents', 'doc-other', { ...c.doc, title: 'Delivery terms' })
-  if (reason === 'a draft') await c.put('documents', SHOP, { draft: true }, 'patch')
+  if (reason === 'a private document of another person') await c.put('documents', SHOP, { draft: true, visibility: 'Only you', owner: 'acc-other' }, 'patch')
+  if (reason === 'a deck') await c.put('documents', SHOP, { kind: 'deck' }, 'patch')
   if (reason === 'an unlisted document') await c.put('documents', SHOP, { unlisted: true }, 'patch')
   if (reason === 'an empty title') await c.put('documents', SHOP, { title: '' }, 'patch')
   if (reason === 'a document from someone else') await c.put('documents', SHOP, { outside: true }, 'patch')
@@ -141,11 +143,16 @@ for (const [i, [reason, words]] of ([
   }
   if (reason === 'a private issue') await c.put('issues', 'SHOP-1', { importedPrivate: true }, 'patch')
   if (reason === 'reading off') await c.readingOff()
+  const before = await c.records.get(c.accountId, 'documents', SHOP)
   const turn = await c.request(words)
-  assert.match(await turn.useStep(SHOP), /^REFUSED: (?!input:)/)
+  assert.match(await turn.useStep(SHOP), /^Noted\. .* can’t go along\./)
   await turn.done()
   await c.settle()
-  assert.equal((await c.work()).length, 0)
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
+  await c.computer.finish(run, 'Done.', [{ path: 'report.md', content: '# New rules\n\nOpen at eight.\n' }])
+  await c.settle()
+  assert.deepEqual(await c.records.get(c.accountId, 'documents', SHOP), before)
 })
 
 test('a turn gives one reminder, and every request in it starts', async t => {
@@ -224,8 +231,8 @@ test('a name counts when it fits one document', async t => {
   await c.put('documents', 'doc-other', { ...c.doc, issue: null })
   await c.put('issues', 'SHOP-1', { importedPrivate: true }, 'patch')
   const turn = await c.request()
-  assert.match(await turn.useStep('doc-other'), /^REFUSED: (?!input:)/)
-  assert.match(await turn.useStep(), /^Noted/)
+  assert.match(await turn.useStep('doc-other'), /^Noted\. .* can’t go along\./)
+  assert.match(await turn.useStep(), /^Noted already\./)
 })
 
 test('an id names the same document after a rename', async t => {
@@ -302,7 +309,7 @@ test('the person’s own words name the document to change', async t => {
     assert.ok(entry)
     assert.match(await turn.use('start_work', { messages: [...turn.ids, entry.id], change: SHOP }), /^REFUSED: ent_/)
   }
-  assert.match(await turn.useStep(SHOP), /^REFUSED: Give one/)
+  assert.match(await turn.useStep(SHOP), /^Noted\. .* can’t go along\./)
 })
 
 test('a yes to a proposal takes along the document of that proposal', async t => {
@@ -314,8 +321,8 @@ test('a yes to a proposal takes along the document of that proposal', async t =>
   await c.settle()
   c.platform.clock.advance(2000)
   const yes = await c.request('Yes')
-  assert.match(await yes.useStep('doc-other'), /^REFUSED: Use only/)
-  assert.match(await yes.useStep(), /goes with it/)
+  assert.match(await yes.useStep('doc-other'), /goes with it/)
+  assert.match(await yes.useStep(), /^Noted already/)
   await yes.done()
   await c.settle()
   await c.edited()
@@ -336,8 +343,12 @@ test('work takes along a document within the size limit', async t => {
   const c = await shop(t)
   await c.put('documents', 'doc-long', { title: 'Long rules', issue: null, owner: null, body: [{ id: 'long', type: 'p', text: 'x'.repeat(160_000) }] })
   const turn = await c.request('Shorten Long rules')
-  assert.match(await turn.useStep('doc-long'), /^REFUSED: Give one/)
-  assert.match(await turn.useStep(), /^Noted/)
+  assert.match(await turn.useStep('doc-long'), /^Noted\. .* can’t go along\./)
+  assert.match(await turn.useStep(), /^Noted already\./)
+  await turn.done()
+  await c.settle()
+  const { run, view } = await c.started()
+  assert.deepEqual([view.sources, view.chosen, run.inputs], [[], [], []])
 })
 
 test('a yes covers what its card named', async t => {
@@ -521,30 +532,47 @@ for (const own of ['primary', 'session'] as const) for (const given of ['its doc
   assert.ok(RULES.every(rule => saved.includes(rule)) && saved.includes('Rule 5. Lock the door.'))
 })
 
-for (const why of ['the issue has two documents', 'the document is on another issue', 'the work is new']) test(`a document that the message doesn’t name is refused when ${why}`, async t => {
+for (const why of ['the document is on another issue', 'the work is new']) test(`work starts without a document that the message doesn’t name when ${why}`, async t => {
   const c = await shop(t, false, 'primary')
-  let item = 'SHOP-1'
-  let given = SHOP
-  if (why === 'the issue has two documents') {
-    await c.write('/new Write the opening hours')
-    await c.settle()
-    const made = (await c.work()).at(-1)
-    assert.ok(made)
-    await c.computer.finish(made, 'Done.', [{ path: 'report.md', content: '# Opening hours\n\nOpen at eight.\n' }])
-    await c.settle()
-    item = String((await c.runs.get(c.accountId, made.id))?.issueId)
-    await c.put('issues', item, { document: SHOP }, 'patch')
-  }
-  if (why === 'the document is on another issue') {
-    await c.put('issues', 'SHOP-2', { title: 'The other shop', project: null })
-    given = 'doc-other'
-    await c.put('documents', given, { ...c.doc, title: 'Delivery terms', issue: 'SHOP-2' })
-  }
+  await c.put('issues', 'SHOP-2', { title: 'The other shop', project: null })
+  await c.put('documents', 'doc-other', { ...c.doc, title: 'Delivery terms', issue: 'SHOP-2' })
+  const given = why === 'the work is new' ? SHOP : 'doc-other'
   const before = await c.records.get(c.accountId, 'documents', given)
-  const turn = await c.request(`For ${item}, add this sentence at the end of the document: Rule 5. Lock the door.`)
-  assert.match(await turn.useStep(given, why === 'the work is new' ? undefined : item), /^REFUSED: Give one available document.*call again with change "none"/)
+  const turn = await c.request('For SHOP-1, add this sentence at the end of the document: Rule 5. Lock the door.')
+  assert.match(await turn.useStep(given, why === 'the work is new' ? undefined : 'SHOP-1'), /^Noted\. .* can’t go along\./)
   await turn.done()
   await c.settle()
-  assert.equal((await c.work()).length, 0)
+  const { run } = await c.started()
+  assert.deepEqual(run.inputs.map(file => file.path), why === 'the work is new' ? [] : ['report.md'])
+  await c.computer.finish(run, 'Done.', [{ path: 'report.md', content: '# Rules\n\nRule 5. Lock the door.\n' }])
+  await c.settle()
   assert.deepEqual(await c.records.get(c.accountId, 'documents', given), before)
+})
+
+test('an issue with two documents gets the request when the call gives one of them', async t => {
+  const c = await shop(t, false, 'loose')
+  await c.write('/new Write the opening hours')
+  await c.settle()
+  const { run: made } = await c.started()
+  await c.computer.finish(made, 'Done.', [{ path: 'report.md', content: '# Opening hours\n\nOpen at eight.\n' }])
+  await c.settle()
+  const item = String((await c.runs.get(c.accountId, made.id))?.issueId)
+  await c.put('issues', item, { document: SHOP }, 'patch')
+  const turn = await c.request(`For ${item}, add this sentence at the end of the document: Rule 5. Lock the door.`)
+  assert.match(await turn.useStep(SHOP, item), /^Noted\. Legan does it/)
+  await turn.done()
+  await c.settle()
+  assert.equal((await c.work()).length, 1)
+})
+
+for (const owner of ['mv', null]) test(`a private document that the person ${owner ? 'made on the page' : 'has without an owner'} changes in place`, async t => {
+  const c = await shop(t, false, 'loose')
+  await c.put('documents', SHOP, { draft: true, visibility: 'Only you', owner }, 'patch')
+  const turn = await c.request('In my document Shop rules, take out Rule 3 and leave the other rules as they are.')
+  assert.match(await turn.useStep(SHOP), /^Noted\. Legan does it/)
+  await turn.done()
+  assert.doesNotMatch((await c.settle()).join(' '), /without the document/)
+  await c.edited()
+  const { draft, visibility, owner: still } = (await c.records.get(c.accountId, 'documents', SHOP))?.data ?? {}
+  assert.deepEqual([draft, visibility, still], [true, 'Only you', owner])
 })
