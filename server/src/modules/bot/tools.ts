@@ -1,7 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Hono } from 'hono'
 import { z } from 'zod'
-import { listed } from '../../platform/agents/agentList.ts'
 import { answerTools, HttpError, tool, ToolRefused, takesUpTo, type AccountId, type Env, type Platform, type Queryable, type Tool, type Tx } from '../../platform/index.ts'
 import type { RunsHandle } from '../runs/index.ts'
 import { SAID_NOW, type Facts } from './facts.ts'
@@ -119,15 +118,13 @@ export function createTools({ db, clock }: Platform, runs: Pick<RunsHandle, 'cha
   const toolsOf = (turn: Turn): Tool[] => [...(turn.may_read ? reading(turn) : []), ...steering(turn)]
 
   runs.chatTools(async (tx, run) => {
-    const prefix = listed(run.agent)?.toolPrefix
-    if (!prefix) return null
     const token = `bot_${randomBytes(32).toString('base64url')}`
     const { rows } = await tx.query<Turn>(
       `update bot_turns set tools_hash = $3 where id = $1 and account_id = $2 and state = 'running'
        returning id, account_id, tools_hash as hash, coalesce((select p.may_read from bot_people p where p.account_id = $2), true) as may_read`,
       [run.sessionId, run.accountId, sha256(token)],
     )
-    return rows[0] ? { path: `/api${PATH}`, token, allow: toolsOf(rows[0]).map(({ name }) => `${prefix}${name}`) } : null
+    return rows[0] ? { path: `/api${PATH}`, token, allow: toolsOf(rows[0]).map(({ name }) => `mcp__legan__${name}`) } : null
   })
 
   async function turnOf(authorization: string | undefined): Promise<Turn> {
