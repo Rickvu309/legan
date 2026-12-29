@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
+import { ONLY_STARTER, branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -123,4 +123,23 @@ test('the Factory shows a waiting reason as the server wrote it, with the name o
   const reasons = [...factoryAndTask.map(([factory]) => factory), ...builds]
   assert.ok(reasons.filter(text => text.includes('Settings, Computers')).length > 9)
   for (const queuedReason of reasons) assert.equal(waitingWords({ state: 'queued', queuedCause: 'sign_in', queuedReason }, 'Studio Mac', 'It starts then.'), queuedReason)
+})
+
+test('nobody but the starter is asked to deliver or to check, and a refused press says the same', () => {
+  const pulls = [{ state: 'closed' }, { state: 'open', lost: true }, { state: 'closed', lost: true }].map(one => pullTrouble({ number: 128, ...one } as Parameters<typeof pullTrouble>[0], 'a'.repeat(40), false))
+  const failed = failureWords({ reason: null, error: null }, place, false)
+  for (const one of pulls) assert.deepEqual([one?.check, one?.text.at(-1)], [false, ONLY_STARTER])
+  assert.deepEqual([failed.text, failed.act, failed.command, failed.link], [ONLY_STARTER, 'none', undefined, undefined])
+  assert.equal(unseenWords({ reason: 'gh_missing', error: '' }, place, false).text, 'Follow this pull request on GitHub.')
+  assert.equal(unseenWords({ reason: 'starter_left', error: 'Legan stopped.' }, place).text, 'Follow this pull request on GitHub.')
+  assert.deepEqual([{ code: 'not_starter' }, { code: 'busy' }, null].map(refusedWords), [ONLY_STARTER, null, null])
+})
+
+test('a reason that comes without its text, and a word that this page does not know, still give whole sentences', () => {
+  for (const reason of [...REASONS, 'a_later_word']) {
+    const { title, text } = failureWords({ reason, error: undefined } as unknown as Parameters<typeof failureWords>[0], place)
+    assert.ok(title && text, String(reason))
+    assert.doesNotMatch(title + text, /undefined|null/, String(reason))
+  }
+  for (const reason of ['a_later_word', 'constructor']) assert.equal(unseenWords({ reason } as unknown as Parameters<typeof unseenWords>[0], place).text, 'Choose Check GitHub to try again.', reason)
 })

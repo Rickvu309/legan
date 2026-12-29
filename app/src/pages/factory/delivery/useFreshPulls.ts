@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { newRequestId } from '../../../lib/remote/index.ts'
+import { mayDeliver } from '../kit/mayDeliver.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { nowMs } from '../kit/clock.ts'
@@ -13,7 +14,8 @@ function refreshDue(orders: ReadonlySet<string>): void {
   const computers = new Map(fleet().computers.map(one => [one.id, one]))
   const open = workOrders.flatMap(order => {
     const delivery = orders.has(order.id) ? workDeliveries.find(one => one.id === order.latestDelivery) : undefined
-    const machine = workAttempts.find(one => one.id === delivery?.attempt)?.target.machine
+    const attempt = workAttempts.find(one => one.id === delivery?.attempt)
+    const machine = mayDeliver(attempt) && attempt?.target.machine
     return delivery?.pullRequest && mayHaveChanged(order, delivery) && machine && canRefresh(computers.get(machine)) ? [{ id: delivery.id, seenAt: delivery.pullRequest.seenAt }] : []
   })
   const now = nowMs()

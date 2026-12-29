@@ -3,6 +3,7 @@ import type { AgentRun, WorkAttempt, WorkDelivery, WorkOrder } from '../../../..
 import { Button, toast } from '../../../design-system/index.ts'
 import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
+import { mayDeliver } from '../kit/mayDeliver.ts'
 import { useStore } from '../../../lib/store.ts'
 import { onGitHub, repositoryName } from '../kit/repository.ts'
 import { stageIs } from '../kit/stages.ts'
@@ -10,7 +11,7 @@ import type { Step } from '../work-orders/slots.ts'
 import { refusalOf } from '../kit/refusal.ts'
 import { factoryApi } from '../api.ts'
 import { createAskIds, deliveryState } from './askIds.ts'
-import { branchPlace, failureWords, waitingWords } from './words.ts'
+import { ONLY_STARTER, branchPlace, failureWords, refusedWords, waitingWords } from './words.ts'
 import { whenText } from '../kit/clock.ts'
 
 export type Delivering = { attempt: WorkAttempt; delivery: WorkDelivery | null; run: AgentRun | null }
@@ -39,7 +40,7 @@ export function useAsk(prefix: string, done: unknown) {
       return answer
     } catch (error) {
       setBusy(false)
-      toast(refusalOf(error), { tone: 'error' })
+      toast(refusedWords(error) ?? refusalOf(error), { tone: 'error' })
       return null
     }
   }
@@ -60,6 +61,10 @@ export function useDelivery(order: WorkOrder, attempts: readonly WorkAttempt[], 
   const { machineName } = attempt.target
   if (!onGitHub(attempt.repository)) return { primary: null, note: branchPlace(attempt.evidence?.branch, machineName) }
   if (delivery?.pullRequest?.lost) return null
+  if (!mayDeliver(attempt)) {
+    if (order.stage === 'accepted') return { primary: null, note: ONLY_STARTER }
+    if (order.stage === 'delivery_failed') return null
+  }
   const deliver = (words: string) => (
     <Button kind="primary" loading={busy} onClick={() => void ask(input => saved().then(() => factoryApi().deliverAttempt(attempt.id, input)))}>{words}</Button>
   )

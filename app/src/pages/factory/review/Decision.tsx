@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 import type { WorkReview } from '../../../../../shared/index.ts'
 import { Button, Field, Icon, IconButton, Textarea } from '../../../design-system/index.ts'
+import { mayDeliver } from '../kit/mayDeliver.ts'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { onGitHub } from '../kit/repository.ts'
@@ -105,7 +106,7 @@ function Decided({ review, leave }: { review: ReviewState; leave: () => void }) 
   const { order, attempt, latest, later, overtaken, decided, reopen } = review
   if (!decided) return null
   const accepted = decided.decision === 'accepted'
-  const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' && onGitHub(attempt.repository) ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
+  const go = !latest ? `Go to ${order.key}` : accepted ? (order.stage === 'accepted' && mayDeliver(attempt) && onGitHub(attempt.repository) ? 'Go to deliver' : `Go to ${order.key}`) : order.stage === 'changes_requested' ? `Go to build attempt ${attempt.n + 1}` : `Go to ${order.key}`
   return (
     <div className="fac-rv-decided">
       <DecidedHead decided={decided} overtaken={overtaken} />
