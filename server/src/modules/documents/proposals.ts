@@ -65,6 +65,12 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
     const project = source.project ? await records.get(accountId, 'projects', source.project, { tx }) : null
     if (source.team && !openTeam(team)) throw new HttpError(409, 'team_closed', `You can’t create issues in the team of ${from}. Move ${from} to another team, then accept again.`)
     const { isPrivate, isClosed } = await ruleOf(tx, accountId, [...behind, source.id])
+    const place = {
+      team: source.team,
+      project: project?.data && !project.deleted && !isClosed ? source.project : null,
+      ...(isPrivate && { importedPrivate: true as const }),
+    }
+    if (!await records.canReadProposedIssue(tx, reader, place)) throw new HttpError(409, 'proposal_unavailable', 'Legan can’t create this issue for you. Create it yourself.')
     const prefix = text(team?.data?.['key']) ?? 'ISS'
     const first = await freeNumber(tx, accountId, prefix)
     const at = clock.now().toISOString()
@@ -74,9 +80,9 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
         mutationId: `documents:proposal:${key}:${id}`,
         id,
         issue: {
-          team: source.team, title: proposal.title, description: descriptionOf(proposal), status: text(team?.data?.['defaultStatus']) ?? 'backlog', priority: 'none',
-          assignee: null, creator: person, labels: [], project: project?.data && !project.deleted && !isClosed ? source.project : null, due: null, dueFull: null, dueSort: null, dueDate: null,
-          parent: null, subscribed: true, createdAt: at, outside, ...(isPrivate && { importedPrivate: true }),
+          ...place, title: proposal.title, description: descriptionOf(proposal), status: text(team?.data?.['defaultStatus']) ?? 'backlog', priority: 'none',
+          assignee: null, creator: person, labels: [], due: null, dueFull: null, dueSort: null, dueDate: null,
+          parent: null, subscribed: true, createdAt: at, outside,
         },
       }, { tx })
       if (made.status !== 'applied') continue

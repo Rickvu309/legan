@@ -10,7 +10,7 @@ import { checkReason, type inventory, personCollections, readsFor, registeredRea
 import { applyInParts } from './parts.ts'
 import { countVersions, idsFor, pastFor, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, UNKNOWN_ORIGIN } from './read.ts'
 import { replayKey } from './replay.ts'
-import { readingIn, soleOwner, storedPerson } from './reading.ts'
+import { placeRolesIn, readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
@@ -81,6 +81,7 @@ type Reading = { tx?: Queryable }
 
 export type WorkspaceHandle = {
   replayKey(reader: Reader, id: string): string
+  canReadProposedIssue(tx: Tx, reader: Reader, data: Pick<NewIssue, 'team' | 'project' | 'importedPrivate'>): Promise<boolean>
   openIssues(tx: Tx, reader: Reader, ids: readonly string[]): Promise<ReadonlySet<string>>
   storedPerson(reader: Reader): string
   documentWriter(tx: Tx, reader: Reader, id: string, phase: 'check' | 'write'): Promise<DocAccessRole | null>
@@ -162,6 +163,13 @@ export const workspace: Module<WorkspaceHandle> = {
     const lockForWrite = (tx: Tx, accountId: AccountId) => applyBatch(tx, platform.clock, rules, signedIn, accountId, 'server:workspace', [], 'workspace')
     const handle: WorkspaceHandle = {
       replayKey: (reader, id) => replayKey(reader, id).key,
+      async canReadProposedIssue(tx, reader, data) {
+        const member = await signedIn.membershipIn(tx, reader)
+        if (!member) return false
+        if (member.role === 'Owner') return true
+        const roles = await placeRolesIn(tx, reader.workspace)
+        return roles(reader, member.role).answerFor(ISSUES_COLLECTION, data) === true
+      },
       async openIssues(tx, reader, ids) {
         const rows = await readList(tx, reader.workspace, ISSUES_COLLECTION, { ids })
         const visible = await visibleIn(tx, reader, signedIn.membershipIn, rows)
