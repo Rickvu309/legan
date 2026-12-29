@@ -506,7 +506,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
 
   const link = async (tx: Tx, accountId: AccountId, run: RunView, documentId: string, isClosed = false) => {
     const issue = isClosed ? null : await liveIssue(accountId, run.issueId, { tx })
-    if (issue && !(await liveDoc(accountId, issue.document, { tx }))) {
+    if (issue && !(await liveDoc(accountId, issue.document, { tx })) && (await records.openBeside(tx, accountId, issue.id, [documentId])).has(documentId)) {
       await records.setIssueDocument(accountId, 'server:documents', { mutationId: `documents:${run.id}:link`, id: issue.id, document: documentId }, { tx })
     }
     const current = (await runs.session(accountId, run.sessionId, { tx }))?.documentId
