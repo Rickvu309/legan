@@ -107,7 +107,7 @@ test('a long hub name leaves the button and the top bar', () => {
 test('removing a computer says what ends for its hub', () => {
   assert.equal(removalText('studio', [hub([caller()])]), null)
   assert.equal(removalText('laptop', [hub([caller()])]), 'Its key for the hub ends as soon as the hub next hears from Legan. The hub finishes any answer already in progress.')
-  assert.equal(removalText('desktop', [hub([caller()])]), 'Computers that use its hub can’t use it any more.')
+  assert.equal(removalText('desktop', [hub([caller()])]), 'Your computers that joined its hub through Legan lose access as soon as the hub next hears from Legan. Any that you let in with ~/.legan/bin/legan hub allow keep it. To end access yourself, run ~/.legan/bin/legan hub list on the hub’s computer, then ~/.legan/bin/legan hub forget with each name, or turn off the hub.')
 })
 
 test('the hub page names every kind of work that is set to it, also the conversation with Legan', () => {
@@ -207,8 +207,10 @@ test('removing a computer that uses the hub of another person says who still lis
 test('removing the computer of a hub says that teammates keep their access and how to end it, also for one whose removal the hub hasn’t heard', () => {
   const hub = (guests?: Hub['guests']): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '', version: null, accounts: [], callers: [], ...(guests && { guests }) })
   const guest = { id: 'guest_1', name: 'An', computer: null, lastUsedAt: null, removed: false, by: 'code' as const, used: null, reached: false }
-  const plain = 'Computers that use its hub can’t use it any more.'
-  const more = `${plain} Teammates keep their access to its hub while it’s on. To end that, run ~/.legan/bin/legan hub forget there with each name, or turn off the hub.`
+  const kept = 'Your computers that joined its hub through Legan lose access as soon as the hub next hears from Legan. Any that you let in with ~/.legan/bin/legan hub allow keep it.'
+  const end = 'To end access yourself, run ~/.legan/bin/legan hub list on the hub’s computer, then ~/.legan/bin/legan hub forget with each name, or turn off the hub.'
+  const plain = `${kept} ${end}`
+  const more = `${kept} Teammates keep it for up to 60 more minutes, or for as long as the hub is on if it runs an older version of Legan. ${end}`
   assert.deepEqual([hub(), hub([]), hub([guest]), hub([{ ...guest, removed: true }])].map(one => removalText('desktop', [one])), [plain, plain, more, more])
   assert.equal(removalText('laptop', [hub([guest])]), null)
 })

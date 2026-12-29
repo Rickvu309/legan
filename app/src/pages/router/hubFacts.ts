@@ -174,8 +174,9 @@ export function removalText(id: string, hubs: readonly Hub[], uses: readonly Hub
   const guest = uses.find(({ machine, state }) => machine === id && state !== 'refused')
   const own = hubs.find(hub => hub.machine === id)
   const lines = [
-    own && 'Computers that use its hub can’t use it any more.',
-    own?.guests?.length && `Teammates keep their access to its hub while it’s on. To end that, run ${leganCommand('hub forget')} there with each name, or turn off the hub.`,
+    own && `Your computers that joined its hub through Legan lose access as soon as the hub next hears from Legan. Any that you let in with ${leganCommand('hub allow')} keep it.`,
+    own?.guests?.length && 'Teammates keep it for up to 60 more minutes, or for as long as the hub is on if it runs an older version of Legan.',
+    own && `To end access yourself, run ${leganCommand('hub list')} on the hub’s computer, then ${leganCommand('hub forget')} with each name, or turn off the hub.`,
     hubs.some(hub => hub.callers.some(caller => caller.machine === id && caller.state !== 'refused')) && `Its key for the hub ${KEY_ENDS}`,
     guest && `${capital(guest.name ?? 'another person')}’s hub lists it until the hub’s owner removes it.`,
   ].filter(line => !!line)
