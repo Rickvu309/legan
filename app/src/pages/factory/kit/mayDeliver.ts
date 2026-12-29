@@ -4,4 +4,4 @@ export const mayDeliver = (build: { id: string; mayDeliver?: unknown } | null | 
 
 type Watched = { unseen?: { reason?: unknown } | null | undefined }
 
-export const mayCheck = (build: Parameters<typeof mayDeliver>[0], delivery: Watched | null | undefined): boolean => mayDeliver(build) && delivery?.unseen?.reason !== 'not_by_itself'
+export const refreshesItself = (build: Parameters<typeof mayDeliver>[0], delivery: Watched | null | undefined): boolean => mayDeliver(build) && delivery?.unseen?.reason !== 'not_by_itself'

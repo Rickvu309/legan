@@ -2,7 +2,7 @@ import { Fragment, useEffect, useId, useState, type ReactNode } from 'react'
 import type { Computer, MachineRepository, PullRequest, SpecPin, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, Callout, Collapse, Icon, Tooltip, useDelayedPending } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
-import { mayCheck, mayDeliver } from '../kit/mayDeliver.ts'
+import { mayDeliver } from '../kit/mayDeliver.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { CopyCommand } from '../kit/CopyCommand.tsx'
@@ -24,13 +24,13 @@ type SlotProps = { order: WorkOrder; attempts: readonly WorkAttempt[] }
 export function DeliveryProblem({ order, attempts, buildAgain }: SlotProps & { buildAgain?: BuildAgain }) {
   const found = useDelivering(order, attempts)
   const last = useStore(s => s.workDeliveries?.find(one => one.id === order.latestDelivery))
-  const late = last?.pullRequest && isLate(last) && order.stage !== 'delivering' && <Late delivery={last} pullRequest={last.pullRequest} stage={order.stage} computer={attempts.find(one => one.id === last.attempt)?.target.machineName ?? 'The computer'} delivers={mayCheck(attempts.find(one => one.id === last.attempt), last)} />
+  const late = last?.pullRequest && isLate(last) && order.stage !== 'delivering' && <Late delivery={last} pullRequest={last.pullRequest} stage={order.stage} computer={attempts.find(one => one.id === last.attempt)?.target.machineName ?? 'The computer'} delivers={mayDeliver(attempts.find(one => one.id === last.attempt))} />
   if (!found || !onGitHub(found.attempt.repository)) return late || null
   const { attempt, delivery } = found
   return (
     <>
       {late}
-      {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} delivers={mayCheck(attempt, delivery)} />}
+      {delivery?.pullRequest && order.stage !== 'delivery_failed' && <Trouble delivery={delivery} pullRequest={delivery.pullRequest} computer={attempt.target.machineName} delivers={mayDeliver(attempt)} />}
       {delivery?.unseen && order.stage === 'delivered' && delivery.pullRequest?.state === 'open' && <Unseen unseen={delivery.unseen} computer={attempt.target.machineName} repository={delivery.repository} delivers={mayDeliver(attempt)} />}
       {delivery && order.stage === 'delivery_failed' && !late && <Failure order={order} delivery={delivery} attempt={attempt} {...(buildAgain && { buildAgain })} />}
       {holdsKey(attempt) && order.stage !== 'delivered' && order.stage !== 'closed' && (
@@ -65,7 +65,7 @@ export function DeliverySlot({ order, attempts }: SlotProps) {
   const pull = delivery?.pullRequest
   const above = pull && (isLate(delivery) || pullTrouble(pull, delivery.head))
   return (
-    <Section title="Pull request" action={pull && !above && mayCheck(attempt, delivery) && pull.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
+    <Section title="Pull request" action={pull && !above && mayDeliver(attempt) && pull.state !== 'merged' && <CheckAgain delivery={delivery} computer={attempt.target.machineName} />}>
       <Card key={attempt.id} order={order} attempt={attempt} delivery={delivery} />
       <Trace order={order} attempt={attempt} pullRequest={delivery?.pullRequest ?? null} />
     </Section>
