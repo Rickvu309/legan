@@ -62,10 +62,16 @@ test('A2 a role is the one the membership has now, and a request cannot name ano
   }
   const claim = { role: 'Owner', workspace: owner.accountId, person: owner.accountId }
   const plain = await ask('', {}, {})
-  assert.equal(plain.status, 200)
-  assert.deepEqual(await ask(`?${new URLSearchParams(claim)}`, { 'x-legan-role': claim.role, 'x-legan-workspace': claim.workspace, 'x-legan-person': claim.person }, claim), plain)
+  assert.equal(plain.status, 409)
+  assert.deepEqual(await ask('', {}, claim), plain)
+  const guest = await ask('', { 'x-legan-workspace': reader.workspace }, {})
+  assert.equal(guest.status, 404)
+  assert.deepEqual(await ask(`?${new URLSearchParams(claim)}`, { 'x-legan-role': claim.role, 'x-legan-workspace': claim.workspace, 'x-legan-person': claim.person }, claim), guest)
   assert.equal((await ask('', { 'x-legan-account': owner.accountId }, {})).status, 401)
   assert.equal((await ask(`?account=${owner.accountId}`, {}, {})).status, 401)
+
+  await db.query("update identity_members set role = 'Member' where account_id = $1 and person_id = $2", [reader.workspace, reader.person])
+  assert.deepEqual(await ask(`?${new URLSearchParams(claim)}`, { 'x-legan-role': claim.role, 'x-legan-person': claim.person }, claim), { status: 200, body: reader })
 
   await db.query('delete from identity_members where account_id = $1 and person_id = $2', [reader.workspace, reader.person])
   assert.equal(await now(), null)

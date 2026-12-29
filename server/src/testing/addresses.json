@@ -8,6 +8,7 @@
   "GET /api/auth/handover/issue": ["everybody", "a redirect; with a session, a handover token in it"],
   "GET /api/auth/handover/finish": ["everybody", "a redirect, session cookie"],
   "GET /api/auth/session": ["signed-in", "own account and workspace", "office"],
+  "GET /api/auth/workspaces": ["signed-in", "current workspaces and roles", "office"],
   "GET /api/auth/sessions": ["signed-in", "own sessions", "office"],
   "DELETE /api/auth/sessions": ["signed-in", "nothing (204)", "office"],
   "DELETE /api/auth/sessions/:id": ["signed-in", "nothing (204)", "office"],
