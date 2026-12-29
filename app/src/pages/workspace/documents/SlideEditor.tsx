@@ -8,7 +8,7 @@ import { EditNotice } from './EditNotice.tsx'
 import { askBeforeClosing, holdEdits } from './openEdits.ts'
 import type { slideServer } from './paintedDeck.ts'
 import { PaintedChartData, type ChartEntry } from './PaintedChartData.tsx'
-import { createSlideEdits, editOf, moved, NOT_A_NUMBER, type OpenEdit, type SlideEdits } from './slideEdits.ts'
+import { createSlideEdits, editOf, moved, NOT_A_NUMBER, saidOr, type OpenEdit, type SlideEdits } from './slideEdits.ts'
 import { boxOf, linesOf, pageIn, percent, textPlace, type Box, type TextPlace } from './slidePlace.ts'
 import './SlideEditor.css'
 
@@ -271,7 +271,7 @@ function createEdits(id: string, server: Server, latest: Latest): SlideEdits {
     try {
       if (await edits.undo(edit, requestId) === 'changed') toast(`This ${nameOf(edit)} changed again, so it stays as it is.`, { replaceKey })
     } catch (error) {
-      toast((error as Error).message || 'Couldn’t undo. Try again in a moment.', { tone: 'error', replaceKey, action: 'Try again', onAction: () => void undo(edit, requestId) })
+      toast(saidOr(error, 'Couldn’t undo. Try again in a moment.'), { tone: 'error', replaceKey, action: 'Try again', onAction: () => void undo(edit, requestId) })
     }
   }
   const edits: SlideEdits = createSlideEdits({

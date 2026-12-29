@@ -281,6 +281,11 @@ export const SettingsAuditSearch: Story = {
     await c.findByText('No events match')
     update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Nora' } : p) }))
     await c.findByText('Approved invoice reminder and sent')
+    await userEvent.clear(search)
+    await userEvent.type(search, 'uyen t')
+    await c.findByText('No events match')
+    update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Trần Uyên Thảo' } : p) }))
+    await c.findByText('Approved invoice reminder and sent')
   },
 }
 export const SettingsAuditEmpty: Story = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }
@@ -466,7 +471,11 @@ export const SettingsEmailConnect: Story = {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Add a sender' })).toBeNull())
     await userEvent.click(senders.getByRole('button', { name: 'Actions for lan@kestrel.example' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove sender' }))
+    const question = await screen.findByRole('alertdialog', { name: 'Remove lan@kestrel.example?' })
+    await expect(senders.getByText('lan@kestrel.example')).toBeInTheDocument()
+    await userEvent.click(within(question).getByRole('button', { name: 'Remove sender' }))
     await waitFor(() => expect(senders.queryByText('lan@kestrel.example')).toBeNull())
+    await waitFor(() => expect(senders.getByRole('button', { name: 'Add' })).toHaveFocus())
   },
 }
 export const SettingsEmailPendingSender: Story = {

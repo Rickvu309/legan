@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type Module, type RunId, type Tx } from '../../platform/index.ts'
+import { can } from '../../platform/agents/agentList.ts'
 import { identity } from '../identity/index.ts'
 import { runs, type RunView } from '../runs/index.ts'
 import { createEngine, DeckEngineError, missedPicture, type EngineRequest, type DeckFile, type DeckOutline, type PaintedDeck, type SlideEdit, type EditOutcome } from './engine.ts'
@@ -122,7 +123,7 @@ export const decks: Module<DecksHandle> = {
     }
 
     agentRuns.tools(async (tx, run) => {
-      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || run.agent !== 'claude' || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
+      if (!platform.config.decks.on || run.factory || run.mode === 'chat' || !can(run.agent, 'slideTools') || !atLeast(run.runnerVersion, DECK_RUNNER) || !atLeast(run.agentVersion, DECK_CLAUDE)) return null
       const wanted = await target?.(run.accountId, run, { tx })
       if (!wanted) return null
       const token = `deck_${randomBytes(32).toString('base64url')}`

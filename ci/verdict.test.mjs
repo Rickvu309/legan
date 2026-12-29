@@ -19,6 +19,10 @@ test('the ci check names failed and cancelled jobs and the command that reads th
     verdict(env({ changes: 'success', comments: 'failure', server: 'cancelled' })).error,
     'Failed: comments, server. Read the failing lines with: node ci/dev.mjs land --status',
   )
+  assert.equal(
+    verdict(env({ changes: 'success', comments: 'success', title: 'success', 'pr-body': 'failure', server: 'cancelled' })).error,
+    'Failed: pr-body, server. Read the failing lines with: node ci/dev.mjs land --status',
+  )
 })
 
 test('the ci check fails a selected lane that was skipped, and a failed change map', () => {
@@ -40,6 +44,32 @@ test('the workflow passes every job the ci check needs as its own result line', 
   assert.deepEqual([...needs].sort(), [...JOBS].sort())
   for (const name of JOBS) assert.ok(job.includes(`${envName(name)}: \${{ needs.${name}.result }}`), name)
   assert.match(job, /run: node ci\/verdict\.mjs/)
+})
+
+test('a failed title or body stops sibling jobs without cancelling the run, and the ci job still writes the verdict', () => {
+  const workflow = readFileSync(join(import.meta.dirname, '../.github/workflows/ci.yml'), 'utf8')
+  assert.match(workflow, /permissions:\n  contents: read\n  actions: read\n/)
+  const halt = workflow.slice(workflow.indexOf('\n  halt:\n'), workflow.indexOf('\n  ci:\n'))
+  assert.match(halt, /needs: \[title, pr-body\]/)
+  assert.match(halt, /needs\.title\.result == 'failure' \|\| needs\.pr-body\.result == 'failure'/)
+  assert.match(halt, /node ci\/halt\.mjs report/)
+  assert.doesNotMatch(workflow, /\/actions\/runs\/.*\/cancel/)
+  assert.doesNotMatch(halt, /force-cancel/)
+  assert.doesNotMatch(readFileSync(join(import.meta.dirname, 'halt.mjs'), 'utf8'), /pkill|taskkill|Runner\.Worker|detached/)
+  for (const name of ['static', 'ui', 'storybook', 'stories', 'parity', 'cli-unit', 'cli', 'server', 'runner', 'site', 'docs', 'journeys', 'factory', 'image', 'install', 'windows', 'comments']) {
+    const start = workflow.indexOf(`\n  ${name}:\n`)
+    const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1))
+    assert.doesNotMatch(job, /needs: \[.*(?:title|pr-body|halt)/, name)
+    assert.match(job, /halt-watch|node ci\/halt\.mjs start/, name)
+  }
+  for (const name of ['changes', 'title', 'pr-body', 'halt', 'ci']) {
+    const start = workflow.indexOf(`\n  ${name}:\n`)
+    const job = workflow.slice(start, workflow.indexOf('\n\n  ', start + 1) < 0 ? undefined : workflow.indexOf('\n\n  ', start + 1))
+    assert.doesNotMatch(job, /node ci\/halt\.mjs start/, name)
+  }
+  const ci = workflow.slice(workflow.indexOf('\n  ci:\n'))
+  assert.match(ci, /if: always\(\)/)
+  assert.match(ci, /run: node ci\/verdict\.mjs/)
 })
 
 test('a story lane the selection dropped passes as skipped, and one failed shard fails its lane', () => {

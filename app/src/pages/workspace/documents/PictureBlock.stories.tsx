@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
 import type { Block, PictureBlock } from '../../../../../shared/index.ts'
@@ -97,6 +98,38 @@ export const Uploading: Story = {
     await expect(within(canvasElement).getByRole('status')).toHaveTextContent('Adding the picture…')
   },
 }
+
+let finish = () => {}
+function Added({ width, height, column }: { width: number; height: number; column: number }) {
+  const [done, setDone] = useState(false)
+  const [src] = useState(() => drawn(width, height))
+  finish = () => setDone(true)
+  return (
+    <div className="ws-editor" style={{ width: column }}>
+      <PictureFigure picture={{ ...waiting, file: done ? src : '', width, height }} upload={{ ...noUpload, preview: src, state: done ? 'done' : 'uploading' }} on={acted} changed={false} changedWords="" />
+      <p>The text below.</p>
+    </div>
+  )
+}
+
+const addedIn = (width: number, height: number, column: number): Story => ({
+  render: () => <Added width={width} height={height} column={column} />,
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const below = canvas.getByText('The text below.'), figure = canvasElement.querySelector('.ed-picture')!
+    const status = canvas.getByRole('status')
+    await expect(status).toHaveTextContent('Adding the picture…')
+    await expect(status.getBoundingClientRect().right).toBeLessThanOrEqual(figure.getBoundingClientRect().right + 0.5)
+    const { top } = below.getBoundingClientRect()
+    finish()
+    await expect(await canvas.findByRole('button', { name: 'Open picture' })).toBeVisible()
+    await expect(canvas.queryByRole('status')).toBeNull()
+    await expect(Math.abs(below.getBoundingClientRect().top - top), 'the text below stays where it was').toBeLessThan(0.5)
+  },
+})
+
+export const UploadEnds: Story = { ...addedIn(640, 360, 560), name: 'Document picture, the text below stays in place when the upload ends' }
+export const SmallUploadEnds: Story = { ...addedIn(24, 24, 280), name: 'Document picture, a very small one in a narrow column leaves the text below in place' }
 
 export const FailedToUpload: Story = {
   name: 'Document picture, the upload failed',
