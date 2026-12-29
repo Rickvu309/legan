@@ -11,6 +11,7 @@ type Scope = Reader & { role: NonNullable<Awaited<ReturnType<MembershipIn>>>['ro
 type Binding = { documents: readonly string[]; allowWithoutDocuments?: boolean }
 type SourcesIn = (tx: Tx, scope: Scope, batch: readonly WorkspaceRecord[]) => Promise<ReadonlyMap<WorkspaceRecord, Binding>>
 
+const NONE: ReadonlySet<WorkspaceRecord> = new Set()
 const DOCUMENT_FIELDS = ['owner', 'visibility', 'draft', 'team', 'project', 'access']
 
 function validId(id: unknown): id is string {
@@ -88,7 +89,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
   const alone = soleOwner(membership)
   const reading = await readingIn(tx, reader, async () => membership)
   const scope = { ...reader, role: membership.role }
-  const filter = async (rows: readonly WorkspaceRecord[]): Promise<Positioned[]> => {
+  const filter = async (rows: readonly WorkspaceRecord[], gone = NONE): Promise<Positioned[]> => {
     const required = new Map<WorkspaceRecord, readonly string[]>()
     const ids = new Set<string>()
     if (!alone) {
@@ -103,7 +104,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
       }
     }
     const readable = await readableIn(tx, reader, ids, reading)
-    const closed = alone ? new Set<WorkspaceRecord>() : await closedNow(tx, reader, rows, reading)
+    const closed = alone ? NONE : await closedNow(tx, reader, rows.filter(row => !gone.has(row)), reading)
     const files = new Set<string>()
     const visible: Positioned[] = []
     for (const [ordinal, record] of rows.entries()) {

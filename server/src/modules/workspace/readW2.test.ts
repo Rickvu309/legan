@@ -291,3 +291,31 @@ test('a repeated delete tells of the record only whoever may read what it held',
   assert.deepEqual((await send(member, [leaves])).map(plain), [{ status: 'applied', seq: 0, record: { collection: 'teams', id: 'studio', data: null, rev: 2, deleted: true } }])
   assert.deepEqual((await send(member, [leaves])).map(plain), [GONE])
 })
+
+async function deletedInTeam() {
+  const s = await place()
+  const inside = [s.account, s.member.person, s.admin.person]
+  await s.add(['teams', 'studio', team(inside, 'invite')])
+  const made = [...await send(s.owner, [change('put', 'issues', 'one', { title: 'Agenda', team: 'studio' })]), ...await send(s.admin, [change('put', 'savedViews', 'due', { name: 'Agenda', owner: s.admin.person, shared: 'studio' })])]
+  assert.deepEqual(statuses(made), ['applied', 'applied'])
+  const [issue, view] = [change('delete', 'issues', 'one'), change('delete', 'savedViews', 'due')]
+  assert.deepEqual(statuses([...await send(s.owner, [issue]), ...await send(s.admin, [view])]), ['applied', 'applied'])
+  const keepsIn = async (...people: AccountId[]) => assert.deepEqual(statuses(await byServer(s.account, 'patch', 'teams', 'studio', { members: people })), ['applied'])
+  return { ...s, issue, late: change('patch', 'savedViews', 'due', { name: 'Mine' }), keepsIn }
+}
+
+test('whoever may read what a deleted record held hears that it was deleted', async () => {
+  const { owner, member, issue, late } = await deletedInTeam()
+  const [again] = await send(owner, [issue])
+  assert.equal(again?.status === 'duplicate' && again.first.status === 'applied' && again.first.record.deleted, true)
+  const [told] = await send(member, [late])
+  assert.equal(told?.status === 'refused' && told.reason, 'deleted')
+})
+
+test('whoever left the team of a deleted record hears that nothing is there, and nothing of what it held', async () => {
+  const { admin, owner, member, issue, late, keepsIn } = await deletedInTeam()
+  await keepsIn(admin.person)
+  const answers = [...await send(owner, [issue]), ...await send(member, [late])]
+  assert.deepEqual(answers.map(plain), [GONE, GONE])
+  assert.ok(!JSON.stringify(answers).includes('Agenda'))
+})

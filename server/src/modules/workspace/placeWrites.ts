@@ -18,7 +18,7 @@ type Data = Readonly<Record<string, unknown>>
 type Membership = NonNullable<Awaited<ReturnType<Parameters<typeof gateIn>[2]>>>
 type Change = Parameters<typeof profileWrite>[3]
 type Decision = ReturnType<typeof profileWrite>
-type Asked = { m: Mutation; change: Change; stored: Data | null; rev: number }
+type Asked = { m: Mutation; change: Change; stored: Data | null; rev: number; isGone: boolean }
 
 export const TEAMS = 'teams' as const
 export const PROJECTS = 'projects' as const
@@ -61,13 +61,14 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
     return { issues: rows.some(row => row.collection === ISSUES_COLLECTION), projects: rows.some(row => row.collection === PROJECTS) }
   }
 
-  async function mayRead({ m, stored, rev }: Asked) {
-    return !!stored && !!(await (await gate())?.filter([{ collection: m.collection, id: m.id, data: stored, rev, deleted: false }]))?.length
+  async function mayRead({ m, stored, rev, isGone }: Asked) {
+    const record = stored && { collection: m.collection, id: m.id, data: stored, rev, deleted: false }
+    return !!record && !!(await (await gate())?.filter([record], new Set(isGone ? [record] : [])))?.length
   }
 
-  async function decisionOn(asked: Asked, isGone = false): Promise<Decision> {
+  async function decisionOn(asked: Asked, isRemoved = false): Promise<Decision> {
     const { m: { collection, id }, change, stored, rev } = asked
-    const holds = (field: 'team' | 'project') => (change.op === 'delete' && stored && !isGone ? heldIn(field, id) : HOLDS_NOTHING)
+    const holds = (field: 'team' | 'project') => (change.op === 'delete' && stored && !isRemoved ? heldIn(field, id) : HOLDS_NOTHING)
     if (collection === PEOPLE_COLLECTION) return profileWrite(actor, id, stored, change)
     if (collection === TEAMS) return teamWrite(actor, id, stored, change, await holds('team'))
     if (collection === PROJECTS) return projectWrite(actor, stored && await files.seen(id, stored, rev), change, await teamsNow(), await holds('project'))
@@ -81,7 +82,7 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
     const stored = row?.deleted ? await last() : row?.data ?? null
     if (row && !stored) return { refused: 'not_found' }
     const data = isData(m.data) ? m.data : null
-    const asked: Asked = { m, change: m.op === 'delete' ? REMOVES : { op: m.op, data: data ?? {} }, stored, rev: row?.rev ?? 0 }
+    const asked: Asked = { m, change: m.op === 'delete' ? REMOVES : { op: m.op, data: data ?? {} }, stored, rev: row?.rev ?? 0, isGone: !!row?.deleted }
     if (row?.deleted) {
       const removed = await decisionOn({ ...asked, change: REMOVES }, true)
       if (removed.kind === 'refused') return { refused: removed.as === 'missing' ? 'not_found' : m.op === 'put' ? 'forbidden' : 'deleted' }

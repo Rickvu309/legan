@@ -361,7 +361,7 @@ test('a closed view, a deleted one and one that is nowhere are answered alike', 
   }
 })
 
-test('a person hears that their own view was deleted', readsWithR1, async () => {
+test('a person hears that their own view was deleted', async () => {
   const { member } = await place()
   for (const collection of ['savedViews', 'orgViews']) {
     const own = { name: 'Quiet view', kind: 'projects', owner: member.person, shared: 'Only me' }

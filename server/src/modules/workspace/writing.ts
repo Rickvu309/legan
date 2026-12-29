@@ -139,7 +139,8 @@ async function answersFor(tx: Tx, reader: Reader, membership: NonNullable<Awaite
   })
   const lastData = await lastDataOf(tx, reader, held.flatMap(({ record }) => (record.deleted ? [record] : [])))
   const judged = held.map(one => ({ ...one, data: one.record.deleted ? lastData.get(keyOf(one.record)) ?? null : one.record.data })).filter(one => one.data)
-  const seen = new Map((await gate?.filter(judged.map(({ record, data }) => ({ ...record, data, deleted: false }))) ?? []).map(({ ordinal, record }) => {
+  const asLast = judged.map(({ record, data }) => ({ ...record, data, deleted: false }))
+  const seen = new Map((await gate?.filter(asLast, new Set(asLast.filter((_, at) => judged[at]!.record.deleted))) ?? []).map(({ ordinal, record }) => {
     const { at, record: { deleted, data } } = judged[ordinal]!
     return [at, deleted ? { ...record, data, deleted } : record]
   }))
