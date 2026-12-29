@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
-import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
+import { HttpError, newId, parseId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward } from './handover.ts'
@@ -28,9 +28,38 @@ const IS_SOLE = `(m.role = 'Owner' and m.person_id = m.account_id
   and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)
   and not exists (select 1 from identity_members other where other.account_id = m.account_id and other.person_id <> m.person_id))`
 
-const PAGE_ALONE = `(w.account_id is null or exists (
-  select 1 from identity_members m where m.account_id = w.account_id and m.person_id = a.id and ${IS_SOLE}
-))`
+type Place = { role: Membership['role'] | null; elsewhere: boolean; slug: string | null }
+
+const PLACE = `m.role, w.slug, w.name, ($2::text is null and exists (
+  select 1 from identity_members other where other.person_id = a.id and other.account_id <> a.id
+)) as elsewhere`
+
+const JOIN_PLACE = `left join identity_workspaces w on w.account_id = coalesce($2::text, a.id)
+  left join identity_members m on m.account_id = w.account_id and m.person_id = a.id`
+
+function claimOf(c: Context<Env>): { name: AccountId | '' | null; conflict: boolean } {
+  const header = c.req.header('x-legan-workspace')
+  const values = c.req.queries('workspace') ?? []
+  const name = header ?? values[0]
+  return { name: name === undefined ? null : parseId('acct', name) ?? '', conflict: values.some(value => value !== name) }
+}
+
+function readerAt(person: AccountId, { name, conflict }: ReturnType<typeof claimOf>, place: Place | undefined, session = false): Reader {
+  if (conflict) throw new HttpError(400, 'invalid_request', 'Name the same workspace in the address and the header.')
+  if (place?.elsewhere) throw new HttpError(409, 'workspace_needed', 'Choose a workspace and try again.')
+  const own = name === null || name === person
+  const beforeCreation = own && place?.slug === null
+  const oldSession = session && name === null
+  if (!place || name === '' || place.role === 'Guest' || (!place.role && !beforeCreation && !oldSession)) {
+    throw new HttpError(404, 'not_found', 'Nothing is here.')
+  }
+  return { workspace: name ?? person, person }
+}
+
+async function readerFor(q: Queryable, person: AccountId, claim: ReturnType<typeof claimOf>) {
+  const [place] = (await q.query<Place>(`select ${PLACE} from identity_accounts a ${JOIN_PLACE} where a.id = $1`, [person, claim.name])).rows
+  return { reader: readerAt(person, claim, place), role: place?.role }
+}
 
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
@@ -393,6 +422,21 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     return row.account_id
   }
 
+  async function requireReader(c: Context<Env>) {
+    return (await readerFor(db, await requireAccount(c), claimOf(c))).reader
+  }
+
+  async function workspaces(c: Context<Env>) {
+    const person = await requireAccount(c)
+    const { rows } = await db.query(
+      `select w.account_id as id, w.slug, w.name, m.role from identity_members m
+       join identity_workspaces w on w.account_id = m.account_id
+       where m.person_id = $1 and m.role <> 'Guest' order by w.name, w.account_id`,
+      [person],
+    )
+    return c.json({ workspaces: rows }, 200, { 'cache-control': 'no-store' })
+  }
+
   async function session(c: Context<Env>) {
     const token = readSessionToken(c)
     if (!token) throw unauthenticated()
@@ -400,15 +444,16 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const nowMs = now.getTime()
     const hash = sha256(token)
     const key = hash.toString('hex')
+    const claim = claimOf(c)
     const page = c.req.header('x-legan-page-session') === 'open'
     const row = (
-      await db.query<AccountRow & MadeRow & { expires_at: Date; extended_at: Date; alone?: boolean }>(
-        `select a.id, a.email, w.slug, w.name, s.expires_at, s.extended_at, ${MADE}${page ? `, ${PAGE_ALONE} as alone` : ''}
+      await db.query<AccountRow & MadeRow & Place & { expires_at: Date; extended_at: Date; alone?: boolean }>(
+        `select a.id, a.email, ${PLACE}, s.expires_at, s.extended_at, ${MADE}${page ? `, (w.account_id is null or ${IS_SOLE}) as alone` : ''}
          from identity_sessions s
          join identity_accounts a on a.id = s.account_id
-         left join identity_workspaces w on w.account_id = a.id
-         where s.token_hash = $1 and s.expires_at > $2`,
-        [hash, now],
+         ${JOIN_PLACE}
+         where s.token_hash = $1 and s.expires_at > $3`,
+        [hash, claim.name, now],
       )
     ).rows[0]
     if (!row) {
@@ -419,6 +464,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const rule = await rules.of(c)
     if (!rules.counts(rule, made)) throw turnedAway(key)
     matchPage(c, row.id)
+    readerAt(row.id, claim, row, true)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
@@ -468,12 +514,16 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   }
 
   async function changeWorkspace(c: Context<Env>) {
-    const accountId = await requireAccount(c)
+    const person = await requireAccount(c)
+    const claim = claimOf(c)
+    const { workspace: accountId } = (await readerFor(db, person, claim)).reader
     const body = changeWorkspaceBody.parse(await c.req.json())
     const now = clock.now()
     const refusal = await db.tx(async (tx): Promise<SlugRefusal | WorkspaceRefusal | null> => {
       const existing = await lockWorkspace(tx, accountId)
+      const { role } = await readerFor(tx, person, claim)
       if (!existing) return { status: 409, code: 'workspace_missing' }
+      if (role !== 'Owner') throw new HttpError(403, 'forbidden', 'Only the Owner can change this workspace.')
       const slug = body.slug ?? existing.slug
       if (slug !== existing.slug) {
         const refused = await claimSlug(tx, accountId, slug, now)
@@ -488,7 +538,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     }
     dropAccountSessions(accountId)
     log.info('identity.workspace_changed', { accountId, slug: body.slug !== undefined, name: body.name !== undefined })
-    const account = await accountById(accountId)
+    const account = await accountById(person, accountId)
     if (!account) throw unauthenticated()
     return c.json(sessionBody(account))
   }
@@ -571,8 +621,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const toAccount = (row: AccountRow | undefined): Account | null =>
     row ? { id: row.id, email: row.email, workspace: row.slug !== null && row.name !== null ? { slug: row.slug, name: row.name } : null } : null
 
-  async function accountById(accountId: AccountId): Promise<Account | null> {
-    return toAccount((await db.query<AccountRow>(`${accountSelect} where a.id = $1`, [accountId])).rows[0])
+  async function accountById(accountId: AccountId, workspace = accountId): Promise<Account | null> {
+    return toAccount((await db.query<AccountRow>(`select a.id, a.email, w.slug, w.name from identity_accounts a left join identity_workspaces w on w.account_id = $2 where a.id = $1`, [accountId, workspace])).rows[0])
   }
 
   async function accountWithEmail(address: string, q: Queryable = db): Promise<Account | null> {
@@ -597,10 +647,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
     requireAccount,
-    async requireReader(c) {
-      const person = await requireAccount(c)
-      return { workspace: person, person }
-    },
+    requireReader,
     async membershipIn(tx, { workspace, person }) {
       const { rows } = await tx.query<Membership>(
         `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole
@@ -633,7 +680,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     connection: rules.connection,
     testSignIn,
-    account: accountById,
+    account: id => accountById(id),
     accountByEmail: accountWithEmail,
     onWorkspaceCreated: fill => void fills.push(fill),
     async accountIds({ after = null, limit }) {
@@ -646,6 +693,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       app.post('/auth/verify', c => verify(c))
       app.post('/auth/sign-out', c => signOut(c))
       app.get('/auth/session', c => session(c))
+      app.get('/auth/workspaces', c => workspaces(c))
       app.get('/auth/sessions', c => listSessions(c))
       app.delete('/auth/sessions', c => endOthers(c))
       app.delete('/auth/sessions/:id', c => endSession(c))
