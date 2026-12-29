@@ -2783,6 +2783,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return done
   }
 
+  async function turnChoice(accountId: AccountId, tx?: Tx) {
+    const { settings } = await settingsOf(accountId, tx)
+    const { agent, source } = settingFor('thread', settings)
+    if (isHubKey(source)) {
+      const { state } = await machines.hubs.others(tx ?? db, accountId)
+      if (state.ended(source)) return { agent: settingFor('thread', settings, false, state.ended).agent, routed: false }
+    }
+    return { agent, routed: savedFor('thread', settings)?.agent === agent }
+  }
+
   async function placeTurn(accountId: AccountId): Promise<{ agent: AgentId; waits: TurnWait; chosen: null } | { agent: AgentId; waits: null; chosen: Choice | null }> {
     const computers = (await machines.list(accountId)).filter(c => mayUse(c, accountId))
     const settings = await settingsOf(accountId)
@@ -3236,6 +3246,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             await endWithoutRunner(tx, row, cannot)
             continue
           }
+          if (row.turn && !row.claimed_at && row.agent !== (await turnChoice(row.account_id, tx)).agent) continue
           if (!mayTake(row, caller, triesWindows(poll.accountId))) continue
           if (row.factory && !poll.closes) continue
           const look = looks.get(row.id)
@@ -4183,15 +4194,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     stopTogether,
     holdBuilds,
     going,
-    async turnChoice(accountId, tx) {
-      const { settings } = await settingsOf(accountId, tx)
-      const { agent, source } = settingFor('thread', settings)
-      if (isHubKey(source)) {
-        const { state } = await machines.hubs.others(tx ?? db, accountId)
-        if (state.ended(source)) return { agent: settingFor('thread', settings, false, state.ended).agent, routed: false }
-      }
-      return { agent, routed: savedFor('thread', settings)?.agent === agent }
-    },
+    turnChoice,
     turnWaits: async accountId => (await placeTurn(accountId)).waits,
     queueTurn,
     stopTurn,

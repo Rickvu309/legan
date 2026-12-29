@@ -158,3 +158,37 @@ for (const router of [true, false]) {
     assert.deepEqual(await s.claim(desk), [])
   })
 }
+
+for (const router of [true, false]) for (const back of [true, false]) {
+  test(`with ${router ? 'the rule on' : 'ROUTER=off'} a waiting turn is answered once when ${back ? 'the person chooses the first agent again' : 'the newly chosen agent is ready'}`, async t => {
+    t.after(() => Object.assign(AGENTS.codex.can, { botConversation: false }))
+    Object.assign(AGENTS.codex.can, { botConversation: true })
+    const s = await bench({ router })
+    const { accountId } = s.person
+    const heard: string[] = []
+    const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async (_tx, _id, _turn, _outcome, agent) => heard.push(agent) > 0 })
+    const desk = await s.pair(accountId, 'Desk')
+    const poll = async (both = false) => (await s.poll(desk, both ? [account('claude', MARK), account('codex', 'e'.repeat(64))] : [account('claude', MARK)], [], both ? [CLAUDE, CODEX] : [CLAUDE])).flatMap(command => command.type === 'run' ? [command.run] : [])
+    await poll()
+    const queue = () => turns.queue(accountId, 'turn_1')
+    assert.equal(await queue(), null)
+    const id = await turns.run(accountId, 'turn_1')
+    assert.ok(id)
+    s.platform.clock.advance(5 * 60_000)
+    assert.equal((await turns.waits(accountId))?.agent, 'claude')
+    assert.equal(await turns.run(accountId, 'turn_1'), id)
+    await s.set({ agent: 'codex' })
+    assert.equal((await turns.waits(accountId))?.agent, 'codex')
+    assert.equal((await queue())?.agent, 'codex')
+    assert.deepEqual((await poll()).map(run => run.agent), [])
+    if (back) await s.set({ agent: 'claude' })
+    else assert.deepEqual((await poll(true)).map(run => run.agent), [])
+    assert.equal(await queue(), null)
+    const given = await poll(!back)
+    const chosen = back ? 'claude' : 'codex'
+    assert.deepEqual(given.map(run => run.agent), [chosen])
+    await s.finish(desk, given[0]!.id, given[0]!.leaseToken)
+    assert.deepEqual(heard, [chosen])
+    assert.deepEqual(await poll(true), [])
+  })
+}
