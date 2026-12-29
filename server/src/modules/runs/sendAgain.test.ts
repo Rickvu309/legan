@@ -135,7 +135,7 @@ test('send again: a saved setting for this kind of work, and text from someone e
   await set({ agent: 'codex' })
   const next = await again(outside)
   assert.deepEqual([next.agent, next.mode], ['claude', 'outside'])
-  await set({ agent: 'codex', routes: { message: { agent: 'claude', source: null, model: null } } })
+  await set({ agent: 'codex', routes: { chat: { agent: 'claude', source: null, model: null } } })
   assert.equal((await again(saved)).agent, 'claude')
 })
 
@@ -147,6 +147,17 @@ test('send again: a colleague is asked before the default agent of somebody else
   const id = await stopped({ issueId: await issue('LEG-1') })
   await set({ agent: 'codex' })
   await assert.rejects(again(id, { startedBy: colleague }), error => error instanceof HttpError && error.code === 'agent_not_chosen')
+})
+
+test('send again: a colleague’s own work stays with its agent when the owner makes another agent the default', async t => {
+  codexByChoice(t)
+  const { start, again, set, runs, owner, computer } = await desk()
+  const colleague = newAccount()
+  await computer('Theirs', BOTH, undefined, colleague)
+  const { id } = await start({ startedBy: colleague })
+  await runs.stop(owner, id)
+  await set({ agent: 'codex' })
+  assert.equal((await again(id, { startedBy: colleague })).agent, 'claude')
 })
 
 test('send again: with Codex as a new default that nobody has to choose first, the agent stays', async () => {

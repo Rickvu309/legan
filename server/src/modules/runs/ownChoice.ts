@@ -53,7 +53,8 @@ async function free(q: Queryable, accountId: AccountId, { id, sessionId }: Again
   return rowCount === 1
 }
 
-export async function pickedSince(q: Queryable, accountId: AccountId, settings: unknown, run: Again): Promise<TakenPick | null> {
+export async function pickedSince(q: Queryable, { accountId, person, settings }: Person, run: Again): Promise<TakenPick | null> {
+  if (person !== accountId) return null
   const { agent, source, model } = settingFor(run.kind, settings, run.outside)
   if (!listed(agent)?.byChoice || defaultAgent(settings).agent !== agent || !(await free(q, accountId, run))) return null
   return source === null ? { agent, model, kept: true } : { agent, source, model, kept: true }

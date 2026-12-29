@@ -478,7 +478,7 @@ export const runs: Module<RunsHandle> = {
       }
       const sameAgent = !input.agent || input.agent === run.agent
       const named = !platform.config.router || input.pick || input.agent || input.model !== undefined
-      const since = named ? null : await pickedSince(platform.db, accountId, (await records.get(accountId, 'settings', 'computer'))?.data ?? null, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' })
+      const since = named ? null : await pickedSince(platform.db, { accountId, person, settings: (await records.get(accountId, 'settings', 'computer'))?.data ?? null }, { id: run.id, sessionId: run.sessionId, kind: kindOf(run), outside: run.mode === 'outside' })
       return store.queue(accountId, {
         sessionId: run.sessionId,
         requestId: input.requestId ?? null,
