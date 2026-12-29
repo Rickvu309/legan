@@ -188,7 +188,7 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
     turned.turn(true)
     for (const end = performance.now() + waitMs; !turned.listening() && performance.now() < end;) await sleep(250)
     print(turned.listening()
-      ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. Your sign-ins stay on this computer.`
+      ? `The proxy is on at ${turned.listening()}. Only your own computers can use it, and only for a run that Legan allowed. Your sign-ins aren’t copied to them.`
       : `The proxy is turned on. It starts with the runner, which isn’t running now. Start it with: ${leganHere()} start`)
     return 0
   }

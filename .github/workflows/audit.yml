@@ -1,0 +1,124 @@
+name: audit
+
+on:
+  schedule:
+    - cron: '30 7 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '**/bun.lock'
+      - '**/package.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+      - if: steps.checkout.outcome == 'failure'
+        shell: bash
+        run: shopt -s dotglob nullglob && rm -rf -- ./*
+      - id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+      - if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          shopt -s dotglob nullglob && rm -rf -- ./*
+          export GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=15
+          git init -q
+          git config http.version HTTP/1.1
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          args=(--no-tags --depth="${DEPTH:-1}" "${REF:-$GITHUB_SHA}")
+          if [[ $DEPTH == 0 ]]; then args=(--tags "$GITHUB_SHA" '+refs/heads/*:refs/remotes/origin/*'); fi
+          if [[ -n $SPARSE ]]; then
+            args=(--filter=blob:none "${args[@]}")
+            git sparse-checkout set --no-cone --stdin <<< "$SPARSE"
+          fi
+          git fetch origin "${args[@]}"
+          git checkout -q --detach FETCH_HEAD
+          if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - name: Audit lockfiles
+        shell: bash
+        run: |
+          bun -e '
+          import { appendFileSync } from "node:fs";
+          import { dirname } from "node:path";
+
+          const listed = Bun.spawnSync(["git", "ls-files", "*bun.lock"], { stdout: "pipe", stderr: "pipe" });
+          if (listed.exitCode !== 0) throw new Error(listed.stderr.toString().trim() || "git ls-files failed");
+          const dirs = listed.stdout.toString().trim().split("\n").filter(Boolean).map(file => dirname(file)).sort();
+          const summary = [];
+          const details = [];
+          let failed = false;
+
+          for (const dir of dirs) {
+            const report = Bun.spawnSync(["bun", "audit", "--json"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+            const raw = report.stdout.toString().trim();
+            let advisories;
+            try {
+              if ((report.exitCode !== 0 && report.exitCode !== 1) || !raw) throw new Error(report.stderr.toString().trim() || `exit ${report.exitCode}`);
+              advisories = JSON.parse(raw);
+            } catch (error) {
+              console.error(`${dir}: bun audit --json failed (${report.exitCode}): ${error.message}`);
+              failed = true;
+              summary.push(`| \`${dir}\` | error | - | - | - | - |`);
+              continue;
+            }
+            const counts = { critical: 0, high: 0, moderate: 0, low: 0 };
+            for (const [pkg, list] of Object.entries(advisories)) {
+              for (const item of list) {
+                if (item.severity in counts) counts[item.severity]++;
+                details.push(`| \`${dir}\` | \`${pkg}\` | ${item.severity} | [${item.title}](${item.url}) |`);
+              }
+            }
+            const gate = Bun.spawnSync(["bun", "audit", "--audit-level=high"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+            const status = gate.exitCode === 0 ? "pass" : "fail";
+            if (gate.exitCode !== 0) {
+              failed = true;
+              console.error(`FAIL ${dir}\n${gate.stdout.toString().trim()}\n${gate.stderr.toString().trim()}`);
+            } else {
+              console.log(`PASS ${dir} (critical=${counts.critical} high=${counts.high} moderate=${counts.moderate} low=${counts.low})`);
+            }
+            summary.push(`| \`${dir}\` | ${status} | ${counts.critical} | ${counts.high} | ${counts.moderate} | ${counts.low} |`);
+          }
+
+          const md = [
+            "## Dependency audit (`--audit-level=high`)",
+            "",
+            "| Package | Status | Critical | High | Moderate | Low |",
+            "| --- | --- | ---: | ---: | ---: | ---: |",
+            ...summary,
+            ...(details.length ? [
+              "",
+              "### Advisories",
+              "",
+              "| Package | Dependency | Severity | Advisory |",
+              "| --- | --- | --- | --- |",
+              ...details,
+            ] : []),
+            "",
+          ].join("\n");
+
+          if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, md);
+          if (failed) process.exit(1);
+          '

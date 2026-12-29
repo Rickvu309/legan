@@ -96,6 +96,15 @@ export const EachJob: Story = {
   },
 }
 
+export const UnknownState: Story = {
+  ...shows({ runs: [job('running', 1, { state: 'running', endedAt: null }), job('newer', 5, { state: 'newer_state' as never, tokens: spent(0) }), job('cached', 9, { tokens: spent(11_800) })] }),
+  name: 'What happened, with a job in a state this page doesn’t know',
+  play: async ({ canvasElement }) => {
+    await waitFor(async () => expect(await says(canvasElement)).toEqual(['Running', '631 tokens.Unknown state', '12,431 tokens, 11,800 of them from the cache.Done']))
+    canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
+  },
+}
+
 export const WeekByDay: Story = {
   ...shows(),
   name: 'A week of jobs by day',

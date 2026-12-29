@@ -31,6 +31,7 @@ export async function modelServer(t, { refuses = 0, calls = null, host = '127.0.
     let text = ''
     for await (const chunk of req) text += chunk
     if (req.url === '/' || req.method === 'HEAD') return res.end()
+    if (req.url.startsWith('/api/runner/')) return res.writeHead(404).end()
     asked.push([req.headers['x-api-key'], req.headers.authorization?.replace('Bearer ', ''), req.headers['x-own']].map(value => value ?? null))
     if (refuses) return res.writeHead(refuses, { 'x-should-retry': 'false', 'content-type': 'application/json' }).end(JSON.stringify({ type: 'error', error: refuses < 500 ? { type: 'authentication_error', message: `invalid key ${req.headers['x-api-key'] ?? req.headers.authorization}` } : { type: 'api_error', message: 'It broke.' } }))
     if (req.url.includes('/models')) return res.end('{"models":[]}')

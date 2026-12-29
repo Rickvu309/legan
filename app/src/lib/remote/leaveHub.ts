@@ -4,7 +4,7 @@ import { FRESH_WITHIN_MS, addressesNow, doorsFrom, tagged } from './doors.ts'
 import type { Door } from './doors.ts'
 import { createLeave, endSession, namedDrafts, together } from './leave.ts'
 import type { Ended } from './leave.ts'
-import { leaveHere } from './leaveHere.ts'
+import { leaveHere, prepareExit } from './leaveHere.ts'
 import { labelled, nextDoor, withNextDoors } from './nextDoor.ts'
 import { REST } from './owners.ts'
 import type { Data } from './records.ts'
@@ -38,6 +38,7 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
   const own = { begin: async () => {}, left: () => [], alone: () => true, leads: () => true, close: async () => {}, open: nothing, stay: nothing, onChange: () => () => true }
   const sides = withNextDoors(own, location.origin, doors)
   let here = leaveHere(localStorage, account)
+  let cancelExit: (() => void) | null = null
   let presses = 0
 
   async function addNew() {
@@ -73,9 +74,14 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
       return true
     }
     if (!sides.leads()) return outIfOver()
-    if (signIn !== undefined) await Promise.all(doors.map(door => door.mark(true)))
-    const [left] = await Promise.all([here.forget().catch(() => true), clearSnapshots().catch(nothing), ...doors.map(door => door.forget())])
-    markLeft(localStorage, account, false)
+    if (signIn !== undefined && !cancelExit) {
+      behind()
+      leave(LOGGED_OUT)
+      return true
+    }
+    const [left] = await Promise.all([here.forget().catch(() => true), clearSnapshots(undefined, [account]).catch(nothing), ...doors.map(door => door.forget(signIn !== undefined))])
+    cancelExit?.()
+    if (signIn === undefined) markLeft(localStorage, account, false)
     try {
       localStorage.removeItem(LAST_APP + account)
     } catch {}
@@ -87,12 +93,14 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
   async function end(): Promise<Ended> {
     if (!sides.leads()) return outIfOver()
     if (signIn === undefined) await Promise.all(doors.map(door => door.mark(true)))
+    else cancelExit = await prepareExit(localStorage, account, signIn, here)
     let another = false
     const ask = (signal: AbortSignal) => send('/api/auth/sign-out', { method: 'POST', body: '{}', signal }).then(res => {
       another = res.status === ANOTHER_ACCOUNT
       return res
     })
     const ended = await endSession({ ask, hold: nothing, onSignedOut: nothing, out: () => out(another), failed, alone: sides.alone })
+    if (another || ended === false) cancelExit?.()
     if (ended !== true && signIn === undefined) for (const door of doors) void door.mark(false)
     return ended
   }
@@ -100,6 +108,8 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
   const unsaved = () => together(here.items.map(item => labelled(item, REST)), [], sides.left())
 
   async function begin(): Promise<void> {
+    cancelExit?.()
+    cancelExit = null
     here = leaveHere(localStorage, account)
     const [who] = await Promise.all([Promise.race([session(), pause(CHECKED_WITHIN_MS)]), sides.begin(), addNew()])
     if (who === 'over') {
@@ -113,14 +123,20 @@ export function leaveHub({ account, signIn, show, known, leave, again, behind, f
 
   const leaver = createLeave({
     flush: begin,
+    review: signIn === undefined ? undefined : shown => JSON.stringify([here.found, doors.map(door => door.review(!!shown))]),
     unsaved,
     online: () => navigator.onLine !== false,
     watch: sides.onChange,
-    show,
+    show: leaving => show(leaving?.state === 'offline' ? { ...leaving, pending: !!cancelExit && !!here.found.length } : leaving),
     end,
-    close: () => Promise.all(doors.map(door => door.check())).then(sides.close),
+    close: async () => {
+      await Promise.all(doors.map(door => door.check()))
+      await sides.close()
+      if (signIn !== undefined) here = leaveHere(localStorage, account)
+    },
     open: sides.open,
     stayed: () => { presses++; sides.stay() },
   })
-  return { ...leaver, warm: () => { for (const door of doors) door.warm() } }
+  const { press, stay, lose } = leaver
+  return { press, stay, lose, warm: () => { for (const door of doors) door.warm() } }
 }

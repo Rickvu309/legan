@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkReview } from '../../../../shared/index.ts'
+import type { WorkReview, WorkAttempt } from '../../../../shared/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import { CHECKS_BUILDS_FROM, oneBefore } from '../machines/testing/install.ts'
 import { BODY, CRITERIA } from './testing/bench.ts'
@@ -710,6 +710,29 @@ test('with ROUTER=off a build uses the computer, the account and the model the p
   assert.deepEqual([buildOf(spec).account, spec.model], [laptop.account, 'opus'])
   const shown = await s.call<{ chosen: unknown; refused: unknown }>(s.person, 'POST', '/runs/resolve', { kind: 'build', repository: REPO })
   assert.deepEqual([shown.body.chosen, shown.body.refused], [null, null])
+})
+
+for (const router of [false, true]) test(`a build runs with the agent of its account, with the router ${router ? 'on' : 'off'}`, async () => {
+  const s = await setupBuilds({}, { router })
+  const programs = { agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.400', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }
+  const accounts = [
+    { agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: 'a'.repeat(64), expiresAt: null },
+    { agent: 'codex', method: 'chatgpt', plan: 'plus', label: 'c•••@e•••.com', fingerprint: 'c'.repeat(64), expiresAt: null },
+  ]
+  const claim = () => s.desk.claim([], { ...programs, accounts })
+  await claim()
+  const shown = (await s.records.snapshot(s.person.accountId)).records.find(r => r.collection === 'agentAccounts' && r.data?.['agent'] === 'codex')
+  const connected = await s.call<{ account: { id: string } }>(s.person, 'POST', `/machines/${s.desk.machineId}/accounts`, { agent: 'codex', method: 'chatgpt', label: 'c•••@e•••.com', person: shown?.data?.['person'] ?? null })
+  assert.equal(connected.status, 200)
+  for (const [n, [agent, account, model]] of ([['codex', connected.body.account.id, null], ['claude', s.desk.account, 'opus']] as const).entries()) {
+    const named = router ? { pick: { source: `${account}/1`, machine: s.desk.machineId, model } } : { machine: s.desk.machineId, account, model }
+    const pressed = await s.call<{ attempt: WorkAttempt }>(s.person, 'POST', `/factory/work-orders/${s.id}/attempts`, { requestId: agent, ...named })
+    assert.equal(pressed.status, 200)
+    const spec = only(await claim())
+    assert.deepEqual([spec.agent, buildOf(spec).account, spec.model, pressed.body.attempt.target.agent], [agent, account, model, agent])
+    assert.equal(await s.desk.report(spec, [{ seq: 1, type: 'failed', error: 'x' }]), 200)
+    assert.equal((await s.attempt(n + 1)).state, 'failed')
+  }
 })
 
 const SAID = {

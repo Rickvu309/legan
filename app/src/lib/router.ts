@@ -84,4 +84,3 @@ export function navigate(to: string, { replace = false }: { replace?: boolean } 
   history[replace ? 'replaceState' : 'pushState'](null, '', target)
   changed()
 }
-export const back = (): void => history.back()

@@ -5,6 +5,7 @@ export const ONE_WRITER = 'legan.text'
 export const NEW_TAB = 'legan.new.'
 export const OWN = `${PREFIX}one.`
 export const PLACE = 'legan.place.'
+export const EXIT = 'legan.exit.'
 export const LEFT_MARK = 'legan.left.'
 const SWEPT = 'done'
 const DB = 'legan-sync'

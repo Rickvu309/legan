@@ -41,7 +41,7 @@ function Touched({ touched, left = 0 }: { touched: readonly TouchedFile[]; left?
   return (
     <section className="fac-rv-touched" aria-label="Tests and checks in this change">
       <h3 className="fac-rv-label">Tests and checks in this change</h3>
-      <ul>{shown.map(({ path, how }) => <li key={path}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
+      <ul>{shown.map(({ path, how }) => <li key={`${path}:${how}`}><PathLink path={path} /><span>{TOUCHED[how].word}</span></li>)}</ul>
       {more}
       <NotListed n={left} />
     </section>
@@ -91,7 +91,7 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
           <Collapse open={open}><ul>{passed.map((check, i) => <Row key={`${check.name}:${i}`} check={check} />)}</ul></Collapse>
         </div>
       )}
-      {undecided && <OnlineChecks attempt={attempt} />}
+      {undecided && <OnlineChecks key={attempt.id} attempt={attempt} />}
       {!undecided && evidence?.again && <p className="fac-rv-packages">The checks with the internet ran {whenText(evidence.again.at, { mid: true })}.</p>}
       {evidence?.touched && <Touched touched={evidence.touched} {...(evidence.left?.touched && { left: evidence.left.touched })} />}
       {evidence?.unread && <Unread {...evidence.unread} />}

@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentAccount, AgentRun, AgentSession, AiSource, Computer, SourceRoutes } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AgentRun, AgentSession, AiSource, Computer, SourceRoutes } from '../../../../shared/index.ts'
 import { ApiError, api } from '../../lib/remote/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { getState, update, type AppState } from '../../lib/store.ts'
@@ -582,6 +582,46 @@ export const ModelsPage: Story = {
     await expect(within(canvasElement).getByRole('region', { name: 'Models' })).toBeVisible()
   },
 }
+
+const UNKNOWN = 'quill' as AgentId
+const WITH_UNKNOWN: Computer = { ...LAPTOP, agents: [...LAPTOP.agents, { id: 'quill', name: 'Quill', version: '1.0.0', model: null }] }
+const unknownAgent = (path: string) => page(path, {
+  setup: () => update(s => ({
+    computers: [WITH_UNKNOWN], agentAccounts: [signIn('laptop'), signIn('laptop', { id: 'laptop-quill', agent: UNKNOWN, method: 'quill_sign_in', plan: null, source: 'quill/mark/one' })],
+    agentRuns: [runOn('laptop', 'run-catalogue', { agent: UNKNOWN })], agentSessions: [...s.agentSessions, { ...SESSION, id: 'ses-run-catalogue', title: 'Spring catalogue', agent: UNKNOWN }],
+    computer: { ...s.computer, agent: UNKNOWN, models: { claude: 'opus' }, routes: { chat: { agent: UNKNOWN, source: 'quill/mark/one', model: 'quill-large' } } },
+  })),
+})
+const DARK = { globals: { theme: 'dark' } }
+
+export const UnknownAgent: Story = {
+  ...unknownAgent('/router'),
+  name: 'An agent this page doesn’t know, with a job, an account and a saved choice',
+  play: async ({ canvasElement }) => {
+    await expect(await heading(canvasElement, 'One job is running')).toBeVisible()
+    await expect(within(canvasElement).getByText('Laptop is online. Claude Code is ready.')).toBeVisible()
+    await expect(await rows(canvasElement, 'My computers')).toContain('Spring catalogueRunning with Quill.')
+    await expect(await rows(canvasElement, 'My AI')).toContain('Quill')
+    const section = await goes(canvasElement)
+    await expect(section.getByRole('button', { name: 'Issues, chats and tools: Quill, Another sign-in method' })).toBeVisible()
+    await expect(section.getByRole('button', { name: 'Model for Issues, chats and tools: quill-large' })).toBeVisible()
+    await pick(canvasElement, 'Mail and Telegram', 'Claude Code, t•••@k•••.com')
+    await expect(getState().computer.routes).toEqual({ chat: { agent: UNKNOWN, source: 'quill/mark/one', model: 'quill-large' }, message: CLAUDE_ROUTE })
+    await expect(getState().computer.agent).toBe(UNKNOWN)
+  },
+}
+export const UnknownAgentDark: Story = { ...UnknownAgent, ...DARK, name: 'An agent this page doesn’t know, dark' }
+
+export const UnknownDefaultAgent: Story = {
+  ...unknownAgent('/router/models'),
+  name: 'The saved default is an agent this page doesn’t know',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Default agent: Quill' }))
+    await expect(await screen.findByRole('menuitemradio', { name: 'Quill' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(screen.getByRole('menuitemradio', { name: 'Codex' })).not.toHaveAttribute('aria-disabled', 'true')
+  },
+}
+export const UnknownDefaultAgentDark: Story = { ...UnknownDefaultAgent, ...DARK, name: 'The saved default is an agent this page doesn’t know, dark' }
 
 export const OldAddresses: Story = {
   ...shows(FLEET, '/settings/agents/computer'),

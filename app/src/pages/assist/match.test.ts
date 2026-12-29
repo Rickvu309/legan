@@ -13,7 +13,7 @@ const { minutesSince, searchAll } = await import('./match.ts')
 hooks.deregister()
 
 const state = {
-  session: { me: 'me' }, people: [], teams: [{ id: 'a', name: 'Finance' }],
+  session: { me: 'me', alone: false }, people: [], teams: [{ id: 'a', name: 'Finance' }],
   issues: [
     { id: 'A-1', title: 'First report', team: 'b', project: 'p', updated: 'Jan 15' },
     { id: 'A-1', title: 'Second report', team: 'c', project: 'q', updated: 'Jan 12' },
@@ -74,6 +74,32 @@ test('project search reads issue links a bounded number of times as the project 
   const projects = Array.from({ length: 100 }, (_, i) => ({ ...state.projects[0]!, id: String(i) }))
   assert.equal(searchAll({ ...state, issues, projects }, 'report', { type: 'projects' }).length, projects.length)
   assert.ok(reads <= 5 * issues.length)
+})
+
+test('a whole issue key comes first by relevance, however it is typed, and other orders and filters still count', () => {
+  const issues = [
+    { ...state.issues[0]!, id: 'ADV-10', team: 'a', created: 'Jan 14', updated: 'Jan 15' },
+    { ...state.issues[2]!, id: 'ADV-1', team: 'b', created: 'Jan 11', updated: 'Jan 12' },
+  ]
+  const data = { ...state, issues }
+  for (const q of ['ADV-1', ' adv-1 ', 'Adv 1', 'adv1']) {
+    assert.equal(searchAll(data, q)[0]?.id, 'ADV-1', q)
+    assert.equal(searchAll(data, q, { type: 'issues' })[0]?.id, 'ADV-1', q)
+  }
+  const ids = (options: Parameters<typeof searchAll>[2]) => searchAll(data, 'ADV-1', options).map(hit => hit.id)
+  assert.deepEqual(ids({}), ['ADV-1', 'ADV-10'])
+  for (const order of ['updated', 'created']) assert.deepEqual(ids({ order }), ['ADV-10', 'ADV-1'])
+  assert.deepEqual(ids({ done: false }), ['ADV-10'])
+  assert.deepEqual(ids({ filters: [{ key: 'team', val: 'a' }] }), ['ADV-10'])
+  assert.deepEqual(searchAll(data, 'ADV-1 first').map(hit => hit.id), ['ADV-10'])
+})
+
+test('completed and canceled projects and initiatives are left out when completed results are not wanted', () => {
+  const each = (kind: string) => ['active', 'paused', 'completed', 'canceled'].map(status => ({ id: `${kind}-${status}`, name: `Launch ${status}`, status }))
+  const data = { ...state, issues: [], projects: each('project'), initiatives: each('initiative') } as unknown as AppState
+  const ids = (done: boolean) => searchAll(data, 'launch', { done }).map(hit => hit.id).toSorted()
+  assert.deepEqual(ids(false), ['initiative-active', 'initiative-paused', 'project-active', 'project-paused'])
+  assert.equal(ids(true).length, 8)
 })
 
 test('a document is found by the words under its picture', () => {

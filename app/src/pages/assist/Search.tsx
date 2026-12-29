@@ -1,5 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, useHotkey, usePopover } from '../../design-system/index.ts'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Avatar, Button, Collection, EmptyState, FilterBar, Icon, IconButton, Input, Menu, Popover, Select, StatusIcon, Toggle, VirtualList, useHotkey, usePopover } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { update, useStore } from '../../lib/store.ts'
@@ -28,6 +28,8 @@ function Hl({ text, q }: { text: string; q: string }) {
   return <>{highlightParts(text, q).map((p, i) => p.hit ? <mark key={i}>{p.t}</mark> : p.t)}</>
 }
 
+const rowKey = (item: Row) => item.type + item.id
+
 const PAUSE = 150
 
 export function Search({ query }: { query: { q?: string; type?: string } }) {
@@ -53,11 +55,17 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
 
   const typed = text.trim()
   const [term, setTerm] = useState(q)
+  const shownTerm = useRef(q)
+  const showTerm = useCallback((words: string) => {
+    if (words !== shownTerm.current && list.current) list.current.scrollTop = 0
+    shownTerm.current = words
+    setTerm(words)
+  }, [])
   useEffect(() => {
-    if (!typed) { setTerm(''); return undefined }
-    const t = setTimeout(() => setTerm(typed), PAUSE)
+    if (!typed) { showTerm(''); return undefined }
+    const t = setTimeout(() => showTerm(typed), PAUSE)
     return () => clearTimeout(t)
-  }, [typed])
+  }, [typed, showTerm])
   const settled = term === typed
 
   const hits = useMemo(() => term ? searchAll(state, term, { found, type, done: view.done, filters, order }) : [],
@@ -83,7 +91,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
     }
   }, [answered, hits.length, type, state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, state.runs, state.agentSessions, state.agent, term, found, view.done, filters])
 
-  useEffect(() => { setText(q); setTerm(q) }, [q])
+  useEffect(() => { setText(q); showTerm(q) }, [q, showTerm])
   useEffect(() => { setActive(-1) }, [term, typed === '', type, view])
   useEffect(() => { input.current?.focus() }, [])
   useEffect(() => { list.current?.querySelector('.as-s-row.active, .as-s-recent.active')?.scrollIntoView({ block: 'nearest' }) }, [active])
@@ -93,14 +101,14 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
   const commit = (value: string) => {
     const t = value.trim()
     remember(t)
-    setTerm(t)
+    showTerm(t)
     set(t)
   }
   const open = (item: Row | undefined) => {
     if (!item) return
     if (item.type === 'clear') { update({ recents: [] }); input.current?.focus(); return }
     if (item.type === 'recent') { setText(item.title); commit(item.title); input.current?.focus(); return }
-    remember(typed)
+    commit(typed)
     navigate(item.to!)
   }
   const clear = () => { setText(''); set(''); input.current?.focus() }
@@ -190,12 +198,12 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
                 : missed.done ? <Button size="sm" onClick={() => setView({ done: true })}>Include completed</Button> : undefined} />
         )}
         {expanded && !typed && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
-        {expanded && rows.map((item, i) => {
+        {expanded && <VirtualList key={term} items={rows} itemKey={rowKey} activeKey={rows[active] && rowKey(rows[active])} uneven itemHeight={40} renderItem={(item, i, position) => {
           const sel = i === active
-          const pick = { id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setActive(i), onClick: () => open(item) }
+          const pick = { ...position, id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setActive(i), onClick: () => open(item) }
           if (!typed) {
             return (
-              <div key={item.type + item.id} {...pick} className={'as-s-recent' + (item.type === 'clear' ? ' clear' : '') + (sel ? ' active' : '')}>
+              <div key={rowKey(item)} {...pick} className={'as-s-recent' + (item.type === 'clear' ? ' clear' : '') + (sel ? ' active' : '')}>
                 <Icon name={item.type === 'clear' ? 'close' : 'asSearch14'} /><span className="as-s-term">{item.title}</span>
               </div>
             )
@@ -204,7 +212,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
           const { record } = item
           const context = record ? [record.key, record.words(), record.place].filter(Boolean).join(', ') : item.context || item.ref
           return (
-            <div key={item.type + item.id} {...pick} className={'as-s-row' + (item.match ? ' has-match' : '') + (sel ? ' active' : '')}>
+            <div key={rowKey(item)} {...pick} className={'as-s-row' + (item.match ? ' has-match' : '') + (sel ? ' active' : '')}>
               <span className="as-s-kind">{record?.kind ?? typesById.get(item.type)!.kind}</span>
               <span className="as-s-icon" title={item.state}>{item.type === 'issues' ? <StatusIcon status={item.status} /> : <Icon name={record?.icon ?? ICON[item.type]!} />}</span>
               <span className="as-s-main">
@@ -218,7 +226,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
               <span className="as-s-time">{ageText(item.updated)}</span>
             </div>
           )
-        })}
+        }} />}
       </div>
     </Collection>
   )

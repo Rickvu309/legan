@@ -18,7 +18,7 @@ import { nowISO } from './kit/clock.ts'
 
 type FactoryApi = ReturnType<typeof createCalls>
 
-export const standIn = { reachable: true, refusesEdits: false, waitMs: 0 }
+export const standIn = { reachable: true, refusesEdits: false, losesAnswers: false, waitMs: 0 }
 
 export const access = { answer: async (): Promise<Access> => ({ enabled: false }) }
 
@@ -26,11 +26,13 @@ const answers = new Map<unknown, unknown>()
 
 async function once<T>(requestId: unknown, make: () => T): Promise<T> {
   if (standIn.waitMs) await new Promise(resolve => setTimeout(resolve, standIn.waitMs))
-  if (!standIn.reachable) throw new ApiError({ code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.', status: 0 })
+  const unanswered = () => new ApiError({ code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.', status: 0 })
+  if (!standIn.reachable) throw unanswered()
   if (!answers.has(requestId)) {
     answers.set(requestId, make())
     lookAtLine()
   }
+  if (standIn.losesAnswers) throw unanswered()
   return answers.get(requestId) as T
 }
 

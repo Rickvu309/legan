@@ -35,7 +35,7 @@ const GROUPS: ShortcutGroup[] = [
     ['Open document', 'O then D'], ['Open view', 'O then V'], ['Open person', 'O then U'],
   ] },
   { title: 'Navigation', items: [
-    ['Toggle left sidebar', '['], ['Go to rail item', '1-9'], ['Go to team in sidebar', '⌘ ⇧ 1-9'], ['Go to inbox', 'G then I'], ['Go to Work', 'G then W'],
+    ['Toggle left sidebar', '['], ['Go to rail item', '1-4'], ['Go to team in sidebar', '⌘ ⇧ 1-9'], ['Go to inbox', 'G then I'], ['Go to Work', 'G then W'],
     ['Go to reviews', 'G then R', at('/reviews')], ['Go to issues', 'G then M'], ['Go to home', 'G then H'], ['Go to triage', 'G then T'],
     ['Go to active issues', 'G then A'], ['Go to backlog', 'G then B'], ['Go to all issues', 'G then E'],
     ['Go to projects', 'G then P'], ['Go to initiatives', 'G then N'], ['Go to views', 'G then U'], ['Go to Automations', 'G then L', at('/automations')],
@@ -44,6 +44,7 @@ const GROUPS: ShortcutGroup[] = [
   { title: 'Issues', items: [
     ['New issue', 'C'], ['Change status', 'S'], ['Assign owner', 'A'],
     ['Set due date', '⇧ D'], ['Move to project', '⇧ P'], ['Filter', 'F'], ['Select row', 'X'],
+    ['Select through first issue', '⇧ Home'], ['Select through last issue', '⇧ End'],
     ['Copy issue ID', '⌘ .'], ['Copy issue URL', '⌘ ⇧ ,'], ['Delete issue', '⌘ ⌫'],
   ] },
   { title: 'Projects', items: [['New project', 'N then P']] },
@@ -94,7 +95,7 @@ const PICKERS: Record<string, Picker> = {
   t: ['Teams', s => s.teams.filter(t => t.joined && !t.archived).map(t => ({ to: '/team/' + t.id, label: t.name,
     iconNode: <Icon name={t.icon} className="team-ico" style={teamStyle(t.color)} /> }))],
   p: ['Projects', s => s.projects.map(p => ({ to: '/project/' + p.id, label: p.name, icon: 'project' }))],
-  d: ['Documents', s => s.documents.filter(d => documentRole(d, s.session.me)).map(d => ({ to: '/document/' + d.id, label: d.title, icon: 'docRow' }))],
+  d: ['Documents', s => s.documents.filter(d => documentRole(d, s.session)).map(d => ({ to: '/document/' + d.id, label: d.title, icon: 'docRow' }))],
   v: ['Views', s => [...(s.savedViews || []), ...(s.orgViews || [])].map(v => ({ to: '/view/' + v.id, label: v.name, icon: 'views' }))],
   u: ['People', s => s.people.map(p => ({ to: '/person/' + p.id, label: p.name, iconNode: <Avatar person={p} size={16} /> }))],
 }

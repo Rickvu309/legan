@@ -24,6 +24,10 @@ export async function keepGiven(q: Queryable, accountId: AccountId, run: Run, do
   )
 }
 
+export async function narrowGiven(tx: Tx, accountId: AccountId, runId: string, removed: readonly string[]): Promise<void> {
+  await tx.query('update documents_given set path = null where account_id = $1 and run_id = $2 and document_id = any($3)', [accountId, runId, removed])
+}
+
 export const givenRows = async (q: Queryable, accountId: AccountId, runId: string): Promise<GivenRow[]> =>
   (await q.query<GivenRow>('select document_id, n, kind, path, base_rev, base_sha256 from documents_given where account_id = $1 and run_id = $2 order by n', [accountId, runId])).rows
 

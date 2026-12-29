@@ -78,6 +78,14 @@ test('a build another computer didn’t start names that computer and keeps its 
   assert.equal(failureOf({ ...failed, target: { ...target, accountMachine: 'm1', accountMachineName: 'Studio Mac' } })?.title, 'The build failed')
 })
 
+test('the attempt explains how to set the default branch', () => {
+  const message = 'The remote origin of github.com/kestrel/client-portal has no default branch now. Set one on its Git server, then build again.'
+  const shown = (error: string) => failureOf(attempt('failed', 'fetch_failed', error))?.text
+  assert.equal(shown(message), message)
+  assert.equal(shown(message + ' More.'), shown(''))
+  assert.equal(shown(message.replace('client-portal', 'docs')), shown(''))
+})
+
 test('a build that never got the code says so, and which computer to look at', () => {
   const away = failureOf(attempt('failed', 'fetch_failed', "This computer couldn't get the latest main branch."))!
   assert.equal(away.title, 'Studio Mac couldn’t get the latest code of client-portal')

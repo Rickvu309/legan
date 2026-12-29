@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { BOT_NAME, BOT_TOKEN, fixture, OTHER_TOKEN, postTo, postUpdate, privateMessage, sendEmail, setup, signIn, startCodeOf, webhookOf, type Setup } from './testing/support.ts'
+import { BOT_NAME, BOT_TOKEN, fixture, linkBot, OTHER_TOKEN, postTo, postUpdate, privateMessage, sendEmail, setup, signIn, startCodeOf, webhookOf, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 
@@ -161,4 +161,15 @@ test('an account learns only where its own bot points', async t => {
   assert.deepEqual([await pointsOf(s, a.headers), await pointsOf(s, b.headers)], ['elsewhere', 'here'])
   assert.deepEqual(looksAt(s), [BOT_TOKEN, OTHER_TOKEN])
   assert.equal((await s.app.request('/api/channels/telegram/bot/points')).status, 401)
+})
+
+for (const status of [401, 404]) test(`a linked bot has to be connected again when its token no longer works (${status})`, async t => {
+  const s = await setup(t)
+  const a = await signIn(s, 'a@example.com')
+  await linkBot(s, a.accountId, { id: 42 })
+  assert.equal(await pointsOf(s, a.headers), 'here')
+  s.platform.clock.advance(60_000)
+  s.telegramAnswer.next = () => ({ status, body: { ok: false, error_code: status } })
+  assert.equal(await pointsOf(s, a.headers), 'elsewhere')
+  assert.equal(JSON.stringify(s.platform.logs).includes(BOT_TOKEN), false)
 })

@@ -55,7 +55,7 @@ Open **Settings**, then **Router**. The top line says whether Legan can work now
 
 Select a computer to open its page. For an offline computer, the page says when its details were last checked.
 
-The runner starts by itself when you log in to the computer. Work only runs while the computer is on and online.
+The runner starts by itself when you log in to the computer. On a Linux computer without `systemd --user`, start it again after a restart, as [Install the runner](/your-computer/install) says. Work only runs while the computer is on and online.
 
 <Screenshot story="pages-router--one-computer" alt="Router with the line Ready for work, one computer that is online, the Claude Code and Codex accounts on it, and the start of What goes where." />
 
@@ -71,7 +71,7 @@ A computer does two jobs at once until you change it. Open its page and pick a n
 
 Run **Add computer** on each computer you want to use. New work runs on the **Default computer** when the AI account it uses is on that computer. If that computer is away, another one that uses the same AI account does the work. If none can, the work waits and says why.
 
-To change the default, open **Settings**, then **Router**. Under **What goes where**, set **Default computer**. The computer chip on the **Work** page changes it too. Either way, the change counts for all new work.
+To change the default, open **Settings**, then **Router**. Under **What goes where**, set **Default computer**. The change counts for all new work. To use another computer for one chat only, pick it in the computer chip on the **Work** page before you send.
 
 In **Router**, open **Models and permissions**. **Default agent** sets whether new work uses Claude Code or Codex, and which model each one uses.
 
@@ -85,7 +85,7 @@ If another Legan account pairs the same login, that login starts empty. The runn
 
 If you pair it again with the same Legan account, everything stays. When Legan can't tell whether it is the same account, for example because the runner lost its key, it clears the same things. You can add them again.
 
-If you uninstalled the runner before, the repositories and the AI addresses with their keys are already gone, and sharing is turned off when you pair again.
+If you uninstalled the runner before, all of this is already gone from the computer: the repositories, the AI addresses and the hub with their keys, and the sharing. A key still works at its provider until you end it there.
 
 ## Remove a computer
 
@@ -94,7 +94,7 @@ Open the computer's page. Under **Remove computer**, select **Remove**. Legan te
 To remove the runner itself from the computer, run the uninstall command that the install printed at the end. If `LEGAN_HOME` on it is set to your home folder or a system folder, remove the computer in **Router** only, and don't run that command.
 
 <Callout tone="neutral" title="Your files stay on your computer">
-Removing the runner keeps the task folders with the files from your Legan work. The uninstall prints where they are. Delete that folder yourself when you no longer need it.
+Removing the runner keeps your task folders, answers that Legan couldn't store, and build folders. The uninstall prints where they are. Delete them yourself when you no longer need them.
 </Callout>
 
 ## If something goes wrong

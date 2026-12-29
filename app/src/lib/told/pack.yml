@@ -1,0 +1,6 @@
+metadata:
+  purpose: The mark that a page puts on a refused change it has already told the person about, so that the general notice stays silent.
+layer: platform
+public: [told.ts]
+dependencies: []
+max_public_names: 2

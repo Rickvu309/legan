@@ -11,13 +11,13 @@
 .home-team-row:has(> .home-team[aria-current=page]) { background: var(--current); }
 .home-team-more { margin-right: 2px; color: var(--muted); opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
 .home-team-row:is(:hover, :focus-within, .is-open) .home-team-more { opacity: 1; transition-duration: var(--speed-highlight-in); }
-@media (hover: none) { .home-team-more { opacity: 1; } }
 .home-team-more:is(:hover, [aria-expanded=true]) { background: none; color: var(--heading); }
 .nav-item .ico.team-ico, .nav-item:is(:hover, [aria-current=page]) .ico.team-ico, .cmdm-icon > .ico.team-ico { color: var(--team, var(--muted)); }
 .home-teams-heading { display: flex; align-items: center; margin: var(--space-4) 0 var(--space-0-5); gap: var(--space-1); }
 .home-teams-heading .side-section { margin: 0 0 0 5px; flex: 1; }
 .home-teams-heading .icon-btn { color: var(--muted); margin-right: 2px; opacity: 0; transition: opacity var(--speed-highlight-out) var(--ease-quad-out); }
 .home-teams-heading:is(:hover, :focus-within) .icon-btn, .home-teams-heading .icon-btn[aria-expanded=true] { opacity: 1; transition-duration: var(--speed-highlight-in); }
+@media (hover: none) { .home-team-more, .home-teams-heading .icon-btn { opacity: 1; } }
 .nav-item[aria-haspopup][aria-expanded=true] { background: var(--hover-row); color: var(--heading); }
 .home-compose { color: var(--heading); }
 .tip-lines { display: flex; flex-direction: column; gap: var(--space-1); }

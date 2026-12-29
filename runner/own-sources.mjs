@@ -96,7 +96,7 @@ async function add(home, values, { print, terminal, now, managed }) {
     const agent = (values.agent?.trim() ?? await ask(`Use it with claude or codex (leave it empty for ${usual}): `)).toLowerCase() || usual
     if (!Object.hasOwn(PROGRAMS, agent)) { print('Legan works with claude or codex.'); return 1 }
     home.writeSources({ ...known, [id]: { agent, name, address, key, model: model || null, rev: Math.max((old?.rev ?? 0) + 1, Math.floor(now() / 1000)) } })
-    print(`${old ? 'Changed' : 'Added'} “${name}”. The key stays in ${home.sources}, readable only by you.`)
+    print(`${old ? 'Changed' : 'Added'} “${name}”. The key is kept in ${home.sources}, with access only for your account on this computer.`)
     if (kindOf({ address, key }) === 'key') print('Work on it costs money per use, and Legan can’t show you how much. Legan uses it only when you choose it.')
     if (kindOf({ address, key }) === 'key') print('Whoever runs that address can read what the work sends to it.')
     if (address.startsWith('http:') && kindOf({ address, key: null }) === 'key') print('The address starts with http, so the key and the work are not encrypted on their way unless your network does it.')

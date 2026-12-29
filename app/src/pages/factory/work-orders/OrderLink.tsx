@@ -4,7 +4,8 @@ import { hrefTo, navigate } from '../../../lib/router.ts'
 
 type OrderLinkProps = { to: string; button?: boolean; name: string; meta: ReactNode; icon: string | ReactElement; end?: ReactNode; remove?: { label: string; onClick: () => void } }
 
-export function OrderLink({ to, button = false, name, meta, icon, end, remove }: OrderLinkProps) {
+export function OrderLink({ to, button = false, name: title, meta, icon, end, remove }: OrderLinkProps) {
+  const name = title || 'Untitled'
   const inside = <>
     <span className="wo-link-icon">{typeof icon === 'string' ? <Icon name={icon} /> : icon}</span>
     <span className="wo-link-text"><span className="wo-link-name">{name}</span> <span className="wo-link-meta">{meta}</span></span>

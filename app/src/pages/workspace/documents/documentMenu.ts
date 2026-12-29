@@ -4,11 +4,11 @@ import type { Menu } from '../../../design-system/index.ts'
 import { copyWithToast, toast } from '../../../design-system/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
-import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { downloadRefusal, fileTitle, saveFile, type Failure } from './saveFile.ts'
 import { isDeck } from './deckModel.ts'
-import { keptHere } from './anySlide.ts'
-import { settleOpenEdits } from './openEdits.ts'
+import { keptHere, prebuiltDeck } from './anySlide.ts'
+import { prebuiltPowerPoint } from './paintedDeck.ts'
+import { downloadFile } from './downloadFile.ts'
 import { templateOf } from './documentWork.ts'
 import { exportTemplated } from './TemplateDoc.tsx'
 import { docUrl } from './DocumentActions.tsx'
@@ -32,18 +32,16 @@ export async function downloadDocument(id: string, { onFill, format }: { onFill?
   if (!doc) return
   if (templateOf(doc, state)) return exportTemplated(id, { onFill, format })
   const deck = isDeck(doc)
+  const prebuilt = prebuiltDeck(doc)
   try {
+    if (prebuilt) return saveFile(await prebuiltPowerPoint(prebuilt), fileTitle(doc.title) + '.pptx')
     if (keptHere(doc)) {
       const { saveWord } = await import('./documentWord.ts')
       return await saveWord({ doc, state, template: null })
     }
-    await settleOpenEdits(id)
-    await flushDocument(id)
-    await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
-    const file = await api().documents.export(id, undefined, format && '?format=' + format)
-    saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === id)?.title) + (format ? '.pdf' : deck ? '.pptx' : '.docx'))
+    await downloadFile(id, format, deck ? 'pptx' : 'docx')
   } catch (caught) {
-    const other = deck ? (doc.design && !format ? () => downloadDocument(id, { onFill, format: 'pdf' }) : undefined) : format && (() => downloadDocument(id, { onFill }))
+    const other = deck ? (doc.design && !prebuilt && !format ? () => downloadDocument(id, { onFill, format: 'pdf' }) : undefined) : format && (() => downloadDocument(id, { onFill }))
     const { message, ...button } = downloadRefusal(caught as Failure, deck ? 'deck' : 'document', () => downloadDocument(id, { onFill, format }), other)
     toast(message, { tone: 'error', ...button })
   }
@@ -63,7 +61,7 @@ export function downloadItems(doc: Exported, { flush, onFill, onPrint }: ExportO
       : [word, pdf, { id: 'print', label: 'Print…', icon: 'docPrint', onSelect: onPrint }]
   }
   const powerpoint = { id: 'powerpoint', label: 'Download as PowerPoint', icon: 'deck', onSelect: download }
-  if (doc.design) return [powerpoint, pdf]
+  if (doc.design) return prebuiltDeck(doc) ? [powerpoint] : [powerpoint, pdf]
   return available('localDocuments') ? undefined : [powerpoint]
 }
 

@@ -25,9 +25,9 @@ type Said =
   | { kind: 'notice'; subkind: string; text: string; reason: string; content?: { path: string; product: 'office' | 'factory'; retry?: string; about?: { issues: readonly string[]; documents: readonly string[] } } }
   | { kind: 'question'; text: string; reason: string; content: Asked; expiresAt: Date }
 
-type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null }
+type Placed = { key: string; channel: string; itemId?: string | null; at: Date; heldBack?: string | null; apart?: boolean }
 
-export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null }
+export type NewEntry = Placed & Said & ({ author: 'person'; origin: 'own' | 'outside' } | { author: 'legan'; origin: 'legan' | 'outside' }) & { ownOnly?: boolean; refs?: string[]; repliesTo?: string[]; belongsTo?: string | null; unsent?: boolean }
 
 export type NewCard = Placed & { subkind: string; origin: 'legan' | 'outside'; content: Record<string, unknown> }
 
@@ -191,8 +191,8 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
   const belongsTo = entry.belongsTo ?? (await byRef(tx, accountId, entry.repliesTo ?? []))?.id ?? null
   const content = { ...('content' in entry && entry.content), ...(entry.kind === 'notice' && { to: accountId }), ...(entry.kind === 'message' && entry.author === 'person' && !belongsTo && entry.repliesTo?.length && { [TO_UNKNOWN]: true }) }
   const made = await tx.query<{ id: string }>(
-    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18)
+    `insert into bot_entries (id, account_id, key, kind, subkind, author, origin, channel, item_id, text, content, reason, held_back, belongs_to, refs, expires_at, at, changed_at, own_only, apart)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17, $18, $19)
      on conflict (account_id, key) do nothing returning id`,
     [
       newId('ent', entry.at.getTime()),
@@ -213,10 +213,18 @@ export async function record(tx: Queryable, accountId: AccountId, entry: NewEntr
       entry.kind === 'question' ? entry.expiresAt : null,
       entry.at,
       entry.ownOnly ?? null,
+      entry.apart ?? false,
     ],
   )
   const id = made.rows[0]?.id ?? await idOf(tx, accountId, entry.key)
   if (!id) throw new Error(`The entry ${entry.key} vanished while it was being written.`)
+  if (entry.unsent && !made.rowCount) {
+    await tx.query(
+      `update bot_entries set text = $2, content = $3, origin = $5, own_only = $6, apart = $7, version = version + 1, changed_at = $4
+       where id = $1 and (text, content, origin, own_only, apart) is distinct from ($2, $3::jsonb, $5, $6::boolean, $7::boolean)`,
+      [id, 'text' in entry ? entry.text : null, JSON.stringify(content), entry.at, entry.origin, entry.ownOnly ?? null, entry.apart ?? false],
+    )
+  }
   return id
 }
 

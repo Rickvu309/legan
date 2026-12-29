@@ -5,7 +5,7 @@ import { blueprintState, type LinkedRequirement } from '../blueprints/state.ts'
 import { CustomerVoice, useCustomerVoice } from '../feedback/CustomerVoice.tsx'
 import { MODULES } from '../frame/modules.ts'
 import type { ModuleId } from '../frame/paths.ts'
-import { SpecMark, StageMark, stageOf } from '../kit/marks.tsx'
+import { SpecMark, StageMark, stageOf, useOrderWords } from '../kit/marks.tsx'
 import { useEvery, useRecords } from '../kit/useEdits.ts'
 import { latestState } from './latestState.ts'
 import type { Relation, RelationGroup } from './Relations.tsx'
@@ -20,11 +20,12 @@ const plain = (icon: string) => <span className="fac-mark" aria-hidden="true"><I
 const FEEDBACK = { new: 'New', planned: 'Planned', done: 'Done', dismissed: 'Dismissed' }
 
 function useWorkOrders(project: string, belongs: (pins: { blueprint: { id: string }; requirements: { id: string }[] }) => boolean): Relation[] {
+  const orderWords = useOrderWords()
   const attempts = useStore(s => s.workAttempts) ?? NONE
   return useRecords('workOrders', project).filter(order => order.pins && belongs(order.pins)).map(order => {
     const latest = latestState(order, attempts)
     const { words, group } = stageOf(order.stage, latest)
-    const relation: Relation = { id: order.id, kind: 'workOrder', key: order.key, title: order.title, mark: <StageMark stage={order.stage} latestAttempt={latest} />, words, group }
+    const relation: Relation = { id: order.id, kind: 'workOrder', key: order.key, title: order.title, mark: <StageMark stage={order.stage} latestAttempt={latest} />, words: orderWords(order, words), group }
     return { group, at: order.updatedAt ?? order.createdAt, relation }
   }).toSorted(byUrgency).map(one => one.relation)
 }

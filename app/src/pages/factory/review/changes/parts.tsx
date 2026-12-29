@@ -29,6 +29,8 @@ export function FilePath({ path }: { path: string }) {
   )
 }
 
+export const RenamedFrom = ({ path }: { path: string }) => <><FilePath path={path} /><span className="fac-cg-arrow" aria-hidden="true">→</span><span className="sr-only"> to </span></>
+
 export function ChangeCounts({ added, removed }: { added: number | null; removed: number | null }) {
   if (added == null && removed == null) return <span className="diffv-counts fac-cg-binary">Binary</span>
   return (

@@ -83,6 +83,32 @@ test('that something may be left is said once, as a plain yes', () => {
   }
 })
 
+test('the word in the address says once that something may be left, and the rest of the address stays', () => {
+  const before = (['location', 'history'] as const).map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
+  let place = new URL('https://legan.app/login')
+  const moves: unknown[] = []
+  Object.defineProperty(globalThis, 'location', { configurable: true, get: () => place })
+  Object.defineProperty(globalThis, 'history', { configurable: true, value: { state: { at: 1 }, replaceState: (state: unknown, _title: string, path: string) => { moves.push(state); place = new URL(path, place) } } })
+  try {
+    for (const [asked, says, stays] of [
+      ['/login?here&left#', true, '/login?here'],
+      ['/login?here&left&next=%2Facme%2Finbox&app=office#token=a%26left', true, '/login?here&next=%2Facme%2Finbox&app=office#token=a%26left'],
+      ['/login?left', true, '/login'],
+      ['/login?here&left=yes', false, '/login?here&left=yes'],
+      ['/login?here&next=left#left', false, '/login?here&next=left#left'],
+    ] as const) {
+      place = new URL(asked, 'https://legan.app')
+      moves.length = 0
+      const auth = createAuthApi()
+      assert.deepEqual([auth.wasBehind(), auth.wasBehind()], [says, false], asked)
+      assert.equal(place.pathname + place.search + place.hash, stays)
+      assert.deepEqual(moves, says ? [{ at: 1 }] : [])
+    }
+  } finally {
+    for (const [name, was] of before) if (was) Object.defineProperty(globalThis, name, was); else Reflect.deleteProperty(globalThis, name)
+  }
+})
+
 const keyOf = (body: string | undefined) => (JSON.parse(body ?? '{}') as { pageSecret?: string }).pageSecret
 
 test('a code whose answer never came is sent once more with the same key, and every new try has a key of its own', { timeout: 5000 }, async () => {
@@ -123,4 +149,65 @@ test('the fallback signs out the sign-in of the opening page', async () => {
   const { calls, fetch } = recorder(() => reply(204))
   await createAuthApi({ fetch }).signOut('acct_1', 'first')
   assert.equal(calls[0]?.headers['x-legan-page-session'], 'first')
+})
+
+test('a new workspace and a sign-in link need a complete answer', async () => {
+  const auth = createAuthApi({ fetch: async () => ({
+    ...reply(200),
+    json: async () => { throw new SyntaxError('Unexpected end of JSON input') },
+  }) })
+  const lost = { ok: false, status: 0, code: 'network' }
+  assert.deepEqual(await auth.workspace({ name: 'Nguyễn Thị Phương Thảo' }), lost)
+  assert.deepEqual(await auth.openLink('t'), lost)
+  assert.deepEqual(await auth.session(), lost)
+})
+
+test('both attempts to check a code end when no answer comes', async t => {
+  const { mock } = t.mock.method(globalThis, 'setTimeout')
+  const signals: (AbortSignal | undefined)[] = []
+  const fetch: AuthFetch = async (_url, { signal }) => {
+    signals.push(signal)
+    if (signal) await new Promise(resolve => signal.addEventListener('abort', resolve))
+    throw new TypeError('Failed to fetch')
+  }
+  const auth = createAuthApi({ fetch, silentMs: 1, pauseMs: 1 })
+  assert.deepEqual(await auth.verify({ email: 'a@b.co', code: '123456' }), { ok: false, status: 0, code: 'network' })
+  assert.deepEqual(signals.map(signal => signal?.aborted), [true, true])
+  assert.notEqual(signals[0], signals[1])
+  assert.deepEqual(mock.calls.map(call => call.arguments[1]), [1, 1, 2])
+})
+
+const code = { email: 'a@b.co', code: '123456' }
+const link = { token: 'first' }
+
+for (const [kind, proof] of [['code', code], ['link', link]] as const) {
+  test(`the same ${kind} keeps its key after two lost answers until it is accepted or refused`, async () => {
+    for (const answer of [reply(200, { account: { email: code.email } }), reply(400, { error: { code: 'auth_code_invalid' } })]) {
+      const { calls, fetch } = recorder(() => calls.length <= 2 ? reply(502) : answer)
+      const auth = createAuthApi({ fetch, pauseMs: 1 })
+      assert.equal((await auth.verify(proof)).status, 502)
+      assert.equal((await auth.verify({ ...proof })).status, answer.status)
+      await auth.verify(proof)
+      const keys = calls.map(call => keyOf(call.body))
+      assert.ok(keys[0])
+      assert.equal(keys.length, 4)
+      assert.equal(keys[1], keys[0])
+      assert.equal(keys[2], keys[0])
+      assert.notEqual(keys[3], keys[0])
+    }
+  })
+}
+
+test('changing the code, email address or link leaves the old key behind', async () => {
+  for (const [first, other] of [
+    [code, { ...code, code: '654321' }],
+    [code, { ...code, email: 'b@b.co' }],
+    [link, { token: 'second' }],
+    [code, link],
+  ] as const) {
+    const { calls, fetch } = recorder(() => reply(502))
+    const auth = createAuthApi({ fetch, pauseMs: 1 })
+    for (const proof of [first, other, first]) await auth.verify(proof)
+    assert.equal(new Set(calls.map(call => keyOf(call.body))).size, 3)
+  }
 })

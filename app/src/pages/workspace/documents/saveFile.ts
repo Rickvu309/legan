@@ -10,7 +10,7 @@ export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again
   const split = { action: 'How to split it', onAction: () => openDocs('splitDocument') }
   const word = noun === 'document' ? other : undefined
   const instead = word ? { action: 'Download Word', onAction: word } : split
-  if (error?.network) return { message: error.message }
+  if (error?.network || error?.code === 'not_saved') return { message: error.message }
   if (error?.code === 'document_too_large') return { message: word ? 'Too large for a PDF' : 'Too large to download', ...instead }
   if (error?.code === 'deck_too_large') return other ? { message: 'Too large for PowerPoint', action: 'Download PDF', onAction: other } : { message: 'Too large to download', ...split }
   if (error?.code === 'document_too_slow') return { message: 'Took too long to make', ...instead }
@@ -19,6 +19,16 @@ export function downloadRefusal(error: Failure, noun: 'deck' | 'document', again
   if (error?.code === 'file_not_made') return { message: 'Couldn’t make the file', action: 'Try again', onAction: again }
   return { message: `Could not download this ${noun}. Try again.` }
 }
+
+export type LeftOut = { slides?: number[]; version?: number | undefined }
+
+function whatIsLeft({ slides = [], version }: LeftOut) {
+  if (version) return `Your changes are kept as version ${version}.`
+  if (!slides.length) return 'Your changes aren’t saved.'
+  return slides.length === 1 ? `Slide ${slides[0]} isn’t saved.` : `Slides ${new Intl.ListFormat('en').format(slides.map(String))} aren’t saved.`
+}
+
+export const notSaved = (left: LeftOut) => Object.assign(new Error('Not downloaded. ' + whatIsLeft(left)), { code: 'not_saved' })
 
 export function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob)

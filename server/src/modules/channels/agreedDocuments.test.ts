@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { LATEST_RUNNER_VERSION, type RunnerCommand, type RunSpec } from '../machines/index.ts'
 import { settleAll } from './testing/chatting.ts'
-import { CLAUDE, sendEmail, signIn } from './testing/support.ts'
+import { account, CLAUDE, runner, sendEmail, signIn } from './testing/support.ts'
 import { talking } from './testing/talking.ts'
 
 const FAILS = [{ seq: 1, type: 'started' }, { seq: 2, type: 'failed', error: 'Out of credit' }]
@@ -48,6 +48,43 @@ async function withDocuments(t: TestContext, made: number | readonly Record<stri
   }
   return { ...c, put: write, propose, agree, again, started }
 }
+
+test('agreed work waits when the document behind the proposal was deleted before the computer asked', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree()
+  await c.put('documents', 'doc-rules1', 'delete')
+  assert.deepEqual(await c.work(), [])
+})
+
+for (const change of ['both were deleted', 'one became private'] as const) test(`agreed work waits for its two source documents when ${change}`, async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule in Rules 1.')
+  await c.agree()
+  if (change === 'both were deleted') {
+    await c.put('documents', 'doc-rules1', 'delete')
+    await c.put('documents', 'doc-rules2', 'delete')
+  } else {
+    await c.put('issues', 'SHUT-1', 'put', { title: 'Draft', importedPrivate: true, project: null })
+    await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
+  }
+  assert.deepEqual(await c.work(), [])
+})
+
+test('running work sends its result and file when an attached document is deleted', async t => {
+  const c = await withDocuments(t)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  await c.agree()
+  const { run, sources } = await c.started()
+  assert.deepEqual(sources, ['doc-rules1'])
+  assert.equal((await c.computer.events(run, [{ seq: 1, type: 'started' }])).status, 200)
+  await c.put('documents', 'doc-rules1', 'delete')
+  const file = await c.computer.upload(run, 'summary.txt', 'Open at nine.')
+  assert.equal((await c.computer.events(run, [{ seq: 2, type: 'done', text: 'Here is the summary.', files: [file] }])).status, 200)
+  await settleAll(c.s)
+  assert.ok(c.s.telegramCalls.some(call => call.method === 'sendMessage' && String(call.body['text']).includes('Here is the summary.')))
+  assert.ok(c.s.telegramCalls.some(call => call.method === 'sendDocument' && call.raw.toString().includes('summary.txt')))
+})
 
 test('work that the person agrees to gets the document the proposal was made from, and so does the work when it is tried again', async t => {
   const c = await withDocuments(t, 2)
@@ -268,7 +305,7 @@ test('a document that the proposal names but Legan did not open stays out when i
   const { rows: said } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
   await c.put('documents', 'doc-rules1', 'delete')
   await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
-  const agreed = await c.conversation.agreedDocuments(c.accountId, said.map(row => row.id))
+  const { sources: agreed } = await c.conversation.documentsForWork(c.accountId, said.map(row => row.id), false)
   assert.deepEqual(agreed, ['doc-rules2'])
   const run = await c.s.runs.start(c.accountId, { sessionId: 'ses-new', message: 'Cut it', sources: agreed })
   const spec = (await c.work()).find(one => one.id === run.id)
@@ -301,7 +338,7 @@ test('a document that is deleted, closed to Legan or of another account is not g
   await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
   const { rows: said } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
   assert.equal(said.length, 1)
-  const agreed = await c.conversation.agreedDocuments(c.accountId, said.map(row => row.id))
+  const { sources: agreed } = await c.conversation.documentsForWork(c.accountId, said.map(row => row.id), false)
   assert.deepEqual(agreed.toSorted(), ['doc-rules1', 'doc-rules2'])
   const run = await c.s.runs.start(c.accountId, { sessionId: 'ses-new', message: 'Cut it', sources: [...agreed, 'doc-theirs'] })
   assert.deepEqual(run.sources.toSorted(), ['doc-rules1', 'doc-rules2', 'doc-theirs'])
@@ -461,7 +498,7 @@ for (const named of [true, false]) test(`of two agreed documents one is closed t
   await c.agree()
   const { rows } = await c.platform.db.query<{ id: string }>("select id from channels_inbound where account_id = $1 and payload->'message'->>'text' = 'Yes, do exactly that'", [c.accountId])
   await c.put('documents', 'doc-rules2', 'patch', { issue: 'SHUT-1' })
-  assert.deepEqual(await c.conversation.changeableDocuments(c.accountId, rows.map(row => row.id)), named ? ['doc-rules1'] : [])
+  assert.deepEqual((await c.conversation.documentsForWork(c.accountId, rows.map(row => row.id), false)).chosen, named ? ['doc-rules1'] : [])
 })
 
 test('after a yes the document that the proposal names has one new version with the change, and everything else is the same', async t => {
@@ -562,22 +599,303 @@ test('an agreement that is taken back after the work failed takes the right to c
   assert.deepEqual((await c.s.runs.get(c.accountId, latest?.runId as RunSpec['id']))?.chosen, [])
 })
 
-test('after stopped work a mail that asks to start it again gives no right to change the document: Legan asks for the whole request, and the reply to that work names the document that was not changed', async t => {
-  const c = await withDocuments(t)
+async function anotherPerson({ s, accountId }: Awaited<ReturnType<typeof withDocuments>>) {
+  const id = account()
+  const pair = s.machines.createPairingCode
+  s.machines.createPairingCode = to => pair(to, id)
+  const computer = await runner(s, accountId)
+  s.machines.createPairingCode = pair
+  await computer.claim()
+  const work = async () => {
+    const [run] = await computer.claim()
+    assert.ok(run)
+    return run
+  }
+  return { id, computer, work }
+}
+
+async function endedAgreement(t: TestContext, { failed = false, byAnother = false, during = async () => {} }: { failed?: boolean; byAnother?: boolean; during?: (c: Awaited<ReturnType<typeof withDocuments>>, run: RunSpec) => Promise<void> } = {}) {
+  const c = await withDocuments(t, 2)
+  const other = byAnother ? await anotherPerson(c) : null
   await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  const { start } = c.s.runs
+  if (other) c.s.runs.start = (id, input, options) => start(id, { ...input, startedBy: other.id }, options)
   await c.agree()
+  c.s.runs.start = start
+  const run = other ? await other.work() : (await c.started()).run
+  const { events } = other?.computer ?? c.computer
+  await during(c, run)
+  if (failed) await events(run, FAILS)
+  else {
+    assert.equal((await c.app.request(`/api/runs/${run.id}/stop`, { method: 'POST', headers: c.headers })).status, 200)
+    await events(run, [{ seq: 1, type: 'started' }, { seq: 2, type: 'stopped' }])
+  }
+  await c.settle()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.state, failed ? 'failed' : 'stopped')
+  c.platform.clock.advance(1000)
+  return c
+}
+
+test('a plain next message after a stop starts from its own words', async t => {
+  const c = await endedAgreement(t)
+  await c.again('Try again')
+  for (const run of await c.work()) assert.deepEqual(run.inputs, [])
+})
+
+async function replyToItem(c: Awaited<ReturnType<typeof endedAgreement>>, item = 'ISS-1') {
+  const { rows } = await c.platform.db.query<{ id: string }>("select telegram_message_id as id from channels_outbound where account_id = $1 and work_item_id = $2 order by created_at desc, telegram_message_id desc limit 1", [c.accountId, item])
+  assert.ok(rows[0])
+  return { reply_to_message: { message_id: Number(rows[0]?.id) } }
+}
+
+const WITHOUT_THE_DOCUMENT = /I’m working on ISS-1 again\. This time I can’t change the document from before\./
+
+for (const state of ['failed', 'stopped']) for (const change of ['moved', 'hidden', 'deleted', 'done']) test(`a reply to ${state} work starts from its own words when the document or its item is ${change}`, async t => {
+  const c = await endedAgreement(t, { failed: state === 'failed' })
+  const reply = await replyToItem(c)
+  if (change === 'done') await c.put('issues', 'ISS-1', 'patch', { status: 'done' })
+  else if (change === 'deleted') await c.put('documents', 'doc-rules1', 'delete')
+  else {
+    await c.put('issues', 'OTHER-1', 'put', { title: 'Other work', importedPrivate: change === 'hidden', project: null })
+    await c.put('documents', 'doc-rules1', 'patch', { issue: 'OTHER-1' })
+  }
+  await c.write('Try again', reply)
+  const said = await c.settle()
+  assert.equal(said.length, 1)
+  assert.match(said[0] ?? '', WITHOUT_THE_DOCUMENT)
+  if (change === 'hidden') {
+    assert.deepEqual(await c.work(), [])
+    assert.match((await c.settle()).join(' '), /write the whole request in one sentence/)
+    return
+  }
   const { run } = await c.started()
+  assert.deepEqual(run.inputs, [])
+  assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.chosen, [])
+  assert.match(run.prompt, /Try again/)
+})
+
+for (const status of ['todo', 'done']) test(`a reply to ended work without documents starts it as every other message does when its item is ${status}`, async t => {
+  const c = await withDocuments(t)
+  await c.asked('Write a memo')
+  await c.settle()
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.computer.events(memo, FAILS)
+  await c.settle()
+  c.platform.clock.advance(1000)
+  if (status === 'done') await c.put('issues', 'ISS-1', 'patch', { status })
+  await c.write('Try again', await replyToItem(c))
+  const said = (await c.settle()).join(' ')
+  assert.match(said, /^Got it\. Added to /)
+  assert.doesNotMatch(said, /again|from before/)
+  assert.equal((await c.started()).run.sessionId, memo.sessionId)
+})
+
+test('a reply restarts the agreed work of its sender beside another person’s newer work', async t => {
+  const c = await endedAgreement(t)
+  const reply = await replyToItem(c)
+  const first = await c.s.runs.newestOn(c.accountId, 'ISS-1')
+  assert.ok(first)
+  const other = await anotherPerson(c)
+  await c.s.runs.start(c.accountId, { startedBy: other.id, issueId: 'ISS-1', sessionId: 'newer', message: 'Check again' })
+  await other.computer.finish(await other.work(), 'Ready.')
+  await c.settle()
+  await c.write('Try again', reply)
+  assert.match((await c.settle()).join(' '), /I’m working on ISS-1 again/)
+  const { run } = await c.started()
+  assert.equal(run.sessionId, first.sessionId)
+  assert.deepEqual(run.inputs.map(({ path }) => path), ['documents/Rules 1.md'])
+})
+
+test('two replies sent together restart the agreed work once', async t => {
+  const c = await endedAgreement(t)
+  const reply = await replyToItem(c)
+  await Promise.all([c.write('Try again', reply), c.write('Try again', reply)])
+  const said = await c.settle()
+  assert.equal(said.filter(line => line.startsWith('I’m working on ISS-1 again.')).length, 1)
+  const { run } = await c.started()
+  assert.deepEqual(run.inputs.map(({ path }) => path), ['documents/Rules 1.md'])
+  await c.computer.finish(run, 'Done.')
+  await c.settle()
+  assert.equal((await c.s.runs.newestOn(c.accountId, 'ISS-1'))?.id, run.id)
+})
+
+test('a reply to work of another person starts in a conversation of the sender', async t => {
+  const c = await endedAgreement(t, { byAnother: true })
+  const theirs = await c.s.runs.newestOn(c.accountId, 'ISS-1')
+  await c.write('Try again', await replyToItem(c))
+  assert.match((await c.settle()).join(' '), /^Got it\. Added to ISS-1/)
+  const { run } = await c.started()
+  assert.notEqual(run.sessionId, theirs?.sessionId)
+  assert.deepEqual(run.inputs, [])
+})
+
+const HEARD = {
+  queued: /^Your message is saved on ISS-1 .*, which has not started yet\./,
+  running: /^Legan is still working on ISS-1 .*Your message is saved on it/,
+  'waiting for an answer': /^Legan didn’t use your answer, because only the person who started this work can answer\.$/,
+  failed: /^Got it\. Added to ISS-1/,
+  done: /^Got it\. Added to ISS-1/,
+}
+
+for (const [i, [state, heard]] of Object.entries(HEARD).entries()) test(`${i + 1}. a reply to work of another person that is ${state} gets a receipt and never their document`, async t => {
+  const c = await withDocuments(t, 2)
+  const other = await anotherPerson(c)
+  await c.propose(['doc-rules1'], 'I would cut the first rule.')
+  const { start } = c.s.runs
+  c.s.runs.start = (id, input, options) => start(id, { ...input, startedBy: other.id }, options)
+  await c.agree()
+  c.s.runs.start = start
+  await c.settle()
+  const theirs = state === 'queued' ? null : await other.work()
+  if (theirs && state === 'failed') await other.computer.events(theirs, FAILS)
+  else if (theirs && state === 'done') await other.computer.finish(theirs, 'Done.')
+  else if (theirs) await other.computer.events(theirs, [{ seq: 1, type: 'started' }, ...(state === 'running' ? [] : [{ seq: 2, type: 'question', text: 'All of it?' }])])
+  await c.settle()
+  const known = await c.s.runs.newestOn(c.accountId, 'ISS-1')
+  assert.deepEqual([known?.state, known?.chosen], [state === 'waiting for an answer' ? 'waiting_input' : state, ['doc-rules1']])
+  c.platform.clock.advance(1000)
+  await c.write('Change the title too', await replyToItem(c))
+  assert.match((await c.settle()).join(' '), heard)
+  if (theirs && state === 'running') {
+    await other.computer.finish(theirs, 'Done.')
+    c.platform.clock.advance(1000)
+    await c.settle()
+  }
+  const mine = await c.work()
+  assert.equal(mine.length, theirs && state !== 'waiting for an answer' ? 1 : 0)
+  for (const run of mine) {
+    assert.notEqual(run.sessionId, known?.sessionId)
+    assert.deepEqual(run.inputs, [])
+    assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.chosen, [])
+  }
+})
+
+test('a mail about ended work of another person starts in a conversation of the sender and its result comes by mail', async t => {
+  const c = await endedAgreement(t, { byAnother: true })
+  const theirs = await c.s.runs.newestOn(c.accountId, 'ISS-1')
+  c.platform.mail.sent.splice(0)
+  const to = await c.handle.replyAddress(c.accountId, 'ISS-1')
+  const res = await sendEmail(c.s, Buffer.from(`From: An <an@khachhang.vn>\r\nTo: ${to}\r\nSubject: Rules\r\nMessage-ID: <theirs-1@khachhang.vn>\r\nAuthentication-Results: mx.cloudflare.net; dmarc=pass header.from=khachhang.vn\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nStart it again\r\n`), { to })
+  assert.equal(res.status, 202)
+  await settleAll(c.s)
+  const mine = await c.work()
+  const [run] = mine
+  assert.ok(run)
+  assert.equal(mine.length, 1)
+  assert.notEqual(run.sessionId, theirs?.sessionId)
+  assert.deepEqual(run.inputs, [])
+  assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.chosen, [])
+  await c.computer.finish(run, 'I opened it at nine.')
+  await settleAll(c.s)
+  assert.deepEqual(c.platform.mail.sent.map(({ text }) => text), ['I opened it at nine.'])
+})
+
+test('an answer to another message is sent beside the receipt', async t => {
+  const c = await endedAgreement(t)
+  await c.write('What time is it?')
+  await c.write('Can you try again?', await replyToItem(c))
+  const turn = await c.turn()
+  assert.equal(turn.ids.length, 2)
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids.slice(-1) }), /^Noted\./)
+  await turn.done('It is noon.')
+  const said = (await c.settle()).join(' ')
+  assert.match(said, /It is noon\./)
+  assert.match(said, /I’m working on ISS-1 again\./)
+})
+
+test('two messages answered together get the normal answer and start from their own words', async t => {
+  const c = await endedAgreement(t)
+  await c.write('What time is it?')
+  await c.write('Can you try again?', await replyToItem(c))
+  const turn = await c.turn()
+  assert.equal(turn.ids.length, 2)
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /^Noted\./)
+  await turn.done('It is noon.')
+  const said = (await c.settle()).join(' ')
+  assert.match(said, /It is noon\./)
+  assert.doesNotMatch(said, /I’m working on ISS-1 again/)
+  for (const run of await c.work()) assert.deepEqual(run.inputs, [])
+})
+
+test('a reply to earlier work on an item starts from its own words', async t => {
+  const c = await endedAgreement(t)
+  const earlier = await replyToItem(c)
+  await c.propose(['doc-rules2'], 'I would cut the second rule on ISS-1.')
+  await c.agree('ISS-1')
+  const { run } = await c.started()
+  assert.deepEqual(run.inputs.map(({ path }) => path), ['documents/Rules 2.md'])
   assert.equal((await c.app.request(`/api/runs/${run.id}/stop`, { method: 'POST', headers: c.headers })).status, 200)
   await c.computer.events(run, [{ seq: 1, type: 'stopped' }])
   await c.settle()
-  assert.equal((await c.s.runs.get(c.accountId, run.id))?.state, 'stopped')
+  await c.write('Try again', earlier)
+  assert.doesNotMatch((await c.settle()).join(' '), /working on ISS-1.* again/)
+  for (const next of await c.work()) assert.deepEqual(next.inputs, [])
+})
+
+test('a reply about other work starts that work only', async t => {
+  const c = await endedAgreement(t)
+  await c.held('Write a memo')
+  const [memo] = await c.work()
+  assert.ok(memo)
+  await c.computer.finish(memo, 'Here is the memo.')
+  await c.settle()
+  await c.write('Can you try again?', await replyToItem(c, 'ISS-2'))
+  await c.settle()
+  const { run } = await c.started()
+  const next = await c.s.runs.get(c.accountId, run.id)
+  assert.deepEqual([next?.issueId, next?.chosen], ['ISS-2', []])
+})
+
+for (const state of ['failed', 'stopped']) test(`a Telegram reply restarts the agreed work of its sender with a receipt beside the answer after it ${state === 'failed' ? 'failed' : 'was stopped'}`, async t => {
+  const c = await endedAgreement(t, { failed: state === 'failed' })
+  const reply = await replyToItem(c)
+  await c.write('Can you try again? And what time is it?', reply)
+  const turn = await c.turn()
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids }), /^Noted\./)
+  await turn.done('It is noon.')
+  const said = await c.settle()
+  const { run } = await c.started()
+  assert.deepEqual(run.inputs.map(({ path }) => path), ['documents/Rules 1.md'])
+  assert.match(run.prompt, /I would cut the first rule\./)
+  assert.equal(said.length, 2)
+  assert.match(said[0] ?? '', /It is noon\./)
+  assert.match(said[1] ?? '', /^I’m working on ISS-1 again\.$/)
+  await c.write('Can you try again? And what time is it?', reply)
+  assert.doesNotMatch((await c.settle()).join(' '), /working on ISS-1.* again/)
+  assert.deepEqual((await c.computer.claim([run.id])).map(next => next.id), [])
+  await c.computer.finish(run, 'Done.')
+  await c.settle()
+  assert.equal((await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.runId, run.id)
+})
+
+async function mailAfterStop(t: TestContext) {
+  const c = await endedAgreement(t, {
+    during: async ({ app, headers, computer, platform, s }, run) => {
+      await computer.events(run, [{ seq: 1, type: 'started' }])
+      assert.equal((await app.request('/api/bot/notices', { method: 'PATCH', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ destination: 'email' }) })).status, 200)
+      await s.conversation.lookAtNotices()
+      platform.clock.advance(60 * 60_000)
+      await s.runs.sweep()
+      await settleAll(s)
+      platform.clock.advance(30_000)
+      await s.conversation.lookAtNotices()
+      await settleAll(s)
+    },
+  })
+  await c.computer.claim()
+  const asked = c.platform.mail.sent.at(-1)
+  assert.ok(asked)
+  const { rows } = await c.platform.db.query<{ id: string }>("select email_message_id as id from channels_outbound where account_id = $1 and work_item_id = 'ISS-1' and channel = 'email' order by created_at desc limit 1", [c.accountId])
+  const last = rows[0]?.id
+  assert.ok(last)
   let mails = 0
   const sent = () => c.platform.mail.sent.splice(0).map(({ text }) => text).join('\n')
-  const mail = async (text: string) => {
+  const mail = async (text: string, { subject = `Re: ${asked.subject}`, answers = last, headers = '' }: { subject?: string; answers?: string | null; headers?: string } = {}) => {
     sent()
     c.platform.clock.advance(3000)
     const to = await c.handle.replyAddress(c.accountId, 'ISS-1')
-    const res = await sendEmail(c.s, Buffer.from(`From: An <an@khachhang.vn>\r\nTo: ${to}\r\nSubject: Re: rules\r\nMessage-ID: <again-${++mails}@khachhang.vn>\r\nAuthentication-Results: mx.cloudflare.net; dmarc=pass header.from=khachhang.vn\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n`), { to })
+    const res = await sendEmail(c.s, Buffer.from(`From: An <an@khachhang.vn>\r\nTo: ${to}\r\nSubject: ${subject}\r\n${answers === null ? '' : `In-Reply-To: ${answers}\r\n`}${headers}Message-ID: <again-${++mails}@khachhang.vn>\r\nAuthentication-Results: mx.cloudflare.net; dmarc=pass header.from=khachhang.vn\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n${text}\r\n`), { to })
     assert.equal(res.status, 202)
     await settleAll(c.s)
   }
@@ -587,18 +905,116 @@ test('after stopped work a mail that asks to start it again gives no right to ch
       c.platform.clock.advance(10 * 60_000)
     }
   }
+  return { c, mail, later, sent, asked: asked.text }
+}
+
+test('only a mail written by the sender starts stopped work', async t => {
+  const { c, mail } = await mailAfterStop(t)
+  await mail('Start it again', { headers: 'Auto-Submitted: auto-replied\r\n' })
+  await mail('> Start it again')
+  assert.deepEqual((await c.work()).map(run => run.id), [])
+  assert.equal((await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.state, 'stopped')
+})
+
+type MailAfterStop = Awaited<ReturnType<typeof mailAfterStop>>
+
+const OTHER_MAILS: Record<string, (after: MailAfterStop) => Promise<void>> = {
+  'a forwarded mail with headers in another language': ({ mail }) => mail('See below\r\n\r\nDaripada: Binh\r\nTarikh: 3 Mac\r\nKepada: An\r\n\r\nStart it again and change Rules 2.', { subject: 'Fwd' }),
+  'a forwarded mail with a sender and a subject': ({ mail }) => mail('From: Binh\r\nSubject: Rules\r\n\r\nStart it again and change Rules 2.', { subject: 'Fwd' }),
+  'a mail with Legan’s own words under it': ({ mail, asked }) => mail(`Start it again\r\n\r\n10:00 Legan da viet:\r\n${asked.replaceAll('\n', '\r\n')}`),
+  'a reply with somebody else’s mail under it': ({ mail }) => mail('Start it again\r\n\r\nKimden: Binh\r\nTarih: 3 Mart\r\nKime: An\r\n\r\nChange Rules 2 as well.'),
+  'a new mail to the address of the item': ({ mail }) => mail('Start it again', { answers: null }),
+  'a reply to a mail of somebody else': ({ mail }) => mail('Start it again', { answers: '<other@example.test>' }),
+  'a reply to an earlier mail': async ({ c, mail }) => {
+    await c.platform.db.query("update channels_sends set created_at = created_at - interval '1 day' where account_id = $1 and channel = 'email'", [c.accountId])
+    await mail('Start it again')
+  },
+}
+
+for (const [what, send] of Object.entries(OTHER_MAILS)) test(`${what} is kept whole on the issue and starts from what it says`, async t => {
+  const after = await mailAfterStop(t)
+  const { c } = after
+  const known = new Set((await c.records.list<string>(c.accountId, 'activity')).map(row => row.id))
+  await send(after)
+  const [comment] = (await c.records.list<string>(c.accountId, 'activity')).filter(row => !known.has(row.id) && row.data?.['kind'] === 'comment')
+  assert.match(String(comment?.data?.['text']), /Start it again/)
+  assert.equal(comment?.data?.['outside'], true)
+  for (const run of await c.work()) assert.deepEqual(run.inputs, [])
+})
+
+test('a mail reply restarts the agreed work of its sender and saves the same document', async t => {
+  const { c, mail, later, sent } = await mailAfterStop(t)
   await mail('Start it again')
-  assert.deepEqual(await c.work(), [])
+  const { run } = await c.started()
+  assert.deepEqual(run.inputs.map(({ path }) => path), ['documents/Rules 1.md'])
+  assert.match(run.prompt, /I would cut the first rule\./)
+  assert.match(sent(), /I’m working on ISS-1 again\./)
+  await c.computer.finish(run, 'I opened it at nine.', [{ path: 'documents/Rules 1.md', content: 'Rule 1 says to open at nine.\n' }])
   await later()
-  assert.match(sent(), /Please write the whole request in one sentence\./)
-  await mail('Open at nine in Rules 1')
-  const [next] = await c.work()
-  assert.ok(next)
-  assert.deepEqual(next.inputs, [])
-  await c.computer.finish(next, 'I opened it at nine.', [{ path: 'documents/Rules 1.md', content: 'Rule 1 says to open at nine.\n' }])
-  await later()
-  assert.match(sent(), /Legan didn’t change “Rules 1”\./)
-  assert.match(JSON.stringify((await c.records.get(c.accountId, 'documents', 'doc-rules1'))?.data), /open at eight/)
+  assert.doesNotMatch(sent(), /Please write the whole request|didn’t change/)
+  assert.match(JSON.stringify((await c.records.get(c.accountId, 'documents', 'doc-rules1'))?.data), /open at nine/)
+})
+
+test('a mail reply with a quote restarts the agreed work with the words of its sender alone', async t => {
+  const { c, mail } = await mailAfterStop(t)
+  await mail('Start it again\r\n\r\n> Change Rules 2 as well')
+  const { run } = await c.started()
+  assert.deepEqual(run.inputs.map(({ path }) => path), ['documents/Rules 1.md'])
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.message, 'Start it again')
+  assert.doesNotMatch(run.prompt, /Rules 2/)
+})
+
+test('a mail reply starts the work from its own words when the document is deleted', async t => {
+  const { c, mail, sent } = await mailAfterStop(t)
+  await c.put('documents', 'doc-rules1', 'delete')
+  await mail('Start it again')
+  assert.deepEqual((await c.started()).run.inputs, [])
+  assert.match(sent(), WITHOUT_THE_DOCUMENT)
+})
+
+test('a reply that names a document starts without the one from before, also when the named one is gone', async t => {
+  const c = await endedAgreement(t)
+  await c.write('Can you try again, but in Rules 2?', await replyToItem(c))
+  const turn = await c.turn()
+  assert.match(await turn.use('find_work', { words: 'Rules 2' }), /doc-rules2/)
+  assert.match(await turn.use('continue_work', { item: 'ISS-1', messages: turn.ids, change: 'doc-rules2' }), /^Noted/)
+  await turn.done('I’ll look at it.')
+  await c.put('documents', 'doc-rules2', 'delete')
+  const said = await c.settle()
+  assert.equal(said.filter(line => /ISS-1/.test(line)).length, 1)
+  assert.match(said.join(' '), /I’ll look at it\..*I started the work without the document/s)
+  assert.doesNotMatch(said.join(' '), /document from before/)
+  const { run } = await c.started()
+  assert.deepEqual(run.inputs, [])
+  assert.deepEqual((await c.s.runs.get(c.accountId, run.id))?.chosen, [])
+})
+
+test('a reply while the computer is asleep says what waits and that the document from before can’t be changed this time', async t => {
+  const c = await endedAgreement(t)
+  const reply = await replyToItem(c)
+  await c.put('documents', 'doc-rules1', 'delete')
+  c.platform.clock.advance(10 * 60_000)
+  await c.write('Try again', reply)
+  assert.match((await c.settle()).join(' '), /^Got it\. Added to ISS-1.* offline.* This time I can’t change the document from before\./s)
+})
+
+const readingOff = async ({ app, headers }: Awaited<ReturnType<typeof endedAgreement>>) => assert.equal((await app.request('/api/bot/notices', { method: 'PATCH', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify({ mayRead: false }) })).status, 200)
+
+test('with reading off a Telegram reply starts the work from its own words', async t => {
+  const c = await endedAgreement(t)
+  const reply = await replyToItem(c)
+  await readingOff(c)
+  await c.write('Try again', reply)
+  assert.doesNotMatch((await c.settle()).join(' '), /I’m working on ISS-1 again/)
+  for (const run of await c.work()) assert.deepEqual(run.inputs, [])
+})
+
+test('with reading off a mail reply starts the work from its own words', async t => {
+  const { c, mail, sent } = await mailAfterStop(t)
+  await readingOff(c)
+  await mail('Start it again')
+  assert.doesNotMatch(sent(), /I’m working on ISS-1 again/)
+  for (const run of await c.work()) assert.deepEqual(run.inputs, [])
 })
 
 test('the answer to a question of agreed work keeps the right to change the document, and a later message does not', async t => {
@@ -617,4 +1033,17 @@ test('the answer to a question of agreed work keeps the right to change the docu
   c.platform.clock.advance(1000)
   await c.again('And close at five')
   assert.deepEqual((await c.started()).run.inputs, [])
+})
+
+test('agreed work takes the remaining document when the other was deleted after queuing', async t => {
+  const c = await withDocuments(t, 2)
+  await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule in Rules 1.')
+  await c.agree()
+  await c.put('documents', 'doc-rules2', 'delete')
+  assert.deepEqual(await c.work(), [])
+  const { run, has } = await c.started()
+  assert.deepEqual(has, [1])
+  assert.deepEqual(run.inputs.map(input => input.path), ['documents/Rules 1.md'])
+  assert.match(run.prompt, /Something attached to this work has since been deleted or closed to Legan/)
+  assert.doesNotMatch(run.prompt, /Rules 2|doc-rules2/)
 })

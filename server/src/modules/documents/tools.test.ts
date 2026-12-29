@@ -142,7 +142,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
+  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -260,6 +260,27 @@ test('a report with no title keeps a translated heading in the body and takes th
 test('a memo counts as agreed only what both sides said, and a recommendation the source does not make is marked as the writer’s own', () => {
   assert.ok(rulesOf('client-memo').some(rule => /only what both sides have said/.test(rule)))
   for (const id of ['client-memo', 'one-page-brief']) assert.ok(rulesOf(id).some(rule => /writer’s own judgement[\s\S]*strongest reason against it[\s\S]*still open/.test(rule)), id)
+})
+
+test('every tool is told that its file must hold without the list, and no more firmly than its source', async () => {
+  for (const { id } of TOOLS) {
+    const spec = await s.claim((await s.start({ id, ...(id === 'proposal' && { template: 'dt-offer' }) }, 'Reader: Board')).id)
+    const { rules } = parts(spec)
+    assert.match(rules, /never sees the list of points[^\n]*Leave out a sentence of yours that what they gave you does not support, or word it as a suggestion/, id)
+    assert.match(rules, /nothing more firmly than its source[^\n]*no order, promise or fact[^\n]*a date keeps the meaning/, id)
+    await s.report(spec, { type: 'stopped' })
+  }
+})
+
+test('each tool hears where its own conclusions went into the file as if the source had said them', () => {
+  for (const [id, rule] of [
+    ['client-memo', /each in a message of their own[\s\S]*What one side said stands apart[^.]*with who said it/],
+    ['client-memo', /the sentence that gives yours says that it is the writer’s own judgement/],
+    ['one-page-brief', /the sentence that gives yours says that it is the writer’s own judgement/],
+    ['one-page-brief', /never a condition, a limit or an exception that could change the decision/],
+    ['proposal', /that the notes do not give is your own: leave it out, or call it our suggestion/],
+    ['board-deck', /a cost or a date only as the report does, and give a decision a date only when the report or the person gives it one/],
+  ] as const) assert.ok(rulesOf(id).some(told => rule.test(told)), `${id}: ${rule}`)
 })
 
 test('a tool on a work item that came by mail points to its text, and the mail’s words reach the prompt only inside their marked block', async () => {
@@ -620,20 +641,28 @@ test('the run is told to save the check list, and the list is stored with its ve
   assert.deepEqual((await s.outcome(run.id))?.results, [{ document: id, version: 1, applied: true, file: null, checks }])
 })
 
-test('a point names a file as the person gave it, not Legan’s text copy, and a real text file keeps its name', async () => {
+test('a point names a file as the person gave it, not Legan’s text copy, and a real text file keeps its name', async t => {
   const { id } = await memo({})
   const word = await s.upload('Q4 report.docx', new Uint8Array(await (await s.get(`/api/documents/${id}/export`)).arrayBuffer()))
   const own = await s.upload('Q4 report.txt', 'Total 612')
-  const run = await s.start({ id: 'client-memo' }, 'Reader: Board', { files: [{ fileId: word.id }, { fileId: own.id }] })
+  const ownCopy = await s.upload('Q4 report.txt.txt', 'Total 541')
+  const run = await s.start({ id: 'client-memo' }, 'Reader: Board', { files: [{ fileId: word.id }, { fileId: own.id }, { fileId: ownCopy.id }] })
   const spec = await s.claim(run.id)
-  assert.ok(spec.inputs.some(input => input.path.endsWith('Q4 report.docx.txt')))
+  const copy = spec.inputs.find(input => input.path.endsWith('Q4 report.docx.txt'))
+  assert.ok(copy)
+  const meta = t.mock.method(s.files, 'meta')
+  const origins = t.mock.method(s.files, 'origins')
   const said = { says: 'Q4 report.docx.txt gives 612, Q4 report.txt gives 597.', where: 'Total', source: 'inputs/Q4 report.docx.txt, page 2', quote: 'see Q4 report.docx.txt' }
-  await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [said, { ...said, source: 'Q4 report.txt, line 1' }] }) })
+  await s.finish(spec, { 'report.md': '# Memo\n\nDone.\n', 'checks.json': JSON.stringify({ checks: [said, { ...said, source: 'Q4 report.txt, line 1, Q4 report.txt.txt, line 2' }] }) })
+  const copies = new Set([copy.fileId, ownCopy.id])
+  assert.equal(meta.mock.calls.some(({ arguments: [, fileId] }) => copies.has(fileId)), false)
+  const batches = origins.mock.calls.map(({ arguments: [, ids] }) => ids.filter(fileId => copies.has(fileId))).filter(ids => ids.length)
+  assert.deepEqual(batches.map(ids => new Set(ids)), [copies])
   const [checks] = await checksOf(`doc-${run.id}`)
   assert.ok(checks?.ran)
   assert.deepEqual(checks.entries.map(({ says, source, quote }) => [says, source, quote]), [
     ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.docx, page 2', 'see Q4 report.docx.txt'],
-    ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.txt, line 1', 'see Q4 report.docx.txt'],
+    ['Q4 report.docx gives 612, Q4 report.txt gives 597.', 'Q4 report.txt, line 1, Q4 report.txt.txt, line 2', 'see Q4 report.docx.txt'],
   ])
 })
 
@@ -969,6 +998,57 @@ const whileNoTurnIsFree = async (accountId: string, work: () => Promise<void>): 
     await Promise.all(held)
   }
 }
+
+const lines = (count: number, more = '') => `# Renew the lease\n\n${Array.from({ length: count }, (_, i) => `Point ${i + 1} on the lease.${more}`).join('\n\n')}\n`
+const TOO_LONG = { says: 'The file is 2 pages long, not one. Shorten it before you send it, or ask Legan to.', where: '', source: 'Counted in the PDF that Legan makes', quote: '' }
+const pagesOfPdf = async (id: string) => Buffer.from(await (await s.get(`/api/documents/${id}/export?format=pdf`)).arrayBuffer()).toString('latin1').match(/\/Type \/Page\b/g)?.length
+
+const madeBy = async (tool: string, report: string, checks: unknown = { checks: [FOUND] }) => {
+  const spec = await s.claim((await s.start({ id: tool }, 'Reader: Board')).id)
+  await s.finish(spec, { 'report.md': report, ...(checks !== null && { 'checks.json': JSON.stringify(checks) }) })
+  const id = `doc-${spec.id}`
+  assert.ok(await s.documentOf(id), 'the document is saved')
+  return { id, checks: (await checksOf(id))[0] }
+}
+
+test('a tool that asks for one page promises it in its definition too', () => {
+  assert.deepEqual(TOOLS.filter(tool => tool.onePage).map(tool => tool.id), TOOLS.filter(tool => tool.rules.some(rule => /\bone page\b/.test(rule))).map(tool => tool.id))
+})
+
+test('a result of two pages from a tool that promises one says so first, also when the run left no list', async () => {
+  const told = { ran: true, entries: [TOO_LONG, FOUND] }
+  for (const tool of ['one-page-brief', 'meeting-record']) {
+    const made = await madeBy(tool, lines(50))
+    assert.equal(await pagesOfPdf(made.id), 2)
+    assert.deepEqual(made.checks, told, tool)
+  }
+  assert.deepEqual((await madeBy('one-page-brief', lines(50), null)).checks, { ran: false, entries: [TOO_LONG] })
+  const full = await madeBy('one-page-brief', lines(50), { checks: Array.from({ length: 30 }, () => FOUND) })
+  assert.deepEqual([full.checks?.entries?.length, full.checks?.entries?.[0]], [30, TOO_LONG])
+})
+
+test('nothing is said about pages when the result has one, or when its tool promises none', async () => {
+  const short = await madeBy('one-page-brief', lines(20))
+  assert.equal(await pagesOfPdf(short.id), 1)
+  assert.deepEqual(short.checks, { ran: true, entries: [FOUND] })
+  assert.deepEqual((await madeBy('client-memo', lines(50))).checks, { ran: true, entries: [FOUND] })
+})
+
+test('a result whose pages cannot be counted is saved with its own list and nothing about pages', async () => {
+  const made = await madeBy('one-page-brief', lines(50, ' 会议'))
+  assert.equal((await s.get(`/api/documents/${made.id}/export?format=pdf`)).status, 422)
+  assert.deepEqual(made.checks, { ran: true, entries: [FOUND] })
+})
+
+test('the finished result of a tool is counted also when its draft was kept before', async t => {
+  const on = await setup()
+  t.after(() => on.close())
+  const spec = await on.claim((await on.start({ id: 'one-page-brief' }, 'Reader: Board')).id)
+  await on.send(spec, 'report.md', lines(10), true)
+  await on.lose()
+  await on.finish(spec, { 'report.md': lines(50), 'checks.json': JSON.stringify({ checks: [FOUND] }) })
+  assert.deepEqual((await on.versionsOf(`doc-${spec.id}`)).map(version => [version.n, version.checks]), [[2, { ran: true, entries: [TOO_LONG, FOUND] }], [1, { ran: false }]])
+})
 
 const judgedByItsText = async (t: TestContext) => {
   const on = await fresh(t)

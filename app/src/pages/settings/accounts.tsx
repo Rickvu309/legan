@@ -10,6 +10,7 @@ import { RowMenu, confirmDialog, setIn } from './kit.tsx'
 import { CopyChip, DetailSection, State, readiness, type DetailProps } from './computerList.tsx'
 import { namesApart, readyWithoutSignIn, useAccounts, type Account } from '../../lib/accounts/accounts.ts'
 import { accountRefusal, accountView, noAccountView } from '../../lib/accounts/accountStates.ts'
+import { agentsShown, notHereYet } from './computerFacts.ts'
 import { OwnSources } from './ownSources.tsx'
 import './computer.css'
 
@@ -105,7 +106,7 @@ function NoSignInNeeded({ computer, through }: { computer: Computer; through: Ac
 
 function NoAccount({ computer }: { computer: Computer }) {
   const [through] = readyWithoutSignIn(useAccounts(), { machine: computer.id })
-  const { line, agents } = noAccountView(computer, AGENT_IDS)
+  const { line, agents } = noAccountView(computer, agentsShown(computer))
   if (through) return <NoSignInNeeded computer={computer} through={through} />
   return (
     <SettingsRow className="pc-row pc-account" data-part="account" icon={<Icon name="bot" size={16} />} label="No account found"
@@ -135,12 +136,12 @@ export function ComputerAccounts({ computer }: DetailProps) {
   const own = accounts?.filter(a => a.machine === computer.id) ?? []
   return (
     <>
-      <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. The sign-in stays on this computer.">
+      <DetailSection computer={computer} title="Accounts" description="Legan uses an account signed in here until you disconnect it. Legan doesn’t send the sign-in to its server.">
         {own.length > 0 && <AllOn accounts={accounts!} />}
         <SettingsCard flush>
           {own.length === 0
             ? <NoAccount computer={computer} />
-            : AGENT_IDS.map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
+            : AGENT_IDS.filter(id => agentsShown(computer).includes(id) || (own.some(a => a.agent === id) && !notHereYet(computer, id))).map(agent => <AccountRow key={`${computer.id} ${agent}`} computer={computer} agent={agent} stored={own.find(a => a.agent === agent) ?? null} />)}
         </SettingsCard>
       </DetailSection>
       <OwnSources computer={computer} />

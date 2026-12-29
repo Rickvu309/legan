@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import type { PullRequest, TestCase, TestResult, TestRun, TestStatus, WorkOrder } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Callout, CellText, EmptyState, NothingFound, Icon, RecordTable, Sheet, confirmDialog, toast, useHotkey, listCount, type RecordTableColumn } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
@@ -8,7 +8,7 @@ import { newRequestId } from '../../../lib/remote/index.ts'
 import { factoryApi } from '../api.ts'
 import { byText } from '../kit/byText.ts'
 import { recordPath } from '../kit/kinds.ts'
-import { StageMark, stageOf } from '../kit/marks.tsx'
+import { StageMark, stageOf, useOrderWords } from '../kit/marks.tsx'
 import { recordMenu, useCopyKeys } from '../kit/recordMenu.ts'
 import { Title, archiveRecord } from '../kit/RecordPage.tsx'
 import { reviewPath } from '../review/paths.ts'
@@ -100,6 +100,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const goNext = () => go(rows.find(row => row.id === next), false)
   useHotkey('t', goNext, { enabled: !current && !!next })
 
+  const orderWords = useOrderWords()
   const anyFix = rows.some(row => row.fix)
   const anyResult = rows.some(row => row.shown)
   const unconfirmed = running ? passesToConfirm(run, results).length : 0
@@ -118,10 +119,10 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
         ...(running && { menu: (row: Row) => ({ label: 'Result', items: STATUSES.filter(status => status !== 'untested' || row.result).map(status => ({ id: status, label: status === 'untested' ? 'Clear result' : RESULT[status].label, icon: RESULT[status].icon, checked: row.result?.status === status, radio: true, onSelect: () => pick(row, status) })) }) }) },
       { key: 'by', label: 'Tested by', width: 130, sortable: true, foldBelow: 780, fit: row => [row.by ?? ''], render: row => row.by ? <CellText>{row.by}</CellText> : null },
       { key: 'at', label: 'When', width: 150, sortable: true, foldBelow: 960, fit: row => [row.at ?? ''], render: row => <span className="tst-dim">{row.at}</span> },
-      { key: 'fix', label: 'Fix', width: 160, foldBelow: 700, render: row => row.fix && <span className="tst-fix"><StageMark stage={row.fix.stage} /><CellText>{`${row.fix.key} ${stageOf(row.fix.stage).words}`}</CellText></span> },
+      { key: 'fix', label: 'Fix', width: 160, foldBelow: 700, render: row => row.fix && <span className="tst-fix"><StageMark stage={row.fix.stage} /><CellText>{`${row.fix.key} ${orderWords(row.fix, stageOf(row.fix.stage).words)}`}</CellText></span> },
     ]
     return all.filter(({ key }) => key === 'fix' ? anyFix : key === 'by' || key === 'at' ? anyResult : true)
-  }, [run, orders, running, anyFix, anyResult])
+  }, [run, orders, running, anyFix, anyResult, orderWords])
 
   const end = async () => {
     const kept = await leftToSend(run.id)
@@ -140,6 +141,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
   const attempt = useStore(s => run.attempt ? s.workAttempts?.find(one => one.id === run.attempt) : undefined)
   const built = attempt && orders.get(attempt.order)
   const mayTest = useMayTest()
+  const [gone, setGone] = useState<{ attempt: string; message: string } | null>(null)
   const ask = mayTest && attempt?.evidence?.head && built ? askOf(run, cases, results) : null
   const nameOf = (id: string) => people.find(one => one.id === id)?.name ?? ''
   const back = () => navigate(runPath(run))
@@ -154,7 +156,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
           <div className="tst-run-title"><Title className="tst-title" label="Test run title" value={run.title} onChange={title => edits.edit({ title })} /></div>
           <div className="tst-run-acts">
             {next && <Button kind="primary" kbd="T" onClick={goNext}>{counts.untested === total ? 'Start testing' : counts.untested ? 'Continue testing' : 'Test again'}</Button>}
-            {ask && attempt && built && <RunWithAgent run={run} attempt={attempt} order={built} ask={ask} />}
+            {ask && attempt && built && <RunWithAgent run={run} attempt={attempt} order={built} ask={ask} removed={message => setGone(message ? { attempt: attempt.id, message } : null)} />}
             {running && !next && total > 0 && <Button kind="primary" onClick={() => void end()}>End run</Button>}
             {!running && counts.passed < total && <Button onClick={again}>Test the rest again</Button>}
             <ActionMenu label={`More for ${run.key}`} width={240} items={recordMenu({ kind: 'testRun', record: run, open: true, archive: run.archivedAt ? null : () => archiveRecord('testRun', run), own: [
@@ -164,6 +166,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
             ] })} />
           </div>
         </div>
+        {ask && gone && gone.attempt === attempt?.id && <p className="tst-hint" role="alert">{gone.message}</p>}
         <div className="tst-run-facts">
           <RunTag state={state} again={rows.some(row => row.again)} />
           {attempt && built && <a className="tst-attempt" href={hrefTo(reviewPath(built.key, attempt.n))}>{attemptName({ key: built.key, n: attempt.n })}</a>}

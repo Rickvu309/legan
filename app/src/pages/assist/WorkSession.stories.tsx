@@ -64,7 +64,7 @@ type Play = NonNullable<Story['play']>
 
 type ComputerStatus = 'online' | 'offline'
 
-type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted' | 'limit'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null }
+type CodeSession = { live?: boolean; starting?: boolean; stopping?: boolean; stopped?: boolean; failed?: boolean | 'restarted' | 'limit' | 'private'; lost?: boolean; interrupted?: boolean; asking?: boolean; rerun?: boolean; computer?: ComputerStatus | null; runs?: number; withDocument?: boolean; waiting?: keyof typeof REASON | null; issue?: string | null }
 
 type StepState = NonNullable<Activity['action']>['state']
 
@@ -110,12 +110,13 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     const run = `run-story-${i}`
     const last = i === runs
     const state: RunState = last && (waiting || starting) ? 'queued' : last && live ? 'running' : last && stopping ? 'stopping' : last && (stopped || interrupted) ? 'stopped' : last && failed ? 'failed' : last && lost ? 'lost' : last && asking ? 'waiting_input' : 'done'
+    const unclaimed = last && failed === 'private'
     const claimedAt = ago(30 - i)
     const lostAt = new Date(Date.parse(claimedAt) + 42000).toISOString()
-    list.push({ id: run, state, startedAt: claimedAt, claimedAt, ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), ...(state === 'failed' && failed === 'limit' && { reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: ago(-120) } }), agent: 'claude', model: 'sonnet' })
+    list.push({ id: run, state, startedAt: claimedAt, ...(!unclaimed && { claimedAt }), ...(state === 'lost' ? { lostAt } : state !== 'running' && state !== 'stopping' && { endedAt: ago(29 - i) }), ...(last && interrupted && { interrupted: true }), ...(state === 'failed' && failed === 'limit' && { reason: 'plan_limit', limit: { window: 'five_hour', resetsAt: ago(-120) } }), agent: 'claude', model: 'sonnet' })
     if (!(last && rerun)) activities.push({ id: run + '-ask', runId: run, at: ago(30 - i), type: 'prompt', body: i === 2 ? 'Add a short Risks section, like our other due diligence memos.' : `Check the clause numbers again, pass ${i}.` })
     if (state === 'queued') continue
-    activities.push(
+    if (!unclaimed) activities.push(
       said(run, 1, 'I’ll add the section and check that our other memos use the same order.'),
       step(run, 1, 'Searched files for “Risks”', 'data-room/memos'),
       step(run, 2, 'Edited Land rights memo.md', '', last && (live || stopping) ? 'active' : 'done'),
@@ -123,7 +124,7 @@ function codeSession({ live = false, starting = false, stopping = false, stopped
     if (state === 'done') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', body: 'The memo has a **Risks** section now, in the same order as our other memos.' })
     if (state === 'waiting_input') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'elicitation', body: 'Should the risks sit under Findings, or in a section of their own?' })
     if (state === 'lost') activities.push({ id: run + '-end', runId: run, at: lostAt, type: 'error', signal: 'lost', computer: 'Bàn làm việc', title: 'Lost contact with “Bàn làm việc”', body: 'Legan stopped hearing from this computer. It may have done part of the work.' })
-    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : failed === 'limit' ? 'Claude usage limit reached.' : 'The land certificate could not be read.', ...(failed === 'restarted' && { reason: 'runner_restarted' }), ...(failed === 'limit' && { reason: 'plan_limit' }) })
+    if (state === 'failed') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'error', body: failed === 'restarted' ? RESTARTED : failed === 'limit' ? 'Claude usage limit reached.' : failed === 'private' ? EARLIER_ISSUE_PRIVATE : 'The land certificate could not be read.', ...(failed === 'restarted' && { reason: 'runner_restarted' }), ...(failed === 'limit' && { reason: 'plan_limit' }), ...(failed === 'private' && { reason: 'issue_private' }) })
     if (state === 'stopped') activities.push({ id: run + '-end', runId: run, at: ago(29 - i), type: 'response', signal: 'stop', body: 'Stopped before finishing.' })
   }
   if (computer) update(s => ({ computer: { ...s.computer, name: 'Bàn làm việc', status: computer as ThisComputer['status'] } }))
@@ -237,6 +238,7 @@ const runStatus = (scope: Canvas) => {
 }
 const sidebarRow = async (c: Canvas, title: string) => (await c.findByRole('link', { name: new RegExp('^' + title) })).closest<HTMLElement>('.wsess-item')!
 const RESTARTED = 'The runner on this computer restarted while this run was working, so the run did not finish. Run it again.'
+const EARLIER_ISSUE_PRIVATE = 'An issue from earlier in this chat became private before the work started. Share it with Legan, then try again.'
 const computersLink = (el: HTMLElement) => within(el).queryByRole('link', { name: /^Open / })
 const END_ACTION = /^(Continue|Try again|Run again)$/
 const endActions = (canvasElement: HTMLElement) => within(thread(canvasElement)).queryAllByRole('button', { name: END_ACTION }).map(b => b.textContent)
@@ -749,6 +751,17 @@ export const SessionFailed: Story = {
     await waitFor(() => expect(row).toHaveClass('is-failed'))
     await expect(row).toHaveTextContent('The land certificate could not be read.')
     await waitFor(() => expect(within(thread(canvasElement)).getByText('The land certificate could not be read.')).toBeVisible())
+    await expect(endActions(canvasElement)).toEqual(['Try again'])
+  },
+}
+
+export const SessionEarlierIssuePrivate: Story = {
+  ...page('/workbench', { setup: () => codeSession({ runs: 2, failed: 'private' }) }),
+  name: 'Session ended, an earlier issue is private',
+  play: async ({ canvasElement }) => {
+    const t = await waitFor(() => within(thread(canvasElement)))
+    await waitFor(() => expect(t.getByText('Legan couldn’t finish')).toBeVisible())
+    await expect(t.getByText(EARLIER_ISSUE_PRIVATE)).toBeVisible()
     await expect(endActions(canvasElement)).toEqual(['Try again'])
   },
 }
@@ -3766,3 +3779,28 @@ function OpenSentFiles({ children }: { children: ReactNode }) {
 export const SessionSentWithFilesOpenStill = sentWithStory('Session sent with, files open, still', {
   [SENT_RUN]: { id: SENT_RUN, issue: 'ADV-82', sources: ['customer-notes'], inputs: READ_STATES },
 }, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })
+
+export const SessionSecondResult: Story = {
+  ...page('/workbench', { setup: () => {
+    const to = docSession()
+    setRun({ saving: true })
+    update({ agentRuns: [fixture<AgentRun>({ id: 'run-story-2', state: 'done', files: [{ path: 'report.md', fileId: 'report' }, { path: 'deck.json', fileId: 'slides' }] })] })
+    return to + '?pane=details'
+  } }),
+  name: 'A deck arrives after the document in the same turn',
+  beforeEach: forgetSplit,
+  play: async ({ canvasElement }) => {
+    const slot = await savingSlot(canvasElement)
+    await expect(slot).toHaveTextContent('Saving the deck…')
+    await expect(slot.closest('.ses-seg')).toHaveTextContent('Land rights memo')
+    setRun({ saving: undefined, notKept: true })
+    await expect(await notKeptSlot(canvasElement)).toHaveTextContent('The deck wasn’t saved.')
+    await waitFor(() => expect(threadStatus(canvasElement)).toHaveTextContent('The deck wasn’t saved.'))
+    update(s => ({
+      documentVersions: [...s.documentVersions!, fixture<DocumentVersion>({ ...s.documentVersions![0], id: 'deck-late', document: 'deck-run-1', kind: 'deck', title: 'Lease terms', run: 'run-story-2' })],
+      agentSessions: s.agentSessions.map(x => x.id === 'story-theme' ? { ...x, documents: ['doc-run-1', 'deck-run-1'] } : x),
+    }))
+    await waitFor(() => expect(canvasElement.querySelector('.ses-doc.is-not-kept')).toBeNull())
+    await expect(threadStatus(canvasElement)).toHaveTextContent(/saved$/)
+  },
+}

@@ -349,6 +349,37 @@ export const StillPass: Story = {
   },
 }
 
+const MOVED = { path: 'server/jobs/checks/invoiceReminders.check.ts', from: 'server/jobs/invoiceReminders.old.test.ts', change: 'renamed' as const, added: 0, removed: 0 }
+const SENT = { path: 'server/mail/send.test.ts', from: 'server/mail/mail.test.ts', change: 'renamed' as const, added: 0, removed: 0 }
+const INTO = { path: 'server/mail/test/verify.ts', from: 'server/mail/verify.ts', change: 'renamed' as const, added: 1, removed: 1 }
+const renamedPatch = PATCH + [MOVED, SENT].map(({ path, from }) => `diff --git a/${from} b/${path}\nsimilarity index 100%\nrename from ${from}\nrename to ${path}\n`).join('')
+  + `diff --git a/${INTO.from} b/${INTO.path}\nsimilarity index 60%\nrename from ${INTO.from}\nrename to ${INTO.path}\n--- a/${INTO.from}\n+++ b/${INTO.path}\n@@ -1 +1 @@\n-test('the address is checked', checksAddress)\n+test.skip('the address is checked', checksAddress)\n`
+
+export const Renamed: Story = {
+  ...story(() => {
+    const path = show({ patch: 'text-renamed', files: [...FILES, MOVED, SENT, INTO], touched: [{ path: MOVED.path, how: 'decides' }, { path: INTO.path, how: 'decides' }, { path: INTO.path, how: 'switched_off' }, { path: MOVED.from, how: 'deleted' }, { path: TEST, how: 'added' }], unread: { files: [SENT.path] } })
+    storedTexts.put('text-renamed', renamedPatch)
+    return path
+  }),
+  name: 'A renamed file stands with its old name',
+  play: async ({ canvasElement }) => {
+    const checks = await section(canvasElement)
+    const touched = within(checks.getByRole('region', { name: 'Tests and checks in this change' }))
+    await expect(touched.getAllByRole('button').map(item => item.title)).toEqual([`${MOVED.from} → ${MOVED.path}`, `${INTO.from} → ${INTO.path}`, `${INTO.from} → ${INTO.path}`, MOVED.from, TEST])
+    await expect(within(checks.getByRole('region', { name: 'Tests to look at yourself' })).getByRole('button', { name: /mail\.test\.ts to .*send\.test\.ts$/ })).toBeVisible()
+  },
+}
+
+export const RenamedAt320: Story = {
+  ...inFrame('pages-factory-proof--renamed', 320, 'A renamed file, on a small phone'),
+  name: 'A renamed file stands with its old name, at 320',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages-factory-proof--renamed', found => found.querySelector('.fac-rv-touched'))
+    await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
+    doc.querySelector('.fac-rv-touched')!.scrollIntoView({ block: 'center' })
+  },
+}
+
 export const NotKnown: Story = {
   ...story(() => show({ checks: [failed('Lint', { before: 'not_run', beforeNote: 'The checks took too long to run once more.' }), ...PASSED.slice(0, 1)], without: undefined } as Partial<WorkEvidence>)),
   name: 'It isn’t known whether the check failed before',

@@ -5,7 +5,7 @@ import { copyWithToast, Menu, IssueRow, Button, WorkSessionMark } from '../../de
 import { sessionState, SESSION_MARK, STATE_LABEL } from '../../lib/agent/agentSession.ts'
 import { navigate } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.tsx'
+import { copyIssue, deleteIssues, useStatusMenu, usePriorityMenu, useAssigneeMenu, useDueMenu, useLabelsMenu, useProjectMenu } from '../issue/menus.tsx'
 
 type MenuProps = ComponentProps<typeof Menu>
 type MenuItem = Extract<NonNullable<MenuProps['items']>, unknown[]>[number]
@@ -21,8 +21,7 @@ type RowMenuProps = {
   openProp: (kind: string) => void
   favorite: boolean
   onFavorite: () => void
-  onCopyIssue?: ((id: string) => void) | undefined
-  onDelete?: ((ids: string[]) => void) | undefined
+  onDeleted: () => void
   align?: MenuProps['align']
   side?: MenuProps['side']
 }
@@ -63,9 +62,12 @@ export function HiddenByDisplay({ count, onShow }: { count: number; onShow: () =
   )
 }
 
-export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, onCopyIssue, onDelete, align, side }: RowMenuProps) {
+const issueLink = (id: string) => pageLink('/issue/' + id)
+export const copyIssueIds = (ids: string[]) => copyWithToast(ids.join(', '), ids.length === 1 ? 'ID copied' : 'IDs copied')
+export const copyIssueLinks = (ids: string[]) => copyWithToast(ids.map(issueLink).join('\n'), ids.length === 1 ? 'Link copied' : 'Links copied')
+
+export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, onDeleted, align, side }: RowMenuProps) {
   const one = ids.length === 1
-  const link = (id: string) => pageLink('/issue/' + id)
   const flyout = (id: string, label: string, icon: string, shortcut: string, { items, ...menu }: Flyout, width = 230): MenuItem => ({ id, label, icon, shortcut, submenu: items, submenuWidth: width, submenuProps: menu })
   const items: MenuItem[] = [
     flyout('status', 'Status', 'issue', 'S', useStatusMenu({ ids })),
@@ -76,18 +78,18 @@ export function RowMenu({ anchor, ids, onClose, openProp, favorite, onFavorite, 
     flyout('project', 'Project', 'project', '⇧\u00a0P', useProjectMenu({ ids })),
     { separator: true },
     { id: 'copy', label: 'Copy', icon: 'docRow', submenu: [
-      { id: 'copy-id', label: one ? 'Copy ID' : 'Copy IDs', onSelect: () => copyWithToast(ids.join(', '), one ? 'ID copied' : 'IDs copied') },
-      { id: 'copy-link', label: one ? 'Copy link' : 'Copy links', onSelect: () => copyWithToast(ids.map(link).join('\n'), one ? 'Link copied' : 'Links copied') },
+      { id: 'copy-id', label: one ? 'Copy ID' : 'Copy IDs', shortcut: '⌘\u00a0.', onSelect: () => copyIssueIds(ids) },
+      { id: 'copy-link', label: one ? 'Copy link' : 'Copy links', shortcut: '⌘\u00a0⇧\u00a0,', onSelect: () => copyIssueLinks(ids) },
     ] },
-    { id: 'duplicate', label: 'Make a copy…', icon: 'copy', disabled: !one, onSelect: () => onCopyIssue?.(ids[0]!) },
+    { id: 'duplicate', label: 'Make a copy…', icon: 'copy', disabled: !one, onSelect: () => copyIssue(ids[0]!) },
     { id: 'open', label: 'Open', icon: 'detailsTop', submenu: [
       { id: 'open-issue', label: 'Open issue', disabled: !one, onSelect: () => navigate('/issue/' + ids[0]) },
-      { id: 'open-tab', label: 'Open in new tab', disabled: !one, onSelect: () => window.open(link(ids[0]!), '_blank') },
+      { id: 'open-tab', label: 'Open in new tab', disabled: !one, onSelect: () => window.open(issueLink(ids[0]!), '_blank') },
     ] },
     { separator: true },
     { id: 'fav', label: favorite ? 'Unfavorite' : 'Favorite', icon: 'star', shortcut: '⌥\u00a0F', onSelect: onFavorite },
     { separator: true },
-    { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘\u00a0⌫', onSelect: () => onDelete?.(ids) },
+    { id: 'delete', label: 'Delete', icon: 'trash', shortcut: '⌘\u00a0⌫', onSelect: () => deleteIssues(ids, { gone: onDeleted }) },
   ]
   return <Menu anchor={anchor} onClose={onClose} items={items} width={188} align={align} side={side} className="il-rowmenu" />
 }

@@ -14,9 +14,9 @@ import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness } from './computers.ts'
 import { conversationFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
-import { askedZone, ownZone, zoneIn, type ZoneShown } from './controls.ts'
+import { askedZone, ownZone, readsOf, zoneIn, type ZoneShown } from './controls.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
-import { isAboutStopped, isQuestion } from './asking.ts'
+import { isAboutStopped, isQuestion, restartOf } from './asking.ts'
 import { createWording, shownBy } from './documentIds.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
 import { exportRoute } from './exporting.ts'
@@ -28,7 +28,7 @@ import { createNotices, type Begun, type Reach, type Tells } from './notices.ts'
 import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
-import { agreedDocuments, agreedTitle, changeableDocuments, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
+import { agreedTitle, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -61,6 +61,7 @@ export type BotHandle = {
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
+  say(tx: Tx, accountId: AccountId, key: string, text: string): Promise<void>
   look(): Promise<number>
   retryLink(accountId: AccountId, item: string, key: string): Promise<string | null>
   lookAtNotices(): Promise<void>
@@ -71,8 +72,8 @@ export type BotHandle = {
   shown(accountId: AccountId, text: string): Promise<{ text: string; titled: string[] }>
   areReadable(accountId: AccountId, documents: readonly string[]): Promise<boolean>
   endsItsSend: typeof endsItsSend
-  agreedDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[]>
-  changeableDocuments(accountId: AccountId, keys: readonly string[]): Promise<string[] | null>
+  documentsForWork: ReturnType<typeof createSteps>['documentsForWork']
+  repliedRun(accountId: AccountId, key: string, byMail: string | null): Promise<string | null>
   agreedTitle(tx: Queryable | undefined, accountId: AccountId, key: string, words: string): Promise<AgreedTitle | null>
 }
 
@@ -115,7 +116,7 @@ export const bot: Module<BotHandle> = {
     const reader = createReader({ db, records, documents: written, decks: use(decks), files: use(files), work })
     const facts = createFacts(platform, voice)
     const over: Over = async (tx, accountId) => parts.over?.(tx, accountId)
-    const steps = createSteps(platform, records, voice, () => parts.takeWork ?? null, over, work)
+    const steps = createSteps(platform, records, written, voice, () => parts.takeWork ?? null, over, work)
     const tools = createTools(platform, work, records, reader, steps, facts)
     const turns = createTurns({ ...outside, records, work, documents: written, names: reader, steps, buttons, computers, isOn, typing, over, shown })
     const chatTurns = work.chatTurns({ begin: turns.begin, ended: turns.ended, cleaner: turns.cleaner })
@@ -181,7 +182,7 @@ export const bot: Module<BotHandle> = {
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
         const { is } = readiness(await computers.list(accountId), config.windowsTries.has(accountId))
-        if (is === 'codex_only') return 'needs_claude'
+        if (is === 'other_only') return 'needs_claude'
         return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
       lock: lockConversation,
@@ -204,6 +205,11 @@ export const bot: Module<BotHandle> = {
         if (!command) await facts.hear(tx, accountId, message, writtenAt)
         else await commands.run(tx, accountId, command, { ...message, key })
       },
+      async say(tx, accountId, key, text) {
+        const { rows } = await tx.query<{ id: string; channel: string }>("select id, channel from bot_entries where account_id = $1 and key = $2 and kind = 'message'", [accountId, key])
+        const message = rows[0]
+        if (message) await voice.say(tx, accountId, { key: `said:${message.id}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
+      },
       look: turns.look,
       retryLink: notices.retryLink,
       lookAtNotices: notices.look,
@@ -217,8 +223,8 @@ export const bot: Module<BotHandle> = {
       },
       endsItsSend,
       areReadable: async (accountId, ids) => !ids.length || (await readableDocuments({ records, documents: written }, db, accountId, ids, { fields: ['title'] })).length === ids.length,
-      agreedDocuments: (accountId, keys) => agreedDocuments(records, db, accountId, keys),
-      changeableDocuments: (accountId, keys) => changeableDocuments(records, db, accountId, keys),
+      documentsForWork: steps.documentsForWork,
+      repliedRun: async (accountId, key, byMail) => (await readsOf(db, accountId)).on ? byMail ?? (await restartOf({ db, work }, accountId, key))?.id ?? null : null,
       agreedTitle: (tx = db, accountId, key, words) => agreedTitle({ records, documents: written, shown }, tx, accountId, key, words),
       routes(app) {
         tools.routes(app)

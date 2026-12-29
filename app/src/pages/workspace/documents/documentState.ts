@@ -1,10 +1,12 @@
 import type { Block, DeletedDocument, Doc, DocAccessRole, DocumentAccess, LibraryItem, LibraryKind, Project, Team } from '../../../../../shared/index.ts'
 import type { AppState } from '../../../lib/store.ts'
 import { available } from '../../../lib/available.ts'
-import { availableTeam } from '../../../lib/teamState.ts'
+import { availableTeam, withoutPlace } from '../../../lib/teamState.ts'
 import { dateGroup, dates, recentGroup, recentlyEdited } from './documentDates.ts'
 
 type Placed = Pick<Doc, 'access' | 'visibility' | 'draft'> & { owner?: Doc['owner'] | undefined }
+
+type Reader = Pick<AppState['session'], 'me' | 'alone'>
 
 type Located = Pick<Doc, 'project' | 'team'>
 
@@ -26,14 +28,16 @@ export function visibleSelection(selected: Set<string>, ids: readonly string[]):
   return new Set([...selected].filter(id => !missing.has(id)))
 }
 
-export function documentRole(doc: Placed, me: string | null | undefined): DocAccessRole | null {
-  if (doc.owner === me) return 'Owner'
+export function documentRole(doc: Placed, { me, alone }: Reader): DocAccessRole | null {
+  if (alone || doc.owner === me) return 'Owner'
   const shared = doc.access?.find(entry => entry.person === me)
   if (shared) return shared.role
   if (doc.visibility === 'Only you' || doc.draft) return null
   if (!doc.access) return 'Can edit'
   return doc.visibility === 'Workspace' ? 'Can view' : null
 }
+
+export const canOpen = (s: Pick<AppState, 'documents' | 'session'>, id: string): boolean => s.documents.some(doc => doc.id === id && documentRole(doc, s.session))
 
 type LinkBlock = Extract<Block, { type: 'issue' | 'doc' }>
 
@@ -42,8 +46,7 @@ export function linkedName(s: Pick<AppState, 'documents' | 'issues' | 'session'>
     const issue = s.issues.find(one => one.id === ref)
     return issue ? `${issue.id} ${issue.title}` : 'An issue you can’t open'
   }
-  const doc = s.documents.find(one => one.id === ref)
-  return doc && documentRole(doc, s.session.me) ? doc.title || 'Untitled' : 'A document you can’t open'
+  return canOpen(s, ref) ? s.documents.find(one => one.id === ref)?.title || 'Untitled' : 'A document you can’t open'
 }
 
 export function documentScope(query: { scope?: string; team?: string | null }, teams: readonly Pick<Team, 'id' | 'name' | 'joined' | 'archived'>[], access?: DocumentAccess): Scope {
@@ -54,7 +57,7 @@ export function documentScope(query: { scope?: string; team?: string | null }, t
   return access === 'Workspace' ? { visibility: 'Workspace' } : { visibility: 'Only you', draft: true }
 }
 
-export const canEditDocument = (doc: Placed, me: string | null | undefined): boolean => EDIT_ROLES.includes(documentRole(doc, me))
+export const canEditDocument = (doc: Placed, reader: Reader): boolean => EDIT_ROLES.includes(documentRole(doc, reader))
 export const documentTeam = (doc: Located, projects: readonly TeamProject[]): string | null | undefined => projects.find(p => p.id === doc.project)?.team || doc.team
 
 type AssignState = Pick<AppState, 'settings' | 'people' | 'session' | 'teams'>
@@ -72,27 +75,33 @@ export function canAssign(s: AssignState, teamId?: string | null): boolean {
 
 export function agentDocument(s: AssignState & Pick<AppState, 'projects'>, doc: Doc): boolean {
   const team = documentTeam(doc, s.projects)
-  return !!documentRole(doc, s.session.me) && canAssign(s, team)
+  return !!documentRole(doc, s.session) && canAssign(s, team)
 }
 
 type Titled = Placed & Pick<Doc, 'id' | 'title'> & Parameters<typeof recentlyEdited>[0][number]
 
 export const linksTo = (doc: Pick<Doc, 'id' | 'title'>, link: string): boolean => link === doc.id || link === doc.title
 
-export const linkedDocument = <D extends Titled>(documents: readonly D[], link: string, me: string | null | undefined): D | undefined => {
+export const linkedDocument = <D extends Titled>(documents: readonly D[], link: string, reader: Reader): D | undefined => {
   const named = documents.find(doc => doc.id === link)
-  return recentlyEdited((named ? [named] : documents.filter(doc => doc.title === link)).filter(doc => documentRole(doc, me)))[0]
+  return recentlyEdited((named ? [named] : documents.filter(doc => doc.title === link)).filter(doc => documentRole(doc, reader)))[0]
 }
 
 export const canLinkFromHome = (doc: Pick<Doc, 'draft' | 'visibility'>): boolean => !doc.draft && doc.visibility !== 'Only you'
 
-export type LocationChange = Partial<Doc> | ((doc: Pick<Doc, 'access'>) => Partial<Doc>)
+type Moved = Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team' | 'access' | 'movedAt'>
 
-export const toPrivate = ({ access }: Pick<Doc, 'access'>): Partial<Doc> => ({ team: undefined, project: undefined, visibility: 'Restricted', draft: !access })
+export type LocationChange = Partial<Doc> | ((doc: Moved) => Partial<Doc>)
 
-export function documentLocationChange(doc: Pick<Doc, 'pinnedToTeam' | 'draft' | 'visibility' | 'project' | 'team' | 'access'>, change: LocationChange, projects: readonly TeamProject[]): Partial<Doc> {
-  const changes = typeof change === 'function' ? change(doc) : change
-  const next = { ...doc, ...changes }
+export const toPrivate = (doc: Moved): Partial<Doc> => ({ ...withoutPlace(doc), draft: !doc.access })
+
+export const withoutProject = (doc: Moved): Partial<Doc> => (doc.project ? withoutPlace(doc) : {})
+
+export function documentLocationChange(doc: Moved, change: LocationChange, projects: readonly TeamProject[]): Partial<Doc> {
+  const asked = typeof change === 'function' ? change(doc) : change
+  const next = { ...doc, ...asked }
+  const isNamed = doc.project && !next.project && (next.team || next.visibility === 'Workspace')
+  const changes = isNamed ? { ...asked, movedAt: Math.max(Date.now(), (doc.movedAt ?? 0) + 1) } : asked
   if (doc.pinnedToTeam && (!canLinkFromHome(next) || doc.pinnedToTeam !== documentTeam(next, projects))) {
     return { ...changes, pinnedToTeam: null }
   }
@@ -105,7 +114,7 @@ type TabSource = {
   documents: readonly Doc[]
   library?: readonly LibraryItem[]
   projects: readonly TeamProject[]
-  me: string
+  session: Reader
   place?: (doc: Doc) => Partial<Doc>
 }
 
@@ -125,8 +134,9 @@ export function teamsForDocuments(documents: readonly Located[], projects: reado
   return (doc: Located) => projectTeams.get(doc.project) || doc.team
 }
 
-export function documentsForTab({ documents, library, projects, me, place = () => ({}) }: TabSource, tab: string, teamId?: string | null): Listed[] {
-  const available = documents.filter(doc => documentRole(doc, me))
+export function documentsForTab({ documents, library, projects, session, place = () => ({}) }: TabSource, tab: string, teamId?: string | null): Listed[] {
+  const { me } = session
+  const available = documents.filter(doc => documentRole(doc, session))
   if (teamId) {
     const eligible = available.filter(doc => !doc.sample && canLinkFromHome(doc))
     const teamOf = teamsForDocuments(eligible, projects)
@@ -144,14 +154,17 @@ export function documentsForTab({ documents, library, projects, me, place = () =
   return available.filter(doc => !doc.unlisted || doc.viewed || doc.pinned || doc.touched)
 }
 
-type Grouping = { tab: string; group: string; projects: readonly TeamProject[]; teams: readonly Pick<Team, 'id'>[] }
+type Grouping = { tab: string; group: string; projects: readonly TeamProject[]; teams: readonly Pick<Team, 'id'>[]; today: number }
 
-export function documentSections(sorted: Listed[], { tab, group, projects, teams }: Grouping) {
+export function documentSections(sorted: Listed[], { tab, group, projects, teams, today }: Grouping) {
   const sections = (order: string[], key: (doc: Listed) => string | undefined) => {
     const groups = Map.groupBy(sorted, doc => key(doc))
     return order.map(id => ({ id, items: groups.get(id) ?? [] })).filter(s => s.items.length)
   }
-  if (group === 'date') return sections(dates, tab === 'recent' ? recentGroup : dateGroup)
+  if (group === 'date') {
+    const groupOf = tab === 'recent' ? recentGroup : dateGroup
+    return sections(dates, doc => groupOf(doc, today))
+  }
   if (group === 'library') return sections(['Project files', 'Writing samples', 'Templates'], doc => doc.libGroup)
   if (group === 'location') {
     const teamOf = teamsForDocuments(sorted, projects)
@@ -165,7 +178,7 @@ const retention = 30 * 24 * 60 * 60 * 1000
 
 const sameDeletion = (row: DeletedDocument | undefined, entry: DeletedDocument): boolean => row === entry || row?.doc?.id === entry.doc.id
 
-type Session = Pick<AppState['session'], 'me' | 'workspace'>
+type Session = Pick<AppState['session'], 'me' | 'workspace' | 'alone'>
 
 export function expiredDeletions(state: Pick<AppState, 'deletedDocuments'>, now: number = Date.now()): DeletedDocument[] {
   return state.deletedDocuments.filter(entry => !(now - entry.time < retention))
@@ -181,7 +194,7 @@ type DeleteSource = Pick<AppState, 'documents' | 'pins' | 'library'> & { session
 export function deleteSnapshot(state: DeleteSource, id: string, time: number = Date.now()): DeletedDocument | null {
   const doc = state.documents.find(d => d.id === id)
   const { me, workspace } = state.session
-  if (!doc || !canEditDocument(doc, me)) return null
+  if (!doc || !canEditDocument(doc, state.session)) return null
   const personal = doc.owner === me && !doc.team && !doc.project && doc.visibility !== 'Workspace'
     && !doc.access?.some(a => a.person !== me)
   return {

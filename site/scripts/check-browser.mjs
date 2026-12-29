@@ -1,7 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createServer } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { tmpdir } from 'node:os'
+import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync, inflateRawSync } from 'node:zlib'
@@ -27,17 +28,46 @@ const site = join(dirname(fileURLToPath(import.meta.url)), '..')
 const dist = join(site, 'dist')
 const axeSource = readFileSync(join(site, 'node_modules/axe-core/axe.min.js'), 'utf8')
 const WIDTHS = [320, 390, 768, 1440, 1920]
+const A11Y_WORLD = 'legan-site-accessibility'
+const STARTUP_TIMEOUT = 15000
+const PAINT_TIMEOUT = 10000
+const CDP_TIMEOUT = 60000
+const LOAD_TIMEOUT = 30000
+const CLEAR_EVERY = 15
+const TABS = Math.max(1, Math.min(4, availableParallelism()))
 const APP_READY = `!!document.querySelector('#root .rail-ws') && !location.hash`
 const appAt = slug => `${APP_READY} && location.pathname.split('/')[1] === ${JSON.stringify(slug)}`
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.txt': 'text/plain', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml; charset=utf-8' }
 
 let missing = () => false
 let unreachable = () => false
-let fontDelay = 0
-const LATE_FONT = 1500
 const HOME_WEIGHT = 460
 const PRODUCT_PATHS = PRODUCTS.map(({ key }) => pathOf(key))
 const LICENCES = '/assets/app/licences.txt'
+const WHEN = `(test, act = () => {}) => new Promise(done => {
+  const finish = seen => {
+    watch.disconnect()
+    clearTimeout(timer)
+    done(seen)
+  }
+  const take = () => {
+    if (!test()) return
+    act()
+    finish(true)
+  }
+  const watch = new MutationObserver(take)
+  watch.observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+  const timer = setTimeout(finish, 15000, false)
+  take()
+})`
+
+const PAINTED = `new Promise(done => new PerformanceObserver((list, watch) => {
+  const paint = list.getEntriesByName('first-contentful-paint')[0]
+  if (!paint) return
+  watch.disconnect()
+  setTimeout(done, Math.max(0, paint.startTime - performance.now()) + 50)
+}).observe({ type: 'paint', buffered: true }))`
+
 const SHIFT_ON_LOAD = `(async () => {
   await document.fonts.ready
   await new Promise(ok => setTimeout(ok, 400))
@@ -80,7 +110,6 @@ let move = {}
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname
   if (unreachable(path)) return req.socket.destroy()
-  if (fontDelay && path.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
   const chunks = []
   for await (const chunk of req) chunks.push(chunk)
   const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : Buffer.concat(chunks)
@@ -97,15 +126,19 @@ const [{ address: mainAddress }] = PRODUCTS.filter(product => product.pages === 
 const localOf = address => `http://${new URL(address).host.replace(/\.app$/, '.localhost')}:${server.address().port}`
 const taskOrigin = localOf(mainAddress)
 
-const lab = createServer(async (req, res) => {
-  const path = new URL(req.url, 'http://x').pathname
-  if (fontDelay && path.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
-  const file = join(site, 'dist-lab', normalize(path === '/' ? '/index.html' : path))
-  const found = existsSync(file)
-  res.writeHead(found ? 200 : 404, { 'content-type': types[found ? extname(file) : '.html'] })
-  res.end(readFileSync(found ? file : join(site, 'dist-lab/404.html')))
-})
-await new Promise(ok => lab.listen(0, '127.0.0.1', ok))
+async function serveLab() {
+  const serving = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://x').pathname
+    const file = join(site, 'dist-lab', normalize(path === '/' ? '/index.html' : path))
+    const found = existsSync(file)
+    res.writeHead(found ? 200 : 404, { 'content-type': types[found ? extname(file) : '.html'] })
+    res.end(readFileSync(found ? file : join(site, 'dist-lab/404.html')))
+  })
+  await new Promise(ok => serving.listen(0, '127.0.0.1', ok))
+  return serving
+}
+const lab = await serveLab()
+const labOrigin = `http://localhost:${lab.address().port}`
 
 async function serveBuild(folder, draw = () => null) {
   const files = {
@@ -121,13 +154,25 @@ async function serveBuild(folder, draw = () => null) {
   const answerBuild = serveSite(worker, files)
   const serving = createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host}`)
-    if (fontDelay && url.pathname.endsWith('.woff2')) await new Promise(ok => setTimeout(ok, fontDelay))
     const response = await answerBuild(new Request(url, { method: req.method, headers: req.headers }))
     res.writeHead(response.status, nodeHeaders(response))
-    res.end(Buffer.from(await response.arrayBuffer()))
+    const body = Buffer.from(await response.arrayBuffer())
+    if (!url.searchParams.has('parts')) return res.end(body)
+    for (const part of openingParts(body.toString())) {
+      res.write(part)
+      await new Promise(ok => setTimeout(ok, 60))
+    }
+    res.end()
   })
   await new Promise(ok => serving.listen(0, '127.0.0.1', ok))
   return serving
+}
+
+function openingParts(html) {
+  const body = html.indexOf('<body')
+  const hero = html.indexOf('field--hero', body)
+  const end = hero > 0 ? Math.min(...['</section>', '</main>'].map(tag => html.indexOf(tag, hero)).filter(at => at > 0)) : html.indexOf('</header>')
+  return [html.slice(0, body), ...html.slice(body, end).split(/(?<=<\/(?!path|svg|span|b>|i>)\w+>)/), html.slice(end)]
 }
 const open = await serveBuild('dist-open', pageWithTasks)
 const former = await serveBuild('dist-former')
@@ -136,35 +181,95 @@ const formerOrigin = `http://localhost:${former.address().port}`
 
 const backend = await startBackend()
 
+const checkContext = new AsyncLocalStorage()
 const failures = []
-const fail = (where, message) => failures.push(`${where}: ${message}`)
+const fail = (where, message) => {
+  const box = checkContext.getStore()
+  if (box) box.failures.push(`${where}: ${message}`)
+  else failures.push(`${where}: ${message}`)
+}
+const currentTab = () => {
+  const store = checkContext.getStore()
+  if (!store?.tab) throw new Error('No active browser tab in check context')
+  return store.tab
+}
+const cdp = {
+  open: (...args) => currentTab().open(...args),
+  key: (...args) => currentTab().key(...args),
+  press: (...args) => currentTab().press(...args),
+  type: (...args) => currentTab().type(...args),
+  evaluate: (...args) => currentTab().evaluate(...args),
+  send: (...args) => currentTab().send(...args),
+  holdFonts: (...args) => currentTab().holdFonts(...args),
+  takeErrors: () => currentTab().takeErrors(),
+  screenshot: name => currentTab().screenshot(name),
+}
 
-const cdp = await launch()
+const browser = await launch()
 try {
   const publicChecks = [...WIDTHS.flatMap(width => [[`landing-${width}`, () => checkLanding(width)], [`landing-late-font-${width}`, () => checkLateFont(width, formerOrigin, 'the former page ')]]),
     ['reduced-motion', checkReducedMotion],
     ...WIDTHS.flatMap(width => [[`home-${width}`, () => checkHome(width)], [`home-late-font-${width}`, () => checkLateFont(width, openOrigin, 'with every page published, ')]]),
     ...[390, 1440].map(width => [`home-demos-${width}`, () => checkHomeDemos(width)]), ['home-switches-reduced-motion', () => checkHomeSwitches('the switches of the new home page with reduced motion', 390, 'reduce')],
     ...[320, 390, 1440, 1920].map(width => [`home-contrast-${width}`, () => checkHomeContrast(width)]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width))]]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width))]]),
-    ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS, width))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`lab-${width}`, () => checkLab(width)], [`lab-late-font-${width}`, () => withLateFont(() => checkLab(width, labOrigin, true))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`legal-${width}`, () => checkLegal(width)], [`legal-late-font-${width}`, () => withLateFont(() => checkLegal(width, openOrigin, true))]]),
+    ...[320, 390, 768, 1440].flatMap(width => [[`products-${width}`, () => checkProducts(width)], [`products-late-font-${width}`, () => withLateFont(() => checkReading(openOrigin, 'with every page published, ', PRODUCT_PATHS, width, true))]]),
     ...[390, 1440].map(width => [`products-keyboard-${width}`, () => checkProductKeys(width)]),
+    ...[320, 390, 1440].map(width => [`opening-in-parts-${width}`, () => checkOpeningInParts(width)]),
     ['held-pages', checkHeld]]
   const appChecks = [['sign-in', checkSignIn], ['api', checkApi], ['deploy-skew', checkDeploySkew], ['page-parts', checkPageParts], ['move', checkMove]]
   const checks = { public: publicChecks, app: appChecks }
-  for (const [name, check] of group ? checks[group] : Object.values(checks).flat()) {
-    const before = failures.length
+  const publicSet = new Set(publicChecks)
+  const FOREGROUND_ONLY = new Set(['landing-1440', 'home-demos-390', 'home-demos-1440'])
+  const parallel = []
+  const sequential = []
+  let index = 0
+  for (const item of group ? checks[group] : Object.values(checks).flat()) {
+    const entry = { index: index++, name: item[0], check: item[1] }
+    ;(publicSet.has(item) && !FOREGROUND_ONLY.has(entry.name) ? parallel : sequential).push(entry)
+  }
+  const weight = name => {
+    if (/^products-\d+$/.test(name)) return 3
+    if (name.startsWith('products-late-font-')) return 2
+    if (name.startsWith('home-contrast-')) return 1
+    return 0
+  }
+  parallel.sort((a, b) => weight(b.name) - weight(a.name) || a.index - b.index)
+  const recorded = new Map()
+  const runOne = async (tab, { index: at, name, check }) => {
+    const own = []
+    recorded.set(at, own)
+    tab.takeErrors()
     try {
-      await check()
+      await checkContext.run({ tab, failures: own }, check)
     } catch (error) {
-      await cdp.screenshot(name)
+      await tab.screenshot(name)
       throw error
     }
-    if (failures.length > before) await cdp.screenshot(name)
+    if (own.length) await tab.screenshot(name)
+  }
+  const tabCount = parallel.length ? Math.max(1, Math.min(TABS, parallel.length)) : 1
+  const tabs = []
+  for (let i = 0; i < tabCount; i++) tabs.push(await browser.openTab())
+  if (parallel.length) {
+    let next = 0
+    await Promise.all(tabs.map(async tab => {
+      for (let ran = 1; next < parallel.length; ran++) {
+        await runOne(tab, parallel[next++])
+        if (ran % CLEAR_EVERY === 0) await tab.send('HeapProfiler.collectGarbage')
+      }
+    }))
+  }
+  for (const extra of tabs.slice(1)) await extra.close()
+  if (sequential.length) await tabs[0].send('Page.bringToFront')
+  for (const entry of sequential) await runOne(tabs[0], entry)
+  for (let i = 0; i < index; i++) {
+    const own = recorded.get(i)
+    if (own) failures.push(...own)
   }
 } finally {
-  await cdp.close()
+  await browser.close()
   server.close()
   lab.close()
   open.close()
@@ -225,6 +330,16 @@ function shown(id) {
   return `document.getElementById('${id}').checkVisibility({ visibilityProperty: true })`
 }
 
+async function listenFor(selector, text) {
+  await cdp.evaluate(`window.said = (${WHEN})(() => document.querySelector(${JSON.stringify(selector)}).textContent === ${JSON.stringify(text)}); true`)
+}
+
+async function heard(where, text) {
+  const said = await cdp.evaluate('window.said')
+  if (!said) fail(where, `never said ${text}`)
+  return said
+}
+
 function hasFocus(selector) {
   return `document.activeElement === document.querySelector('${selector}')`
 }
@@ -264,8 +379,9 @@ async function checkHomeDemos(width) {
   await cdp.type(typed)
   await expect(where, 'an edit does not show', `document.getElementById('summary').innerText.includes(${JSON.stringify(typed.trim())}) && document.querySelector('.history [role="status"]').textContent === 'Edited by you'`)
   await cdp.press('.edit')
+  await listenFor('.toolbar > [role="status"]', 'Downloaded')
   await cdp.press('.export')
-  if (await until(where, "document.querySelector('.toolbar > [role=\"status\"]').textContent === 'Downloaded'", 10000)) {
+  if (await heard(where, 'Downloaded')) {
     if (!await cdp.evaluate(hasFocus('.export'))) fail(where, 'the download takes the focus away from its button')
     const bytes = await cdp.evaluate("window.saved.arrayBuffer().then(b => { let text = ''; for (const byte of new Uint8Array(b)) text += String.fromCharCode(byte); return btoa(text) })")
     if (!textInZip(Buffer.from(bytes, 'base64'), 'word/document.xml').includes(typed.trim())) fail(where, 'the Word file does not hold the edited text')
@@ -363,12 +479,12 @@ async function checkHomeContrast(width) {
   }
 }
 
-async function checkLab(width) {
-  await checkReading(`http://localhost:${lab.address().port}`, "the Lab's ", ['/', '/missing'], width)
+async function checkLab(width, from = labOrigin, late = false) {
+  await checkReading(from, "the Lab's ", ['/', '/missing'], width, late)
 }
 
-async function checkLegal(width) {
-  await checkReading(openOrigin, 'with every page published, ', ['/privacy', '/terms'], width)
+async function checkLegal(width, from = openOrigin, late = false) {
+  await checkReading(from, 'with every page published, ', ['/privacy', '/terms'], width, late)
   const links = await cdp.evaluate("[...document.querySelectorAll('.site-footer a')].map(a => a.getAttribute('href')).join(' ')")
   if (links !== '/privacy /terms /assets/app/licences.txt https://docs.legan.app #top') fail(`the footer of /terms at ${width}px`, `links to ${links}`)
 }
@@ -508,11 +624,12 @@ async function checkHeld() {
   }
 }
 
-async function checkReading(from, name, paths, width) {
+async function checkReading(from, name, paths, width, late = false) {
   for (const path of paths) {
-    const where = `${name}${path} at ${width}px${fontDelay ? ' with the font late' : ''}`
+    const where = `${name}${path} at ${width}px${late ? ' with the font late' : ''}`
     await cdp.open(from + path, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (late) drawnInFallback(where, shift)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))
     const seen = await cdp.evaluate(`({
       scroll: document.documentElement.scrollWidth,
@@ -532,40 +649,61 @@ async function checkReading(from, name, paths, width) {
   }
 }
 
+async function checkOpeningInParts(width) {
+  for (const [from, name, path] of [[formerOrigin, 'the former page ', '/'], ...['/', '/privacy', '/missing', ...PRODUCT_PATHS].map(path => [openOrigin, 'with every page published, ', path])]) {
+    const where = `${name}${path} at ${width}px with its opening in parts`
+    await cdp.open(`${from}${path}?parts`, { width, height: 900 }, [{ name: 'prefers-reduced-motion', value: 'reduce' }])
+    const shift = await cdp.evaluate(SHIFT_ON_LOAD)
+    if (shift.total > 0.001) fail(where, shiftMessage(shift))
+    for (const error of cdp.takeErrors()) if (path !== '/missing' || !error.includes('404')) fail(where, error)
+  }
+}
+
 async function checkLateFont(width, from, name) {
-  const where = `${name}/ at ${width}px with the font ${LATE_FONT}ms late`
+  const where = `${name}/ at ${width}px with the font after the first paint`
   await withLateFont(async () => {
     await cdp.open(from + '/', { width, height: 900 })
     const shift = await cdp.evaluate(SHIFT_ON_LOAD)
-    if (!(shift.paintAt > 0 && shift.fontAt > shift.paintAt)) fail(where, `the font arrived at ${Math.round(shift.fontAt)}ms, not after the first paint at ${Math.round(shift.paintAt)}ms, so the page was never drawn in the fallback`)
+    drawnInFallback(where, shift)
     if (shift.total > 0.001) fail(where, shiftMessage(shift))
   })
   for (const error of cdp.takeErrors()) fail(where, error)
 }
 
+function drawnInFallback(where, { fontAt, paintAt }) {
+  if (!(paintAt > 0 && fontAt > paintAt)) fail(where, `the font arrived at ${Math.round(fontAt)}ms, not after the first paint at ${Math.round(paintAt)}ms, so the page was never drawn in the fallback`)
+}
+
 async function withLateFont(check) {
   await cdp.send('Network.enable')
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })
-  fontDelay = LATE_FONT
+  await cdp.holdFonts(true)
   try {
     await check()
   } finally {
-    fontDelay = 0
+    await cdp.holdFonts(false)
     await cdp.send('Network.setCacheDisabled', { cacheDisabled: false })
   }
 }
 
 async function checkAutoplay(where) {
   await cdp.evaluate("document.querySelector('.stage--inbox').scrollIntoView({ block: 'center', behavior: 'instant' })")
-  const selected = id => `document.getElementById('${id}').getAttribute('aria-selected') === 'true'`
-  await until(where, selected('v1'))
-  await cdp.evaluate("document.getElementById('v1').focus({ preventScroll: true })")
-  await until(where, selected('email'))
-  if (!await cdp.evaluate(selected('v1'))) fail(where, 'Drafts changed while a version had keyboard focus')
+  const fault = await cdp.evaluate(`(async () => {
+    const when = ${WHEN}
+    const version = document.getElementById('v1')
+    const email = document.getElementById('email')
+    const selected = tab => tab.getAttribute('aria-selected') === 'true'
+    if (!await when(() => selected(version), () => version.focus({ preventScroll: true }))) return 'Drafts did not show its first version'
+    const [changed] = await Promise.all([when(() => selected(email)), new Promise(ok => setTimeout(ok, 2500))])
+    if (!changed) return 'Inbox did not move on to Email'
+    return selected(version) ? '' : 'Drafts changed while a version had keyboard focus'
+  })()`)
+  if (fault) fail(where, fault)
   if (await cdp.evaluate("document.querySelector('.task').hasAttribute('aria-busy')")) fail(where, 'an offscreen run started')
 }
 
 async function checkDemos(where) {
+  await listenFor('.export [role="status"]', 'Exported')
   const errors = await cdp.evaluate(`(() => {
     const errors = []
     const get = selector => document.querySelector(selector)
@@ -633,8 +771,8 @@ async function checkDemos(where) {
     return errors
   })()`)
   for (const error of errors) fail(where, error)
-  await until(where, `document.querySelector('.export [role="status"]').textContent === 'Exported'`, 10000)
-  await until(where, `document.querySelector('.as-done:not([hidden])') && document.querySelector('.checks span').textContent === 'Passed'`)
+  await heard(where, 'Exported')
+  await until(where, `document.querySelector('.as-done:not([hidden])') && document.querySelector('.checks span').textContent === 'Passed'`, 15000)
   const linked = await cdp.evaluate(`(() => {
     document.querySelector('.review-draft').click()
     const file = document.querySelector('[aria-controls="proposal"]')
@@ -1306,10 +1444,11 @@ async function checkApi() {
 
 async function axe(where) {
   await cdp.evaluate(`Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().endTime < 2000).map(a => a.finished.catch(() => null))).then(() => true)`)
-  await cdp.evaluate(axeSource)
+  const { frameTree } = await cdp.send('Page.getFrameTree')
+  const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: A11Y_WORLD })
   const violations = await cdp.evaluate(`axe.run(document, { resultTypes: ['violations'] })
     .then(r => r.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
-      .map(v => v.id + ': ' + v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')))`)
+      .map(v => v.id + ': ' + v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(', ')))`, executionContextId)
   for (const v of violations) fail(where, 'axe ' + v)
 }
 
@@ -1317,101 +1456,232 @@ async function launch() {
   const userDataDir = mkdtempSync(join(tmpdir(), 'legan-site-'))
   const proc = spawn(await chromeForCheck(), [...CHROME_ARGS, '--disable-gpu', '--hide-scrollbars', `--user-data-dir=${userDataDir}`, 'about:blank'], { stdio: ['ignore', 'pipe', 'pipe'] })
   const stop = chromeStopper(proc, userDataDir)
-  const wsUrl = await new Promise((ok, bad) => {
-    let buf = ''
-    const onData = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) ok(m[1]) }
-    proc.stderr.on('data', onData)
-    proc.stdout.on('data', onData)
-    proc.once('exit', code => bad(new Error(`Chromium exited early (${code})`)))
-    setTimeout(() => bad(new Error('Chromium did not open a debugging port')), 15000)
-  })
-  const base = wsUrl.replace(/^ws:/, 'http:').replace(/\/devtools\/browser\/.*/, '')
-  const target = (await (await fetch(base + '/json/list')).json()).find(t => t.type === 'page')
-  const ws = new WebSocket(target.webSocketDebuggerUrl)
-  await new Promise((ok, bad) => { ws.addEventListener('open', ok, { once: true }); ws.addEventListener('error', bad, { once: true }) })
+  let ws
+  try {
+    const wsUrl = await new Promise((ok, bad) => {
+      let buf = ''
+      let settled = false
+      const done = (fn, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        proc.stderr.off('data', onData)
+        proc.stdout.off('data', onData)
+        proc.off('exit', onExit)
+        fn(value)
+      }
+      const onData = d => { buf += d; const m = buf.match(/DevTools listening on (ws:\/\/\S+)/); if (m) done(ok, m[1]) }
+      const onExit = code => done(bad, new Error(`Chromium exited early (${code})`))
+      const timer = setTimeout(() => done(bad, new Error('Chromium did not open a debugging port')), STARTUP_TIMEOUT)
+      proc.stderr.on('data', onData)
+      proc.stdout.on('data', onData)
+      proc.once('exit', onExit)
+    })
+    ws = new WebSocket(wsUrl)
+    await new Promise((ok, bad) => {
+      let settled = false
+      const done = (fn, value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        fn(value)
+      }
+      const timer = setTimeout(() => done(bad, new Error('Chromium WebSocket did not open')), STARTUP_TIMEOUT)
+      ws.addEventListener('open', () => done(ok), { once: true })
+      ws.addEventListener('error', () => done(bad, new Error('Chromium WebSocket error')), { once: true })
+    })
+  } catch (error) {
+    try { ws?.close() } catch {}
+    await stop()
+    throw error
+  }
 
   let seq = 0
+  let tabCount = 0
   const pending = new Map()
-  const errors = []
-  const waiters = []
+  const sessions = new Map()
+  const contexts = []
+  const rejectAll = message => {
+    const error = new Error(message)
+    for (const { bad, timer } of pending.values()) {
+      clearTimeout(timer)
+      bad(error)
+    }
+    pending.clear()
+    for (const state of sessions.values()) {
+      for (const waiter of state.waiters) waiter.fail(error)
+      state.waiters.clear()
+    }
+  }
+  ws.addEventListener('close', () => rejectAll('Chromium connection closed'))
   ws.addEventListener('message', event => {
     const m = JSON.parse(event.data)
     if (m.id && pending.has(m.id)) {
-      const { ok, bad } = pending.get(m.id)
+      const { ok, bad, timer } = pending.get(m.id)
       pending.delete(m.id)
+      clearTimeout(timer)
       return m.error ? bad(new Error(m.error.message)) : ok(m.result)
     }
-    if (m.method === 'Page.loadEventFired') waiters.splice(0).forEach(ok => ok())
-    if (m.method === 'Runtime.exceptionThrown') errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
-    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
-    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
+    const state = m.sessionId ? sessions.get(m.sessionId) : null
+    if (!state) return
+    if (m.method === 'Page.loadEventFired') {
+      for (const waiter of state.waiters) waiter.done()
+      state.waiters.clear()
+    }
+    if (m.method === 'Fetch.requestPaused') state.fonts.hold(m.params.requestId)
+    if (m.method === 'Page.lifecycleEvent' && m.params.name === 'firstContentfulPaint' && m.params.frameId === state.page) state.fonts.shown(m.params.loaderId)
+    if (m.method === 'Runtime.exceptionThrown') state.errors.push('uncaught ' + (m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text).split('\n')[0])
+    if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') state.errors.push('console.error ' + m.params.args.map(a => a.value ?? a.description ?? '').join(' '))
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') state.errors.push(m.params.entry.text + (m.params.entry.url ? ' ' + m.params.entry.url : ''))
   })
-  const send = (method, params = {}) => new Promise((ok, bad) => {
+  const send = (method, params = {}, sessionId) => new Promise((ok, bad) => {
+    if (ws.readyState !== WebSocket.OPEN) return bad(new Error('Chromium connection closed'))
     const id = ++seq
-    pending.set(id, { ok, bad })
-    ws.send(JSON.stringify({ id, method, params }))
+    const timer = setTimeout(() => {
+      if (!pending.delete(id)) return
+      bad(new Error(`CDP command timed out after ${CDP_TIMEOUT}ms: ${method}`))
+    }, CDP_TIMEOUT)
+    pending.set(id, { ok, bad, timer })
+    ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
   })
-  await send('Page.enable')
-  await send('Page.setDownloadBehavior', { behavior: 'allow', downloadPath: userDataDir })
-  await send('Runtime.enable')
-  await send('Log.enable')
-  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-    addEventListener('securitypolicyviolation', e => console.error('content security policy blocked', e.violatedDirective, e.blockedURI || 'inline', e.sourceFile || ''))
-    new MutationObserver(() => {
-      const root = document.getElementById('root')
-      if (root && root.childElementCount && location.pathname !== '/login') sessionStorage.setItem('legan-rendered', location.pathname + location.hash)
-    }).observe(document, { childList: true, subtree: true })
-  ` })
+
+  async function openTab() {
+    const { browserContextId } = await send('Target.createBrowserContext')
+    contexts.push(browserContextId)
+    const { targetId } = await send('Target.createTarget', { url: 'about:blank', width: 1440, height: 900, browserContextId })
+    const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true })
+    const tabSend = (method, params = {}) => send(method, params, sessionId)
+    const fonts = {
+      load: null,
+      painted: new Set(),
+      held: new Map(),
+      hold(requestId) {
+        fonts.held.set(requestId, setTimeout(fonts.go, PAINT_TIMEOUT, requestId))
+        fonts.release()
+      },
+      go(requestId) {
+        clearTimeout(fonts.held.get(requestId))
+        fonts.held.delete(requestId)
+        tabSend('Fetch.continueRequest', { requestId }).catch(() => {})
+      },
+      async shown(load) {
+        const seen = await tabSend('Runtime.evaluate', { expression: PAINTED, awaitPromise: true }).then(() => true, () => false)
+        if (seen) fonts.painted.add(load)
+        fonts.release()
+      },
+      release() {
+        if (fonts.painted.has(fonts.load)) for (const requestId of fonts.held.keys()) fonts.go(requestId)
+      },
+    }
+    const state = { errors: [], waiters: new Set(), fonts, page: targetId }
+    sessions.set(sessionId, state)
+    const downloadPath = join(userDataDir, `downloads-${++tabCount}`)
+    mkdirSync(downloadPath, { recursive: true })
+    await tabSend('Page.enable')
+    await tabSend('Page.setDownloadBehavior', { behavior: 'allow', downloadPath })
+    await tabSend('Runtime.enable')
+    await tabSend('Log.enable')
+    await tabSend('Emulation.setFocusEmulationEnabled', { enabled: true })
+    await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: `
+      addEventListener('securitypolicyviolation', e => console.error('content security policy blocked', e.violatedDirective, e.blockedURI || 'inline', e.sourceFile || ''))
+      new MutationObserver(() => {
+        const root = document.getElementById('root')
+        if (root && root.childElementCount && location.pathname !== '/login') sessionStorage.setItem('legan-rendered', location.pathname + location.hash)
+      }).observe(document, { childList: true, subtree: true })
+    ` })
+    await tabSend('Page.addScriptToEvaluateOnNewDocument', { source: axeSource, worldName: A11Y_WORLD })
+
+    const waitForLoad = url => {
+      let waiter
+      const promise = new Promise((ok, bad) => {
+        const timer = setTimeout(() => {
+          state.waiters.delete(waiter)
+          bad(new Error(`Page load timed out after ${LOAD_TIMEOUT}ms: ${url}`))
+        }, LOAD_TIMEOUT)
+        waiter = {
+          done: () => { clearTimeout(timer); ok() },
+          fail: error => { clearTimeout(timer); bad(error) },
+          cancel: () => { clearTimeout(timer); state.waiters.delete(waiter); ok() },
+        }
+        state.waiters.add(waiter)
+      })
+      return { promise, cancel: () => waiter.cancel() }
+    }
+
+    return {
+      async open(url, { width, height }, features = []) {
+        await tabSend('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
+        await tabSend('Emulation.setEmulatedMedia', { features })
+        fonts.load = null
+        const loaded = waitForLoad(url)
+        try {
+          fonts.load = (await tabSend('Page.navigate', { url })).loaderId
+          fonts.release()
+        } catch (error) {
+          loaded.cancel()
+          throw error
+        }
+        await loaded.promise
+      },
+      async key(key, { shift = false } = {}) {
+        const codes = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
+        const base = { key, code: key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: shift ? 8 : 0 }
+        await tabSend('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(key === 'Enter' ? { text: '\r' } : {}) })
+        await tabSend('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
+      },
+      async press(selector) {
+        const at = await this.evaluate(`(() => {
+          const node = document.querySelector(${JSON.stringify(selector)})
+          node.scrollIntoView({ block: 'center', behavior: 'instant' })
+          const r = node.getBoundingClientRect()
+          const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+          const top = document.elementFromPoint(x, y)
+          return { x, y, covered: !node.contains(top) && !top?.contains(node) }
+        })()`)
+        if (at.covered) throw new Error(`${selector} is covered, so nobody can press it`)
+        for (const type of ['mousePressed', 'mouseReleased']) await tabSend('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
+      },
+      async type(text) {
+        for (const char of text) await tabSend('Input.dispatchKeyEvent', { type: 'char', text: char })
+      },
+      async evaluate(expression, contextId) {
+        const r = await tabSend('Runtime.evaluate', { expression, ...(contextId ? { contextId } : {}), returnByValue: true, awaitPromise: true })
+        if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+        return r.result?.value
+      },
+      send: tabSend,
+      async holdFonts(on) {
+        await tabSend('Page.setLifecycleEventsEnabled', { enabled: on })
+        if (on) return tabSend('Fetch.enable', { patterns: [{ urlPattern: '*.woff2' }] })
+        for (const requestId of fonts.held.keys()) fonts.go(requestId)
+        await tabSend('Fetch.disable')
+      },
+      takeErrors: () => [...new Set(state.errors.splice(0))],
+      async screenshot(name) {
+        const dir = process.env.CI_ARTIFACTS_DIR
+        if (!dir) return
+        try {
+          const shot = tabSend('Page.captureScreenshot', { format: 'png' })
+          const { data } = await Promise.race([shot, new Promise((ok, bad) => setTimeout(() => bad(new Error('timeout')), 5000))])
+          mkdirSync(dir, { recursive: true })
+          writeFileSync(join(dir, `site-${name}.png`), Buffer.from(data, 'base64'))
+        } catch {}
+      },
+      async close() {
+        sessions.delete(sessionId)
+        const idx = contexts.indexOf(browserContextId)
+        if (idx >= 0) contexts.splice(idx, 1)
+        try { await Promise.race([send('Target.disposeBrowserContext', { browserContextId }), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
+      },
+    }
+  }
 
   return {
-    async open(url, { width, height }, features = []) {
-      await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false })
-      await send('Emulation.setEmulatedMedia', { features })
-      const loaded = new Promise(ok => waiters.push(ok))
-      await send('Page.navigate', { url })
-      await loaded
-    },
-    async key(key, { shift = false } = {}) {
-      const codes = { Tab: 9, Enter: 13, Escape: 27, ArrowLeft: 37, ArrowRight: 39 }
-      const base = { key, code: key, windowsVirtualKeyCode: codes[key], nativeVirtualKeyCode: codes[key], modifiers: shift ? 8 : 0 }
-      await send('Input.dispatchKeyEvent', { type: 'keyDown', ...base, ...(key === 'Enter' ? { text: '\r' } : {}) })
-      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...base })
-    },
-    async press(selector) {
-      const at = await this.evaluate(`(() => {
-        const node = document.querySelector(${JSON.stringify(selector)})
-        node.scrollIntoView({ block: 'center', behavior: 'instant' })
-        const r = node.getBoundingClientRect()
-        const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
-        const top = document.elementFromPoint(x, y)
-        return { x, y, covered: !node.contains(top) && !top?.contains(node) }
-      })()`)
-      if (at.covered) throw new Error(`${selector} is covered, so nobody can press it`)
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 })
-    },
-    async type(text) {
-      for (const char of text) await send('Input.dispatchKeyEvent', { type: 'char', text: char })
-    },
-    async evaluate(expression) {
-      const r = await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })
-      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
-      return r.result?.value
-    },
-    send,
-    takeErrors: () => [...new Set(errors.splice(0))],
-    async screenshot(name) {
-      const dir = process.env.CI_ARTIFACTS_DIR
-      if (!dir) return
-      try {
-        const shot = send('Page.captureScreenshot', { format: 'png' })
-        const { data } = await Promise.race([shot, new Promise((ok, bad) => setTimeout(() => bad(new Error('timeout')), 5000))])
-        mkdirSync(dir, { recursive: true })
-        writeFileSync(join(dir, `site-${name}.png`), Buffer.from(data, 'base64'))
-      } catch {}
-    },
+    openTab,
     async close() {
+      await Promise.race([Promise.allSettled(contexts.splice(0).map(browserContextId => send('Target.disposeBrowserContext', { browserContextId }))), new Promise(ok => setTimeout(ok, 1500))])
       try { await Promise.race([send('Browser.close'), new Promise(ok => setTimeout(ok, 1500))]) } catch {}
-      ws.close()
+      try { ws.close() } catch {}
       await stop()
     },
   }

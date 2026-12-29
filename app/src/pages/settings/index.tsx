@@ -3,7 +3,7 @@ import type { ComponentProps } from 'react'
 import './icons.ts'
 import './settings.css'
 import { ROWS } from './search.ts'
-import { Crumbs, Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
+import { Crumbs, findsIn, Input, Sidebar, Frame, Panel, Icon, IconButton, EmptyState, Button, useHotkey, usePopover } from '../../design-system/index.ts'
 import { HelpMenu } from '../../shell/HelpMenu.tsx'
 import { actions } from '../../shell/actions.ts'
 import { getRoute, hrefTo, navigate, onRoute } from '../../lib/router.ts'
@@ -137,8 +137,9 @@ const shownGroups = (groups: NavGroup[]): NavGroup[] => groups.map(g => ({ ...g,
 
 const filterGroups = (groups: NavGroup[], t: string, builds: boolean): NavGroup[] => !t ? shownGroups(groups) : shownGroups(groups)
   .map(g => ({ ...g, items: g.items.flatMap(i => {
-    const hits = (SEARCH_ROWS[i.id] || []).filter(r => !HIDDEN_ROWS.has(r) && (builds || !FACTORY_ROWS.has(r)) && r.toLowerCase().includes(t))
-    return hits.length || (i.label + ' ' + (i.words || '')).toLowerCase().includes(t) ? [{ ...i, hits }] : []
+    const finds = findsIn(t)
+    const hits = (SEARCH_ROWS[i.id] || []).filter(r => !HIDDEN_ROWS.has(r) && (builds || !FACTORY_ROWS.has(r)) && finds(r))
+    return hits.length || finds(i.label + ' ' + (i.words || '')) ? [{ ...i, hits }] : []
   }) }))
   .filter(g => g.items.length)
 
@@ -171,19 +172,19 @@ function NavGroups({ groups, current, query, onPick }: { groups: NavGroup[]; cur
               {i.onSelect ? (
                 // oxlint-disable-next-line outtrue/no-rebuilt-primitives
                 <button type="button" className="s-item" onClick={() => { onPick(); i.onSelect!() }}>
-                  <span className="s-ico"><Icon name={i.icon} /></span>{i.label}
+                  <span className="s-ico"><Icon name={i.icon} /></span><span className="s-item-text">{i.label}</span>
                 </button>
               ) : (
                 <a href={hrefTo(i.to!)} className="s-item" aria-current={!query && current === i.id ? 'page' : undefined} onClick={onPick}>
-                  <span className="s-ico" style={i.color ? { color: i.color } : undefined}><Icon name={i.icon} /></span>{i.label}
+                  <span className="s-ico" style={i.color ? { color: i.color } : undefined}><Icon name={i.icon} /></span><span className="s-item-text" title={i.label}>{i.label}</span>
                 </a>
               )}
-              {i.hits?.map(h => <a key={h} href={hrefTo(i.to!)} className="s-item s-hit" onClick={onPick}><span className="s-hit-text">{h}</span></a>)}
+              {i.hits?.map(h => <a key={h} href={hrefTo(i.to!)} className="s-item s-hit" onClick={onPick}><span className="s-item-text">{h}</span></a>)}
             </Fragment>
           ))}
         </div>
       ))}
-      {groups.length === 0 && <div className="s-none">No results for “{query}”</div>}
+      {groups.length === 0 && <div className="s-none" role="status">No results for “{query}”</div>}
     </>
   )
 }
@@ -258,11 +259,14 @@ function Settings({ params, query, path }: RouteProps) {
   useEffect(() => { panel.current?.scrollTo(0, 0) }, [path])
   const up = parentOf(section, id)
   useHotkey('escape', () => navigate(up!), { enabled: !!up })
+  const { PageBoundary } = actions
+  const at = path + '?' + new URLSearchParams(query).toString()
+  const body = <Body key={at} section={section} id={id} query={query} />
   return (
     <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
         title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
-        <Body key={path + '?' + new URLSearchParams(query).toString()} section={section} id={id} query={query} />
+        {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
       </Panel>
     </Frame>
   )

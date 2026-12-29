@@ -1,0 +1,40 @@
+export type AgentAbility =
+  | 'documents'
+  | 'slideTools'
+  | 'outsideText'
+  | 'hub'
+  | 'lending'
+  | 'builds'
+  | 'buildsWithoutCommands'
+  | 'agentTests'
+  | 'pictures'
+  | 'planShare'
+  | 'windows'
+  | 'factoryChat'
+  | 'botConversation'
+  | 'addresses'
+
+export type AgentProtocol = 'anthropic-messages' | 'openai-responses' | 'openai-chat'
+
+export type ListedAgent = {
+  name: string
+  command: string
+  maker: string
+  protocol: AgentProtocol
+  byChoice: boolean
+  can: Record<AgentAbility, boolean>
+  oldest: string
+  oldestOnMac: string
+  oldestBuilder: string | null
+  runsFrom: string
+  buildsFrom: string | null
+  updateCommand: string
+  planSignIn: { method: string; label: string }
+  models: 'any' | 'reported'
+  tokens: 'by_model' | 'in_one_sum' | 'of_one_run'
+  toolPrefix: string | null
+  picturesAtOnce: number | null
+  addressTells: boolean
+  needsFingerprint: boolean
+  readBeforeStop: boolean
+}

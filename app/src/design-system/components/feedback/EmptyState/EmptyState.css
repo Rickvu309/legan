@@ -1,4 +1,4 @@
-.empty { display: flex; align-items: center; justify-content: center; height: 100%; min-width: 0; padding: var(--space-10) clamp(var(--space-4), 6%, var(--space-10)); }
+.empty { display: flex; align-items: safe center; justify-content: center; height: 100%; min-width: 0; padding: var(--space-10) clamp(var(--space-4), 6%, var(--space-10)); }
 .empty-col { display: flex; flex-direction: column; align-items: flex-start; width: fit-content; min-width: min(240px, 100%); max-width: min(400px, 100%); }
 :is(.empty-title, .empty-text, .empty-caption) { max-width: 100%; overflow-wrap: anywhere; }
 .empty-title { font-size: var(--text-lg); font-weight: var(--weight-semibold); line-height: 23px; color: var(--body); }

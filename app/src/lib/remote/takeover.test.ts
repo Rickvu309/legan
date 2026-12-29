@@ -76,7 +76,7 @@ function seenLate(box: Storage, ms: number) {
   }
 }
 
-const PAGE_GLOBALS = ['window', 'globalThis', 'document', 'localStorage', 'location', 'setTimeout', 'navigator', 'indexedDB', 'parent', 'Date', 'addEventListener', 'fetch', 'AbortSignal']
+const PAGE_GLOBALS = ['window', 'globalThis', 'document', 'localStorage', 'location', 'setTimeout', 'navigator', 'indexedDB', 'parent', 'Date', 'addEventListener', 'fetch', 'AbortSignal', 'AbortController', 'BroadcastChannel']
 const openPage = vm.compileFunction(page, PAGE_GLOBALS, { parsingContext: vm.createContext({}) })
 
 function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = true, tags = {}, request, fetch }: { held?: string[]; from?: string; at?: string; locks?: boolean; tags?: Record<string, string>; request?: Request; fetch?: (url: string, init: RequestInit) => Promise<unknown> } = {}) {
@@ -91,7 +91,7 @@ function keptPage(storage: Storage, { held = [], from = NEW, at = OLD, locks = t
   const db = { transaction: () => { const work: Saved = { objectStore: () => ({ clear: () => globalThis.setImmediate(() => { cleared++; (work['oncomplete'] as () => void)() }) }) }; return work }, close() {} }
   const indexedDB = { open: () => { const asked: Saved = { result: db }; queueMicrotask(() => (asked['onsuccess'] as () => void)()); return asked } }
   const document = { querySelector: (selector: string) => { const content = tags[/name="([^"]+)"/.exec(selector)![1]!]; return content ? { content } : null } }
-  const context = { document, fetch, AbortSignal, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
+  const context = { document, fetch, AbortSignal, AbortController, BroadcastChannel: class { close() {} }, localStorage: storage, location: { host: url.host, protocol: url.protocol }, setTimeout: (fn: () => void, ms = 0) => { if (ms < 1000) setTimeout(fn, ms); else later.push(fn) }, navigator: locks ? { locks: { query: async () => ({ held: held.map(name => ({ name })) }), request } } : {}, indexedDB, parent, Date: { now: () => now }, addEventListener: (type: string, fn: typeof hear) => { if (type === 'storage') wrote = fn; else hear = fn } }
   openPage(...PAGE_GLOBALS.map(name => (name === 'window' || name === 'globalThis' ? context : context[name as keyof typeof context])))
   now = 1e6
   const pass = async (ms: number) => {
@@ -1266,4 +1266,120 @@ for (const [name, how] of Object.entries({
 } satisfies Record<string, Parameters<typeof cameBack>[0]>)) test(`/kept asks nobody and leaves the mark of a logout alone when ${name}`, async () => {
   const { mark, asked } = await cameBack(how)
   assert.deepEqual([mark !== null, asked], [true, []])
+})
+
+test('a logout uses only the draft values in the chosen list', async () => {
+  const site = storageOf(drafts({ work: 'First', 'comment:1': 'Same' }))
+  const { ask } = keptPage(site)
+  const first = await ask({ type: 'list', account: ME }) as { look: number }
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second', 'comment:1': 'Same', 'comment:2': 'New' } }))
+  await ask({ type: 'list', account: ME })
+  await ask({ type: 'forget', account: ME, look: first.look })
+  assert.deepEqual(texts(site), { work: 'Second', 'comment:2': 'New' })
+})
+
+test('an expired list keeps the drafts and workspace', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site)
+  const first = await kept.ask({ type: 'list', account: ME }) as { look: number }
+  for (let i = 0; i < 10; i++) await kept.ask({ type: 'list', account: ME })
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME, look: first.look }), { gone: [], left: true })
+  assert.deepEqual([texts(site), kept.cleared()], [{ work: 'First' }, 0])
+})
+
+test('an earlier page keeps the draft when its two lists disagree', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site)
+  await kept.ask({ type: 'list', account: ME })
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second' } }))
+  await kept.ask({ type: 'list', account: ME })
+  assert.deepEqual(await kept.ask({ type: 'forget', account: ME }), { gone: [], left: true })
+  assert.deepEqual(texts(site), { work: 'Second' })
+})
+
+test('a logout leaves the workspace with the tab that holds it', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site, { held: [`legan.drafts.changes.${ME}.open`] })
+  const first = await kept.ask({ type: 'list', account: ME }) as { look: number }
+  await kept.ask({ type: 'forget', account: ME, look: first.look })
+  assert.deepEqual([texts(site), kept.cleared()], [{}, 0])
+})
+
+test('an edit kept at logout stays with its account', async () => {
+  const site = storageOf(drafts({ work: 'First', 'comment:1': 'Same' }))
+  const { ask } = keptPage(site)
+  const first = await ask({ type: 'list', account: ME }) as { look: number }
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second', 'comment:1': 'Same' } }))
+  await ask({ type: 'forget', account: ME, look: first.look })
+  await ask({ type: 'list', account: OTHER })
+  assert.deepEqual(texts(site), { work: 'Second' })
+})
+
+test('taking back a logout mark needs no list that matches', async () => {
+  const site = storageOf(drafts({ work: 'First' }))
+  const kept = keptPage(site, { tags: { 'legan-places': `task=${OLD}` }, request: () => new Promise(() => {}) })
+  const ask = kept.ask as (question: Saved) => Promise<unknown>
+  assert.ok(await ask({ type: 'visit', account: ME, tab: '1-2' }))
+  await ask({ type: 'all', account: ME })
+  site.setItem(KEY, JSON.stringify({ composerDrafts: { work: 'Second' } }))
+  await ask({ type: 'all', account: ME })
+  assert.deepEqual(await ask({ type: 'mark', account: ME, on: true, places: [] }), { left: true })
+  assert.equal(site.getItem(LEFT_MARK + ME), null)
+  site.setItem(LEFT_MARK + ME, '1')
+  assert.deepEqual(await ask({ type: 'mark', account: ME, on: false, places: [] }), { left: true })
+  assert.deepEqual([site.getItem(LEFT_MARK + ME), texts(site)], [null, { work: 'Second' }])
+})
+
+const placeOf = (id: string) => JSON.stringify(['drafts', 'composerDrafts', id])
+async function listedThen(steps: Saved[], places: string[], asker = 'taking') {
+  const site = storageOf()
+  const kept = keptPage(site)
+  const ask = kept.ask as (question: Saved) => Promise<unknown>
+  for (const saved of steps) {
+    for (const key of Object.keys(site)) site.removeItem(key)
+    for (const [key, value] of Object.entries(saved)) site.setItem(key, JSON.stringify(value))
+    await ask({ type: 'list', account: ME, asker })
+  }
+  return { site, ask, answer: await ask({ type: 'forget', account: ME, asker, places }) }
+}
+const DOCUMENTS = `legan.drafts.documents.${ME}`
+const version = (body: string) => ({ content: { body }, requestId: body, baseRev: 1 })
+
+test('a logout deletes a named draft that only the later list holds, and marks the account', async () => {
+  const { site, answer } = await listedThen([drafts({ 'comment:1': 'First' }), drafts({ work: 'Later' })], [placeOf('work')])
+  assert.deepEqual([answer, texts(site), site.getItem(LEFT_MARK + ME)], [{ gone: [placeOf('work')], left: false }, {}, '1'])
+})
+
+test('a logout deletes a named draft that was away in one list and has the same words', async () => {
+  const { answer } = await listedThen([drafts({ work: 'Words' }), drafts({}), drafts({ work: 'Words' })], [placeOf('work')])
+  assert.deepEqual(answer, { gone: [placeOf('work')], left: false })
+})
+
+for (const [when, words] of Object.entries({ 'differ between the lists': ['First', 'Second'], 'changed and changed back between the lists': ['First', 'Second', 'First'] })) test(`a logout keeps a named draft whose words ${when}`, async () => {
+  const { site, answer } = await listedThen(words.map(work => drafts({ work, 'comment:1': 'Same' })), ['work', 'comment:1'].map(placeOf))
+  assert.deepEqual([answer, texts(site), site.getItem(LEFT_MARK + ME)], [{ gone: [placeOf('comment:1')], left: true }, { work: words.at(-1) }, null])
+})
+
+test('a logout keeps a second version of a document that only the later list holds', async () => {
+  const [first, second, other] = [['documents', 'doc_1'], ['documents', 'doc_1', 'tab'], ['documents', 'doc_2']].map(parts => JSON.stringify(parts)) as [string, string, string]
+  const { site, answer } = await listedThen([{ [DOCUMENTS]: { doc_1: version('One') } }, { [DOCUMENTS]: { doc_1: version('One'), doc_2: version('Other') }, [`${DOCUMENTS}.tab`]: { doc_1: version('Two') } }], [first, second, other])
+  assert.deepEqual([answer, json(site, DOCUMENTS), json(site, `${DOCUMENTS}.tab`), site.getItem(LEFT_MARK + ME)], [{ gone: [first, other], left: true }, null, { doc_1: version('Two') }, null])
+})
+
+test('a logout keeps a second change to a record that only the later list holds', async () => {
+  const change = (id: string, record: string) => ({ id, turn: 0, at: 1, op: 'patch', collection: 'issues', record, data: { title: id }, from: {} })
+  const key = `legan.drafts.changes.${ME}.closed`
+  const { site, answer } = await listedThen([{ [key]: { format: 1, changes: [change('a', 'ENG-1')] } }, { [key]: { format: 1, changes: [change('a', 'ENG-1'), change('b', 'ENG-1'), change('c', 'ENG-2')] } }], ['a', 'b', 'c'].map(id => JSON.stringify(['changes', 'closed', id])))
+  assert.deepEqual([answer, json(site, key).changes.map(({ id }: { id: string }) => id)], [{ gone: ['a', 'c'].map(id => JSON.stringify(['changes', 'closed', id])), left: true }, ['b']])
+})
+
+test('a page that asks for the logout question keeps every draft when its lists differ', async () => {
+  const { site, answer } = await listedThen([drafts({ 'comment:1': 'Same' }), drafts({ 'comment:1': 'Same', work: 'Later' })], ['work', 'comment:1'].map(placeOf), 'leaving')
+  assert.deepEqual([answer, texts(site)], [{ gone: [], left: true }, { 'comment:1': 'Same', work: 'Later' }])
+})
+
+test('text that stays after a logout is still there when another account signs in', async () => {
+  const { site, ask } = await listedThen([drafts({ work: 'First' }), drafts({ work: 'Second' })], [placeOf('work')])
+  await ask({ type: 'list', account: OTHER, asker: 'taking' })
+  assert.deepEqual([texts(site), site.getItem(LEFT_MARK + ME)], [{ work: 'Second' }, null])
 })

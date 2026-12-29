@@ -1,5 +1,6 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
+import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { Block } from '../../../../shared/index.ts'
 import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
@@ -16,6 +17,7 @@ import { ConvertError, messageDeadline, readReport, writeReports } from './conve
 import { BUSY, LOST } from './files.ts'
 import { CONVERT_LIMITS } from './limits.ts'
 import type { DocumentBody } from './model.ts'
+import { createPageCheck } from './pages.ts'
 import { createPictures } from './pictures.ts'
 import { heldPictures, holdPictures, saidPictures } from './pictureWords.ts'
 import { createProposals } from './proposals.ts'
@@ -27,6 +29,7 @@ import { behindRun, keepsOrigins } from './origins.ts'
 import { JUDGE_EVERY_MS, createJudging, judgeOf } from './outside.ts'
 import { DOCUMENTS_COLLECTION, createStore, notFound } from './store.ts'
 import { VERSIONS_COLLECTION } from './versions.ts'
+import { closesWithoutPlace } from './visibility.ts'
 
 export { READ_BACK_FILES, type AgentOutcome } from './agent.ts'
 export type { ExportedFile }
@@ -68,7 +71,7 @@ const askBody = z.object({
   sessionId: recordId,
   message: z.string().max(50_000),
   pick: z.unknown().optional(),
-  agent: z.enum(['claude', 'codex']).optional(),
+  agent: z.enum(AGENT_IDS).optional(),
   model: modelName.nullish(),
   machineId: z.string().refine(value => parseId('mach', value) !== null, 'Not a computer id.').nullish(),
   issueId: recordId.nullish(),
@@ -114,7 +117,8 @@ export const documents: Module<DocumentsHandle> = {
     const stored = use(files)
     const agentRuns = use(runs)
     const engine = use(decks)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: keepsOrigins(records) })
+    const keeps = keepsOrigins(records)
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample'], marks: { outside: records.isOutside }, rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
     const behind = behindRun(records, agentRuns)
     const judged = judgeOf(platform, records, stored, agentRuns)
@@ -131,7 +135,7 @@ export const documents: Module<DocumentsHandle> = {
       from: await nameOf(records, accountId, (await accounts.account(accountId))?.email),
       date: ((await dayOf?.(accountId)) ?? '').split('-').toReversed().join('/'),
     })
-    const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known)
+    const work = createAgentWork(platform, store, records, stored, agentRuns, engine, behind, known, createPageCheck(platform, records, pictures))
     const proposals = createProposals(platform, store, records, agentRuns, wroteOutside, behind)
     const editSlides = createSlideEdits(platform.db, store, engine)
     const slidesOf = async (accountId: AccountId, doc: { id: string; rev: number; content: { design: Parameters<typeof engine.paint>[2] } }) => ({ rev: doc.rev, ...(await engine.paint(accountId, `doc:${accountId}:${doc.id}:${doc.rev}`, doc.content.design)) })

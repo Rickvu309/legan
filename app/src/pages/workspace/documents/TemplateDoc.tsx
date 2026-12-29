@@ -3,13 +3,13 @@ import type { Doc, DocumentTemplate, TemplateField } from '../../../../../shared
 import { Button, Textarea, openDialog, toast } from '../../../design-system/index.ts'
 import { bareEnter, enterAddsNoLine, oneLine } from './oneLineKeys.ts'
 import { available } from '../../../lib/available.ts'
-import { api, flushDocument, remote } from '../../../lib/remote/index.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { getState, patch } from '../../../lib/store.ts'
 import { WsDialog } from '../kit/WsDialog.tsx'
 import { missingFields } from './documentBlocks.ts'
 import { templateOf } from './documentWork.ts'
-import { downloadRefusal, fileTitle, saveFile, type Failure } from './saveFile.ts'
+import { downloadFile } from './downloadFile.ts'
+import { downloadRefusal, type Failure } from './saveFile.ts'
 
 type FieldsProps = {
   doc: Pick<Doc, 'id' | 'fields'>
@@ -94,10 +94,7 @@ export async function exportTemplated(docId: string, { onFill, format, force = f
         if (!latest) throw new Error('The document is gone')
         return await saveWord({ doc: latest, state: current, template: templateOf(latest, current) })
       }
-      await flushDocument(docId)
-      await Promise.race([remote()?.idle(), new Promise(resolve => setTimeout(resolve, 5000))])
-      const file = await api().documents.export(docId, undefined, format && '?format=' + format)
-      saveFile(file.blob, file.name || fileTitle(getState().documents.find(d => d.id === docId)?.title) + (format ? '.pdf' : '.docx'))
+      await downloadFile(docId, format, 'docx')
     } catch (caught) {
       const { message, ...button } = downloadRefusal(caught as Failure, 'document', run, format && (() => exportTemplated(docId, { onFill, force: true })))
       toast(message, { tone: 'error', ...button })

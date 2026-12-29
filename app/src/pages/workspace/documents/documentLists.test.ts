@@ -4,6 +4,8 @@ import type { Doc, DocumentFilter } from '../../../../../shared/index.ts'
 import { canLinkFromHome, documentLocationChange, documentSections, documentsForTab } from './documentState.ts'
 import { documentOptions, filterDocuments, toggleDocumentFilter, withParents } from './documentFilters.ts'
 
+const findsIn = (query: string) => (text: string) => text.toLowerCase().includes(query.toLowerCase())
+
 const documents: Doc[] = [
   { id: 'intro', title: 'About us', owner: 'a', visibility: 'Workspace' },
   { id: 'manual', title: 'Manual', owner: 'b', visibility: 'Workspace', access: [] },
@@ -12,7 +14,7 @@ const documents: Doc[] = [
   { id: 'letter', title: 'Private letter', owner: 'a', visibility: 'Only you', team: 'mkt' },
   { id: 'invoices', title: 'Invoices', owner: 'b', access: [], team: 'mkt', visibility: 'Restricted' },
 ]
-const state = { documents, me: 'a', projects: [{ id: 'launch', team: 'mkt' }] }
+const state = { documents, session: { me: 'a', alone: false }, projects: [{ id: 'launch', team: 'mkt' }] }
 const ids = (list: readonly { id: string }[]) => list.map(item => item.id)
 
 test('only published workspace documents enter workspace recents and only available team records enter team home', () => {
@@ -55,13 +57,23 @@ test('document filters combine fields, allow multiple owners and support exclusi
   filters = toggleDocumentFilter(filters, 'scope', 'Workspace')
   filters = toggleDocumentFilter(filters, 'owner', 'b')
   const workspace = documentsForTab(state, 'workspace')
-  const apply = (selected: DocumentFilter[]) => ids(filterDocuments(workspace, selected, fields))
+  const apply = (selected: DocumentFilter[]) => ids(filterDocuments(workspace, selected, fields, findsIn))
   assert.deepEqual(apply(filters), ['intro', 'manual'])
   filters = toggleDocumentFilter(filters, 'owner', 'a')
   assert.deepEqual(apply(filters), ['manual'])
   assert.deepEqual(apply([{ ...filters[0]!, exclude: true }]), ['intro'])
   assert.deepEqual(apply([{ id: 'title', values: ['  MAN '] }]), ['manual'])
   assert.deepEqual(apply(toggleDocumentFilter(filters, 'owner', 'b')), ['intro', 'manual'])
+})
+
+test('a title filter asks the given search for the trimmed words, and an empty one keeps every document', () => {
+  const pages = [{ id: 'lease', title: 'Lease' }, { id: 'fees', title: 'Fees' }]
+  const asked: string[] = []
+  const search = (query: string) => { asked.push(query); return (text: string) => text === 'Fees' }
+  const found = (text: string) => ids(filterDocuments(pages, [{ id: 'title', values: [text] }], [], search))
+  assert.deepEqual(found(' phi '), ['fees'])
+  assert.deepEqual(new Set(asked), new Set(['phi']))
+  assert.deepEqual(found('  '), ['lease', 'fees'])
 })
 
 test('a date filter matches either the created or the updated day, and matching pages keep their parents', () => {
@@ -72,10 +84,10 @@ test('a date filter matches either the created or the updated day, and matching 
     { id: 'other', title: 'Other', created: 'Earlier', updated: 'Earlier' },
   ]
   const fields = [{ id: 'date', read: (d: typeof pages[number]) => ['created:' + d.created, 'updated:' + d.updated] }]
-  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['updated:Today'] }], fields)), ['policy'])
-  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['created:Today', 'updated:Today'] }], fields)), ['handbook', 'policy'])
-  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'unknown', values: ['x'] }], fields)), ids(pages))
-  const { rows, context } = withParents(filterDocuments(pages, [{ id: 'title', values: ['form'] }], fields), pages)
+  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['updated:Today'] }], fields, findsIn)), ['policy'])
+  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'date', values: ['created:Today', 'updated:Today'] }], fields, findsIn)), ['handbook', 'policy'])
+  assert.deepEqual(ids(filterDocuments(pages, [{ id: 'unknown', values: ['x'] }], fields, findsIn)), ids(pages))
+  const { rows, context } = withParents(filterDocuments(pages, [{ id: 'title', values: ['form'] }], fields, findsIn), pages)
   assert.deepEqual(ids(rows), ['handbook', 'policy', 'form'])
   assert.deepEqual([...context], ['policy', 'handbook'])
 })
@@ -83,7 +95,7 @@ test('a date filter matches either the created or the updated day, and matching 
 test('location sections keep the sorted rows in workspace, team and private order', () => {
   const teams = [{ id: 'fin', archived: true }, { id: 'empty' }, { id: 'mkt' }]
   const projects = [...state.projects, { id: 'launch', team: 'fin' }, { id: 'other', team: '' }]
-  const group = { tab: 'mine', group: 'location', projects, teams }
+  const group = { tab: 'mine', group: 'location', projects, teams, today: 0 }
   const rows = [
     { id: 'moved', title: '', owner: 'a', project: 'launch', team: 'fin' },
     { id: 'missing', title: '', owner: 'a', project: 'removed', team: 'fin' },
@@ -103,7 +115,7 @@ test('location sections keep the sorted rows in workspace, team and private orde
 })
 
 test('recent uses the last activity, shared uses edits and library follows its own group order', () => {
-  const view = { group: 'date', projects: [], teams: [] }
+  const view = { group: 'date', projects: [], teams: [], today: new Date(2026, 11, 28).getTime() }
   const old = { id: 'old', title: '', owner: 'a', touched: Date.UTC(2001, 1, 1), libGroup: 'Templates' }
   const viewed = { ...old, id: 'viewed', viewed: Date.UTC(2999, 1, 1), libGroup: 'Project files' }
   const rows = [old, viewed]
@@ -114,6 +126,18 @@ test('recent uses the last activity, shared uses edits and library follows its o
   assert.deepEqual(documentSections(rows, { ...view, tab: 'library', group: 'library' }), [
     { id: 'Project files', items: [viewed] }, { id: 'Templates', items: [old] },
   ])
+})
+
+test('date sections follow the day they are given', () => {
+  const view = { group: 'date', projects: [], teams: [] }
+  const morning = { id: 'morning', title: '', owner: 'a', touched: new Date(2001, 1, 10, 9).getTime() }
+  const evening = { ...morning, id: 'evening', touched: new Date(2001, 1, 9, 23, 59).getTime() }
+  const january = { ...morning, id: 'january', touched: new Date(2001, 0, 31).getTime() }
+  const on = (tab: string, day: number) => documentSections([morning, evening, january], { ...view, tab, today: new Date(2001, 1, day).getTime() }).map(s => [s.id, ids(s.items)])
+  for (const tab of ['recent', 'shared']) {
+    assert.deepEqual(on(tab, 10), [['Today', ['morning']], ['This month', ['evening']], ['Earlier', ['january']]])
+    assert.deepEqual(on(tab, 11), [['This month', ['morning', 'evening']], ['Earlier', ['january']]])
+  }
 })
 
 test('document filter options keep labels, duplicates and order for single and multiple values', () => {

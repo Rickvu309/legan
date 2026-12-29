@@ -49,12 +49,20 @@ export const Failed = settings([studio()], [tried({ checks: [...CHECKS.slice(0, 
 export const NotRun = settings([studio()], [tried({ checks: [...CHECKS.map(passed), NOT_RUN] })])
 export const FetchFailed = settings([studio()], [tried({ state: 'failed', reason: 'fetch_failed', error: `This computer couldn’t get the latest main branch of ${PORTAL}. Its remote can’t be reached, or Git here isn’t signed in to an account that can read it. Check that git fetch works in its folder, then try again.`, commit: null, install: null, checks: [] })])
 export const InstallFailed = settings([studio()], [tried({ install: { name: 'Install', command: 'npm ci', status: 'failed', exitCode: 1, durationMs: 3_000, log: 'text-lint' }, checks: CHECKS.map(one => ({ ...passed(one), status: 'not_run' as const, exitCode: null, durationMs: null, log: null, reason: 'The install failed.' })) })])
+export const Branches: Story = {
+  ...settings([studio(), studio({ id: 'box', name: 'Build box' })], [tried({ branch: 'release/2.4' }), tried({ id: 't2', machine: 'box', run: 'run-2' })]),
+  play: async ({ canvasElement }) => {
+    const row = async (name: string) => (await within(canvasElement).findByText(`${name}: all 3 checks passed`)).closest('.ft-try')
+    await expect(await row('Studio Mac')).toHaveTextContent('c70d2e9 on release/2.4,')
+    await expect(await row('Build box')).toHaveTextContent('c70d2e9 on main,')
+  },
+}
 export const NoSandbox = settings([studio({ commands: false })], [])
 export const Paused = settings([studio({ pausedAt: ago(30) })], [tried({ at: ago(3000) })])
 export const NoInstall = settings([studio({ repos: [repo(PORTAL, { checks: [...CHECKS, { name: 'End to end', command: 'npm run e2e', online: true }] })] })], [])
 const LONG = 'github.com/kestrel-financial-services-holdings/cong-thong-tin-khach-hang-doanh-nghiep-dong-nam-a'
 export const Long = settings([studio({ name: 'Máy tính của phòng kế toán tầng mười hai', repos: [repo(LONG, { checks: [{ name: 'kiem_tra_toan_ven_du_lieu_hoa_don_va_nhac_thanh_toan', command: 'npm run x' }, ...CHECKS] })] }), studio({ id: 'box', name: 'Build box', repos: [repo(LONG), repo(PORTAL)] })], [
-  tried({ repository: LONG, checks: [{ ...LINT, name: 'kiem_tra_toan_ven_du_lieu_hoa_don_va_nhac_thanh_toan', command: `npm run ${'very-long-check-name-'.repeat(6)}` }, NOT_RUN, ...CHECKS.map(passed)] }), tried({ id: 't2', machine: 'box', run: 'run-2' }),
+  tried({ repository: LONG, branch: `release/${'phien-ban-cho-khach-hang-doanh-nghiep-'.repeat(4)}`, checks: [{ ...LINT, name: 'kiem_tra_toan_ven_du_lieu_hoa_don_va_nhac_thanh_toan', command: `npm run ${'very-long-check-name-'.repeat(6)}` }, NOT_RUN, ...CHECKS.map(passed)] }), tried({ id: 't2', machine: 'box', run: 'run-2' }),
 ])
 
 export const OrderNever = order([studio()], [])

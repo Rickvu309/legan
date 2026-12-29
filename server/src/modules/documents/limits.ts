@@ -38,6 +38,7 @@ export const KEPT_PICTURES_MS = 2_000
 
 export const CONVERT_HEAP_MB = 512
 export const CONVERT_LIMITS = { ms: 15_000, memoryMb: 1_024, dataMb: 2_370, replyBytes: 40 * 1024 * 1024, concurrent: 2, spareMs: 30_000 }
+export const COUNT_MS = 10_000
 export const CONVERT_TURNS = { waitMs: 60_000, messageMs: 15_000, atStartMs: 10_000, waiting: 50, waitingEach: 5 }
 
 const TEXT_AND_FONTS_BYTES = 8_000_000

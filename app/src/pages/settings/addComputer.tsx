@@ -79,7 +79,7 @@ function Command({ system, pairing, error, retry }: PairingState & { system: str
       {command ? <CommandRow key={command} command={command} />
         : failed ? (
           <div className="ac-cmd-box" role="alert">
-            <span className="ac-cmd-error">Couldn’t get a command. {error.message && error.message !== error.code ? error.message : 'Legan couldn’t make one right now.'}</span>
+            <span className="ac-cmd-error">Couldn’t get a command. {error.message && !error.wordless ? error.message : 'Legan couldn’t make one right now.'}</span>
             <Button kind="ghost" size="sm" onClick={retry}>Try again</Button>
           </div>
         ) : <div className="ac-cmd-box is-wait"><Spinner size="sm" label="Getting a command" /></div>}

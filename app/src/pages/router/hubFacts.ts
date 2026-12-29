@@ -157,7 +157,7 @@ export const crumbLabel = (name: string | null | undefined, joined: 'on' | 'of' 
 const SERVES: Record<HubServes['form'], string> = { anthropic: AGENTS.claude.label, responses: `${AGENTS.codex.label} in your own terminal`, chat: 'other tools' }
 
 export const accountLine = ({ kind, form }: Pick<HubAccount, 'kind' | 'form'>): string =>
-  `${kind === 'local' ? 'Local model' : 'API key'} for ${SERVES[form]}`
+  `${kind === 'local' ? 'Local model' : 'API key'} for ${SERVES[form] ?? SERVES.chat}`
 
 export const servesLegan = ({ on, form }: Pick<HubAccount, 'on' | 'form'>): boolean => on && form === 'anthropic'
 

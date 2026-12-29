@@ -19,8 +19,8 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
-import { AGENTS, computersOf, modelShortName } from '../../lib/agent/computer.ts'
+import { AccountLine, COMPUTER_LINK, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pickFor, runModel, sessionById, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AGENTS, computersOf, knowsAgent, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime } from '../assist/SessionView.tsx'
 import { Markdown } from '../assist/kit/Markdown.tsx'
@@ -106,7 +106,8 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const feed = useStore(s => s.activity[id])
   const favorites = useStore(s => s.favorites)
   const documents = useStore(s => s.documents)
-  const meId = useStore(s => s.session.me)
+  const reader = useStore(s => s.session)
+  const meId = reader.me
   const team = teams.find(t => t.id === issue.team)
   const project = projects.find(p => p.id === issue.project)
   const assignee = people.find(p => p.id === issue.assignee)
@@ -141,6 +142,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   useHotkey('escape', () => navigate(list!.to), { enabled: !!list })
 
   const [title, setTitle] = useState(issue.title)
+  const titleCanceled = useRef(false)
   const titleProblem = titleTooLong(title, issue.title)
   const [desc, setDesc] = useState(issue.description || '')
   useEffect(() => { setTitle(issue.title) }, [issue.title])
@@ -153,7 +155,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const subscribed = isSubscribed(issue, meId)
   const toggleSub = () => { patch('issues', id, { subscribed: !subscribed }); toast(subscribed ? FOLLOW.undone : FOLLOW.done) }
 
-  const links = (issue.links || []).map(link => ({ link, doc: linkedDocument(documents, link, meId) }))
+  const links = (issue.links || []).map(link => ({ link, doc: linkedDocument(documents, link, reader) }))
   const brief = links.find(l => l.doc)?.doc
 
   const askAgent: (prompt?: string, title?: string) => void = (prompt, title) => actions.askLegan?.(prompt, { issue: id, title })
@@ -165,10 +167,10 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
   const record = useStore(s => lastRun ? s.agentRuns?.find(r => r.id === lastRun) ?? null : null)
   const buildChoice = runModel({ target: runTarget.target, agentIds: runTarget.agentIds, issue, issueSession: session, record })
   const { agent: buildAgent, model: buildModel } = buildChoice
-  const pickBuild = (agent: AgentId, model: string) => {
+  const pickBuild = (agent: AgentId, model: string) => beforeBuild(id, agent, () => {
     patch('issues', id, { build: { agent, model, at: new Date().toISOString() } })
     if (session && (latestRun(session)?.agent ?? session.agent) === agent) setSessionModel(session.id, model)
-  }
+  })
   const tooled = canUseTools() && canUseAgent && canAgentRead(issue)
   const work = useIssueWork(id)
   const waiting = useWaiting(session)
@@ -371,8 +373,18 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
         <div className="iss-main">
           <Field {...(titleProblem && { error: titleProblem })}><Textarea bare autoSize className="iss-title type-title" rows={1} value={title} aria-label="Title" placeholder="Issue title"
             onChange={e => setTitle(e.target.value.replace(/\n/g, ' '))}
-            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur() } if (e.key === 'Escape') { setTitle(issue.title); e.currentTarget.blur() } }}
-            onBlur={() => { const t = title.trim(); if (!t) setTitle(issue.title); else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t }) }} /></Field>
+            onKeyDown={e => {
+              if (e.key !== 'Enter' && e.key !== 'Escape') return
+              e.preventDefault()
+              titleCanceled.current = e.key === 'Escape'
+              e.currentTarget.blur()
+            }}
+            onBlur={() => {
+              const t = titleCanceled.current ? '' : title.trim()
+              titleCanceled.current = false
+              if (!t) setTitle(issue.title)
+              else if (t !== issue.title && !titleProblem) patch('issues', id, { title: t })
+            }} /></Field>
           <IssueSource issue={issue} />
           <IssueWeb issue={issue} project={project?.name ?? null} />
           {actions.IssueResults && <actions.IssueResults issueId={id} />}
@@ -614,28 +626,25 @@ function withSessions(feed: FeedItem[], sessions: AgentSession[]): FeedItem[] {
 
 function BuildModel({ runTarget, agent, value, onPick, iconOnly = false }: BuildModelProps) {
   const menu = usePopover()
-  const ready = runTarget.agentIds.includes(agent)
-  const model = runTarget.models(agent).find(m => m.value === value) ?? runTarget.model(agent)
-  const offered = ready && runTarget.models(agent).some(m => m.value === model.value)
-  const name = !ready ? 'No agent ready' : offered ? model.label : `${AGENTS[agent].label} default`
+  const { shown, model, offered, rows, needsSetup } = runTarget.buildMenu(agent, value)
+  const ready = shown.includes(agent)
+  const name = !ready ? 'No agent ready' : offered || !knowsAgent(agent) ? model.label : `${AGENTS[agent].label} default`
   const opensDialog = useStore(s => { const { synced, list } = computersOf(s); return synced && !list.length }) && !!actions.addComputer
-  const items: MenuItem[] = runTarget.agentIds.length ? [...usesHeader(runTarget.uses), ...runTarget.agentIds.flatMap(id => [
+  const setup: MenuItem = { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer!() : () => navigate(COMPUTER_LINK) }
+  const items: MenuItem[] = shown.length ? [...usesHeader(runTarget.uses), ...shown.flatMap(id => [
     { header: AGENTS[id].label },
-    ...runTarget.models(id).map(m => ({
-      id: `${id}-${m.value}`, label: m.label, iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: offered && agent === id && model.value === m.value,
+    ...rows(id).map(m => ({
+      id: `${id}-${m.value}`, label: m.label, disabled: !knowsAgent(id), iconNode: <ModelLogo model={m.value} agent={id} />, radio: true, checked: agent === id && model.value === m.value,
       onSelect: () => onPick(id, m.value),
     })),
-  ])] : [
-    { header: 'No agent ready on a computer' },
-    { id: 'computers', label: 'Set up a computer…', icon: opensDialog ? 'computerAdd' : 'arrowRight', onSelect: opensDialog ? () => actions.addComputer!() : () => navigate(COMPUTER_LINK) },
-  ]
+  ]), ...(needsSetup ? [setup] : [])] : [{ header: 'No agent ready on a computer' }, setup]
   return (
     <>
       <Tooltip label={iconOnly ? `Build model: ${name}` : ''}>
         <Button ref={menu.ref} kind="ghost" size="sm" icon={ready ? undefined : 'asModel'} className="iss-model" aria-haspopup="menu" aria-expanded={menu.open}
           aria-label={`Build model: ${name}`} onClick={menu.toggle}>
           {ready && <ModelLogo model={offered ? model.value : undefined} agent={agent} />}
-          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value) : AGENTS[agent].label}</span>}
+          {!iconOnly && <span className="iss-model-name">{!ready ? name : offered ? modelShortName(model.value, agent) ?? model.label : AGENTS[agent].label}</span>}
           {!iconOnly && <Icon name="chevronDown" className="iss-model-caret" />}
         </Button>
       </Tooltip>

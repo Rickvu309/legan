@@ -282,24 +282,26 @@ async function readHolders(q: Queryable, accountId: AccountId, documentIds: read
   return rows
 }
 
-async function readBehind(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<Map<string, string[]>> {
+async function readBehind(q: Queryable, accountId: AccountId, ids: readonly string[], deletions?: Map<string, boolean>): Promise<Map<string, string[]>> {
   const { rows } = await q.query<{ id: string; deleted: boolean; issue: unknown; project: unknown; copiedFor: unknown }>(
     `select id, deleted, data -> 'issue' as issue, data -> 'project' as project, data -> 'copiedFor' as "copiedFor"
      from workspace_records where account_id = $1 and collection = 'documents' and id = any($2::text[])`,
     [accountId, ids],
   )
-  const last = await readLastData(q, accountId, 'documents', rows.filter(row => row.deleted).map(row => row.id))
+  const missing = rows.filter(row => row.deleted).map(row => row.id)
+  if (deletions) for (const row of rows) deletions.set(row.id, row.deleted)
+  const last = await readLastData(q, accountId, 'documents', missing)
   const documents = rows.map(row => ({ id: row.id, ...(last.get(row.id) ?? row) }) as { id: string; issue?: unknown; project?: unknown; copiedFor?: unknown })
   const held = Map.groupBy(await readHolders(q, accountId, documents.filter(({ issue, project }) => !issue && !project).map(({ id }) => id)), ({ id }) => id)
   return new Map(documents.map(({ id, issue, copiedFor }) => [id, [issue, ...(Array.isArray(copiedFor) ? copiedFor : []), ...(held.get(id) ?? []).map(holder => holder.issue)].filter((one): one is string => typeof one === 'string' && one !== '')]))
 }
 
-async function readAllBehind(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<{ behind: Map<string, string[]>; links: Link[]; old: ReadonlySet<Link> }> {
+async function readAllBehind(q: Queryable, accountId: AccountId, ids: readonly string[], deletions?: Map<string, boolean>): Promise<{ behind: Map<string, string[]>; links: Link[]; old: ReadonlySet<Link> }> {
   const behind = new Map<string, string[]>()
   const seen = new Set<string>()
   for (let next = [...new Set(ids)]; next.length; next = [...new Set([...behind.values()].flat())].filter(id => !seen.has(id))) {
     for (const id of next) seen.add(id)
-    for (const [id, about] of await readBehind(q, accountId, next)) behind.set(id, about)
+    for (const [id, about] of await readBehind(q, accountId, next, deletions)) behind.set(id, about)
   }
   const links = [...behind].flatMap(([id, about]) => about.filter(one => !behind.has(one)).map(issue => ({ id, issue })))
   return { behind, links, old: await readOldLinks(q, accountId, 'documents', links) }
@@ -311,8 +313,8 @@ export async function readOrigins(q: Queryable, accountId: AccountId, ids: reado
   return [...new Set([...ids, ...[...behind.values()].flat(), ...(old.size ? [UNKNOWN_ORIGIN] : [])])]
 }
 
-export async function readClosedDocuments(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<ReadonlyMap<string, string[]>> {
-  const { behind, links, old } = await readAllBehind(q, accountId, ids)
+export async function readClosedDocuments(q: Queryable, accountId: AccountId, ids: readonly string[], deletions?: Map<string, boolean>): Promise<ReadonlyMap<string, string[]>> {
+  const { behind, links, old } = await readAllBehind(q, accountId, ids, deletions)
   const closed = await readClosedIssues(q, accountId, links.map(({ issue }) => issue))
   const shut = new Map([...Map.groupBy(links.filter(link => closed.has(link.issue) || old.has(link)), ({ id }) => id)].map(([id, about]) => [id, about.map(({ issue }) => issue)]))
   for (let grew = true; grew;) {
@@ -326,21 +328,25 @@ export async function readClosedDocuments(q: Queryable, accountId: AccountId, id
   return new Map(ids.flatMap(id => (shut.has(id) ? [[id, shut.get(id) ?? []]] : [])))
 }
 
+export type RefOptions = { includeDeletedDocuments?: boolean | 'ifAllDeleted' }
 export type Ref = { id: string; at: Date }
 
-export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: AccountId, refs: readonly R[]): Promise<(R & { gone: boolean; again: boolean })[]> {
+export async function readClosedRefs<R extends Ref>(q: Queryable, accountId: AccountId, refs: readonly R[], { includeDeletedDocuments = false }: RefOptions = {}): Promise<(R & { gone: boolean; again: boolean })[]> {
   const ids = [...new Set(refs.map(({ id }) => id))]
   if (!ids.length) return []
   const mayBePrivate = ids.includes(UNKNOWN_ORIGIN) && (await hadPrivateIssue(q, accountId))
+  const deletions = includeDeletedDocuments ? new Map<string, boolean>() : undefined
   const [issues, gone, documents, again] = [
     await readClosedIssues(q, accountId, ids, { onlyKnown: true }),
     await readClosedIssues(q, accountId, ids, { onlyKnown: true, onlyGone: true }),
-    await readClosedDocuments(q, accountId, ids),
+    await readClosedDocuments(q, accountId, ids, deletions),
     await readGivenAgain(q, accountId, ids),
   ]
+  const countDeleted = includeDeletedDocuments === true || (includeDeletedDocuments === 'ifAllDeleted' && !ids.some(id => deletions?.get(id) === false))
   return refs.flatMap(ref => {
     const isOld = again.some(({ id, at }) => id === ref.id && ref.at < at)
-    return isOld || (ref.id === UNKNOWN_ORIGIN && mayBePrivate) || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || gone.has(ref.id), again: isOld }] : []
+    const deleted = countDeleted && deletions?.get(ref.id) === true
+    return isOld || deleted || (ref.id === UNKNOWN_ORIGIN && mayBePrivate) || issues.has(ref.id) || documents.has(ref.id) ? [{ ...ref, gone: isOld || deleted || gone.has(ref.id), again: isOld }] : []
   })
 }
 
@@ -359,4 +365,50 @@ export type ValueRow<K extends keyof SyncedValues> = { id: K; data: ValueRecord<
 export async function readValue<K extends keyof SyncedValues>(q: Queryable, accountId: AccountId, key: K): Promise<ValueRow<K> | null> {
   const record = await readOne(q, accountId, 'storeValues', key)
   return record ? { id: key, data: record.data as ValueRecord<K> | null, rev: record.rev } : null
+}
+
+export async function readAtTake(q: Queryable, accountId: AccountId, ids: readonly string[]) {
+  const web = new Set<string>()
+  const deletedIssues = new Set<string>()
+  const deletedDocuments = new Set<string>()
+  const inspect = new Set<string>()
+  const parents = new Map<string, string[]>()
+  if (ids.length) {
+    const { rows } = await q.query<{ id: string; collection: string; deleted: boolean; importedPrivate: unknown; project: unknown; web: boolean; issue: string | null; copied: unknown; holder: string | null; reused: boolean }>(
+      `with wanted as (
+         select id, collection, deleted, data, case when collection = 'issues' then
+           case when deleted then (select data ->> 'document' from workspace_changes where account_id = $1 and collection = 'issues' and id = r.id and data is not null order by seq desc limit 1)
+           else data ->> 'document' end end as holder
+         from workspace_records r where account_id = $1 and collection in ('issues', 'documents')
+           and (id = any($2) or (collection = 'issues' and (deleted or data ->> 'document' = any($2))))
+       )
+       select r.id, r.collection, r.deleted, r.data -> 'importedPrivate' as "importedPrivate", r.data -> 'project' as project,
+         r.data ->> 'web' is not null as web, r.data ->> 'issue' as issue, r.data -> 'copiedFor' as copied, r.holder,
+         r.collection = 'issues' and exists (select from workspace_changes where account_id = $1 and collection = 'issues' and id = r.id and data is null) as reused
+       from wanted r where r.id = any($2) or r.holder = any($2)`,
+      [accountId, ids],
+    )
+    const known = new Set(rows.map(row => row.id))
+    const requested = new Set(ids)
+    for (const row of rows) {
+      if (row.collection !== 'documents') continue
+      if (row.deleted) deletedDocuments.add(row.id)
+      const about = [row.issue, ...(Array.isArray(row.copied) ? row.copied : [])].filter((id): id is string => typeof id === 'string' && !!id)
+      if (about.some(id => !requested.has(id) || !known.has(id))) inspect.add(row.id)
+      parents.set(row.id, about)
+    }
+    const held = new Set(rows.filter(row => row.collection === 'documents' && !row.issue && !row.project).map(row => row.id))
+    for (const row of rows) {
+      if (row.collection !== 'issues') continue
+      if (row.deleted) deletedIssues.add(row.id)
+      if (row.holder && held.has(row.holder)) parents.get(row.holder)?.push(row.id)
+      if (row.deleted || row.reused || !leganMayRead(row)) {
+        if (requested.has(row.id)) inspect.add(row.id)
+        if (row.holder && held.has(row.holder)) inspect.add(row.holder)
+      }
+      if (!row.deleted && leganMayRead(row) && row.web) web.add(row.id)
+    }
+    if (requested.has(UNKNOWN_ORIGIN)) inspect.add(UNKNOWN_ORIGIN)
+  }
+  return { web, deletedIssues, deletedDocuments, inspect, parents }
 }

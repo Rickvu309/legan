@@ -30,7 +30,7 @@ async function madeUpComputer(t, platform) {
   const state = { holds: false, refuses: () => false, silent: () => false, fails: () => false, listMs: 10, user: USER }
   const began = Math.floor(Date.now() / 1000)
   let clock = 1000
-  const begins = (pid, { parent = 1, group = pid, at = 60, marked = false, user = USER, dead = false } = {}) => there.set(pid, { parent, group, at, marked, user, dead })
+  const begins = (pid, { parent = 1, group = pid, session = group, at = 60, marked = false, user = USER, dead = false } = {}) => there.set(pid, { parent, group, session, at, marked, user, dead })
   const said = marks => [...there].map(([pid, one]) => `${pid} ${one.parent} ${one.group} ${one.user} ${one.dead ? 'Z' : 'S'} ${macDate(began + one.at)}${marks ? ` program${one.marked ? ` LEGAN_KEPT=${MARK}` : ''}` : ''}\n`).join('')
 
   t.mock.method(performance, 'now', () => clock)
@@ -72,7 +72,7 @@ async function madeUpComputer(t, platform) {
     const one = there.get(Number(pid))
     if (!one) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
     if (name === 'environ') return one.marked ? `LEGAN_KEPT=${MARK}\0` : ''
-    return `${pid} (program) S ${[one.parent, one.group, one.group, ...Array(13).fill(0), 1, 0, 100_000 + one.at].join(' ')}`
+    return `${pid} (program) S ${[one.parent, one.group, one.session, ...Array(13).fill(0), 1, 0, 100_000 + one.at].join(' ')}`
   }
   const inProc = path => typeof path === 'string' && /^\/proc(?:\/|$)/.test(path)
   if (platform === 'linux') {
@@ -114,6 +114,18 @@ test('a run ends what its first process left in its group', async t => {
   assert.equal(await run.end(), 0)
   assert.deepEqual(mac.left(), [STRANGER])
   assert.deepEqual(mac.sent, [`SIGSTOP ${SECOND}`, `SIGKILL ${SECOND}`])
+})
+
+test('a run ends what its first process left running', UNIX, async t => {
+  const linux = await madeUpComputer(t, 'linux')
+  linux.begins(FIRST, { parent: ROOT })
+  const run = linux.family(ROOT, MARK)
+  await run.look()
+  linux.goes(FIRST)
+  linux.begins(SECOND, { session: FIRST, at: LATER })
+  linux.begins(STRANGER, { at: LATER })
+  assert.equal(await run.end(), 0)
+  assert.deepEqual(linux.left(), [STRANGER])
 })
 
 test('a process that began before the run is never part of it', async t => {

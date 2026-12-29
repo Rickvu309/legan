@@ -4,7 +4,7 @@ import type { Doc } from '../../../../../shared/index.ts'
 import { getState, update, type AppState } from '../../../lib/store.ts'
 import { duplicateDeck, issuesBehind } from './deckModel.ts'
 
-const base = { session: { me: 'me' }, settings: {}, people: [{ id: 'me', role: 'Admin' }], teams: [{ id: 'mkt', members: ['me'] }], projects: [], issues: [] }
+const base = { session: { me: 'me', alone: false }, settings: {}, people: [{ id: 'me', role: 'Admin' }], teams: [{ id: 'mkt', members: ['me'] }], projects: [], issues: [] }
 const deck = (id: string, more: Partial<Doc> = {}): Doc => ({ id, kind: 'deck', title: id, team: 'mkt', draft: false, owner: null, visibility: 'Workspace', slides: [], ...more })
 const startWith = (...documents: Doc[]) => update({ ...base, documents } as unknown as Partial<AppState>)
 const shown = (id: string) => getState().documents.find(one => one.id === id)

@@ -1,7 +1,8 @@
 import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, type MachineId, type Module, type Platform, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
-import type { AgentAccount, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
+import { AGENT_IDS, isAgent } from '../../platform/agents/agentList.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
@@ -19,14 +20,14 @@ import { createHubUsage } from './hub-usage.ts'
 import { CONNECT_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { createLeft } from './left.ts'
 import { createOwnSources, ownSourceId, type Addresses } from './own-sources.ts'
-import { COLLECTION, createMirror, SHOWN_FIELDS } from './mirror.ts'
+import { COLLECTION, createMirror, forPages, SHOWN_FIELDS, type ComputerAgent } from './mirror.ts'
 import { modelName } from './model-name.ts'
 import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
 import { accountsKey } from './sources.ts'
-import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type Computer, type ComputerAgent, type PairingCode } from './store.ts'
+import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type Computer, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
 export { isHubKey, LATEST_RUNNER_VERSION, modelName }
@@ -37,7 +38,7 @@ export type RunSpec = {
   id: RunId
   leaseToken: string
   sessionId: string
-  agent: 'claude' | 'codex'
+  agent: AgentId
   model: string | null
   prompt: string
   resumeSessionId?: string
@@ -133,7 +134,7 @@ const runIds = (ids: string[]): RunId[] => ids.flatMap(id => parseId('run', id) 
 
 const accountOf = ({ id, data, deleted }: WorkspaceRecord<'agentAccounts'>): AgentAccount | null => (data && !deleted ? { ...data, id } : null)
 
-const forPage = ({ owner: _owner, ...shown }: Computer) => shown
+const forPage = ({ owner: _owner, agents, ...shown }: Computer) => ({ ...shown, agents: forPages(agents) })
 
 export const machines: Module<MachinesHandle> = {
   name: 'machines',
@@ -304,7 +305,7 @@ export const machines: Module<MachinesHandle> = {
           return []
         })
       }
-      if ((await asks(!!body.sources?.length)).length) nudge.abort()
+      if ((await asks(!!body.sources?.length)).length || body.agentsHeld?.some(isAgent)) nudge.abort()
       const { holdMs, beatMs } = holds.get(platform) ?? { holdMs: POLL_HOLD_MS, beatMs: POLL_BEAT_MS }
       const signal = AbortSignal.any([AbortSignal.timeout(holdMs), c.req.raw.signal, platform.shutdown, revoked.signal, left.signal, looks.signal, nudge.signal, hub.signal])
       const wait = async (): Promise<RunnerCommand[]> => {
@@ -324,7 +325,7 @@ export const machines: Module<MachinesHandle> = {
       }
       const { runnerHost } = platform.config
       const hint = { ...(body.version && isBehind(body.version) && { newestRunner: LATEST_RUNNER_VERSION }), ...(runnerHost?.told && !c.get('atRunnerHost') && { runnerAddress: `https://${runnerHost.name}` }) }
-      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...hub.news() })
+      const answerOf = (commands: RunnerCommand[]) => ({ commands: looks.signal.aborted ? [...commands, { type: 'look' as const }] : commands, ...hint, ...((body.sourcesHeld || body.sources?.length) && { sources: ownSources.inUse(accountId) }), ...(body.agentsHeld?.length && { agents: AGENT_IDS }), ...hub.news() })
       const waiting = wait().then(async commands => (nudge.signal.aborted && !revoked.signal.aborted ? [...commands, ...(await asks(true))] : commands))
       const soon = await within(waiting, beatMs)
       if (soon && revoked.signal.aborted) throw unauthorized()
@@ -474,7 +475,7 @@ export const machines: Module<MachinesHandle> = {
           const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id'))
           const computer = machineId && (await store.setAtOnce(accountId, machineId, atOnce))
           if (!computer) throw new HttpError(404, 'not_found', 'Nothing is here.')
-          return c.json({ computer })
+          return c.json({ computer: forPage(computer) })
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())

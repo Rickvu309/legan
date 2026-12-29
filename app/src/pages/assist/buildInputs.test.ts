@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildInputs, buildSends } from './buildInputs.ts'
+import { buildInputs, buildSends, workSources } from './buildInputs.ts'
 
 const asState = (fields: object) => fields as Parameters<typeof buildInputs>[0]
 
 const doc = (id: string, title: string, fields: object) => ({ id, title, team: 'mkt', draft: false, owner: null, visibility: 'Workspace', ...fields })
 const state = asState({
-  session: { me: 'me' },
+  session: { me: 'me', alone: false },
   settings: {},
   people: [{ id: 'me', role: 'Admin' }],
   teams: [{ id: 'mkt', members: ['me'] }],
@@ -57,4 +57,13 @@ test('a linked document whose team does not allow Legan is not sent', () => {
     documents: [...state.documents, doc('contract', 'Client contract', { team: 'legal', issue: null, project: null })],
   })
   assert.deepEqual(buildInputs(closed, 'ADV-87').sources, ['outline', 'voice', 'plan'])
+})
+
+test('a document of both the issue and its project goes to Build once as a page source', () => {
+  const both = asState({ ...state, documents: [doc('outline', 'Report outline', { issue: 'ADV-87', project: 'report' })] })
+  assert.deepEqual(buildInputs(both, 'ADV-87'), { files: [{ fileId: 'f-data' }, { fileId: 'f-scan' }], sources: ['outline'] })
+})
+
+test('an issue comment and a new message take just the document IDs from the page', () => {
+  assert.deepEqual(workSources(state, 'ADV-87'), ['outline', 'voice', 'plan'])
 })

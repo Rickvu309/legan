@@ -4,11 +4,16 @@ import type { TestAgentRun, TestResult, TestRun } from '../../../../../shared/in
 import { saveDraft } from '../../../lib/drafts.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
-import { access, standIn } from '../api.ts'
+import { access, factoryApi, standIn } from '../api.ts'
+import { refusal } from '../demoStore.ts'
 import { Criteria } from '../kit/Criteria.tsx'
 import { CriterionTests, useCoverage } from './Coverage.tsx'
+import { EvidenceFiles, EvidencePicker } from './Evidence.tsx'
+import type { EvidenceControl } from './evidence.ts'
 import { FoundBy } from './FoundBy.tsx'
 import { resultIn, resultsOf } from './model.ts'
+import { PickCases } from './PickCases.tsx'
+import { Proves } from './Proves.tsx'
 import { unsentKey } from './unsent.ts'
 
 const meta = {
@@ -763,12 +768,22 @@ export const NobodyMayYet: Story = {
 
 export const AgentCantRunHere: Story = {
   ...agentPage(null, () => update(s => ({ workAttempts: s.workAttempts!.map(one => ({ ...one, target: { ...one.target, machine: 'gone', machineName: 'Studio Mac' } })) }))),
-  name: 'No computer that can do it: the button says why',
+  name: 'Run with agent can be tried again after Legan reports a removed computer',
   play: async ({ canvasElement }) => {
-    const button = await within(canvasElement).findByRole('button', { name: 'Run with agent 3 of 5' })
-    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'))
-    await userEvent.hover(button)
-    await waitFor(() => expect(screen.getAllByText(/^Studio Mac isn’t in Legan anymore\./)[0]).toBeVisible())
+    const found = within(canvasElement)
+    const button = await found.findByRole('button', { name: 'Run with agent 3 of 5' })
+    await waitFor(() => expect(button).not.toHaveAttribute('aria-disabled', 'true'))
+    const calls = factoryApi()
+    const before = calls.agentRun
+    const message = 'The computer this build ran on was removed from Legan. Build again on another computer, or try again once that computer is connected to your account.'
+    calls.agentRun = async () => { throw refusal(409, 'machine_revoked', message) }
+    try {
+      await userEvent.click(button)
+      await expect(await found.findByText(message)).toBeVisible()
+      await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+    } finally {
+      calls.agentRun = before
+    }
   },
 }
 
@@ -811,5 +826,97 @@ export const ACaseBeforeItRuns: Story = {
     const sheet = within(await within(canvasElement).findByRole('region', { name: /^TC-3 / }))
     const planned = within(await sheet.findByRole('region', { name: 'What the agent will run' }))
     await expect(planned.getByText('node --test reminders/void.test.ts')).toBeVisible()
+  },
+}
+
+const REQUIREMENT = 'Nhắc khách hàng doanh nghiệp và khách hàng cá nhân ba ngày trước khi hóa đơn đến hạn, bằng ngôn ngữ của họ'
+const CRITERION = 'Không có email nào được gửi cho hóa đơn đã thanh toán, đã hủy hoặc đang chờ đối chiếu, kể cả khi khách hàng còn hóa đơn khác đến hạn trong cùng một tuần'
+const PERSON = 'Nguyễn Hoàng Bảo Trân Alexandra Wolfeschlegelsteinhausen'
+const VIDEO = 'quay-man-hinh-nhac-thanh-toan-khach-hang-doanh-nghiep-lan-thu-hai.mp4'
+const PHOTO = 'anh-chup-email-nhac-thanh-toan-tren-dien-thoai.heic'
+const REFUSED = 'Legan can’t take this kind of file.'
+
+const narrow = (node: React.ReactNode) => <div data-narrow style={{ width: 320, padding: 'var(--space-3)', boxSizing: 'border-box' }}>{node}</div>
+
+const isCut = (el: Element) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1
+
+export const LongCriterion: Story = {
+  render: () => narrow(<Proves requirement={{ key: 'REQ-1', title: REQUIREMENT }} criterion={CRITERION} />),
+  name: 'A long requirement and its criterion are read whole at 320 px',
+  play: async ({ canvasElement }) => {
+    const box = canvasElement.querySelector('[data-narrow]')!.getBoundingClientRect()
+    for (const words of [REQUIREMENT, CRITERION]) {
+      const text = within(canvasElement).getByText(words)
+      await expect(isCut(text), `${words} is whole`).toBe(false)
+      await expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(box.right)
+    }
+  },
+}
+
+export const LongCases: Story = {
+  render: () => narrow(<PickCases project="invoices" value={[]} onChange={() => {}} />),
+  name: 'Long test cases can be told apart while picking them at 320 px',
+  play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText(/^Khách hàng dùng tiếng Việt/)).toBeVisible()
+    const cut = [...canvasElement.querySelectorAll('.tst-pick-title, .tst-pick-group')].filter(isCut)
+    await expect(cut.map(one => one.textContent)).toEqual([])
+    const list = canvasElement.querySelector('.tst-pick-list')!
+    await expect(list.scrollWidth, 'nothing runs out of the list').toBeLessThanOrEqual(list.clientWidth)
+  },
+}
+
+const failedUpload: EvidenceControl = {
+  files: [{ key: 'one', name: PHOTO, state: 'failed', progress: 0, error: REFUSED }],
+  uploading: false, failed: true, ready: [], add: () => true, remove: () => {},
+}
+
+export const FailedUpload: Story = {
+  render: () => narrow(<EvidencePicker evidence={failedUpload} offline={false} />),
+  name: 'A file that didn’t upload shows its name above the reason at 320 px',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    const row = canvas.getByRole('listitem').getBoundingClientRect()
+    await expect(row.right, 'the row stays in its box').toBeLessThanOrEqual(canvasElement.querySelector('[data-narrow]')!.getBoundingClientRect().right)
+    await expect(canvas.getByText(REFUSED).getBoundingClientRect().right).toBeLessThanOrEqual(row.right)
+    await expect(canvas.getByText(PHOTO).getBoundingClientRect().width, 'the name has room').toBeGreaterThan(160)
+    await expect(canvas.getByRole('button', { name: `Remove ${PHOTO}` }).getBoundingClientRect().right).toBeLessThanOrEqual(row.right)
+  },
+}
+
+export const LongVideoName: Story = {
+  render: () => narrow(<EvidenceFiles files={[{ fileId: 'file-video', name: VIDEO, size: 48_000_000 }]} />),
+  name: 'A video with a long name still says its size',
+  play: async ({ canvasElement }) => {
+    const video = within(canvasElement).getByRole('button', { name: `Play ${VIDEO} 45.8 MB` })
+    const size = within(video).getByText(/^\d[\d.,]* MB$/).getBoundingClientRect()
+    await expect(size.right).toBeLessThanOrEqual(video.getBoundingClientRect().right)
+  },
+}
+
+const LATE: TestResult = {
+  id: 'late', project: 'invoices', run: 'trn-1', case: 'tcs-3', status: 'failed', step: 's1', note: 'The email went out for the void invoice as well.', files: [],
+  tested: { title: 'A void invoice gets no reminder', preconditions: '', steps: [] }, after: [], recordedAt: '2027-01-11T04:55:00.000Z',
+}
+
+export const EndedByALongName: Story = {
+  ...page('/test-run/TR-1', { setup: () => {
+    patch('people', 'ln', { name: PERSON })
+    patch('testRuns', 'trn-1', { completedBy: 'ln' })
+    saveDraft(unsentKey(LATE), JSON.stringify({ result: LATE, refused: { code: 'run_ended', message: 'TR-1 has ended.' } }))
+  } }),
+  name: 'A run ended by a person with a long name, the page of the next story',
+}
+
+export const EndedByALongNameNarrow: Story = {
+  ...inFrame('pages-factory-tests--ended-by-a-long-name', 360, 'Test run at 360 px'),
+  name: 'An ended run says who ended it and how many results weren’t recorded at 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-factory-tests--ended-by-a-long-name', found => found.querySelector('.tst-run-facts a[href*="TC-3"]'))
+    const facts = within(doc.querySelector<HTMLElement>('.tst-run-facts')!)
+    const ended = facts.getByText(new RegExp(`${PERSON}$`))
+    await expect(ended.getBoundingClientRect().right).toBeLessThanOrEqual(360)
+    const lost = facts.getByRole('link', { name: '1 result wasn’t recorded' })
+    await expect(win.getComputedStyle(lost).textDecorationLine, 'it looks like a link').toBe('underline')
+    await expect(win.getComputedStyle(lost).color, 'it stands out from the text beside it').not.toBe(win.getComputedStyle(ended).color)
   },
 }

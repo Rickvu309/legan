@@ -1,16 +1,16 @@
 import { useCallback, useMemo, useRef, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react'
 import type { Doc, DocumentFilter, HomeDocumentView, ParagraphBlock, Person, Team } from '../../../../../shared/index.ts'
-import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover } from '../../../design-system/index.ts'
+import { Avatar, Badge, Button, ContextMenu, DataTable, DisplayPopover, DocumentCard, EmptyChord, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Popover, Text, useHotkey, usePopover, findsIn } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { update, useStore, type AppState } from '../../../lib/store.ts'
-import { useTimePassed } from '../../../lib/timePassed/useTimePassed.ts'
 import { sortBy } from '../kit/lists.ts'
 import { documentOptions, filterDocuments, toggleDocumentFilter } from './documentFilters.ts'
 import { ago, createStamp, createdGroup, createdOn, createdSort, dateGroup, dates, editStamp, lastEdit, recentlyEdited, updatedDay } from './documentDates.ts'
 import { documentRole, teamsForDocuments } from './documentState.ts'
 import { LEGAN, ownerIdOf } from './documentPeople.ts'
 import { useDocumentActions } from './DocumentActions.tsx'
+import { useToday } from './useToday.ts'
 import './HomeDocuments.css'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -25,8 +25,6 @@ type DocumentField<D> = Omit<FilterDefinition, 'options'> & { options: FilterOpt
 type SetView = (changes: HomeDocumentView) => void
 
 type ListView = Required<Pick<HomeDocumentView, 'sort' | 'group' | 'hidden' | 'closed' | 'filters'>>
-
-type Me = AppState['session']['me']
 
 type Row = Doc & { name: string }
 
@@ -44,10 +42,10 @@ export function NoDocuments({ team, create }: NoDocumentsProps) {
   )
 }
 
-type PinnedCardProps = { doc: Doc; me: Me } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
+type PinnedCardProps = { doc: Doc; session: AppState['session'] } & Omit<ComponentProps<typeof DocumentCard>, 'title'>
 
-export function PinnedCard({ doc, me, ...rest }: PinnedCardProps) {
-  const readable = documentRole(doc, me)
+export function PinnedCard({ doc, session, ...rest }: PinnedCardProps) {
+  const readable = documentRole(doc, session)
   const preview = readable && doc.body?.find((block): block is ParagraphBlock => block.type === 'p' && !!block.text)?.text
   return (
     <DocumentCard {...rest} className="pinned-card" href={hrefTo('/document/' + doc.id)} title={doc.title} icon={documentMark(doc)}
@@ -141,13 +139,6 @@ export function DocumentFilters<D>({ fields, filters, set, className = 'home-doc
       onRemove={id => set({ filters: filters.filter(f => f.id !== id) })}
       onClear={() => set({ filters: [] })} />
   )
-}
-
-function useToday(): number {
-  const midnight = new Date(Date.now())
-  midnight.setHours(24, 0, 0, 0)
-  useTimePassed([midnight.toISOString()])
-  return new Date(Date.now()).setHours(0, 0, 0, 0)
 }
 
 const dateLabel: Record<string, string> = { Today: 'today', 'This month': 'this month', Earlier: 'before this month' }
@@ -279,7 +270,7 @@ export function useHomeDocuments(documents: Doc[], team: Team | undefined, activ
 
   const rows = useMemo<Row[]>(() => {
     if (!active || !documents.length) return []
-    return sortBy(filterDocuments(documents, filters, fields), sort, {
+    return sortBy(filterDocuments(documents, filters, fields, findsIn), sort, {
       name: d => d.title, updated: lastEdit, created: createdSort,
       owner: d => owner(d)?.name || '', project: d => project(d)?.name || '',
     }).map(doc => ({ ...doc, name: doc.title }))

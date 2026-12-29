@@ -9,6 +9,7 @@ import type { Change, Data, ServerRecord } from './records.ts'
 import { waitingAs } from './stored.ts'
 import { assemble, backfill, changes, keyOf, project, rk, same } from './records.ts'
 import { refusedForNow } from './api.ts'
+import { closedOf, copyHeaders } from './cache.ts'
 import { fingerprint, isLong } from './fingerprint.ts'
 import { changedList, doesNothing, entriesOf, fieldsAfter, isList, listChange, saidIn, withoutGone } from './lists.ts'
 import type { ListChange } from './lists.ts'
@@ -36,14 +37,14 @@ export type StreamSource = {
 
 export type StreamSourceClass = new (url: string, init: { withCredentials: boolean }) => StreamSource
 
-export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number> }
+export type Snapshot = { seq: number; records: ServerRecord[]; numbers?: Record<string, number>; closed?: string[] }
 
 export type SnapshotStore = {
   read(): Promise<unknown>
   write(snap: Snapshot): unknown
 }
 
-export type PrefetchedSnapshot = Promise<{ res: SyncResponse; seq: number }>
+export type PrefetchedSnapshot = Promise<{ res: SyncResponse; seq: number; closed?: string[] }>
 
 export type ClientOptions = {
   store: ClientStore
@@ -197,7 +198,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   const idleWaiters = new Set<() => void>()
   const revWaiters = new Set<RevWaiter>()
   const unsaved = new Map<string, { collection: string; id: string }>()
-  const refusedListeners = new Set<(m: Mutation, reason?: string) => void>()
+  const refusedListeners = new Set<(m: Mutation, reason?: string, quiet?: boolean) => void>()
   const landings = new Map<PendingEntry, Set<(applied: boolean) => void>>()
   const held = new Map<string, HeldEntry>()
   const undone = new Map<string, UndoneEntry>()
@@ -224,6 +225,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let heardAt = 0
   let unwatch: (() => void) | null = null
   let streamFailures = 0
+  let reconnectNow: (() => void) | null = null
   let unreachable = false
   let unsubscribe: (() => void) | null = null
   let dirty = new Set<SyncedKey>()
@@ -237,6 +239,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let complete = false
   let numbers: Record<string, number> = {}
   let counted = false
+  let closed: string[] = []
   let cacheTimer: ReturnType<typeof setTimeout> | null = null
   let derivedTimer: ReturnType<typeof setTimeout> | undefined
   let derivedAt: number | null = null
@@ -252,7 +255,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     })
     return { promise, cancel: () => cancel?.() }
   }
-  const waitForRetry = (ms: number) => retry.until(sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms))
+  const waitForRetry = (ms: number, sooner?: Promise<void>) => {
+    const timer = sleep ? { promise: Promise.resolve(sleep(ms)), cancel() {} } : pause(ms)
+    return retry.until(sooner ? { ...timer, promise: Promise.race([timer.promise, sooner]) } : timer)
+  }
   let atOnce = BATCH
   let overdue = 0
   const asking = new Set<(value: Ended) => void>()
@@ -402,7 +408,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     cacheTimer = setTimeout(() => {
       cacheTimer = null
       if (stopped || echoed.size) return
-      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }) })).catch(() => {})
+      void Promise.resolve(cache.write({ seq: cursor, records: [...server.values()], ...(counted && { numbers }), ...(closed.length && { closed }) })).catch(() => {})
     }, CACHE_DELAY)
   }
 
@@ -510,16 +516,17 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       if (at != null && (soonest === null || at < soonest)) soonest = at
     }
     if (soonest === derivedAt) return
+    const overdue = derivedAt !== null && derivedAt <= Date.now()
     clearTimeout(derivedTimer)
     derivedAt = soonest
-    if (soonest === null) return
-    derivedTimer = setTimeout(() => {
+    if (soonest !== null) derivedTimer = setTimeout(() => {
       derivedAt = null
       derivedInputs.clear()
       if (stopped) return
       refreshDerived()
       scheduleDerived()
     }, Math.min(MAX_TIMER, Math.max(0, soonest - Date.now()) + 50))
+    if (overdue) refreshDerived()
   }
 
   function revOf(collection: string, id: string): number {
@@ -1100,7 +1107,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const benign = entry.m.op === 'delete' && GONE.includes(outcome.reason ?? '')
     if (benign) return
     log('remote.refused', { collection: entry.m.collection, id: entry.m.id, reason: outcome.reason })
-    for (const fn of [...refusedListeners]) fn(entry.m, outcome.reason)
+    for (const fn of [...refusedListeners]) fn(entry.m, outcome.reason, entry.quiet && !entry.back)
   }
 
   function readByRuns({ m, rebuild }: PendingEntry): boolean {
@@ -1226,7 +1233,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         if (e.again || isTold(e)) heard(made => made.turnedDown(e))
         dropPending(e)
         markDirty(e.key)
-        if (!e.again) for (const fn of [...refusedListeners]) fn(e.m)
+        if (!e.again) for (const fn of [...refusedListeners]) fn(e.m, undefined, e.quiet && !e.back)
       }
     } else {
       atOnce = Math.min(BATCH, atOnce * 2)
@@ -1436,8 +1443,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const early = prefetched
     prefetched = null
     const answer = early && (await early.catch(() => null))
-    const usable = answer && (answer.res.status !== 304 || (known > 0 && answer.seq === known))
-    const headers = known > 0 ? { 'if-none-match': `W/"${known}"` } : undefined
+    const usable = answer && (answer.res.status !== 304 || (known > 0 && answer.seq === known && closedOf(answer).join() === closed.join()))
+    const headers = known > 0 ? copyHeaders(known, closed) : undefined
     const res = usable ? answer.res : await fetch(`${base}/sync/snapshot`, headers ? { credentials: 'same-origin', headers } : { credentials: 'same-origin' })
     if (res.status === 401) return false
     if (res.status === 304 && known > 0) {
@@ -1448,6 +1455,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (!res.ok) throw Object.assign(new Error(`snapshot answered ${res.status}`), { status: res.status })
     const snap = (await res.json()) as Snapshot
     fill(snap.records, snap.seq, true)
+    closed = closedOf(snap)
     counted = !!snap.numbers
     raiseNumbers(snap.numbers)
     copyChecked()
@@ -1485,7 +1493,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   function connect() {
     if (stopped || signedOut) return
     if (transport !== 'offline') setStatus('connecting')
-    const es = new EventSource(`${base}/sync/stream?after=${cursor}`, { withCredentials: true })
+    const es = new EventSource(`${base}/sync/stream?after=${cursor}&closed=${encodeURIComponent(closed.join())}`, { withCredentials: true })
     source = es
     streaming = false
     for (const entry of undone.values()) entry.pings = 0
@@ -1535,6 +1543,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     if (stopped || signedOut) return
     setStatus('connecting')
     const delay = backoff(streamFailures++)
+    const shown = new Promise<void>(resolve => { reconnectNow = resolve })
     if (streamFailures % 4 === 0) {
       try {
         const res = await fetch(`${base}/auth/session`, { credentials: 'same-origin' })
@@ -1542,7 +1551,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       } catch {}
     }
     if (stopped || signedOut) return
-    await waitForRetry(delay)
+    await waitForRetry(delay, shown)
+    reconnectNow = null
     connect()
   }
 
@@ -1565,7 +1575,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     unsubscribe = store.subscribe(onStoreChange)
     scheduleDerived()
     const stopEvery = every(watch, WATCH_MS)
-    const stopVisible = visible(watch)
+    const stopVisible = visible(() => {
+      watch()
+      reconnectNow?.()
+    })
     unwatch = () => {
       stopEvery()
       stopVisible()
@@ -1594,6 +1607,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     const cached = await readCache()
     if (cached) {
       fill(cached.records, cached.seq)
+      closed = closedOf(cached)
       counted = !!cached.numbers
       raiseNumbers(cached.numbers)
       begin()
@@ -1745,7 +1759,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       heldListeners.add(fn)
       return () => heldListeners.delete(fn)
     },
-    onRefused(fn: (m: Mutation, reason?: string) => void) {
+    onRefused(fn: (m: Mutation, reason?: string, quiet?: boolean) => void) {
       refusedListeners.add(fn)
       return () => void refusedListeners.delete(fn)
     },

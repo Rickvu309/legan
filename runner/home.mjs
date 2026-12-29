@@ -8,6 +8,7 @@ import { checkName } from './command.mjs'
 import { startOf } from './family.mjs'
 import { useSecrets } from './hub-join.mjs'
 import { hubSecrets } from './hub-store.mjs'
+import { landing } from './reach.mjs'
 import { hiding } from './redact.mjs'
 import { secretsOf, signInValues } from './source.mjs'
 
@@ -33,7 +34,7 @@ export function legan(home = process.env.LEGAN_HOME || join(homedir(), '.legan')
   return {
     home,
     tasks: path('tasks'),
-    work: path('work'),
+    work: landing(path('work'), 0),
     ends: path('ends'),
     log: path('runner.log'),
     disconnected: path('disconnected'),

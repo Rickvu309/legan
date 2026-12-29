@@ -58,13 +58,14 @@ function Video({ file }: { file: TestFile }) {
       if (!stop.current.signal.aborted) setState('lost')
     }
   }
+  const size = formatSize(file.size)
   if (state === 'lost') return <OtherFile file={file} lost />
   if (src) return <video className="tst-video" src={src} controls autoPlay playsInline aria-label={file.name} onError={() => setState('lost')} />
   return (
     // oxlint-disable-next-line outtrue/no-rebuilt-primitives
-    <button type="button" className="tst-picture tst-still" aria-label={`Play ${file.name}`} aria-busy={state === 'loading' || undefined} onClick={() => void play()}>
+    <button type="button" className="tst-picture tst-still" aria-label={['Play', file.name, size].filter(Boolean).join(' ')} aria-busy={state === 'loading' || undefined} onClick={() => void play()}>
       <span className="tst-play">{state === 'loading' ? <Spinner size="sm" /> : <Icon name="tstPlay" />}</span>
-      <span className="tst-still-name">{file.name}<span>{formatSize(file.size)}</span></span>
+      <span className="tst-still-name"><span className="tst-other-name">{file.name}</span>{' '}<span>{size}</span></span>
     </button>
   )
 }

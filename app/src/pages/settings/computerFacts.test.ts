@@ -3,7 +3,8 @@ import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
-import { computerLine, checkWords, computerMark, givenName, problemsFirst, notTakenWords, repositoryName, updateWords } from './computerFacts.ts'
+import { agentsShown, computerLine, firstShowing, folderWords, unusedSignIn, checkWords, computerMark, givenName, problemsFirst, notTakenWords, problemState, repositoryName, unreadyState, updateWords } from './computerFacts.ts'
+import { givenAgents } from './givenAgents.ts'
 import { sandboxSteps } from '../../lib/agent/fixes.ts'
 
 const claude = { id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }
@@ -194,4 +195,76 @@ test('the line of a computer that is signed out counts a program as ready where 
   const says = (aiSources: AiSource[]) => computerLine(out, { seen: 'now', builds: true, list: accountsOf({ computers: [out], aiSources }) })
   assert.equal(says([address]), 'macOS 16.2, Claude Code ready, Codex not signed in')
   assert.equal(says([]), 'macOS 16.2, Claude Code not signed in, Codex not signed in')
+})
+
+test('Grok Build is in the line of a computer that has it, and a computer without it says nothing about it', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, codex, grok] }, false), 'Ubuntu 24.04, Claude Code, Codex, and Grok Build ready')
+  assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, codex, { ...grok, problem: 'signed_out' }] }, false), 'Ubuntu 24.04, Claude Code and Codex ready, Grok Build not signed in')
+  assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, codex] }, false), 'Ubuntu 24.04, Claude Code and Codex ready')
+  assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, codex, { ...grok, version: '', problem: 'missing' }] }, false), 'Ubuntu 24.04, Claude Code and Codex ready')
+  assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude, codex, { ...grok, problem: 'unchecked' }] }, false), 'Ubuntu 24.04, Claude Code and Codex ready, Grok Build not checked')
+  assert.equal(line({ os: 'Ubuntu 24.04', agents: [claude] }, false), 'Ubuntu 24.04, Claude Code ready, Codex not installed')
+})
+
+test('which agents a computer’s page and its accounts show, and how loud a missing one is', () => {
+  const grok = (problem?: string) => ({ id: 'grok', name: 'Grok Build', version: '1.0.121', model: null, ...(problem && { problem }) })
+  const rows = (...agents: Computer['agents']) => [givenAgents([{ agents }]), agentsShown({ agents })]
+  assert.deepEqual(rows(), [['claude', 'codex'], ['claude', 'codex']])
+  assert.deepEqual(rows(grok('missing')), [['claude', 'codex', 'grok'], ['claude', 'codex']])
+  for (const problem of [undefined, 'unchecked', 'outdated', 'signed_out']) assert.deepEqual(rows(grok(problem)), [['claude', 'codex', 'grok'], ['claude', 'codex', 'grok']], problem)
+  const linux = { os: 'Ubuntu 24.04' }
+  assert.deepEqual(agentsShown({ os: 'Windows 11', agents: [grok()] }), ['claude', 'codex'])
+  const said = (id: 'codex' | 'grok', problem: string, on: Partial<Computer> = {}) => { const { tone, state } = problemState({ ...mac, ...on }, id, problem); return `${tone}: ${state}` }
+  assert.deepEqual(['missing', 'unchecked', 'outdated', 'signed_out'].map(problem => said('grok', problem, linux)), ['neutral: Not installed', 'neutral: Not checked', 'pending: Needs an update', 'pending: Not signed in'])
+  assert.deepEqual([said('codex', 'missing'), said('codex', 'missing', { status: 'offline' })], ['pending: Not installed', 'neutral: Not installed'])
+  assert.deepEqual([said('grok', 'missing', { os: 'Windows 11' }), said('codex', 'missing', { os: 'Windows 11' })], ['neutral: Not on Windows yet', 'pending: Not installed'])
+})
+
+test('the list of computers doesn’t call an agent ready whose sign-in can’t be used', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const key: AgentAccount = { id: 'k', machine: mac.id, agent: 'grok', method: 'api_key', plan: null, label: 'API key', state: 'unknown', connectedAt: null, checkedAt: null, expiresAt: null }
+  const on = { os: 'Ubuntu 24.04', agents: [claude, codex, grok] }
+  assert.equal(line(on, false, [key]), 'Ubuntu 24.04, Claude Code and Codex ready, Grok Build can’t be used')
+  assert.equal(line(on, false, [{ ...key, machine: 'another' }]), 'Ubuntu 24.04, Claude Code, Codex, and Grok Build ready')
+})
+
+test('the mark of an agent whose sign-in can’t be used asks for a look, and a missing agent that a person has to choose stays quiet', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const unused = { state: 'Can’t be used' }
+  assert.deepEqual(unreadyState({ ...mac, agents: [grok] }, 'grok', unused), { tone: 'pending', state: 'Can’t be used' })
+  assert.deepEqual(unreadyState({ ...mac, agents: [{ ...grok, problem: 'outdated' }] }, 'grok', unused), { tone: 'pending', state: 'Needs an update' })
+  assert.deepEqual(unreadyState(mac, 'grok', null), { tone: 'neutral', state: 'Not installed' })
+})
+
+test('a computer whose only agent has a sign-in that can’t be used is not ready, in its mark, its line and the check that both ask', () => {
+  const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
+  const key: AgentAccount = { id: 'k', machine: mac.id, agent: 'grok', method: 'api_key', plan: null, label: 'API key', state: 'unknown', connectedAt: null, checkedAt: null, expiresAt: null }
+  const here = { ...mac, agents: [grok] }
+  const mark = (accounts: AgentAccount[], agents = here.agents) => { const { tone, label } = computerMark({ ...here, agents }, [], accounts); return `${tone} ${label}` }
+  assert.deepEqual([mark([key]), mark([{ ...key, method: 'grok.com' }])], ['pending Not ready', 'pending Not ready'])
+  assert.deepEqual([mark([]), mark([{ ...key, method: 'grok.com', state: 'ready' }]), mark([{ ...key, machine: 'another' }]), mark([key], [claude, grok])], ['review Online', 'review Online', 'review Online', 'review Online'])
+  assert.equal(line({ agents: [grok] }, true, [key]), 'macOS 16.2, Claude Code not installed, Codex not installed, Grok Build can’t be used')
+  assert.equal(unusedSignIn(here, 'grok', [key])?.why, 'Legan uses Grok Build only with a grok.com account for now.')
+  assert.equal(unusedSignIn(here, 'grok', [{ ...key, method: 'grok.com', state: 'ready' }]), null)
+  assert.equal(unusedSignIn({ ...mac, agents: [claude] }, 'claude', [{ ...key, agent: 'claude' }]), null)
+})
+
+test('a line of builds counts only the accounts that can build', () => {
+  const own = (id: string, agent: AgentAccount['agent']): AgentAccount => ({ ...account, id, machine: mac.id, agent })
+  const says = (...accounts: AgentAccount[]) => line({ agents: [claude, codex], repos: [] }, true, accounts).split(', ').at(-1)
+  assert.deepEqual([says(own('g', 'grok')), says(own('c', 'claude'), own('g', 'grok')), says(own('c', 'claude'), own('x', 'codex'))], ['no account connected', '1 account connected', '2 accounts connected'])
+})
+
+test('the line about an agent speaks of the first computer that has it', () => {
+  const [first, second] = [{ ...mac, id: 'first', agents: [claude] }, { ...mac, id: 'second', agents: [claude, { id: 'grok', name: 'Grok Build', version: '1.0.99', model: null, problem: 'outdated' }] }]
+  assert.deepEqual([firstShowing([first, second], 'grok')?.id, firstShowing([first, second], 'claude')?.id, firstShowing([first, second], 'codex')?.id, firstShowing([first], 'grok')], ['second', 'first', 'first', undefined])
+})
+
+test('advice about a folder names the setting of the program it is about, and there is none for a program without one', () => {
+  assert.match(folderWords('claude', 'own_folder')!, /^CLAUDE_CONFIG_DIR on that computer is set to .* Claude Code’s own files\. .* none with Claude Code there\. Set it to a folder of its own, then restart Legan on that computer\.$/)
+  assert.match(folderWords('codex', 'own_folder')!, /^CODEX_HOME on that computer is set to /)
+  assert.match(folderWords('claude', 'system_folder')!, /^A folder setting on that computer \(CLAUDE_CONFIG_DIR, CODEX_HOME or LEGAN_HOME\) .* If it is CLAUDE_CONFIG_DIR or CODEX_HOME, set it /)
+  assert.match(folderWords('grok', 'legan_folder')!, /^LEGAN_HOME on that computer/)
+  assert.deepEqual([folderWords('grok', 'own_folder'), folderWords('grok', 'system_folder'), folderWords('claude', 'signed_out')], [null, null, null])
 })

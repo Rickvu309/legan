@@ -20,7 +20,7 @@ async function bytesOf(stream: Readable): Promise<Uint8Array> {
   return Buffer.concat(parts)
 }
 
-const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${namesOf(names)}. Open the work item in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
+const tooLarge = (names: string[]) => (names.length ? `\n\nToo large to attach here: ${namesOf(names)}. Open the issue in Legan to download ${names.length === 1 ? 'it' : 'them'}.` : '')
 
 const textWith = ({ text, onlyWith }: Outgoing, fit: Outgoing['files']) => (onlyWith && !fit.some(file => file.fileId === onlyWith.fileId) ? text.replace(onlyWith.text, () => '') : text)
 
@@ -123,7 +123,7 @@ export function createSender({ db, clock }: Platform, conversation: BotHandle, c
     async send(key, thread, outgoing, origin, about) {
       const { adapter } = channels.of(thread.channel)
       const { accountId, workItemId: itemId, channel } = thread
-      const recorded = await recordOnce({ db }, conversation, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now() }, about)
+      const recorded = await recordOnce({ db }, conversation, accountId, { ...adapter.said(thread.address, whole(outgoing)), key, channel, itemId, author: 'legan', origin, at: clock.now(), apart: !!outgoing.closed }, about)
       if (!recorded) return 'deleted'
       return sendRecorded(key, thread, { ...outgoing, ...(await conversation.shown(accountId, outgoing.text)) })
     },

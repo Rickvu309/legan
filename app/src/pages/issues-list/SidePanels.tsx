@@ -20,6 +20,7 @@ const MEASURES = [{ id: 'count', label: 'Issue count' }, { id: 'done', label: 'C
 const RAMP = ['var(--accent)', 'var(--chart-mid)', 'var(--chart-low)', 'var(--status)', 'var(--chart-neutral)', 'var(--rule)']
 const STATUS_RANK: Record<string, number> = Object.fromEntries(STATUSES.map((s, i) => [s.id, i]))
 const NEUTRAL = ['backlog', 'todo', 'canceled']
+const csvCell = (value: string | number | null) => /[",\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value)
 const opts = (list: readonly Choice[]) => list.map(o => ({ value: o.id, label: o.label }))
 
 function ticksFor(max: number) {
@@ -83,7 +84,7 @@ export function Insights({ issues, state, onClose }: { issues: Issue[]; state: C
     : null
 
   const csv = () => {
-    const text = [sliceMeta.label + ',' + measureLabel, ...groups.map(g => `${g.label},${g.n}`)].join('\n')
+    const text = [sliceMeta.label + ',' + measureLabel, ...groups.map(g => `${csvCell(g.label)},${g.n}`)].join('\n')
     copyWithToast(text, 'Copied as CSV')
   }
   const head = (by: string, label: string) => {

@@ -1,6 +1,6 @@
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
 import { useEffect, useState } from 'react'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
@@ -2059,6 +2059,21 @@ export const IssueTitleTooLong: Story = {
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(within(canvasElement).queryByRole('alert')).toBeNull())
     await expect(field).toHaveValue(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Discard me')
+    fireEvent.keyDown(field, { key: 'Escape', isComposing: true })
+    await expect(field, 'Escape while a word is composed belongs to the input method').toHaveFocus()
+    await expect(field).toHaveValue('Discard me')
+    await userEvent.keyboard('{Escape}')
+    await expect(field).not.toHaveFocus()
+    await expect(field).toHaveValue(before)
+    await expect(stored()).toBe(before)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send draft{Enter}')
+    await expect(stored()).toBe('Send draft')
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Send report{Tab}')
+    await expect(stored()).toBe('Send report')
   },
 }
 
