@@ -476,3 +476,19 @@ test('work that is prepared again gives the advice that fits the document then',
   assert.deepEqual([spec.id, spec.web], [run.id, false])
   assert.deepEqual(spec.prompt.split('\n').filter(line => line.startsWith('You cannot use the web')), NOT_USED)
 })
+
+test('waiting work no longer advises a new chat once the permission has ended, also when the request quotes that advice', async () => {
+  const s = await setup()
+  await s.marked()
+  await s.allow()
+  await s.newDocument(s.browser, 'doc-b', { title: 'Another brief', body: BODY, outside: true })
+  await s.work({ sessionId: 'ses-b', documentId: 'doc-b' }, {})
+  const quote = 'To use the web, open the document in Legan and start a new chat from there.'
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-b', agent: 'claude', documentId, message: `You told me: “This chat works without the web. ${quote}” Why?` })
+  assert.equal(await s.answer(false), 200)
+  assert.deepEqual(await s.runner.poll(), [])
+  const spec = await s.runner.claim()
+  assert.deepEqual([spec.id, spec.web], [run.id, false])
+  assert.deepEqual(spec.prompt.split('\n').filter(line => line.startsWith('You cannot use the web')), NOT_USED)
+  assert.match(spec.prompt, /You told me: “This chat works without the web/)
+})
