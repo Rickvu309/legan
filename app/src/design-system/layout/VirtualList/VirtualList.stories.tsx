@@ -140,6 +140,47 @@ export const UnevenRows: Story = {
   },
 }
 
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
+const atRest = async (scroller: HTMLElement) => {
+  for (let same = 0, height = 0; same < 4; height = scroller.scrollHeight) {
+    await nextFrame()
+    same = scroller.scrollHeight === height ? same + 1 : 0
+  }
+}
+const belowView = (scroller: HTMLElement) => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop
+
+export const EndRightAfterScroll: Story = {
+  name: 'Uneven rows, the end right after a scroll',
+  render: args => <Notes {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const scroller = c.getByTestId('scroller')
+    await atRest(scroller)
+    scroller.scrollTop = scroller.scrollHeight - 3000
+    await nextFrame()
+    scroller.scrollTop = scroller.scrollHeight
+    const last = await c.findByText('Review the vendor contract 2000')
+    await waitFor(() => expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(scroller.getBoundingClientRect().bottom + 1))
+    await expect(Math.abs(belowView(scroller))).toBeLessThanOrEqual(1)
+  },
+}
+
+export const UpRightAfterEnd: Story = {
+  name: 'Uneven rows, a little up right after the end',
+  render: args => <Notes {...args} />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const scroller = c.getByTestId('scroller')
+    await atRest(scroller)
+    scroller.scrollTop = scroller.scrollHeight
+    await nextFrame()
+    scroller.scrollTop -= 60
+    await c.findByText('Review the vendor contract 2000')
+    for (let frame = 0; frame < 10; frame++) await nextFrame()
+    await expect(belowView(scroller)).toBeGreaterThan(40)
+  },
+}
+
 export const ShortList: Story = {
   args: { count: 40 },
   play: async ({ canvasElement }) => {

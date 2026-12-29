@@ -27,7 +27,16 @@ export const waitsForClosed = (agent: string, kind: WorkKind): Said => ({
   text: `${nameOf(agent)} isn’t open to you now. The work waits, and begins if it opens to you again. To go on now, ${buildsAgain(kind) ? 'stop this work, choose another agent, then start it again' : 'send this again with another agent'}.`,
 })
 
-export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} only with a ${listed(agent)?.planSignIn.label}.` : `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
+function notOwnAccount(unnamed: WaitsFor['unnamed'], program: string, { so = '', next, changed = false }: { so?: string; next: string; changed?: boolean }): string | null {
+  if (unnamed === 'unclear') return `Legan can’t tell ${changed ? 'any more ' : ''}if ${program} is signed in with your own account, or as a team or an organization${so}. Sign in again with your own account there, ${next}.`
+  if (unnamed !== 'team' && unnamed !== 'organization') return null
+  return `${program} is ${changed ? 'now ' : ''}signed in as a team or an organization. Legan doesn’t support that yet${so}. Sign in with your own account there, ${next}.`
+}
+
+export const endsUnnamed = (unnamed: WaitsFor['unnamed'], program: string, what: string, again: string): string =>
+  notOwnAccount(unnamed, program, { so: `, so this ${what} ended`, next: `then ${again}`, changed: true }) ?? `${program} no longer says which account it uses, so this ${what} ended. Check the sign-in there, then ${again}.`
+
+export const waitsUnnamed = (agent: AgentId, computer: string, unnamed: WaitsFor['unnamed']): Said => ({ cause: 'sign_in', text: unnamed === 'key' ? `Legan uses ${nameOf(agent)} only with a ${listed(agent)?.planSignIn.label}.` : notOwnAccount(unnamed, `${nameOf(agent)} on ${computer}`, { next: 'or send this again with another agent' }) ?? `${nameOf(agent)} on ${computer} doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.` })
 
 export const saysChoose = ({ agent, computer }: ToChoose, next = 'stop this work and send a new message'): Said => ({ cause: 'agent_not_ready', text: `${nameOf(agent)} is ready on “${computer}”. Choose it as your default agent, then ${agent === 'grok' ? next : 'send this again'}.` })
 
