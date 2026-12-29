@@ -7,6 +7,7 @@ const hooks = registerHooks({
   load(url, context, next) {
     if (url.endsWith('/design-system/index.ts')) return { format: 'module', shortCircuit: true, source: 'export const toast = text => { (globalThis.ownChatToasts ??= []).push(text) }, statusLabel = String' }
     if (url.endsWith('/workspace/documents/index.ts')) return { format: 'module', shortCircuit: true, source: 'export const flushOpenEdits = () => {}' }
+    if (url.endsWith('/assist/AccountLine.tsx')) return { format: 'module', shortCircuit: true, source: 'export const AccountLine = null, usesHeader = () => false' }
     return next(url, context)
   },
 })
