@@ -168,7 +168,7 @@ test('a sign-in that is gone, or can’t be named after one more question, ends 
   gone.plant({ models: [listed(OUT)], greeting: ['grok.com'] })
   rmSync(gone.signIn)
   await eventually(() => gone.ended.length, 'the end')
-  assert.equal(gone.ended[0].reason, 'account_changed')
+  assert.deepEqual([gone.ended[0].reason, /no longer says which account/.test(gone.ended[0].error)], ['account_unnamed', true])
   const silent = await working(t)
   const before = silent.questions()
   silent.plant({ account: { ...named(), logs: [] } })
@@ -204,7 +204,7 @@ test('each way of having no mark says what to do', UNIX, async t => {
   const sent = sentOf(g.accounts.report()[0])
   const says = async planned => { g.plant(planned); return (await g.accounts.problem('grok', sent)) }
   const silent = await says({ account: { ...named(), logs: [] } })
-  assert.deepEqual([silent.reason, /can’t tell which account.*connection/.test(silent.error)], ['account_unnamed', true])
+  assert.deepEqual([silent.reason, /can’t tell which account.*internet/.test(silent.error)], ['account_unnamed', true])
   const out = await says({ models: [listed(OUT)], greeting: ['grok.com'] })
   assert.equal(out.reason, 'account_signed_out')
   withEnv(t, { XAI_API_KEY: 'made-up-key' })
