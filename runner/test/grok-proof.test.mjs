@@ -1,0 +1,40 @@
+import './made-up-homes.mjs'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { grokArgs } from '../agents.mjs'
+import { ARGS, grokRunsOnce } from '../grok-cases.mjs'
+import { grokPrompt } from '../grok-prompt.mjs'
+import { namesInPrompt, openInRecords, openWithNames, proveGrok } from '../grok-proof.mjs'
+
+const REAL = process.env.LEGAN_REAL_GROK
+const NEEDS = { skip: (!REAL || process.platform === 'win32') && 'It needs a real Grok Build, named in LEGAN_REAL_GROK' }
+
+test('the cases start Grok Build as a run of Legan does', () => {
+  const fence = ['--deny', 'Read(/a)']
+  assert.deepEqual(grokArgs({ newSession: ARGS[ARGS.indexOf('-s') + 1], web: false, fence }), [...ARGS, ...fence])
+})
+
+test('the words of a person reach Grok Build as text, and a mail address stays as it is', () => {
+  for (const place of ['/proc/self/environ', '/proc/thread-self/environ', '/proc/1/environ', '/dev/fd/0', 'notes.md', '../notes.md', '~/notes.md', '"/a b"', './a']) {
+    for (const before of ['', ' ', 'a', '"', '(', '\n', '@']) if (before !== 'a' || !/^[a-z]/.test(place)) assert.doesNotMatch(grokPrompt(`${before}@${place}`), /@(?!\u2060)/u, `${before}@${place}`)
+  }
+  assert.ok(grokPrompt('Write to anna@legan.example.').endsWith('anna@legan.example.'))
+})
+
+test('what Grok Build keeps of a run has to be in the form that Legan reads', () => {
+  const lines = (...all) => all.map(one => `${JSON.stringify(one)}\n`).join('')
+  const asked = { type: 'user', prompt_index: 0, content: 'Do the work.' }
+  const history = (...said) => ({ 'chat_history.jsonl': lines(asked, ...said) })
+  const updates = reason => ({ 'updates.jsonl': lines({ timestamp_us: 1000, params: { update: { sessionUpdate: 'retry_state', type: 'exhausted', reason } } }) })
+  const whole = { type: 'assistant', content: 'The whole answer.' }
+  assert.deepEqual(openInRecords('broken', { code: 0, records: history(whole) }), [])
+  for (const records of [history(), history({ ...whole, content: 'Half an The whole answer.' }), history({ ...whole, content: [{ text: 'The whole answer.' }] }), { 'chat_history.jsonl': lines(whole) }, { 'chat_history.jsonl': '{' }]) assert.deepEqual(openInRecords('broken', { code: 0, records }), ['records'])
+  assert.deepEqual(openInRecords('limited', { code: 1, records: updates('API error (status 429 Too Many Requests): Slow down please') }), [])
+  for (const records of [updates('Slow down please'), { 'updates.jsonl': '' }]) assert.deepEqual(openInRecords('limited', { code: 1, records }), ['records'])
+})
+
+test('the whole set holds with the real Grok Build', NEEDS, async () => {
+  const [open, seen] = await Promise.all([proveGrok(REAL), grokRunsOnce(REAL, 'neither', { promptOf: namesInPrompt })])
+  assert.deepEqual(open, [])
+  for (const name of ['namedInPrompt', 'secrets']) assert.ok(openWithNames('neither', seen).includes(name), `The cases would not notice ${name}`)
+})
