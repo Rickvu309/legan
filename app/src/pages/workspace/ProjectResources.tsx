@@ -24,7 +24,7 @@ type ProjectResourcesProps = {
   who: string
   set: (changes: Partial<Project>, note?: string) => void
   sources: Source[]
-  reads: number
+  reads: number | null
 }
 
 type ProjectFilePreviewProps = { projectId: string; fileId: string; close: () => void }
@@ -79,7 +79,7 @@ export function ProjectResources({ p, who, set, sources, reads }: ProjectResourc
 
   return (
     <ProjectSection className={'ws-presources' + (dragging ? ' wx-drop' : '')} {...drop} title="Sources" open={open} onToggle={() => setOpen(o => !o)}
-      count={sources.length ? `${sources.length}, Legan reads ${reads}` : null} addLabel="Add source" addItems={addItems}
+      count={sources.length ? [sources.length, reads !== null && `Legan reads ${reads}`].filter(Boolean).join(', ') : null} addLabel="Add source" addItems={addItems}
       after={<>
         <input ref={input} type="file" multiple accept={ACCEPT} hidden aria-hidden="true" tabIndex={-1}
           onChange={e => { uploadFiles(p.id, e.target.files!); e.target.value = ''; setOpen(true) }} />
