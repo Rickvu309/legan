@@ -13,6 +13,7 @@ import { HomeSection } from '../workspace/home/Section.tsx'
 import { useMe } from './common.tsx'
 import { openInvite } from './Members.tsx'
 import { setMembership } from './Teams.tsx'
+import { dueFields } from '../../lib/issueFields.ts'
 import { availableTeam, canInvite } from '../../lib/teamState.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof ActionMenu>['items']>, unknown[]>[number]
@@ -73,7 +74,7 @@ function TeamWork({ team }: { team: Team }) {
         {due.map(i => (
           <li key={i.id}><a href={hrefTo('/issue/' + i.id)}>
             <StatusIcon status={i.status} /><span>{i.title}</span>
-            <span className="home-date">Due {i.due}</span>
+            <span className="home-date">Due {dueFields(i).due}</span>
             {i.assignee && <Avatar id={i.assignee} size={16} />}
           </a></li>
         ))}

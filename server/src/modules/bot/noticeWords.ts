@@ -11,15 +11,16 @@ export type Told = { kind: Kind; need: Need; hidden: boolean }
 
 const nameOf = (need: Need): string => `${need.key ? `${need.key} ` : ''}${safeTitle(need.title)}`
 
-type Due = { day: string; said: 'today' | 'yesterday' | null }
+type Due = { day: string; said: 'today' | 'yesterday' | null; date: string }
 
 function dueOf(need: Need, now: Date, zone: string): Due {
   const { day } = localAt(new Date(need.since), zone)
-  const days = Math.round((Date.parse(localAt(now, zone).day) - Date.parse(day)) / DAY_MS)
-  return { day, said: days <= 0 ? 'today' : days === 1 ? 'yesterday' : null }
+  const today = localAt(now, zone).day
+  const days = Math.round((Date.parse(today) - Date.parse(day)) / DAY_MS)
+  return { day, said: days <= 0 ? 'today' : days === 1 ? 'yesterday' : null, date: dateText(day, today) }
 }
 
-const dateText = (day: string): string => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(day))
+const dateText = (day: string, today: string): string => new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', ...(day.slice(0, 4) !== today.slice(0, 4) && { year: 'numeric' }), timeZone: 'UTC' }).format(new Date(day))
 
 export const stoppedByPerson = (run: RunView): boolean => (run.state === 'stopped' && !run.interrupted && !run.reason) || run.lostWhile === 'stopping'
 
@@ -53,8 +54,8 @@ const HIDDEN = 'Work on one of your issues'
 export const hiddenText = (kind: Kind): string => `${kind === 'due' ? 'One of your issues is due' : `${HIDDEN} ${kind === 'finished' ? 'is finished' : kind === 'failed' ? UNFINISHED : 'needs you'}`}. Open Legan to see it.`
 
 export function dueText(need: Need, now: Date, zone: string): string {
-  const { day, said } = dueOf(need, now, zone)
-  return `${nameOf(need)} ${said === 'today' ? 'is due today and' : `was due ${said ?? `on ${dateText(day)}`} and is`} still open.`
+  const { said, date } = dueOf(need, now, zone)
+  return `${nameOf(need)} ${said === 'today' ? 'is due today and' : `was due ${said ?? `on ${date}`} and is`} still open.`
 }
 
 export function replyHint(state: RunView['state'], starter: boolean): string {
@@ -68,9 +69,9 @@ export const MESSAGE_SUBJECT = { morning: 'Your morning message', evening: 'The 
 
 function groupsOf(told: readonly Told[], now: Date, zone: string): Array<[string, readonly Told[]]> {
   const named = told.filter(one => !one.hidden)
-  const due = [...Map.groupBy(named.filter(one => one.kind === 'due'), one => dueOf(one.need, now, zone).day)].toSorted(([a], [b]) => b.localeCompare(a))
+  const due = [...Map.groupBy(named.filter(one => one.kind === 'due'), one => dueOf(one.need, now, zone).day)].toSorted(([a], [b]) => b.localeCompare(a)).map(([, list]) => ({ list, ...dueOf(list[0]!.need, now, zone) }))
   return [
-    ...due.map(([day, list]): [string, Told[]] => [`Due ${dueOf(list[0]!.need, now, zone).said ?? dateText(day)}`, list]),
+    ...due.map(({ list, said, date }): [string, Told[]] => [`Due ${said ?? date}`, list]),
     ['Needs you', named.filter(one => one.kind === 'needs_you')],
     ['Failed', named.filter(one => one.kind === 'failed')],
     ['Finished', named.filter(one => one.kind === 'finished')],

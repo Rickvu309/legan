@@ -1,5 +1,5 @@
 import { Input } from '../../components/forms/Input/Input.tsx'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../../icons/Icon.tsx'
 import { Keys, type ShortcutKeys } from '../../components/data-display/Kbd/Kbd.tsx'
@@ -42,6 +42,26 @@ interface CommandGroup {
 
 const itemKey = (item: CommandItem) => item.id ?? item.label
 
+interface ChosenRow {
+  key: string
+  nth: number
+  of: number
+  byKey: boolean
+}
+
+const rowsNamed = (rows: CommandItem[], key: string) => rows.flatMap((it, i) => itemKey(it) === key ? [i] : [])
+
+function chooseRow(rows: CommandItem[], i: number, byKey: boolean): ChosenRow {
+  const key = itemKey(rows[i]!)
+  const named = rowsNamed(rows, key)
+  return { key, nth: named.indexOf(i), of: named.length, byKey }
+}
+
+function placeOf(rows: CommandItem[], row: ChosenRow) {
+  const named = rowsNamed(rows, row.key)
+  return named.length === row.of ? named[row.nth]! : -1
+}
+
 function groupItems(list: CommandItem[]) {
   const groups: CommandGroup[] = []
   for (const it of list) {
@@ -77,8 +97,7 @@ export interface CommandMenuProps {
 export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a command or search…', context, emptyText = 'No matching commands', fallback, inline = false, className = '', label = 'Command menu', filter = true, toolbar, onQueryChange }: CommandMenuProps) {
   const [stack, setStack] = useState<CommandItem[]>([])
   const [q, setQ] = useState('')
-  const [active, setActive] = useState(0)
-  const [byKey, setByKey] = useState(false)
+  const [chosen, setChosen] = useState<ChosenRow | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const id = useId()
@@ -87,7 +106,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const [wasOpen, setWasOpen] = useState(open)
   if (open !== wasOpen) {
     setWasOpen(open)
-    if (open) { setStack([]); setQ(''); setActive(0); setByKey(false) }
+    if (open) { setStack([]); setQ(''); setChosen(null) }
   }
   const panelRef = useRef<HTMLDivElement>(null)
   useLayer(panelRef, { active: open && !inline, modal: true, onDismiss: onClose, initialFocus: input })
@@ -98,7 +117,8 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const flat = useMemo(() => groups.flatMap(g => g.items), [groups])
   const windowed = useMemo(() => flat.length > VirtualList.threshold && flat.every(it => !it.group && it.content == null), [flat])
   const start = filter ? startAt(flat, q.trim()) : 0
-  useLayoutEffect(() => { setActive(start) }, [start, q, stack.length, items])
+  const active = chosen ? placeOf(flat, chosen) : start
+  const byKey = !!chosen?.byKey
   const last = !page && !flat.length && q.trim() ? fallback?.(q.trim()) : undefined
 
   useEffect(() => {
@@ -117,7 +137,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
 
   if (!open) return null
 
-  const search = (query: string) => { setQ(query); setByKey(false); onQueryChange?.(query) }
+  const search = (query: string) => { setQ(query); setChosen(null); onQueryChange?.(query) }
   const push = (it: CommandItem) => { setStack(s => [...s, it]); search('') }
   const pop = () => { setStack(s => s.slice(0, -1)); search('') }
   const run = (it: CommandItem | undefined) => {
@@ -136,13 +156,15 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
     if (e.nativeEvent.isComposing) return
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault()
-      if (!flat.length) return
+      if (!flat.length) return setChosen(null)
       const step = e.key === 'ArrowDown' ? 1 : -1
-      setByKey(true)
-      setActive(a => (a + step + flat.length) % flat.length)
+      setChosen(row => {
+        const at = row ? placeOf(flat, row) : start
+        return chooseRow(flat, at < 0 && step < 0 ? flat.length - 1 : (at + step + flat.length) % flat.length, true)
+      })
     } else if (e.key === 'Enter') {
       e.preventDefault()
-      run(flat[active] ?? last)
+      run(flat[active] ?? (chosen ? undefined : last))
     } else if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -159,7 +181,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
   const option = (it: CommandItem, i: number, position?: VirtualListPosition) => (
     <div {...position} key={itemKey(it)} id={optionId(i)} role="option" aria-selected={i === active}
       className={'cmdm-item' + (i === active ? ' active' : '') + (it.danger ? ' danger' : '')}
-      onMouseMove={() => { if (i !== active) { setActive(i); setByKey(false) } }}
+      onMouseMove={() => { if (!chosen || i !== active) setChosen(chooseRow(flat, i, false)) }}
       onMouseDown={e => e.preventDefault()}
       onClick={() => run(it)}>
       <span className="cmdm-icon">{it.iconNode ?? (it.icon && <Icon name={it.icon} />)}</span>
@@ -182,7 +204,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
       <Input bare ref={input} className="cmdm-input" value={q} onChange={e => search(e.target.value)}
         placeholder={page?.placeholder ?? placeholder} aria-label={page?.placeholder ?? placeholder}
         role="combobox" aria-expanded="true" aria-controls={`${id}-list`} aria-autocomplete="list"
-        aria-activedescendant={flat.length || last ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
+        aria-activedescendant={flat[active] || (last && !chosen) ? optionId(active) : undefined} autoComplete="off" spellCheck={false} />
       {toolbar}
       <div ref={listRef} id={`${id}-list`} className="cmdm-list" role="listbox" aria-label="Commands">
         {windowed ? (
@@ -195,7 +217,7 @@ export function CommandMenu({ open, onClose, items = [], placeholder = 'Type a c
           </div>
         ))}
         {last && (
-          <div id={optionId(0)} role="option" aria-selected className="cmdm-item active" onMouseDown={e => e.preventDefault()} onClick={() => run(last)}>
+          <div id={optionId(0)} role="option" aria-selected={!chosen} className={'cmdm-item' + (chosen ? '' : ' active')} onMouseMove={() => setChosen(null)} onMouseDown={e => e.preventDefault()} onClick={() => run(last)}>
             <span className="cmdm-icon">{last.icon && <Icon name={last.icon} />}</span>
             <span>{last.label}</span>
             {last.hint && <CutText className="cmdm-label cmdm-hint">{last.hint}</CutText>}

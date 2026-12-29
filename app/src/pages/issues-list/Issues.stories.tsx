@@ -5,7 +5,7 @@ import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook
 import { insert, update, type AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { triageTeam } from '../../lib/triage.ts'
-import { page, pageParameters } from '../StoryPage.tsx'
+import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { receiveMessage } from './triageActions.ts'
 import { getState } from '../../lib/store.ts'
 import { navigate } from '../../lib/router.ts'
@@ -54,6 +54,67 @@ export const BulkShortcutAfterScroll: Story = {
     await expect(getState().issues.find(i => i.id === 'CL-1')?.priority).toBe('none')
   },
 }
+const DUE_ROWS = ['ADV-401', 'ADV-402', 'ADV-403']
+const dueRows = (root: ParentNode) => DUE_ROWS.map(id => root.querySelector<HTMLElement>(`.issue-row[data-id="${id}"]`)!)
+const spread = (edges: number[]) => Math.max(...edges) - Math.min(...edges)
+
+const dueColumns = async (rows: HTMLElement[], at: string) => {
+  const dates = rows.map(row => row.querySelector('.issue-due .date')!)
+  const owners = rows.map(row => row.querySelector('.issue-owner')!)
+  for (const [i, row] of rows.entries()) {
+    const text = document.createRange()
+    text.selectNodeContents(dates[i]!)
+    await expect(text.getClientRects(), at + ', the date stands on one line').toHaveLength(1)
+    const date = text.getBoundingClientRect()
+    await expect(date.top, at + ', the date starts inside the row').toBeGreaterThanOrEqual(box(row).top)
+    await expect(date.bottom, at + ', the date ends inside the row').toBeLessThanOrEqual(box(row).bottom)
+    await expect(date.right, at + ', the date stays inside the row').toBeLessThanOrEqual(box(row).right)
+    await expect(date.left, at + ', the date leaves the owner free').toBeGreaterThanOrEqual(box(owners[i]!).right)
+    await expect(box(row.querySelector('.title')!).width, at + ', the title keeps room').toBeGreaterThanOrEqual(120)
+  }
+  await expect(spread(dates.map(el => box(el).right)), at + ', the dates end under each other').toBeLessThanOrEqual(1)
+  await expect(spread(owners.map(el => box(el).left)), at + ', the owners stand under each other').toBeLessThanOrEqual(1)
+}
+
+export const DueDateOfLastYearStill: Story = {
+  ...page('/team/mkt/issues', { setup: () => {
+    const issue: IssueRecord = { id: 'ADV-401', team: 'mkt', title: 'Send the lease to the landlord', status: 'todo', priority: 'none', assignee: 'mv', creator: 'mv', labels: [], due: 'Dec 30', dueSort: -2, dueDate: '2026-12-30' }
+    update({ issues: [
+      issue,
+      { ...issue, id: 'ADV-402', title: 'Book the meeting room', due: 'Jan 15', dueSort: 15, dueDate: '2027-01-15' },
+      { ...issue, id: 'ADV-403', title: 'Ask the building manager for the plan of every floor, the keys to the storage room and the times at which the loading dock is open', due: 'May 24', dueSort: 144, dueDate: '2028-05-24' },
+    ] })
+  } }),
+  name: 'Team issues, due dates with and without a year',
+}
+
+export const DueDateOfLastYear: Story = {
+  ...DueDateOfLastYearStill,
+  name: 'Team issues, a due date of last year shows its year',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(dueRows(canvasElement).map(row => row.querySelector('.issue-due')!.textContent)).toEqual(['Due date Dec 30, 2026', 'Due date Jan 15', 'Due date May 24, 2028']))
+    await document.fonts.ready
+    const rows = dueRows(canvasElement)
+    await dueColumns(rows, 'the width of the page')
+    try {
+      for (const row of rows) row.style.width = '640px'
+      await dueColumns(rows, '640 px')
+    } finally {
+      for (const row of rows) row.style.width = ''
+    }
+  },
+}
+
+export const DueDateOfLastYearPhone: Story = {
+  ...inFrame('pages--due-date-of-last-year-still', 360, 'Due dates with and without a year'),
+  name: 'Team issues, due dates with and without a year, 360 px',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--due-date-of-last-year-still', found => dueRows(found).every(Boolean))
+    for (const row of dueRows(doc)) for (const part of row.children) await expect(box(part).right, 'nothing leaves the row').toBeLessThanOrEqual(box(row).right)
+    await expect(doc.documentElement.scrollWidth, 'the page does not scroll sideways').toBeLessThanOrEqual(doc.documentElement.clientWidth)
+  },
+}
+
 export const ChildrenAcrossGroups: Story = {
   ...page('/team/mkt/issues'),
   name: 'Team issues, children in other groups',

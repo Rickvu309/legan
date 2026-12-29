@@ -71,6 +71,7 @@ test('a change to many entries at once tells the page one time to read again', a
   const page = reader(await s.app.request('/api/bot/stream', { headers: s.headers }))
   await page.until(() => page.count('read') === 1)
   await s.db.query('delete from bot_entries where account_id = $1', [s.accountId])
+  await page.until(() => page.count('read') === 2)
   await s.write('After it')
   await page.until(() => page.changes().length === 1)
   assert.equal(page.count('read'), 2)

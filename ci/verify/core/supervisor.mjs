@@ -214,6 +214,19 @@ async function main() {
       if (app) return { state: site.show(app, state) }
       return next ? { next: site.moveNext(next) } : { move: site.move(to) }
     },
+    'POST /runner/grok': async ({ code }) => {
+      const send = async (path, body, token) => {
+        const headers = { 'content-type': 'application/json', ...(token && { authorization: `Bearer ${token}` }) }
+        const response = await fetch(`${site.computers}/api/runner/${path}`, { method: 'POST', headers, body: JSON.stringify(body) })
+        if (!response.ok) throw new Error(`computer ${path} returned ${response.status}`)
+        return response.json()
+      }
+      const { token } = await send('pair', { code, name: 'Verify computer', os: 'Ubuntu 24.04' })
+      const agents = [{ id: 'claude', name: 'Claude Code', version: '2.1.347' }, { id: 'grok', name: 'Grok Build', version: '1.0.121' }]
+      const accounts = agents.map(({ id }) => ({ agent: id, method: id === 'claude' ? 'claude.ai' : 'grok.com', plan: null, label: null, fingerprint: id === 'grok' ? '5e'.repeat(32) : null, mark: null, address: null, expiresAt: null }))
+      await send('poll', { agents, accounts, agentsHeld: ['codex'], running: [], version: '0.2.213' }, token)
+      return { paired: true }
+    },
     'POST /runner': async ({ code, name }) => {
       for (const tool of ['claude', 'gh']) setMode(computer.home, tool, 'ready')
       for (const child of runners.filter(alive)) {
@@ -254,8 +267,8 @@ async function main() {
       return { exitCode, stopMs, startMs: Date.now() - t }
     },
     'POST /server/stop': async () => ({ exitCode: await server.stop('SIGTERM') }),
-    'POST /server/start': async () => {
-      await server.start()
+    'POST /server/start': async ({ grokBuild }) => {
+      await server.start({ grokBuild })
       return { started: true }
     },
     'POST /runner/stop': async () => {
