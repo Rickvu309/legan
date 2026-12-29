@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
+import { AGENT_IDS, AGENTS } from '../../platform/agents/agentList.ts'
 import type { AgentId, DetectedAccount, SourceComputer, SourceFacts, SourcePlace, SourceState, WorkFailure } from '../../../../shared/index.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import { isBehind, MARKS_FROM } from './install.ts'
@@ -9,6 +10,7 @@ const WITH_A_TOKEN = new Set(['oauth_token', 'api_key', 'api_key_helper'])
 
 export const OWN_PROVIDER = 'own_provider'
 export const CUSTOM_ADDRESS = 'Custom address'
+export const PLAN_SIGN_INS: ReadonlySet<string> = new Set(AGENT_IDS.map(id => AGENTS[id].planSignIn.method))
 
 export const markSchema: z.ZodType<string | null> = z.string().regex(/^[0-9a-f]{64}$/).nullish().catch(null).transform(value => value ?? null)
 export const addressSchema: z.ZodType<DetectedAccount['address']> = z.object({ host: z.string().regex(/^[\p{L}\p{N}._\-:[\]]{1,260}$/u), custom: z.boolean() }).nullish().catch(undefined)
@@ -32,6 +34,9 @@ const REFUSED: Partial<Record<WorkFailure, SourceState>> = { account_signed_out:
 
 export const computerState = (computer: Computer): SourceComputer['state'] => (computer.pausedAt ? 'paused' : computer.status === 'online' ? 'ready' : 'offline')
 
+export const uncheckedAt = (computer: Computer, agent: AgentId): Pick<SourcePlace, 'unchecked'> =>
+  computer.agents.some(({ id, problem }) => id === agent && problem === 'unchecked') ? { unchecked: true } : {}
+
 export function placeState(computer: Computer, signIn: Pick<SignInFacts, 'agent'>, refusal: WorkFailure | null): SourceState {
   const state = computerState(computer)
   if (state !== 'ready') return state
@@ -52,7 +57,7 @@ export function sourceFacts(computers: readonly Computer[], signIns: readonly Si
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
       const unmarked = !signIn.mark && label.includes('•') && isBehind(computer.runnerVersion ?? null, MARKS_FROM) && { unmarked: true }
       const off = signIn.refusal === 'account_disconnected' && { off: true as const }
-      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, shares: !!computer.proxy }
+      return { source: sourceKey(signIn), own: `${id}/${version}`, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, buildState: placeState(computer, signIn, signIn.buildRefusal), on, ...off, ...old, ...unmarked, ...uncheckedAt(computer, agent), shares: !!computer.proxy }
     })),
   }
 }
