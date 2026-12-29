@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import type { SourceAnswer } from '../../../../shared/index.ts'
 import { choosing, CLICKED, GROK, GROK_BUILD, grokAccount, grokBench } from './testing/grok.ts'
 import { account, AGENTS, bench, MARK, RUNNER } from './testing/router.ts'
 
@@ -103,4 +104,22 @@ test('work for a picked computer says what is missing there once the check ends 
     assert.deepEqual([state, queuedCause, queuedReason], ['queued', 'chosen_not_ready', 'Grok Build isn’t ready on “Desk”. Check that it’s installed and signed in there, and the work begins.'], end.problem)
     assert.deepEqual((await s.poll(desk, [grokAccount()], [], [GROK_BUILD])).flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [id])
   }
+})
+
+test('a computer that can’t take the picked work is refused with what is true there: the agent isn’t ready, the account isn’t there, or the computer is gone', async () => {
+  const s = await grokBench()
+  const [desk, laptop, old] = [await s.pair(s.person.accountId, 'Desk'), await s.computer('Laptop'), await s.computer('Old')]
+  await s.poll(desk, [], [], [{ ...GROK_BUILD, problem: 'signed_out' }])
+  const { source } = await s.keyOf(laptop, 'claude')
+  assert.equal((await s.request('DELETE', `/api/machines/${old.machineId}`, { headers: s.person.headers })).status, 204)
+  const refused = async (pick: object) => {
+    const response = await s.request('POST', '/api/runs/resolve', { headers: { ...s.person.headers, 'x-legan-agents': 'claude,codex,grok' }, body: { kind: 'chat', pick } })
+    const { refused: said } = (await response.json()) as SourceAnswer
+    return [said?.reason, said?.text]
+  }
+  const gone = ['machine_unknown', 'That computer isn’t one of your computers now. Choose another one.']
+  assert.deepEqual(await refused({ agent: GROK, ...CLICKED, machine: desk.machineId }), ['machine_unknown', 'Grok Build isn’t ready on “Desk”. Choose another computer or another agent.'])
+  assert.deepEqual(await refused({ agent: 'codex', machine: desk.machineId }), ['machine_unknown', 'Codex isn’t ready on “Desk”. Choose another computer or another agent.'])
+  assert.deepEqual(await refused({ source, machine: desk.machineId }), ['machine_unknown', 'That computer can’t use this account. Choose another computer, then send it again.'])
+  assert.deepEqual([await refused({ agent: 'claude', machine: old.machineId }), await refused({ source, machine: old.machineId })], [gone, gone])
 })
