@@ -8,7 +8,7 @@ const NAMED = [account('claude', MARK), account('codex', null)]
 const UNCLEAR = [account('claude', MARK), account('codex', null, { fingerprint: null })]
 const UNREAD = [account('claude', MARK)]
 const KEY = [account('claude', MARK), account('codex', null, { method: 'api_key', fingerprint: null })]
-const KEY_TEXT = 'Legan uses Codex only with a ChatGPT account for now.'
+const KEY_TEXT = 'Legan uses Codex only with a ChatGPT account.'
 const ENDED = 'Codex on “laptop” no longer says which account it uses, so this work ended. Check the sign-in there, then try again.'
 const TEXT = 'Codex on “laptop” doesn’t say which account it uses, so Legan starts no work with it. Check the sign-in there, or send this again with another agent.'
 

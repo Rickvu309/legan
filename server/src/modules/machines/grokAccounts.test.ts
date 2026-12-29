@@ -16,7 +16,7 @@ const PROGRAM = { id: 'grok', name: 'Grok Build', version: '1.0.121' }
 const PLAN = { agent: 'grok', method: 'grok.com', plan: null, label: null, fingerprint: null, mark: null, address: null, expiresAt: null }
 const KEY = { ...PLAN, method: 'api_key' }
 const ONE = { ...PLAN, fingerprint: 'a'.repeat(64) }
-const KEY_TEXT = 'Legan uses Grok Build only with a grok.com account for now.'
+const KEY_TEXT = 'Legan uses Grok Build only with a grok.com account.'
 const CODEX = { ...PLAN, agent: 'codex', method: 'chatgpt', fingerprint: 'a'.repeat(64) }
 const OTHER = { ...PLAN, fingerprint: 'b'.repeat(64) }
 

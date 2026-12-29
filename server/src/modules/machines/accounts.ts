@@ -100,7 +100,7 @@ const customHost = ({ address }: SignIn) => (address?.custom ? address.host : nu
 
 export const isUnclear = ({ agent, fingerprint }: Pick<SignIn, 'agent' | 'fingerprint'>): boolean => !fingerprint && (listed(agent)?.needsFingerprint ?? true)
 
-export const usesPlanOnly = (agent: AgentId): string => `Legan uses ${nameOf(agent)} only with a ${AGENTS[agent].planSignIn.label} for now.`
+export const usesPlanOnly = (agent: AgentId): string => `Legan uses ${nameOf(agent)} only with a ${AGENTS[agent].planSignIn.label}.`
 
 function agrees(before: SignIn, now: SignIn): boolean {
   if (before.method === UNREAD || now.method === UNREAD) return true
