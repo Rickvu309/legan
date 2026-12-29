@@ -194,6 +194,25 @@ test('a question that is given up before the program has greeted lets it finish,
   await eventually(() => !alive(next), 'the limit')
 })
 
+test('beside a run the list is asked first, one check at a time, and it ends by itself also when its runner is killed', UNIX, async t => {
+  const g = place(t)
+  mkdirSync(g.folder, { recursive: true })
+  writeFileSync(join(g.folder, randomUUID()), JSON.stringify({ kind: 'run', pid: process.pid, started: startOf(process.pid), boot: bootOf() }))
+  const runner = g.runner('await grokNamed({ ...g, seal: String, waitMs: 300 })')
+  await eventually(() => g.models().length === 1, 'the list')
+  assert.equal((await g.known({ working: true })).state, 'busy')
+  runner.kill('SIGKILL')
+  await runner.over
+  await sleep(500)
+  const [{ pid, early }] = g.models()
+  assert.deepEqual([alive(pid), early, g.models().length, g.asks().length], [true, undefined, 1, 0])
+  g.release()
+  await eventually(() => g.models().some(({ ended }) => ended) && !alive(pid), 'its own end')
+  await eventually(() => g.notes().length === 1, 'only the note of the run to stay')
+  assert.equal((await g.known({ working: true })).state, 'in')
+  assert.deepEqual(g.asks().filter(({ early }) => early !== '0'), [], 'the question renews nothing')
+})
+
 test('a check that waits for its turn when the runner stops never starts, and the stop doesn’t wait for it', UNIX, async t => {
   const g = place(t)
   g.release()
@@ -213,7 +232,7 @@ process.exit()`)
   assert.deepEqual([runner.said(), g.calls()], ['true', []])
 })
 
-test('while work uses the sign-in there is no first step, and the question alone names the account or says signed out', UNIX, async t => {
+test('while work uses the sign-in the list is asked once a check, and the question names the account or says signed out', UNIX, async t => {
   const g = place(t)
   g.release()
   mkdirSync(g.folder, { recursive: true })
@@ -223,7 +242,7 @@ test('while work uses the sign-in there is no first step, and the question alone
   const before = begun()
   g.plant({ greeting: ['grok.com'] })
   assert.equal((await g.known()).state, 'out')
-  assert.deepEqual([g.models().length, begun()], [0, before], 'nothing begins a sign-in')
+  assert.deepEqual([g.models().filter(({ ended }) => !ended).length, begun()], [2, before], 'nothing begins a sign-in')
 })
 
 test('a note that nobody holds blocks nothing, and one that can’t be read blocks for a while', UNIX, async t => {
