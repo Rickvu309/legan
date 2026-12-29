@@ -16,6 +16,7 @@ const ANSWER_MS = 40_000
 const SOON_MS = 3000
 export const RENEWS = [{}, { GROK_AUTH_EARLY_INVALIDATION_SECS: '0' }]
 export const [, ONLY_ENDED] = RENEWS
+export const ASKS_LITTLE = { ...ONLY_ENDED, GROK_REMOTE_FETCH: '0' }
 const RULES = ['requirements.toml', 'managed_config.toml', 'team_hooks.json']
 export const LAST_MS = 5 * 60_000
 export const SLOW_MS = 4000
@@ -137,8 +138,8 @@ export function grokSaid(text) {
   return { state, models }
 }
 
-async function holdsSignIn(command, scratch, alone) {
-  const { said, busy } = await saidBy(command, ['agent', 'stdio'], scratch, { slowMs: SLOW_MS, restMs: REST_MS, ...alone, input: GREETING }) ?? {}
+export async function holdsSignIn(command, scratch, alone) {
+  const { said, busy } = await saidBy(command, ['agent', 'stdio'], scratch, { slowMs: SLOW_MS, restMs: REST_MS, ...alone, renews: ASKS_LITTLE, input: GREETING }) ?? {}
   const methods = (said ?? '').split('\n').map(parsed).find(one => one?.id === GREETING.id)?.result?.authMethods
   return { busy, holds: Array.isArray(methods) ? methods.some(method => method?.id === 'cached_token') : null }
 }

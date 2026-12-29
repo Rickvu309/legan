@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { GROK_GREETING, LAST_MS, ONLY_ENDED, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokState, grokTraces, grokUse } from './grok-account.mjs'
+import { ASKS_LITTLE, GROK_GREETING, LAST_MS, REST_MS, SLOW_MS, grokCheckEnv, grokEmptyFolder, grokIsOld, grokLeaves, grokLook, grokState, grokTraces, grokUse } from './grok-account.mjs'
 import { isBusy, layIn } from './in-use.mjs'
 import { startKept } from './launch.mjs'
 
@@ -101,7 +101,7 @@ function streamEnv({ address, secret }, scratch) {
   const own = grokCheckEnv(scratch)
   const past = [own.no_proxy || own.NO_PROXY, HERE].filter(Boolean).join(',')
   return {
-    ...own, ...ONLY_ENDED, ...GATES, GROK_REMOTE_FETCH: '0', NO_PROXY: past, no_proxy: past,
+    ...own, ...ASKS_LITTLE, ...GATES, NO_PROXY: past, no_proxy: past,
     GROK_EXTERNAL_OTEL: '1', OTEL_LOGS_EXPORTER: 'otlp', OTEL_METRICS_EXPORTER: 'none', OTEL_TRACES_EXPORTER: 'none',
     OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf', OTEL_EXPORTER_OTLP_ENDPOINT: address, OTEL_EXPORTER_OTLP_HEADERS: `${SECRET}=${secret}`, OTEL_BLRP_SCHEDULE_DELAY: '100',
   }

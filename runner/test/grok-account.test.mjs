@@ -122,8 +122,18 @@ test('one “not authenticated” is asked again, and twice is signed out only w
   assert.equal((await holds.state()).state, 'unknown')
   assert.deepEqual(holds.asked(), ['models', 'models', 'agent stdio'])
   assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ early }) => early), [undefined, '0', '0'], 'the first question keeps the program’s own time of renewing, the others renew nothing that still counts')
+  assert.deepEqual(holds.calls().filter(({ ended }) => !ended).map(({ fetches }) => fetches), [undefined, undefined, '0'])
   assert.equal((await place(t, { models: [listed(OUT)], greeting: null }).state()).state, 'unknown')
   assert.equal((await place(t, { models: [listed(OUT)], greeting: ['grok.com'] }).state()).state, 'signed_out')
+})
+
+test('models come only from the list of models, and never from what a greeting says of them', UNIX, async t => {
+  const own = ['built-in']
+  for (const [greeting, state] of [[['cached_token'], 'unknown'], [['grok.com'], 'signed_out']]) {
+    const g = place(t, { models: [listed(OUT)], greeting, own })
+    assert.deepEqual([await g.state(), grokDefaultModel(g.command)], [{ state, models: [] }, null])
+    assert.ok(g.asked().includes('agent stdio'))
+  }
 })
 
 test('a program that greets late keeps its input for a while longer, and one that greets at once closes', UNIX, async t => {

@@ -61,7 +61,7 @@ if (first === 'agent' && second === 'stdio') {
       await new Promise(ok => setTimeout(ok, answerMs))
       renewing = setTimeout(() => { fs.writeFileSync(file, 'whole'); note({ renewed: true }) }, renewMs)
     }
-    console.log(JSON.stringify(plan.greeting ? { jsonrpc: '2.0', id, result: { protocolVersion: 1, authMethods: plan.greeting.map(id => ({ id })) } } : { jsonrpc: '2.0', id, error: { code: -1, message: 'no' } }))
+    console.log(JSON.stringify(plan.greeting ? { jsonrpc: '2.0', id, result: { protocolVersion: 1, authMethods: plan.greeting.map(id => ({ id })), ...(plan.own && { _meta: { modelState: { currentModelId: plan.own[0], availableModels: plan.own.map(modelId => ({ modelId, name: modelId })) } } }) } } : { jsonrpc: '2.0', id, error: { code: -1, message: 'no' } }))
   }).on('close', () => setTimeout(() => {
     clearTimeout(renewing)
     note({ ended: true })

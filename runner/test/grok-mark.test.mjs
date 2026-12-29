@@ -65,6 +65,14 @@ test('the program names its account, and only a mark of it is kept', UNIX, async
   for (const raw of RAW) assert.ok(!everywhere.includes(raw), `${raw} is nowhere`)
 })
 
+test('the question for the account passes on no models, also when the greeting names some', UNIX, async t => {
+  const g = place(t, { own: ['built-in'] })
+  const found = await g.marks()
+  assert.deepEqual(Object.keys(found).sort(), ['look', 'mark', 'state'])
+  await g.accounts.check()
+  assert.doesNotMatch(JSON.stringify(g.accounts.report()), /built-in/)
+})
+
 test('the key that marks are made with is in nothing the runner sends or logs, from the report to the end of a run', UNIX, async t => {
   const sent = []
   for (const name of ['write', 'end']) {

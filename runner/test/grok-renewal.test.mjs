@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { grokState } from '../grok-account.mjs'
+import { grokState, grokUse, holdsSignIn } from '../grok-account.mjs'
 import { grokNamed, watchGrok } from '../grok-mark.mjs'
 import { eventually, withEnv } from './harness.mjs'
 
@@ -161,6 +161,22 @@ test('the question for the account asks the service for no settings, models or t
   const asked = who => g.service.calls.filter(call => call.startsWith(`${who} `)).map(call => call.split('/').at(-1))
   assert.ok(asked('models').includes('models'))
   assert.deepEqual(asked('agent'), [])
+})
+
+test('the greeting tells whether the program holds a sign-in, and asks the service for no settings, models or bundles', NEEDS, async t => {
+  const says = async (g, command = g.command) => (await holdsSignIn(command, g.scratch, { lastMs: 60_000, use: grokUse('check', 1000) })).holds
+  await Promise.all([['gone', { life: 3600 }, false], ['ended', {}, true], ['lasting', { life: 3600 }, true]].map(async ([name, more, holds]) => {
+    const g = await ended(t, more)
+    if (name === 'gone') rmSync(g.signIn)
+    g.service.down = true
+    const from = g.service.calls.length
+    assert.equal(await says(g), holds, name)
+    assert.deepEqual(g.service.calls.slice(from).filter(call => call.includes('/v1/')), [], name)
+  }))
+  const g = await ended(t, { life: 3600 })
+  const silent = join(g.scratch, '..', 'silent')
+  writeFileSync(silent, '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  assert.equal(await says(g, silent), null)
 })
 
 test('a real Grok Build names its account', NEEDS, async t => {
