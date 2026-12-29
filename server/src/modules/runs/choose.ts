@@ -5,6 +5,7 @@ import { isHubKey, type MachinesHandle } from '../machines/index.ts'
 import type { AgentAbility, QueuedCause, SourceAnswer, SourceFacts, SourcePick, SourcePlace, SourceState, WorkKind, WorkSpec } from '../../../../shared/index.ts'
 import { modelName } from '../machines/index.ts'
 import { decide, mayUse, NEEDS, NEVER_WAITS, placeFor, usualFor, visibleFor, type Bound, type Chosen, type Decision, type Earlier, type Placed, type Refusal, type RuleFacts, type WaitsFor } from './rule.ts'
+import { hubRefusal } from './hubUse.ts'
 import { defaultAgent, defaultComputer, settingFor } from './setting.ts'
 import { AGENT_UNKNOWN, isAddress, saysWaiting, waitsForUnknown, type ToChoose } from './waits.ts'
 
@@ -87,6 +88,8 @@ export function placeAgain(kind: WorkKind, before: Bound, starter: string, given
 }
 
 function refusal(asked: Asked, { refused, waits, source = null }: Extract<Decision, { refused: Refusal }>, known: Known) {
+  const hub = hubRefusal(asked.pick?.source)
+  if (hub) return { reason: hub.reason, text: hub.error, machine: null, account: asked.pick?.source ?? null }
   const picked = known.places.filter(p => p.source === asked.pick?.source || p.own === asked.pick?.source)
   const pickedAgent = picked[0]?.agent ?? asked.pick?.agent
   if (refused !== 'cannot_start') return { reason: refused, text: refused === 'needs_claude' && asked.kind === 'test' ? `Only ${namesOf('agentTests')} can test an attempt for now.${pickedAgent ? ` ${nameOf(pickedAgent)} can’t yet.` : ''}` : REFUSED[refused], machine: null, account: isHubKey(asked.pick?.source) ? asked.pick.source : null }
