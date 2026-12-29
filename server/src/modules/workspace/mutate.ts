@@ -62,9 +62,10 @@ function madeOverIn(m: Mutation): [string, (value: unknown) => boolean][] {
 }
 
 function withKeptStarts(m: Mutation, stored: Data | null): Mutation {
-  if (!isData(m.data) || !stored || (m.from && !isData(m.from)) || (m.fromLong && !isData(m.fromLong))) return m
+  if (!isData(m.data) || !stored) return m
+  const starts = { ...m, from: isData(m.from) ? m.from : {}, fromLong: isData(m.fromLong) ? m.fromLong : {} } as Mutation
   const data = { ...m.data }
-  for (const [field, madeOver] of madeOverIn(m)) {
+  for (const [field, madeOver] of madeOverIn(starts)) {
     if (SETTLED_BY_RULE.has(`${m.collection} ${field}`) || !(field in stored) || !(m.op === 'put' || field in data)) continue
     if (madeOver(data[field])) data[field] = stored[field]
   }

@@ -236,6 +236,15 @@ test('a run looks once for the records that name its new ids, and a refused chan
   assert.deepEqual(await asks(member, [change('put', 'teams', 'd', {}), change('put', 'projects', 'e', {})]), { count: 0, answers: ['forbidden', 'forbidden'] })
 })
 
+test('a start value that is no list of fields leaves the other one standing', async () => {
+  const { admin, member, stored, add } = await place()
+  for (const [id, more] of [['one', { from: 'odd', fromLong: { lead: fingerprint(admin.person) } }], ['two', { from: { lead: admin.person }, fromLong: 'odd' }]] as const) {
+    await add(['teams', id, team([member.person], 'open')])
+    const [answer] = await send(admin, [change('patch', 'teams', id, { access: 'invite', lead: admin.person }, more as unknown as Partial<Mutation>)])
+    assert.deepEqual([answer?.status, (await stored('teams', id))?.data], ['refused', team([member.person], 'open')])
+  }
+})
+
 test('a long text that says it is unchanged is judged and stored as the text that is stored', async () => {
   const { admin, account, stored, add } = await place()
   await add(['projects', 'one', { ...project(null, [account]), repository: 'new' }])
