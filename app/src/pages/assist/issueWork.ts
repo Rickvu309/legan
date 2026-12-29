@@ -10,15 +10,18 @@ type State = Pick<AppState, 'agentSessions' | 'pendingWork' | 'stoppedWork' | 'c
 
 const issueOf = (start: Start) => (start.input as { issueId?: string | null }).issueId
 const failed = (start: Start) => !!start.error || (!!start.unsent && !start.elsewhere)
+const underway = (start: Start) => !failed(start) && !start.stoppedAt
+const refusedTool = (start: Start) => failed(start) && !!(start.input as { tool?: object }).tool
 
-function startOn(state: State, issueId: string): [string, Start] | null {
-  return Object.entries(pendingStarts(state)).find(([id, start]) => issueOf(start) === issueId && !state.agentSessions.some(session => session.id === id)) ?? null
+type Fits = (start: Start) => boolean
+
+function startOn(state: State, issueId: string, fits: Fits = () => true): [string, Start] | null {
+  return Object.entries(pendingStarts(state)).find(([id, start]) => issueOf(start) === issueId && fits(start) && !state.agentSessions.some(session => session.id === id)) ?? null
 }
 
-export function heldStart(state: State, issueId: string): [string, Start] | null {
-  const found = startOn(state, issueId)
-  return found && (failed(found[1]) || found[1].stoppedAt) ? found : null
-}
+export const heldStart = (state: State, issueId: string, fits: Fits = () => true): [string, Start] | null => startOn(state, issueId, start => !underway(start) && fits(start))
+
+export const shownStart = (state: State, issueId: string): [string, Start] | null => startOn(state, issueId, underway) ?? startOn(state, issueId, refusedTool) ?? startOn(state, issueId)
 
 export function goingOn(state: State & Pick<AppState, 'pendingReplies'>, issueId: string): string[] {
   const sentElsewhere = keptReplies(state).filter(([, reply]) => elsewhereNow().has(reply.requestId)).map(([id]) => id)
@@ -26,8 +29,8 @@ export function goingOn(state: State & Pick<AppState, 'pendingReplies'>, issueId
     const run = latestRun(session)
     return session.issue === issueId && ((isLive(run) && run!.state !== 'stopping') || replyInFlight(session, state.pendingReplies?.[session.id]) || sentElsewhere.includes(session.id))
   })
-  const start = startOn(state, issueId)
-  return [...works.map(session => session.id), ...(start && !failed(start[1]) && !start[1].stoppedAt && !start[1].stopping ? [start[0]] : [])]
+  const start = startOn(state, issueId, start => underway(start) && !start.stopping)
+  return [...works.map(session => session.id), ...(start ? [start[0]] : [])]
 }
 
 type Ask = { message?: string | null | undefined; tool?: { id: string; template?: string } | null | undefined; files?: unknown[] | undefined; sources?: string[] | undefined; pick?: SourcePick | null | undefined }
@@ -39,7 +42,7 @@ export function sameWork(before: Ask, next: Ask): boolean {
 
 export function useIssueWork(issueId: string): { id: string | null; busy: boolean; refused: string | null } {
   const session = useStore(s => s.agentSessions.find(x => x.issue === issueId))
-  const startId = useStore(s => startOn(s, issueId)?.[0] ?? null)
+  const startId = useStore(s => shownStart(s, issueId)?.[0] ?? null)
   const start = useStore(s => (startId ? pendingOf(s, startId) : null))
   const reply = usePendingReply(session)
   const id = session?.id ?? startId
