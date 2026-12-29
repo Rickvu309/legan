@@ -330,10 +330,9 @@ export const grokUnnamed = why => ({ reason: 'account_unnamed', error: GROK_REFU
 const grokKeyHere = () => !!(process.env.XAI_API_KEY || process.env.GROK_CODE_XAI_API_KEY)
 const GROK_KEY = 'Legan uses Grok Build with a grok.com account, not with an API key yet'
 const GROK_UNCHECKED = { reason: 'account_unnamed', error: 'Legan couldn’t check whether Grok Build still uses the same account on this computer, so this work ended. Check the sign-in there, then try again.' }
-const GROK_RULED = { reason: 'account_unnamed', error: 'A company’s rules now apply to Grok Build with this account. Legan can’t follow them yet, so this work ended. Choose another agent, then start the work again.' }
-export const grokChanged = ({ mark, state }) => ({ unanswered: GROK_UNCHECKED, rules: GROK_RULED })[state] ?? (mark || state === 'team'
+export const grokChanged = ({ mark, state }) => state === 'unanswered' ? GROK_UNCHECKED : mark || state === 'team'
   ? { reason: 'account_changed', error: 'The Grok Build account on this computer changed while Legan worked, so this work ended. In Legan, open Router and choose the account you want, then start the work again.' }
-  : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' })
+  : { reason: 'account_unnamed', error: 'Grok Build no longer says which account it uses on this computer, so this work ended. Check the sign-in there, then try again.' }
 
 export function grokSignInProblem(sent, seen) {
   if (seen.state === 'out') return grokKeyHere() ? { reason: 'account_signed_out', error: `${GROK_KEY}, so this work did not start. To sign in, run this on that computer: ${ANYWHERE} account login grok` } : signedOut('grok')
