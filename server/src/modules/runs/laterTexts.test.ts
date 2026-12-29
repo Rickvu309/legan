@@ -107,7 +107,7 @@ async function begin(t: TestContext, { connected = true }: { connected?: boolean
   }
   const end = (run: RunSpec, event: object) => report(run, { type: 'started', sessionId: 'agent-files' }, event)
   const stored = async (id: string) => {
-    const { rows: [row] } = await s.platform.db.query<{ inputs: Record<string, unknown>[]; prompt: string; fresh_prompt: string | null; n: string; mode: string }>('select inputs, prompt, fresh_prompt, n, mode from runs_runs where id = $1', [id])
+    const { rows: [row] } = await s.platform.db.query<{ inputs: Record<string, unknown>[]; prompt: string; fresh_prompt: string | null; n: string; mode: string; rev: number }>('select inputs, prompt, fresh_prompt, n, mode, rev from runs_runs where id = $1', [id])
     assert.ok(row)
     return row
   }
@@ -174,13 +174,33 @@ test('a page that knows only waiting work can stop a request whose file is being
   const s = await begin(t)
   const lease = await s.file('lease.docx', 'held')
   const run = await s.send({ inputs: [lease] })
-  assert.equal((await s.record(s.accountId, 'agentRuns', run.id))?.['state'], 'queued')
+  assert.equal(run.queuedReason, READING)
+  const shown = await s.record(s.accountId, 'agentRuns', run.id)
+  assert.deepEqual([shown?.['state'], shown?.['queuedReason']], ['queued', READING])
   const stopped = await s.runs.stop(s.accountId, run.id)
   assert.deepEqual([stopped?.state, stopped?.queuedReason], ['stopped', null])
   s.release()
   assert.equal((await s.files.text(s.accountId, lease.fileId))?.status, 'ok')
   assert.deepEqual(await s.claim(s.token), [])
   assert.equal((await s.runs.get(s.accountId, run.id))?.state, 'stopped')
+})
+
+test('a request stopped while its file is being read stays stopped on a server that starts later and reads the file', { timeout: 30_000 }, async t => {
+  const s = await begin(t)
+  const lease = await s.file('lease.docx', 'held')
+  const run = await s.send({ inputs: [lease] })
+  await s.look()
+  assert.equal((await s.runs.get(s.accountId, run.id))?.queuedReason, READING)
+  assert.equal((await s.runs.stop(s.accountId, run.id))?.state, 'stopped')
+  const before = await s.stored(run.id)
+  const next = await restarted(s)
+  await s.look(s.token, next)
+  next.platform.clock.advance(61_000)
+  t.mock.method(next.platform.files, 'open', () => Readable.from([REPORT], { objectMode: false }))
+  assert.equal((await next.files.text(s.accountId, lease.fileId))?.status, 'ok')
+  for (let looks = 0; looks < 3; looks++) await s.look(s.token, next)
+  assert.equal((await next.runs.get(s.accountId, run.id))?.state, 'stopped')
+  assert.deepEqual(await s.stored(run.id), before)
 })
 
 test('a file whose first reading failed is named once, and Legan reads it again later', async t => {
@@ -414,6 +434,30 @@ for (const when of ['while its file is being read', 'after its file is read'] as
   assert.deepEqual(pathsOf(spec.inputs), LEASE)
 })
 
+test('a request that an older server queued while its file was being read goes out with the text copy, and keeps its other files', { timeout: 30_000 }, async t => {
+  const s = await begin(t)
+  const [plan, lease] = [await s.file('plan.docx'), await s.file('lease.docx', 'held')]
+  await s.project([plan])
+  const run = await s.send({ projectId: 'library', inputs: [lease] })
+  const rows = (await s.stored(run.id)).inputs
+  const older = rows.map(({ fileId, path, sha256, size, text }) => ({ path, size, ...(text !== undefined && { text }), fileId, sha256 }))
+  assert.deepEqual(older.map(file => Object.keys(file)), [['path', 'size', 'text', 'fileId', 'sha256'], ['path', 'size', 'text', 'fileId', 'sha256'], ['path', 'size', 'fileId', 'sha256']])
+  assert.deepEqual(older.map(({ path, text }) => [path, text]), [['inputs/lease.docx', 'waiting'], ['inputs/plan.docx', 'ok'], ['inputs/plan.docx.txt', undefined]])
+  await s.platform.db.query('update runs_runs set inputs = $2 where id = $1', [run.id, JSON.stringify(older)])
+  await s.project([])
+  const next = await restarted(s)
+  assert.equal((await next.runs.get(s.accountId, run.id))?.queuedReason, READING)
+  await s.look(s.token, next)
+  next.platform.clock.advance(61_000)
+  t.mock.method(next.platform.files, 'open', () => Readable.from([REPORT], { objectMode: false }))
+  assert.equal((await next.files.text(s.accountId, lease.fileId))?.status, 'ok')
+  await s.look(s.token, next)
+  const spec = await s.take(s.token, next)
+  assert.equal(spec.id, run.id)
+  assert.deepEqual(pathsOf(spec.inputs), [...LEASE, 'inputs/plan.docx', 'inputs/plan.docx.txt'])
+  assert.ok(!spec.prompt.includes('right now'))
+})
+
 test('five ready requests pass one whose file is being read, and it keeps its place before later ones', { timeout: 30_000 }, async t => {
   const s = await begin(t)
   const lease = await s.file('lease.docx', 'held')
@@ -627,17 +671,25 @@ test('a request sent long before a computer connects goes out with the texts tha
   assert.ok(!prompt.includes('right now'))
 })
 
-test('a file deleted while it is being read does not hold the request, and is not named as one to read later', { timeout: 30_000 }, async t => {
+test('a file deleted while it is being read does not hold the request, which is prepared once, and is not named as one to read later', { timeout: 30_000 }, async t => {
   const s = await begin(t)
   const lease = await s.file('lease.docx', 'held')
   const run = await s.send({ inputs: [lease] })
   await s.look()
   await s.files.remove(s.accountId, lease.fileId)
+  const { rev } = await s.stored(run.id)
   await s.look()
+  assert.equal((await s.stored(run.id)).rev, rev + 1)
   const spec = await s.take()
   assert.equal(spec.id, run.id)
   assert.ok(!spec.prompt.includes('right now'))
   assert.deepEqual((await s.runs.get(s.accountId, run.id))?.inputs, [{ ...lease }])
+  const taken = await s.stored(run.id)
+  for (let looks = 0; looks < 3; looks++) {
+    s.platform.clock.advance(LOOK_MS)
+    await s.poll(s.token, [run.id], [CLAUDE], { closes: true })
+  }
+  assert.deepEqual(await s.stored(run.id), taken)
 })
 
 test('the lines about a damaged file and a cut one stay when another file is read later', { timeout: 30_000 }, async t => {
