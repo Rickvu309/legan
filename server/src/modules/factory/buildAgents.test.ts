@@ -145,7 +145,7 @@ test('an account that is never lent takes no build of another computer, whicheve
   assert.equal((await s.build(pick)).status, 200)
   changesCodex(t, { lending: false })
   const id = await s.add()
-  const expected = { code: 'account_not_lent', message: 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account.' }
+  const expected = { code: 'account_not_lent', message: 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account. Build there, or choose another account.' }
   const { body: { refused } } = await s.post<SourceAnswer>('/runs/resolve', { kind: 'build', pick, repository: REPO, sessionId: sessionOfOrder(id) })
   assert.deepEqual([refused?.reason, refused?.text], [expected.code, expected.message])
   assert.deepEqual((await s.build(pick, id)).body.error, expected)
@@ -173,7 +173,7 @@ test('a work order that has to wait for another doesn’t join the line with an 
   changesCodex(t, { lending: false })
   const id = await s.add([await s.add()])
   const { body: { press } } = await s.pressAll([id], { pick })
-  assert.deepEqual([press.started, press.waiting, press.refused], [[], [], [{ order: id, reason: 'account_not_lent', text: 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account.' }]])
+  assert.deepEqual([press.started, press.waiting, press.refused], [[], [], [{ order: id, reason: 'account_not_lent', text: 'Legan can’t lend a Codex account yet, so only builds on Desk can use this account. Build there, or choose another account.' }]])
 })
 
 test('a work order in line keeps its place and says why when its agent can’t build any more', async t => {
