@@ -22,7 +22,7 @@ import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
-import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
+import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, unreadWithoutNames, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import { CLOSE_LATE, hasCaughtUp, isOpen, KEEP_LATE, LATE_OPEN, lateAnswer, worksInVain, type Late, type Newer } from './late.ts'
 import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } from './read.ts'
 import { linkRuns, type RunLink } from './runLinks.ts'
@@ -2384,7 +2384,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const missing = rewrite ? !!rewrite.row.note?.split('\n\n').includes(MISSING_MENTION) : !chat && missingMention(input, factory?.record ?? null, read, context.projectId, added?.opened)
     const shut = await records.closedDocuments(accountId, (input.tooLong ?? []).map(({ id: long }) => long))
     const tooLong = (input.tooLong ?? []).filter(({ id: long }) => !shut.has(long) && !read.some(record => record.id === long))
-    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
+    const unread = rewrite ? unreadWithoutNames(rewrite.row.note) : null
+    const note = [isFresh && FRESH_NOTE + (hadFiles ? FILES_NOTE : ''), ...news, missing && MISSING_MENTION, unread ?? notReadNote(tooLong.map(({ title }) => title))].filter(Boolean).join('\n\n') || null
     const { inputs, damaged, cutShort } = rewrite ? { inputs: input.inputs, damaged: [], cutShort: [] } : await withText(accountId, [...asked, ...context.projectFiles.filter(f => !given.has(f.path) && !leftOut.includes(f)).map(({ name: _name, ...file }) => file)], limit)
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
@@ -2417,6 +2418,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         inFolder: new Set(asked.flatMap(f => f.document ?? [])),
         leftOut: gathered.leftOut,
         tooLong,
+        unreadWithoutNames: !!unread,
         omitted,
         attached: input.sources,
         held: session ? (await runsRead(tx, accountId, input.sessionId, session)).map(run => run.prompt) : [],

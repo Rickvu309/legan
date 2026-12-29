@@ -19,6 +19,7 @@ export type PromptInput = {
   inFolder?: ReadonlySet<string>
   leftOut?: number
   omitted?: boolean
+  unreadWithoutNames?: boolean
   tooLong?: readonly { title: string; outside: boolean }[]
   attached: readonly string[]
   held: readonly string[]
@@ -155,6 +156,8 @@ function room(limit: number) {
   return { fit, keep, missing }
 }
 
+const UNREAD = 'Legan did not read every document for this work, because there was too much text. If your answer may depend on that, say so.'
+
 function contextParts({ issue, project, sources, inFolder, leftOut = 0, tooLong = [], attached, held, resuming, retry, outside, limit = Infinity }: PromptInput) {
   const piece = versioned(resuming ? held : [], outside)
   const item = (i: PromptIssue) => piece(i.id, `${i.id}: ${i.title}`, textLines(i.description))
@@ -262,6 +265,7 @@ export function buildPrompt(input: PromptInput): string {
     project,
     sources,
     input.omitted && OMITTED,
+    input.unreadWithoutNames && UNREAD,
     input.context && !(followUp && input.held.some(prompt => prompt.includes(input.context ?? ''))) && input.context,
     !input.resuming && earlierPart(input.earlier, input.groundless ?? 0),
     messagePart(input),

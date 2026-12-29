@@ -64,10 +64,17 @@ export function leftOutNote(names: readonly string[], issueId: string | null): s
   return `Legan did not use ${shown.join(', ')}${more ? ` and ${more} more` : ''} from this project, because ${theyCome} from someone else and this work can use the web. To use ${them}, attach ${them} to ${issueId ?? 'an issue'} and ask again.`
 }
 
+const UNREAD = 'Legan didn’t read every document for this work, because there was too much text.'
+const UNREAD_END = ', because there was too much text for this work.'
+
+export function unreadWithoutNames(note: string | null): string | null {
+  return note?.split('\n\n').some(line => line === UNREAD || (line.startsWith('Legan didn’t read “') && line.endsWith(UNREAD_END))) ? UNREAD : null
+}
+
 export function notReadNote(names: readonly string[]): string | null {
   if (!names.length) return null
   const more = names.length - NAMED
-  return `Legan didn’t read ${inWords([...names.slice(0, NAMED).map(name => `“${name}”`), ...(more > 0 ? [`${more} more`] : [])])}, because there was too much text for this work.`
+  return `Legan didn’t read ${inWords([...names.slice(0, NAMED).map(name => `“${name}”`), ...(more > 0 ? [`${more} more`] : [])])}${UNREAD_END}`
 }
 
 export const CHAT_NOTE = 'Legan did not use the web, because this chat includes a file or text from someone else.'

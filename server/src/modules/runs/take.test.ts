@@ -607,3 +607,61 @@ test('a change of web permission alone leaves the answer without an attachment n
   await s.finish(spec)
   assert.equal((await s.runs.get(s.accountId, run.id))?.text, 'Earlier reply')
 })
+
+const unread = [
+  { id: 'doc-a', title: 'Cost table', outside: false },
+  { id: 'doc-b', title: 'Forecast', outside: false },
+]
+
+for (const change of ['another source is deleted', 'an unread document is deleted', 'an unread document becomes private', 'the work is prepared twice', 'every document fit'] as const) test(`waiting work names no unread documents when ${change}`, async () => {
+  const s = await waiting()
+  await s.write('documents', 'doc-b', { title: 'Forecast' })
+  await s.write('documents', 'doc-c', { title: 'Agenda' })
+  await s.write('documents', 'doc-d', { title: 'Index' })
+  await s.send({ issueId: 'OPEN' })
+  await s.finish(await s.take())
+  const fits = change === 'every document fit'
+  const run = await s.send({ issueId: 'OPEN', sources: ['doc-c', 'doc-d'], tooLong: fits ? [] : unread, message: 'Continue' })
+  const before = await s.stored(run.id)
+  if (!fits) assert.match(before.note ?? '', /“Cost table” and “Forecast”/)
+  if (change === 'an unread document becomes private') await s.close()
+  else await s.write('documents', change === 'an unread document is deleted' ? 'doc-a' : 'doc-c')
+  assert.deepEqual(await s.pollNow(), [])
+  if (change === 'the work is prepared twice') {
+    const first = await s.stored(run.id)
+    s.platform.clock.advance(10_000)
+    await s.write('documents', 'doc-d')
+    assert.deepEqual(await s.pollNow(), [])
+    assert.ok((await s.stored(run.id)).rev > first.rev)
+  }
+  const after = await s.stored(run.id)
+  const prompt = 'Legan did not read every document for this work, because there was too much text. If your answer may depend on that, say so.'
+  const note = 'Legan didn’t read every document for this work, because there was too much text.'
+  for (const [text, sentence] of [[after.prompt, prompt], [after.fresh_prompt, prompt], [after.note, note]] as const) {
+    assert.ok(text)
+    assert.doesNotMatch(text, /Cost table|Forecast/)
+    assert.equal(text.split(sentence).length - 1, fits ? 0 : 1)
+  }
+})
+
+test('work on a document without an issue says what did not fit and keeps the web off for outside text', async () => {
+  const s = await waiting()
+  await s.write('documents', 'doc-page', { title: 'Page', outside: true })
+  const run = await s.send({ documentId: 'doc-page', tooLong: unread.slice(0, 1) })
+  const spec = await s.take()
+  assert.equal(spec.web, false)
+  assert.match(spec.prompt, /too much text for this work: “Cost table”/)
+  await s.finish(spec)
+  assert.match((await s.runs.get(s.accountId, run.id))?.text ?? '', /Legan didn’t read “Cost table”/)
+})
+
+test('a document added by hand can be changed and only the other document is named as unread', async () => {
+  const s = await waiting()
+  await s.write('documents', 'doc-b', { title: 'Forecast', issue: 'OPEN' })
+  const run = await s.send({ issueId: 'OPEN', sources: ['doc-b'], chosen: 'by the person in the app', addedByHand: ['doc-b'], tooLong: unread })
+  assert.deepEqual(run.chosen, ['doc-b'])
+  const spec = await s.take()
+  assert.match(spec.prompt, /too much text for this work: “Cost table”\./)
+  await s.finish(spec)
+  assert.match((await s.runs.get(s.accountId, run.id))?.text ?? '', /Legan didn’t read “Cost table”, because/)
+})

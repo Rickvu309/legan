@@ -8,6 +8,8 @@ import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunFile, StartInput } from './index.ts'
 import { cleanRuns, outsideRules } from './reach.ts'
+import { grokAccount, grokBench, WITH_GROK } from './testing/grok.ts'
+import { account, MARK } from './testing/router.ts'
 import { CLAUDE, setup, type Setup } from './testing/setup.ts'
 
 const CODEX = { id: 'codex', name: 'Codex', version: '1.0.0', model: null }
@@ -1085,4 +1087,26 @@ test('an answer beside a retained quote keeps its own marks when another source 
   assert.doesNotMatch(after.prompt, /Earlier figures/)
   assert.match(after.prompt, /> \*\*Schedule\*\*\n> Monday/)
   assert.match(after.prompt, marks)
+})
+
+for (const agent of ['claude', 'codex', 'grok'] as const) test(`the answer from ${agent} names the unread document only in the chat`, async () => {
+  const s = await grokBench()
+  const desk = await s.pair(s.person.accountId)
+  const poll = async () => (await s.poll(desk, [account('claude', MARK), account('codex', null), grokAccount()], [], WITH_GROK)).flatMap(command => command.type === 'run' ? [command.run] : [])
+  await poll()
+  const doc = { id: 'doc-long', title: 'Appendix', outside: false }
+  await s.records.mutate<string>(s.person.accountId, 'browser', [{ mutationId: 'appendix', op: 'put', collection: 'documents', id: doc.id, data: { title: doc.title } }])
+  const work = { sessionId: 'ses-read', pick: { agent, chosen: true as const } }
+  const first = await s.start({ ...work, tooLong: [doc] })
+  const [spec] = await poll()
+  assert.ok(spec)
+  assert.equal(spec.agent, agent)
+  assert.match(spec.prompt, /too much text for this work: “Appendix”/)
+  assert.equal((await s.report(desk.token, first.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'Done.', files: [] }])).status, 200)
+  assert.match((await s.run(first.id)).text ?? '', /Done\.\n\nLegan didn’t read “Appendix”/)
+  await s.start({ ...work, message: 'Continue' })
+  const [next] = await poll()
+  assert.ok(next)
+  assert.match(next.prompt, /Done\./)
+  assert.doesNotMatch(next.prompt, /Appendix|Legan didn’t read/)
 })
