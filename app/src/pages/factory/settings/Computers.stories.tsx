@@ -9,6 +9,7 @@ import { access } from '../api.ts'
 import { data } from '../demo.ts'
 import { smallProject } from '../home/storyRecords.ts'
 import { attempt, evidence, PASSED, showReview } from '../review/fixtures.ts'
+import { LOOK_MS } from '../target/look.ts'
 import { standIn } from '../target/standIn.ts'
 
 const meta = { title: 'Pages/Factory computers', id: 'pages-factory-computers', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -293,18 +294,30 @@ export const ReadyNoAnswer: Story = {
   },
 }
 
+const staysSilent = () => {
+  const undo = onLook(() => {})()
+  const wait = window.setTimeout
+  window.setTimeout = ((run: TimerHandler, ms?: number, ...rest: unknown[]) => wait(run, ms === LOOK_MS ? 300 : ms, ...rest)) as typeof window.setTimeout
+  return () => {
+    window.setTimeout = wait
+    undo()
+  }
+}
+
 export const ReadyNeverLooked: Story = {
   ...page(LIST, {
     setup: fleet([studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: null })], [account('mach_studio', { checkedAt: ago(6) })]),
-    beforeEach: onLook(() => { throw new Error('No answer') }),
+    beforeEach: staysSilent,
   }),
-  name: 'Ready to build: a computer that doesn’t answer and has no last look leaves no time',
+  name: 'Build setup: a computer that stays silent names the time of its last look, and no time without one',
   play: async ({ canvasElement }) => {
     await userEvent.click(await ready(canvasElement).findByRole('button', { name: 'Set checks, Checks' }))
     const how = within(await screen.findByRole('dialog', { name: 'Set checks' }))
     await userEvent.click(how.getByRole('button', { name: 'Check again' }))
     await waitFor(() => expect(how.getByRole('status').textContent).toBe('Studio Mac didn’t answer.'))
     await waitFor(() => expect(how.getByRole('button', { name: 'Check again' })).toBeEnabled())
+    update({ computers: [studio({ repos: [repo(PORTAL, { checks: [] })], lookedAt: ago(6) })] })
+    await waitFor(() => expect(how.getByRole('status').textContent).toBe('Studio Mac didn’t answer. Checked 6 minutes ago.'))
   },
 }
 

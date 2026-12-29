@@ -1,7 +1,7 @@
 import { refusalOf } from '../kit/refusal.ts'
 import { explain } from './target.ts'
 
-const LOOK_MS = 15_000
+export const LOOK_MS = 15_000
 const ASK_AGAIN_MS = 5_000
 
 export type LookFailure = 'silent' | { problem: string }
