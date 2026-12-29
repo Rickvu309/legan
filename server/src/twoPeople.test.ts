@@ -229,11 +229,11 @@ async function upload(who: Person, name: string, words: string): Promise<string>
 
 const holding = (file: string) => ({ body: [{ id: 'b1', type: 'picture', file, alt: '', width: 20, height: 20 }] })
 
-test('E1 a file that is on nothing yet is read by who sent it', async t => {
+test('E1 a file that is on nothing yet is read by who sent it', async () => {
   const id = await upload(member, 'alone.txt', 'Alone')
   assert.equal((await member.ask('GET', bytes(id))).text, 'Alone')
   assert.deepEqual(await whoIsTold([stranger], id, [bytes, text]), [])
-  await waitsFor(t, '5a', async () => assert.deepEqual(await whoIsTold([owner, admin, colleague, guest], id, [bytes, text]), []))
+  assert.deepEqual(await whoIsTold([owner, admin, colleague, guest], id, [bytes, text]), [])
 })
 
 test('E2 a file on two documents is read by who reads one of them, and by nobody when both are deleted', async t => {
@@ -252,7 +252,7 @@ test('E2 a file on two documents is read by who reads one of them, and by nobody
   await waitsFor(t, '5a', async () => assert.deepEqual([both, none], [[member.name, colleague.name], []]))
 })
 
-test('E3 a file on a document is read by who may read the document', async t => {
+test('E3 a file on a document is read by who may read the document', async () => {
   const id = await upload(member, 'Orford.txt', 'Northwold')
   await member.put('documents', 'with-file', { owner: member.accountId, title: 'With a file', ...holding(id), visibility: 'Restricted', access: listed })
   for (const who of [member, colleague]) {
@@ -262,7 +262,7 @@ test('E3 a file on a document is read by who may read the document', async t => 
     assert.match((await who.ask('GET', text(id))).text, /Northwold/)
   }
   assert.deepEqual(await whoIsTold([stranger], id, [bytes, text]), [])
-  await waitsFor(t, '5a', async () => assert.deepEqual(await whoIsTold([owner, admin, guest], id, [bytes, text]), []))
+  assert.deepEqual(await whoIsTold([owner, admin, guest], id, [bytes, text]), [])
 })
 
 test('F8 the computer of the owner and its agent account are in the records of the owner alone', async () => {

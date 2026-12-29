@@ -8,12 +8,13 @@ import { runInNewContext } from 'node:vm'
 import { newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { EXTRACT_LIMITS } from './extract.ts'
 import { files, type FilesHandle } from './index.ts'
 import { PDF_LIMITS } from './pdf.ts'
 import { STORE_LIMITS, WAITING_EVERY_MS } from './store.ts'
 
-const { platform } = await testApp([identity, files])
+const { platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
 
 type Store = Pick<typeof platform.files, 'open'>

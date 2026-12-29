@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto'
 import { after, test } from 'node:test'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { files } from './index.ts'
 import { fileStore } from './store.ts'
 
-const { app, platform } = await testApp([identity, files])
+const { app, platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
 const { db } = platform
 

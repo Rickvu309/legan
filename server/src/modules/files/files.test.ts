@@ -10,10 +10,11 @@ import { detect } from './text.ts'
 import { HttpError, newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { eraseAccount, testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { files, type FilesHandle, type PutInput, type TextLine } from './index.ts'
 import { toRef } from './store.ts'
 
-const { platform } = await testApp([identity, files])
+const { platform } = await testApp([identity, workspace, files])
 after(() => platform.close())
 const startFiles = (): FilesHandle => {
   const identityHandle = identity.start(platform, () => {

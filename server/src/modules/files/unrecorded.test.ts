@@ -6,12 +6,13 @@ import { after, test, type TestContext } from 'node:test'
 import { diskFileStore, newId, type AccountId, type FileId } from '../../platform/index.ts'
 import { testApp } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
 import { files, type FilesHandle } from './index.ts'
 import { PARTIAL_IDLE_MS } from './partials.ts'
 import { countUnrecorded } from './unrecorded.ts'
 
 const { syncBuiltinESMExports } = process.getBuiltinModule('node:module')
-const { platform } = await testApp([identity, files])
+const { platform } = await testApp([identity, workspace, files])
 const folders: string[] = []
 after(async () => {
   await platform.close()

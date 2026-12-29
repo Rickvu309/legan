@@ -3,7 +3,7 @@ import { z } from 'zod'
 const id = z.string().min(1).refine(value => value.trim() === value && !value.includes('\0') && value.isWellFormed())
 const scope = { workspace: id, person: id, file: id }
 const membership = z.strictObject({ workspace: id, person: id, role: z.enum(['Owner', 'Admin', 'Member', 'Guest']) })
-const place = { kind: z.enum(['document', 'issue', 'project', 'chat', 'run', 'mail']), id }
+const place = { kind: z.enum(['document', 'issue', 'project', 'feedback', 'testResult', 'chat', 'run', 'mail']), id }
 const state = z.enum(['readable', 'denied', 'deleted'])
 const current = { kind: z.enum(['document', 'file']), id }
 const history = { kind: z.literal('version'), id, version: z.number().int().positive() }
@@ -14,7 +14,8 @@ const stored = z.strictObject({
   id,
   source: z.enum(['upload', 'channel', 'run', 'export']),
   binding: z.discriminatedUnion('kind', [
-    z.strictObject({ kind: z.literal('legacy'), everHeld: z.boolean() }),
+    z.strictObject({ kind: z.literal('legacy') }),
+    z.strictObject({ kind: z.literal('held') }),
     z.strictObject({ kind: z.literal('upload'), uploader: id, everHeld: z.boolean() }),
     z.strictObject({ kind: z.literal('channel'), attributed: z.boolean() }),
     z.strictObject({ kind: z.literal('result'), verifiedAtRequest: z.boolean(), verifiedAtTake: z.boolean() }),
@@ -49,10 +50,12 @@ function allowed(reader: CurrentMembership, file: StoredFile, checked: VerifiedA
   if (!matches(reader, file, checked)) return false
   const seen = new Set<string>()
   let held = false
+  let isHeldByLiving = false
   for (const holder of checked.holders) {
     const key = holder.kind + ':' + holder.id
     if (seen.has(key)) return false
     seen.add(key)
+    if (holder.state !== 'deleted') isHeldByLiving = true
     if (exclude?.kind === holder.kind && exclude.id === holder.id) continue
     if (holder.state === 'readable') held = true
   }
@@ -60,7 +63,9 @@ function allowed(reader: CurrentMembership, file: StoredFile, checked: VerifiedA
   if (binding.kind !== 'copy' && checked.original !== null) return false
   switch (binding.kind) {
     case 'legacy':
-      return reader.role === 'Owner' && (binding.everHeld ? held : !seen.size)
+      return held || (reader.role === 'Owner' && !isHeldByLiving)
+    case 'held':
+      return source !== 'upload' && held
     case 'upload':
       return source === 'upload' && (binding.everHeld ? held : !seen.size && binding.uploader === reader.person)
     case 'channel':
@@ -98,7 +103,7 @@ function listedUpload(reader: CurrentMembership, file: StoredFile, requested: Re
   if (file.source !== 'upload' || proof.state !== 'readable' || !matches(reader, file, proof)) return false
   if (proof.document !== requested.document || proof.version !== requested.version) return false
   const binding = file.binding
-  if (binding.kind === 'legacy') return binding.everHeld && proof.listing === 'serverListed'
+  if (binding.kind === 'legacy') return proof.listing === 'serverListed'
   return binding.kind === 'upload' && binding.everHeld && proof.listing === 'checkedAtSave'
 }
 

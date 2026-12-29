@@ -53,20 +53,30 @@ test('membership and evidence belong to the same person, workspace and file', ()
   }
 })
 
-test('a legacy file follows the workspace owner and its holders', () => {
-  const legacy = { ...upload, binding: { kind: 'legacy', everHeld: true } } as const
+test('a file from before opens for whoever reads a living holder, and belongs to the workspace owner while it has none', () => {
+  const legacy = { ...upload, binding: { kind: 'legacy' } } as const
+  const deleted = { ...issue, state: 'deleted' } as const
   for (const role of ['Owner', 'Admin', 'Member', 'Guest'] as const) {
-    assert.equal(fileAccess({ ...reader, role }, legacy, checked), role === 'Owner')
+    const who = { ...reader, role }
+    assert.equal(fileAccess(who, legacy, checked), true)
+    assert.equal(fileAccess(who, legacy, { ...checked, holders: [closed, readable] }), true)
+    assert.equal(fileAccess(who, legacy, { ...checked, holders: [closed] }), false)
+    assert.equal(fileAccess(who, legacy, { ...checked, holders: [closed, deleted] }), false)
+    for (const holders of [[], [deleted]]) assert.equal(fileAccess(who, legacy, { ...checked, holders }), role === 'Owner')
+    assert.equal(mayAttachFile(who, legacy, none, destination), role === 'Owner')
+    assert.equal(mayAttachFile(who, legacy, { ...checked, holders: [closed] }, destination), false)
   }
-  const owner = { ...reader, role: 'Owner' } as const
-  const draft = { ...legacy, binding: { kind: 'legacy', everHeld: false } } as const
-  assert.equal(fileAccess(owner, draft, none), true)
-  assert.equal(fileAccess(owner, draft, checked), false)
-  assert.equal(fileAccess(owner, legacy, none), false)
-  assert.equal(fileAccess(owner, legacy, { ...checked, holders: [{ ...issue, state: 'deleted' }] }), false)
-  assert.equal(fileAccess(owner, legacy, { ...checked, holders: [closed] }), false)
-  assert.equal(mayAttachFile(owner, legacy, none, destination), false)
-  assert.equal(fileAccess(owner, upload, none), false)
+  assert.equal(fileAccess({ ...reader, role: 'Owner' }, upload, none), false)
+})
+
+test('a file that Legan made opens through what holds it', () => {
+  const made = { ...upload, source: 'run', binding: { kind: 'held' } } as const
+  for (const role of ['Owner', 'Member'] as const) {
+    assert.equal(fileAccess({ ...reader, role }, made, checked), true)
+    assert.equal(fileAccess({ ...reader, role }, made, none), false)
+    assert.equal(fileAccess({ ...reader, role }, made, { ...checked, holders: [closed] }), false)
+    assert.equal(fileAccess({ ...reader, role }, { ...made, source: 'upload' }, checked), false)
+  }
 })
 
 test('finished results rely on their own holders after both source checks', () => {
@@ -132,7 +142,7 @@ test('channel files require verified attribution and a current holder', () => {
 })
 
 test('file decisions require complete and consistent server facts', () => {
-  for (const binding of [null, undefined, {}, { kind: 'legacy' }, { kind: 'upload', uploader: '' }, { kind: 'unknown' }, { kind: 'run', sources: [document] }, { kind: 'legacy', uploader: 'p' }]) {
+  for (const binding of [null, undefined, {}, { kind: 'legacy', everHeld: true }, { kind: 'held' }, { kind: 'upload', uploader: '' }, { kind: 'unknown' }, { kind: 'run', sources: [document] }, { kind: 'legacy', uploader: 'p' }]) {
     assert.equal(fileAccess({ ...reader, role: 'Owner' }, malformed({ ...self, binding }), checked), false)
   }
   const other = { ...readable, state: 'denied' } as const
@@ -187,7 +197,7 @@ test('history keeps the original file provenance', () => {
 const requestedVersion = { document: 'd', version: 3 }
 const listed = { ...scoped, ...requestedVersion, state: 'readable', listing: 'checkedAtSave' } as const
 const prior = { ...listed, listing: 'serverListed' } as const
-const legacyPicture = { ...upload, binding: { kind: 'legacy', everHeld: true } } as const
+const legacyPicture = { ...upload, binding: { kind: 'legacy' } } as const
 const restore = { ...destination, version: 3, operation: 'restoreWholeVersion' } as const
 
 test('a version shows the pictures it listed when it was saved', () => {

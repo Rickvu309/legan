@@ -5,6 +5,7 @@ dependencies:
   - server/src/platform/ownProcess
   - server/src/platform/turns
   - server/src/modules/identity
+  - server/src/modules/workspace
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 10

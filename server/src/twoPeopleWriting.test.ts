@@ -165,8 +165,8 @@ test('D6 a file sent under the key of another person’s file is a file of its o
   assert.notEqual(own.id, theirs.id)
   assert.equal(own.name, 'Other.txt')
   assert.deepEqual(await send(colleague, 'Other'), own)
-  const { rows } = await place.platform.db.query<{ id: string; uploader: string }>('select id, uploader from files_files where id = any($1)', [[theirs.id, own.id]])
-  assert.deepEqual(new Map(rows.map(row => [row.id, row.uploader])), new Map([[theirs.id, member.accountId], [own.id, colleague.accountId]]))
+  const statuses = async (who: Person) => Promise.all([theirs.id, own.id].map(async id => (await who.ask('GET', { path: `/files/${id}` })).status))
+  assert.deepEqual([await statuses(member), await statuses(colleague)], [[200, 404], [404, 200]])
 })
 
 test('D12 a write is answered without the record of a closed document', async t => {

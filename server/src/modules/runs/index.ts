@@ -11,6 +11,7 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
 import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
+import { runsHolding } from './fileHolders.ts'
 import { filesBehind, runReader } from './reader.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
@@ -301,6 +302,7 @@ export const runs: Module<RunsHandle> = {
     const computers = use(machines)
     const records = use(workspace)
     const stored = use(files)
+    stored.heldBy(runsHolding)
     records.policy('settings', { owner: 'runs', reads: 'owner' })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []

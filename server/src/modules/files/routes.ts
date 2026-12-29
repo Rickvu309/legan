@@ -3,7 +3,7 @@ import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context, Hono } from 'hono'
-import { HttpError, parseId, takesUpTo, type AccountId, type Env } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { MAX_FILE_BYTES, STORE_LIMITS, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
 import { asciiName } from './text.ts'
@@ -86,21 +86,24 @@ export function fileRoutes(
   app: Hono<Env>,
   store: FileFunctions,
   people: Readers,
+  opens: (reader: Reader, file: FileId) => Promise<boolean>,
 ): void {
   app.post('/files', takesUpTo(MAX_FILE_BYTES + MULTIPART_OVERHEAD, TOO_LARGE, 'file_too_large'), async c => {
     const reader = await people.requireReader(c)
     return c.json(await receive(c, reader, store), 201)
   })
 
-  readingRoutes(app, store, c => people.requireAccount(c), '/files/:id')
+  readingRoutes(app, store, '/files/:id', async (c, file) => {
+    const reader = await people.requireReader(c)
+    return file && await opens(reader, file) ? reader.workspace : null
+  })
 }
 
-export function readingRoutes(app: Hono<Env>, store: FileFunctions, requireAccount: (c: Context<Env>) => Promise<AccountId>, path: string, allows?: (account: AccountId, entry: string, file: string) => Promise<boolean>) {
+export function readingRoutes(app: Hono<Env>, store: FileFunctions, path: string, holderOf: (c: Context<Env>, file: FileId | null) => Promise<AccountId | null>) {
   const file = async (c: Context<Env>) => {
-    const accountId = await requireAccount(c)
     const id = parseId('file', c.req.param('id'))
-    const entry = c.req.param('entry')
-    if (!id || (allows && (!entry || !(await allows(accountId, entry, id))))) throw notFound()
+    const accountId = await holderOf(c, id)
+    if (!id || !accountId) throw notFound()
     return { accountId, id }
   }
   app.get(path, async c => {
