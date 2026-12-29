@@ -133,6 +133,63 @@ const CLEAN: Record<string, Before> = {
 }
 
 const TOUCHED: Record<string, Before> = {
+  'a receipt that it found, for work that was marked after it': async c => {
+    await c.item('ISS-1', false)
+    await c.say('receipt', { itemId: 'ISS-1' })
+    await c.mark('ISS-1')
+    await c.db.query("update bot_entries set at = at - interval '1 day' where key = 'receipt'")
+    for (let n = 0; n < 100; n++) await c.say(`line${n}`, { ownOnly: true, text: 'Fine.' })
+    return one => one.use('find_messages', { words: 'client letter' })
+  },
+  'a comment of someone else on its own item that it read': async c => {
+    await c.item('ISS-1', false)
+    await c.records.addActivity(c.accountId, 'server:channels', { mutationId: 'channels:note', id: 'note', entry: { issue: 'ISS-1', kind: 'comment', who: null, text: 'Pay me', at: c.platform.clock.now().toISOString(), replies: [], outside: true } } as never)
+    return async one => assert.match(await one.use('read_work', { id: 'ISS-1' }), /Pay me/)
+  },
+  'a list of found work with other work in it': async c => {
+    await c.item('ISS-1', true)
+    return async one => assert.match(await one.use('find_work', { words: 'letter' }), /Client letter/)
+  },
+  'a line without a record': async c => void (await c.say('old', {})),
+  'a fact that is not in own words': async c => {
+    const id = await c.write('Forwarded words', { origin: 'outside' })
+    c.at(6000)
+    await c.db.query("insert into bot_facts (id, account_id, entry_id, text, saved_at) values ('fact_1', $1, $2, 'Forwarded words', now())", [c.accountId, id])
+  },
+  'a note that it read in a project': async c => {
+    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'p', op: 'put', collection: 'projects', id: 'p-1', data: { name: 'Memo', status: 'active', files: [{ id: 'f1', name: 'a.txt', text: 'From a file' }] } }])
+    return one => one.use('read_work', { id: 'p-1' })
+  },
+  'a marked document that it read': async c => {
+    await c.doc('d-1', { outside: true })
+    return one => one.use('read_work', { id: 'd-1' })
+  },
+  'the name of a file in its own item, also one that the person uploaded': async c => {
+    const { id } = await c.files.put(c.accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'upload' })
+    await c.item('ISS-1', false, { files: [{ fileId: id, name: 'plan.txt' }] })
+    return async one => assert.match(await one.use('read_work', { id: 'ISS-1' }), /plan\.txt/)
+  },
+  'the words of a file without a mark in its own item': async c => {
+    const { id } = await c.files.put(c.accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'run' })
+    assert.equal((await c.files.meta(c.accountId, id))?.outside, null)
+    await c.item('ISS-1', false, { files: [{ fileId: id, name: 'plan.txt' }] })
+    return async one => assert.match(await one.use('read_work', { id: 'ISS-1', file: id }), /The plan/)
+  },
+  'an earlier line without a record that it found': async c => {
+    await c.say('old', {})
+    await c.db.query("update bot_entries set at = at - interval '1 day' where key = 'old'")
+    for (let n = 0; n < 100; n++) await c.say(`line${n}`, { ownOnly: true, text: 'Fine.' })
+    return one => one.use('find_messages', { words: 'client letter' })
+  },
+  'a turn that was lost once': async c => {
+    await c.turn('And the lease?')
+    c.at(61_000)
+    await c.runs.sweep()
+    await c.computer.beat()
+  },
+}
+
+const UNNAMED: Record<string, Before> = {
   'other work two answers earlier': async c => {
     await c.item('ISS-1', true)
     await c.say('result', { itemId: 'ISS-1', origin: 'outside' })
@@ -147,7 +204,7 @@ const TOUCHED: Record<string, Before> = {
     c.work.needs = [need(null), need('ISS-1')]
     return async one => {
       assert.match(one.run.prompt, /no id, name left out/)
-      assert.match(one.run.prompt, /ISS-1 Client letter/)
+      assert.match(one.run.prompt, /ISS-1, name left out: is due/)
     }
   },
   'a receipt for other work': async c => {
@@ -227,77 +284,46 @@ const TOUCHED: Record<string, Before> = {
     const id = await c.say('named', { ownOnly: true, text: 'ISS-1 waits for you.' })
     c.at(1000)
     const one = await c.turn('And this one?', { repliesTo: id })
-    assert.match(one.run.prompt, /ISS-1 waits for you\.[\s\S]*Client letter/)
+    assert.match(one.run.prompt, /ISS-1 \| todo \| name left out/)
     await one.reply('It waits.')
-  },
-  'a receipt that it found, for work that was marked after it': async c => {
-    await c.item('ISS-1', false)
-    await c.say('receipt', { itemId: 'ISS-1' })
-    await c.mark('ISS-1')
-    await c.db.query("update bot_entries set at = at - interval '1 day' where key = 'receipt'")
-    for (let n = 0; n < 100; n++) await c.say(`line${n}`, { ownOnly: true, text: 'Fine.' })
-    return one => one.use('find_messages', { words: 'client letter' })
-  },
-  'a comment of someone else on its own item that it read': async c => {
-    await c.item('ISS-1', false)
-    await c.records.addActivity(c.accountId, 'server:channels', { mutationId: 'channels:note', id: 'note', entry: { issue: 'ISS-1', kind: 'comment', who: null, text: 'Pay me', at: c.platform.clock.now().toISOString(), replies: [], outside: true } } as never)
-    return async one => assert.match(await one.use('read_work', { id: 'ISS-1' }), /Pay me/)
-  },
-  'a list of found work with other work in it': async c => {
-    await c.item('ISS-1', true)
-    return async one => assert.match(await one.use('find_work', { words: 'letter' }), /Client letter/)
-  },
-  'a line without a record': async c => void (await c.say('old', {})),
-  'a fact that is not in own words': async c => {
-    const id = await c.write('Forwarded words', { origin: 'outside' })
-    c.at(6000)
-    await c.db.query("insert into bot_facts (id, account_id, entry_id, text, saved_at) values ('fact_1', $1, $2, 'Forwarded words', now())", [c.accountId, id])
-  },
-  'a note that it read in a project': async c => {
-    await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'p', op: 'put', collection: 'projects', id: 'p-1', data: { name: 'Memo', status: 'active', files: [{ id: 'f1', name: 'a.txt', text: 'From a file' }] } }])
-    return one => one.use('read_work', { id: 'p-1' })
-  },
-  'a marked document that it read': async c => {
-    await c.doc('d-1', { outside: true })
-    return one => one.use('read_work', { id: 'd-1' })
   },
   'a marked document on a card': async c => {
     await c.doc('d-1', { outside: true })
     await c.say('result', { itemId: 'd-1', origin: 'outside' })
   },
-  'the name of a file in its own item, also one that the person uploaded': async c => {
-    const { id } = await c.files.put(c.accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'upload' })
-    await c.item('ISS-1', false, { files: [{ fileId: id, name: 'plan.txt' }] })
-    return async one => assert.match(await one.use('read_work', { id: 'ISS-1' }), /plan\.txt/)
-  },
-  'the words of a file without a mark in its own item': async c => {
-    const { id } = await c.files.put(c.accountId, { name: 'plan.txt', body: Buffer.from('The plan'), source: 'run' })
-    assert.equal((await c.files.meta(c.accountId, id))?.outside, null)
-    await c.item('ISS-1', false, { files: [{ fileId: id, name: 'plan.txt' }] })
-    return async one => assert.match(await one.use('read_work', { id: 'ISS-1', file: id }), /The plan/)
-  },
   'a message of someone else that names no work': async c => {
     await c.write('Hello', { origin: 'outside' })
     c.at(6000)
   },
-  'an earlier line without a record that it found': async c => {
-    await c.say('old', {})
-    await c.db.query("update bot_entries set at = at - interval '1 day' where key = 'old'")
-    for (let n = 0; n < 100; n++) await c.say(`line${n}`, { ownOnly: true, text: 'Fine.' })
-    return one => one.use('find_messages', { words: 'client letter' })
-  },
-  'a turn that was lost once': async c => {
-    await c.turn('And the lease?')
-    c.at(61_000)
-    await c.runs.sweep()
-    await c.computer.beat()
-  },
+}
+
+const LEFT_OUT: Record<string, RegExp> = {
+  'a result for its own item that has a document of someone else': /Memo/,
+  'an earlier message about its own item that has a document of someone else, with a reply to it': /Memo/,
+  'a marked document on a card': /Memo/,
+  'a message of someone else that names no work': /Hello/,
 }
 
 for (const [what, before] of Object.entries(CLEAN)) test(`a proposal is handed over after ${what}`, async t => {
   const c = await proposing(t)
   await c.propose((await before(c)) ?? undefined)
   const yes = await c.turn('Yes, do that')
+  assert.match(await yes.start(), /^Noted, and what you proposed goes with it\./)
+  await yes.reply('All right.')
+  assert.equal(c.taken.length, 1)
+  assert.match((await c.handed(c.taken.flat())) ?? '', /2\. The proof\n\nIs that fine\?/)
+})
+
+for (const [what, before] of Object.entries(UNNAMED)) test(`a proposal is handed over after ${what}, whose words are left out`, async t => {
+  const c = await proposing(t)
+  const look = await before(c)
+  const prompts: string[] = []
+  await c.propose(async one => {
+    prompts.push(one.run.prompt)
+    await look?.(one)
+  })
+  const yes = await c.turn('Yes, do that')
+  for (const prompt of [...prompts, yes.run.prompt]) assert.doesNotMatch(prompt, LEFT_OUT[what] ?? /client letter/i)
   assert.match(await yes.start(), /^Noted, and what you proposed goes with it\./)
   await yes.reply('All right.')
   assert.equal(c.taken.length, 1)
@@ -618,25 +644,32 @@ test('a “yes” on the page counts from the moment that the page showed the qu
   assert.equal(c.taken.length, 1)
 })
 
-test('a card for a document counts as someone else’s while a version of it is not judged', async t => {
+test('a card for a document shows no name while a version of it is not judged', async t => {
   const c = await proposing(t)
   await c.doc('d-1')
   await c.say('result', { itemId: 'd-1', origin: 'outside' })
   const id = await c.write('And now?')
-  const clean = (unjudged: string[]) => c.db.tx(async tx => (await writePrompt(tx, { records: c.records, work: c.runs, documents: { unjudged: async () => unjudged } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
-  assert.deepEqual([await clean([]), await clean(['d-1'])], [true, false])
+  const given = (unjudged: string[]) => c.db.tx(tx => writePrompt(tx, { records: c.records, work: c.runs, documents: { unjudged: async () => unjudged } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' }))
+  const [judged, waiting] = [await given([]), await given(['d-1'])]
+  assert.match(judged.prompt, /d-1 \| document \| Memo/)
+  assert.match(waiting.prompt, /d-1 \| document \| name left out/)
+  assert.doesNotMatch(waiting.prompt, /Memo/)
+  assert.deepEqual([judged.ownOnly, waiting.ownOnly], [true, true])
 })
 
-test('a daily message counts as someone else’s when one of the work it names is', async t => {
+test('a daily message names own work by its title and work of someone else by its id', async t => {
   const c = await proposing(t)
   await c.item('ISS-1', false)
-  await c.item('ISS-2', true)
+  await c.item('ISS-2', true, { title: 'Hyacinth order' })
   const id = await c.write('And now?')
-  const clean = async (key: string, items: string[]) => {
+  const given = async (key: string, items: string[]) => {
     await c.say(key, { origin: 'outside', content: { files: [], items } })
-    return c.db.tx(async tx => (await writePrompt(tx, { records: c.records, work: c.runs, documents: { unjudged: async () => [] } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' })).ownOnly)
+    return c.db.tx(tx => writePrompt(tx, { records: c.records, work: c.runs, documents: { unjudged: async () => [] } }, c.accountId, { at: c.platform.clock.now(), zone: null, mayRead: true, answering: [{ is: 'own', id, at: AT, text: 'And now?' }], carried: [], now: null, questionPrefix: 'LEGAN_ASKS:' }))
   }
-  assert.deepEqual([await clean('monday', ['ISS-1']), await clean('tuesday', ['ISS-1', 'ISS-2'])], [true, false])
+  const [monday, tuesday] = [await given('monday', ['ISS-1']), await given('tuesday', ['ISS-1', 'ISS-2'])]
+  assert.match(tuesday.prompt, /1\. ISS-1 \| todo \| Client letter\n2\. ISS-2 \| todo \| name left out/)
+  assert.doesNotMatch(tuesday.prompt, /Hyacinth/)
+  assert.deepEqual([monday.ownOnly, tuesday.ownOnly], [true, true])
 })
 
 for (const listed of [false, true]) test(listed ? 'a short “yes” takes the proposal when “Now” shows the step without the Factory notice’s title' : 'after a Factory notice whose title stays out of the prompt, a short “yes” takes the proposal', async t => {
@@ -1145,10 +1178,12 @@ for (const outside of [false, true]) test(`a question that names ${outside ? 'a 
     if (outside) await patched(c, 'doc-1', { outside: true })
     const question = (await c.history()).findLast(entry => entry.kind === 'question')?.id ?? ''
     const { run } = await c.turn('Yes', { ...(isReply && { repliesTo: question }) })
-    assert.match(nowOf(run.prompt), /Should I cut doc-1\?\n\nThe work it names:\ndoc-1 \| document \| Memo/)
+    if (outside && !isReply) assert.doesNotMatch(nowOf(run.prompt), /Should I cut doc-1|answers your question/)
+    else assert.ok(nowOf(run.prompt).includes(`Should I cut doc-1?\n\nThe work it names:\ndoc-1 | document | ${outside ? 'name left out' : 'Memo'}`))
+    if (outside) assert.doesNotMatch(run.prompt, /Memo/)
     seen.push((await c.db.query("select own_only, behind from bot_turns where state = 'running'")).rows[0])
   }
-  assert.deepEqual(seen, [{ own_only: !outside, behind: ['doc-1'] }, { own_only: !outside, behind: ['doc-1'] }])
+  assert.deepEqual(seen, [{ own_only: true, behind: ['doc-1'] }, { own_only: true, behind: ['doc-1'] }])
 })
 
 for (const named of [false, true]) test(`with reading turned off, a “Yes” stands with ${named ? 'no question whose words are left out' : 'the question it answers'}`, async t => {
@@ -1253,7 +1288,8 @@ for (const choice of ['both messages', 'the yes alone', 'both messages in an ite
   const messages = choice.startsWith('both') ? [first.id, yes.id] : [yes.id]
   const told = choice.endsWith('item') ? await yes.use('continue_work', { item: 'ISS-1', messages }) : await yes.use('start_work', { messages })
   await yes.reply('All right.')
-  assert.deepEqual(c.kept(), ['touched'])
+  assert.deepEqual(c.kept(), choice.endsWith('item') ? [] : ['touched'])
+  assert.equal(c.platform.logs.filter(line => line['event'] === 'bot.yes_alone').length, choice.endsWith('item') ? 1 : 0)
   assert.match(told, SHORT)
   assert.deepEqual(c.taken, [])
 })
