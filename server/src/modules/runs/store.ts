@@ -551,7 +551,7 @@ function waitingForAny(computers: readonly Computer[], signIns: SignIns, agent: 
   if (!online.some(ready) && outdated) return { cause: 'agent_not_ready', text: tooOld(agent, old(outdated)?.version, outdated.name) }
   const others = online.flatMap(c => c.agents.flatMap(({ id, problem }) => (isAgent(id) && !problem ? [{ agent: id, computer: c.name }] : [])))
   if (others[0] && others.every(one => waitsHere(one.agent)) && !online.some(c => c.agents.some(a => a.id === agent))) return saysChoose(others[0])
-  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${nameOf(agent)} ready. ${only ? `Only ${nameOf(agent)} may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.` : 'Install it on one, or run this with another agent.'}` }
+  if (!online.some(ready)) return { cause: 'agent_not_ready', text: `No online computer has ${nameOf(agent)} ready. ${only ? `Only ${namesOf('outsideText')} may do this work for now, because it includes a file or text from someone else. Set it up on one, and the work begins.` : 'Install it on one, or run this with another agent.'}` }
   const refused = online.filter(ready).map(c => waitingForSignIn(signIns, agent, c, page))
   return refused.includes(null) ? null : refused[0] ?? null
 }
@@ -834,7 +834,6 @@ const droppedModel = (row: RunRow, agents: readonly ComputerAgent[]): string | n
   row.model !== null && sentModel(row, agents) === null ? OWN_DEFAULT : null
 
 const CHECKS_FROM = [0, 2, 14]
-const MODES_FROM = [0, 2, 40]
 const READS_FROM = [0, 2, 105]
 export const FACTORY_CHARS = 160_000
 
@@ -857,10 +856,13 @@ function runsIt(agent: Agent, version: string | null): boolean {
 
 export const holdsRuns = (agent: Agent, computer: Held, triesWindows = false): boolean =>
   runsIt(agent, computer.runnerVersion ?? null) && startsWork(computer, triesWindows)
-const knowsModes = (version: string | null): boolean => isAtLeast(version, MODES_FROM)
+function knowsModes(agent: Agent, { runnerVersion = null }: Pick<Held, 'runnerVersion'>): boolean {
+  const from = listedAgent(agent)?.modesFrom
+  return from !== undefined && isAtLeast(runnerVersion, from.split('.').map(Number))
+}
 
 const mayTake = (run: Pick<RunRow, 'agent' | 'work' | 'mode'>, computer: Held, triesWindows: boolean): boolean =>
-  isAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(computer.runnerVersion ?? null))))
+  isAgent(run.agent) && (run.work !== null || (holdsRuns(run.agent, computer, triesWindows) && (!needsModes(run) || knowsModes(run.agent, computer))))
 
 export function promptOf(row: Pick<RunRow, 'agent' | 'prompt' | 'check_rules' | 'slides_check' | 'read' | 'tool'>, version: string | null, tools: RunTools | null): string {
   const agent = listedAgent(row.agent)
@@ -1627,7 +1629,7 @@ async function holdOn(tx: Tx, { accountId, machineId }: MachineRef): Promise<Run
 
 function mayChat(computers: readonly Computer[], machineId: string | null, input: QueueInput) {
   if (input.inputs.length) throw new HttpError(422, 'chat_takes_no_files', 'A chat turn takes no files.')
-  if (computers.some(c => (!machineId || c.id === machineId) && knowsModes(c.runnerVersion ?? null))) return
+  if (computers.some(c => (!machineId || c.id === machineId) && AGENT_IDS.some(agent => knowsModes(agent, c)))) return
   throw new HttpError(409, 'computer_too_old', 'Legan on your computer is too old for this chat. It updates itself when it is idle, then try again.')
 }
 
@@ -1729,7 +1731,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       settings,
       blocked: new Map(computers.flatMap(c => AGENT_IDS.filter(agent => !holdsRuns(agent, c, triesWindows(accountId))).map(agent =>
         [`${c.id}/${agent}`, startsWork(c, triesWindows(accountId)) ? 'runner_outdated' : 'windows'] as const))),
-      knowModes: new Set(computers.filter(c => knowsModes(c.runnerVersion ?? null)).map(c => c.id)),
+      knowModes: new Set(computers.flatMap(c => AGENT_IDS.filter(agent => knowsModes(agent, c)).map(agent => `${c.id}/${agent}`))),
       limits: new Map(computers.map(c => [c.id, c.atOnce])),
       builders: new Set(computers.filter(canBuild).map(c => c.id)),
       held: (machine, asked) => heldBy(computers.find(c => c.id === machine), asked, computers, signIns),
