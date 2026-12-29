@@ -56,10 +56,13 @@ test('the sparse jobs are read with the scripts they run', () => {
   const jobs = Object.fromEntries(partialJobs(join(import.meta.dirname, '../..')).map(({ job, scripts }) => [job, scripts]))
   for (const name of ['settle', 'report', 'culprit']) assert.deepEqual(jobs[`red-main.yml ${name}`], ['ci/culprit.mjs'])
   assert.deepEqual(jobs['red-main.yml rerun'], ['ci/not-yours.mjs'])
-  for (const lane of ['stories', 'parity']) assert.deepEqual(jobs['ci.yml ' + lane], ['ci/run.mjs'])
+  for (const lane of ['stories', 'parity']) assert.deepEqual(jobs['ci.yml ' + lane], ['ci/halt.mjs', 'ci/run.mjs'])
   assert.deepEqual(jobs['ci.yml title'], ['ci/title.mjs'])
   assert.deepEqual(jobs['ci.yml pr-body'], ['ci/pr-body.mjs'])
+  assert.deepEqual(jobs['ci.yml ci'], ['ci/verdict.mjs'])
   assert.deepEqual(jobs['description.yml recheck'], ['ci/recheck.mjs'])
+  assert.deepEqual(jobs['metrics.yml report'], ['ci/metrics.mjs'])
+  assert.deepEqual(jobs['shaky.yml list'], ['ci/shaky.mjs'])
 })
 
 test('change selection and the PR body check use the tested main even when main advanced after the event', t => {

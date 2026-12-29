@@ -69,6 +69,11 @@ function modelEntry(value: unknown): AgentModel | null {
   const v = String(value).toLowerCase()
   return EVERY_MODEL.find(m => m.value === v || m.label.toLowerCase() === v) ?? LONGEST_FIRST.find(m => v.includes(m.value)) ?? codexModel(v)
 }
+const ownDefault = (id: AgentId): AgentModel => {
+  const name = said(`${AGENTS[id].label} default`)
+  return AGENTS[id].models.find(m => m.value === OWN_DEFAULT.value) ?? { value: OWN_DEFAULT.value, short: name, label: name, description: '' }
+}
+const entryFor = (value: unknown, id?: AgentId): AgentModel | null => id && value === OWN_DEFAULT.value ? ownDefault(id) : modelEntry(value)
 const RECORDED_ON = /-\d{4}-\d{2}(?:-\d{2})?$/
 function codexModel(value: string): AgentModel | null {
   if (!/^(?:gpt|codex|o\d)\b/.test(value)) return null
@@ -76,12 +81,12 @@ function codexModel(value: string): AgentModel | null {
   const label = slug.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ').replace(/^Gpt /, 'GPT-')
   return { value: slug, short: label, label, description: 'Offered by Codex on that computer' }
 }
-export const modelName = (value: unknown): string | null => modelEntry(value)?.label ?? null
-export const modelShortName = (value: unknown): string | null => modelEntry(value)?.short ?? null
+export const modelName = (value: unknown, id?: AgentId): string | null => entryFor(value, id)?.label ?? null
+export const modelShortName = (value: unknown, id?: AgentId): string | null => entryFor(value, id)?.short ?? null
 export const agentOf = (c: Partial<AgentFields>, id: AgentId): LocalAgentCheck => (c.agents && Object.hasOwn(c.agents, id) && c.agents[id]) || { version: null, state: 'unknown' }
 export function modelsOf(c: Partial<AgentFields>, id: AgentId): AgentModel[] {
   const { only } = agentOf(c, id)
-  if (only !== undefined) return [{ value: only ?? OWN_DEFAULT.value, short: only ?? `${AGENTS[id].label} default`, label: only ?? `${AGENTS[id].label} default`, description: '' }]
+  if (only !== undefined) return [only === null ? { ...ownDefault(id), description: '' } : { value: only, short: only, label: only, description: '' }]
   const reported = id === 'codex' ? agentOf(c, id).models ?? [] : []
   return [...AGENTS[id].models, ...reported.map(value => ({ ...(codexModel(value) ?? { short: value, label: value, description: '' }), value }))]
 }

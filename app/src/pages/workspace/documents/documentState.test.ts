@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type { DeletedDocument, Doc, LibraryItem } from '../../../../../shared/index.ts'
-import { documentLocations, documentRole, visibleSelection, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo } from './documentState.ts'
+import type { AppState } from '../../../lib/store.ts'
+import { documentLocations, documentRole, visibleSelection, canEditDocument, documentsForTab, documentScope, linkedName, deleteSnapshot, expiredDeletions, recentDeletions, restoreSnapshot, linkedDocument, linksTo, documentLocationChange, toPrivate } from './documentState.ts'
 
-const session = { me: 'me' }
+const session = { me: 'me', alone: false }
 const teams = [
   { id: 'cl', name: 'Client work', key: 'CL', joined: true, members: ['me'] },
   { id: 'mkt', name: 'Advisory', key: 'ADV', joined: true, members: ['me', 'ln'] },
@@ -37,28 +38,28 @@ test('visible documents keep their selection through sorting and drop hidden ids
 })
 
 test('document visibility, direct shares, recent pins and team scope are independent', () => {
-  const list = (tab: string, team?: string) => ids(documentsForTab({ ...state, me: 'me' }, tab, team))
+  const list = (tab: string, team?: string) => ids(documentsForTab(state, tab, team))
   assert.deepEqual(list('recent'), ['brief', 'draft'])
   assert.deepEqual(list('shared'), ['brief'])
   assert.deepEqual(list('mine'), ['draft'])
   assert.deepEqual(list('team', 'mkt'), ['brief'])
-  assert.equal(documentRole(documents[2]!, 'me'), null)
-  assert.equal(canEditDocument(documents[0]!, 'me'), false)
-  assert.equal(canEditDocument(documents[1]!, 'me'), true)
+  assert.equal(documentRole(documents[2]!, session), null)
+  assert.equal(canEditDocument(documents[0]!, session), false)
+  assert.equal(canEditDocument(documents[1]!, session), true)
   const changed = documents.map(d => ({ ...d, pinned: true }))
-  assert.deepEqual(ids(documentsForTab({ ...state, documents: changed, me: 'me' }, 'recent')), ['brief', 'draft', 'manual'])
+  assert.deepEqual(ids(documentsForTab({ ...state, documents: changed }, 'recent')), ['brief', 'draft', 'manual'])
 })
 
 test('a link finds its document by id, and an older link by title the newest one this person may open', () => {
   const brief = { title: 'Brief', owner: 'me' }
   const list = [{ ...brief, id: 'older', touched: 1 }, { ...brief, id: 'private', owner: 'ln', visibility: 'Only you', touched: 3 }, { ...brief, id: 'newer', touched: 2 }]
-  assert.equal(linkedDocument(list, 'Brief', 'me')?.id, 'newer')
-  assert.equal(linkedDocument(list.slice(1, 2), 'Brief', 'me'), undefined)
-  assert.equal(linkedDocument(list, 'Deleted', 'me'), undefined)
-  assert.equal(linkedDocument(list, 'older', 'me')?.id, 'older')
+  assert.equal(linkedDocument(list, 'Brief', session)?.id, 'newer')
+  assert.equal(linkedDocument(list.slice(1, 2), 'Brief', session), undefined)
+  assert.equal(linkedDocument(list, 'Deleted', session), undefined)
+  assert.equal(linkedDocument(list, 'older', session)?.id, 'older')
   assert.deepEqual(['b1', 'Brief', 'Other'].map(link => linksTo({ id: 'b1', title: 'Brief' }, link)), [true, true, false])
-  assert.equal(linkedDocument(list, 'private', 'me'), undefined)
-  assert.equal(linkedDocument([{ ...brief, id: 'older', title: 'Renamed' }, ...list.slice(1)], 'older', 'me')?.title, 'Renamed')
+  assert.equal(linkedDocument(list, 'private', session), undefined)
+  assert.equal(linkedDocument([{ ...brief, id: 'older', title: 'Renamed' }, ...list.slice(1)], 'older', session)?.title, 'Renamed')
 })
 
 test('explicit document location takes precedence over the default access setting', () => {
@@ -70,7 +71,7 @@ test('explicit document location takes precedence over the default access settin
 
 test('private document recovery respects membership, expiry, relationships and repeated restores', () => {
   const s = {
-    ...state, session: { me: 'me', workspace: 'demo' }, deletedDocuments: [] as DeletedDocument[],
+    ...state, session: { me: 'me', workspace: 'demo', alone: false }, deletedDocuments: [] as DeletedDocument[],
     documents: [...documents, { id: 'page', parent: 'draft', owner: 'me' } as Doc],
     pins: ['brief', 'draft', 'manual'], library: [{ id: 'slot', doc: 'draft' } as LibraryItem],
     projects: [{ id: 'launch', resources: ['draft'] }],
@@ -87,8 +88,8 @@ test('private document recovery respects membership, expiry, relationships and r
   assert.equal(recentDeletions(deleted, 1).length, 1)
   assert.deepEqual(recentDeletions(deleted, 30 * 86400000), [])
   assert.equal(restoreSnapshot(deleted, entry, 31 * 86400000), null)
-  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'me', workspace: 'other' } }, entry, 1), null)
-  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'ln', workspace: 'demo' } }, entry, 1), null)
+  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'me', workspace: 'other', alone: false } }, entry, 1), null)
+  assert.equal(restoreSnapshot({ ...deleted, session: { me: 'ln', workspace: 'demo', alone: false } }, entry, 1), null)
   const next = { ...deleted, ...restoreSnapshot(deleted, entry, 1) }
   assert.deepEqual(next.pins, s.pins)
   assert.deepEqual(next.library, s.library)
@@ -98,7 +99,7 @@ test('private document recovery respects membership, expiry, relationships and r
 })
 
 test('a deleted document entry carries the document id, so it syncs as a record, and a copy read back from the server restores it', () => {
-  const state = { session: { me: 'me', workspace: 'w' }, documents: [{ id: 'd1', title: 'Mine', owner: 'me', body: [] }], projects: [], pins: [], library: [], deletedDocuments: [] }
+  const state = { session: { me: 'me', workspace: 'w', alone: false }, documents: [{ id: 'd1', title: 'Mine', owner: 'me', body: [] }], projects: [], pins: [], library: [], deletedDocuments: [] }
   const entry = deleteSnapshot(state, 'd1', 1000)!
   assert.equal(entry.id, 'd1')
   const fromServer = structuredClone(entry)
@@ -108,6 +109,34 @@ test('a deleted document entry carries the document id, so it syncs as a record,
   assert.deepEqual(restored.deletedDocuments, [])
   assert.deepEqual(expiredDeletions(deleted, 1000 + 30 * 86400000).map(e => e.id), ['d1'])
   assert.deepEqual(expiredDeletions(deleted, 1000 + 29 * 86400000), [])
+})
+
+const made = { owner: null, createdBy: 'legan', draft: false }
+const placed: [string, Partial<Doc>, ReturnType<typeof documentRole>][] = [
+  ['their own draft', { owner: 'me', draft: true }, 'Owner'],
+  ['a draft without an owner', { owner: null, draft: true }, null],
+  ['a draft with another owner', { owner: 'old', draft: true }, null],
+  ['a document from Legan moved to private documents', { ...made, ...documentLocationChange({ ...made, team: 'mkt', visibility: 'Advisory' }, toPrivate, projects) }, null],
+  ['only you, without an owner', { owner: null, visibility: 'Only you' }, null],
+  ['only you, from Legan for the assignee of an issue', { ...made, owner: 'ln', visibility: 'Only you' }, null],
+  ['restricted, with a list that names somebody else', { owner: null, visibility: 'Restricted', access: [{ person: 'old', role: 'Owner' }] }, null],
+  ['restricted, with an empty list', { owner: null, visibility: 'Restricted', access: [] }, null],
+  ['a team, with an empty list', { owner: null, visibility: 'Advisory', access: [] }, null],
+  ['no visibility and no owner', { owner: null }, 'Can edit'],
+  ['no visibility, with another owner', { owner: 'old' }, 'Can edit'],
+  ['from Legan in a team', { ...made, visibility: 'Advisory' }, 'Can edit'],
+  ['from Legan in a project', { ...made, visibility: 'Restricted' }, 'Can edit'],
+  ['from Legan in no place', made, 'Can edit'],
+  ['a list with this person', { owner: null, visibility: 'Restricted', access: [{ person: 'me', role: 'Can view' }] }, 'Can view'],
+  ['the workspace, with an empty list', { owner: null, visibility: 'Workspace', access: [] }, 'Can view'],
+]
+
+for (const [what, fields, role] of placed) test(`the only person in a workspace owns every document: ${what}`, () => {
+  const doc = { id: 'plan', title: 'Plan', owner: null, ...fields }
+  const alone = { me: 'me', alone: true }
+  assert.deepEqual([documentRole(doc, alone), documentRole(doc, session)], ['Owner', role])
+  assert.equal(linkedName({ documents: [doc], issues: [], session: alone as typeof alone & AppState['session'] }, { type: 'doc', ref: 'plan' }), 'Plan')
+  assert.deepEqual(ids(documentsForTab({ documents: [doc], projects, session: alone }, 'recent')), ['plan'])
 })
 
 test('a linked document or issue has its name only for a person who may open it', () => {

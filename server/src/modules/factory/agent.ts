@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import type { Context } from 'hono'
 import { answerTools, HttpError, takesUpTo, type AccountId, type Env, type RunId, type Tx } from '../../platform/index.ts'
+import { can } from '../../platform/agents/agentList.ts'
 import type { Blueprint, Criterion, CriterionLink, DataOf, FactoryRecordKind, FactorySuggestion, TestCase } from '../../../../shared/index.ts'
 import { coverOf, coverText, leftText } from './caseCover.ts'
 import { linksOf as checksOf, proofOf } from './caseLinks.ts'
@@ -174,7 +175,7 @@ export function createAgentLane(factory: Factory): Lane {
       [body, rest && cutTo(rest, Math.max(LEAST_RECORD_CHARS / 2, room - body.length - 2), 'rest of this record', more)].filter(Boolean).join('\n\n'))
   }
 
-  const contextOf = async (place: Place, ids: readonly string[]): Promise<string> => {
+  const contextOf = async (place: Place, ids: readonly string[]) => {
     const { rows, mine, open } = await db.tx(async tx => {
       const found: OpenRecord[] = []
       for (const id of ids) {
@@ -203,19 +204,19 @@ export function createAgentLane(factory: Factory): Lane {
     if (leftOut.length) add(`[Left out, because this message would get too long: ${leftOut.join(', ')}. Read them with read_record.]`)
     await db.tx(tx => keepRead(tx, place.accountId, place.session, given))
     add(rows.length ? `What the project has. Use read_record for the text of one.\n${section('project-records', {}, listOf(rows, left + LIST_CHARS - AROUND_CHARS))}` : 'The project has no requirements, blueprints or work orders yet.')
-    return parts.join('\n\n')
+    return { context: parts.join('\n\n'), opened: open.map(record => record.id) }
   }
 
   runs.promptRules(async (accountId, run) => {
     if (!run.factory || !run.projectId) return null
     const place: Place = { accountId, project: run.projectId, session: run.sessionId, run: run.runId }
     const ids = [...new Set([run.factory.record, ...run.sources].filter(id => id !== null))]
-    return { instructions: RULES, context: await contextOf(place, ids) }
+    return { instructions: RULES, ...await contextOf(place, ids) }
   })
 
   runs.tools(async (tx, run) => {
     if (!run.factory || !run.projectId || (await off(tx, run.accountId))) return null
-    if (run.agent !== 'claude' || !atLeast(run.agentVersion, CLAUDE_FROM)) return null
+    if (!can(run.agent, 'factoryChat') || !atLeast(run.agentVersion, CLAUDE_FROM)) return null
     const token = `fact_${randomBytes(32).toString('base64url')}`
     await tx.query(
       `insert into factory_agent_runs (run_id, account_id, session_id, project, token_hash, created_at) values ($1, $2, $3, $4, $5, $6)

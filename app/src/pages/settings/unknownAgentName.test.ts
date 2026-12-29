@@ -4,7 +4,7 @@ import type { AgentId, Computer, ThisComputer } from '../../../../shared/index.t
 import { arrives } from '../../lib/remote/testing/arrives.test.ts'
 import { getState, startStore } from '../../lib/store.ts'
 import { AGENT_NAME } from '../../lib/agent/agentSession.ts'
-import { AGENTS, AGENT_IDS, agentChoice, agentOf, isEnabled, modelOf, modelsOf, said, workTarget } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, agentChoice, agentOf, isEnabled, modelName, modelOf, modelsOf, said, workTarget } from '../../lib/agent/computer.ts'
 
 const QUILL = 'quill' as AgentId
 const LAPTOP: Computer = {
@@ -48,8 +48,9 @@ test('an id that every object has is no answer about a computer', () => {
 test('an agent the page doesn’t know is called by the name its computer sent', async () => {
   const seen = (name: string): Computer => ({ ...LAPTOP, agents: [...LAPTOP.agents, { id: 'quill', name, version: '1.0.0', model: null }] })
   const records = (computer: Computer) => [{ collection: 'computers', id: computer.id, data: computer }]
-  for (const [name, says] of [['Quill', 'Quill'], ['', 'Another agent']] as const) await arrives({ before: records(LAPTOP), now: records(seen(name)) }, how => {
+  for (const [name, says, usual] of [['Quill', 'Quill', 'Quill default'], ['', 'Another agent', 'Another agent’s default']] as const) await arrives({ before: records(LAPTOP), now: records(seen(name)) }, how => {
     assert.deepEqual([AGENTS[QUILL].label, AGENT_NAME[QUILL]], [says, says], how)
+    assert.equal(modelName('default', QUILL), usual, how)
     assert.deepEqual(Object.keys(workTarget(setting('claude'), getState().computers).target.agents), ['claude', 'codex'], how)
   })
 })

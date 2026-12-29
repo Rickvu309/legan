@@ -1,18 +1,20 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { availableParallelism } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { LANES, PAGES_STORIES, SERVER_PARTS, changes, landedLanes, storiesReason } from './changes.mjs'
 import { MAX_SHARDS, describe, plan, selectStories } from './stories.mjs'
 import { recordPass } from './checked.mjs'
+import { artifactsDir, reportLaneFailure } from './fail-artifacts.mjs'
 import { blockLines } from './failing-lines.mjs'
 import { packDependencies, quickParts, quickPlan, testCount } from './quick.mjs'
 import { heavySlot } from '../app/scripts/heavy-slot.mjs'
 import { DEV_TESTS, selectTests, testFiles } from './tests.mjs'
 import { serverTestPath, storyPattern } from './remote/tasks.mjs'
 import { FACTORY } from './factory-lane.mjs'
-import { GROUPS as JOURNEY_GROUPS, runnable as journeyRuns } from './journeys-lane.mjs'
+import { GROUPS as JOURNEY_GROUPS, groupsFor, runnable as journeyRuns } from './journeys-lane.mjs'
 import { HALVED as STATIC_HALVES, filesOf as staticFiles, partsOf as staticParts, runnable as staticRuns } from './static-lane.mjs'
 import { HALF as STACK_HALF, PARTS as SITE_PARTS, runnable as siteRuns } from './site-lane.mjs'
 import { UI_SLOW, UI_TEST_FILES, noUiTest, uiTestsNamed } from './remote/ui-tests.mjs'
@@ -20,6 +22,10 @@ import { noteShaky } from '../app/scripts/retry-once.mjs'
 import { SHAKY_DIR, readShaky, rerunFailures, shakyAnnotation } from './shaky.mjs'
 
 const root = resolve(import.meta.dirname, '..')
+if (!process.env.CI_ARTIFACTS_DIR) {
+  const dir = artifactsDir(process.env, root)
+  if (dir) process.env.CI_ARTIFACTS_DIR = dir
+}
 const app = join(root, 'app')
 const MODES = [
   'quick', 'changed', 'preflight', 'all', 'static', 'ui', 'ui:slow', 'ui:rest',
@@ -28,7 +34,7 @@ const MODES = [
   'server', 'server:static', 'runner', 'site', 'docs', 'image', 'journeys', 'factory', 'install', 'windows', 'storybook',
 ]
 const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'server', site: 'site', docs: 'docs-site', image: '.railway', install: 'runner', windows: 'runner' }
-const PARALLEL_LANES = new Set(['static', 'server:static'])
+const PARALLEL_LANES = new Set(['comments', 'static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
 const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-rest']
@@ -118,7 +124,9 @@ function ensureInstalled(dirs) {
     const secs = ((performance.now() - start) / 1000).toFixed(1)
     if (r.status !== 0) {
       console.log(`fail  ${dir.padEnd(9)}  ${secs}s  bun install --frozen-lockfile --cwd ${dir}`)
-      console.log(`${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
+      const output = `${r.stdout ?? ''}${r.stderr ?? r.error?.message ?? ''}`
+      console.log(output.trimEnd().split('\n').slice(-20).map(l => '    ' + l).join('\n'))
+      reportLaneFailure('install', [{ name: dir, cmd: `bun install --frozen-lockfile --cwd ${dir}`, output }])
       process.exit(1)
     }
     writeFileSync(join(root, dir, LOCK_STAMP), lockHash(dir) + '\n')
@@ -126,7 +134,24 @@ function ensureInstalled(dirs) {
   }
 }
 
-function quick() {
+function runQuickStep({ name, cwd, cmd }, env) {
+  const start = performance.now()
+  return new Promise(resolveStep => {
+    const child = spawn(`${cmd} 2>&1`, { cwd: join(root, cwd), env, shell: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    const chunks = []
+    child.stdout?.on('data', chunk => chunks.push(chunk))
+    child.stderr?.on('data', chunk => chunks.push(chunk))
+    child.on('error', err => {
+      resolveStep({ name, cmd, status: 1, ms: performance.now() - start, stdout: err.message })
+    })
+    child.on('close', (code, signal) => {
+      const stdout = Buffer.concat(chunks).toString('utf8')
+      resolveStep({ name, cmd, status: code ?? (signal ? 1 : 0), ms: performance.now() - start, stdout })
+    })
+  })
+}
+
+async function quick() {
   let empty = false
   if (part) process.once('exit', code => {
     const result = code ? 'failed' : empty ? 'had nothing to run' : 'passed'
@@ -161,39 +186,47 @@ function quick() {
     ...(steps.some(step => step.name === 'runner tests') && existsSync(join(root, 'runner/bun.lock')) ? ['runner'] : []),
   ])
   const env = { ...process.env, LEGAN_REUSE_PERSONA: fresh ? '0' : '1', LEGAN_REUSE_SCANS: fresh ? '0' : '1', PATH: join(app, 'node_modules/.bin') + delimiter + process.env.PATH }
-  let failed = false
   const total = performance.now()
-  for (const { name, cwd, cmd } of steps) {
-    const start = performance.now()
-    const r = spawnSync(`${cmd} 2>&1`, { cwd: join(root, cwd), env, shell: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 2 ** 28 })
-    const secs = ((performance.now() - start) / 1000).toFixed(1)
-    const tag = name.padEnd(12)
+  const concurrency = Math.max(1, Math.min(steps.length, availableParallelism()))
+  const results = Array.from({ length: steps.length })
+  let next = 0
+  await Promise.all(Array.from({ length: concurrency }, async () => {
+    while (next < steps.length) {
+      const i = next++
+      results[i] = await runQuickStep(steps[i], env)
+    }
+  }))
+  let failed = false
+  for (const r of results) {
+    const secs = (r.ms / 1000).toFixed(1)
+    const tag = r.name.padEnd(12)
     if (r.status === 0) {
       console.log(`pass  ${tag}  ${secs}s`)
       continue
     }
     failed = true
-    console.log(`fail  ${tag}  ${secs}s  ${cmd.length > 120 ? cmd.slice(0, 117) + '...' : cmd}`)
+    console.log(`fail  ${tag}  ${secs}s  ${r.cmd.length > 120 ? r.cmd.slice(0, 117) + '...' : r.cmd}`)
     if (part) {
       const files = new Set(Array.from((r.stdout || '').matchAll(/^\s*test at (.+):\d+:\d+\s*$/gm), m => m[1]))
       console.log('Failed files: ' + ([...files].join(', ') || 'no file was named'))
     }
-    console.log(blockLines((r.stdout || r.error?.message || '').split('\n').map(l => l.trim())).map(l => '    ' + l).join('\n'))
+    console.log(blockLines((r.stdout || '').split('\n').map(l => l.trim())).map(l => '    ' + l).join('\n'))
   }
   for (const line of skipped) console.log(`skip  ${line}`)
-  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. quick is not the bar: before you push, run node ci/run.mjs changed.`)
+  if (!part) console.log(`${failed ? 'Failed' : 'Passed'} in ${((performance.now() - total) / 1000).toFixed(1)}s. CI runs the lanes this change selects.`)
   process.exit(failed ? 1 : 0)
 }
 
 if (mode === 'quick') {
   if (json || shard || noBuild || full) usage()
-  quick()
+  await quick()
 }
 
-let selection, header, picked, baseText
+const preflight = mode === 'preflight' || (mode === 'changed' && !full && !process.env.CI)
+let selection, header, picked, baseText, paths = null
 let ciTests = process.env.LEGAN_CI_TESTS ? JSON.parse(process.env.LEGAN_CI_TESTS) : { tests: 'all', why: [] }
 if (mode === 'changed' || mode === 'preflight') {
-  let paths = null
+  paths = null
   ciTests = { tests: 'all', why: ['the diff could not be read'] }
   try {
     const diff = changedPaths()
@@ -213,8 +246,10 @@ if (mode === 'changed' || mode === 'preflight') {
     selection = changes(null)
     selection.reason += ` (${line})`
   }
-  if (selection.stories === 'all') picked = { all: true, reason: selection.reason ?? storiesReason(paths) }
-  if (selection.stories === 'affected') picked = selectStories(paths, root, undefined, baseText)
+  if (!preflight || json) {
+    if (selection.stories === 'all') picked = { all: true, reason: selection.reason ?? storiesReason(paths) }
+    if (selection.stories === 'affected') picked = selectStories(paths, root, undefined, baseText)
+  }
 } else if (mode === 'all') {
   ciTests = { tests: 'all', why: [] }
   selection = { lanes: since === undefined ? LANES : landedLanes(landedPaths(since)), stories: 'all' }
@@ -246,12 +281,11 @@ if (json) {
   }
   const matrix = n => Array.from({ length: Math.max(1, n) }, (_, i) => i + 1)
   console.log(JSON.stringify(planned
-    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: Object.keys(JOURNEY_GROUPS), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
+    ? { lanes, stories, shards: Object.fromEntries(Object.entries(shards).map(([lane, n]) => [lane, matrix(n)])), static: staticParts(ciTests.tests === 'all' ? testFiles(root) : ciTests.tests), journeys: mode === 'all' ? Object.keys(JOURNEY_GROUPS) : groupsFor(paths, path => changes([path]).lanes.includes('journeys')), factory: Object.keys(FACTORY), site: SITE_PARTS, server: ['static', ...matrix(SERVER_PARTS).map(k => `${k}/${SERVER_PARTS}`)], selection: picked ?? null, tests: ciTests }
     : { lanes, stories }))
   process.exit(0)
 }
 
-const preflight = mode === 'preflight' || (mode === 'changed' && !full && !process.env.CI)
 let order
 let ciOnly = []
 if (preflight) {
@@ -306,7 +340,7 @@ if (order.includes('static') && only !== 'checks') {
 
 const hasSite = existsSync(join(root, 'site/package.json'))
 const hasDocs = existsSync(join(root, 'docs-site/package.json'))
-const hasDocker = spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
+const hasDocker = order.includes('image') && spawnSync('docker', ['version'], { stdio: 'ignore' }).status === 0
 const nodeOnly = (mode === 'static' && (only === 'dev-tests' || only === 'move-tests')) || (mode === 'parity' && noBuild)
 ensureInstalled([
   !nodeOnly && order.some(name => !OWN_PACKAGE[name] || name === 'site' || name === 'docs') && 'app',
@@ -473,7 +507,7 @@ function runOne({ name, cmd, cwd }, stepEnv = env) {
     child.stderr.on('data', chunk => chunks.push(chunk))
     child.on('error', err => {
       running.delete(step)
-      resolveStep({ name, cmd, ok: false, ms: performance.now() - start, output: err.message })
+      resolveStep({ name, cmd, cwd, ok: false, ms: performance.now() - start, output: err.message })
     })
     child.on('close', (code, signal) => {
       running.delete(step)
@@ -481,6 +515,7 @@ function runOne({ name, cmd, cwd }, stepEnv = env) {
       resolveStep({
         name,
         cmd,
+        cwd,
         ok: code === 0,
         ms: performance.now() - start,
         output: output || `exited with ${code ?? signal}`,
@@ -515,9 +550,8 @@ async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
   try {
     nx ??= await import('./nx.mjs')
     const batches = nx.planBatches(nx.readRegistry(root), claimed.map(step => step.nx))
-    for (const batch of batches) {
-      tasks.push(...await nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache }, onOutput: chunk => kept.chunks.push(chunk) }))
-    }
+    const done = await Promise.all(batches.map(batch => nx.runNxBatch(root, batch, { fresh: live, env: { ...stepEnv, ...remoteCache }, onOutput: chunk => kept.chunks.push(chunk) })))
+    tasks = done.flat()
   } catch (e) {
     error = e
   } finally {
@@ -527,8 +561,8 @@ async function runCached(steps, { stepEnv = env, live = Boolean(fresh) } = {}) {
   return claimed.map(step => {
     const task = tasks.find(t => t.id === step.nx)
     nxClaims.set(step.nx, task?.ok ? 'passed' : 'failed')
-    if (!task) return { name: step.name, cmd: step.cmd, ok: false, ms, output: `Nx could not run ${step.nx}: ${error?.message ?? 'no result'}` }
-    return { name: step.name, cmd: step.cmd, ok: task.ok, cache: task.cacheHit, ms: task.ms, output: task.output || `exited with ${task.code}` }
+    if (!task) return { name: step.name, cmd: step.cmd, cwd: step.cwd, ok: false, ms, output: `Nx could not run ${step.nx}: ${error?.message ?? 'no result'}` }
+    return { name: step.name, cmd: step.cmd, cwd: step.cwd, ok: task.ok, cache: task.cacheHit, ms: task.ms, output: task.output || `exited with ${task.code}` }
   })
 }
 
@@ -606,8 +640,15 @@ for (const name of order) {
   console.log(`fail  ${tag}  ${elapsed}  ${failures.map(f => f.cmd).join('; ')}`)
   for (const failure of failures) {
     if (failures.length > 1) console.log(`  step ${failure.name} (${formatSecs(failure.ms)}): ${failure.cmd}`)
+    const cause = blockLines((failure.output || '').split('\n'))
+    if (cause.length) console.log(cause.map(l => '    ' + l).join('\n'))
     console.log(failure.output.trimEnd().split('\n').slice(-tailLines).map(l => '    ' + l).join('\n'))
+    if (process.env.GITHUB_ACTIONS === 'true' && existsSync(join(import.meta.dirname, 'annotations.mjs'))) {
+      const { cwdOfStep, emitAnnotations, parseStepFaults } = await import('./annotations.mjs')
+      emitAnnotations(parseStepFaults(failure.output, { cwd: cwdOfStep(failure, root), root, title: failure.name }))
+    }
   }
+  reportLaneFailure(name, failures)
   failed = true
   if (name === 'storybook') built = false
 }

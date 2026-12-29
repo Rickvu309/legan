@@ -11,6 +11,6 @@ What a reviewer reads first, part by part, with the files that hold it.
 
 ## Verification
 
-The commands you ran and what each showed. `node ci/run.mjs changed` at least, and the lanes it skipped.
+The commands you ran and what each showed. `node ci/run.mjs quick` at least. CI runs the lanes that check selects.
 
 Fixes `LEG-<n>` when the work has a Linear issue, with its number. Otherwise delete this line.
