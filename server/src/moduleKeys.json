@@ -175,6 +175,6 @@
     "by.keyOf(m.mutationId)": ["mutationId"]
   },
   "workspace/placeWrites.ts": {
-    "`workspace:joined:${newId('mut', now)}`": []
+    "`workspace:feed:${newId('mut', now)}`": []
   }
 }

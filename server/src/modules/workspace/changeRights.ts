@@ -104,6 +104,15 @@ export function entersTeam(actor: Actor, stored: Data | null, next: Data): boole
   return !soleOwner(actor) && role === 'Owner' && !!stored && before?.access !== 'open' && !(before && isIn(person, before)) && !!now && isIn(person, now)
 }
 
+export function moveInTeam(actor: Actor, stored: Data | null, next: Data): 'joined' | 'left' | null {
+  const { workspace, person } = actor
+  if (entersTeam(actor, stored, next)) return 'joined'
+  const before = named(workspace, teamPlace(stored))
+  const now = named(workspace, teamPlace(next))
+  if (soleOwner(actor) || before?.access !== 'open' || !now || isIn(person, before) === isIn(person, now)) return null
+  return isIn(person, now) ? 'joined' : 'left'
+}
+
 export function teamFeedWrite(actor: Actor, change: Change, mayRead: boolean): Decision<Data> {
   if (soleOwner(actor)) return allowed(sentIn(change))
   return actor.role && mayRead ? forbidden : missing

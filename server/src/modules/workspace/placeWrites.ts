@@ -1,8 +1,9 @@
 import { newId, type Clock, type Tx } from '../../platform/index.ts'
-import { entersTeam, profileWrite, projectWrite, teamFeedWrite, teamWrite, viewWrite } from './changeRights.ts'
+import { moveInTeam, profileWrite, projectWrite, teamFeedWrite, teamWrite, viewWrite } from './changeRights.ts'
 import type { Rule } from './documentWrites.ts'
 import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
 import { applyBatch } from './mutate.ts'
+import { recordTooLarge } from './limits.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
 import { readsFor } from './policy.ts'
 import { projectFilesIn } from './projectWrites.ts'
@@ -97,12 +98,15 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership) {
     for (const result of results) {
       const team = result.status === 'applied' ? changedTeams.get(result.mutationId) : undefined
       const next = result.status === 'applied' ? result.record.data : null
-      if (!team || !next || !entersTeam(actor, team.before, next)) continue
-      const lines = (await readOne(tx, workspace, FEED, team.id))?.data?.['value']
+      const move = team && next && moveInTeam(actor, team.before, next)
+      if (!move) continue
+      const stored = (await readOne(tx, workspace, FEED, team.id))?.data?.['value']
       const now = clock.now().getTime()
-      const line = { id: newId('ta', now), who: reader.person, text: 'joined the team', sub: next['name'], time: 'Now' }
-      const [written] = await applyBatch(tx, clock, FEED_RULES, rights, workspace, 'server:workspace', [{ mutationId: `workspace:joined:${newId('mut', now)}`, op: 'put', collection: FEED, id: team.id, data: { value: [line, ...(Array.isArray(lines) ? lines : [])] } }], 'workspace')
-      if (written?.status !== 'applied') throw new Error('The line of the Owner who joined a team was not written.')
+      const line = { id: newId('ta', now), who: reader.person, text: `${move} the team`, sub: next['name'], time: 'Now' }
+      const lines = [line, ...(Array.isArray(stored) ? stored : [])]
+      while (lines.length > 1 && recordTooLarge({ value: lines })) lines.pop()
+      const [written] = await applyBatch(tx, clock, FEED_RULES, rights, workspace, 'server:workspace', [{ mutationId: `workspace:feed:${newId('mut', now)}`, op: 'put', collection: FEED, id: team.id, data: { value: lines } }], 'workspace')
+      if (written?.status !== 'applied') throw new Error('The line of a person who joined or left a team was not written.')
     }
   }
 

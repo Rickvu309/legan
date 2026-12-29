@@ -4,6 +4,7 @@ import { migrate, newId, type AccountId, type Tx } from '../../platform/index.ts
 import { testPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type Mutation, type MutationResult, type Reader } from './index.ts'
+import { LIMITS } from './limits.ts'
 
 type Data = Record<string, unknown>
 type Seed = readonly [collection: string, id: string, data: Data | null]
@@ -329,8 +330,8 @@ test('a Member and a Guest change no role, no other person and no access of a te
 })
 
 test('the Owner who enters a private team leaves one line for each time, and no other change leaves one', async () => {
-  const { account, admin, owner, member, stored, add } = await place()
-  await add(['teams', 'quiet', team([member.person], 'invite')], ['teams', 'studio', team([member.person], 'open')])
+  const { account, owner, member, stored, add } = await place()
+  await add(['teams', 'quiet', team([member.person], 'invite')])
   const enters = change('patch', 'teams', 'quiet', { members: [member.person, account] })
   const leaves = change('patch', 'teams', 'quiet', { members: [member.person] })
   assert.deepEqual(statuses(await send(owner, [enters, change('patch', 'teams', 'quiet', { name: 'Atelier' }), leaves])), ['applied', 'applied', 'applied'])
@@ -341,9 +342,6 @@ test('the Owner who enters a private team leaves one line for each time, and no 
   const lines = linesOf(await stored('teamActivity', 'quiet'))
   assert.deepEqual(lines.map(({ who, text }) => [who, text]), [[account, 'joined the team'], [account, 'joined the team']])
   assert.equal(new Set(lines.map(({ id }) => id)).size, 2)
-  assert.deepEqual(statuses(await send(owner, [change('patch', 'teams', 'studio', { members: [member.person, account] })])), ['applied'])
-  assert.deepEqual(statuses(await send(admin, [change('patch', 'teams', 'studio', { members: [member.person, account, admin.person] })])), ['applied'])
-  assert.equal(await stored('teamActivity', 'studio'), null)
 })
 
 test('a closed view, a deleted one and one that is nowhere are answered alike', async () => {
@@ -405,4 +403,82 @@ test('a project follows the teams changed before it in the batch', async () => {
   const { person } = await place().then(other => other.member)
   assert.deepEqual(reasons(await send(owner, [change('patch', 'projects', 'one', { name: 'First' }), closes, change('patch', 'projects', 'one', { name: 'Second' })])), ['applied', 'applied', 'applied'])
   assert.deepEqual(reasons(await send(owner, [change('patch', 'teams', 'quiet', { members: [account, person] }), change('patch', 'teams', 'quiet', { members: [person], lead: person }), change('patch', 'projects', 'one', { name: 'Third' })])).at(-1), 'not_found')
+})
+
+const moved = (id: string, now: readonly string[], next: readonly string[], more: Data = {}) => change('patch', 'teams', id, { members: next, ...more }, { from: { members: now } })
+const words = (record: { data: Data | null } | null) => linesOf(record).map(({ who, text }) => [who, text])
+
+test('everybody who joins or leaves an open team leaves one line for each time', async () => {
+  for (const role of ['owner', 'admin', 'member'] as const) {
+    const { stored, add, [role]: by } = await place()
+    const [others, all] = [['someone'], ['someone', by.person]]
+    await add(['teams', 'studio', team(others, 'open')], ['teamActivity', 'studio', { value: [line] }])
+    const joins = moved('studio', others, all, { joined: true })
+    const [first, ...repeated] = [...await send(by, [joins, joins]), ...await send(by, [joins])]
+    assert.equal(first?.status, 'applied', role)
+    assert.deepEqual(repeated.map(({ status }) => status === 'applied'), [false, false], role)
+    assert.equal(linesOf(await stored('teamActivity', 'studio')).length, 2, role)
+    assert.deepEqual(statuses(await send(by, [moved('studio', all, others, { joined: false }), moved('studio', others, all)])), ['applied', 'applied'])
+    const lines = linesOf(await stored('teamActivity', 'studio')) as (typeof line & { sub?: string })[]
+    assert.deepEqual(lines.map(({ who, text, sub }) => [who, text, sub]), [[by.person, 'joined the team', 'Design'], [by.person, 'left the team', 'Design'], [by.person, 'joined the team', 'Design'], ['someone', 'joined the team', undefined]])
+    assert.equal(new Set(lines.map(({ id }) => id)).size, 4)
+  }
+})
+
+test('a person whom somebody else adds or takes out, a new team and any other change leave no line', async () => {
+  const { account, admin, member, stored, add } = await place()
+  await add(['teams', 'studio', team([account, admin.person], 'open')])
+  const [now, next] = [[account, admin.person], [account, admin.person, member.person]]
+  assert.deepEqual(statuses(await send(admin, [moved('studio', now, next), change('patch', 'teams', 'studio', { name: 'Atelier' }), moved('studio', next, now)])), ['applied', 'applied', 'applied'])
+  assert.deepEqual(statuses(await send(member, [change('put', 'teams', 'fresh', team([member.person], 'open'))])), ['applied'])
+  assert.deepEqual(statuses(await send(member, [change('patch', 'teams', 'studio', { name: 'Mine', members: next })])), ['refused'])
+  assert.deepEqual([await stored('teamActivity', 'studio'), await stored('teamActivity', 'fresh')], [null, null])
+})
+
+test('a page that sends its own line beside a join ends with one line, whichever comes first', async () => {
+  for (const order of ['join first', 'line first', 'line later', 'line before']) {
+    const { account, member, stored, add } = await place()
+    await add(['teams', 'studio', team([account], 'open')])
+    const joins = moved('studio', [account], [account, member.person], { joined: true })
+    const writes = change('put', 'teamActivity', 'studio', { value: [{ id: 'of the page', who: member.person, text: 'joined the team', sub: 'Design', time: 'Now' }] })
+    const requests = { 'join first': [[joins, writes]], 'line first': [[writes, joins]], 'line later': [[joins], [writes]], 'line before': [[writes], [joins]] }[order]!
+    const answers = []
+    for (const request of requests) answers.push(...await send(member, request))
+    assert.deepEqual(statuses(answers).toSorted(), ['applied', 'refused'], order)
+    const lines = linesOf(await stored('teamActivity', 'studio'))
+    assert.deepEqual(lines.map(({ who, text }) => [who, text]), [[member.person, 'joined the team']], order)
+    assert.notEqual(lines[0]?.id, 'of the page')
+  }
+})
+
+test('the line of a join is stored only together with it, and one person alone gets no line of the server', async () => {
+  const { account, member, stored, add } = await place()
+  await add(['teams', 'studio', team([account], 'open')])
+  await assert.rejects(db.tx(async tx => {
+    assert.deepEqual(statuses(await send(member, [moved('studio', [account], [account, member.person])], { tx })), ['applied'])
+    throw new Error('Taken back')
+  }), /Taken back/)
+  assert.equal(await stored('teamActivity', 'studio'), null)
+  const alone = newId('acct')
+  roles.set(`${alone} ${alone}`, 'Owner')
+  const one = { workspace: alone, person: alone }
+  await send(one, [change('put', 'teams', 'studio', team([], 'open'))])
+  assert.deepEqual(statuses(await send(one, [moved('studio', [], [alone])])), ['applied'])
+  assert.equal(await ws.get(alone, 'teamActivity', 'studio'), null)
+  assert.deepEqual(statuses(await send(one, [change('put', 'teamActivity', 'studio', { value: [line] })])), ['applied'])
+  assert.deepEqual(linesOf(await ws.get(alone, 'teamActivity', 'studio') as { data: Data | null } | null), [line])
+})
+
+test('a feed that is full takes a new line in place of its oldest ones', async t => {
+  const usual = { ...LIMITS }
+  t.after(() => void Object.assign(LIMITS, usual))
+  const { account, member, stored, add } = await place()
+  const old = Array.from({ length: 12 }, (_, n) => ({ ...line, id: `line ${n}` }))
+  await add(['teams', 'studio', team([account], 'open')], ['teamActivity', 'studio', { value: old }])
+  Object.assign(LIMITS, { recordBytes: Buffer.byteLength(JSON.stringify({ value: old })) + 10 })
+  assert.deepEqual(statuses(await send(member, [moved('studio', [account], [account, member.person])])), ['applied'])
+  const lines = linesOf(await stored('teamActivity', 'studio'))
+  assert.deepEqual(words({ data: { value: lines } })[0], [member.person, 'joined the team'])
+  assert.ok(lines.length > 8 && lines.length <= 12)
+  assert.deepEqual(lines.slice(1), old.slice(0, lines.length - 1))
 })

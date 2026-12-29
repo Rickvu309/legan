@@ -302,3 +302,21 @@ test('a person who may not write the files is answered alike whether what they s
   assert.doesNotMatch(JSON.stringify(told), /"text"|"excerpt"|First line/)
   assert.deepEqual(await s.files(), FILES)
 })
+
+test('a save that is too large is answered with the fixed limit alone, however long the text its writer did not get', async t => {
+  const usual = { ...LIMITS }
+  t.after(() => void Object.assign(LIMITS, usual))
+  const told: string[] = []
+  for (const length of [900, 1_400]) {
+    Object.assign(LIMITS, usual)
+    const s = await setup(t, 'member')
+    await s.put('projects', 'p', { id: 'p', name: 'Launch', team: null, members: [s.owner, s.admin, s.member], files: [file('brief', { excerpt: ['y'.repeat(length)] })] })
+    Object.assign(LIMITS, { recordBytes: 3_500 })
+    const { mutationId: _id, ...answer } = await s.save('patch', 'projects', 'p', { summary: 'x'.repeat(4_000) })
+    assert.deepEqual([answer.status, 'reason' in answer && answer.reason, 'message' in answer && answer.message], ['refused', 'too_large', `A record's data may be at most ${usual.recordBytes} bytes.`])
+    const text = withoutIds(JSON.stringify(answer), [s.owner, s.admin, s.member])
+    assert.doesNotMatch(text, /"text"|"excerpt"|yyy/)
+    told.push(text)
+  }
+  assert.equal(told[0], told[1])
+})
