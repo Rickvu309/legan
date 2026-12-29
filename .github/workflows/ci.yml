@@ -495,28 +495,25 @@ jobs:
     env:
       CI_ARTIFACTS_DIR: ${{ github.workspace }}/ci-artifacts
     steps:
-      - &checkout-history
-        id: checkout
+      - id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         continue-on-error: true
-        with: &history-options
-          fetch-depth: 0
+        with: &site-checkout
+          fetch-depth: &site-fetch-depth ${{ matrix.part == 'pages' && 1 || 0 }}
       - *clean-checkout
-      - &retry-history
-        id: retry
+      - id: retry
         continue-on-error: true
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
-        with: *history-options
-      - &fallback-history
-        if: steps.retry.outcome == 'failure'
+        with: *site-checkout
+      - if: steps.retry.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
         env:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          DEPTH: 0
+          DEPTH: *site-fetch-depth
         run: *fetch
       - *halt-watch
       - uses: ./.github/actions/setup-app
@@ -764,10 +761,29 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
-      - *checkout-history
+      - &checkout-history
+        id: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        continue-on-error: true
+        with: &history-options
+          fetch-depth: 0
       - *clean-checkout
-      - *retry-history
-      - *fallback-history
+      - &retry-history
+        id: retry
+        continue-on-error: true
+        if: steps.checkout.outcome == 'failure'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        timeout-minutes: 2
+        with: *history-options
+      - &fallback-history
+        if: steps.retry.outcome == 'failure'
+        timeout-minutes: 1
+        shell: bash
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          DEPTH: 0
+        run: *fetch
       - *halt-watch
       - uses: ./.github/actions/setup-app
       - run: node ci/comments.mjs
