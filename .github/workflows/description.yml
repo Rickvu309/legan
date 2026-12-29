@@ -31,6 +31,7 @@ jobs:
           sparse-checkout: &recheck-sparse-checkout |
             ci/recheck.mjs
             ci/title.mjs
+            ci/ask-github.mjs
             ci/fail-artifacts.mjs
             ci/failing-lines.mjs
             .node-version

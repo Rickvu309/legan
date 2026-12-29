@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chunks, hasReplyPrefix, inputPaths, namesOf, replySubject, stripQuoted, titleFrom, withoutReplyPrefix } from './text.ts'
+import { chunks, hasReplyPrefix, inputPaths, namesInSentence, namesOf, replySubject, stripQuoted, titleFrom, withoutReplyPrefix } from './text.ts'
 
 const FALLBACK = 'Request from Telegram'
 const title = (text: string) => titleFrom(null, text, FALLBACK)
@@ -91,6 +91,11 @@ test('a long message is sent in parts of whole characters, and nothing of it is 
 test('a list of names ends after five', () => {
   const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
   assert.deepEqual([1, 5, 6, 7].map(n => namesOf(names.slice(0, n))), ['a', 'a, b, c, d, e', 'a, b, c, d, e and 1 more', 'a, b, c, d, e and 2 more'])
+})
+
+test('names in a sentence have an “and” before the last one, and end after five', () => {
+  const names = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+  assert.deepEqual([1, 2, 3, 5, 7].map(n => namesInSentence(names.slice(0, n))), ['a', 'a and b', 'a, b and c', 'a, b, c, d and e', 'a, b, c, d, e and 2 more'])
 })
 
 test('the words of a reply stay as the person wrote them, also when they look like the start of a quote', () => {

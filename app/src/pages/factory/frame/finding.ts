@@ -6,7 +6,7 @@ import type { actions } from '../../../shell/actions.ts'
 import { blueprintState } from '../blueprints/state.ts'
 import { dayText, KINDS, recordPath, type DraftCollection, type DraftOf, type RecordKind } from '../kit/kinds.ts'
 import { specState } from '../kit/spec.ts'
-import { stageIs } from '../kit/stages.ts'
+import { heldLabel, stageIs } from '../kit/stages.ts'
 import type { FactoryModule } from './modules.ts'
 import { moduleOrder } from './moduleOrder.ts'
 import { visits } from './recent.ts'
@@ -47,7 +47,7 @@ function placeOf(state: AppState, path: string): Place | null {
 type AnyRecord = DraftOf<DraftCollection>
 
 function wordsOf(one: AnyRecord, state: AppState, stageWords: StageWords): string {
-  if ('stage' in one) return stageWords(one.stage, state.workAttempts?.find(attempt => attempt.id === one.latestAttempt)?.state)
+  if ('stage' in one) return heldLabel(one, state) ?? stageWords(one.stage, state.workAttempts?.find(attempt => attempt.id === one.latestAttempt)?.state)
   if ('approved' in one) return blueprintState(one, state.requirements ?? [], state.factoryRevisions ?? []).words
   if ('revisionMark' in one) return specState(one).words
   if ('cases' in one) return one.completedAt ? 'Completed' : 'In progress'
