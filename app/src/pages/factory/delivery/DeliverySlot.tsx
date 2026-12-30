@@ -6,6 +6,7 @@ import { hrefTo } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { CopyCommand } from '../kit/CopyCommand.tsx'
 import { recordPath, type RecordKind } from '../kit/kinds.ts'
+import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { Section } from '../kit/RecordPage.tsx'
 import { onGitHub } from '../kit/repository.ts'
 import { revisionPath } from '../work-orders/links.ts'
@@ -126,9 +127,10 @@ function Failure({ delivery, attempt, buildAgain }: { delivery: WorkDelivery; at
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}
           {link && <Button size="sm" icon="openOut" href={link.href} target="_blank" rel="noreferrer">{link.label}</Button>}
-          {build && <Button size="sm" kind={act === 'build' ? 'primary' : 'secondary'} loading={build.busy} onClick={build.press}>Build again</Button>}
+          {build && <ReasonButton size="sm" reason={build.reason} kind={act === 'build' ? 'primary' : 'secondary'} loading={build.busy} onClick={build.press}>Build again</ReasonButton>}
         </div>
       )}
+      {build && build.note}
     </Callout>
   )
 }

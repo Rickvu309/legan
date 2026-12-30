@@ -66,7 +66,7 @@ const fixOf = ({ reason, says, fix: { text, command, action } }: Blocked, verb: 
   if (RESUMES.has(reason)) return { verb, does: 'resume', machine }
   if (CHOOSES.has(reason)) return { verb, does: 'choose_computer' }
   if (reason === 'account_windows') return { verb, does: 'choose_account' }
-  if (command || !action) return { verb, text: `${says} ${text}`.trim(), ...(command && { command }), machine }
+  if (command || !action || reason === 'machine_offline' || reason === 'account_unknown') return { verb, text: `${says} ${text}`.trim(), ...(command && { command }), machine }
   return { verb, does: action.does, machine, at: action.at }
 }
 

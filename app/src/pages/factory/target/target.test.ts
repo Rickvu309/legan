@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub, HubAccount, WorkBlock, WorkTargets } from '../../../../../shared/index.ts'
 import { hubPlaces } from '../../../lib/hubs/hubs.ts'
 import { createCalls } from '../calls.ts'
-import { accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, endedPick, type Choice, type Facts } from './target.ts'
+import { TARGET_REASONS, explain, accountName, accountOptions, addressOptions, modelOptions, computerOptions, explainBlock, hubAccounts, lastTarget, picked, readTarget, usualChoice, usualTarget, endedPick, type Choice, type Facts } from './target.ts'
 
 const REPO = 'github.com/acme/app'
 const FINE = { block: null, warning: null }
@@ -25,6 +25,16 @@ const facts = (answer: Partial<WorkTargets>, changes: Partial<Facts> = {}): Fact
 })
 const choose = (machine: string | null, accountId: string | null): Choice => ({ machine, account: accountId, model: null })
 const reason = (from: Facts, choice: Choice, repository: string | null = REPO) => readTarget(from, repository, choice).blocked?.reason ?? null
+
+test('every build block explains why and gives a next step', () => {
+  for (const reason of TARGET_REASONS) {
+    const { says, fix } = explain(reason, { agent: reason === 'agent_cant_build' ? 'grok' : 'claude', count: 2 })
+    assert.ok(says.trim(), reason)
+    assert.ok(fix.action?.label.trim() || fix.command?.trim() || fix.text.trim(), reason)
+  }
+  assert.equal(explain('machine_offline').fix.action?.does, 'choose_computer')
+  assert.equal(explain('account_unknown').fix.action?.does, 'choose_account')
+})
 
 test('without an account or installed agent the build points to Accounts on the chosen computer', () => {
   const from = facts({}, { computers: [{ ...studio, agents: [] }], accounts: [] })

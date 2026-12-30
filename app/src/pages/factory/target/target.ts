@@ -69,7 +69,7 @@ const agentName = (n: TargetNames) => AGENTS[n.agent].label
 const needsSandbox = (agent: AgentId) => can(agent, 'builds') && !can(agent, 'buildsWithoutCommands')
 const sandboxed = (n: TargetNames) => AGENTS[needsSandbox(n.agent) ? n.agent : AGENT_IDS.find(needsSandbox) ?? n.agent].label
 const update = (computer: Updated | null | undefined): Fix => ({ text: howItUpdates('no_work', computer), ...(computer !== null && { action: { does: 'open_computers', label: 'Open computer', at: 'update' } }) })
-const wake = (name: string): Fix => ({ text: `Turn on ${name} and check that it’s connected to the internet.` })
+const wake = (name: string, action: Act): Fix => ({ action, text: `Turn on ${name} and check that it’s connected to the internet.` })
 const signIn = (n: TargetNames): Fix => ({ text: `Sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os), action: { does: 'open_computers', label: 'Open account', at: `account:${n.agent}` } })
 const withCommand = (n: TargetNames, verb: 'Install' | 'Update', command: string): Fix => knowsAgent(n.agent)
   ? { text: `${verb} it on ${n.accountComputer} with this command.`, command }
@@ -81,7 +81,7 @@ const wrongFolder = (name: string) => ({ says: `A folder setting on ${name} name
 
 const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: string; fix: Fix }> = {
   windows: n => ({ says: `${n.computer} runs Windows, and builds need macOS or Linux.`, short: 'Runs Windows, and builds need macOS or Linux.', fix: { text: 'Choose a Mac or a Linux computer.' } }),
-  machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen, { mid: true })}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen, { mid: true })}.` : 'Offline.', fix: wake(n.computer) }),
+  machine_offline: n => ({ says: `${n.computer} ${n.seen ? `has been offline since ${whenText(n.seen, { mid: true })}` : 'is offline'}.`, short: n.seen ? `Offline since ${whenText(n.seen, { mid: true })}.` : 'Offline.', fix: wake(n.computer, CHOOSE.computer) }),
   machine_paused: n => ({ says: `${n.computer} is paused, so it takes no new work.`, short: 'Paused, so it takes no new work.', fix: { text: 'Resume it in Settings.', action: { does: 'open_computers', label: 'Open computer', at: 'take' } } }),
   machine_revoked: n => ({ says: `${n.computer} was removed from Legan.`, short: 'Removed from Legan.', fix: { text: 'Choose another computer.', action: CHOOSE.computer } }),
   repo_missing: n => ({ says: `${n.computer} doesn’t have ${n.repository} added.`, short: `Doesn’t have ${n.repository} added.`, fix: { text: `Legan can’t add it from here. On ${n.computer}, run this in the repository’s folder, with your own commands. ${CLEAN_COPY}`, command: addRepository(n) } }),
@@ -96,7 +96,7 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_unasked: n => ({ says: `Legan couldn’t check which account ${agentName(n)} uses on ${n.accountComputer}.`, fix: { text: `Build again. If it happens again, check that ${agentName(n)} starts on ${n.accountComputer}.` } }),
   account_unnamed: n => ({ says: `${agentName(n)} on ${n.accountComputer} didn’t say which account it uses.`, fix: { text: `Legan builds only with the account you chose. Build again. If it happens again, sign in on ${n.accountComputer} with this command.`, command: leganCommand(`account login ${n.agent}`, n.os) } }),
   account_disconnected: n => ({ says: `${agentName(n)} on ${n.accountComputer} isn’t connected to Legan.`, fix: { text: 'Connect it to use it for builds.', action: { does: 'connect', label: 'Connect account', at: `account:${n.agent}` } } }),
-  account_unknown: n => ({ says: `${n.accountComputer} is offline, so Legan can’t check its ${agentName(n)} sign-in.`, fix: wake(n.accountComputer) }),
+  account_unknown: n => ({ says: `${n.accountComputer} is offline, so Legan can’t check its ${agentName(n)} sign-in.`, fix: wake(n.accountComputer, CHOOSE.account) }),
   account_removed: () => ({ says: 'The account you chose is no longer in Legan.', fix: { text: 'Choose another account.', action: CHOOSE.account } }),
   address_blocked: n => ({ says: n.detail ?? 'The AI address you chose can’t be used now.', fix: { text: '', action: { does: 'open_computers', label: 'Open computer', at: 'source' }, also: CHOOSE.account } }),
   address_removed: () => ({ says: 'The AI address you chose is no longer on your computers.', fix: { text: 'Choose another account, or add the address there again.', action: CHOOSE.account } }),
@@ -136,6 +136,8 @@ const WORDS: Record<TargetReason, (n: TargetNames) => { says: string; short?: st
   account_not_chosen: () => ({ says: 'Build needs an account.', fix: { text: '', action: CHOOSE.account } }),
   agent_not_chosen: n => ({ says: `${agentName(n)} is ready on ${n.accountComputer}. Choose it as your default agent to use it for this work.`, fix: { text: '', action: { does: 'open_computers', label: 'Choose default agent', at: 'default-agent' }, also: CHOOSE.account } }),
 }
+
+export const TARGET_REASONS = Object.keys(WORDS) as readonly TargetReason[]
 
 const NAMELESS: TargetNames = { computer: 'The computer you chose', accountComputer: 'The account’s computer', agent: firstAble('builds'), repository: 'The repository', hub: 'the hub' }
 
@@ -256,7 +258,8 @@ export function waitsForChoice(accounts: readonly AccountOption[]): AccountOptio
 export function noAccounts(computer: Computer | undefined): Blocked {
   const blocked = explain('no_accounts')
   const agent = AGENT_IDS.find(id => mayPick(id, 'builds') && computer?.agents.some(one => one.id === id && one.problem !== 'missing'))
-  if (!computer || !agent) return blocked
+  if (!computer) return blocked
+  if (!agent) return { ...blocked, fix: { text: '', action: { does: 'open_computers', label: 'Open accounts', at: 'account' } } }
   return { ...blocked, fix: signIn({ ...NAMELESS, accountComputer: computer.name, os: computer.os, agent }) }
 }
 
