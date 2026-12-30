@@ -4,17 +4,24 @@ import type { Grant } from '../grants/index.ts'
 import { WorkspaceError } from '../workspace/index.ts'
 import { createPages, refusal, sentOf, type Sent } from './answers.ts'
 import { isOffered, MISSING, readScope, writeScope } from './scope.ts'
-import type { AgentTool, Call, Parts, WriteCall } from './types.ts'
+import type { AgentTool, Call, Parts, WriteCall, WriteTool } from './types.ts'
 
 export type Calls = {
   list(grant: Grant): AgentTool[]
   use(grant: Grant, name: string, given: unknown, signal: AbortSignal): Promise<Sent>
 }
 
-type CallParts = Pick<Parts, 'platform' | 'records' | 'runs' | 'log'> & { grants: Pick<Parts['grants'], 'look' | 'hold'> }
+type CallParts = Pick<Parts, 'platform' | 'records' | 'runs'> & { grants: Pick<Parts['grants'], 'look' | 'hold'>; log: Pick<Parts['log'], 'once'> }
 
 const NO_TOOL = 'There is no such tool.'
-const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
+const NOTHING_CHANGED = 'This connection has ended, so nothing was changed.'
+const requestId = z
+  .string()
+  .regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
+  .describe('Your own id for this change, such as a random UUID. Choose a new one for every new change. When no answer came, send the same call with the same id: the change is made once. An id is remembered for 90 days.')
+
+const writeInput = (tool: WriteTool) => z.strictObject({ ...tool.input, request_id: requestId })
+export const inputOf = (tool: AgentTool): z.ZodObject => (tool.writes ? writeInput(tool) : z.strictObject(tool.input))
 
 function known(error: unknown): string | null {
   if (error instanceof HttpError && error.status === 404) return MISSING
@@ -47,21 +54,27 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       },
     })
     if (!tool.writes) {
-      const asked = z.strictObject(tool.input).parse(args)
+      const asked = inputOf(tool).parse(args)
       const { served, ...answer } = await tool.use(asked, callFor(asked))
       const { sent, isWhole } = sentOf(answer)
       if (isWhole) await served?.()
       return sent
     }
-    const { request_id, ...asked } = z.strictObject({ ...tool.input, request_id: requestId }).parse(args)
-    const scopeIn = async (tx: Tx) => writeScope(parts, tx, stillOffered(tool, await grants.hold(tx, grant.id), 'This connection has ended, so nothing was changed.'))
-    const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, done => {
-      const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${grant.id}:${request_id}`, done }
+    const { request_id, ...asked } = writeInput(tool).parse(args)
+    const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tool, await grants[by](tx, grant.id), NOTHING_CHANGED)
+    const { outcome, isRepeat } = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked, allowed }, run => {
+      const scopeIn = async (tx: Tx) => {
+        const now = await allowed(tx, 'hold')
+        await run.still(tx)
+        return writeScope(parts, tx, now)
+      }
+      const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${grant.id}:${request_id}`, done: run.done }
       return tool.write(asked, call)
     })
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
+      if (isRepeat && known(error) !== null) throw error
       return sentOf({ text: `The change was made, but there is no more to tell about it. The number of this request is ${noted(grant, tool, error)}.`, data: {} }).sent
     }
   }

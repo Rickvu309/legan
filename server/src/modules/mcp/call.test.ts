@@ -4,9 +4,9 @@ import { z } from 'zod'
 import { createLog, HttpError, newId, ToolRefused, type LogFields, type Platform, type Tx } from '../../platform/index.ts'
 import type { Grant, Level } from '../grants/index.ts'
 import { WorkspaceError } from '../workspace/index.ts'
-import { createCalls } from './call.ts'
+import { createCalls, inputOf } from './call.ts'
 import type { Sent } from './answers.ts'
-import { createActionLog, type ActionLog } from './log.ts'
+import type { ActionLog } from './log.ts'
 import type { AgentTool, Call, Outcome, Parts, ReadTool, WriteCall, WriteTool } from './types.ts'
 
 const tx = { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Tx
@@ -15,7 +15,7 @@ const refused = (text: string): Sent => ({ content: [{ type: 'text', text }], is
 const NO_TOOL = refused('There is no such tool.')
 const grant: Grant = { id: newId('grant'), workspace: newId('acct'), person: newId('acct'), agent: 'Stand-in', level: 'act', projects: 'all', repositories: 'all' }
 const input = { title: z.string() }
-const plain = createActionLog({} as Parameters<typeof createActionLog>[0])
+const plain: Pick<ActionLog, 'once'> = { once: async (_asked, write) => ({ outcome: await write({ still: async () => {}, done: async () => {} }), isRepeat: false }) }
 
 const partsOf = (now: Grant | null, notes: LogFields[] = []) => {
   const told = async (_tx: Tx, id: string) => (id === grant.id ? now : null)
@@ -48,7 +48,7 @@ function setup(now: Grant | null, given: Grant = grant) {
   }
   const list: ReadTool = { name: 'list', title: 'List', words: 'Lists.', app: 'office', level: 'read', input: {}, writes: false, use: async () => ({ text: 'listed', data: {} }) }
   const asked: Parameters<ActionLog['once']>[0][] = []
-  const log: ActionLog = {
+  const log: typeof plain = {
     once(ask, write) {
       asked.push(ask)
       return plain.once(ask, write)
@@ -112,7 +112,15 @@ test('an unknown tool, a write without a usable request_id and a field the tool 
 test('every write goes through the log once, with the request it came from', async () => {
   const { asked, use } = setup(grant)
   await use('save', { title: 'One', request_id: 'r-1' })
-  assert.deepEqual(asked, [{ grant, tool: 'save', requestId: 'r-1', given: { title: 'One' } }])
+  assert.deepEqual(asked.map(({ allowed: _allowed, ...one }) => one), [{ grant, tool: 'save', requestId: 'r-1', given: { title: 'One' } }])
+})
+
+test('the input that an agent sees has a required request_id on a write tool, and none on a read tool', () => {
+  const [save, look] = setup(grant).tools.map(tool => z.toJSONSchema(inputOf(tool), { io: 'input' }))
+  assert.deepEqual([save?.required, look?.required], [['title', 'request_id'], ['title']])
+  const shown = save?.properties?.['request_id'] as { type: string; pattern: string; description: string }
+  assert.deepEqual([shown.type, shown.pattern], ['string', '^[A-Za-z0-9_.:-]{1,64}$'])
+  assert.match(shown.description, /new one for every new change.*same call with the same id.*90 days/)
 })
 
 test('a read tool answers, and what it served is noted only after its answer is made', async () => {
