@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { personFacts } from './personFacts.ts'
+import { personFacts, personRole } from './personFacts.ts'
+
+test('a shared workspace labels its Owner and keeps other roles and solo profiles unchanged', () => {
+  const owner = { id: 'mv', role: 'Admin' } as const
+  assert.equal(personRole(owner, true), 'Owner')
+  assert.equal(personRole(owner, false), 'Admin')
+  assert.equal(personRole({ id: 'colleague', role: 'Admin' }, true), 'Admin')
+  assert.equal(personRole({ id: 'colleague', role: 'Member' }, true), 'Member')
+})
 
 const people = [{ id: 'td', name: 'Tuấn Đỗ' }, { id: 'hp', name: 'Hana Pham' }]
 

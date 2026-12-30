@@ -37,7 +37,6 @@ function standIn() {
 const setup = () => update(s => ({
   workspaceInvites: true, workspace: { ...s.workspace, role: 'Owner', isShared: false },
   people: s.people.filter(p => p.id === s.session.me),
-  settings: { ...s.settings, preferences: { ...s.settings.preferences, theme: 'Light' } },
 }))
 
 const nameLabel = 'Your colleagues will see you as'
@@ -170,6 +169,13 @@ export const ColleagueProfile: Story = {
     await expect(await screen.findByRole('heading', { name: 'Mai' })).toBeVisible()
     await expect(screen.getByText('Jan 2, 2026')).toBeVisible()
     await expect(screen.queryByRole('button', { name: 'Copy email' })).toBeNull()
+  },
+}
+
+export const OwnerProfile: Story = {
+  ...page('/settings/account', { setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Owner')).toBeVisible()
   },
 }
 

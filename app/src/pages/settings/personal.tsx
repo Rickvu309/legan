@@ -9,6 +9,7 @@ import { available, hiddenPath } from '../../lib/available.ts'
 import { may } from '../../lib/rights/rights.ts'
 import { shownHost } from '../../lib/mode.ts'
 import { openCustomize } from '../org/Sidebar.tsx'
+import { personRole } from '../org/personFacts.ts'
 import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
 import { Sessions } from './sessions.tsx'
 import { workspaceZone } from './workspaceZone.ts'
@@ -31,6 +32,7 @@ const opts = (list: readonly string[]) => list.map(v => ({ value: v, label: v })
 
 export function Account() {
   const me = useMe()
+  const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
   const ws = useStore(s => s.workspace)
   const teams = useStore(s => s.teams)
   const username = useStore(s => s.settings.username)
@@ -76,7 +78,7 @@ export function Account() {
 
       <SettingsSection title="Workspace access">
         <SettingsCard>
-          <SettingsRow label={ws.name} description={myTeams.join(', ') || 'No teams yet'} control={<Badge tone={me.role === 'Admin' ? 'accent' : 'neutral'}>{me.role}</Badge>} />
+          <SettingsRow label={ws.name} description={myTeams.join(', ') || 'No teams yet'} control={<Badge tone={me.role === 'Admin' ? 'accent' : 'neutral'}>{personRole(me, shared)}</Badge>} />
         </SettingsCard>
       </SettingsSection>
 
