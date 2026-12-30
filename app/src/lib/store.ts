@@ -121,6 +121,7 @@ type LaterState = {
   rerunning?: Record<string, Rerun | null>
   remote?: { status: string }
   conversation?: boolean
+  workspaceInvites?: boolean
 }
 
 export type AppState = Synced & AreaState & LaterState & { workspace: { isShared?: boolean; role?: 'Owner' | 'Admin' | 'Member' } }

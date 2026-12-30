@@ -40,7 +40,7 @@ export type Person = {
   first: string
   initials: string
   color: string
-  email: string
+  email?: string
   title: string
   role: PersonRole
   teams: string[]

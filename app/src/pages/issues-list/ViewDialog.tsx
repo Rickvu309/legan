@@ -85,7 +85,7 @@ function ViewDialog({ close, kind: opened, choose, team, filters: initial, prefs
             onToggleOperator={issueView ? (field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f)) : undefined} />
         </div>
       </Labeled>
-      {available('members') && <Field label="Shared with">
+      {available('sharing') && <Field label="Shared with">
         <Select variant="field" style={{ width: 200 }} options={['Only me', ...teams.filter(t => t.joined).map(t => t.name), 'Workspace']} value={shared} onChange={setShared} />
       </Field>}
     </FormDialog>

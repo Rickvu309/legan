@@ -8,8 +8,9 @@ export const privateTeam = (team: { access?: string | undefined }): boolean => t
 export const teamVisibility = (team: { access?: string | undefined }): 'Private' | 'Workspace' => privateTeam(team) ? 'Private' : 'Workspace'
 export const availableTeam = (team: TeamAccessFields): boolean => !team.archived && (!privateTeam(team) || team.joined)
 
-export function canInvite(state: Pick<AppState, 'people' | 'session' | 'settings'>): boolean {
-  if (!available('members')) return false
+export function canInvite(state: Pick<AppState, 'people' | 'session' | 'settings' | 'workspaceInvites' | 'workspace'>): boolean {
+  if (!available('invites', state)) return false
+  if (state.workspaceInvites !== undefined) return state.workspace.role === 'Owner' || state.workspace.role === 'Admin'
   const me = state.people.find(p => p.id === state.session.me)
   return me?.role === 'Admin' || (state.settings.security.invite === 'Members' && me?.role === 'Member')
 }

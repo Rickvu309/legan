@@ -1,0 +1,41 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { available } from '../../lib/available.ts'
+import { addresses, canSeeInvitations, sendInvitations } from './invitationAnswers.ts'
+
+test('an Owner or Admin can see open invitations while the workspace is shared', () => {
+  for (const role of ['Owner', 'Admin', 'Member']) {
+    const alone = { workspaceInvites: false, workspace: { role }, people: [{}] }
+    assert.equal(canSeeInvitations(alone), false)
+    assert.equal(canSeeInvitations({ ...alone, workspaceInvites: true }), role !== 'Member')
+    assert.equal(canSeeInvitations({ ...alone, workspace: { role, isShared: true } }), role !== 'Member')
+    assert.equal(canSeeInvitations({ ...alone, people: [{}, {}] }), role !== 'Member')
+    assert.equal(available('invites', alone), false)
+    assert.equal(available('invites', { ...alone, workspaceInvites: true }), true)
+    assert.equal(available('roles', alone), false)
+    assert.equal(available('roles', { ...alone, people: [{}, {}] }), true)
+  }
+})
+
+test('each distinct address gets its own answer and only unsent ones stay in the field', async () => {
+  const list = addresses('A@example.test, a@example.test; b c d e')
+  const calls: string[] = []
+  const { results, remaining } = await sendInvitations(list, 'Admin', async (address, role) => {
+    calls.push(address)
+    assert.equal(role, 'Admin')
+    if (address === 'e') return { status: 'wait', retryAfter: 61 }
+    return { status: address === 'b' ? 'member' : address === 'c' ? 'invalid' : address === 'd' ? 'full' : 'sent' }
+  })
+  assert.deepEqual(calls, ['a@example.test', 'b', 'c', 'd', 'e'])
+  assert.deepEqual(results.map(r => r.message), ['Invitation sent', 'Already a member', 'Check the email address.', 'There are 50 open invitations. Withdraw one first.', 'Wait 2 minutes.'])
+  assert.equal(remaining, 'b, c, d, e')
+})
+
+test('a refusal leaves the address editable and the next answer still appears', async () => {
+  const { results, remaining } = await sendInvitations(['a', 'b', 'c'], 'Member', async address => {
+    if (address === 'c') return { status: 'sent' }
+    throw Object.assign(new Error(), { status: address === 'a' ? 403 : 404 })
+  })
+  assert.equal(remaining, 'a, b')
+  assert.deepEqual(results.map(r => r.message), ['Only an Owner or Admin can invite people.', 'Invitations are closed.', 'Invitation sent'])
+})

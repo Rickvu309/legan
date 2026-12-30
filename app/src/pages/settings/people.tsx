@@ -8,7 +8,7 @@ import { teamVisibility, privateTeam } from '../../lib/teamState.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
-import { useMemberTable } from '../org/Members.tsx'
+import { memberContact, useMemberTable } from '../org/Members.tsx'
 import { actions } from '../../shell/actions.ts'
 import { teamNumbers } from './teamNumbers.ts'
 import { inTriage } from '../../lib/triage.ts'
@@ -53,7 +53,7 @@ export function Members() {
       toast(`${p.name} was removed`)
     },
   })
-  const manage = available('members')
+  const manage = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const agentPath = available('agentAccess') ? '/settings/agents/legan' : '/agent'
   const linkOf = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? agentPath : '/settings/members/' + item.id
   const rowActions = (item: MemberRow) => item.pending
@@ -65,7 +65,7 @@ export function Members() {
     : present<MenuItem>([
         { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + item.id) },
         manage && { id: 'role', label: 'Change role', icon: 'edit', submenu: (['Admin', 'Member'] satisfies PersonRole[]).map(r => ({ id: r, label: r, checked: item.role === r, onSelect: () => changeRole(item.person!, r) })) },
-        { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(item.email, 'Email copied') },
+        !!item.email && { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(item.email, 'Email copied') },
         manage && { separator: true },
         manage && { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: item.id === me().id, onSelect: () => removeMember(item.person!) },
       ])
@@ -80,6 +80,8 @@ export function Members() {
 }
 
 export function MemberAccess({ id }: { id: string }) {
+  const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
+  const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const person = useStore(s => s.people.find(p => p.id === id))
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
@@ -104,13 +106,13 @@ export function MemberAccess({ id }: { id: string }) {
     <Page title="Member access" crumbs={crumbs}>
       <div className="s-user">
         <Avatar person={person} size={32} />
-        <div><div className="n">{person.name}</div><div className="e">{person.email}</div></div>
+        <div><div className="n">{person.name}</div><div className="e">{memberContact(person).email}</div></div>
       </div>
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={available('members')
+          <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={localRoles
             ? <Select variant="field" align="end" value={role} options={opts(['Admin', 'Member'])} onChange={v => setRole(toRole(v))} ariaLabel="Workspace role" width={160} />
-            : <Val>{role}</Val>
+            : <Val>{shared && person.id === 'mv' ? 'Owner' : role}</Val>
           } />
         </SettingsCard>
       </SettingsSection>
@@ -180,7 +182,7 @@ function TeamDialog({ close, team }: { close: () => void; team?: Team }) {
         <div className="fl">Identifier</div>
         <Input value={key} placeholder="Identifier" aria-label="Team identifier" maxLength={5}
           onChange={e => { setKey(e.target.value.toUpperCase()); setTouchedKey(true); setErr('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); submit() } }} />
-        {!team && available('members') && <>
+        {!team && available('privateTeams') && <>
           <div className="fl">Visibility</div>
           <Select variant="field" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" style={{ width: 160 }} width={160} />
         </>}
@@ -216,7 +218,7 @@ export function Teams() {
     return present<MenuItem>([
       { id: 'open', label: 'Open team', icon: 'arrowRight', onSelect: () => navigate('/team/' + t.id) },
       { id: 'edit', label: 'Edit', icon: 'edit', onSelect: () => openDialog(close => <TeamDialog close={close} team={t} />) },
-      available('members') && { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => setVis(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
+      available('privateTeams') && { id: 'vis', label: m.visibility === 'Private' ? 'Make visible to workspace' : 'Make private', icon: 'sSecurity', onSelect: () => setVis(t, m.visibility === 'Private' ? 'Workspace' : 'Private') },
       { separator: true },
       t.archived
         ? { id: 'restore', label: 'Restore team', icon: 'arrowLeft', onSelect: () => { patch('teams', t.id, { archived: false, pinned: t.pinnedBeforeArchive ?? t.joined }); toast(`${t.name} restored`) } }
@@ -259,7 +261,7 @@ export function Teams() {
             </a>
           ) },
           { key: 'description', label: 'Description', width: 180, render: t => <span className="s-cell-desc">{t.description}</span> },
-          available('members') && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
+          available('privateTeams') && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
             ? <Tooltip label="Only its members can open its issues and projects"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
             : metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 72, render: t => metaOf(t, issues).numbers.members ?? '-' },
@@ -290,12 +292,12 @@ export function TeamSettings({ id }: { id: string }) {
   const setVis = (v: string) => { patch('teams', team.id, { access: v === 'Private' ? 'invite' : 'open' }); toast(`${team.name} is now ${v.toLowerCase()}`) }
   return (
     <Page crumbs={crumbs} icon={<span style={{ display: 'contents', color: team.color }}><Icon name={team.icon} size={24} /></span>}
-      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : available('members') ? 'Accessible to all workspace members' : undefined}>
+      title={team.name} sub={vis === 'Private' ? 'Only its members can open its issues and projects' : available('privateTeams') ? 'Accessible to all workspace members' : undefined}>
       <SettingsSection className="s-section">
         <SettingsCard flush>
           <SettingsRow icon="sGeneral" label="General" description="Name and identifier" onClick={() => openDialog(close => <TeamDialog close={close} team={team} />)}><Val>{team.key}</Val><Go /></SettingsRow>
           <SettingsRow icon="people" label="Members" description="Who is on this team" href={hrefTo('/team/' + team.id)}><Val>{plural(team.members.length, 'member')}</Val><Go /></SettingsRow>
-          {available('members') && <SettingsRow icon="sSecurity" label="Visibility" description="Only people on a private team can open its issues and projects"
+          {available('privateTeams') && <SettingsRow icon="sSecurity" label="Visibility" description="Only people on a private team can open its issues and projects"
             control={<Select variant="field" align="end" value={vis} options={['Workspace', 'Private']} onChange={setVis} ariaLabel="Visibility" />} />}
         </SettingsCard>
       </SettingsSection>

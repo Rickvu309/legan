@@ -1,3 +1,8 @@
+import { memberItems, roleItems } from './MemberActions.tsx'
+import { memberAction, memberContact } from './membership.ts'
+export { memberContact }
+import { InvitePeople, PendingInvitations } from './Invitations.tsx'
+import { canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
@@ -60,19 +65,25 @@ const joinAnd = (list: readonly (string | undefined)[]) => list.length <= 1 ? li
 const inviteAvatar = (email: string) => ({ id: email, name: email, initials: nameFromEmail(email).initials, color: 'var(--external-avatar)' })
 
 const SEEN: Record<string, number> = { Online: 0, 'Today': 0, '2 hours ago': 1, Yesterday: 2 }
-const FILTERS = [
+const filters = (pending: boolean, shared: boolean) => [
   { value: 'all', label: 'All' },
+  ...shared ? [{ value: 'Owner', label: 'Owner' }] : [],
   { value: 'Admin', label: 'Admins' },
   { value: 'Member', label: 'Members' },
-  ...available('members') ? [{ value: 'Guest', label: 'Guests' }] : [],
+  ...available('guests') ? [{ value: 'Guest', label: 'Guests' }] : [],
   { value: 'Agent', label: 'Agents' },
-  ...available('members') ? [{ value: 'Pending', label: 'Pending invites' }] : [],
+  ...pending ? [{ value: 'Pending', label: 'Pending invites' }] : [],
 ]
 const plural = (n: number | undefined, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`
 const personPath = (item: MemberRow) => item.pending ? '/invitation/' + item.id : item.agent ? '/agent' : '/person/' + item.id
 
 export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTable, tableProps = {} }: MemberTableOptions = {}) {
   const allowInvites = useStore(canInvite)
+  const showPending = useStore(canSeeInvitations)
+  const server = useStore(s => s.workspaceInvites !== undefined)
+  const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
+  const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
+  const viewer = useStore(s => s.workspace.role)
   const people = useStore(s => s.people)
   const agent = useStore(s => s.agent)
   const agentTeams = useStore(s => s.settings.agent.teams)
@@ -88,24 +99,25 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const { live, teamsOf } = useMemo(() => teamMemberships(teams), [teams])
   const joinedOf = useCallback((p: PersonRecord) => p.joined ?? meta?.[p.id]?.joined ?? (available('demoCalendar') ? 'Jan 2027' : ''), [meta])
 
+  const roleOf = useCallback((p: PersonRecord) => shared && p.id === 'mv' ? 'Owner' : p.role, [shared])
   const rows = useMemo(() => {
     if (role === 'Agent' || role === 'Pending') return []
     const val = (p: PersonRecord) => {
-      const fields: Record<string, string | number> = { name: p.name, email: p.email, teams: teamsOf(p), role: p.role, joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 }
+      const fields: Record<string, string | number> = { name: p.name, email: p.email ?? '', teams: teamsOf(p), role: roleOf(p), joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 }
       return fields[sort.key]
     }
     return people
-      .filter(p => (role === 'all' || p.role === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.username || '').includes(t)))
+      .filter(p => (role === 'all' || roleOf(p) === role) && memberContact(p).matches(t))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [people, teamsOf, t, sort, role, joinedOf])
-  const pending = useMemo((): (InviteRecord & { joined?: string })[] => !available('members') ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role])
+  }, [people, teamsOf, t, sort, role, joinedOf, roleOf])
+  const pending = useMemo((): (InviteRecord & { joined?: string })[] => server || !showPending ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role, showPending, server])
   const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
   const agentTeamCount = available('agentAccess') ? agentTeams.filter(id => live.some(x => x.id === id)).length : live.length
 
   const exportCsv = () => {
     const seen = available('presence')
     downloadCsv('members.csv', ['Name', 'Email', 'Role', 'Teams', 'Joined', ...seen ? ['Last seen'] : []], [
-      ...rows.map(p => [p.name, p.email, p.role, teamsOf(p), joinedOf(p), ...seen ? [p.online ? 'Online' : p.lastSeen] : []]),
+      ...rows.map(p => [p.name, memberContact(p).email, roleOf(p), teamsOf(p), joinedOf(p), ...seen ? [p.online ? 'Online' : p.lastSeen] : []]),
       ...(agentMatches ? [[agent.name, agent.handle, 'Agent', agentTeamCount, agent.joined || 'Oct 2026', ...seen ? ['Today'] : []]] : []),
       ...pending.map(i => [i.email, i.email, i.role, '', '', ...seen ? ['Pending'] : []]),
     ])
@@ -113,7 +125,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   }
 
   const roleMenu: RoleMenu = (p, anchor, onClose) => (
-    <Menu anchor={anchor} onClose={onClose} items={ROLES.map(r => ({
+    <Menu anchor={anchor} onClose={onClose} items={server ? roleItems(p) : ROLES.map(r => ({
       id: r, label: r, checked: p.role === r,
       onSelect: () => {
         if (p.role === r) return
@@ -126,7 +138,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
 
   const section = (id: string, label: string, items: MemberRow[]) => ({ id, label, rows: items, open: !closed[id], onToggle: () => setClosed(c => ({ ...c, [id]: !c[id] })) })
   const sections = [
-    section('active', 'Active', rows.map(p => ({ ...p, detail: p.username ?? p.email.split('@')[0], teamCount: teamsOf(p), joined: joinedOf(p), person: p }))),
+    section('active', 'Active', rows.map(p => ({ ...p, email: p.email ?? '', detail: memberContact(p).detail, teamCount: teamsOf(p), joined: joinedOf(p), person: p }))),
     section('agents', 'Agents', agentMatches ? [{
       id: agent.id || 'legan', name: agent.name, agent: true, detail: agent.handle, role: 'Agent', email: '', teamCount: agentTeamCount, joined: agent.joined || 'Oct 2026', lastSeen: 'Today',
     }] : []),
@@ -143,7 +155,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     ) },
     { key: 'email', label: 'Email', width: 168 },
     { key: 'role', label: 'Role', width: 76, render: (item: MemberRow) => item.person
-      ? <MemberRole person={item.person} editable={me.role === 'Admin' && available('members')} renderMenu={roleMenu} />
+      ? <MemberRole person={item.person} editable={shared ? memberAction(viewer, me.id, item.id) === 'manage' : me.role === 'Admin' && localRoles} renderMenu={roleMenu} />
       : <span className="mem-muted">{item.role}</span> },
     { key: 'teams', label: 'Teams', width: 72, render: (item: MemberRow) => item.pending ? '' : plural(item.teamCount, 'team') },
     { key: 'joined', label: 'Joined', width: 80 },
@@ -157,22 +169,27 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
 
   const tools = <>
     <div className="mem-search"><PrefixInput icon="search16" value={q} onChange={setQ} placeholder="Search by name or email" aria-label="Search by name or email" clearable spellCheck={false} /></div>
-    <Select variant="field" value={role} onChange={setRole} options={FILTERS} ariaLabel="Filter by role" width={160} />
+    <Select variant="field" value={role} onChange={setRole} options={filters(showPending, shared)} ariaLabel="Filter by role" width={160} />
   </>
   const buttons = <>
     <Button onClick={exportCsv}>Export CSV</Button>
     {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
   </>
-  const table = sections.some(s => s.rows.length) ? (
+  const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && <PendingInvitations search={t} role={role} />
+  const actionsFor = (item: MemberRow) => [
+    ...(rowActions?.(item) ?? [{ id: 'profile', label: 'Open profile', icon: 'user', onSelect: () => navigate(linkOf(item)) }]),
+    ...(item.person ? memberItems(item.person) : []),
+  ]
+  const active = sections.some(s => s.rows.length) ? (
     <Table stackOnNarrow label="Members" {...tableProps} className={'mem-table ' + (tableProps.className || '')} columns={columns}
-      groups={sections} sort={sort} onSort={setSort} rowActions={rowActions} onRowClick={item => navigate(linkOf(item))} />
-  ) : role === 'Pending' && !t ? (
+      groups={sections} sort={sort} onSort={setSort} showActions={shared} rowActions={shared ? actionsFor : rowActions} onRowClick={item => navigate(linkOf(item))} />
+  ) : pendingList ? null : role === 'Pending' && !t ? (
     <EmptyState title="No pending invitations" text="People you invite show up here until they accept." />
   ) : (
     <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}
       action={<Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>} />
   )
-  return { tools, buttons, table }
+  return { tools, buttons, table: <>{active}{pendingList}</> }
 }
 
 export function Members({ query = {} }: { query?: { invite?: string } }) {
@@ -192,7 +209,10 @@ export function Members({ query = {} }: { query?: { invite?: string } }) {
 
 function MemberRole({ person, editable, renderMenu }: { person: PersonRecord; editable: boolean; renderMenu: RoleMenu }) {
   const pop = usePopover<HTMLButtonElement>()
-  if (!available('members')) return person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="mem-muted">{person.role}</span>
+  const roles = useStore(s => available('roles', s))
+  const server = useStore(s => s.workspaceInvites !== undefined)
+  if (roles && server && person.id === 'mv') return <Badge tone="accent">Owner</Badge>
+  if (!roles || (server && !editable)) return person.role === 'Admin' ? <Badge tone="accent">Admin</Badge> : <span className="mem-muted">{person.role}</span>
   return (
     <>
       <button type="button" ref={pop.ref} className="mem-role" aria-label={`${person.role}, change role for ${person.name}`}
@@ -207,6 +227,7 @@ function MemberRole({ person, editable, renderMenu }: { person: PersonRecord; ed
 export function Person({ params }: { params: { id: string } }) {
   const labels = useStore(s => s.labels)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
+  const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
   const p = useStore(s => s.people.find(x => x.id === params.id))
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
@@ -220,6 +241,7 @@ export function Person({ params }: { params: { id: string } }) {
   const me = useMe()
 
   useEffect(() => { if (params.id === 'legan') navigate('/agent', { replace: true }) }, [params.id])
+  const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const wait = useWait(params.id, !!p)
   if (params.id === 'legan') return null
   if (!p) {
@@ -236,7 +258,8 @@ export function Person({ params }: { params: { id: string } }) {
   const groups = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled'].map(s => ({ id: s, items: list.filter(i => i.status === s && !i.parent) })).filter(g => g.items.length)
   const feed = Object.entries(activity).flatMap(([issueId, a]) => a.filter(x => x.who === p.id).map(x => ({ ...x, issueId })))
   const reviews = automations.filter(a => a.reviewer === p.id)
-  const copy = () => copyWithToast(p.email, 'Email copied')
+  const contact = memberContact(p)
+  const copy = () => copyWithToast(contact.email, 'Email copied')
 
   return (
     <Panel
@@ -246,7 +269,8 @@ export function Person({ params }: { params: { id: string } }) {
         <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
           { id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) },
-          { id: 'mail', label: 'Copy email', icon: 'mail', onSelect: copy },
+          ...(contact.canCopy ? [{ id: 'mail', label: 'Copy email', icon: 'mail', onSelect: copy }] : []),
+          ...(shared ? memberItems(p) : []),
           ...(available('localRunner') ? [{ id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) }] : []),
         ]} />}
       </>}>
@@ -254,14 +278,14 @@ export function Person({ params }: { params: { id: string } }) {
         <div className="operson-main">
           <Avatar person={p} size={32} />
           <h1 style={{ fontSize: 24, fontWeight: 600, lineHeight: '29px', marginTop: 18, letterSpacing: '-.01em' }}>{p.name}</h1>
-          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{[p.title, p.email].filter(Boolean).join(', ')}</div>
+          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{contact.profile}</div>
           {available('presence') && <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 15, display: 'flex', alignItems: 'center', minHeight: 16 }}>
             <Icon name="orgDot" style={{ color: p.online ? 'var(--body)' : 'var(--status)', marginRight: 8 }} />{p.online ? 'Online' : `Last seen ${p.lastSeen.toLowerCase()}`}
             , {p.localTime} in Ho Chi Minh City
           </div>}
           <div className="operson-actions">
             <Button style={{ width: 114 }} onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>
-            <Button kind="ghost" onClick={copy}>Copy email</Button>
+            {contact.canCopy && <Button kind="ghost" onClick={copy}>Copy email</Button>}
           </div>
           <div style={{ marginTop: 36 }}>
             <Tabs tabs={[{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'activity', label: 'Activity' }]} value={tab} onChange={setTab} />
@@ -309,7 +333,7 @@ export function Person({ params }: { params: { id: string } }) {
           <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', height: 20, marginBottom: 8 }}>Details</div>
           <div className="ofact"><span className="k">Role</span>
             <span>
-              {!available('members') ? p.role : <button ref={roleMenu.ref} disabled={me.role !== 'Admin'} onClick={roleMenu.toggle} style={{ fontWeight: 500, cursor: me.role === 'Admin' ? 'pointer' : 'default' }}>{p.role}</button>}
+              {!localRoles ? shared && p.id === 'mv' ? 'Owner' : p.role : <button ref={roleMenu.ref} disabled={me.role !== 'Admin'} onClick={roleMenu.toggle} style={{ fontWeight: 500, cursor: me.role === 'Admin' ? 'pointer' : 'default' }}>{p.role}</button>}
               {roleMenu.open && <Menu anchor={roleMenu.anchor} onClose={roleMenu.close} items={ROLES.map(r => ({ id: r, label: r, checked: p.role === r, onSelect: () => {
                 if (p.role === 'Admin' && people.filter(x => x.role === 'Admin').length === 1 && r !== 'Admin') { toast('Keep at least one admin'); return }
                 patch('people', p.id, { role: r }); toast(`${p.name} is now ${r === 'Admin' ? 'an' : 'a'} ${r.toLowerCase()}`)
@@ -332,6 +356,14 @@ export function Person({ params }: { params: { id: string } }) {
   )
 }
 
+function InviteWarning() {
+  return (
+          <p className="oinvite-sees">
+            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
+          </p>
+  )
+}
+
 function Invite({ close, teamId }: { close: () => void; teamId?: string | undefined }) {
   const focus = useAutoFocus<HTMLInputElement>()
   const teams = useStore(s => s.teams).filter(availableTeam)
@@ -350,7 +382,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
     for (const e of parts) {
       const email = e.toLowerCase()
       if (!emailRe.test(email)) { setError(`“${e}” is not a valid email`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
-      if (people.some(p => p.email.toLowerCase() === email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
+      if (people.some(p => p.email?.toLowerCase() === email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (invites.some(i => i.email === email)) { setError(`${email} already has an invitation`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (!next.includes(email)) next.push(email)
     }
@@ -409,9 +441,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
         })}
 
         {saysWhatTheySee({ people, me, role }) && (
-          <p className="oinvite-sees">
-            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
-          </p>
+          <InviteWarning />
         )}
         {role !== 'Guest' && <>
         <div className="olabel" style={{ marginTop: 24, marginBottom: 14 }}>Teams</div>
@@ -439,7 +469,8 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
 }
 export function openInvite(teamId?: string): ReturnType<typeof toast> {
   if (!canInvite(getState())) return toast('Ask an admin to invite members')
-  openDialog(c => <Invite close={c} teamId={teamId} />)
+  if (getState().workspaceInvites !== undefined) openDialog(c => <InvitePeople close={c} warning={<InviteWarning />} />)
+  else openDialog(c => <Invite close={c} teamId={teamId} />)
   return undefined
 }
 
@@ -456,7 +487,16 @@ function InviteMenu({ inv }: { inv: InviteRecord }) {
 }
 
 export function Invitation({ params }: { params: { id: string } }) {
-  const inv = useStore(s => s.invites.find(i => i.id === params.id))
+  const shown = useStore(canSeeInvitations)
+  const server = useStore(s => s.workspaceInvites !== undefined)
+  useEffect(() => { if (!shown) navigate('/', { replace: true }) }, [shown])
+  if (!shown) return null
+  if (server) return <PendingInvitations id={params.id} />
+  return <DemoInvitation id={params.id} />
+}
+
+function DemoInvitation({ id }: { id: string }) {
+  const inv = useStore(s => s.invites.find(i => i.id === id))
   const teams = useStore(s => s.teams)
   const workspace = useStore(s => s.workspace)
   const crumbs = <Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitations' }]} />

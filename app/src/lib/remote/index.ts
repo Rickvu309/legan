@@ -1,3 +1,4 @@
+import { createMembers } from './members.ts'
 import { joinedKeys, removeMissing, showNotices } from './removed.ts'
 import { forgetOtherPerson } from './lastPerson.ts'
 import { OWN_KEYS, choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, staysHere, type Page } from './workspaces.ts'
@@ -46,6 +47,7 @@ interface Where {
 
 interface SessionAnswer {
   alone?: boolean
+  invites?: true
   signIn?: string
   account: { id: string, email: string }
   workspace: { slug: string, name: string } | null
@@ -295,7 +297,7 @@ export async function startRemote({
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, isShared: answer.alone !== true, role: roleIn(membership), name: answer.workspace.name, slug: answer.workspace.slug }
-  update({ ...start, workspace, session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
+  update({ ...start, workspace, workspaceInvites: answer.invites === true, session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
@@ -729,21 +731,24 @@ export const saveWorkspace = (changes: WorkspaceChanges) => saveNow(changes)
 
 export const remote = () => client
 
-let shared: ReturnType<typeof createApi> | null = null
+let shared: ReturnType<typeof createSharedApi> | null = null
 function createSharedApi(page?: Page, source?: StreamSourceClass) {
+  const send = (url: string, init: RequestInit) => globalThis.fetch(url, init)
+  const fetch = page ? held(naming(page, send)) : send
+  const onSignedOut = () => (heardSignedOut ? heardSignedOut() : sessionOver ? sessionOver(loginAddress(location)) : location.replace(loginAddress(location)))
   const made = createApi({
+    fetch,
     ...(page && {
-      fetch: held(naming(page, (url, init) => globalThis.fetch(url, init))),
       XMLHttpRequest: namingUpload(page, globalThis.XMLHttpRequest),
       ...(page.workspace && { EventSource: source as typeof EventSource, link: (url: string) => namedLink(page, url) }),
     }),
-    onSignedOut: () => (heardSignedOut ? heardSignedOut() : sessionOver ? sessionOver(loginAddress(location)) : location.replace(loginAddress(location))),
+    onSignedOut,
   })
   const { stop } = made.runs
   const { editSlide } = made.documents
   made.runs.stop = runId => counted({ collection: 'stops', id: runId }, stop(runId), answer => 'value' in answer || !refusedForNow(answer.error))
   made.documents.editSlide = (id, edit, options) => counted({ collection: 'documents', id }, editSlide(id, edit, options), answer => 'value' in answer && answer.value.status === 'saved')
-  return made
+  return { ...made, members: createMembers(fetch, onSignedOut) }
 }
 export const api = () => (shared ??= createSharedApi())
 

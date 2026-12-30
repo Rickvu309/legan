@@ -104,6 +104,7 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
   const workspace = useStore(s => s.workspace)
   const cur = useStore(s => s.session.workspace)
   const list = workspaces.map(w => w.id === cur ? workspace : w)
+  const invites = useStore(s => available('invites', s))
   const theme = useStore(s => s.settings.preferences.theme)
   const setTheme = (theme: AppState['settings']['preferences']['theme']) => update(s => ({ settings: { ...s.settings, preferences: { ...s.settings.preferences, theme } } }))
   const items = [
@@ -112,7 +113,7 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
     { id: 'pref', label: 'Preferences…', ...(!inFactory() && { shortcut: 'G then S' }), onSelect: () => navigate('/settings/preferences') },
     { separator: true },
     { id: 'ws', label: 'Workspace settings', shortcut: 'G then K', onSelect: () => navigate('/settings/workspace') },
-    { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },
+    { id: 'members', label: invites ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },
     { separator: true },
     ...(list.length > 1 ? [{
       id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: 220,

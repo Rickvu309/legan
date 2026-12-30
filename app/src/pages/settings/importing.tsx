@@ -24,7 +24,7 @@ type ImportDraft = NonNullable<AppState['importDraft']>
 
 function sampleDraft(source = 'CSV file'): ImportDraft {
   const { people, teams } = getState()
-  const email = people.find(p => p.id === 'ln')?.email || me().email
+  const email = people.find(p => p.id === 'ln')?.email || me().email || ''
   const team = teams.find(t => availableTeam(t) && t.id === 'cl') ?? teams.find(availableTeam)
   const miss = new Map(MISSING)
   const rows = Array.from({ length: 212 }, (_, i) => {

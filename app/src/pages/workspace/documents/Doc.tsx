@@ -127,7 +127,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const teams = useStore(s => s.teams).filter(availableTeam)
   const me = useStore(s => s.session.me)
   const workspace = useStore(s => s.workspace)
-  const follows = useStore(s => available('members') && may('subscriptions', 'change', s))
+  const follows = useStore(s => available('following') && may('subscriptions', 'change', s))
   const preferences = useStore(s => s.settings.features?.documents)
   const scope = home?.place ?? documentScope(query, teams, preferences?.access)
   const initialTeam = isNew ? teams.find(t => t.id === scope.team) : null

@@ -73,7 +73,7 @@ type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body:
 
 type ReactionProps = { reactions: Record<string, string[]> | undefined; onToggle: (emoji: string) => void }
 
-const FOLLOW = available('members')
+const FOLLOW = available('following')
   ? { on: 'Subscribe', off: 'Unsubscribe', done: 'Subscribed', undone: 'Unsubscribed' }
   : { on: 'Follow', off: 'Unfollow', done: 'Following', undone: 'Unfollowed' }
 
@@ -693,7 +693,7 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
   const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names } satisfies NewActivityReply] } : a)), [id, meId])
   useCommentShown(page, feed, comment, !stepping)
   const day = new Date().toDateString()
-  const watchers = available('members') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
+  const watchers = available('following') ? [...new Set([issue.assignee, issue.creator, subscribed ? meId : null].filter((w): w is string => !!w))].filter(w => w !== meId || subscribed) : []
 
   return (
     <ActivityTimeline className="iss-activity"

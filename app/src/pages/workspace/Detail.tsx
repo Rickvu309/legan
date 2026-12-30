@@ -90,7 +90,7 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
   const meId = useStore(s => s.session.me)
   const agentOpen = useStore(s => !!s.agentPanel)
   const edits = useStore(s => may('initiatives', 'change', s))
-  const follows = useStore(s => available('members') && may('subscriptions', 'change', s))
+  const follows = useStore(s => available('following') && may('subscriptions', 'change', s))
   const [side, setSide] = useState<string | null>(null)
   const [descOpen, setDescOpen] = useState(true)
   const shown = agentOpen ? null : side

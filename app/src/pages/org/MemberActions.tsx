@@ -1,0 +1,79 @@
+import { useState } from 'react'
+import type { Person } from '../../../../shared/index.ts'
+import { Button, Dialog, openDialog, toast } from '../../design-system/index.ts'
+import { api } from '../../lib/remote/index.ts'
+import { getState, useStore } from '../../lib/store.ts'
+import { leavingBehind, memberAction, membershipError } from './membership.ts'
+
+const changing = new Set<string>()
+
+export function roleItems(person: Person) {
+  return (['Admin', 'Member'] as const).map(role => ({
+    id: role, label: role, checked: person.role === role, disabled: changing.has(person.id),
+    onSelect: async () => {
+      const state = getState()
+      if (role === person.role || changing.has(person.id) || memberAction(state.workspace.role, state.session.me, person.id) !== 'manage') return
+      changing.add(person.id)
+      try {
+        await api().members.setRole(person.id, role)
+        toast('Role updated')
+      } catch (error) {
+        toast(membershipError(error))
+      } finally {
+        changing.delete(person.id)
+      }
+    },
+  }))
+}
+
+function Departure({ person, leave, close }: { person: Person; leave: boolean; close: () => void }) {
+  const workspace = useStore(s => s.workspace)
+  const me = useStore(s => s.session.me)
+  const teams = useStore(s => s.teams)
+  const projects = useStore(s => s.projects)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const lost = leavingBehind(person.id, teams, projects)
+  const allowed = memberAction(workspace.role, me, person.id) === (leave ? 'leave' : 'manage')
+  const confirm = async () => {
+    if (!allowed || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await api().members.remove(person.id)
+      if (leave) location.replace('/')
+      else {
+        close()
+        toast('Member removed')
+      }
+    } catch (e) {
+      setError(membershipError(e))
+      setBusy(false)
+    }
+  }
+  return <Dialog width={460} title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'} onClose={close}
+    footer={<>
+      <Button kind="ghost" onClick={close}>Cancel</Button>
+      <Button kind="danger" disabled={busy || !allowed} onClick={confirm}>{leave ? 'Leave workspace' : 'Remove'}</Button>
+    </>}>
+    <div className="dialog-body member-departure">
+      <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} and its teams. Issues stay in place.</p>
+      {lost.teams.length > 0 && <p><strong>Teams without a lead</strong><br />{lost.teams.join(', ')}</p>}
+      {lost.projects.length > 0 && <p><strong>Projects without a lead</strong><br />{lost.projects.join(', ')}</p>}
+      {lost.empty.length > 0 && <p><strong>Private teams without members</strong><br />{lost.empty.join(', ')}</p>}
+      {error && <p role="alert" className="operr">{error}</p>}
+    </div>
+  </Dialog>
+}
+
+export function memberItems(person: Person) {
+  const state = getState()
+  const action = memberAction(state.workspace.role, state.session.me, person.id)
+  if (action === 'none') return []
+  const leave = action === 'leave'
+  return [
+    ...leave ? [] : [{ id: 'role', label: 'Change role', icon: 'edit', submenu: roleItems(person) }],
+    { id: 'remove', label: leave ? 'Leave workspace' : 'Remove from workspace', icon: 'trash', danger: true,
+      onSelect: () => openDialog(close => <Departure person={person} leave={leave} close={close} />) },
+  ]
+}

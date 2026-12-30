@@ -457,7 +457,7 @@ export const SettingsEmailConnect: Story = {
     const pendingRow = senders.getByText('lan@kestrel.example').closest<HTMLElement>('.setlist-row')!
     await expect(pendingRow).toHaveTextContent('Waiting for the email from this address. Send one email from it to task@in.legan.app.')
     await expect(within(pendingRow).getByText('task@in.legan.app').tagName).toBe('STRONG')
-    const signIn = getState().people.find(p => p.id === getState().session.me)!.email
+    const signIn = getState().people.find(p => p.id === getState().session.me)!.email!
     await expect(senders.getByText(signIn).closest('.setlist-row')).not.toHaveTextContent('Waiting for the email')
     const again = await addSender()
     await userEvent.type(again, `${signIn}{Enter}`)
@@ -655,7 +655,7 @@ export const SettingsEmailSaysWhatLiveDoes: Story = {
     const c = within(canvasElement)
     const senders = await c.findByRole('region', { name: 'Allowed senders' })
     await expect(senders).toHaveTextContent(LIVE_SENDERS)
-    const stranger = getState().people.find(p => p.id === getState().session.me)!.email
+    const stranger = getState().people.find(p => p.id === getState().session.me)!.email!
     await userEvent.click(c.getByRole('button', { name: 'Send test message' }))
     const heldList = await c.findByRole('region', { name: 'Held mail' })
     const held = within(heldList)
