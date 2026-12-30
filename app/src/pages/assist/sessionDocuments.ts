@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useStore } from '../../lib/store.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
 import { readableDocuments } from './access.ts'
 import type { Doc, ProposedIssue, VersionChecks } from '../../../../shared/index.ts'
 
@@ -116,7 +117,18 @@ const during = (run: RunWindow, at: string | undefined): boolean => {
   return Number.isFinite(t) && Date.parse(run.startedAt) <= t && (!run.endedAt || t <= Date.parse(run.endedAt))
 }
 
-export function unversionedDocuments(docs: readonly LooseDoc[], session: { runs?: readonly RunWindow[] | undefined; activities?: readonly StepActivity[] | undefined } | null | undefined) {
+function untoldIn(versions: Versions): (doc: LooseDoc) => boolean {
+  const told = new Set<string | undefined>()
+  const untold = new Set<string | undefined>()
+  for (const v of versions ?? []) {
+    if (v?.run) told.add(v.document)
+    else if (v?.reason === 'agent' || v?.reason === 'agent_not_applied') untold.add(v.document)
+  }
+  return doc => untold.has(doc.id) || (doc.createdBy === AGENT && !told.has(doc.id))
+}
+
+export function unversionedDocuments(docs: readonly LooseDoc[], session: { runs?: readonly RunWindow[] | undefined; activities?: readonly StepActivity[] | undefined } | null | undefined, versions?: Versions, isBeside = besideOthers()) {
+  const isUntold = isBeside ? untoldIn(versions) : () => false
   const runs = Array.isArray(session?.runs) ? session.runs : []
   const ran = new Set<string | undefined>(runs.map(r => r.id))
   const byRun = new Map<string, { id: string; title: string | undefined; kind: 'deck' | 'document'; did: string | undefined }[]>()
@@ -127,7 +139,7 @@ export function unversionedDocuments(docs: readonly LooseDoc[], session: { runs?
     const step = steps.findLast(a => DID[a.action!.tool] !== 'Read') ?? steps[0]
     const touched = !step && doc.updatedBy === AGENT && runs.find(r => during(r, doc.updatedAt))
     const run = step ? step.runId : touched ? touched.id : runs[0]?.id
-    const did = step ? DID[step.action!.tool] : touched ? (doc.createdBy === AGENT && touched === runs[0] ? 'Created' : 'Updated') : 'Linked'
+    const did = step ? DID[step.action!.tool] : touched ? (doc.createdBy === AGENT && touched === runs[0] ? 'Created' : 'Updated') : isUntold(doc) ? undefined : 'Linked'
     const item = { id: doc.id, title: doc.title, kind: doc.kind === 'deck' ? 'deck' as const : 'document' as const, did }
     if (run) byRun.set(run, [...(byRun.get(run) ?? []), item])
     else loose.push(item)

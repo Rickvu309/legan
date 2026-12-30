@@ -147,6 +147,19 @@ test('a document nothing in the session touched is linked to the first run, and 
   assert.deepEqual(did([edited], { runs: [], activities: [] }), { byRun: {}, loose: ['doc-a'] })
 })
 
+test('beside others a document of a run the page isn’t told about is not called linked', () => {
+  const said = (doc: Docs[number], versions: Parameters<typeof runDocuments>[1], isBeside = true) => unversionedDocuments([doc], { runs, activities: [] }, versions, isBeside).byRun.get('run-1')![0]!.did
+  const made = { ...report, createdBy: 'legan' }
+  const changed = [{ document: 'doc-a', n: 2, run: null, reason: 'agent' }]
+  assert.deepEqual([said(made, []), said(report, changed), said(made, [{ document: 'doc-a', n: 1, run: 'run-9', reason: 'agent' }]), said(report, [])], [undefined, undefined, 'Linked', 'Linked'])
+  assert.deepEqual([said(made, [], false), said(report, changed, false)], ['Linked', 'Linked'])
+})
+
+test('a version put back from one that isn’t in the list still names its number', () => {
+  const byRun = runDocuments([report], [{ document: 'doc-a', n: 4, run: 'run-1' }, { document: 'doc-a', n: 5, run: null, reason: 'restore', restoredFrom: 3, by: 'td' }])
+  assert.deepEqual(byRun.get('run-1')![0]!.restored, { from: 3, by: 'td' })
+})
+
 test('a kept version is marked used once a later restore brings it back', () => {
   const kept = { document: 'doc-a', n: 2, run: 'run-3', applied: false, why: 'edited' }
   const used = runDocuments([report], [kept, { document: 'doc-a', n: 3, run: null, applied: true, reason: 'restore', restoredFrom: 2, by: 'u-mai' }])

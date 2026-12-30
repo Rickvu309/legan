@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { ActionMenu, Button, Icon, Stack, Text } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { SlideRow, documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
 import { ProposedIssues } from './ProposedIssues.tsx'
@@ -23,7 +24,7 @@ export function download(doc: Pick<Doc, 'id' | 'kind'>) {
 function useRestorer(item: ResultItem) {
   return useStore(s => {
     const by = item.restored ?? item.used
-    if (!by) return null
+    if (!by || (!by.by && besideOthers(s))) return null
     const { person, name } = personOf(by.by, s.people, s.session.me, s.workspace)
     if (person && person.id === s.session.me) return 'You'
     return person ? name : 'A former member'

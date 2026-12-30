@@ -705,10 +705,10 @@ function useRunDocuments(session: Session): Made {
     const ran = new Set(session.runs.map(r => r.id))
     const byRun = new Map<string, TurnItem[]>([...all].filter(([run]) => ran.has(run)))
     const placed = new Set([...byRun.values()].flat().map(x => x.id))
-    const rest = unversionedDocuments(docs.filter(d => !placed.has(d.id)), session)
+    const rest = unversionedDocuments(docs.filter(d => !placed.has(d.id)), session, versions)
     for (const [run, items] of rest.byRun) byRun.set(run, [...(byRun.get(run) ?? []), ...items])
     return { byRun, loose: rest.loose }
-  }, [docs, all, session.runs, session.activities])
+  }, [docs, all, versions, session.runs, session.activities])
 }
 
 const madeKeys = (made: Made) => new Set([...made.loose.map(item => 'loose:' + item.id), ...[...made.byRun].flatMap(([run, items]) => items.map(item => run + ':' + item.id))])

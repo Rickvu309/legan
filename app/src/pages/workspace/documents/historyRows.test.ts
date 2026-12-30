@@ -52,6 +52,7 @@ test('restore says in words what it takes out, brings back and rewrites, and say
   assert.equal(restoreSentence('version 7', { takesOut: 0, bringsBack: 0, rewrites: 0 }), 'Version 7 has the same text as the document now.')
   assert.equal(changedSentence('version 3', 'version 2'), 'What version 3 changed from version 2.')
   assert.equal(changedSentence('version 1'), 'Version 1 is the first version.')
+  assert.equal(historyRow({ n: 5, reason: 'restore', restoredFrom: 3, author: 'td' }, { me: 'mv', nameOf: () => 'Tuấn Đỗ', autosaves: new Set() }).note, 'Restored version 3')
   assert.equal(changedSentence('version 2', undefined, false), 'Version 2 is the earliest version in this list.')
 })
 
