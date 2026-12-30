@@ -69,6 +69,7 @@ export function addressOf(url, env) {
 
 export const HANDOVER = '/api/auth/handover/'
 export const UNSENT = '/app/unsent'
+export const AUTHORIZE = '/oauth/authorize'
 export const isUnsent = path => path === UNSENT || path === UNSENT + '/'
 
 export function signInAt(name, path, env) {
@@ -82,7 +83,7 @@ export function signInAt(name, path, env) {
 const inWorkspace = path => '/' + path.split('/').slice(2).join('/')
 
 export function elsewhere(at, own, path) {
-  const place = isUnsent(path) ? null : productOf(inWorkspace(path), PRODUCTS)?.key
+  const place = isUnsent(path) || path === AUTHORIZE ? null : productOf(inWorkspace(path), PRODUCTS)?.key
   const origin = place && (at.places?.[place] ?? (at.app ? null : at.places?.[PRODUCTS.find(isRest).key]))
   return origin && origin !== own ? origin : null
 }
