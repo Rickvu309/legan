@@ -64,6 +64,13 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
     return machineId && !machines.get(machineId).revoked ? machineId : null
   }
 
+  async function codeAnswer(res, asked) {
+    grants.asked.push(asked)
+    changed()
+    if (grants.refuse[asked.step]) return send(res, 403, error(...grants.refuse[asked.step]))
+    return send(res, 200, await grants.answer(asked))
+  }
+
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x')
     const parts = url.pathname.split('/').filter(Boolean)
@@ -137,6 +144,9 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       if (step === 'finish') return res.writeHead(204).end()
       return send(res, 200, grants.answer(asked))
     }
+
+    const [, codeStep] = /^POST \/api\/runner\/code\/(\w+)$/.exec(route) ?? []
+    if (codeStep) return codeAnswer(res, { step: `code-${codeStep}`, machineId, ...json() })
 
     if (route === 'POST /api/runner/checks') {
       machine.checks = [...(machine.checks ?? []), json()]
@@ -244,6 +254,11 @@ export async function fakeBackend({ beatMs = 0, buffered = false, holdMs = 25000
       changed()
       if (drop === 'after') return req.socket.destroy()
       return send(res, 200, run.status === 'stopping' && run.stopVia !== 'poll' ? { stop: true } : {})
+    }
+
+    if (route === 'POST /api/runner/runs/:/code') {
+      if (json().leaseToken !== run.leaseToken) return send(res, 409, error('lease_lost', 'This run’s lease is gone.'))
+      return codeAnswer(res, { step: 'code', machineId, runId: run.id })
     }
 
     if (route === 'POST /api/runner/runs/:/names') {

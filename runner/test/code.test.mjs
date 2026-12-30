@@ -316,6 +316,9 @@ test('a transfer that breaks, goes silent, takes too long or is stopped has its 
   await leavesNothing(desk, () => silent(head), refused('proxy_cut'))
   const slow = await stranger(t, desk, begun)
   await leavesNothing(desk, () => slow(head, { longestMs: 600 }), refused('timed_out', /took too long/))
+  await leavesNothing(desk, () => slow(head, { stillMs: 600 }), refused('timed_out', /No code arrived for 1 seconds/))
+  const packing = await stranger(t, desk, async () => {})
+  await leavesNothing(desk, () => packing(head, { readyMs: 600 }), refused('timed_out', /No code arrived for 1 seconds/))
   const stop = new AbortController()
   const stopped = await stranger(t, desk, async wire => { await begun(wire); stop.abort(new Error('stopped by the person')) })
   await leavesNothing(desk, () => stopped(head, { signal: stop.signal }), /stopped by the person/)
@@ -823,4 +826,52 @@ test('a repository whose own disk is really full stays exactly as it was', TINY,
   } finally {
     unmount?.()
   }
+})
+
+test('code that keeps coming is not ended for being slow, and what has arrived is counted', async t => {
+  const desk = await desks(t)
+  const { laptop, desktop, first } = desk
+  const head = build(laptop, { 'big.bin': randomBytes(900_000) })
+  const pack = packOf(laptop, `${head}\n^${first}\n`)
+  const part = Math.ceil(pack.length / 6)
+  const slow = await stranger(t, desk, async wire => {
+    await wire.put('settings', rawOf(laptop, head))
+    for (let at = 0; at < pack.length; at += part) {
+      await sleep(250)
+      await wire.putAll('pack', [pack.subarray(at, at + part)])
+    }
+    await wire.put('sent')
+  })
+  const counts = []
+  await slow(head, { stillMs: 1000, onBytes: bytes => counts.push(bytes) })
+  assert.ok(kept(desktop, head))
+  assert.equal(counts.at(-1), pack.length)
+  assert.deepEqual(counts, counts.toSorted((a, b) => a - b))
+})
+
+test('the last step runs inside what the caller holds, and nothing is kept when the caller refuses it', async t => {
+  const desk = await desks(t)
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  const seen = []
+  await leavesNothing(desk, () => desk.get(head, { keep: async () => { throw new Error('stopped by the person') } }), refused('proxy_cut'))
+  await desk.get(head, { grant: grantOf('b'), keep: async finish => {
+    seen.push(kept(desk.desktop, head))
+    await finish()
+    seen.push(kept(desk.desktop, head))
+  } })
+  assert.deepEqual(seen, [false, true])
+})
+
+test('a lock that a stopped Git left behind is named, and stays where it is', async t => {
+  const desk = await desks(t, { receiver: ({ bare }, folder) => {
+    const work = cloned(bare, join(folder, '../writer'))
+    commit(work, { 'later.txt': 'x\n' }, 'Later')
+    git(work, 'push', '-q', 'origin', 'main')
+    return cloned(`file://${bare}`, folder, '--depth', '1')
+  } })
+  const head = build(desk.laptop, { 'a.txt': 'a\n' })
+  const lock = join(desk.desktop, '.git/shallow.lock')
+  writeFileSync(lock, '')
+  await leavesNothing(desk, () => desk.get(head), refused('shallow_locked', /\.git\/shallow\.lock/))
+  assert.ok(existsSync(lock))
 })

@@ -28,6 +28,7 @@ import { errorLine, hiding, redact, redactAll, shownError } from './redact.mjs'
 import { reportSources } from './own-sources.mjs'
 import { forgetSources, managedFor, openSource, settingsOfPerson } from './source.mjs'
 import { createConnections } from './connection.mjs'
+import { getCommit } from './code-get.mjs'
 import { watchNetwork } from './network.mjs'
 import { pollReport, unnamed } from './report.mjs'
 import { reportRepos, savedRepos } from './repos.mjs'
@@ -616,6 +617,7 @@ export function createRunner({
       repos, repo: repos.find(repo => repo.key === run.job.repository), codex: commands.codex,
       onKept: keptBy(run), sandboxProblem: () => sandbox.problem(),
       emit: event => emit(run, event), log: line => log(`run ${run.id}: ${line}`),
+      askCode: () => retrying(run, () => api.codeFor(run.id, run.leaseToken, run.work.signal)), getCode: options => getCommit({ api, ...network, ...options }),
       send: (path, full) => retrying(run, () => sendFile(run, { path, full })),
     }
   }

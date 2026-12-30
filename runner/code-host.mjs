@@ -7,7 +7,7 @@ import { LIMITS, ProxyFailure, createWire, cut } from './proxy-wire.mjs'
 
 export const CODE_PATH = '/code'
 const MOST_AT_ONCE = 2
-const LONGEST_MS = 10 * 60_000
+export const LONGEST_MS = 30 * 60_000
 
 const missing = () => new ProxyFailure('commit_missing', 'The commit of this build is no longer on the computer that made it.')
 
