@@ -196,7 +196,30 @@ test('a failed reply says why: offline for a network error, a problem otherwise'
   assert.equal(reply()!.reason, 'offline')
   reset('Keep Jan 15')
   await sendReply(ID, { requestId: 'req_r2', text: 'Keep Jan 15' }, failing(Object.assign(new Error('boom'), { status: 500 })))
-  assert.equal(reply()!.reason, 'problem')
+  assert.deepEqual([reply()!.reason, REPLY_REASON.problem], ['problem', 'Legan had a problem. Try again.'])
+})
+
+test('a reply that can’t start with the chosen agent, account, computer or tool says what the server said', async () => {
+  const codes = [
+    'agent_unknown', 'agent_not_open', 'agent_not_chosen', 'agent_not_for_conversation', 'needs_claude', 'factory_needs_claude',
+    'source_unknown', 'not_your_source', 'hub_not_for_agent', 'machine_unknown', 'machine_revoked', 'machine_paused', 'computer_too_old',
+    'tool_unknown', 'template_gone', 'template_missing', 'chat_takes_no_tool', 'work_order_run',
+  ]
+  const silent: string[] = []
+  for (const code of codes) {
+    reset('Use UTC')
+    await sendReply(ID, { requestId: `req_${code}`, text: 'Use UTC' }, failing(Object.assign(new Error(`Why: ${code}`), { status: 409, code })))
+    assert.deepEqual([reply()!.state, reply()!.text, reply()!.reason], ['failed', 'Use UTC', 'problem'])
+    if (reply()!.note !== `Why: ${code}`) silent.push(code)
+  }
+  assert.deepEqual(silent, [])
+})
+
+test('an answer with somebody else’s text where a build reads none says so and goes back for editing', async () => {
+  const why = 'A build can’t read text from someone else with an answer. Write the answer in your own words.'
+  reset('Use 2025')
+  await sendReply(ID, { requestId: 'req_quotes', text: 'Use 2025' }, failing(Object.assign(new Error(why), { status: 422, code: 'build_takes_no_quotes' })))
+  assert.deepEqual([reply()!.reason, reply()!.note, needsEdit(session(), reply()!)], ['text', why, true])
 })
 
 test('a reply refused because the software factory is off keeps its text and says what the server said', async () => {

@@ -20,7 +20,7 @@ export const hubCalls = {
 }
 
 export function failedText(error: unknown, otherwise: string): string {
-  const { network, message, status } = error as Partial<ApiError>
+  const { network, message, status, wordless } = error as Partial<ApiError>
   if (network) return 'Legan can’t be reached right now. Check your connection, then try again.'
-  return message && status && status < 500 ? message : otherwise
+  return message && !wordless && status && status < 500 ? message : otherwise
 }

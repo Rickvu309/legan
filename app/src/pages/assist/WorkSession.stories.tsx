@@ -1264,7 +1264,7 @@ const stillReply = (name: string, call: Parameters<typeof sendReply>[2]): Story 
     const c = within(canvasElement)
     const bubble = (await c.findByText(REPLY, { selector: '.as-bubble' })).closest<HTMLElement>('.ses-prompt')!
     if (name.includes('not sent')) {
-      await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem.')).toBeVisible())
+      await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem. Try again.')).toBeVisible())
       await expect(within(bubble).getByRole('button', { name: 'Try again' })).toBeVisible()
       await expect(c.getByRole('textbox', { name: 'Reply' })).toHaveValue('')
       return
@@ -3740,7 +3740,7 @@ const failedBubble = async (c: Canvas) => (await waitFor(() => c.getByText(REPLY
 export const SessionReplyNotSentProblem = replyStory('Session reply not sent, server problem', async ({ canvasElement }) => {
   const { bubble } = await typeReply(canvasElement)
   replies!.settle!.fail(Object.assign(new Error('Something went wrong.'), { status: 500 }))
-  await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem.')).toBeVisible())
+  await waitFor(() => expect(within(bubble).getByText('Not sent. Legan had a problem. Try again.')).toBeVisible())
 })
 
 export const SessionReplyNotSentStays = replyStory('Session reply not sent stays after leaving', async ({ canvasElement }) => {
