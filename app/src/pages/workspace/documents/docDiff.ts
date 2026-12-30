@@ -1,10 +1,10 @@
 import type { Block } from '../../../../../shared/index.ts'
-import { blockHtml, tableOf } from './richText.ts'
+import { blockRuns, tableOf, toHtml, type Run as TextRun } from './richText.ts'
 import { cellsOf } from './tableCells.ts'
 
-type WordPart = { kind: 'same'; text: string } | { kind: 'del'; text: string } | { kind: 'ins'; text: string }
+type WordPart = SameRun | { kind: 'del'; text: string } | { kind: 'ins'; text: string }
 
-type SameRun = { kind: 'same'; text: string }
+type SameRun = { kind: 'same'; text: string; before?: string }
 
 type EditRun = { kind: 'edit'; del: string; ins: string }
 
@@ -20,16 +20,18 @@ const TEXTUAL: readonly string[] = ['p', 'h', 'li', 'ol', 'check', 'quote', 'cal
 
 export const blockText = (b: Block): string => b.type === 'table' ? b.rows.map(r => r.join(' | ')).join('\n')
   : b.type === 'issue' || b.type === 'doc' ? b.ref || '' : b.type === 'picture' ? b.alt : b.text || ''
-const signature = (b: Block): string => b.type + '\u0000' + blockText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'ol' && b.start ? '\u0000' + b.start : b.type === 'picture' ? '\u0000' + b.file : b.type === 'table' && b.chartKind ? '\u0000' + b.chartKind : '')
-const cellForm = (b: TableBlock) => JSON.stringify(b.cellHtml && tableOf(cellsOf(b)).cellHtml)
+const comparisonText = (b: Block) => b.type === 'code' || b.type === 'doc' || b.type === 'issue' ? blockText(b) : blockText(b).normalize('NFC')
+const comparisonRuns = (runs: TextRun[]) => runs.map(run => ({ ...run, text: run.text.normalize('NFC') }))
+const signature = (b: Block): string => b.type + '\u0000' + comparisonText(b) + ('done' in b && b.done ? '\u0000done' : '') + (b.type === 'ol' && b.start ? '\u0000' + b.start : b.type === 'picture' ? '\u0000' + b.file : b.type === 'table' && b.chartKind ? '\u0000' + b.chartKind : '')
+const cellForm = (b: TableBlock) => JSON.stringify(b.cellHtml && tableOf(cellsOf(b).map(row => row.map(comparisonRuns))).cellHtml)
 const htmlOf = (b: Block) => 'html' in b ? b.html : undefined
 function sameForm(a: Block, b: Block): boolean {
   if (a.type === 'table' && b.type === 'table') return cellForm(a) === cellForm(b)
   if (a.type === 'h' && b.type === 'h' && (a.level ?? 2) !== (b.level ?? 2)) return false
-  return htmlOf(a) === htmlOf(b) || ('text' in a && 'text' in b && blockHtml(a) === blockHtml(b))
+  return htmlOf(a) === htmlOf(b) || ('text' in a && 'text' in b && toHtml(comparisonRuns(blockRuns(a))) === toHtml(comparisonRuns(blockRuns(b))))
 }
 const matched = (old: Block, next: Block): BlockEntry => sameForm(old, next) ? { kind: 'same', block: next }
-  : { kind: 'changed', block: next, parts: diffWords(blockText(next), blockText(next)) }
+  : { kind: 'changed', block: next, parts: diffWords(blockText(old), blockText(next)) }
 const samePicture = (a: Block, b: Block): boolean => a.type === 'picture' && b.type === 'picture' && a.file === b.file
 
 export function common<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolean): [number, number][] {
@@ -99,14 +101,18 @@ function commonIds(left: readonly number[], right: readonly number[]): [number, 
   return out.reverse()
 }
 
+const shared = (before: string, text: string): SameRun => before === text ? { kind: 'same', text } : { kind: 'same', text, before }
+
 const merge = (parts: readonly WordPart[]): WordPart[] => {
   const items: Run[] = []
   for (const part of parts) {
     const last = items.at(-1)
     if (!part.text) continue
     if (part.kind === 'same') {
-      if (last?.kind === 'same') last.text += part.text
-      else items.push({ ...part })
+      if (last?.kind === 'same') {
+        if (last.before !== undefined || part.before !== undefined) last.before = (last.before ?? last.text) + (part.before ?? part.text)
+        last.text += part.text
+      } else items.push({ ...part })
     } else if (last?.kind === 'edit') last[part.kind] += part.text
     else items.push({ kind: 'edit', del: '', ins: '', [part.kind]: part.text })
   }
@@ -124,24 +130,25 @@ const merge = (parts: readonly WordPart[]): WordPart[] => {
 
 export function diffWords(before: string, after: string): WordPart[] {
   const words = before.match(/\s+|[^\s]+/g) || [], next = after.match(/\s+|[^\s]+/g) || []
+  const left = words.map(word => word.normalize('NFC')), right = next.map(word => word.normalize('NFC'))
   let start = 0, end = 0
-  while (start < words.length && start < next.length && words[start] === next[start]) start++
-  while (end < words.length - start && end < next.length - start && words.at(-1 - end) === next.at(-1 - end)) end++
+  while (start < words.length && start < next.length && left[start] === right[start]) start++
+  while (end < words.length - start && end < next.length - start && left.at(-1 - end) === right.at(-1 - end)) end++
   const a = words.slice(start, words.length - end), b = next.slice(start, next.length - end)
-  const pairs = a.length * b.length > 4e6 ? [] : common(a, b, (p, q) => p === q)
-  const parts: WordPart[] = [{ kind: 'same', text: words.slice(0, start).join('') }]
+  const pairs = a.length * b.length > 4e6 ? [] : common(left.slice(start, left.length - end), right.slice(start, right.length - end), (p, q) => p === q)
+  const parts: WordPart[] = [shared(words.slice(0, start).join(''), next.slice(0, start).join(''))]
   let i = 0, j = 0
   for (const [x, y] of [...pairs, [a.length, b.length] as const]) {
     if (i < x) parts.push({ kind: 'del', text: a.slice(i, x).join('') })
     if (j < y) parts.push({ kind: 'ins', text: b.slice(j, y).join('') })
-    if (x < a.length) parts.push({ kind: 'same', text: a[x]! })
+    if (x < a.length) parts.push(shared(a[x]!, b[y]!))
     i = x + 1; j = y + 1
   }
-  parts.push({ kind: 'same', text: words.slice(words.length - end).join('') })
+  parts.push(shared(words.slice(words.length - end).join(''), next.slice(next.length - end).join('')))
   return merge(parts)
 }
 
-export const wordsIn = (text: string): ReadonlySet<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+export const wordsIn = (text: string): ReadonlySet<string> => new Set(text.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
 
 export function related(p: ReadonlySet<string>, q: ReadonlySet<string>): boolean {
   const shared = [...p].filter(word => q.has(word)).length

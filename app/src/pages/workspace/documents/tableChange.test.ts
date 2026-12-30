@@ -44,3 +44,8 @@ test('the same table has nothing marked', () => {
   assert.deepEqual(changesOf(COSTS, COSTS), [])
   assert.deepEqual(changesOf([['', ''], ['', '']], [['', ''], ['', '']]), [])
 })
+
+test('Vietnamese cells keep their place across storage forms and inserted rows', () => {
+  const before = COSTS.map(row => row.map(text => text.normalize('NFD')))
+  assert.deepEqual(changesOf(before, [...COSTS, ['Tủ', '20']]), [[4, 'added', 'Tủ'], [4, 'added', '20']])
+})
