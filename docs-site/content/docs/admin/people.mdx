@@ -42,9 +42,11 @@ Use **Search by name or email** or filter by role. **Export CSV** saves the list
 
 ## Before you invite someone
 
-A new colleague can open projects and issues in open teams, including work from before they joined. Only people on a private team can open its projects and issues. An imported issue marked private stays private until you share it or add it to a project.
+Everyone in the workspace can open projects and issues without a team, except work marked private. An issue in a private team’s project stays private too. Before you invite someone, give each project a team. Choose a private team for sensitive work.
 
-Check which teams hold sensitive work. Check each document’s sharing settings too. Inviting someone to the workspace doesn’t give them access to a document you keep to yourself.
+A new colleague can open earlier work in open teams. Only people on a private team can open its projects and issues. An imported issue marked private stays private until you share it or add it to a project.
+
+Check each document’s sharing settings too. Inviting someone to the workspace doesn’t give them access to a document you keep to yourself.
 
 ## Invite a colleague
 
@@ -60,9 +62,16 @@ Enter the email address your colleague will use to sign in. Choose **Member** to
 <Step title="Send the invitation">
 Choose **Send invitation**. Check the result beside the address.
 </Step>
+<When held="invitationMail">
 <Step title="Tell your colleague">
 Legan doesn’t email the invitation. Choose **Copy site address** and send it to your colleague. Ask them to sign in to Legan with the address you invited.
 </Step>
+</When>
+<When open="invitationMail">
+<Step title="Check whether the email went out">
+Legan emails the invitation. If Legan says no email went out, tell your colleague yourself. Ask them to sign in to Legan with the address you invited.
+</Step>
+</When>
 </Steps>
 
 An invitation lasts 14 days. Under **Pending**, you can see the address, role and end date. You also see who invited the person if their name is available. To cancel it, choose **Withdraw** beside the address.
@@ -104,7 +113,7 @@ Choose **Leave workspace** again to confirm. You lose access to the workspace. Y
 
 ## Come back
 
-Ask for a new invitation. Your profile uses the name you enter when you rejoin and the role on the new invitation. Your title and profile color carry over. You may also see your old username. You start without your old team memberships, project memberships or lead roles.
+Ask for a new invitation. You start with a fresh profile. It shows the name you enter, the role on the new invitation and the day you rejoin. Your old title, profile color and username don’t carry over. You start without your old team memberships, project memberships or lead roles.
 
 </When>
 
