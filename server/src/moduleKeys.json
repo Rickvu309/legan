@@ -185,6 +185,8 @@
     "`runs:${row.id}:activity`": [],
     "`runs:${row.id}:outside`": [],
     "`runs:${id}:outside`": [],
+    "`runs:${id}:web-ended`": [],
+    "person === workspace ? `runs:web:${key}` : `runs:web-person:${key.slice(key.indexOf(':') + 1)}`": ["key"],
     "`runs:hub:${to}:${settings.rev}`": [],
     "`runs:${key}:${settings.rev}`": [],
     "`runs:text:${input.fileId}`": [],
