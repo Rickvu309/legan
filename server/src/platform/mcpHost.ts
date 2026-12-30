@@ -31,7 +31,7 @@ const KEPT = /^(accept|authorization|connection|content-length|content-type|host
 
 const HOLDS_IPV4 = new Set(['0:0:0:0:0:ffff', '64:ff9b:0:0:0:0'])
 
-function callerOf(said: string): string | null {
+export function callerOf(said: string): string | null {
   const version = isIP(said)
   if (version !== 6) return version ? said : null
   if (said.includes('%')) return null
