@@ -20,3 +20,14 @@ test('a failed request leaves the answer unknown, so the next opening of the pan
   assert.equal(await readConversation(), true)
   assert.deepEqual([asked, getState().conversation, opening()], [2, true, 'on'])
 })
+
+test('the same answer says whether the workspace has sub-agents, and an answer without it means no', async t => {
+  const answers = [{ on: true, subagents: true }, { on: true }]
+  t.mock.method(api(), 'request', async () => answers.shift())
+  const seen: unknown[] = []
+  for (let i = 0; i < 2; i++) {
+    await readConversation()
+    seen.push(getState().subagentsHere)
+  }
+  assert.deepEqual(seen, [true, false])
+})
