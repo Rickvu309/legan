@@ -174,7 +174,7 @@ test('all callers together register 1,000 apps a day', async t => {
 
 test('a registration nobody approved goes after 30 days, one that was approved or is being asked about stays, and the caller is forgotten after an hour', async t => {
   const c = await setup(t)
-  const store = createStore(c.platform)
+  const store = createStore(c.platform, { workspaceToStore: async (_tx, account) => account })
   const reader = { workspace: newId('acct'), person: newId('acct') }
   const ask = (clientId: string) => store.ask({ clientId, agent: 'Agent', redirectUri: CALLBACK, resource: `https://${HOST}/mcp`, level: 'read', state: null }, 'c'.repeat(43))
   const [unused, denied, approved, open] = [await c.registered(), await c.registered(), await c.registered(), await c.registered()].map(one => one.client_id)

@@ -152,7 +152,7 @@ export const ManyInHistory: Story = {
   play: async ({ canvasElement }) => {
     const pane = await paneOf(canvasElement, 'History')
     await expect(pane.getAllByText(/^Revision \d+$/).length).toBeLessThanOrEqual(20)
-    await waitFor(() => expect(pane.getByRole('button', { name: 'Show all 30' })).toBeVisible())
+    await waitFor(() => expect(pane.getByRole('button', { name: 'See all versions' })).toBeVisible())
     const added = () => pane.getAllByText(/added WO-\d+/)
     await expect(added().length).toBeLessThanOrEqual(20)
     await expect(added().at(-1), 'the newest one is there').toHaveTextContent(`added WO-${MANY + 99}`)
