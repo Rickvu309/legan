@@ -13,10 +13,20 @@ let workspaceSlug: Slug | null = null
 const byPath = (): boolean => workspaceSlug !== null
 const base = (): string => basePath(workspaceSlug!())
 
-function read(): Route {
-  const raw = byPath()
+function canonicalPath(raw: string): string {
+  const [path, q] = raw.split('?') as [string, string?]
+  const next = path === '/workbench' || path === '/workbench/' ? '/work' : path.startsWith('/workbench/') ? '/work' + path.slice('/workbench'.length) : path
+  return q === undefined ? next : next + '?' + q
+}
+
+function rawRoute(): string {
+  return byPath()
     ? '/' + location.pathname.split('/').slice(2).join('/') + location.search
     : location.hash.slice(1) || '/'
+}
+
+function read(): Route {
+  const raw = canonicalPath(rawRoute())
   const [path, q = ''] = raw.split('?') as [string, string?]
   return { path: path || '/', query: Object.fromEntries(new URLSearchParams(q)), raw }
 }
@@ -26,9 +36,17 @@ const changed = () => { current = read(); listeners.forEach(l => l()) }
 
 function follow(): void {
   if (byPath() && location.hash.startsWith('#/')) {
-    const to = location.hash.slice(1)
+    const to = canonicalPath(location.hash.slice(1))
     if (otherAddress(to)) return location.replace(hrefTo(to))
     history.replaceState(history.state, '', hrefTo(to))
+  } else if (byPath()) {
+    const raw = rawRoute()
+    const to = canonicalPath(raw)
+    if (to !== raw) history.replaceState(history.state, '', hrefTo(to))
+  } else if (location.hash.startsWith('#/')) {
+    const raw = location.hash.slice(1)
+    const to = canonicalPath(raw)
+    if (to !== raw) history.replaceState(history.state, '', '#' + to)
   }
   changed()
 }
@@ -68,19 +86,23 @@ export function onRoute(fn: () => void): () => boolean {
   return () => listeners.delete(fn)
 }
 
-export const hrefTo = (to: string): string => (byPath() ? (otherAddress(to) ?? '') + base() + to : '#' + to)
+export const hrefTo = (to: string): string => {
+  const next = canonicalPath(to)
+  return byPath() ? (otherAddress(next) ?? '') + base() + next : '#' + next
+}
 
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {
+  const next = canonicalPath(to)
   if (!byPath()) {
-    const hash = '#' + to
+    const hash = '#' + next
     if (location.hash === hash) return
     if (replace) { history.replaceState(null, '', hash); changed() }
-    else location.hash = to
+    else location.hash = next
     return
   }
-  const target = new URL(hrefTo(to), location.href).href
+  const target = new URL(hrefTo(next), location.href).href
   if (target === location.href) return
-  if (otherAddress(to)) return replace ? location.replace(target) : location.assign(target)
+  if (otherAddress(next)) return replace ? location.replace(target) : location.assign(target)
   history[replace ? 'replaceState' : 'pushState'](null, '', target)
   changed()
 }

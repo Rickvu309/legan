@@ -5,7 +5,7 @@ import { useAccounts } from '../../lib/accounts/accounts.ts'
 import { computersOf } from '../../lib/agent/computer.ts'
 import { docsUrl } from '../../lib/docs/docs.ts'
 import { api, type ApiError } from '../../lib/remote/index.ts'
-import { navigate } from '../../lib/router.ts'
+import { hrefTo, navigate } from '../../lib/router.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { factoryOn } from '../../lib/available.ts'
@@ -32,16 +32,33 @@ actions.sidebars['router'] = RouterSidebar
 
 const NONE: never[] = []
 
-const stop = ({ run, title }: Job) => confirmDialog({
+const stop = ({ run, title }: Pick<Job, 'run' | 'title'>) => confirmDialog({
   title: `Stop “${title}”?`, body: 'Work that isn’t finished, such as an answer, a document or a deck, may not be saved.', tone: 'danger', confirm: 'Stop job',
   onConfirm: () => api().runs.stop(run).catch((error: ApiError) => {
-    throw new Error(error.network ? 'Legan can’t be reached right now, so this job still runs. Try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
+    throw new Error(error.network ? 'Legan couldn’t confirm the stop. Check the job and try again.' : 'Legan couldn’t stop this job. Try again.', { cause: error })
   }),
 })
 
+const StopButton = ({ job }: { job: Pick<Job, 'run' | 'title'> }) => (
+  <Button size="sm" kind="danger" aria-label={`Stop ${job.title}`} onClick={async ({ currentTarget }) => {
+    const row = currentTarget.closest('.pc-row')
+    const card = row?.closest<HTMLElement>('.setlist-card')
+    if (!await stop(job)) return
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body && document.activeElement !== currentTarget) return
+      const target = row?.isConnected ? row.querySelector<HTMLElement>('.pc-link') : null
+      if (target) target.focus({ preventScroll: true })
+      else if (card?.isConnected) {
+        card.tabIndex = -1
+        card.focus({ preventScroll: true })
+      }
+    })
+  }}>Stop</Button>
+)
+
 const JobRow = ({ job }: { job: Job }) => (
-  <SettingsRow className="pc-row" label={job.title} description={job.says}>
-    {job.stops && <Button size="sm" kind="danger" aria-label={`Stop ${job.title}`} onClick={() => stop(job)}>Stop</Button>}
+  <SettingsRow className="pc-row" label={job.to ? <a className="pc-link" href={hrefTo(job.to)}>{job.title}</a> : job.title} description={job.says}>
+    {job.stops && <StopButton job={job} />}
   </SettingsRow>
 )
 
@@ -49,7 +66,8 @@ function Jobs({ id, around = rows => rows }: { id: string; around?: ((rows: Reac
   const computer = useStore(s => s.computers?.find(one => one.id === id))
   const runs = useStore(s => s.agentRuns) ?? NONE
   const sessions = useStore(s => s.agentSessions) ?? NONE
-  const jobs = computer ? jobsOn(computer, runs, sessions) : NONE
+  const factory = useStore(factoryOn)
+  const jobs = computer ? jobsOn(computer, runs, sessions, factory) : NONE
   return jobs.length > 0 && around(jobs.map(job => <JobRow key={job.run} job={job} />))
 }
 
@@ -65,11 +83,16 @@ function stayInList({ currentTarget }: MouseEvent<HTMLElement>) {
   })
 }
 
-const PastRow = ({ job: { title, state, at, says, to }, time }: { job: Past; time: (text: string) => string }) => {
+const PastRow = ({ job: { run, title, state, at, says, to, stops }, time }: { job: Past; time: (text: string) => string }) => {
   const when = recentText(at) ?? time(whenText(at))
+  const description = `${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`
+  const [startedWithStop] = useState(stops)
+  const separate = startedWithStop || stops
+  const label = separate && to ? <a className="pc-link" href={hrefTo(to)}>{title}</a> : title
   return (
-    <SettingsRow className="pc-row pc-past" label={title} description={`${when.charAt(0).toUpperCase()}${when.slice(1)}. ${says}`} {...(to && { to })}>
+    <SettingsRow className="pc-row pc-past" label={label} description={description} {...(!separate && to && { to })}>
       <span className="pc-state">{state}</span>
+      {stops && <StopButton job={{ run, title }} />}
     </SettingsRow>
   )
 }

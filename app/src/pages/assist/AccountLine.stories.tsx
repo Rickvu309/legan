@@ -45,7 +45,7 @@ const code = async (canvasElement: HTMLElement) => {
 }
 
 export const AccountUnderTheBox: Story = {
-  ...page('/workbench', { setup: () => setup([OWN, TEAM]) }),
+  ...page('/work', { setup: () => setup([OWN, TEAM]) }),
   decorators: ruled(async () => goesTo(TEAM)),
   name: 'Account before sending, with two accounts it stands under the box and in the menu',
   play: async ({ canvasElement }) => {
@@ -60,7 +60,7 @@ export const AccountUnderTheBox: Story = {
 }
 
 export const AccountOnlyInTheMenu: Story = {
-  ...page('/workbench', { setup: () => setup([OWN]) }),
+  ...page('/work', { setup: () => setup([OWN]) }),
   decorators: ruled(async () => goesTo(OWN)),
   name: 'Account before sending, with one account it stands only in the menu',
   play: async ({ canvasElement }) => {
@@ -75,7 +75,7 @@ export const AccountOnlyInTheMenu: Story = {
 const HUB: Hub = { id: 'mach_desk', machine: 'mach_desk', on: true, address: '100.64.0.9:47820', version: null, accounts: [], callers: [{ join: 'join-studio', machine: STUDIO.id, name: STUDIO.name, state: 'joined', refusal: null, lastUsedAt: null }] }
 
 export const AccountOnAHub: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { hubs: [HUB] }) }),
+  ...page('/work', { setup: () => setup([OWN], { hubs: [HUB] }) }),
   decorators: ruled(async () => ({ chosen: { ...goesTo(OWN).chosen!, source: 'claude/hub/mach_desk', label: 'the hub on Desktop', account: null }, waiting: null, refused: null })),
   name: 'Account before sending, with one account and one hub it stands under the box',
   play: async ({ canvasElement }) => {
@@ -85,7 +85,7 @@ export const AccountOnAHub: Story = {
 }
 
 export const AccountHubPicksModel: Story = {
-  ...page('/workbench', { setup: () => setup([], { computers: [{ ...STUDIO, agents: [{ ...STUDIO.agents[0]!, model: 'sonnet', problem: 'signed_out' }] }], hubs: [HUB] }) }),
+  ...page('/work', { setup: () => setup([], { computers: [{ ...STUDIO, agents: [{ ...STUDIO.agents[0]!, model: 'sonnet', problem: 'signed_out' }] }], hubs: [HUB] }) }),
   decorators: ruled(async () => ({ chosen: { ...goesTo(OWN).chosen!, source: 'claude/hub/mach_desk', label: 'the hub on Desktop', account: null }, waiting: null, refused: null })),
   name: 'Model before sending, a hub picks it, so the box names the program and no model',
   play: async ({ canvasElement }) => {
@@ -102,7 +102,7 @@ const stoodIn: Resolve = async ({ pick }) => pick?.machine !== LAPTOP.id ? goesT
 const WHY_HUB = 'Laptop has no connected Claude Code account, so this runs through the hub on Desktop. It uses an API key, so your provider charges per use.'
 
 export const AccountHubStandsIn: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubs: [PAID] }) }),
+  ...page('/work', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubs: [PAID] }) }),
   decorators: ruled(stoodIn),
   name: 'Account before sending, a chosen computer that is signed out says why its hub is used and what it costs',
   play: async ({ canvasElement }) => {
@@ -124,7 +124,7 @@ export const AccountHubStandsIn: Story = {
 const OF_MIRA: Resolve = async () => ({ chosen: { agent: 'claude', source: 'claude/hub/guest_1', label: 'Mira’s hub', model: null, machine: LAPTOP.id, account: null, reason: 'your_setting', because: 'same_source' }, waiting: null, refused: null })
 
 export const AccountSharedHub: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubUses: [{ id: LAPTOP.id, machine: LAPTOP.id, mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }) }),
+  ...page('/work', { setup: () => setup([OWN], { computers: [STUDIO, LAPTOP], hubUses: [{ id: LAPTOP.id, machine: LAPTOP.id, mark: 'guest_1', name: 'Mira', state: 'answers', limited: null, forms: [{ form: 'anthropic', kind: 'key' }] }] }) }),
   decorators: ruled(OF_MIRA),
   name: 'Account before sending, the hub of another person that was chosen for this work',
   play: async ({ canvasElement }) => {
@@ -159,11 +159,11 @@ function chatThroughHub() {
       ],
     } as unknown as AgentSession, ...s.agentSessions],
   }))
-  return `/workbench/${CHAT}`
+  return `/work/${CHAT}`
 }
 
 export const AccountGoesOnThroughHub: Story = {
-  ...page('/workbench', { setup: chatThroughHub }),
+  ...page('/work', { setup: chatThroughHub }),
   decorators: ruled(GOES_ON),
   name: 'Account before sending, a chat that goes on through the only hub says so under the reply box',
   play: async ({ canvasElement }) => {
@@ -178,7 +178,7 @@ export const AccountGoesOnThroughHub: Story = {
 }
 
 export const AccountGoesOnNamesNoModel: Story = {
-  ...page('/workbench', { setup: chatThroughHub }),
+  ...page('/work', { setup: chatThroughHub }),
   decorators: ruled(GOES_ON),
   name: 'Model before sending, a chat that goes on through a hub names none, because the hub picks it',
   play: async ({ canvasElement }) => {
@@ -198,7 +198,7 @@ export const AccountGoesOnThroughHubOnAPhone: Story = {
 }
 
 export const AccountUnknown: Story = {
-  ...page('/workbench', { setup: () => setup([OWN, TEAM]) }),
+  ...page('/work', { setup: () => setup([OWN, TEAM]) }),
   decorators: ruled(async () => { throw new Error('offline') }),
   name: 'Account before sending, without an answer no account is named',
   play: async ({ canvasElement }) => {
@@ -212,7 +212,7 @@ export const AccountUnknown: Story = {
 }
 
 export const AddressNamesItsModel: Story = {
-  ...page('/workbench', { setup: () => setup([OWN], { workView: { ...getState().workView, runWith: { agent: 'claude', model: 'opus' } } }) }),
+  ...page('/work', { setup: () => setup([OWN], { workView: { ...getState().workView, runWith: { agent: 'claude', model: 'opus' } } }) }),
   decorators: ruled(async () => ({ chosen: { agent: 'claude', source: 'asrc_gateway/1', label: 'Team gateway', model: 'big-model', machine: STUDIO.id, account: 'asrc_gateway', reason: 'picked', because: 'your_default' }, waiting: null, refused: null })),
   name: 'Account before sending, an address shows its own model and offers no other',
   play: async ({ canvasElement }) => {
@@ -248,7 +248,7 @@ export const AddressBuildButton: Story = {
 }
 
 export const AddressChatDetails: Story = {
-  ...withoutModel('/workbench/ses-address'),
+  ...withoutModel('/work/ses-address'),
   name: 'An address without a model, the chat details name the default of Claude Code',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -319,7 +319,7 @@ export const AccountOnAnIssueReply: Story = {
 }
 
 export const AccountOnTheChatPage: Story = {
-  ...page('/workbench/ses-account', { setup: () => withChat() }),
+  ...page('/work/ses-account', { setup: () => withChat() }),
   decorators: keepsTeam,
   name: 'Account before sending, under the reply on the chat page',
   play: async ({ canvasElement }) => {
@@ -365,7 +365,7 @@ const toQuill = ruled(async ({ pick }) => ({ chosen: { ...goesTo(QUILLS[0]!).cho
 const SAVED = { agent: QUILL, model: 'quill-large' }
 
 export const UnknownAgentInANewChat: Story = {
-  ...page('/workbench', { setup: () => setup([OWN, ...QUILLS], { computers: [WITH_QUILL, OFFICE], workView: { ...getState().workView, runWith: SAVED } }) }),
+  ...page('/work', { setup: () => setup([OWN, ...QUILLS], { computers: [WITH_QUILL, OFFICE], workView: { ...getState().workView, runWith: SAVED } }) }),
   decorators: toQuill,
   name: 'A new chat with an agent this page doesn’t know shows its saved model and keeps it on another computer',
   play: async ({ canvasElement }) => {
@@ -385,7 +385,7 @@ export const UnknownAgentInANewChat: Story = {
 }
 
 export const UnknownAgentInAChat: Story = {
-  ...page('/workbench/ses-account', { setup: () => {
+  ...page('/work/ses-account', { setup: () => {
     withChat({ computers: [WITH_QUILL], agentAccounts: [OWN, ...QUILLS] })
     update(s => ({ agentSessions: s.agentSessions.map(one => ({ ...one, agent: QUILL, runs: one.runs.map(run => ({ ...run, agent: QUILL, model: 'quill-large' })) })) }))
   } }),

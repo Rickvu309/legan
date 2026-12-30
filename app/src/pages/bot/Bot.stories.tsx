@@ -1012,6 +1012,22 @@ export const AnswerFile: Story = {
   },
 }
 
+export const SharedAnswerFile: Story = {
+  name: 'A shared file opens only from the answer whose issue remains',
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), itemId: 'EVT-130', text: 'Here is the workshop plan.', content: { files: [{ name: 'Plan.docx' }] } }),
+    entry({ at: at(9, 15), itemId: 'EVT-131', text: 'I attached the same plan to the invitation.', content: { files: [{ name: 'Plan.docx', fileId: 'plan' }] } }),
+  ] }), { work: [{ id: 'EVT-131', title: 'Prepare the workshop invitation', state: 'Finished' }] }),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    const canvas = within(canvasElement)
+    const answers = canvas.getAllByRole('article', { name: 'Legan' })
+    await expect(within(answers[0]!).getByText('Plan.docx').closest('button, a')).toBeNull()
+    const file = canvas.getByRole('button', { name: 'Plan.docx' })
+    await expect(answers[1]).toContainElement(file)
+  },
+}
+
 export const SameNameFiles: Story = {
   ...show(() => scripted({ entries: [
     entry({ at: at(9, 10), author: 'person', text: 'Compare these.', content: { files: ['one', 'two'].map(fileId => ({ fileId, name: 'Plan.pdf' })) } }),

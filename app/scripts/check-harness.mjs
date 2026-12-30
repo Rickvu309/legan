@@ -110,7 +110,7 @@ rule('brand/no-linear-blue', 'error', "Linear's indigo is Linear's brand. Legan'
   }
 })
 
-rule('brand/no-workbench-copy', 'error', 'Legan calls the agent space Work. "Workbench" stays only in routes, icon names, file names and the Linear mapping docs.', report => {
+rule('brand/no-workbench-copy', 'error', 'Legan calls the agent space Work. "Workbench" stays only in legacy route redirects and the Linear mapping docs.', report => {
   for (const f of [...dsCode, ...pageCode, ...appChromeCode]) {
     const code = stripJsComments(read(f))
     if (!code.includes('Workbench')) continue

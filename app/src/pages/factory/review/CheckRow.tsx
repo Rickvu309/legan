@@ -3,7 +3,7 @@ import type { WorkCheck } from '../../../../../shared/index.ts'
 import { Button, Collapse, Icon } from '../../../design-system/index.ts'
 import { VisibleText } from './changes/parts.tsx'
 import { CheckLog } from './CheckLog.tsx'
-import { CHECK, resultOf, sinceOf } from './words.ts'
+import { checkLook, resultOf, sinceOf } from './words.ts'
 import './review.css'
 
 const nameless = ({ name, command }: WorkCheck): boolean => name === command || (name.endsWith('…') && command.startsWith(name.slice(0, -1)))
@@ -37,7 +37,7 @@ export function Box({ look, icon, name, command, result, under, check }: BoxProp
 export function Row({ check }: { check: WorkCheck }) {
   const since = sinceOf(check)
   return (
-    <Box check={check} look={check.status === 'passed' && check.reason ? 'doubt' : check.status} icon={CHECK[check.status].icon} result={resultOf(check)}
+    <Box check={check} look={check.status === 'passed' && check.reason ? 'doubt' : check.status} icon={checkLook(check.status).icon} result={resultOf(check)}
       name={<VisibleText text={nameless(check) ? check.command : check.name} />} {...(!nameless(check) && { command: check.command })}
       under={<>{since && <Why since={check.before}><VisibleText text={since} /></Why>}{check.reason && <Why><VisibleText text={check.reason} /></Why>}</>} />
   )

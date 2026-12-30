@@ -630,6 +630,25 @@ export const EndWithUntestedCases: Story = {
   },
 }
 
+const newerResult = () => update(s => ({
+  testRuns: [...s.testRuns!, { ...s.testRuns!.find(one => one.id === 'trn-2')!, id: 'trn-newer', key: 'TR-90', title: 'A run with a newer result', cases: ['tcs-3', 'tcs-4'] }],
+  testResults: [...s.testResults!, ...(['newer_state' as never, 'passed'] as const).map((status, i) => ({ ...s.testResults![0]!, id: `newer-${i}`, run: 'trn-newer', case: `tcs-${i + 3}`, status, workOrder: null }))],
+}))
+
+export const UnknownResult: Story = {
+  ...page('/test-run/TR-90', { setup: newerResult }),
+  name: 'A result this page doesn’t know stays in the list, with the untested cases',
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await userEvent.click(await canvas.findByRole('button', { name: 'Display and filters' }))
+    await userEvent.click(await screen.findByRole('button', { name: /^Group by/ }))
+    await userEvent.click(await screen.findByRole('radio', { name: 'Result' }))
+    await userEvent.keyboard('{Escape}{Escape}')
+    const untested = within(await canvas.findByRole('rowgroup', { name: 'Untested' }))
+    await waitFor(() => expect(untested.getByRole('row', { name: /A void invoice gets no reminder.*Untested/ })).toBeVisible())
+  },
+}
+
 export const LongText: Story = {
   ...page('/test-run/TR-2?case=TC-3', { setup: () => {
     const steps = [{ id: 's1', action: `${LONG} ${ONE_WORD}`, expected: LONG }, { id: 's2', action: ONE_WORD, expected: ONE_WORD }]
@@ -794,6 +813,25 @@ export const AgentChooses = saysOfAgent({ state: 'planning' }, 'The agent makes 
 export const AgentRuns = saysOfAgent({ plan: PLAN }, 'The agent tests, with one result in', /1 of 3 done\.$/, () => agentRan([3, 'passed'])())
 
 export const AgentStops = saysOfAgent({ state: 'stopping', plan: PLAN }, 'The agent is stopping', /^The agent is stopping\.$/)
+
+export const EndWhileAgentTests: Story = {
+  ...agentPage({ plan: PLAN }),
+  name: 'End run while the agent tests, and the stop is refused: the run is named, with where to try again',
+  play: async ({ canvasElement }) => {
+    const calls = factoryApi()
+    const before = calls.agentRun
+    calls.agentRun = async () => { throw refusal(409, 'busy', 'The computer is busy.') }
+    try {
+      await userEvent.click(await within(canvasElement).findByRole('button', { name: 'More for TR-2' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'End run…' }))
+      const dialog = within(await screen.findByRole('dialog', { name: 'End Reminder emails, release 1?' }))
+      await userEvent.click(dialog.getByRole('button', { name: 'End run' }))
+      await waitFor(() => expect(screen.getByText('Couldn’t stop the agent. The computer is busy. Open TR-2 and try Stop again.')).toBeVisible())
+    } finally {
+      calls.agentRun = before
+    }
+  },
+}
 
 export const AgentEnded = saysOfAgent({ state: 'ended', ...ENDED }, 'The agent finished', /^The agent finished .* with 3 results\.$/, () => agentRan([3, 'passed'], [4, 'failed'], [5, 'blocked', { note: 'The agent named no command.' }, { command: '', exitCode: null, log: null }])())
 

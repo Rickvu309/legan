@@ -1,6 +1,7 @@
 import type { AgentId, TestAgentRun, TestCase, TestPlanItem, TestRun, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
 import { AGENTS, NEEDS, can, firstAble } from '../../../lib/agent/computer.ts'
 import { proofOf } from '../caseLinks.ts'
+import { isRefusal, refusalOf } from '../kit/refusal.ts'
 import { stageIs } from '../kit/stages.ts'
 import { accountOptions, computerOptions, explain, type Facts } from '../target/target.ts'
 import { casesIn, resultIn, type Results } from './model.ts'
@@ -72,4 +73,29 @@ export function plannedFor(run: TestRun, testCase: string, results: Results): Te
   if (!agentRun || !isActive(agentRun)) return null
   if (results.history(testCase).some(one => one.run === run.id && one.agent?.run === agentRun.run)) return null
   return agentRun.plan?.find(one => one.case === testCase) ?? null
+}
+
+const STOP_WITHIN_MS = 30_000
+
+export async function stopAfterEnd(agent: TestRun['agentRun'], stop: () => Promise<TestRun>, tell: (message: string) => void, currentRun: () => TestRun | undefined): Promise<void> {
+  if (!agent || !isActive(agent) || agent.state === 'stopping') return
+  const stillTesting = (now: TestRun['agentRun']) => now?.run === agent.run && isActive(now) && now.state !== 'stopping'
+  const missing = (error?: unknown) => refusalOf(error, 'The agent may still be testing.')
+  let warned = false
+  const warn = (reason: string) => {
+    if (warned) return
+    const current = currentRun()
+    if (!current || !stillTesting(current.agentRun)) return
+    warned = true
+    tell(`${reason} Open ${current.key} and try Stop again.`)
+  }
+  const timer = setTimeout(() => warn(missing()), STOP_WITHIN_MS)
+  try {
+    const { agentRun } = await stop()
+    if (stillTesting(agentRun)) warn('The agent hasn’t stopped yet.')
+  } catch (error) {
+    warn(isRefusal(error) ? `Couldn’t stop the agent. ${refusalOf(error)}` : missing(error))
+  } finally {
+    clearTimeout(timer)
+  }
 }

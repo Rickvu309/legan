@@ -58,7 +58,7 @@ export function copyChatItem(run: CopyRun | null | undefined) {
   const text = { id: 'text', label: 'Copy chat', onSelect: copyText }
   if (run.sessionOnly) return { ...text, icon: 'copy' }
   return { id: 'copy', label: 'Copy', icon: 'copy', submenu: [
-    { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/workbench/' + run.id), 'Link copied') },
+    { id: 'link', label: 'Copy link', onSelect: () => copyWithToast(pageLink('/work/' + run.id), 'Link copied') },
     text,
   ] }
 }
@@ -401,6 +401,6 @@ export function startTask(prompt: string, issue: string | null | undefined, cont
     toast('Legan doesn’t have access here')
     return false
   }
-  navigate('/workbench/' + id)
+  navigate('/work/' + id)
   return true
 }

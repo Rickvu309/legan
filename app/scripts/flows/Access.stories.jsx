@@ -13,7 +13,7 @@ export const PauseAndResume = {
     navigate('/issue/ADV-1')
     await c.findByRole('button', { name: 'Add to favorites' })
     await expect(c.getByRole('button', { name: 'Build' })).toBeDisabled()
-    navigate('/workbench')
+    navigate('/work')
     await expect(await c.findByText('Legan is paused')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Manage permissions' }))
     await userEvent.click(await c.findByRole('switch', { name: 'Enable Legan' }))
@@ -36,7 +36,7 @@ export const RestrictTeam = {
     await expect(screen.queryByRole('menuitemcheckbox', { name: /^ADV-/ })).toBeNull()
     await expect(screen.queryByRole('menuitemcheckbox', { name: 'Tax alert brief' })).toBeNull()
     await userEvent.keyboard('{Escape}')
-    navigate('/workbench/email')
+    navigate('/work/email')
     await expect(await c.findByText('Legan doesn’t have access to this team')).toBeVisible()
   },
 }

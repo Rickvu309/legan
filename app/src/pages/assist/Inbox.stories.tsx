@@ -322,7 +322,7 @@ export const InboxChatPutAway: Story = {
 }
 
 export const ChatToolsFromWork: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'The menu of a chat opened from Work has no Mark as done and no Snooze',
   play: async ({ canvasElement }) => {
     const item = await chatMenu(canvasElement.ownerDocument)
@@ -381,7 +381,7 @@ export const InboxOutcomeMarksMatchWork: Story = {
     const plain = ['waiting_input', 'done', 'failed', 'stopped'].map(o => inbox[o])
     await expect(new Set(plain).size, JSON.stringify(inbox)).toBe(plain.length)
     await expect(inbox['lost']).toBe(inbox['failed'])
-    navigate('/workbench/email')
+    navigate('/work/email')
     await within(canvasElement).findByRole('navigation', { name: 'Chats' })
     const work = within(canvasElement)
     for (const [outcome, , title] of OUTCOMES) {

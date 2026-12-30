@@ -243,3 +243,14 @@ test('a deck that nobody edits while its old version is read is restored', async
   released.resolve()
   assert.equal((await restoring).status, 'restored')
 })
+
+test('a deck opened through the slide tools carries its web mark into the work', async () => {
+  const doc = await twoSlides('ses-web-source')
+  const run = await s.start('Change it', { sessionId: 'ses-web-copy', documentId: doc })
+  await s.platform.db.query('update documents_versions set used_web = true where document_id = $1', [doc])
+  const spec = await s.claim()
+  assert.ok(spec.tools)
+  await s.platform.db.query('update documents_versions set used_web = false where document_id = $1', [doc])
+  await s.report(spec, { type: 'done', text: 'Done.', usedWeb: false })
+  assert.equal((await s.runs.usedWeb(accountId, [run.id])).get(run.id), true)
+})

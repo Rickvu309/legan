@@ -82,7 +82,7 @@ export function ModelChip({ chat, chatModel, existing, issueId, checking, chosen
   )
   if (existing) return (
     <DockChip lead={<ModelLogo agent={existing.agent ?? runsWith} />} label={AGENTS[existing.agent ?? runsWith].label} aria={`Model: ${AGENTS[existing.agent ?? runsWith].label}, kept by ${issueId}`}
-      items={why(`${issueId} keeps the model it started with.`, { id: 'open', label: `Open ${issueId}`, icon: 'arrowRight', onSelect: () => navigate('/workbench/' + existing.id) })} />
+      items={why(`${issueId} keeps the model it started with.`, { id: 'open', label: `Open ${issueId}`, icon: 'arrowRight', onSelect: () => navigate('/work/' + existing.id) })} />
   )
   if (checking) return (
     <DockChip chipRef={measureChecking} lead={<span className="as-model-spin" aria-hidden="true"><WorkSpinner label="" /></span>} label="Checking agents…" aria="Model: checking agents"

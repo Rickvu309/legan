@@ -66,7 +66,7 @@ export const TYPES = [
   { id: 'documents', label: 'Documents', noun: 'documents', kind: 'Document' },
   { id: 'reviews', label: 'Reviews', noun: 'reviews', kind: 'Review' },
   { id: 'chats', label: 'Chats', noun: 'chats', kind: 'Chat' },
-].filter(t => (t.id !== 'reviews' || !hiddenPath('/reviews')) && (t.id !== 'chats' || !hiddenPath('/workbench')))
+].filter(t => (t.id !== 'reviews' || !hiddenPath('/reviews')) && (t.id !== 'chats' || !hiddenPath('/work')))
 
 const REVIEW_DONE = ['sent', 'canceled', 'approved', 'discarded']
 export const REVIEW_STATE: Record<string, string> = {
@@ -190,7 +190,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
   const as = state.session.me
   const reviews = wants('reviews') && !hiddenPath('/reviews') ? state.reviews ?? [] : []
   const documents = wants('documents') ? state.documents : []
-  const chats = wants('chats') && !hiddenPath('/workbench')
+  const chats = wants('chats') && !hiddenPath('/work')
   const issues = firstById(reviews.length || documents.length || chats ? state.issues : [])
   for (const r of reviews) {
     if (r.creator !== as && r.owner !== as && !r.reviewers?.some(p => p.person === as && p.requested)) continue
@@ -226,7 +226,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     const title = r.title || asked[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: r.id, to: '/workbench/' + r.id, title, team: chatTeam(r),
+      type: 'chats', id: r.id, to: '/work/' + r.id, title, team: chatTeam(r),
       lead: null, creator: null, updated: sinceStamp(r.updatedAt, r.askedAt, r.createdAt), created: sinceStamp(r.createdAt),
       hay: [title], lines: asked,
     })
@@ -238,7 +238,7 @@ function entries(state: AppState, type: string, projects: ById<Project>): Entry[
     const title = c.title || prompts[0] || ''
     if (!title) continue
     out.push({
-      type: 'chats', id: c.id, to: '/workbench/' + c.id, title, team: chatTeam(c),
+      type: 'chats', id: c.id, to: '/work/' + c.id, title, team: chatTeam(c),
       lead: c.creator, creator: c.creator, updated: sinceStamp(c.updatedAt, c.createdAt, ...(c.activities ?? []).map(a => a.at)), created: sinceStamp(c.createdAt),
       hay: [title], lines: prompts,
     })

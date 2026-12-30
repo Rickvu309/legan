@@ -18,6 +18,8 @@ test('a folded attempt says its result in one line', () => {
   const check = (name: string, status: WorkCheck['status']) => ({ name, command: name, status, exitCode: status === 'passed' ? 0 : 1 })
   const done = (checks: unknown[]) => ({ state: 'done', target: {}, checks: [], evidence: { files: Array.from({ length: 5 }, () => ({ added: 1, removed: 0 })), checks } }) as unknown as WorkAttempt
   assert.equal(gist(done([check('Types', 'passed'), check('Lint', 'failed')])), '5 files changed, Lint failed.')
+  assert.equal(gist(done([check('Types', 'passed'), check('Lint', 'newer_state' as never)])), '5 files changed, Lint has an unknown state.')
+  assert.equal(gist(done([check('A', 'failed'), check('B', 'timed_out'), check('C', 'newer_state' as never), check('D', 'passed')])), '5 files changed, 3 of 4 checks didn’t pass.')
   assert.equal(gist(done([check('A', 'failed'), check('B', 'timed_out'), check('C', 'not_run'), check('D', 'passed')])), '5 files changed, 3 of 4 checks didn’t pass.')
   assert.equal(gist({ state: 'stopped', evidence: null } as WorkAttempt), '')
   assert.equal(gist({ state: 'lost' } as WorkAttempt), '')

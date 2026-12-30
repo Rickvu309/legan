@@ -2,7 +2,7 @@ import type { AgentRun, AgentSession, Computer } from '../../../../shared/index.
 import { AGENTS, said } from '../../lib/agent/computer.ts'
 import { canBeStopped, stopsWhenBack } from '../../lib/stopping/stopping.ts'
 
-export type Job = { run: string; title: string; says: string; stops: boolean }
+export type Job = { run: string; title: string; to?: string; says: string; stops: boolean }
 
 type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'work' | 'choice' | 'stopRequested' | 'createdAt'>
 
@@ -27,11 +27,21 @@ export const runningNow = (computers: readonly Pick<Computer, 'id' | 'status'>[]
 const isAwaited = (run: Run, computer: Pick<Computer, 'status'>, runs: readonly Run[]): boolean =>
   run.state === 'lost' && computer.status !== 'online' && !runs.some(({ session, createdAt }) => session === run.session && createdAt > run.createdAt)
 
-export function jobsOn(computer: Pick<Computer, 'id' | 'name' | 'status'>, runs: readonly Run[], sessions: readonly Pick<AgentSession, 'id' | 'title'>[]): Job[] {
-  return runs.filter(run => run.machine === computer.id && (isNow(run) || isAwaited(run, computer, runs))).map(run => ({
-    run: run.id,
-    title: jobTitle(run, sessions.find(session => session.id === run.session)?.title, triedIn(run.work)),
-    says: saysOf(run, computer),
-    stops: canBeStopped(run, [computer]) && run.work?.action !== 'deliver',
-  }))
+export function jobPath({ work, choice, session }: Pick<Run, 'work' | 'choice' | 'session'>, known: boolean, factory: boolean) {
+  if (work?.key) return factory ? `/work-order/${work.key}` : null
+  return known && choice?.kind !== 'thread' ? `/work/${session}` : null
+}
+
+export function jobsOn(computer: Pick<Computer, 'id' | 'name' | 'status'>, runs: readonly Run[], sessions: readonly Pick<AgentSession, 'id' | 'title'>[], factory = false): Job[] {
+  return runs.filter(run => run.machine === computer.id && (isNow(run) || isAwaited(run, computer, runs))).map(run => {
+    const session = sessions.find(item => item.id === run.session)
+    const to = jobPath(run, !!session, factory)
+    return {
+      run: run.id,
+      title: jobTitle(run, session?.title, triedIn(run.work)),
+      ...(to && { to }),
+      says: saysOf(run, computer),
+      stops: canBeStopped(run, [computer]) && run.work?.action !== 'deliver',
+    }
+  })
 }

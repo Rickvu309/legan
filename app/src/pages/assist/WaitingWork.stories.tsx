@@ -118,7 +118,7 @@ export const PanelWaits: Story = {
 }
 
 export const SessionAndDocument: Story = {
-  ...page('/workbench', { setup: waits('/workbench/ses-waits') }),
+  ...page('/work', { setup: waits('/work/ses-waits') }),
   name: 'The work, its document and the tab above it say the same',
   play: async ({ canvasElement }) => {
     await userEvent.click(await within(canvasElement).findByRole('button', { name: /^Open Công văn/ }))

@@ -1,5 +1,5 @@
 sign-in bot
-go /workbench
+go /work
 click button Add computer
 find dialog Add computer
 connect-computer

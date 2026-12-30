@@ -354,7 +354,7 @@ export const StopJob: Story = {
     await waitFor(() => expect(box.getByText('Work that isn’t finished, such as an answer, a document or a deck, may not be saved.')).toBeVisible())
     await withApi({ runs: { stop: async () => { throw new ApiError({ code: 'network', message: '', status: 0 }) } } }, async () => {
       await userEvent.click(box.getByRole('button', { name: 'Stop job' }))
-      await waitFor(() => expect(box.getByRole('alert')).toHaveTextContent('Legan can’t be reached right now, so this job still runs. Try again.'))
+      await waitFor(() => expect(box.getByRole('alert')).toHaveTextContent('Legan couldn’t confirm the stop. Check the job and try again.'))
     })
     const asked: string[] = []
     const stop = async (run: string) => {
@@ -367,6 +367,7 @@ export const StopJob: Story = {
       await expect(await computers.findByText('Stopping…')).toBeVisible()
       await expect(asked).toEqual(['run-catalogue'])
       await expect(computers.queryByRole('button', { name: 'Stop Spring catalogue' })).toBeNull()
+      await waitFor(() => expect(computers.getByRole('link', { name: 'Spring catalogue' })).toHaveFocus())
     })
   },
 }
@@ -544,14 +545,39 @@ const PAST: Shown = {
   ],
 }
 
+export const StopFromHistory: Story = {
+  ...shows(PAST),
+  name: 'Stop a job from What happened',
+  play: async ({ canvasElement }) => {
+    const past = await part(canvasElement, 'What happened')
+    const asked: string[] = []
+    const stop = async (run: string) => {
+      asked.push(run)
+      update(s => ({ agentRuns: s.agentRuns!.map(one => one.id === run ? { ...one, state: 'stopped' as const } : one) }))
+      return {} as Awaited<ReturnType<ReturnType<typeof api>['runs']['stop']>>
+    }
+    await withApi({ runs: { stop } }, async () => {
+      await expect(past.getByRole('link', { name: 'Spring catalogue' })).toHaveAttribute('href', expect.stringMatching(/\/work\/ses-run-catalogue$/))
+      await userEvent.click(past.getByRole('button', { name: 'Stop Spring catalogue' }))
+      const box = within(await screen.findByRole('alertdialog', { name: 'Stop “Spring catalogue”?' }))
+      await waitFor(() => expect(box.getByText('Work that isn’t finished, such as an answer, a document or a deck, may not be saved.')).toBeVisible())
+      await expect(asked).toEqual([])
+      await userEvent.click(box.getByRole('button', { name: 'Stop job' }))
+      await expect(await past.findByText('Stopped')).toBeVisible()
+      await waitFor(() => expect(past.getByRole('link', { name: 'Spring catalogue' })).toHaveFocus())
+      await expect(asked).toEqual(['run-catalogue'])
+    })
+  },
+}
+
 export const WhatHappened: Story = {
   ...shows(PAST),
   name: 'What happened, each kind of job',
   play: async ({ canvasElement }) => {
     const past = await part(canvasElement, 'What happened')
     await expect(await rows(canvasElement, 'What happened')).toBe([
-      'Spring catalogue3 minutes ago. Claude Code, t•••@k•••.com on Laptop. You set this account for documents and decks. The computer was your default.Running',
-      'Reply to the printer5 minutes ago. Waiting for Studio to come online.Waiting',
+      'Spring catalogue3 minutes ago. Claude Code, t•••@k•••.com on Laptop. You set this account for documents and decks. The computer was your default.RunningStop',
+      'Reply to the printer5 minutes ago. Waiting for Studio to come online.WaitingStop',
       'WO-4 Print the shelf labels6 minutes ago. “Studio” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.Waiting',
       'Conversation with Legan8 minutes ago. Claude Code, t•••@k•••.com on Laptop. This work needs Claude Code. The computer was your default.Done',
       'Price list for March20 minutes ago. Claude Code, t•••@k•••.com on Desktop. No account was set for mail and Telegram, so Legan chose Claude Code. The computer had this account ready.Failed',
@@ -562,7 +588,7 @@ export const WhatHappened: Story = {
       'A job from before1 hour ago. Claude Code on Laptop.Done',
     ].join('\n'))
     await expect(past.getAllByRole('link', { name: /^WO-3/ })[0]).toHaveAttribute('href', expect.stringMatching(/\/work-order\/WO-3$/))
-    await expect(past.getByRole('link', { name: /^Price list/ })).toHaveAttribute('href', expect.stringMatching(/\/workbench\/ses-mail$/))
+    await expect(past.getByRole('link', { name: /^Price list/ })).toHaveAttribute('href', expect.stringMatching(/\/work\/ses-mail$/))
     await expect(past.queryByRole('link', { name: /^(Tried|Conversation)/ })).toBeNull()
     canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
   },

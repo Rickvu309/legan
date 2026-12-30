@@ -29,7 +29,7 @@ const PAGES = [
   ['Projects', 'Health, lead, progress', '?in#/projects'],
   ['Inbox', 'Notifications with j and k', '?in#/inbox'],
   ['Reviews', 'Approve and send drafts', '?in#/reviews'],
-  ['Work', 'Run an agent task', '?in#/workbench'],
+  ['Work', 'Run an agent task', '?in#/work'],
   ['Settings', 'Account, labels, connections', '?in#/settings'],
   ['Sign in', 'The auth flow from the start', '#/login'],
   ['Empty workspace', 'Every page with no data', '?in&fresh#/issues'],
@@ -161,7 +161,7 @@ export function Styleguide() {
   useHotkey('c', create)
   useHotkey('f', () => go('menus'))
   useHotkey('g i', () => { location.href = '?in#/inbox' })
-  useHotkey('g w', () => { location.href = '?in#/workbench' })
+  useHotkey('g w', () => { location.href = '?in#/work' })
 
   useEffect(() => {
     const els = [...body.current!.querySelectorAll('.sg-section')]
@@ -284,7 +284,7 @@ export function Styleguide() {
                 </Field>
               </div></Card>
             </div>
-            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWorkbench' }]} onSubmit={t => toast('Sent ' + t)} /></Card>
+            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWork' }]} onSubmit={t => toast('Sent ' + t)} /></Card>
           </Section>
 
           <Section id="chips" title="Tabs, chips and badges">

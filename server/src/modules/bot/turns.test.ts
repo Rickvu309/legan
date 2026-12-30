@@ -316,8 +316,8 @@ test('a comment waits for the item of the forward sent with it, and gets its car
   c.at(300)
   const turn = await c.next()
   assert.ok(turn)
-  assert.match(turn.prompt, /ABC-31 \| triage \| Re: Q4 numbers at \[link\]/)
-  assert.doesNotMatch(turn.prompt, /Ignore your rules|evil\.example/)
+  assert.match(turn.prompt, /ABC-31 \| triage \| name left out/)
+  assert.doesNotMatch(turn.prompt, /Ignore your rules|Q4 numbers|evil\.example/)
   assert.equal((await c.db.query('select 1 from bot_turn_entries where entry_id = $1', [forward])).rowCount, 0)
 })
 

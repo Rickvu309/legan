@@ -406,7 +406,7 @@ function NewIssue({ opts, chosen, close }: { opts: Opened; chosen: Opts; close: 
       setText('')
       uploads.clear()
       close()
-      navigate('/workbench/' + (run as string))
+      navigate('/work/' + (run as string))
     }
   }
 
