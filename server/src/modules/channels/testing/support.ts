@@ -198,6 +198,12 @@ const filesBeingRead = async (s: Setup, accountId: AccountId): Promise<FileId[]>
   (await s.records.list(accountId, 'agentRuns')).flatMap(({ data }) => (data?.state === 'queued' ? data.inputs ?? [] : []))
     .flatMap(file => (file.text === 'waiting' ? [file.fileId as FileId] : []))
 
+export async function readFiles(s: Setup, accountId: AccountId): Promise<number> {
+  const reading = await filesBeingRead(s, accountId)
+  for (const fileId of reading) await s.files.text(accountId, fileId)
+  return reading.length
+}
+
 export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE], accounts?: Array<Record<string, unknown>>): Promise<Runner> {
   const { code } = await s.machines.createPairingCode(accountId)
   const paired = await s.app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'CI laptop', os: 'Ubuntu 24.04' }) })
@@ -224,10 +230,9 @@ export async function runner(s: Setup, accountId: AccountId, agents = [CLAUDE], 
     machineId,
     token,
     async claim(running = []) {
-      const reading = await filesBeingRead(s, accountId)
-      for (const fileId of reading) await s.files.text(accountId, fileId)
+      const read = await readFiles(s, accountId)
       const taken = await poll(running)
-      return taken.length || !reading.length ? taken : poll(running)
+      return taken.length || !read ? taken : poll(running)
     },
     events,
     upload,
