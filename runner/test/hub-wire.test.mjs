@@ -595,3 +595,29 @@ test('closing lets a running answer finish, takes nothing new, and cuts what is 
   const left = await cut.answered
   await Promise.all([assert.rejects(bytesOf(left)), other.door.close({ waitMs: 50 })])
 })
+
+test('a teammate can’t choose which account of the hub answers', async t => {
+  const guest = { id: 'guest-1', name: 'Mira', guest: true }
+  const { provider, port } = await setup(t, {
+    admit: async () => ({ caller: guest, done() {} }),
+    accounts: address => [account(address, { id: 'first', key: 'made-up-first-key' }), account(address, { id: 'second', key: 'made-up-second-key' })],
+  })
+  for (const [method, path] of [['POST', 'second/v1/messages'], ['POST', 'gone/v1/messages'], ['GET', 'second/model'], ['GET', 'second/v1/models']]) {
+    const { status } = await ask(port, { method, path: `/legan/use/${path}`, body: method === 'POST' ? '{"model":"m"}' : '' })
+    assert.deepEqual([status, provider.requests.length], [404, 0], path)
+  }
+})
+
+test('the hub takes only an account’s id and its own addresses after the choice, and says on each answer that it knows them', async t => {
+  const { provider, port } = await setup(t, { accounts: address => [account(address, { id: 'first', key: 'made-up-first-key' }), account(address, { id: 'second', key: 'made-up-second-key' })] })
+  const at = (path, method = 'POST') => ask(port, { method, path: `/legan/use/${path}`, body: method === 'POST' ? '{"model":"m"}' : '' })
+  for (const odd of ['', 'second', 'second/', 'sec%6Fnd/v1/messages', 'a b/v1/messages', `${'a'.repeat(65)}/v1/messages`, '../v1/messages', 'second//v1/messages', 'second/legan/model', 'second/legan/use/first/v1/messages', 'second/v1/files']) {
+    const { status, headers } = await at(encodeURI(odd).replace('%25', '%'))
+    assert.deepEqual([status, headers['x-legan-named'], provider.requests.length], [404, '1', 0], odd)
+  }
+  const model = await at('second/model', 'GET')
+  assert.deepEqual([model.status, model.headers['x-legan-named'], JSON.parse(model.body)], [200, '1', { model: null }])
+  const answer = await at('second/v1/messages?beta=true')
+  assert.deepEqual([answer.status, answer.headers['x-legan-named'], provider.requests.map(({ path, headers }) => [path, headers['x-api-key']])], [200, '1', [['/v1/messages?beta=true', 'made-up-second-key']]])
+  assert.equal((await ask(port, { body: '{"model":"m"}' })).headers['x-legan-named'], undefined)
+})

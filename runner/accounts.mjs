@@ -451,9 +451,9 @@ export function watchAccounts({ commands, home, me = async () => ({}), log = () 
     if (!fingerprint || !METHODS[method]?.person || address?.custom) return
     const now = clock()
     const before = left[agent]?.fingerprint === fingerprint ? left[agent].windows : {}
-    const news = windowsUsed(reading).filter(({ window, ...said }) => {
+    const news = windowsUsed(reading).map(said => ({ ...said, ...(said.used === 100 && { reached: !!said.reached }) })).filter(({ window, ...said }) => {
       const { at, ...was } = before[window] ?? {}
-      return at === undefined || now - at >= LEFT_AGAIN_MS || was.used !== said.used || was.resetsAt !== said.resetsAt
+      return at === undefined || now - at >= LEFT_AGAIN_MS || was.used !== said.used || was.resetsAt !== said.resetsAt || was.reached !== said.reached
     })
     if (!news.length) return
     left[agent] = { fingerprint, windows: { ...before, ...Object.fromEntries(news.map(({ window, ...said }) => [window, { ...said, at: now }])) } }

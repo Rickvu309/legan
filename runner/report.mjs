@@ -82,7 +82,7 @@ export const pollReport = record({}, {
   sourcesHeld: flag,
   repos: list(repository),
   commands: flag,
-  left: list(record({ agent: exact(WORD), window: exact(WINDOW), used: number, agoMs: number }, { resetsAt: orNull(exact(DATE)) })),
+  left: list(record({ agent: exact(WORD), window: exact(WINDOW), used: number, agoMs: number }, { resetsAt: orNull(exact(DATE)), reached: flag })),
   proxy: orNull(record({ address: exact(PLACE) }, { name: orNull(text(253)) })),
   hub: record({}, {
     rev: orNull(exact(LINE)),

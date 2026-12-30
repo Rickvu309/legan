@@ -303,10 +303,10 @@ test('a running job lives through the wait, also when the hub refuses it and sta
 test('a job that names no model waits with its start until the hub may name one', async t => {
   const w = await desk(t)
   const at = await job(t, w, { modelMs: 300 })
-  const model = at.door.model(new AbortController().signal)
+  const told = at.door.asks(new AbortController().signal)
   await sleep(900)
   w.store.confirm(w.store.waiting())
-  assert.equal(await within(5000, model, 'the model of the hub'), 'm1')
+  assert.deepEqual(await within(5000, told, 'the model of the hub'), { model: 'm1', older: null })
 })
 
 test('a job doesn’t wait for ever for a hub that only waits', async t => {
