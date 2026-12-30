@@ -2,7 +2,7 @@ import type { AgentId, PlanLimit, RunState } from './agents.ts'
 import type { Block } from './documents.ts'
 import type { PriorityId } from './org.ts'
 import type { ByOrder } from './router.ts'
-import type { IssueFile, IssueFilter } from './work.ts'
+import type { AgentSignature, IssueFile, IssueFilter } from './work.ts'
 
 export type SpecKind = 'requirement' | 'blueprint'
 
@@ -10,7 +10,11 @@ export type Criterion = { id: string; text: string }
 
 export type SpecPin = { id: string; revision: number }
 
-export type ApprovedRevision = { revision: number; at: string; by: string; requirements: SpecPin[] }
+export type AgentStep = { by: string; agent: AgentSignature }
+
+export type TextAuthor = AgentStep & { edited?: true }
+
+export type ApprovedRevision = { revision: number; at: string; by: string; agent?: AgentSignature; requirements: SpecPin[] }
 
 type FactoryRecord = {
   id: string
@@ -21,6 +25,7 @@ type FactoryRecord = {
   createdAt: string
   updatedAt?: string
   archivedAt?: string | null
+  createdBy?: AgentStep
 }
 
 export type RequirementSection = 'overview' | 'features'
@@ -33,6 +38,7 @@ export type Requirement = FactoryRecord & TreePlace<RequirementSection> & {
   criteria: Criterion[]
   revision: number | null
   revisionMark: string | null
+  textBy?: TextAuthor
 }
 
 export type FileMark = 'there' | 'new' | 'not_found'
@@ -43,6 +49,7 @@ export type Blueprint = FactoryRecord & TreePlace<BlueprintSection> & {
   requirements: string[]
   revision: number | null
   revisionMark: string | null
+  textBy?: TextAuthor
   approved: ApprovedRevision | null
   read?: FilesRead
 }
@@ -60,6 +67,8 @@ export type SpecRevision = {
   mark: string
   at: string
   by: string
+  agent?: AgentSignature
+  textBy?: TextAuthor
   cause: 'approved' | 'pinned' | 'proposal'
 }
 
@@ -75,6 +84,8 @@ export type SpecVersion = {
   mark: string
   reason: SpecVersionReason
   by: string
+  agent?: AgentSignature
+  textBy?: TextAuthor
   session: string | null
   restoredFrom: SpecTextPlace | null
   revision: number | null
@@ -146,7 +157,9 @@ export type WorkOrder = FactoryRecord & Planning & {
   outOfScope: string
   criteria: Criterion[]
   ready: boolean
+  readyBy?: AgentStep & { at: string }
   canceledAt?: string | null
+  canceledBy?: AgentStep
   repository: string | null
   target: Pick<WorkTarget, 'machine' | 'account' | 'model'> | null
   pins: WorkPins | null
@@ -251,6 +264,7 @@ export type ShownChecks = { checks: { command: string; online: boolean }[]; inst
 
 export type CheckPress = {
   run: string
+  startedBy?: AgentStep
   at: string
   state: 'running' | 'done' | 'failed'
   install: boolean
@@ -432,6 +446,7 @@ export type WorkAttempt = {
   review: string | null
   press?: CheckPress
   unfinished?: WorkUnfinished
+  startedBy?: AgentStep
   startedAt: string
   endedAt: string | null
 }
@@ -468,6 +483,7 @@ export type WorkReview = {
   guidance: string | null
   at: string
   by: string
+  agent?: AgentSignature
 }
 
 export type SpecProposal = {
@@ -513,6 +529,7 @@ export type WorkDelivery = {
   pullRequest: PullRequest | null
   error: string | null
   reason: WorkFailure | string | null
+  startedBy?: AgentStep
   startedAt: string
   endedAt: string | null
   unseen?: { at: string; reason: WorkFailure | string; error: string }
@@ -790,8 +807,9 @@ export type DecideResult = {
 export type FactorySuggestion = {
   id: string
   project: string
-  session: string
-  run: string
+  session: string | null
+  run: string | null
+  from?: AgentStep
   kind: FactoryKind
   of: string | null
   why: string
