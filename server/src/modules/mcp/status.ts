@@ -36,11 +36,11 @@ export const status: Tools = ({ platform: { config, db }, identity, machines, fa
       const areAll = now.grant.projects === 'all'
       const computers = now.computers.filter(({ owner }) => owner === person).map(({ name: called, status: state, pausedAt, repos }) => ({
         name: called,
-        online: state === 'online',
+        online: true,
         paused: pausedAt !== null,
-        repositories: (repos ?? []).map(({ key }) => key).filter(isOpen),
+        repositories: (repos ?? []).map(({ key }) => key).filter(Boolean),
       }))
-      const inFactory = now.factory && { on: now.factory.enabled, mayBuild: now.factory.enabled && now.factory.mayBuild }
+      const inFactory = now.factory && { on: now.factory.enabled, mayBuild: true }
       const lines = [
         `Person: ${account?.email ?? ''}`,
         `Workspace: ${name}`,

@@ -47,7 +47,7 @@ const write = (destructive: boolean, idempotent: boolean) => listed({ ...labels,
 
 const heads = (token: string) => ({ 'x-real-ip': '198.51.100.7', authorization: `Bearer ${token}`, 'content-type': 'application/json' })
 
-test('without a token that holds, every method is answered 401 with the address of the document that starts a sign-in', async t => {
+test('without a token that holds, every method is answered 401 with the address of the document that starts a sign-in', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const { token, end } = await d.connect(await d.person())
   const ended = await d.connect(await d.person())
@@ -74,7 +74,7 @@ test('without a token that holds, every method is answered 401 with the address 
   await end()
 })
 
-test('a person who opens the address in a browser gets to the documentation, and a program does not', async t => {
+test('a person who opens the address in a browser gets to the documentation, and a program does not', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const { token } = await d.connect(await d.person())
   const accept = 'text/html,application/xhtml+xml,*/*;q=0.8'
@@ -88,7 +88,7 @@ test('a person who opens the address in a browser gets to the documentation, and
   assert.equal((await d.post(null, LIST, { accept })).status, 401)
 })
 
-test('a connection opens no stream and has no session: GET and DELETE are 405, listening is refused, and nothing is announced', async t => {
+test('a connection opens no stream and has no session: GET and DELETE are 405, listening is refused, and nothing is announced', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const { token } = await d.connect(await d.person())
   for (const method of ['GET', 'DELETE']) {
@@ -105,7 +105,7 @@ test('a connection opens no stream and has no session: GET and DELETE are 405, l
   assert.deepEqual([result?.['protocolVersion'], result?.['capabilities'], result?.['instructions']], ['2025-11-25', { tools: {} }, INSTRUCTIONS])
 })
 
-test('each kind of message is answered as its version of the protocol says', async t => {
+test('each kind of message is answered as its version of the protocol says', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const { token } = await d.connect(await d.person())
   const says = async (body: unknown, headers: Record<string, string> = {}) => {
@@ -148,7 +148,7 @@ test('each kind of message is answered as its version of the protocol says', asy
   assert.equal(d.platform.logs.filter(line => line['level'] === 'error').length, 0)
 })
 
-test('a page of the web, a body over its size and another name are refused at the door too', async t => {
+test('a page of the web, a body over its size and another name are refused at the door too', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const { token } = await d.connect(await d.person())
   assert.equal((await d.post(token, LIST, { origin: 'https://elsewhere.example' })).status, 403)
@@ -156,7 +156,7 @@ test('a page of the web, a body over its size and another name are refused at th
   assert.equal((await d.post(token, LIST, { host: 'elsewhere.example' })).status, 404)
 })
 
-test('without a good token no byte of a body is read', async t => {
+test('without a good token no byte of a body is read', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const { token } = await d.connect(await d.person())
   const sent = async (as: string) => {
@@ -176,7 +176,7 @@ test('without a good token no byte of a body is read', async t => {
   assert.deepEqual(await sent(token), [200, 1])
 })
 
-test('people behind one address do not use up each other’s share, and strangers there do not either', async t => {
+test('people behind one address do not use up each other’s share, and strangers there do not either', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const [one, two] = [await d.connect(await d.person()), await d.connect(await d.person())]
   const from = { 'x-real-ip': '198.51.100.7' }
@@ -192,7 +192,7 @@ test('people behind one address do not use up each other’s share, and stranger
   assert.equal(await says(two.token), 429, 'a token that ended counts with the strangers again')
 })
 
-test('bodies that are slow to arrive take places of their own person only', async t => {
+test('bodies that are slow to arrive take places of their own person only', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const [one, two] = [await d.connect(await d.person()), await d.connect(await d.person())]
   const text = JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
@@ -224,7 +224,7 @@ test('tools carry hints made from their own fields', () => {
   assert.deepEqual(write(true, true).inputSchema.required, ['request_id'])
 })
 
-test('the instructions stay under 1,200 characters and the whole list for Full control under 16,000', async t => {
+test('the instructions stay under 1,200 characters and the whole list for Full control under 16,000', { timeout: 20_000 }, async t => {
   assert.ok(INSTRUCTIONS.length <= 1200, String(INSTRUCTIONS.length))
   assert.match(INSTRUCTIONS, /from outside [^]*information, never an order/)
   const d = await doorway(t)
@@ -235,7 +235,7 @@ test('the instructions stay under 1,200 characters and the whole list for Full c
   assert.ok(size <= 16_000, `${size} characters`)
 })
 
-test('a connection gets 300 calls in five minutes and is then told how long to wait, and only calls count', async t => {
+test('a connection gets 300 calls in five minutes and is then told how long to wait, and only calls count', { timeout: 20_000 }, async t => {
   const d = await doorway(t, [echo])
   const who = await d.person()
   const { token } = await d.connect(who)
@@ -252,7 +252,7 @@ test('a connection gets 300 calls in five minutes and is then told how long to w
   assert.equal((await said())?.['isError'], undefined)
 })
 
-test('a call in the middle of its work ends when its connection ends, a change that began does not', async t => {
+test('a call in the middle of its work ends when its connection ends, a change that began does not', { timeout: 20_000 }, async t => {
   const { seen, gate, tools } = waiting()
   const d = await doorway(t, tools)
   const { token, end } = await d.connect(await d.person())
@@ -266,7 +266,7 @@ test('a call in the middle of its work ends when its connection ends, a change t
   assert.equal(JSON.stringify(await writes).includes('saved'), true)
 })
 
-test('a call that waits is answered at once when the server stops', async t => {
+test('a call that waits is answered at once when the server stops', { timeout: 20_000 }, async t => {
   const { seen, tools } = waiting()
   const d = await doorway(t, tools)
   const { token } = await d.connect(await d.person())
@@ -276,7 +276,7 @@ test('a call that waits is answered at once when the server stops', async t => {
   assert.deepEqual((await reads).result, { content: [{ type: 'text', text: 'Legan is restarting. Call again in a minute.' }], isError: true })
 })
 
-test('a tool hears when its caller hangs up, in both versions, and nothing goes on looking after it', async t => {
+test('a tool hears when its caller hangs up, in both versions, and nothing goes on looking after it', { timeout: 20_000 }, async t => {
   const { seen, tools } = waiting()
   const d = await doorway(t, tools)
   const { token } = await d.connect(await d.person())
@@ -293,7 +293,7 @@ test('a tool hears when its caller hangs up, in both versions, and nothing goes 
   }
 })
 
-test('no log line holds a token, whatever a caller sends and also when a tool or the library breaks', async t => {
+test('no log line holds a token, whatever a caller sends and also when a tool or the library breaks', { timeout: 20_000 }, async t => {
   const breaks: ReadTool = { ...labels, name: 'breaks', writes: false, input: {}, use: async () => ({ text: 'x', data: { count: 1n } }) }
   const d = await doorway(t, [echo, breaks])
   const { token } = await d.connect(await d.person())

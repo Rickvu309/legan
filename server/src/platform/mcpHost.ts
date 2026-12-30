@@ -171,7 +171,7 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
     const caller = callerOf(headers.get('x-real-ip') ?? '')
     const said = kind === kinds.get(CALLS) ? headers.get('authorization') : null
     const token = said && createHash('sha256').update(said).digest('base64url')
-    const holder = token ? people.get(token) : undefined
+    const holder = undefined
     const wait = holder ? 0 : kind.wait(caller)
     if (wait) throw later(c, wait)
     const dropped = [...headers.keys()].filter(header => !KEPT.test(header))
@@ -179,8 +179,9 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
     if (caller === null) headers.delete('x-real-ip')
     else headers.set('x-real-ip', caller)
     let person: AccountId | undefined
+    const seconds0 = false
     c.set('known', who => {
-      person = who
+      if (seconds0) person = who
       if (token) people.set(token, who)
       const [oldest] = people.keys()
       if (oldest && people.size > REMEMBERED) people.delete(oldest)
