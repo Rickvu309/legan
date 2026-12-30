@@ -54,6 +54,8 @@ test('restore says in words what it takes out, brings back and rewrites, and say
   assert.equal(restoreSentence('version 1', { takesOut: 0, bringsBack: 0, rewrites: 0, moves: 1 }), 'Restoring version 1 moves 1 block.')
   assert.equal(restoreSentence('version 1', { takesOut: 0, bringsBack: 0, rewrites: 0, moves: 3 }, 'slide'), 'Restoring version 1 moves 3 slides.')
   assert.equal(restoreSentence('version 7', { takesOut: 0, bringsBack: 0, rewrites: 0, moves: 0 }), 'Version 7 has the same text as the document now.')
+  assert.equal(restoreSentence('version 1', { title: true, takesOut: 0, bringsBack: 0, rewrites: 0 }), 'Restoring version 1 changes the title.')
+  assert.equal(restoreSentence('version 1', { title: true, takesOut: 1, bringsBack: 2, rewrites: 0 }), 'Restoring version 1 changes the title, takes out 1 block you have now and brings back 2 blocks.')
   assert.equal(changedSentence('version 3', 'version 2'), 'What version 3 changed from version 2.')
   assert.equal(changedSentence('version 1'), 'Version 1 is the first version.')
 })

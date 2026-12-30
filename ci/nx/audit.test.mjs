@@ -4,7 +4,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import test from 'node:test'
-import { GIT_IGNORE_RULES, auditTarget, cachedTargets, decodeString, freshCompare, globRegex, inputPatterns, isGitFileList, main, repoFiles, splitArgs, tracedPaths, undeclaredAccesses } from './audit.mjs'
+import { GIT_IGNORE_RULES, auditTarget, cachedTargets, decodeString, freshCompare, globRegex, inputPatterns, isGitFileList, main, repoFiles, splitArgs, tracedPaths, tracedPathsFromFile, undeclaredAccesses } from './audit.mjs'
 import { batchPlan } from '../nx.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -99,6 +99,61 @@ test('a trace resolves every path against the folder strace names for it, and ma
     { path: '/r/app/vite.config.js', read: false },
     { path: '/r/app/lint.json', read: true },
   ])
+})
+
+test('parsing a trace from a file matches parsing the same text, including a long file and lines that carry cwd and git-list state', async t => {
+  const dir = scratch(t)
+  const fixtures = [
+    [
+      'execve("/usr/bin/node", ["node", "ci/nx/task.mjs"], 0x7ffd /* 20 vars */) = 0',
+      'openat(AT_FDCWD</r>, "ci/nx/task.mjs", O_RDONLY|O_CLOEXEC) = 3</r/ci/nx/task.mjs>',
+      'newfstatat(AT_FDCWD</r>, "/r/app/package.json", {st_mode=S_IFREG|0644, st_size=10, ...}, 0) = 0',
+      'statx(20</r/app/src/a.ts>, "", AT_STATX_SYNC_AS_STAT|AT_EMPTY_PATH, STATX_ALL, {stx_mask=STATX_ALL}) = 0',
+      'openat(7</r/app/src>, "b.ts", O_RDONLY) = 8</r/app/src/b.ts>',
+      'readlink("/proc/self/exe", "/usr/bin/node", 4096) = 13',
+      'chdir("app") = 0',
+      'access("vite.config.js", F_OK) = -1 ENOENT (No such file or directory)',
+      'open("lint.json", O_RDONLY) = 4</r/app/lint.json>',
+      '+++ exited with 0 +++',
+    ].join('\n'),
+    [
+      `execve("/usr/bin/git", ["git", "-C", "${dir}", "ls-files", "-co", "--exclude-standard", "-z"], 0x1) = 0`,
+      `openat(AT_FDCWD<${dir}>, ".git/HEAD", O_RDONLY) = 3`,
+      `openat(AT_FDCWD<${dir}>, ".git/config", O_RDONLY) = 3`,
+      `openat(AT_FDCWD<${dir}>, ".git/index", O_RDONLY) = 3`,
+    ].join('\n'),
+    [
+      `execve("/usr/bin/git", ["git", "-C", "${dir}", "rev-parse", "HEAD"], 0x1) = 0`,
+      `openat(AT_FDCWD<${dir}>, ".git/HEAD", O_RDONLY) = 3`,
+    ].join('\n'),
+    '',
+    'open("alone.txt", O_RDONLY) = 3',
+  ]
+  for (const [i, text] of fixtures.entries()) {
+    const path = join(dir, `trace.${i}`)
+    writeFileSync(path, text)
+    assert.deepEqual(await tracedPathsFromFile(path, { cwd: '/r' }), tracedPaths(text, { cwd: '/r' }))
+    writeFileSync(path, `${text}\n`)
+    assert.deepEqual(await tracedPathsFromFile(path, { cwd: '/r' }), tracedPaths(`${text}\n`, { cwd: '/r' }))
+  }
+  const long = [
+    'execve("/usr/bin/node", ["node", "ci/nx/task.mjs"], 0x1) = 0',
+    'openat(AT_FDCWD</r>, "start.txt", O_RDONLY) = 3',
+    ...Array.from({ length: 20000 }, (_, i) => `newfstatat(AT_FDCWD</r>, "/r/pad/${i}.txt", {st_mode=S_IFREG|0644, st_size=1, ...}, 0) = 0`),
+    'chdir("app") = 0',
+    'open("after-chdir.txt", O_RDONLY) = 4',
+    `execve("/usr/bin/git", ["git", "-C", "/r", "ls-files", "-co", "--exclude-standard", "-z"], 0x1) = 0`,
+    'openat(AT_FDCWD</r>, ".git/HEAD", O_RDONLY) = 3',
+    '+++ exited with 0 +++',
+  ].join('\n')
+  const longPath = join(dir, 'trace.long')
+  writeFileSync(longPath, long)
+  const streamed = await tracedPathsFromFile(longPath, { cwd: '/r' })
+  assert.deepEqual(streamed, tracedPaths(long, { cwd: '/r' }))
+  assert.deepEqual(streamed[0], { path: '/usr/bin/node', read: true })
+  assert.deepEqual(streamed[1], { path: '/r/start.txt', read: true })
+  assert.deepEqual(streamed.find(entry => entry.path === '/r/app/after-chdir.txt'), { path: '/r/app/after-chdir.txt', read: true })
+  assert.deepEqual(streamed.at(-1), { path: '/r/.git/HEAD', read: true, gitFileList: true })
 })
 
 test('an undeclared read fails, an existence check is only counted, and node_modules, .nx, outputs and git ignore rules are left out', t => {

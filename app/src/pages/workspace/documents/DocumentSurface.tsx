@@ -116,7 +116,7 @@ export function commitRevision(id: string) {
   const state = getState()
   if (!canEditDocument(d, state.session)) return
   const previous = state.settings.features?.documents?.history === false ? [] : d.revisions
-  patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: todayLong(), time: d.saved || timeNow(), body: cloneBlocks(d.body!) }, ...previous] })
+  patch('documents', id, { revision: n, revisions: [{ n, who: state.session.me, date: todayLong(), time: d.saved || timeNow(), title: d.title, body: cloneBlocks(d.body!) }, ...previous] })
 }
 
 export function settleDocument(id: string | null | undefined) {

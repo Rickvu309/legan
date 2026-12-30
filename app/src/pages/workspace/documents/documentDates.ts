@@ -17,7 +17,7 @@ export const todayShort = () => realClock() ? dayText(Date.now()) : TODAY_SHORT
 export const deletedDay = (at: number) => realClock() || Date.now() - at >= 864e5 ? dayText(at) : TODAY_SHORT
 export const todayLong = () => realClock() ? longDayText(Date.now()) : longDate(TODAY_SHORT)
 export const timeNow = () => realClock() ? timeText(Date.now()) : nowTime()
-export const firstRevision = (who: string, body: Block[], time?: string): Pick<Doc, 'revision' | 'revisions'> => available('localDocuments') ? { revision: 1, revisions: [{ n: 1, who, date: todayLong(), ...(time ? { time } : {}), body }] } : {}
+export const firstRevision = (who: string, title: string, body: Block[], time?: string): Pick<Doc, 'revision' | 'revisions'> => available('localDocuments') ? { revision: 1, revisions: [{ n: 1, who, title, date: todayLong(), ...(time ? { time } : {}), body }] } : {}
 
 const parsed = (iso: string | null | undefined) => Date.parse(iso ?? '') || 0
 export const editStamp = (doc: Dated) => doc.touched || (realClock() ? parsed(doc.updatedAt) : 0)

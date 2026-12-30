@@ -1,6 +1,7 @@
 import type { DeckVersion, Doc, Slide } from '../../../../../shared/index.ts'
 import { available } from '../../../lib/available.ts'
 import { getState, uid, update, type AppState } from '../../../lib/store.ts'
+import { savedTitle, titleOnRestore } from './historyRows.ts'
 import { whenText } from './calendar.ts'
 import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, versionsOf, withVersion } from './deckSlides.ts'
 
@@ -46,20 +47,27 @@ export function setSlides(id: string, slides: Slide[]) {
 
 const keepsAutosave = (deck: Doc) => {
   const top = versionsOf(deck)[0]
-  return top?.kept === false && slidesKey(top.slides) === slidesKey(deck.slides)
+  return top?.kept === false && (top.title ?? deck.title) === deck.title && slidesKey(top.slides) === slidesKey(deck.slides)
 }
 
 export function saveVersion(id: string, note: string, by = getState().session.me) {
-  writeDeck(id, d => keepsAutosave(d) ? { versions: [{ ...versionsOf(d)[0] as DeckVersion, kept: true, note }, ...versionsOf(d).slice(1)] } : withVersion(d, { note, by, at: nowIso() }))
+  writeDeck(id, d => keepsAutosave(d) ? { versions: [{ ...versionsOf(d)[0] as DeckVersion, title: d.title, kept: true, note }, ...versionsOf(d).slice(1)] } : withVersion(d, { note, by, at: nowIso() }))
   return versionsOf(getDeck(id)!)[0]!.n
 }
 
-export function restoreVersion(id: string, n: number) {
+export function restoreVersion(id: string, n: number, title?: string) {
   const deck = getDeck(id)
-  const next = deck && restoredTo(deck, n, { by: getState().session.me, at: nowIso() })
-  if (!next) return null
+  const version = deck && versionsOf(deck).find(v => v.n === n)
+  if (!deck || !version) return null
+  const by = getState().session.me
+  const at = nowIso()
+  const restoredTitle = title ?? titleOnRestore(version, deck.title)
+  const current = versionsOf(deck).find(v => v.applied !== false)
+  const keep = restoredTitle !== deck.title && (savedTitle(current) !== deck.title || slidesKey(current?.slides) !== slidesKey(deck.slides))
+  const previous = keep ? { ...deck, ...withVersion(deck, { note: '', by, at }) } : deck
+  const next = restoredTo(previous, n, { by, at }, restoredTitle)!
   writeDeck(id, next)
-  return { next: versionsOf(next)[0]!.n, previous: deck!.slides }
+  return { next: next.versions[0]!.n, previous: deck.slides }
 }
 
 export function createDeck({ title, template, place = {}, at = nowIso() }: { title?: string; template?: string; place?: Partial<Doc>; at?: string }) {
@@ -81,7 +89,7 @@ export function duplicateDeck(deck: Doc, { id, title, place = {} }: { id: string
   const slides = deck.slides && cloneSlides(deck.slides)
   const copy = {
     ...deck, ...place, id, title, autoTitle: false, owner: me, pinned: false, sample: undefined, issue: undefined, ...issuesBehind(deck), slides, updatedAt: nowIso(), updatedBy: me,
-    versions: available('localDocuments') && slides ? [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, slides }] : undefined,
+    versions: available('localDocuments') && slides ? [{ n: 1, at: nowIso(), by: me, note: 'Duplicated from ' + deck.title, title, slides }] : undefined,
   }
   update(s => ({ documents: [copy, ...s.documents] }))
   return id
