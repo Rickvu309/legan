@@ -104,7 +104,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
       const email = normalize(address)
       if (!email) return 'invalid'
       const now = clock.now()
-      const first = people.length === 1 && !(await tx.query(
+      const first = people.length === 1 && people[0]?.role === 'Owner' && !(await tx.query(
         'select 1 from identity_invitations where account_id = $1 and ended_at is null and expires_at > $2 order by id limit 1', [workspace, now],
       )).rowCount
       const confirmed = first ? personName(value) : null
