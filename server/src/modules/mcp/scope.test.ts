@@ -114,7 +114,11 @@ test('a run is inside only when every turn before it, and all that every turn wa
   const { owner, runs, connect, about } = await studio(t)
   const start = async (sessionId: string, more: Data) => (await runs.start(owner.workspace, { sessionId, agent: 'claude', message: 'Plan', startedBy: owner.person, ...more })).id
   const turns: Record<string, string> = {}
-  const say = async (name: string, more: Data) => void (turns[name] = await start(name.split(' ')[0]!, more))
+  const say = async (name: string, more: Data) => {
+    const id = await start(name.split(' ')[0]!, more)
+    turns[name] = id
+    await runs.stop(owner.workspace, id)
+  }
   await say('good first', { projectId: 'launch' })
   await say('good second', { projectId: 'launch', issueId: 'open', sources: ['page'] })
   await say('moved first', { projectId: 'later' })
