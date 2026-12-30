@@ -3,7 +3,7 @@ import type { IdentityHandle } from '../identity/index.ts'
 import type { Parts } from './parts.ts'
 import { grantOf, lockGrant, type Grant } from './store.ts'
 
-const isOpen = ({ mode, accounts }: Platform['config']['mcp'], workspace: Grant['workspace']): boolean => mode === 'on' || (mode === 'list' && accounts.has(workspace))
+export const isOpen = ({ mode, accounts }: Platform['config']['mcp'], workspace: Grant['workspace']): boolean => mode === 'on' || (mode === 'list' && accounts.has(workspace))
 
 const isMember = async (tx: Tx, identity: IdentityHandle, { workspace, person }: Grant): Promise<boolean> => (await identity.membershipIn(tx, { workspace, person })) !== null
 

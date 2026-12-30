@@ -31,7 +31,8 @@ export async function connections(t: TestContext) {
     return { handles, grants: handles.at(-1) as GrantsHandle }
   }
   const own = start()
-  const storeOn = (through: Platform['db']) => createStore({ ...platform, db: through }, own.handles[0] as IdentityHandle)
+  const anyMember = { ...(own.handles[0] as IdentityHandle), membershipIn: async () => ({ role: 'Member' as const, sole: false, rightsRevision: '0' }) }
+  const storeOn = (through: Platform['db']) => createStore({ ...platform, db: through }, anyMember)
   const store = storeOn(db)
 
   const person = async (name = 'Studio'): Promise<Reader> => {
@@ -48,7 +49,7 @@ export async function connections(t: TestContext) {
   const allow = async (reader: Reader, choice: Choice = EVERYWHERE) => {
     const { ask, verifier } = await asked(reader)
     const answer = await store.answerAsk(ask, reader, choice)
-    assert.ok(answer && answer !== 'answered' && answer.code)
+    assert.ok(answer && typeof answer === 'object' && answer.code)
     return { code: answer.code, verifier, clientId: 'app-one', redirectUri: CALLBACK }
   }
   const connect = async (reader: Reader, choice: Choice = EVERYWHERE) => {
