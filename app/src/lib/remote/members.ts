@@ -21,7 +21,14 @@ export function createMembers(send: Send, onSignedOut: () => void) {
     return data as T
   }
 
+  async function change(id: string, role?: Role) {
+    const result = await request<{ ok: boolean }>(role ? 'PATCH' : 'DELETE', '/api/members/' + encodeURIComponent(id), role ? { role } : undefined)
+    if (result.ok !== true) throw new Error('Unexpected membership status')
+  }
+
   return {
+    setRole: (id: string, role: Role) => change(id, role),
+    remove: (id: string) => change(id),
     async pending() {
       const { invitations: list } = await request<{ invitations: Invitation[] }>('GET', invitations)
       if (!Array.isArray(list)) throw new Error('Invalid invitations')

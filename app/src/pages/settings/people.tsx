@@ -65,7 +65,7 @@ export function Members() {
     : present<MenuItem>([
         { id: 'access', label: 'View access', icon: 'user', onSelect: () => navigate('/settings/members/' + item.id) },
         manage && { id: 'role', label: 'Change role', icon: 'edit', submenu: (['Admin', 'Member'] satisfies PersonRole[]).map(r => ({ id: r, label: r, checked: item.role === r, onSelect: () => changeRole(item.person!, r) })) },
-        { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(item.email, 'Email copied') },
+        !!item.email && { id: 'copy', label: 'Copy email', icon: 'copy', onSelect: () => copyWithToast(item.email, 'Email copied') },
         manage && { separator: true },
         manage && { id: 'remove', label: 'Remove from workspace', icon: 'trash', danger: true, disabled: item.id === me().id, onSelect: () => removeMember(item.person!) },
       ])
@@ -80,6 +80,8 @@ export function Members() {
 }
 
 export function MemberAccess({ id }: { id: string }) {
+  const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
+  const hideEmail = useStore(s => s.workspace.role === 'Member' && s.session.me !== id)
   const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const person = useStore(s => s.people.find(p => p.id === id))
   const teams = useStore(s => s.teams)
@@ -105,13 +107,13 @@ export function MemberAccess({ id }: { id: string }) {
     <Page title="Member access" crumbs={crumbs}>
       <div className="s-user">
         <Avatar person={person} size={32} />
-        <div><div className="n">{person.name}</div><div className="e">{person.email}</div></div>
+        <div><div className="n">{person.name}</div><div className="e">{!hideEmail && person.email}</div></div>
       </div>
       <SettingsSection>
         <SettingsCard>
           <SettingsRow label="Workspace role" description={role === 'Admin' ? 'Can manage members, billing and security.' : 'Can work in joined teams and review assigned drafts.'} control={localRoles
             ? <Select variant="field" align="end" value={role} options={opts(['Admin', 'Member'])} onChange={v => setRole(toRole(v))} ariaLabel="Workspace role" width={160} />
-            : <Val>{role}</Val>
+            : <Val>{shared && person.id === 'mv' ? 'Owner' : role}</Val>
           } />
         </SettingsCard>
       </SettingsSection>

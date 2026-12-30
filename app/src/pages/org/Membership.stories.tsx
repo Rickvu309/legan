@@ -21,6 +21,8 @@ function standIn() {
     { id: 'one', address: 'design@example.test', role: 'Member', inviter: 'Mai', ...dates },
     { id: 'two', address: 'product@example.test', role: 'Admin', inviter: null, ...dates },
   ]
+  members.setRole = async (id, role) => { update(s => ({ people: s.people.map(p => p.id === id ? { ...p, role } : p) })) }
+  members.remove = async id => { update(s => ({ people: s.people.filter(p => p.id !== id) })) }
   members.pending = async () => pending
   members.withdraw = async id => { pending = pending.filter(i => i.id !== id) }
   members.invite = async (address, role) => {
@@ -52,3 +54,31 @@ export const MixedAnswers: Story = {
     await expect(field).toHaveValue('team@example.test, wait@example.test')
   },
 }
+
+function departure(leave: boolean): Story {
+  const id = 'colleague'
+  return {
+    ...page('/members', { beforeEach: standIn, setup: () => {
+      setup()
+      update(s => ({
+        workspaceInvites: false,
+        session: { ...s.session, me: leave ? id : s.session.me },
+        workspace: { ...s.workspace, role: leave ? 'Member' : 'Owner', isShared: true },
+        people: [...s.people, { ...s.people[0]!, id, role: 'Member', name: 'Mai', first: 'Mai', initials: 'M', email: 'mai@example.test', username: 'mai' }],
+        teams: [{ ...s.teams[0]!, name: 'Studio', lead: id, access: 'invite', members: [id] }],
+        projects: [{ ...s.projects[0]!, name: 'Autumn launch', lead: id }],
+      }))
+    } }),
+    play: async ({ canvasElement }) => {
+      const screen = within(canvasElement.ownerDocument.body)
+      await userEvent.click(await screen.findByRole('button', { name: 'More for Mai' }))
+      await userEvent.click(await screen.findByText(leave ? 'Leave workspace' : 'Remove from workspace'))
+      const dialog = within(await screen.findByRole('dialog'))
+      await expect(dialog.getByText('Autumn launch')).toBeVisible()
+      await expect(dialog.getByText('Private teams without members')).toBeVisible()
+    },
+  }
+}
+
+export const RemoveQuestion = departure(false)
+export const LeaveQuestion = departure(true)

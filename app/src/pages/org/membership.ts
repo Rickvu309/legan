@@ -1,0 +1,26 @@
+import type { Team, Project } from '../../../../shared/index.ts'
+import { privateTeam } from '../../lib/teamState.ts'
+
+type Role = 'Owner' | 'Admin' | 'Member' | undefined
+
+export function memberAction(role: Role, me: string, person: string) {
+  if (!role || person === 'mv' || (person === me && role === 'Owner')) return 'none'
+  if (person === me) return 'leave'
+  return role === 'Member' ? 'none' : 'manage'
+}
+
+export function leavingBehind(person: string, teams: Pick<Team, 'name' | 'lead' | 'access' | 'members'>[], projects: Pick<Project, 'name' | 'lead'>[]) {
+  return {
+    teams: teams.filter(t => t.lead === person).map(t => t.name),
+    projects: projects.filter(p => p.lead === person).map(p => p.name),
+    empty: teams.filter(t => privateTeam(t) && t.members?.includes(person) && t.members.every(id => id === person)).map(t => t.name),
+  }
+}
+
+export function membershipError(error: unknown) {
+  const status = error && typeof error === 'object' && 'status' in error && error.status
+  if (status === 403) return 'You can’t make this change.'
+  if (status === 404) return 'Membership unavailable.'
+  if (status === 503) return 'Nothing changed. Try again.'
+  return 'Couldn’t confirm. Try again.'
+}
