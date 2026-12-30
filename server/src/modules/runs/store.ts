@@ -1388,7 +1388,7 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-function agentsOwn(text: string, added: string | null | undefined): string | null {
+export function agentsOwn(text: string, added: string | null | undefined): string | null {
   if (added === null) return text
   return added && text.endsWith(added) ? text.slice(0, -added.length).trimEnd() : null
 }

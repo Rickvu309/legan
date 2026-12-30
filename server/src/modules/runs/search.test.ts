@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { startModules, type AccountId } from '../../platform/index.ts'
+import { setTimeout } from 'node:timers/promises'
+import { startModules, type AccountId, type RunId } from '../../platform/index.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import type { StartInput } from './index.ts'
+import { createSearch } from './search.ts'
 import { bench, SHARED } from './testing/router.ts'
 import { MODULES, newAccount, setup } from './testing/setup.ts'
 
@@ -34,9 +36,10 @@ async function desk(open: 'all' | ReadonlySet<string> = 'all') {
   }
   const find = (text: string, person: AccountId = me, workspace: AccountId = me) => s.runs.search.find({ workspace, person }, text)
   const chats = async (text: string) => (await find(text)).map(hit => hit.sessionId)
+  const word = async (text: string) => (await s.platform.db.query<{ session_id: string; kind: string }>('select session_id, kind from runs_search where words @@ $1::tsquery order by session_id, kind', [text])).rows.map(row => `${row.session_id} ${row.kind}`)
   const fill = () => Promise.all(jobs.map(job => job()))
   const rows = async () => (await s.platform.db.query<{ session_id: string; person_id: string; run_id: string; kind: string }>('select session_id, person_id, run_id, kind from runs_search order by session_id, run_id, kind')).rows
-  return { ...s, me, token, change, ask, end, colleague, find, chats, fill, rows }
+  return { ...s, me, token, change, ask, end, colleague, find, chats, word, fill, rows }
 }
 
 test('words are found with and without accents and capitals, in the title, the message and the answer', async () => {
@@ -82,6 +85,33 @@ test('a question is found by its own words and by the text above it', async () =
   await s.ask('ses-1', 'Plan it')
   await s.end({ type: 'question', text: 'Which venue?' }, [{ type: 'text', text: 'The caterer costs 900.\nLEGAN_QUESTION: Which venue?' }])
   for (const text of ['venue', 'caterer 900']) assert.deepEqual(await s.chats(text), ['ses-1'], text)
+})
+
+test('what Legan wrote itself is not in the search', async () => {
+  const s = await desk()
+  await s.ask('ses-asks', 'Plan it')
+  await s.end({ type: 'question', text: 'Which venue?' }, [{ type: 'text', text: 'The caterer costs 900.\nLEGAN_QUESTION: Which venue?' }])
+  await s.ask('ses-none', 'Check it')
+  await s.end({ type: 'done', text: 'All fine.\n\nLEGAN_QUESTION: none' })
+  const noted = await s.ask('ses-note', 'Write a memo')
+  await s.platform.db.query('update runs_runs set note = $2 where id = $1', [noted.id, 'Legan left out the giraffe file.'])
+  await s.end({ type: 'done', text: 'The memo is ready.' })
+  for (const text of ['legan', 'question', 'none', 'giraffe']) assert.deepEqual(await s.word(text), [], text)
+  for (const [text, chat] of [['caterer venue', 'ses-asks'], ['all fine', 'ses-none'], ['memo ready', 'ses-note']] as const) assert.deepEqual(await s.chats(text), [chat], text)
+})
+
+test('a build is found by its result and by an answer of the person, not by the name of its attempt', async () => {
+  const s = await desk()
+  await s.change('put', 'wo-1', { title: 'WO-1 Exports', issue: null })
+  const work = JSON.stringify({ action: 'build', order: 'o-1', attempt: 1 })
+  for (const [id, message, state, result, question] of [['run_1', 'Attempt 1', 'waiting_input', null, 'Which format?'], ['run_2', 'Use commas', 'done', 'The export works.', null], ['run_3', 'Attempt 2', 'done', 'It is faster.', null]] as const) {
+    await s.platform.db.query(
+      `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at, work, kind, result_text, question) values ($1, $2, 'wo-1', 'claude', $3, '', '[]', 'f', $4, now(), $5, 'build', $6, $7)`,
+      [id, s.me, message, state, id === 'run_3' ? work.replace('"attempt":1', '"attempt":2') : work, result, question])
+  }
+  await s.fill()
+  assert.deepEqual(await s.word('attempt'), [])
+  for (const [text, run] of [['commas', 'run_2'], ['format', 'run_1'], ['export works', 'run_2'], ['faster', 'run_3']] as const) assert.deepEqual((await s.find(text)).map(hit => hit.runId), [run], text)
 })
 
 test('a late answer is found', async () => {
@@ -133,14 +163,64 @@ test('only the person who started a chat finds it, and a chat of someone else lo
   assert.deepEqual(await s.find('prices other'), await s.find('prices nowhere'))
 })
 
-test('work that is not a chat is not in the search', async () => {
+test('newer chats of another person and of the same person in another workspace change nothing', async () => {
   const s = await desk()
-  await s.platform.db.query(
-    `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at, work, turn, mode, started_by)
-     values ('run_checks', $1, 'wo-1', 'claude', 'Prices', '', '[]', 'f', 'done', now(), '{"action":"checks"}', null, null, $1), ('run_turn', $1, 'turn_1', 'claude', '', '', '[]', 'f', 'done', now(), null, 'turn_1', 'chat', $1)`, [s.me])
+  const other = await s.colleague()
+  const elsewhere = newAccount()
+  await s.pair(elsewhere)
+  await s.pair(elsewhere, 'My laptop there', 'Ubuntu 24.04', s.me)
+  for (let n = 0; n < 26; n++) {
+    await s.ask(`ses-${n % 13}`, `Shared text number${n}`)
+    await s.end({ type: 'done', text: 'Shared and fine' })
+  }
+  const texts = ['shared', 'shared fine', 'shared number3', 'number3', 'number3 nobody', 'number3 number4']
+  const look = () => Promise.all(texts.map(text => s.find(text)))
+  const before = await look()
+  assert.ok(before.every(hits => hits.length))
+  for (let n = 0; n < 13; n++) {
+    s.platform.clock.advance(1000)
+    await s.ask(`ses-other-${n}`, 'Shared number3 number4 fine', { startedBy: other })
+    await s.start(elsewhere, { sessionId: `ses-${n}`, message: 'Shared number3 number4 fine', startedBy: s.me })
+  }
+  assert.deepEqual(await look(), before)
+  assert.equal((await s.find('number4', other)).length, 10)
+  assert.equal((await s.find('number4', s.me, elsewhere)).length, 10)
+  assert.deepEqual(await s.find('shared', elsewhere, elsewhere), [])
+})
+
+test('checks, tests, comparisons, deliveries and turns are not in the search', async () => {
+  const s = await desk()
+  const search = createSearch(s.platform, s.records)
+  search.openFor('all')
+  for (const [id, work, turn] of [['checks', '{"action":"checks"}', null], ['test', '{"action":"test"}', null], ['compare', '{"action":"compare","quiet":true}', null], ['deliver', '{"action":"deliver"}', null], ['turn', null, 'turn_1']] as const) {
+    await s.change('put', `ses-${id}`, { title: 'Prices', issue: null })
+    await s.platform.db.query(
+      `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, created_at, work, turn, mode, started_by) values ($1, $2, $3, 'claude', $7, '', '[]', 'f', 'done', now(), $4, $5, $6, $2)`,
+      [`run_${id}`, s.me, `ses-${id}`, work, turn, turn && 'chat', turn ? '' : 'Prices'])
+    await s.platform.db.tx(tx => search.put(tx, { id: `run_${id}` as RunId, account_id: s.me, session_id: `ses-${id}` }))
+    assert.deepEqual(await s.rows(), [], id)
+  }
   await s.fill()
   assert.deepEqual(await s.rows(), [])
   assert.deepEqual((await s.platform.db.query('select id from runs_runs where not searched and turn is null')).rows, [])
+})
+
+test('a chat that is deleted while its texts are being filled in stays out of the search', async () => {
+  const s = await desk(new Set())
+  await s.ask('ses-1', 'Prices')
+  await s.end({ type: 'done', text: 'Forty.' })
+  s.runs.search.openFor('all')
+  let filling: Promise<unknown> = Promise.resolve()
+  await s.platform.db.tx(async tx => {
+    await s.records.mutate<string>(s.me, 'browser', [{ mutationId: 'gone', collection: 'agentSessions', id: 'ses-1', op: 'delete' }], { tx })
+    let isFilled = false
+    filling = s.fill().then(() => void (isFilled = true))
+    const waits = async () => (await s.platform.db.query(`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`)).rows.length > 0
+    while (!isFilled && !(await waits())) await setTimeout(10)
+  })
+  await filling
+  await s.fill()
+  assert.deepEqual(await s.rows(), [])
 })
 
 test('while the search is off nothing is written, and turning it on fills in what is missing, newest first and in parts', async () => {
@@ -171,6 +251,7 @@ test('while the search is off nothing is written, and turning it on fills in wha
   await s.end({ type: 'done', text: 'Answer23' })
   await s.change('patch', 'ses-1', { title: 'Renamed' })
   assert.equal((await s.rows()).length, all.length)
+  assert.deepEqual([await s.chats('answer1'), await s.chats('prices')], [[], []])
   s.runs.search.openFor('all')
   assert.deepEqual([await s.chats('answer23'), await s.chats('renamed')], [[], ['ses-1']])
   await s.fill()
