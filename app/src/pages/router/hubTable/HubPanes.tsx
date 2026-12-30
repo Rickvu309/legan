@@ -211,7 +211,8 @@ function AccountPane({ id, at }: { id: string; at: HubNow }) {
 
 function CallerActs({ id, name, at, act, blocked = false, children }: { id: string; name: string; at: HubNow; act: string | null; blocked?: boolean; children?: ReactNode }) {
   const [failed, setFailed] = useState<string | null>(null)
-  const keeps = useKeepsFocus<HTMLDivElement>()
+  const [left, setLeft] = useState(false)
+  const keeps = useKeepsFocus<HTMLDivElement>(left ? null : 'button')
   const { hub, table, does } = at
   const computers = useMyComputers()
   const hubs = useMyHubs()
@@ -228,6 +229,7 @@ function CallerActs({ id, name, at, act, blocked = false, children }: { id: stri
   }
   const leave = async () => {
     setFailed(null)
+    setLeft(true)
     setFailed(await at.leave(id))
   }
   return (
@@ -235,7 +237,7 @@ function CallerActs({ id, name, at, act, blocked = false, children }: { id: stri
       {children}
       {failed && <p role="alert" className="pc-problem">{failed}</p>}
       {(uses || cancels || leaves || stops) && <div className="hubt-pane-acts">
-        {uses && <Button size="sm" kind={at.main === id ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
+        {uses && <Button size="sm" kind={at.main === id ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => { setLeft(false); does.act({ id }) }}>{uses}</Button>}
         {cancels && <Button size="sm" disabledReason={row?.actions.includes('cancel') ? undefined : 'Joining…'} aria-label={`Cancel: ${name}`} onClick={cancel}>Cancel</Button>}
         {leaves && <Button size="sm" aria-label={`Leave out: ${name}`} onClick={leave}>Leave out</Button>}
         {stops && <Button size="sm" aria-label={`Stop using the hub: ${name}`} onClick={() => stopUsing(at.hub, at.view, id, name)}>Stop using the hub</Button>}

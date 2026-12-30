@@ -84,9 +84,9 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const uses = useMyHubUses()
   const book = useTailscaleBook(hub.machine, computers)
   const told = useTold(book)
-  const { going, failed, asked: pressedOn, bringIn, leave } = useJoining(hub, book.read, plan)
+  const { going, failed, asked: pressedOn, leftOut, bringIn, leave } = useJoining(hub, book.read, plan)
   const ended = useEnded()
-  const again = new Set([...pressedOn].filter(machine => !isRead(told[machine]?.state)))
+  const again = new Set(!plan ? [] : [...pressedOn].filter(machine => !isRead(told[machine]?.state)))
   const [list, setList] = useState<'computers' | 'accounts' | null>(null)
   const [lit, setLit] = useState<Flow | null>(null)
   const [settingUp, setSettingUp] = useState(false)
@@ -120,7 +120,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const unread = read.failed ? 'Couldn’t check it' : read.known ? undefined : 'Checking…'
   const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
   const { on, status, more, since, text } = standing
-  const table = withWork(tableOf({ hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, asked: again, failed, needs, plan, uses, now }), work, since)
+  const table = withWork(tableOf({ hub: leftOut.length ? { ...hub, leftOut: [...hub.leftOut ?? [], ...leftOut] } : hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, asked: again, failed, needs, plan, uses, now }), work, since)
   const stopped = isStopped(plan, hub.on)
   const top = topOf({ state, turning, need, problem: refused ?? failureText(power.problem, newestPower(answer?.requests)?.reason, own.state, name) ?? planned.problem, failed: unturned, text: planned.text ?? text, goesOn: planned.goesOn && !power.problem && !refused, stopped })
   const unfinished = on && setupNow(table, isUsed(hub, work), read)
@@ -264,6 +264,8 @@ export function HubScreen({ id, query }: { id: string | undefined; query: HubQue
   const ask: PhaseAsk = { id, known: computers.some(one => one.id === id), hubs: hubs.map(({ machine }) => machine), plan: plan?.hub.machine, chosen }
   const first = goesTo(ask)
   useEffect(() => hideEnd, [])
+  const setup = plan?.id
+  useLayoutEffect(() => { if (setup) hideEnd() }, [setup])
   useLayoutEffect(() => { if (first) navigate(hubPath(first), { replace: true }) }, [first])
   const joined = useIsJoined()
   const shut = !hubs.length && !plan && mayHave === false
