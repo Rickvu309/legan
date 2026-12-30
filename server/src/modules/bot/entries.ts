@@ -70,7 +70,7 @@ export const UNKNOWN_PLACE = 'That place in the conversation is not known.'
 
 const CURSOR = /^(\d{1,15})-(\d{1,18})$/
 
-const shownIn = ({ behind: _behind, given: _given, ...content }: Record<string, unknown>, kind: Entry['kind']): Record<string, unknown> => {
+const shownIn = ({ behind: _behind, given: _given, usedWeb: _usedWeb, ...content }: Record<string, unknown>, kind: Entry['kind']): Record<string, unknown> => {
   if (kind === 'notice') delete content['to']
   return content
 }

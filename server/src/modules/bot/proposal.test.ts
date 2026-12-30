@@ -1233,7 +1233,7 @@ test('a newer question from work leaves the proposal above a yes that still take
   assert.doesNotMatch(nowOf(turn.run.prompt), /The history|Is that fine/)
 })
 
-const WHOLE = 'I haven’t started anything yet. Please write the whole request in one sentence.'
+const WHOLE = 'I haven’t started anything yet. Please write the whole request in one sentence. Say what to do, and name the issue or document if there is one.'
 
 for (const choice of ['both messages', 'the yes alone', 'both messages in an item', 'the yes beside a forward']) test(`a bare yes to a proposal kept back starts nothing with ${choice}`, async t => {
   const c = await proposing(t)
@@ -1265,7 +1265,7 @@ for (const answer of ['In my document Shop rules, take out Rule 3 and leave the 
   await first.use('read_work', { id: 'ISS-1' })
   await first.reply('LEGAN_ASKS: Shall I cut Rule 2?')
   const short = await c.turn(before)
-  assert.match(await short.start(), /asking the person to write the whole request in one sentence\./)
+  assert.match(await short.start(), before === 'Yes, do exactly that.' ? /asking the person to write the whole request in one sentence: what to do, and the issue or document if there is one\./ : /asking the person to write the whole request in one sentence\./)
   await short.reply('LEGAN_ASKS: What is the whole request?')
   assert.deepEqual(c.taken, [])
   const whole = await c.turn(answer)
@@ -1353,4 +1353,49 @@ for (const ending of ['a statement', 'a confirmation', 'another question', 'anot
   assert.deepEqual(await states(), asked ? ['dropped', 'dropped'] : mixed ? ['refused', 'taken'] : ['refused', 'refused'])
   assert.equal(c.taken.length, mixed ? 1 : 0)
   assert.equal((await c.history()).filter(entry => entry.text === WHOLE).length, mixed || asked ? 0 : 1)
+})
+
+for (const old of [true, false]) test(`a question ${old ? 'from an answer still being written during the update waits for the whole request' : 'asked after the update, without the mark, accepts a short yes'}`, async t => {
+  const c = await proposing(t)
+  if (old) {
+    await c.db.query("insert into bot_turns (id, account_id, channel, first_at, look_at) values ('turn_before', $1, 'telegram', $2, $2)", [c.accountId, c.platform.clock.now()])
+    await c.db.query("update bot_turns set look_at = $1 where id = 'turn_before'", [c.platform.clock.now()])
+  }
+  await c.propose()
+  const yes = await c.turn('Yes')
+  const reply = await yes.start()
+  if (old) {
+    assert.match(reply, SHORT)
+    await yes.reply('LEGAN_ASKS: Could you write the whole request in one sentence? Say what to do, and name the issue or document if there is one.')
+    assert.deepEqual(c.taken, [])
+  } else {
+    assert.match(reply, /goes with it/)
+    await yes.reply('All right.')
+    assert.equal(c.taken.length, 1)
+  }
+})
+
+for (const [said, stored, isShort] of [['nothing', null, false], ['no', false, false], ['yes', true, true]] as const) test(`an answer keeps what its computer said about the web: ${said}`, async t => {
+  const c = await proposing(t)
+  const marks = async () => (await c.db.query<{ used_web: boolean | null }>('select used_web from bot_turns where account_id = $1 order by id', [c.accountId])).rows.map(row => row.used_web)
+  const first = await c.turn('Cut the memo. Ask me first.')
+  assert.deepEqual(await marks(), [false])
+  assert.equal(await c.computer.report(first.run, [{ type: 'started' }, { type: 'done', text: `${CUTS}\nLEGAN_ASKS: Is that fine?`, files: [], ...(stored !== null && { usedWeb: stored }) }]), 200)
+  await c.said()
+  c.at(1000)
+  assert.deepEqual(await marks(), [stored])
+  assert.match(await (await c.turn('Yes')).start(), isShort ? SHORT : /goes with it/)
+})
+
+test('an answer that read something from the web keeps that mark when its computer says no or nothing', async t => {
+  for (const said of [undefined, false]) {
+    const c = await proposing(t)
+    const first = await c.turn('Cut the memo. Ask me first.')
+    await c.db.query('update bot_turns set used_web = true where account_id = $1', [c.accountId])
+    assert.equal(await c.computer.report(first.run, [{ type: 'started' }, { type: 'done', text: `${CUTS}\nLEGAN_ASKS: Is that fine?`, files: [], ...(said !== undefined && { usedWeb: said }) }]), 200)
+    await c.said()
+    c.at(1000)
+    assert.deepEqual((await c.db.query('select used_web from bot_turns where account_id = $1', [c.accountId])).rows, [{ used_web: true }])
+    assert.match(await (await c.turn('Yes')).start(), SHORT)
+  }
 })

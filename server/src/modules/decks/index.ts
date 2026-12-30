@@ -15,7 +15,7 @@ export type { DeckFile }
 
 type DeckDraft = { deck: DeckFile; rev: number; complete: boolean; beganEmpty: boolean }
 type DeckTarget = { deck: DeckFile | null; title: string; opened?: (tx: Tx) => Promise<void> }
-type TargetRun = { runId: string } & Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
+type TargetRun = { runId: string; readDocument(id: string, rev: number): Promise<void> } & Pick<RunView, 'sessionId' | 'issueId' | 'documentId' | 'message' | 'tool'>
 
 export type DecksHandle = {
   on: boolean

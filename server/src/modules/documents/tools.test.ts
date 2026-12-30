@@ -142,7 +142,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
+  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', markedProposal: h.documents.markedProposal, dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -813,6 +813,22 @@ const fresh = async (t: TestContext) => {
   t.after(() => on.close())
   return on
 }
+
+test('an item takes the mark from the version its proposal used, or else from the document', async t => {
+  const c = await fresh(t)
+  const { id } = await record(c, 'OPS-1', { checks: [], issues: [STEP] })
+  assert.deepEqual(await decided(await decide(c, id, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-2' })
+  const marked = () => c.markedProposal(c.accountId, 'OPS-2')
+  const db = c.platform.db
+  await db.query(`insert into documents_versions (account_id, document_id, n, kind, reason, title, content, bytes, opened_at, at, used_web)
+    select account_id, document_id, 2, kind, 'saved', title, content, bytes, opened_at, at, true from documents_versions where document_id = $1 and n = 1`, [id])
+  await db.query('update documents_versions set used_web = false where document_id = $1 and n = 1', [id])
+  assert.equal(await marked(), false)
+  await db.query('delete from documents_versions where document_id = $1 and n = 1', [id])
+  assert.equal(await marked(), true)
+  await c.put('documents', id, null)
+  assert.equal(await marked(), false)
+})
 
 test('two of three proposals are accepted and one is declined: after a fresh read the project has exactly two new issues', async t => {
   const on = await fresh(t)

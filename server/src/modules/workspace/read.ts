@@ -441,3 +441,21 @@ export async function readAtTake(q: Queryable, accountId: AccountId, ids: readon
   }
   return { web, deletedIssues, deletedDocuments, inspect, parents }
 }
+
+export type ProposalSource = { origin: Exclude<Origin, 'browser'>; mutation: string; activity: string; versions: string }
+
+export async function readProposalVersions(q: Queryable, accountId: AccountId, issues: readonly string[], source: ProposalSource) {
+  if (!issues.length) return []
+  const { rows } = await q.query<{ document: string; n: number; live: boolean }>(
+    `select v.data ->> 'document' as document, (v.data ->> 'n')::int as n, d.id is not null as live
+     from workspace_changes i
+     join workspace_changes a on a.account_id = i.account_id and a.mutation_id = left(i.mutation_id, -length(i.id)) || 'activity'
+       and a.collection = 'activity' and a.origin = $3 and a.data ->> 'issue' = i.id and starts_with(a.id, $4)
+     join workspace_records v on v.account_id = i.account_id and v.collection = $5
+       and v.id = split_part(substr(a.id, length($4) + 1), ':', 1) and not v.deleted
+     left join workspace_records d on d.account_id = i.account_id and d.collection = 'documents' and d.id = v.data ->> 'document' and not d.deleted
+     where i.account_id = $1 and i.collection = 'issues' and i.id = any($2) and i.origin = $3 and starts_with(i.mutation_id, $6)`,
+    [accountId, issues, source.origin, source.activity, source.versions, source.mutation],
+  )
+  return rows
+}
