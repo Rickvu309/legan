@@ -790,7 +790,7 @@ export function createDriver({ page, site: home, apps = null, dir, downloads, ac
         return { picked: `newest of ${calls.length} agent starts: --model ${call.model}${step.file ? `, ${files.length} files at start` : ''}` }
       }
       case 'stand-in': return { picked: (await ask('/stand-in', { tool: step.tool, mode: step.mode, second: step.second })).what }
-      case 'repository': return ask('/repository', { action: step.action })
+      case 'repository': return ask('/repository', { action: step.action, second: step.second })
       case 'remote': return ask('/remote', { action: step.action, branch: step.branch })
       case 'telegram-start': {
         const id = await onScreen('link', step.name)

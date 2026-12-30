@@ -51,7 +51,7 @@ const EXAMPLES = {
   'jobs-started <n> here, <n> there': ['jobs-started 2 here, 3 there', { verb: 'jobs-started', here: 2, there: 3 }],
   'pull-requests <n> [with <words>]': ['pull-requests 1 with REQ-1 revision 2', { verb: 'pull-requests', n: 1, words: 'REQ-1 revision 2' }],
   'stand-in <tool> <mode> [there]': ['stand-in gh signed_out', { verb: 'stand-in', tool: 'gh', mode: 'signed_out' }],
-  'repository add|remove': ['repository add', { verb: 'repository', action: 'add' }],
+  'repository add|remove [there]': ['repository add there', { verb: 'repository', action: 'add', second: true }],
   'remote <action> [<branch>]': ['remote occupy legan/wo-1-attempt-1', { verb: 'remote', action: 'occupy', branch: 'legan/wo-1-attempt-1' }],
   'type <text>': ['type [stand-in:report] Write it', { verb: 'type', text: '[stand-in:report] Write it' }],
   'press <keys>': ['press Mod+Enter', { verb: 'press', keys: 'Mod+Enter' }],
