@@ -22,10 +22,11 @@ type Row = {
   by: string
   agent: AgentSignature | null
   text_by: TextAuthor | null
+  approved: SpecRevision['approved'] | null
   at: Date
 }
 
-const COLUMNS = 'object_id, n, kind, project, key, title, body, criteria, requirements, mark, cause, by, agent, text_by, at'
+const COLUMNS = 'object_id, n, kind, project, key, title, body, criteria, requirements, mark, cause, by, agent, text_by, approved, at'
 
 export const revisionId = (id: string, n: number): string => `${id}:${n}`
 
@@ -44,6 +45,7 @@ const view = (row: Row): SpecRevision => ({
   by: row.by,
   ...(row.agent && { agent: row.agent }),
   ...(row.text_by && { textBy: row.text_by }),
+  ...(row.approved && { approved: row.approved }),
   cause: row.cause,
 })
 
@@ -80,7 +82,15 @@ export function createRevisions(platform: Platform, store: FactoryStore): Revisi
       const requirements = how.requirements ?? []
       const mark = markOf(draft.data)
       const last = await latestRow(tx, accountId, id)
-      if (last && last.mark === mark && samePins(last.requirements, requirements)) return view(last)
+      if (last && last.mark === mark && samePins(last.requirements, requirements)) {
+        const isApproval = how.cause === 'approved' && last.cause !== 'approved' && 'approved' in draft.data && draft.data.approved?.revision !== last.n
+        if (!isApproval) return view(last)
+        const approved = { at: clock.now().toISOString(), by: how.by ?? accountId, ...(how.agent && { agent: how.agent }) }
+        await tx.query('update factory_revisions set approved = $4 where account_id = $1 and object_id = $2 and n = $3', [accountId, id, last.n, JSON.stringify(approved)])
+        const revision = view({ ...last, approved })
+        await store.put(tx, accountId, 'factoryRevisions', revision.id, revision)
+        return revision
+      }
       const { rows } = await tx.query<Row>(
         `insert into factory_revisions (account_id, object_id, n, kind, project, key, title, body, criteria, requirements, mark, cause, by, agent, text_by, at)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16) returning ${COLUMNS}`,
