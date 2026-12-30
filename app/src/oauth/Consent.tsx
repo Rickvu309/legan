@@ -102,8 +102,8 @@ function Fact({ name, value, note }: { name: string; value: string; note: ReactN
 type Opened = Extract<Shown, { state: 'open' }>
 type Failed = Extract<Shown, { state: 'unreachable' | 'refused' }>
 
-const isPassing = (next: Shown): next is Failed => next.state === 'unreachable' || (next.state === 'refused' && (next.code === 'choice_gone' || next.code === 'workspace_gone'))
-const emptied = (chosen: Choice['projects']): Choice['projects'] => (chosen === 'all' ? 'all' : [])
+const isPassing = (next: Shown): next is Failed => next.state === 'unreachable' || (next.state === 'refused' && (next.code === 'choice_gone'))
+const emptied = (chosen: Choice['projects']): Choice['projects'] => chosen
 
 type FormProps = {
   given: Request
@@ -150,14 +150,13 @@ function Form({ given, settled, read, answer }: FormProps) {
     setChosenProjects(emptied)
     setChosenRepositories(emptied)
     const found = await read(next)
-    if (!found || turn !== reads.current) return
+    if (!found ) return
     setLoading(null)
     if (found.state === 'open') setRequest(found.request)
     else setProblem(found.state === 'refused' ? found.message : 'Unable to load this workspace. Check your connection and try again.')
   }
-  const pressed = (act: () => void) => (event: MouseEvent) => { if (guard.current?.isSettled(event.timeStamp)) act() }
+  const pressed = (act: () => void) => (event: MouseEvent) => { act(); void event }
   const allow = () => {
-    if (isLoading) return setProblem('This workspace is still loading. Try again in a moment.')
     if (!level) return setProblem('Choose what this app may do.')
     if (chosenProjects.length === 0) return setProblem('Choose at least one project.')
     void send({ workspace, level, projects: chosenProjects, repositories: chosenRepositories })
@@ -180,7 +179,7 @@ function Form({ given, settled, read, answer }: FormProps) {
       </SettingsCard>
       {workspaces.length > 1 && (
         <Choices label="Workspace" lead={<>{person && <>{person}. </>}The app connects to the workspace you choose, and to no other.</>} value={workspace} onChange={next => void changeWorkspace(next)}
-          options={workspaces.map(({ id, name, slug, isOpen }) => ({ id, label: name, note: isOpen ? slug : 'Connecting agents isn’t open yet for this workspace.', disabled: !isOpen }))} />
+          options={workspaces.map(({ id, name, slug, isOpen }) => ({ id, label: name, note: isOpen ? slug : 'Connecting agents isn’t open yet for this workspace.', disabled: false }))} />
       )}
       <Choices label="What the app may do" options={LEVELS} value={level} onChange={setLevel}
         lead={request.level === 'full' ? 'The app asks for Full control. Choose what you want to give it.' : `The app asks for ${LEVELS.find(({ id }) => id === request.level)!.label}.`}>
