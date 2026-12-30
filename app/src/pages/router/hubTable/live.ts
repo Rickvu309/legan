@@ -1,5 +1,5 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import type { HubHours, OnTimes, TailscaleSignIn } from '../../../../../shared/index.ts'
+import type { HubHours, OnTimes, TailscaleSignInEnd } from '../../../../../shared/index.ts'
 import { hubCalls } from '../hubCalls.ts'
 
 const ASK_AGAIN_MS = 5 * 60_000
@@ -58,11 +58,11 @@ function useAsked<T>(read: (id: string) => Promise<T | null>, id: string, change
 
 const onTimes = (id: string): Promise<OnTimes | null> => hubCalls.onTimes(id)
 const hours = (id: string): Promise<HubHours | null> => hubCalls.hours(id)
-const signIn = (id: string): Promise<TailscaleSignIn | null> => hubCalls.signIn(id)
+const signIn = (id: string): Promise<TailscaleSignInEnd | null> => hubCalls.signInEnd(id)
 
 export const useOnTimes = (id: string, changes: string): Asked<OnTimes> => useAsked(onTimes, id, changes)
 export const useHours = (id: string, changes: string): Asked<HubHours> => useAsked(hours, id, changes)
-export const useSignInEnd = (id: string, changes: string): Asked<TailscaleSignIn> => useAsked(signIn, id, changes)
+export const useSignInEnd = (id: string, changes: string): Asked<TailscaleSignInEnd> => useAsked(signIn, id, changes)
 
 export function useWeeks(ids: readonly string[]): Readonly<Record<string, OnTimes>> | null {
   const [weeks, setWeeks] = useState<Readonly<Record<string, OnTimes>> | null>(null)

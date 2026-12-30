@@ -136,6 +136,7 @@
 .hubt-job-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); color: var(--muted); }
 .hubt-job-text { flex: 1; min-width: 0; display: grid; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); color: var(--muted); }
 .hubt-job-text b { font: var(--weight-medium) var(--text-sm)/18px var(--font-sans); color: var(--heading); }
+.hubt-jobs [data-waits] .hubt-job-text > span { white-space: normal; overflow-wrap: anywhere; }
 .hubt-job-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hubt-job-time { flex: none; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--caption); }
 .hubt-jobs [data-last] b { font-weight: var(--weight-normal); color: var(--muted); }

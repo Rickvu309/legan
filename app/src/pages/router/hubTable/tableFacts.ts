@@ -5,6 +5,7 @@ import { whenText } from '../../../lib/when.ts'
 import { capital } from '../../../lib/hubs/hubs.ts'
 import { callerRows, servesLegan, type CallerRow } from '../hubFacts.ts'
 import { subscriptionName } from '../hubHeld.ts'
+import { tokenTable, type Week } from '../hubTokens.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
 import type { Shape } from './tableLayout.ts'
 
@@ -29,7 +30,9 @@ export type OnTable = {
   act: string | null
 }
 
-export type AccountTile = { id: string; name: string; kind: string; marks: [string, string | null]; left: number | null; rests: boolean; usable: boolean; shared: boolean; says: Says }
+export type AccountTile = { id: string; name: string; kind: string; marks: [string, string | null]; left: number | null; rests: boolean; usable: boolean; shared: boolean; unsure: boolean; says: Says }
+
+export type Used = { tokens: number | null; requests: number }
 
 export type HubTable = { id: string; name: string; shape: Shape; says: Says; computers: OnTable[]; accounts: AccountTile[] }
 
@@ -115,7 +118,7 @@ const ORDER: readonly OnTable['state'][] = ['joined', 'joining', 'asks', 'refuse
 
 const KINDS: Record<HeldAccount['kind'], string> = { subscription: 'Subscription', key: 'API key', local: 'Local model' }
 
-const STATES: Record<Exclude<HeldState, 'ready' | 'limit'>, Says> = {
+const STATES: Record<Exclude<HeldState, 'ready' | 'limit' | 'unknown'>, Says> = {
   ended: { tone: 'error', text: 'Sign-in has ended' },
   expired: { tone: 'error', text: 'Sign-in has expired' },
   paused: { tone: 'neutral', text: 'Paused' },
@@ -125,7 +128,6 @@ const STATES: Record<Exclude<HeldState, 'ready' | 'limit'>, Says> = {
   off: { tone: 'neutral', text: 'Turned off' },
   missing: { tone: 'error', text: 'Its program is missing' },
   not_ready: { tone: 'pending', text: 'Not ready yet' },
-  unknown: { tone: 'neutral', text: 'Not checked yet' },
 }
 
 const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
@@ -145,10 +147,22 @@ const until = (at: string, now: Date): string => isToday(at, now) ? whenText(at,
 
 const RESET: Says = { tone: null, text: 'Limit has reset' }
 
-export function accountTile(account: HeldAccount, tokens: number | null, now: Date): AccountTile {
+export function usedByAccount(week: Week): Record<string, Used> {
+  const none = (week.accounts ?? []).map(({ id }) => [id, { tokens: 0, requests: 0 }])
+  return Object.fromEntries([...none, ...tokenTable(week, 'account').rows.map(({ id, numbers, requests }) => [id, { tokens: numbers?.total ?? null, requests }])])
+}
+
+const NOT_KNOWN = 'Not known'
+
+function usedText({ tokens, requests }: Used): string {
+  if (tokens !== null) return tokens === 0 ? 'Not used this week' : `${compact(tokens)} token${tokens === 1 ? '' : 's'} this week`
+  return requests === 0 ? 'Not used this week' : `${compact(requests)} request${requests === 1 ? '' : 's'} this week, tokens not counted`
+}
+
+export function accountTile(account: HeldAccount, used: Used | null, now: Date, unread = NOT_KNOWN): AccountTile {
   const { id, name, kind, agent, state, windows } = account
   const plan = kind === 'subscription' && account.plan ? `${account.plan.split('_').map(capital).join(' ')} subscription` : KINDS[kind]
-  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (kind !== 'subscription' || account.source !== null) && (state === 'ready' || state === 'limit'), shared: kind !== 'subscription' && account.source === null }
+  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (kind !== 'subscription' || account.source !== null) && (state === 'ready' || state === 'limit'), shared: kind !== 'subscription' && account.source === null, unsure: state === 'unknown' }
   if (state === 'limit') {
     const full = windows.filter(window => window.leftPercent <= 0)
     if (full.length && full.every(window => isOver(window, now))) return { ...about, says: RESET }
@@ -156,15 +170,17 @@ export function accountTile(account: HeldAccount, tokens: number | null, now: Da
     return { ...about, rests: true, says: { tone: 'pending', text: ends ? `Rests until ${until(ends, now)}` : 'Limit reached' } }
   }
   if (state === 'expired' && account.renews === 'key') return { ...about, says: { tone: 'error', text: 'Its key has expired' } }
-  if (state !== 'ready') return { ...about, says: STATES[state] ?? STATES.unknown }
-  if (agent === null) return { ...about, says: { tone: null, text: 'Only for your own tools' } }
   const [tightest] = windows.filter(window => !isOver(window, now)).sort((a, b) => a.leftPercent - b.leftPercent)
-  if (tightest) return { ...about, left: tightest.leftPercent, says: { tone: null, text: `${Math.round(tightest.leftPercent)}% left ${readAt(tightest.reportedAt, now)}` } }
+  const left = tightest && { left: tightest.leftPercent, says: { tone: null, text: `${Math.round(tightest.leftPercent)}% left ${readAt(tightest.reportedAt, now)}` } }
+  if (state === 'unknown') return { ...about, ...(left ?? { says: { tone: used ? null : 'neutral', text: used ? usedText(used) : unread } }) }
+  if (state !== 'ready') return { ...about, says: STATES[state] ?? { tone: 'neutral', text: NOT_KNOWN } }
+  if (agent === null) return { ...about, says: { tone: null, text: 'Only for your own tools' } }
+  if (left) return { ...about, ...left }
   if (windows.length) return { ...about, says: RESET }
-  return { ...about, says: { tone: null, text: tokens === null ? 'Ready' : tokens === 0 ? 'Not used this week' : `${compact(tokens)} token${tokens === 1 ? '' : 's'} this week` } }
+  return { ...about, says: { tone: null, text: used ? usedText(used) : 'Ready' } }
 }
 
-const KNOWN: Record<AgentAccount['state'], HeldState> = { ready: 'ready', signed_out: 'ended', expired: 'expired', changed: 'changed', disconnected: 'disconnected', unknown: 'not_ready' }
+const KNOWN: Record<AgentAccount['state'], HeldState> = { ready: 'unknown', signed_out: 'ended', expired: 'expired', changed: 'changed', disconnected: 'disconnected', unknown: 'not_ready' }
 
 const NOTHING_MORE = { who: null, plan: null, source: null, alsoOn: [], renews: 'key' as const, windows: [] }
 
@@ -186,7 +202,8 @@ export type TableAsk = {
   hubs: readonly Hub[]
   computers: readonly Known[]
   held: readonly HeldAccount[]
-  tokens?: Readonly<Record<string, number>>
+  used?: Readonly<Record<string, Used>>
+  unread?: string | undefined
   batteries?: Batteries
   failed?: Failed
   going?: ReadonlySet<string>
@@ -197,8 +214,9 @@ const NOBODY: ReadonlySet<string> = new Set()
 
 const JOINING: Pick<OnTable, 'state' | 'says' | 'why' | 'act'> = { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: 'Checking both computers with Tailscale.', act: null }
 
-export function tableOf({ hub, hubs, computers, held, tokens = {}, batteries = {}, failed = {}, going = NOBODY, now }: TableAsk): HubTable {
+export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, now }: TableAsk): HubTable {
   const holder = computers.find(({ id }) => id === hub.machine)
+  const away = holder?.status !== 'online'
   const others = callerRows(hub, hubs, computers, now).filter(({ machine }) => machine !== hub.machine).map((row): OnTable => {
     const computer = computers.find(({ id }) => id === row.machine)!
     return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : standing(computer, row, hub, failed[row.machine])) }
@@ -209,7 +227,7 @@ export function tableOf({ hub, hubs, computers, held, tokens = {}, batteries = {
     shape: shapeOf({ id: hub.machine, os: holder?.os ?? '' }, true, batteries),
     says: { tone: null, text: held.length ? 'Holds your AI accounts' : 'Hosts the network' },
     computers: others.map((one, i) => ({ one, i })).sort((a, b) => ORDER.indexOf(a.one.state) - ORDER.indexOf(b.one.state) || a.i - b.i).map(({ one }) => one),
-    accounts: held.map(account => accountTile(account, tokens[account.id] ?? null, now)),
+    accounts: held.map(account => accountTile(away && (account.state === 'ready' || account.state === 'limit') ? { ...account, state: 'unknown' } : account, used[account.id] ?? null, now, away ? 'Computer is offline' : unread)),
   }
 }
 
@@ -235,12 +253,13 @@ function bringIn({ computers }: HubTable): Step {
 export function stepsOf(table: HubTable): Step[] {
   const { name, accounts } = table
   const usable = accounts.filter(one => one.usable)
+  const unsure = accounts.find(one => one.unsure)
   return [
     { ok: true, name: 'Start your private network', says: `${shortName(name)} is on it, through Tailscale`, act: null },
     bringIn(table),
     {
       ok: usable.length > 0, name: 'Add an AI account',
-      says: usable.length ? `${and(usable.map(one => one.name))}, kept on ${shortName(name)}` : accounts.length ? 'None of the accounts on the hub can do Legan’s work now' : `A subscription, an API key or a model on ${shortName(name)}`,
+      says: usable.length ? `${and(usable.map(one => one.name))}, kept on ${shortName(name)}` : unsure ? `${shortName(unsure.name)}: ${unsure.says.text}` : accounts.length ? 'None of the accounts on the hub can do Legan’s work now' : `A subscription, an API key or a model on ${shortName(name)}`,
       act: { does: 'add_account', label: usable.length ? 'Add another' : 'Add AI account' },
     },
   ]

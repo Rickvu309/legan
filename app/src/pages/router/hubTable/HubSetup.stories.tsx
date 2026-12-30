@@ -49,7 +49,7 @@ const ONE_KEY = [key('deepseek', 'DeepSeek')]
 const SEVEN = [...ONE_KEY, key('claude', 'Claude key'), key('qwen', 'Qwen 3', { kind: 'local' }), key('gpt', 'GPT key', { form: 'responses' }), key('old', 'Old key', { on: false }), key('glm', 'GLM'), key('kimi', 'Kimi')]
 const hubOn = (callers: HubCaller[] = [], accounts: HubAccount[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers, accounts, ...more })
 
-const NOTHING: Partial<Calls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signIn: async () => null, usage: async () => null }
+const NOTHING: Partial<Calls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signInEnd: async () => null, usage: async () => null }
 const calling = (stubs: Partial<Calls>) => () => {
   const before = { ...hubCalls }
   Object.assign(hubCalls, stubs)
@@ -267,7 +267,7 @@ export const ChooseWithWeeksDark: Story = { ...shows([LAPTOP, STUDIO, DESKTOP, T
 function WithAmounts() {
   const [ref, room] = useRoom()
   const hub = hubOn([caller('laptop'), caller('studio')])
-  const shown = tableOf({ hub, hubs: [hub], computers: FOUR, held: AMOUNTS, tokens: { deepseek: 1_240_000 }, now: new Date() })
+  const shown = tableOf({ hub, hubs: [hub], computers: FOUR, held: AMOUNTS, used: { deepseek: { tokens: 1_240_000, requests: 455 } }, now: new Date() })
   const small = !!room && tableLayout({ room, hub: 'tower', joined: 2, waiting: 1, tiles: 6, news: false, reasons: false }).small
   return (
     <main ref={ref} className="hubt" style={{ height: '100dvh' }}>

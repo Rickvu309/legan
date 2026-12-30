@@ -64,6 +64,7 @@ export function lastingOf(times: OnTimes, name: string, now: Date): Lasting {
   const whole = Date.parse(times.since) <= week[0]!.from.getTime()
   const since = WEEKDAYS[new Date(from).getDay()]!
   if (!gap) return answer(whole ? 'On all week' : `On since ${since}`, `${name} was on ${whole ? 'for the whole week' : `the whole time since ${since}`}, so the others can count on it.`, true, true)
+  if (gaps.length === 1 && gap.from === from && gap.to === to) return answer(whole ? 'Off all week' : `Off since ${since}`, `${name} was off ${whole ? 'for the whole week' : `the whole time since ${since}`}. ${without}`, false)
   const [does, did] = gap.asleep ? ['Asleep', 'asleep'] : ['Off', 'off']
   if (gaps.length === 1 && gap.to - gap.from < DAY) {
     const when = dayTime(gap.from, gap.to)
