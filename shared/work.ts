@@ -79,6 +79,7 @@ export type ActivityReply = {
   who: string
   agent?: AgentSignature
   text: string
+  edited?: true
   time: string
   at?: string
   attach?: ActivityAttachment[]
