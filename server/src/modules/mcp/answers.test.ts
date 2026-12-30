@@ -134,6 +134,12 @@ test('a page can end after the longest id there is', async () => {
   assert.equal((await pages('grant', 'find', { cursor: first.answer.page.next })(all, byId, show)).shown[0], all[1])
 })
 
+test('a page leaves room for its cursor, however long that is', async () => {
+  const all = rows(200, 'x').map(row => ({ ...row, id: '€'.repeat(500) + row.id }))
+  const { answer, shown } = await createPages(undefined)('grant', 'find', {})(all, byId, show)
+  assert.deepEqual([sentOf(answer).isWhole, shown.length > 50, typeof answer.page?.next], [true, true, 'string'])
+})
+
 test('the second page is complete when half of the records have left the scope since the first', async t => {
   const b = await bench(t)
   const owner = await b.c.person()

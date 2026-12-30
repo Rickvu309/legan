@@ -173,15 +173,15 @@ test('a tool that links to a record without naming it first fails for every reco
 
 test('a link that the server writes in the change is asked about too', async t => {
   const { owner, connect, stored } = await studio(t, ({ records, tx }) => [
-    tool('link', ({ data }, call) => tx(async now => {
+    tool('link', ({ id: document }, call) => tx(async now => {
       const scope = await call.scopeIn(now)
-      await scope.change({ issues: ['open'] }, async () => records.mutate<string>(scope.grant.workspace, 'server:mcp', [{ mutationId: call.key, collection: 'issues', id: 'open', op: 'patch', data }], { tx: now }))
+      await scope.change({ issues: ['open'] }, async () => records.setIssueDocument(scope.grant.workspace, 'server:mcp', { mutationId: call.key, id: 'open', document }, { tx: now }))
       return NONE
     })),
   ])
   const { use } = await connect(owner, { projects: ['launch'] })
-  assert.deepEqual(await use('link', { data: { document: 'shelf' } }), refusal(MISSING))
-  assert.ok(isOpen(await use('link', { data: { document: 'page' } })))
+  assert.deepEqual(await use('link', { id: 'shelf' }), refusal(MISSING))
+  assert.ok(isOpen(await use('link', { id: 'page' })))
   assert.equal((await stored('issues', 'open'))?.['document'], 'page')
 })
 
