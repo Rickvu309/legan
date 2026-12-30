@@ -192,7 +192,7 @@ async function main() {
       const machines = backend.machines.size
       const { status, output } = await install({ shell: pwsh || POWERSHELL })
       assert.equal(status, 0, output)
-      assert.match(output, new RegExp(`runner ${second.replaceAll('.', '\\.')} is running`))
+      assert.match(output, new RegExp(`Running in background \\(v${second.replaceAll('.', '\\.')}`))
       assert.equal(backend.machines.size, machines, 'no new computer was linked')
       assert.equal(realpathSync(join(legan, 'runner', 'current')), realpathSync(join(legan, 'runner', second)))
       assert.deepEqual(readdirSync(join(legan, 'runner')).sort(), [second, 'current'].sort())

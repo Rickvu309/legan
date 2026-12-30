@@ -31,7 +31,7 @@
 .pc-agents { display: flex; flex-direction: column; margin: 0; padding: var(--space-1) 0; list-style: none; }
 .pc-agents:not(.pc-agents-wrap > .pc-agents) { border-top: 1px solid var(--hairline); }
 .pc-checking { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-2-5) var(--space-4); font-size: var(--text-xs); line-height: 16px; color: var(--muted); }
-.pc-agent { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 38px; padding: var(--space-1-5) var(--space-4); font-size: var(--text-sm); line-height: 18px; color: var(--body); }
+.pc-agent { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-1-5) var(--space-3); min-height: 38px; padding: var(--space-1-5) var(--space-4); font-size: var(--text-sm); line-height: 18px; color: var(--body); }
 .pc-agent.is-stacked { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: var(--space-1-5); padding-block: var(--space-2); }
 .pc-agent-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2-5); width: 100%; }
 .pc-agent-main { display: flex; align-items: center; gap: var(--space-2-5); min-width: 0; flex: 1; flex-wrap: wrap; }

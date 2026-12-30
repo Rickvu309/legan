@@ -677,7 +677,7 @@ export const WorkHomeAddComputer: Story = {
     const { dialog } = await openAddComputer(canvasElement)
     await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).toBeChecked()
     await expect(statusWith(dialog, 'Waiting for computer…')).toBeVisible()
-    await expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible()
     await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
     await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(WINDOWS_COMMAND))
     await userEvent.click(dialog.getByRole('radio', { name: 'macOS / Linux' }))

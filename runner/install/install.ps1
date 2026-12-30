@@ -1,4 +1,4 @@
-﻿function Invoke-LeganSetup {
+function Invoke-LeganSetup {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue'
   $RunnerVersion = '@@RUNNER_VERSION@@'

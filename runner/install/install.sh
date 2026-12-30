@@ -1090,7 +1090,8 @@ legan_main() {
   legan_prune
 
   local command
-  command=$(LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" link </dev/null 2>/dev/null) || command="$LEGAN_HOME/bin/legan"
+  command=$(LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" link </dev/null 2>/dev/null) || command=''
+  if [ -z "$command" ]; then command="$LEGAN_HOME/bin/legan"; fi
 
   LEGAN_STEP='checking the connection'
   local running=yes
@@ -1126,7 +1127,7 @@ legan_main() {
   fi
   legan_say "    ${c_dim}Logs${c_rst}      $log_display"
   if [ "$LEGAN_LINGER" = on ]; then
-    legan_say "    ${c_dim}Logout${c_rst}    Stays online after logout ${c_dim}(turn off: loginctl disable-linger $(legan_quote "$(id -un)"))${c_rst}"
+    legan_say "    ${c_dim}Logout${c_rst}    Keeps running after you log out ${c_dim}(all user services stay on; turn off: loginctl disable-linger $(legan_quote "$(id -un)"))${c_rst}"
   fi
 
   legan_say ''

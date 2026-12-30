@@ -108,7 +108,7 @@ export function AddComputer({ close }: { close: () => void }) {
     <Dialog onClose={close} width={560} title="Add computer" describedBy={subId}
       footer={<>
         {!joined && <Expiry until={pairing.pairing?.until} />}
-        <Button ref={done} kind={joined ? 'primary' : 'secondary'} onClick={close}>{joined ? 'Done' : 'Close'}</Button>
+        <Button ref={done} kind={joined ? 'primary' : 'secondary'} onClick={close}>Done</Button>
       </>}>
       <div ref={body} className="dialog-body" onTransitionEnd={event => { if (joined && event.propertyName === 'grid-template-rows') showJoined() }}>
         <Stack gap={4}>

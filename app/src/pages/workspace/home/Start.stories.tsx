@@ -148,7 +148,7 @@ export const HomeStartJoining: Story = {
     await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
     update({ computers: [{ ...STUDIO, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] })
     await expect(await t.findByText('Studio Mac')).toBeVisible()
-    await waitFor(() => expect(t.getByText(/^Checking .* on that computer…$/)).toBeVisible())
+    await waitFor(() => expect(t.getByText('Checking agents…')).toBeVisible())
     await expect(t.queryByText(/Not connected yet/)).toBeNull()
     await expect(t.queryByText(/LEGAN_CODE=/)).toBeNull()
     await expect(t.getByRole('heading', { name: 'Connect your computer' })).toBeVisible()

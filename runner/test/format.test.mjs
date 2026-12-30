@@ -1,3 +1,4 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { homedir } from 'node:os'
 import test from 'node:test'

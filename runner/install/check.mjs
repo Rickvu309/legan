@@ -395,7 +395,7 @@ async function main() {
         allowLinger()
         const { status, output } = await installer(env, { files })
         assert.equal(status, 0, output)
-        assert.match(output, /It also keeps running after you log out/)
+        assert.match(output, /Keeps running after you log out/)
         assert.equal(userState('Linger'), 'yes')
         const pid = runnerPid(legan)
         asRoot(`systemctl stop ${login}`)
@@ -413,7 +413,7 @@ async function main() {
       const onPath = env.PATH.split(':').includes(bin)
       assert.equal(existsSync(link), onPath)
       const { output } = await installer(env, { files })
-      const [, command] = /To see what is connected here, run: (.+) status\./.exec(output) ?? []
+      const [, command] = /^\s+(.+) status\s+Check connection and agents$/m.exec(output) ?? []
       assert.equal(command, onPath ? 'legan' : '~/.legan/bin/legan')
       const other = { ...env, PATH: `${bin}:${env.PATH}` }
       const asked = await run('bash', ['-c', '~/.legan/bin/legan status && legan status && legan repo list'], other)
@@ -423,7 +423,7 @@ async function main() {
       rmSync(link)
       writeFileSync(link, 'someone else’s\n')
       const again = await installer(other, { files })
-      assert.match(again.output, /run: ~\/\.legan\/bin\/legan status\./)
+      assert.match(again.output, /^\s+~\/\.legan\/bin\/legan status\s+Check connection and agents$/m)
       assert.equal(readFileSync(link, 'utf8'), 'someone else’s\n')
       rmSync(link)
       await run('bash', ['-c', '~/.legan/bin/legan status'], other)
@@ -546,7 +546,7 @@ async function main() {
       const door = hubPid()
       const { status, output } = await installer(env, { files })
       assert.equal(status, 0, output)
-      assert.match(output, new RegExp(`runner ${second.replaceAll('.', '\\.')} is running`))
+      assert.match(output, new RegExp(`Running in background \\(v${second.replaceAll('.', '\\.')}`))
       assert.equal(backend.machines.size, machines, 'no new computer was linked')
       assert.equal(readlinkSync(join(legan, 'runner/current')), join(legan, 'runner', second))
       assert.deepEqual(readdirSync(join(legan, 'runner')).sort(), [second, 'current'].sort())

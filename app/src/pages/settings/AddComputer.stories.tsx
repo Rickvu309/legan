@@ -163,7 +163,7 @@ export const AddComputerWaiting: Story = {
     await waitFor(() => expect(dialog.getByText(/LEGAN_CODE=ABCD234\d bash/)).toBeVisible())
     await waitFor(() => expect(dialog.getByText('Waiting for computer…')).toBeVisible())
     await waitFor(() => expect(dialog.getByText(/^One-time code, expires in (10:00|9:5\d)$/)).toBeVisible())
-    await waitFor(() => expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible())
     const group = dialog.getByRole('radiogroup', { name: 'System' })
     const row = dialog.getByRole('button', { name: COPY })
     await expect(group.getBoundingClientRect().width).toBe(row.getBoundingClientRect().width)
@@ -204,7 +204,7 @@ export const AddComputerKeepsLayout: Story = {
   play: async () => {
     const { dialog } = await openDialog()
     const command = dialog.getByRole('button', { name: COPY })
-    const footerButton = dialog.getByRole('button', { name: 'Close' })
+    const footerButton = dialog.getByRole('button', { name: 'Done' })
     const system = dialog.getByRole('radiogroup', { name: 'System' })
     join(UBUNTU)
     const line = await dialog.findByRole('listitem', { name: 'Claude Code: Ready' })
@@ -418,7 +418,7 @@ export const AddComputerError: Story = {
     const dialog = within(await screen.findByRole('dialog', { name: 'Add computer' }))
     await waitFor(() => expect(dialog.getByText('Couldn’t load a command. Legan can’t be reached right now.')).toBeVisible())
     await waitFor(() => expect(dialog.getByRole('button', { name: 'Try again' })).toBeVisible())
-    await waitFor(() => expect(dialog.getByRole('button', { name: 'Close' })).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible())
     await waitFor(() => expect(dialog.getByText('Waiting for a command')).toBeVisible())
     await expect(dialog.queryByText('Waiting for computer…')).toBeNull()
   },
