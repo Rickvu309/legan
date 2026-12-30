@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
 import { icons } from './icons.ts'
 import { signinIcons } from './signin-icons.ts'
 
@@ -16,7 +15,7 @@ type Matrix = [number, number, number, number, number, number]
 const STILL: Matrix = [1, 0, 0, 1, 0, 0]
 const DRAWN: Record<string, Matrix[]> = {
   'people teamOps issues home initiatives automations teamClient': [[1, 0, 0, 1, -0.9, -0.9]],
-  'teams sparkle issue shield detailsTop members railHome railInbox railWorkbench railReviews railSearch star calendar': [[0.875, 0, 0, 0.875, 0, 0]],
+  'teams sparkle issue shield detailsTop members railHome railInbox railWork railReviews railSearch star calendar': [[0.875, 0, 0, 0.875, 0, 0]],
   'selectCaret search16 more compose filter display insights details agent docLink attach send priorityUrgent vessel': [[1, 0, 0, 1, 0, 0]],
   'pencil': [[1, 0, 0, 1, -2, -2.1]],
   'bot': [[1, 0, 0, 1, -2.3, -2.3]],
@@ -44,7 +43,7 @@ const DRAWN: Record<string, Matrix[]> = {
   'template': [[1, 0, 0, 1, -1, -1]],
   'project': [[0.875, 0, 0, 0.875, -0.5, 0]],
 }
-const src = fileURLToPath(new URL('../..', import.meta.url))
+const src = join(import.meta.dirname, '../..')
 const ONE_PAGE = {
   selectCaret: { kept: 'pages/org/icons.ts', drawn: ['pages/org/index.tsx'] },
   addReaction: { kept: 'pages/issue/icons.ts', drawn: ['pages/issue/IssuePage.tsx'] },
