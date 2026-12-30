@@ -63,10 +63,10 @@ drawn
 click button Mark ready
 find button Build
 note the first build runs on the second computer
-click button ~Computer:
+in region Build with: click button ~Computer:
 click menuitemradio ~Second computer
-click button ~Account:
-click menuitemradio ~Claude Code
+in region Build with: click button ~Account:
+click menuitemradio ~On Second computer.
 see Starts attempt 1 on Second computer.
 click button Build
 wait run settled done
@@ -84,10 +84,10 @@ click button Go to build attempt 2
 url /work-order/WO-1
 find button Build attempt 2
 note the second build runs on the other computer and starts from the files of the first one
-click button ~Computer:
+in region Build with: click button ~Computer:
 click menuitemradio ~Verify computer
-click button ~Account:
-click menuitemradio ~Claude Code
+in region Build with: click button ~Account:
+click menuitemradio ~On Verify computer.
 click button Build attempt 2
 wait run settled done
 see Built on what attempt 1 changed.
@@ -104,10 +104,10 @@ see You asked for changes
 click button Go to build attempt 3
 url /work-order/WO-1
 note the computer with attempt 2 has its proxy off, so the third build starts from the report, is done, and the page says why
-click button ~Computer:
+in region Build with: click button ~Computer:
 click menuitemradio ~Second computer
-click button ~Account:
-click menuitemradio ~Claude Code
+in region Build with: click button ~Account:
+click menuitemradio ~On Second computer.
 click button Build attempt 3
 wait run settled done
 see Started again from the default branch, with attempt 2’s report, because the proxy was off on Verify computer.
