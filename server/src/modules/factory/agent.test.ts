@@ -109,8 +109,8 @@ test('accepting two suggestions on the same requirement keeps only the first and
   assert.equal((await t.suggest(first, { title: 'A clearer title' })).refused, false)
   assert.equal((await t.suggest(second, { edits: [{ find: 'Nhắc', replace: 'Gọi' }] })).refused, false)
   const suggestions = await t.suggestions()
-  const heading = suggestions.find(item => item.session === 'chat')
-  const paragraph = suggestions.find(item => item.session === 'chat-2')
+  const heading = suggestions.find(item => item.session === first.sessionId)
+  const paragraph = suggestions.find(item => item.session === second.sessionId)
   assert.ok(heading && paragraph)
   const answer = await t.decide('accept', [{ suggestion: heading.id }, { suggestion: paragraph.id }])
   assert.deepEqual(answer.body.results.map(item => [item.suggestion, item.outcome, item.record?.id]), [
