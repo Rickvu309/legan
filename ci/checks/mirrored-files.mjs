@@ -13,7 +13,7 @@ export const MIRRORS = [
   ['app/src/pages/factory/mark.ts', 'server/src/modules/factory/mark.ts'],
   ['app/src/pages/factory/namedFiles.ts', 'server/src/modules/factory/namedFiles.ts'],
   ['app/src/pages/factory/standing.ts', 'server/src/modules/factory/standing.ts'],
-  ['app/src/pages/web-access/webCases.json', 'server/src/modules/workspace/webCases.json'],
+  ['app/src/pages/web-access/webCases.json', 'server/src/modules/documents/testing/webCases.json'],
   ['app/src/pages/web-access/webRule.ts', 'server/src/modules/workspace/webRule.ts'],
   ['app/src/pages/workspace/countedAs.ts', 'server/src/modules/workspace/countedAs.ts'],
   ['app/src/pages/workspace/documents/chartValues.json', 'server/src/modules/documents/chartValues.json'],

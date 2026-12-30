@@ -2643,17 +2643,19 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const brought = [...(carried.outside ? input.carries ?? [] : []), ...(input.rewrite?.row.quote ?? []).flatMap(place => (place.carried && place.run) || [])]
     const barred = brought.length > 0 || earlier.some(run => run.carried)
     const web = { reader, sessionId: earlier.length ? input.sessionId : null, now: { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, barred, arrived: brought, ids: [...asked, ...read.map(({ id }) => id)] }
+    const document = found.find(record => record.collection === 'documents' && record.id === input.documentId)?.data
+    const isAnswered = [issue, document, talk?.data].some(data => data?.['web'])
     return {
-      carried, barred, web, written, wroteOutside: !!written && carried.outside, denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
+      carried, barred, web, isAnswered, written, wroteOutside: !!written && carried.outside, denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
       given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: reached.filter(id => open.has(id)),
       issue: issue && typeof issue['document'] === 'string' && !open.has(issue['document']) ? { ...issue, document: null } : issue,
     }
   }
 
-  async function judge(accountId: AccountId, { carried, factory, earlier, chat, read, context, reached, issue, web }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], pages: Awaited<ReturnType<typeof quotedPages>>, quoted = false) {
+  async function judge(accountId: AccountId, { carried, factory, earlier, chat, read, context, reached, issue, web, isAnswered }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], pages: Awaited<ReturnType<typeof quotedPages>>, quoted = false) {
     const marked = await markedOf(accountId, { quoted: quoted || pages.outside || carried.outside, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
     const isAllowed = (tx?: Tx) => mayUseWeb({ ...web, ids: [...web.ids, ...pages.ids, ...asked.flatMap(file => file.document ?? [])], arrived: [...web.arrived, ...marked.arrived] }, tx)
-    const allowed = !chat && !factory && marked.outside && await isAllowed()
+    const allowed = !chat && !factory && isAnswered && marked.outside && await isAllowed()
     return { marked, isAllowed, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed }) }
   }
 
