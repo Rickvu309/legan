@@ -136,9 +136,13 @@ const workspaceName = z
   .max(1000)
   .transform(value => nfc(whole(value)).replace(/\s+/g, ' ').trim())
   .pipe(z.string().max(64).regex(VISIBLE, 'Enter a name that can be seen.'))
-function personName(value: unknown) {
+function automaticName(name: string, address: string) {
+  const [stored, local] = [name, address.split('@')[0] || 'Me'].map(text => text.toLowerCase().replace(/[\s._-]+/g, ''))
+  return stored === local
+}
+function personName(value: unknown, address?: string) {
   const name = workspaceName.safeParse(value).data
-  return name && !name.includes('@') ? name : null
+  return name && !name.includes('@') && !(address && automaticName(name, address)) ? name : null
 }
 const slugText = z
   .string()

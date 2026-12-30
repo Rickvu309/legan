@@ -10,7 +10,7 @@ type Name = (tx: Tx, reader: Reader) => Promise<string | null>
 type Person = { person: AccountId; role: Role | 'Owner' | 'Guest' }
 const manager = (role: Person['role'] | undefined) => role === 'Admin' || role === 'Owner'
 
-export function invitationService({ db, clock, every, shutdown, log, config }: Pick<Platform, 'db' | 'clock' | 'every' | 'shutdown' | 'log' | 'config'>, normalize: (address: string) => string | undefined, personName: (value: unknown) => string | null) {
+export function invitationService({ db, clock, every, shutdown, log, config }: Pick<Platform, 'db' | 'clock' | 'every' | 'shutdown' | 'log' | 'config'>, normalize: (address: string) => string | undefined, personName: (value: unknown, address?: string) => string | null) {
   const enabled = () => config.invitesOpenFor === 'all' || config.invitesOpenFor.size > 0
   const openFor = (workspace: AccountId) => config.invitesOpenFor === 'all' || config.invitesOpenFor.has(workspace)
 
@@ -58,14 +58,15 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
     const [member] = (await tx.query<Person>('select role from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])).rows
     if (!member || member.role === 'Guest') throw new HttpError(404, 'not_found', 'Nothing is here.')
     if (!manager(member.role)) throw new HttpError(403, 'forbidden', 'Only the owner and admins can see invitations.')
-    const { rows } = await tx.query<Invitation & { sent_at: Date }>(
-      `select id, email, role, inviter, sent_at, expires_at from identity_invitations
-       where account_id = $1 and ended_at is null and expires_at > $2 order by sent_at, id`, [workspace, clock.now()],
+    const { rows } = await tx.query<Invitation & { sent_at: Date; sender: string }>(
+      `select i.id, i.email, i.role, i.inviter, i.sent_at, i.expires_at, a.email as sender from identity_invitations i
+       join identity_accounts a on a.id = i.inviter
+       where i.account_id = $1 and i.ended_at is null and i.expires_at > $2 order by i.sent_at, i.id`, [workspace, clock.now()],
     )
     const names = new Map<AccountId, string | null>()
     const open = []
     for (const one of rows) {
-      if (one.inviter && inviterName && !names.has(one.inviter)) names.set(one.inviter, await inviterName(tx, { workspace, person: one.inviter }))
+      if (one.inviter && inviterName && !names.has(one.inviter)) names.set(one.inviter, personName(await inviterName(tx, { workspace, person: one.inviter }), one.sender))
       open.push({
         id: one.id, address: one.email, role: one.role, inviter: one.inviter ? names.get(one.inviter) ?? null : null,
         sent: one.sent_at.toISOString(), ends: one.expires_at.toISOString(),
@@ -87,7 +88,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
   }
 
   function invitations(effects: Effects, name: Name) {
-    inviterName = async (tx, reader) => personName(await name(tx, reader))
+    inviterName = name
     const { locked } = membershipWork(effects, revoke)
     const mayInvite = (actor: Reader, people: Person[], role: Role) => {
       const by = people.find(one => one.person === actor.person)
@@ -170,16 +171,16 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
 
     const forPerson = (person: AccountId) => db.tx(async tx => {
       const { sql, args } = available('list')
-      const { rows } = await tx.query<Invitation & { name: string }>(
-        `select i.id, i.inviter, i.account_id, i.role, i.expires_at, w.name ${sql} order by i.id`, [person, clock.now(), ...args],
+      const { rows } = await tx.query<Invitation & { name: string; sender: string }>(
+        `select i.id, i.inviter, i.account_id, i.role, i.expires_at, w.name, (select email from identity_accounts where id = i.inviter) as sender ${sql} order by i.id`, [person, clock.now(), ...args],
       )
       const received = []
       for (const one of rows) {
-        const inviter = one.inviter ? personName(await name(tx, { workspace: one.account_id, person: one.inviter })) : null
+        const inviter = one.inviter ? personName(await name(tx, { workspace: one.account_id, person: one.inviter }), one.sender) : null
         received.push({ id: one.id, workspace: one.name, role: one.role, inviter, ends: one.expires_at.toISOString() })
       }
-      const own = await tx.query('select 1 from identity_workspaces where account_id = $1', [person])
-      return { name: own.rowCount ? personName(await name(tx, { workspace: person, person })) : null, invitations: received }
+      const [own] = (await tx.query<{ email: string }>('select email from identity_accounts a join identity_workspaces w on w.account_id = a.id where a.id = $1', [person])).rows
+      return { name: own ? personName(await name(tx, { workspace: person, person }), own.email) : null, invitations: received }
     })
 
     return {
