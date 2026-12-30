@@ -66,8 +66,8 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     const work = await openWork(given, given, [])
     const places = new Set([...work.projects].map(records.projectSource))
     const isInside = (source: string) => work.issues.has(source) || work.documents.has(source) || places.has(source)
-    return new Set([...behind].flatMap(([id, { given: own, project }]) => {
-      const sources = [...own, ...(project ? [records.projectSource(project)] : [])]
+    return new Set([...behind].flatMap(([id, { given: own, projects: chosen }]) => {
+      const sources = [...own, ...chosen.map(records.projectSource)]
       return sources.length && sources.every(isInside) ? [id] : []
     }))
   }
