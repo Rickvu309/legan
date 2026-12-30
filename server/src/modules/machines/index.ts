@@ -12,6 +12,7 @@ import { createAddressing, type AddressAsk } from './addresses.ts'
 import { REMOVED, checksBlock, hubTargetFor, targetFor, tooOldFor, workTargets, type Asker, type TooOld } from './availability.ts'
 import { createConnecting, type ConnectionAsk } from './connections.ts'
 import { buildEntries, followed, idsIn, type Named } from './entries.ts'
+import { createCodeGrants, type CodeGrants } from './code.ts'
 import { createGrants, type Grants } from './grants.ts'
 import { beatUntil, POLL_BEAT_HEADER, POLL_STREAM_HEADERS, within } from './hold.ts'
 import { createHubPlaces, hubIn, isHubKey, type HubPlaces } from './hubPlaces.ts'
@@ -105,6 +106,7 @@ export type MachinesHandle = {
   left(accountId: AccountId, person: AccountId): Promise<PlansLeft>
   account(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null>
   grants: Grants
+  code: CodeGrants
   sweep(): Promise<number>
 }
 
@@ -192,13 +194,14 @@ export const machines: Module<MachinesHandle> = {
     const signIns = createAccounts(context)
     const ownSources = createOwnSources(context)
     const permits = createGrants(context, signIns.now)
+    const codeGrants = createCodeGrants(context)
     const hubs = createHubs(context)
     const hubPlaces = createHubPlaces(hubs.open, platform.clock)
     const addressing = createAddressing(context, ownSources.inUse)
     const networks = createNetworks(context, hubs.open, ownSources.inUse)
     const connecting = createConnecting(context, networks.others)
     const plansLeft = createPlansLeft(platform)
-    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, networks.part, addressing.part, connecting.part]
+    const parts: Part[] = [hubs.part, createHubUsage(context, hubs), createHubUses(context, hubs), signIns.part, ownSources.part, createLeft(context, plansLeft, pageFor), permits.part, codeGrants.part, networks.part, addressing.part, connecting.part]
     const sweep = async () => (await mirror.sweep()) + (await signIns.sweep()) + (await hubs.sweep()) + (await ownSources.sweep())
     const store = createStore(
       platform,
@@ -413,6 +416,7 @@ export const machines: Module<MachinesHandle> = {
       left: (accountId, person) => plansLeft(accountId, person),
       account: signIns.now,
       grants: permits.grants,
+      code: codeGrants.code,
       sweep,
       setPaused: (accountId, machineId, paused) => store.setPaused(accountId, machineId, paused),
       mayClaim: (tx, machineId) => store.mayClaim(tx, machineId),

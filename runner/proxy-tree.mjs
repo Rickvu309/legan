@@ -1,26 +1,27 @@
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LIMITS, ProxyFailure, plain } from './proxy-wire.mjs'
 import { hiding, redact } from './redact.mjs'
 
-const NOTHING_ELSE = ['-c', 'core.hooksPath=' + devNull, '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', '-c', 'core.quotepath=false', '-c', 'core.excludesFile=' + devNull, '-c', 'core.attributesFile=' + devNull, '-c', 'protocol.allow=never', '-c', 'core.bigFileThreshold=64m']
+const NO_FILE = '/dev/null'
+const NOTHING_ELSE = ['-c', 'core.hooksPath=' + NO_FILE, '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', '-c', 'core.quotepath=false', '-c', 'core.excludesFile=' + NO_FILE, '-c', 'core.attributesFile=' + NO_FILE, '-c', 'protocol.allow=never', '-c', 'core.bigFileThreshold=64m']
 const GIT_MS = 5 * 60_000
 const AS_SENT = '* -text -ident -filter -working-tree-encoding\n'
 const TREE = /^([0-9a-f]{40}|[0-9a-f]{64})$/
 
 export const isTree = value => typeof value === 'string' && TREE.test(value)
 
-function gitEnv() {
+export function gitEnv() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')))
-  return { ...env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ALLOC_LIMIT: '256m', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' }
+  return { ...env, GIT_CONFIG_GLOBAL: NO_FILE, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ALLOC_LIMIT: '256m', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' }
 }
 
-const git = (args, options = {}) => spawn('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, ...options })
+export const git = (args, options = {}) => spawn('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, ...options })
 
-function run(args, { input, ...options } = {}) {
+export function run(args, { input, ...options } = {}) {
   return new Promise((ok, no) => {
     const child = execFile('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, maxBuffer: 256 * 1024 * 1024, ...options }, (error, stdout, stderr) => {
       if (error) no(new Error(redact(String(stderr)).trim().split('\n').at(-1) || error.message, { cause: error }))
@@ -31,7 +32,7 @@ function run(args, { input, ...options } = {}) {
   })
 }
 
-async function ended(child, what, secrets) {
+export async function ended(child, what, secrets) {
   let stderr = ''
   child.stderr?.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
   const [code] = await once(child, 'close').catch(error => { throw new Error(`${what}: ${error.message}`, { cause: error }) })
@@ -117,7 +118,7 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
 
   async function noKeys(tree, known) {
     if (!known.length) return
-    const parts = (await inWork(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '-z', tree])).split('\0')
+    const parts = (await inWork(['diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--no-ext-diff', '--ignore-submodules=none', '-z', tree])).split('\0')
     const changed = parts.flatMap((entry, at) => at % 2 === 0 && entry ? [{ path: parts[at + 1], id: entry.split(' ')[3] }] : []).filter(({ id }) => !/^0+$/.test(id))
     if (!changed.length) return
     if (changed.some(({ path }) => known.some(secret => path.includes(secret)))) throw holdsKey('The name of a file')
@@ -204,7 +205,7 @@ export async function patchInto(cwd, tree, limits = LIMITS, secrets = []) {
     await trial(['read-tree', tree])
     await trial(['apply', '--cached', '--binary', '--whitespace=nowarn', '--allow-empty', file])
     measure(await trial(['ls-tree', '-r', '-l', '-z', (await trial(['write-tree'])).trim()]), limits)
-    const changed = (await trial(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', tree])).split('\0').filter(part => part.startsWith(':'))
+    const changed = (await trial(['diff-index', '--cached', '--raw', '-z', '--no-renames', '--no-abbrev', '--ignore-submodules=none', tree])).split('\0').filter(part => part.startsWith(':'))
     const kept = changed.map(line => line.split(' ')).filter(([, , , , kind]) => kind !== 'D')
     if (kept.some(([, mode]) => mode === '160000')) throw refused('The changes from the other computer add another Git repository, so they were not taken over.')
     const sizes = await trial(['cat-file', '--batch-check=%(objectsize)'], kept.map(([, , , id]) => `${id}\n`).join(''))
