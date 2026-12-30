@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { AppState } from '../../lib/store.ts'
 import { Input, Button, Field, Icon, Menu, PrefixInput, Stack, Text, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
 import { chooseAddress, productOf } from '../../lib/places/places.ts'
@@ -76,28 +76,39 @@ function SwitchDialog({ close }: { close: () => void }) {
   }
   const list = workspaces.filter(w => w.search.toLowerCase().includes(q.trim().toLowerCase()))
   const selected = list.some(w => w.id === sel) ? sel : list[0]?.id
+  const listId = useId()
+  const optionId = (id: string) => listId + '-' + id
+  const field = useRef<HTMLInputElement>(null)
   const active = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => { active.current?.scrollIntoView({ block: 'nearest' }) }, [selected])
   const canOpen = !!selected && selected !== cur
   const open = (id: string) => { close(); switchWorkspace(id) }
   return (
     <WsDialog title="Switch workspace" onClose={close} width={500} top={240}>
-      <div className="ws-sw" onKeyDown={e => {
-        if (e.nativeEvent.isComposing || e.keyCode === 229) return
-        if (e.key === 'Enter' && canOpen) {
-          e.preventDefault()
-          open(selected)
-        } else if (list.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
-          e.preventDefault()
-          const index = list.findIndex(w => w.id === selected)
-          const step = e.key === 'ArrowDown' ? 1 : -1
-          setSel(list[(index + step + list.length) % list.length]!.id)
-        }
-      }}>
-        <label className="ws-sw-search"><Icon name="search16" /><Input bare autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
-        <div className="ws-sw-list" role="listbox" aria-label="Workspaces">
+      <div className="ws-sw">
+        <label className="ws-sw-search">
+          <Icon name="search16" />
+          <Input bare autoFocus ref={field} placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)}
+            role="combobox" aria-label="Find a workspace" aria-autocomplete="list" aria-expanded={true}
+            aria-controls={listId} aria-activedescendant={selected ? optionId(selected) : undefined}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && canOpen) {
+                e.preventDefault()
+                open(selected)
+              } else if (list.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+                e.preventDefault()
+                const index = list.findIndex(w => w.id === selected)
+                const step = e.key === 'ArrowDown' ? 1 : -1
+                setSel(list[(index + step + list.length) % list.length]!.id)
+              }
+            }} />
+        </label>
+        <div className="ws-sw-list" id={listId} role="listbox" aria-label="Workspaces">
           {list.map(w => (
-            <button key={w.id} ref={selected === w.id ? active : null} role="option" aria-current={w.id === cur || undefined} aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
+            <button key={w.id} id={optionId(w.id)} ref={selected === w.id ? active : null} role="option" tabIndex={-1}
+              aria-current={w.id === cur || undefined} aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')}
+              onMouseDown={e => e.preventDefault()} onClick={() => { setSel(w.id); field.current?.focus({ preventScroll: true }) }}
+              onDoubleClick={() => w.id !== cur && open(w.id)}>
               <WorkspaceAvatar size={32} label={w.initials} color={w.color} />
               <span className="wx-t"><Text as="b" truncate>{w.name}</Text><Text as="small" truncate>{note(w)}</Text></span>
               {w.id === cur && <Icon name="checkSel" />}
