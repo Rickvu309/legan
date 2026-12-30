@@ -40,7 +40,12 @@ export function choosePlace({ person, workspaces }: Places, slug: string, storag
   return { place, missed: !!slug && slug !== 'app' && !target }
 }
 
-export function rememberPlace(storage: DeviceStorage | null, person: string, workspace: string) {
+export function rememberPlace(storage: DeviceStorage | null, person: string, workspace?: string) {
+  if (workspace === undefined) {
+    const last = lastPlace(storage, person)
+    if (!last || last === person) return
+    workspace = person
+  }
   try { storage?.setItem(lastKey(person), workspace) } catch {}
 }
 

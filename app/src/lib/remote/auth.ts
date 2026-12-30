@@ -112,6 +112,7 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
     const different = !!target && target !== data?.workspace?.slug
     const last = !target && person && lastPlace(storage, person)
     if (!required && person && data?.workspace && !different && (!last || last === person) && !(storage && joinedKeys(storage, person).length)) {
+      rememberPlace(storage, person)
       showNotices(storage, person, false)
       return answer
     }

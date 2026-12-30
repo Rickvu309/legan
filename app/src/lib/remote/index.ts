@@ -289,7 +289,7 @@ export async function startRemote({
     const target = workspaceAddress(slug, where)
     if (target !== where.pathname + where.search + where.hash) replaceAddress(target)
   }
-  if (page.workspace) rememberPlace(storage, account.id, page.workspace)
+  rememberPlace(storage, account.id, page.workspace)
   if (missed) {
     replaceAddress('/' + answer.workspace.slug)
   } else moveTo(answer.workspace.slug)
