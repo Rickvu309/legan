@@ -1,0 +1,6 @@
+metadata:
+  purpose: What the page that connects an app asks the server - keep a request, open it, answer it.
+layer: platform
+public: [grants.ts]
+dependencies: []
+max_public_names: 1
