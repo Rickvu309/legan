@@ -110,3 +110,21 @@ test('tools with another kind of name, no key or no address are not taken', () =
   assert.deepEqual(givenTools({ tools: TOOLS }, 'https://legan.example'), GIVEN)
   for (const other of [undefined, { ...TOOLS, allow: ['Bash'] }, { ...TOOLS, allow: 'mcp__legan__find_chats' }, { ...TOOLS, token: '' }, { ...TOOLS, path: 'https://other.example' }]) assert.equal(givenTools({ tools: other }, 'https://legan.example'), null)
 })
+
+test('tools change nothing else about how Claude Code starts, also when the person turned its safe mode off', () => {
+  const env = { CLAUDE_CODE_SAFE_MODE: '0' }
+  const given = claudeTools(GIVEN, { env })
+  const [plain, tools] = [undefined, given].map(tools => AGENTS.claude.args({ web: true, tools }))
+  const option = (args, name) => args[args.indexOf(name) + 1]
+  assert.equal(option(tools, '--setting-sources'), 'user')
+  assert.equal(option(tools, '--setting-sources'), option(plain, '--setting-sources'))
+  assert.deepEqual(JSON.parse(option(tools, '--settings')), { ...JSON.parse(option(plain, '--settings')), disableAllHooks: true })
+  assert.ok(tools.includes('--disable-slash-commands'))
+  assert.deepEqual([given.env.CLAUDE_CODE_SAFE_MODE, given.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS], ['0', '1'])
+})
+
+test('an address that stays silent holds no agent up for more than five seconds', () => {
+  assert.equal(claudeTools(GIVEN, { env: {} }).env.MCP_TIMEOUT, '5000')
+  const { args } = codexTools(GIVEN, { ...HERE, system: 'linux' })
+  for (const limit of ['mcp_optional_startup_grace_ms=5000', 'mcp_servers.legan_work.startup_timeout_sec=5']) assert.ok(args.includes(limit), limit)
+})
