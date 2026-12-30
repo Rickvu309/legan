@@ -203,7 +203,7 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   )
 
   return (
-    <HistoryDialog className="ws-vr" label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={chosen}>
+    <HistoryDialog className={history ? 'ws-vr ws-vr-spec' : 'ws-vr'} label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={chosen}>
       <div className="ws-vh-body">
         <HistoryPane title={null} label={name} total={total} moved={compared && comparison ? movedAt([comparison.title, ...comparison.body, ...comparison.criteria]) : undefined} shown={`${pick} ${highlight} ${waiting}`} highlight={highlight} setHighlight={setHighlight} pane={pane}
           restore={press} head={<div className="ws-vh-top">{history
