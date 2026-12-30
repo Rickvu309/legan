@@ -63,8 +63,8 @@ export function Join({ inbox, answer, leave, onCreate, onExpired, email, onChang
     if (result.status === 'expired') return onExpired?.()
     setBusy(null)
     if (result.status === 'invalid') return setError(result.message)
-    if (result.status === 'failed') {
-      setNotice('Couldn’t answer. Try again.')
+    if (result.status === 'failed' || result.status === 'busy') {
+      setNotice(result.status === 'busy' ? 'This workspace is busy. Try again in a minute.' : 'Couldn’t answer. Try again.')
       input.current?.focus()
       return
     }

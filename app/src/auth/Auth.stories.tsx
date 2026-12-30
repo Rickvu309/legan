@@ -741,7 +741,7 @@ export const InvitationsOpen = signedIn('Open invitations', { name: 'Linh', invi
 export const InvitationsJoin = signedIn('Join from Invitations', { name: 'Linh', invitations: [studio] })
 export const InvitationsNotice: Story = {
   name: 'An invitation after sign-in',
-  render: () => <OverlayHost><Button onClick={() => void invitationNotice({ list: async () => openInvitations, answer: reply })}>Show invitation</Button></OverlayHost>,
+  render: () => <OverlayHost><Button onClick={() => void invitationNotice({ invited: true }, { list: async () => openInvitations, answer: reply })}>Show invitation</Button></OverlayHost>,
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show invitation' }))
     await expect(await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'View' })).toBeVisible()
@@ -802,5 +802,18 @@ export const InvitationsDeclined: Story = {
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Decline' }))
     await expect(await c.findByRole('heading', { name: 'No invitations' })).toHaveFocus()
+  },
+}
+export const LogInJoinBusy: Story = {
+  ...offered('Join a busy workspace'),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'busy' })
+    const c = within(canvasElement)
+    const field = await c.findByRole('textbox', { name: 'Your name' })
+    await userEvent.type(field, 'Linh{Enter}')
+    await expect(await c.findByRole('alert')).toHaveTextContent('This workspace is busy. Try again in a minute.')
+    await expect(field).toHaveValue('Linh')
+    await expect(field).toHaveFocus()
+    await expect(c.getByRole('button', { name: 'Join' })).toBeEnabled()
   },
 }

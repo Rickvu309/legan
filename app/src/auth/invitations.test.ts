@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { decision } from './join/decision.ts'
+import { checkInvitations } from './join/notice.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 
 const invitation = { id: 'open', workspace: 'Studio', role: 'Member', inviter: null, ends: '2027-01-01' }
@@ -82,4 +83,28 @@ test('only an accepted invitation with a workspace address can open a page', asy
     const { api } = server(200, { status: 'accepted', workspace: { slug } })
     assert.deepEqual(await api.answer('open', { accept: true, name: 'Jo' }), { status: 'failed' })
   }
+})
+
+test('only a session with an invitation asks once and shows one notice per start', async () => {
+  const { api, calls } = server(200, inbox([invitation, other]))
+  const notices: string[] = []
+  const show = (message: string) => notices.push(message)
+  await checkInvitations({}, api.list, show)
+  assert.deepEqual([calls.length, notices], [0, []])
+  await checkInvitations({ invited: true }, api.list, show)
+  assert.deepEqual([calls.length, notices], [1, ['You have invitations']])
+  notices.pop()
+  await checkInvitations({ invited: true }, api.list, show)
+  assert.deepEqual([calls.length, notices], [2, ['You have invitations']])
+})
+
+test('a busy workspace allows the same name to be submitted again', async () => {
+  const { api, calls } = server(503, { error: { code: 'membership_busy' } })
+  const send = decision(api.answer)
+  assert.deepEqual(await send('open', true, 'Jo'), { status: 'busy' })
+  assert.deepEqual(await send('open', true, 'Jo'), { status: 'busy' })
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[0], calls[1])
+  assert.deepEqual(await send('open', false, ''), { status: 'failed' })
+  assert.deepEqual(await server(503).api.answer('open', { accept: true, name: 'Jo' }), { status: 'failed' })
 })

@@ -14,5 +14,5 @@ ready.then(({ state, status }) => {
   const root = createRoot(document.getElementById('root')!)
   flushSync(() => root.render(state === 'unavailable' ? <Unavailable status={status} /> : <><App /><WorkspaceNotices vi={getState().settings?.preferences?.language === 'Tiếng Việt'} /></>))
   document.querySelector('.boot')?.remove()
-  if (state === 'signed-in') void invitationNotice()
+  if (state === 'signed-in') void invitationNotice(getState().session)
 })

@@ -33,6 +33,7 @@ export function invitations(request: Request) {
       } catch (error) {
         const refusal = error as { status?: number; code?: string; message?: string } | null
         if (refusal?.status === 401) return { status: 'expired' } as const
+        if (json.accept && refusal?.status === 503 && refusal.code === 'membership_busy') return { status: 'busy' } as const
         if (refusal?.status === 404) return { status: 'ended' } as const
         if (refusal?.code === 'invalid_name' && refusal.message) return { status: 'invalid', message: refusal.message } as const
       }
