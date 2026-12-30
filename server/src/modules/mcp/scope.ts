@@ -61,7 +61,8 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     const [readable, closed] = [await runs.openRuns(tx, grant, ids), await runs.closedRuns(workspace, ids, { tx })]
     const open = new Set<string>(ids.filter(id => readable.has(id) && !closed.has(id)))
     if (!isChosen) return open
-    const behind = await runs.sourcesOf(tx, workspace, [...open])
+    const behind: Map<string, { given: readonly string[]; project: string | null }> = new Map()
+    for (const id of open) for (const [run, sources] of await runs.sourcesOf(tx, workspace, [id])) behind.set(run, sources)
     const given = [...new Set([...behind.values()].flatMap(source => source.given))]
     const work = await openWork(given, given, [])
     const places = new Set([...work.projects].map(records.projectSource))

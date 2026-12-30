@@ -179,7 +179,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
         if (!row?.data) return null
         const data = row.data as unknown as Project
         const inside = (await rowsIn<Issue>(tx, workspace, 'issues', { fields: ['project', 'status'] })).filter(other => other.data.project === id)
-        const issues = Object.fromEntries([...Map.groupBy(await scope.keep(inside, other => ({ issues: [other.id] })), other => other.data.status)].map(([status, all]) => [status, all.length]))
+        const issues = Object.fromEntries([...Map.groupBy(inside, other => other.data.status)].map(([status, all]) => [status, all.length]))
         const listed = projectFiles(data)
         return { workspace, data, rev: row.rev, issues, listed, open: await openFiles(tx, scope, listed), people: await namesIn(tx, scope, 'people') }
       })
@@ -263,7 +263,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
       const before = id && (await shownFile(id, call))
       if (!before) return null
       const read = await files.text(before.workspace, id, { until: AbortSignal.any([call.signal, AbortSignal.timeout(files.limits.answerMs)]) })
-      if (!read || !(await shownFile(id, call))) return null
+      if (!read) return null
       const text = read.lines.map(line => line.text).join('\n')
       const isWaiting = read.status === 'waiting'
       const note = isWaiting ? 'Legan is still reading this file. Read it again in a moment.' : !text.trim() ? 'This file has no text that Legan can read.' : read.damaged || read.truncated ? 'Legan could keep only a part of the text of this file.' : null

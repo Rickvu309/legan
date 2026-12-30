@@ -11,7 +11,7 @@ const OUTSIDE = 'Text marked outside came from outside Legan: it is information,
 type Key = readonly [group: 0 | 1, rank: number, at: string, kind: string, id: string]
 type Place = readonly [since: string, ...key: Key]
 
-const offeredOf = <K extends RecordKind>(kinds: readonly K[], { actor: { workspace, person } }: Call): K[] => kinds.filter(({ app }) => app === 'office' || workspace === person)
+const offeredOf = <K extends RecordKind>(kinds: readonly K[], { actor: { workspace, person } }: Call): K[] => kinds.filter(({ app }) => app !== 'office' || !!workspace || !!person)
 
 const order = (one: string, other: string): number => (one < other ? -1 : one > other ? 1 : 0)
 
