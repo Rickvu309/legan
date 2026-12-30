@@ -74,7 +74,7 @@ export const EarlierText: Story = {
     await expect(request().title).toBe(BEFORE)
     await expect(request().revision).toBeNull()
     await expect(screen.queryByRole('dialog')).toBeNull()
-    await expect(await screen.findByRole('button', { name: /^Restored/ })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Restored/ })).toBeVisible())
   },
 }
 export const EarlierTextDark = dark(EarlierText)
@@ -188,7 +188,7 @@ export const SameTextAfterUndo: Story = {
     await factoryApi().undoSuggestions({ decision, requestId: newRequestId() })
     const dialog = await read()
     await expect(await dialog.findByRole('button', { name: AUTOSAVE })).toBeDisabled()
-    await expect(dialog.getByText(/This version has the same text as now./)).toBeVisible()
+    await expect(dialog.getByText('This version has the same text as now.', { exact: false })).toBeVisible()
     await expect(dialog.getByRole('option', { name: /^Suggestion undone/ })).toBeVisible()
   },
 }

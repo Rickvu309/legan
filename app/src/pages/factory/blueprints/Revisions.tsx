@@ -58,7 +58,7 @@ export function versionNote(version: SpecVersion, versions: readonly SpecVersion
   if (version.reason === 'restore') {
     const from = version.restoredFrom
     const source = from && ('version' in from ? versions.find(v => v.n === from.version) : revisions.find(r => r.n === from.revision))
-    return [source ? `The text from ${time(source.at)}` : 'An earlier text', person(version.by), at].join(' · ')
+    return [source ? `The text from ${time(source.at)}` : 'An earlier text', person(version.by), at].join(', ')
   }
   return `${person(version.by)}, ${at}`
 }

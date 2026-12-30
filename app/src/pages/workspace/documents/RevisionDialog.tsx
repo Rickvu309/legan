@@ -115,7 +115,7 @@ function historyRows(revisions: RevisionEntry[], versions: FactoryHistory['versi
   return [
     ...revisions.map(r => ({ at: r.at, pick: r.n, note: `${r.note}, ${dayText(Date.parse(r.at) || 0)}` })),
     ...[...saved, ...versions.filter(v => !isAutosave(v))].map(v => ({
-      at: v.at, pick: savedPick(v.n), note: 'held' in v && v.held ? `${v.note} · Show all ${v.held}` : v.note,
+      at: v.at, pick: savedPick(v.n), note: 'held' in v && v.held ? `${v.note}, Show all ${v.held}` : v.note,
       autosave: isAutosave(v), ...('held' in v && typeof v.held === 'number' && { held: v.held }),
     })),
   ].toSorted((a, b) => b.at.localeCompare(a.at) || (typeof a.pick === 'number' && typeof b.pick === 'number' ? b.pick - a.pick : 0))
