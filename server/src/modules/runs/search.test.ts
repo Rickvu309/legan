@@ -205,12 +205,25 @@ test('newer chats of another person and of the same person in another workspace 
   assert.deepEqual(await s.find('shared', elsewhere, elsewhere), [])
 })
 
+test('a text needs the right person and workspace in its row, also when its words name the right ones', async () => {
+  const s = await desk()
+  const { query } = s.platform.db
+  for (const id of ['ses-mine', 'ses-person', 'ses-place']) await s.change('put', id, { title: 'Chat' })
+  await query(`insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words)
+    select case when chat = 'ses-place' then $2 else $1 end, case when chat = 'ses-person' then $2 else $1 end, chat, 'run-' || chat || n, 'answer', now() + n * interval '1 second' + case when chat = 'ses-mine' then interval '0' else interval '1 day' end, 20,
+      array_to_tsvector(array['=' || $1 || '=' || $1, 'mint', chat || n])
+    from unnest(array['ses-mine', 'ses-person', 'ses-place']) chat cross join generate_series(1, 700) n`, [s.me, newAccount()])
+  assert.deepEqual(await s.chats('mint'), ['ses-mine'])
+  await query("delete from runs_search where run_id not like '%1'")
+  assert.deepEqual(await s.chats('mint'), ['ses-mine'])
+})
+
 test('a search counts only as many texts of the person as it needs, however many they and others have', async () => {
   const s = await desk()
   const { db } = s.platform
   const { query } = db
   await query(`insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words)
-    select who, who, 'ses-' || n, 'run-' || who || n, 'answer', now() + n * interval '1 second', 200, array_to_tsvector(array['=' || who || '=' || who, 'price', 'w' || n % 997, repeat('x', 400)])
+    select who, who, 'ses-' || n, 'run-' || who || n, 'answer', now() + n * interval '1 second', 200, array_to_tsvector(array['=' || who || '=' || who, 'mint', 'w' || n % 997, repeat('x', 400)])
     from (select $1::text as who, n from generate_series(1, 30000) n union all select $2, n from generate_series(1, 12000) n) texts order by md5(who || n)`, [newAccount(), s.me])
   await query('analyze runs_search')
   const asked: [string, unknown[]][] = []
@@ -218,7 +231,7 @@ test('a search counts only as many texts of the person as it needs, however many
     asked.push([sql, values])
     return query(sql, values)
   }
-  for (const text of ['w5', 'price', 'w5 w6 price']) await s.find(text)
+  for (const text of ['w5', 'mint', 'w5 w6 mint']) await s.find(text)
   db.query = query
   const plans = await Promise.all(asked.filter(([sql]) => sql.includes('runs_search')).map(async ([sql, values]) => (await query<{ 'QUERY PLAN': string }>(`explain ${sql}`, values)).rows.map(row => row['QUERY PLAN']).join('\n')))
   assert.ok(plans.length > 5)
