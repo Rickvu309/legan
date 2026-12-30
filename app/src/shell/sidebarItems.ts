@@ -15,7 +15,7 @@ export function setFeaturePages(pages: SidebarItem[]): void {
 }
 
 export const HOME_VIEWS: Record<string, string> = {
-  'My issues': '/issues', 'Team issues': '/team/:team/issues', Home: '/workspace', Inbox: '/inbox', Work: '/workbench', Reviews: '/reviews',
+  'My issues': '/issues', 'Team issues': '/team/:team/issues', Home: '/workspace', Inbox: '/inbox', Work: '/work', Reviews: '/reviews',
 }
 
 export function homePath(state: Pick<AppState, 'settings' | 'teams'>): string {

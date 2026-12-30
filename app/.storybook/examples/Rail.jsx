@@ -6,7 +6,7 @@ export default function WorkspaceDestinations() {
   const items = [
     { id: 'issues', label: 'Issues', icon: 'railHome' },
     { id: 'inbox', label: 'Inbox', icon: 'railInbox' },
-    { id: 'work', label: 'Work', icon: 'railWorkbench' },
+    { id: 'work', label: 'Work', icon: 'railWork' },
   ]
   return (
     <Inline gap={5}>

@@ -17,10 +17,10 @@ const file = resolve(positionals[0] || 'dist/index.html')
 const CORE_ROUTES = [
   '/issues', '/team/mkt/issues', '/team/mkt/issues?view=board', '/issue/ADV-1', '/documents', '/document/q1-brief', '/document/q1-brief?view=layout', '/library', '/workspace',
   '/projects', '/project/q1-launch', '/initiatives', '/initiative/q1-growth', '/views', '/automations', '/members', '/teams', '/team/mkt',
-  '/inbox', '/workbench', '/reviews', '/search?q=tax', '/settings', '/settings/account', '/settings/labels', '/settings/members',
+  '/inbox', '/work', '/reviews', '/search?q=tax', '/settings', '/settings/account', '/settings/labels', '/settings/members',
   '/team/cl/documents', '/team/cl/projects', '/workspace?tab=documents', '/documents?tab=shared', '/documents/recently-deleted', '/document/invoice-policy',
   '/project/q1-launch?tab=issues', '/project/q1-launch?tab=updates', '/view/launch-by-owner', '/view/waiting-on-me',
-  '/automation/new', '/automation/weekly-launch-digest', '/person/ln', '/agent', '/workbench/run-mkt1',
+  '/automation/new', '/automation/weekly-launch-digest', '/person/ln', '/agent', '/work/run-mkt1',
   '/review/ADV-1', '/review/ADV-1?view=compare', '/review/FIN-32', '/review/ADV-82',
   '/settings/preferences', '/settings/import', '/settings/import/map', '/settings/audit', '/settings/billing',
   '/settings/agents', '/settings/connections/gmail', '/settings/teams', '/settings/templates/new',
@@ -381,7 +381,7 @@ const selectedEdges = `(() => {
   return strips
 })()`
 
-const DARK_ROUTES = ['/issues', '/inbox', '/reviews', '/workbench', '/settings']
+const DARK_ROUTES = ['/issues', '/inbox', '/reviews', '/work', '/settings']
 
 const TASKS = [
   ...ROUTES.map(route => ({ route, width: 1440, probe: true, edges: true })),

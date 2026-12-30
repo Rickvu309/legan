@@ -11,14 +11,14 @@ const shown = (runs: AgentRun[], more: Partial<Parameters<typeof happened>[0]> =
   happened({ runs, sessions: runs.filter(one => !one.work).map(one => ({ id: one.session, title: `Job ${one.id}` })), computers: [{ id: 'desk', name: 'Desk' }], factory: true, ...more })
 
 test('the newest job comes first, opens its session, and says why it ran there', () => {
-  assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'failed' })]).map(one => [one.title, one.state, one.to]), [['Job b', 'Failed', '/workbench/ses-b'], ['Job a', 'Done', '/workbench/ses-a']])
+  assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'failed' })]).map(one => [one.title, one.state, one.to]), [['Job b', 'Failed', '/work/ses-b'], ['Job a', 'Done', '/work/ses-a']])
   assert.equal(shown([run('a', 1)])[0]!.says, 'Claude Code, t•••@k•••.com on Desk. You set this account for issues, chats and tools. The computer was your default.')
 })
 
 test('the conversation has one row, its newest turn, in its place by time', () => {
   const turn = (id: string, minute: number) => run(id, minute, { choice: choice({ kind: 'thread', reason: 'default_agent' }) })
   const rows = shown([turn('t1', 1), run('a', 2), turn('t2', 3), run('b', 4)])
-  assert.deepEqual(rows.map(one => [one.run, one.title, one.to]), [['b', 'Job b', '/workbench/ses-b'], ['t2', 'Conversation with Legan', null], ['a', 'Job a', '/workbench/ses-a']])
+  assert.deepEqual(rows.map(one => [one.run, one.title, one.to]), [['b', 'Job b', '/work/ses-b'], ['t2', 'Conversation with Legan', null], ['a', 'Job a', '/work/ses-a']])
 })
 
 test('Factory work opens its work order, and only where the Factory is on', () => {
@@ -99,7 +99,7 @@ test('What happened offers Stop job for running and queued chats and keeps the c
     run('stopped', 1, { state: 'stopped' }),
   ])
   assert.deepEqual(rows.filter(row => row.stops).map(row => [row.run, row.to]), [
-    ['active', '/workbench/ses-active'],
-    ['waiting', '/workbench/ses-waiting'],
+    ['active', '/work/ses-active'],
+    ['waiting', '/work/ses-waiting'],
   ])
 })

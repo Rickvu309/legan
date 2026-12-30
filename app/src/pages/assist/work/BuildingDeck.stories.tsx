@@ -69,7 +69,7 @@ const deckRun = (name: string, { had = 0, planned = false, held = 0 }: { had?: n
       update(s => ({ agentRuns: s.agentRuns!.map(r => (r.id === run ? { ...r, state: 'lost' as const } : r)) }))
       change(x => ({ ...x, runs: x.runs.map(r => ({ ...r, state: 'lost' as const })) }))
     },
-    story: page('/workbench/' + session, {
+    story: page('/work/' + session, {
       setup: () => {
         ready = held
         failing = false

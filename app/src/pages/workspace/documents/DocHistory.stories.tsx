@@ -712,7 +712,7 @@ function addHistoryThread(open: string, { kept = false, view = null }: { kept?: 
       ],
     }, ...s.agentSessions],
   }))
-  return `/workbench/story-history?pane=${open}`
+  return `/work/story-history?pane=${open}`
 }
 
 const paneOf = () => screen.findByRole('complementary', { name: 'Document pane' })
@@ -731,7 +731,7 @@ async function backOneLevel(title: string) {
 }
 
 export const PaneDeckHistory: Story = {
-  ...page('/workbench', { setup: () => addHistoryThread('deck-run-1') }),
+  ...page('/work', { setup: () => addHistoryThread('deck-run-1') }),
   name: 'Deck history from a Work thread',
   play: async () => {
     const p = within(await paneOf())
@@ -744,7 +744,7 @@ export const PaneDeckHistory: Story = {
 }
 
 export const PaneDocumentHistory: Story = {
-  ...page('/workbench', { setup: () => addHistoryThread('doc-run-1') }),
+  ...page('/work', { setup: () => addHistoryThread('doc-run-1') }),
   name: 'Document history from a Work thread',
   play: async () => {
     const p = within(await paneOf())
@@ -826,7 +826,7 @@ export const DeckOldTabNoteLayout: Story = {
 const SPLIT = 'legan.split.work-session'
 
 export const PaneDeckOldTabNote: Story = {
-  ...page('/workbench', { setup: () => { localStorage.removeItem(SPLIT); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'reading' } }) } }),
+  ...page('/work', { setup: () => { localStorage.removeItem(SPLIT); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'reading' } }) } }),
   name: 'Deck old tab note in a Work thread',
   play: async () => {
     const pane = await paneOf()
@@ -844,7 +844,7 @@ export const PaneDeckOldTabNote: Story = {
 }
 
 export const PaneDeckOldTabNoteNarrow: Story = {
-  ...page('/workbench', { setup: () => { localStorage.setItem(SPLIT, '5000'); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'layout' } }) } }),
+  ...page('/work', { setup: () => { localStorage.setItem(SPLIT, '5000'); return addHistoryThread('deck-run-1', { kept: true, view: { deck: 'layout' } }) } }),
   name: 'Deck old tab note in a narrow Work thread pane',
   play: async () => {
     const pane = await paneOf()

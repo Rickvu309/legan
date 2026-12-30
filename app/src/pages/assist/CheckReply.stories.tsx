@@ -29,11 +29,11 @@ function setup() {
       ],
     } satisfies AgentSession, ...s.agentSessions],
   }))
-  return '/workbench/story-check-reply'
+  return '/work/story-check-reply'
 }
 
 export const CheckReplyInVietnamese: Story = {
-  ...page('/workbench', { setup }),
+  ...page('/work', { setup }),
   name: 'A check that ended early answers a Vietnamese request in Vietnamese',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText(REPLY, { selector: '.as-sess-scroll *' })).toBeVisible()

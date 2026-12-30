@@ -116,7 +116,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
         const api = bot && bot.botId === t.botId ? bot.api : null
         for (const doc of files) {
           if (!api) break
-          if ((doc.size ?? 0) > 20 * 1024 * 1024) notes.push(`${doc.name ?? 'The file'} is over 20 MB, which Telegram does not let bots download. Send it by email or upload it in Legan.`)
+          if ((doc.size ?? 0) > 20 * 1024 * 1024) notes.push(`${doc.name ?? 'The file'} is over 20 MB, which Telegram does not let bots download. Upload it in Legan instead.`)
           else {
             const info = await api.getFile(doc.fileId)
             const body = await api.download(info.path)

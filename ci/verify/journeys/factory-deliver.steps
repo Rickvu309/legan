@@ -31,12 +31,12 @@ click menuitemradio ~Claude Code, p•••
 find button ~Model for Issues, chats and tools
 server settings has "source":"claude/mark/
 shot a-what-goes-where of region What goes where
-go /workbench
+go /work
 drawn
 click textbox Message Legan
 type [stand-in:report] Write a short note on stock counts
 press Enter
-url /workbench/
+url /work/
 wait run settled done
 server new agentRuns has "reason":"your_setting"
 note Router lists the job with its account, its computer and the reason

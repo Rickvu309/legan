@@ -36,7 +36,7 @@ const DECISIONS: Record<string, ProposalDecision | null> = { accept: { kind: 'ac
 const answers: Reply = (proposal, decision) => ({ body: { proposal: { ...proposal, decision: DECISIONS[decision] ?? null } } })
 
 function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { proposals = null, answer = answers, access }: { proposals?: ProposedIssue[] | null; answer?: Reply; access?: Doc['access'] } = {}) {
-  return page('/workbench/story-checks', {
+  return page('/work/story-checks', {
     setup: () => update(s => {
       const run = 'run-checks', id = `doc-${run}`
       const say = (type: 'prompt' | 'response', at: string, text: string): SessionActivity => ({ id: `${run}-${type}`, runId: run, at, type, body: text })
