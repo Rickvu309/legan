@@ -19,13 +19,16 @@ type Deps = {
 const notHere = () => new HttpError(404, 'not_here', 'This chat has no sub-agents.')
 
 export function createChatRoutes({ platform: { db }, accounts, store, runs, waits, stops }: Deps) {
-  async function usedFor(accountId: AccountId, main: string) {
-    const turns = await runs.chats.progress(db, accountId, [main])
-    const last = turns.at(-1)
-    if (!last) return { all: 0, cached: 0, notCounted: 0 }
-    const request = requestOf(last)
+  async function factsOf(accountId: AccountId, main: string, subagents: readonly string[]) {
+    const all = await runs.chats.progress(db, accountId, [main, ...subagents])
+    const turns = all.filter(({ sessionId }) => sessionId === main)
+    const outside = all.filter(({ sessionId, isClean }) => sessionId !== main && !isClean)
+    const first = turns.findIndex(({ isClean }) => !isClean)
+    const ended = first > 0 ? turns[first] : undefined
+    const webEnded = ended && outside.some(({ endedAt }) => endedAt && endedAt <= ended.createdAt) ? ended.runId : null
+    const request = requestOf(turns.at(-1)!)
     const own = turns.filter(turn => requestOf(turn) === request).map(({ runId }) => runId)
-    return runs.chats.used(db, accountId, [...own, ...await store.runsOf(db, accountId, request)])
+    return { webEnded, used: await runs.chats.used(db, accountId, [...own, ...await store.runsOf(db, accountId, request)]) }
   }
 
   async function chatOf(accountId: AccountId, session: string): Promise<SubagentsChat | null> {
@@ -35,7 +38,7 @@ export function createChatRoutes({ platform: { db }, accounts, store, runs, wait
       return row?.startedBy === accountId ? { subagent: { of: main, stoppedBy: row.stoppedBy } } : null
     }
     const seen = await waits(accountId, accountId, session)
-    return seen && { main: { ...seen, used: await usedFor(accountId, session) } }
+    return seen && { main: { ...seen, ...await factsOf(accountId, session, seen.subagents.map(one => one.session)) } }
   }
 
   return (app: Hono<Env>): void => {

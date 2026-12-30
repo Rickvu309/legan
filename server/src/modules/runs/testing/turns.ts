@@ -46,3 +46,7 @@ export async function change(db: Db, run: RunId, to: keyof typeof CHANGES): Prom
 export async function changeError(db: Db, run: RunId, error: string): Promise<void> {
   await db.query('update runs_runs set error = $2 where id = $1', [run, error])
 }
+
+export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
+  await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
+}
