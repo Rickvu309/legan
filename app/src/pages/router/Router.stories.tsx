@@ -557,7 +557,7 @@ export const StopFromHistory: Story = {
       return {} as Awaited<ReturnType<ReturnType<typeof api>['runs']['stop']>>
     }
     await withApi({ runs: { stop } }, async () => {
-      await expect(past.getByRole('link', { name: 'Spring catalogue' })).toHaveAttribute('href', expect.stringMatching(/\/workbench\/ses-run-catalogue$/))
+      await expect(past.getByRole('link', { name: 'Spring catalogue' })).toHaveAttribute('href', expect.stringMatching(/\/work\/ses-run-catalogue$/))
       await userEvent.click(past.getByRole('button', { name: 'Stop Spring catalogue' }))
       const box = within(await screen.findByRole('alertdialog', { name: 'Stop “Spring catalogue”?' }))
       await waitFor(() => expect(box.getByText('Work that isn’t finished, such as an answer, a document or a deck, may not be saved.')).toBeVisible())
@@ -588,7 +588,7 @@ export const WhatHappened: Story = {
       'A job from before1 hour ago. Claude Code on Laptop.Done',
     ].join('\n'))
     await expect(past.getAllByRole('link', { name: /^WO-3/ })[0]).toHaveAttribute('href', expect.stringMatching(/\/work-order\/WO-3$/))
-    await expect(past.getByRole('link', { name: /^Price list/ })).toHaveAttribute('href', expect.stringMatching(/\/workbench\/ses-mail$/))
+    await expect(past.getByRole('link', { name: /^Price list/ })).toHaveAttribute('href', expect.stringMatching(/\/work\/ses-mail$/))
     await expect(past.queryByRole('link', { name: /^(Tried|Conversation)/ })).toBeNull()
     canvasElement.ownerDocument.querySelector('[aria-label="What happened"]')!.scrollIntoView({ block: 'start' })
   },

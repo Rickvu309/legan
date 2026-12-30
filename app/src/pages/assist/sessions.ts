@@ -420,13 +420,13 @@ export { useRunTarget } from './workTarget.ts'
 
 export function discardStart(id: string): void {
   const start = pendingOf(getState(), id)
-  const here = getRoute().path === '/workbench/' + id
-  if (here) navigate('/workbench', { replace: true })
+  const here = getRoute().path === '/work/' + id
+  if (here) navigate('/work', { replace: true })
   clearPending(id)
   if (!start) return
   toast('Message discarded', { action: 'Undo', onAction: () => {
     saveDraft(startKey(id), keptStart(start.input, start.at!, start.tried, start.waitingForFirst, start.stopping))
-    if (here) navigate('/workbench/' + id, { replace: true })
+    if (here) navigate('/work/' + id, { replace: true })
   } })
 }
 
@@ -508,7 +508,7 @@ function putBack(session: AgentSession, start: Start): void {
 }
 
 function sayPutBack(id: string): void {
-  const path = '/workbench/' + id
+  const path = '/work/' + id
   toast(HAD_FIRST, { replaceKey: 'reply-back-' + id, ...(getRoute().path !== path && { action: 'Open', onAction: () => navigate(path) }) })
 }
 

@@ -21,9 +21,9 @@ type Frame = { transform?: string; clipPath?: string }
 type Call = { el: Element; frames: Frame[]; options: KeyframeAnimationOptions }
 const project = (fields: Partial<Project>) => fields as Project
 
-export const Work: Story = { ...page('/workbench'), name: 'New chat' }
+export const Work: Story = { ...page('/work'), name: 'New chat' }
 export const WorkSession: Story = {
-  ...page('/workbench', { setup: () => '/workbench/' + startWork({ issue: 'ADV-84' }) }),
+  ...page('/work', { setup: () => '/work/' + startWork({ issue: 'ADV-84' }) }),
   name: 'Work session',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -43,7 +43,7 @@ const sidebar = async (canvasElement: HTMLElement) => within(await within(canvas
 const doneHead = (canvasElement: HTMLElement) => within(within(canvasElement).getByRole('region', { name: 'Done' })).getByRole('button', { name: /^Done\b/ })
 
 export const WorkMarkDoneUndo: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'Work, Mark as done offers Undo',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -59,23 +59,23 @@ export const WorkMarkDoneUndo: Story = {
 }
 
 export const WorkDoneVisit: Story = {
-  ...page('/workbench/nda', { setup: () => update(s => ({ workView: { ...s.workView, doneOpen: false } })) }),
+  ...page('/work/nda', { setup: () => update(s => ({ workView: { ...s.workView, doneOpen: false } })) }),
   name: 'Work, a done chat opens Done for that visit only',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
     await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'true'))
-    navigate('/workbench/run-q1-check')
+    navigate('/work/run-q1-check')
     await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'false'))
-    navigate('/workbench/nda')
+    navigate('/work/nda')
     await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'true'))
-    navigate('/workbench/email')
+    navigate('/work/email')
     await waitFor(() => expect(doneHead(canvasElement)).toHaveAttribute('aria-expanded', 'false'))
     await expect(getState().workView.doneOpen).toBe(false)
   },
 }
 
 export const WorkSending: Story = {
-  ...page('/workbench/ses-sending', {
+  ...page('/work/ses-sending', {
     setup: () => update(s => ({ pendingWork: { ...s.pendingWork, 'ses-sending': { input: { title: 'Count the weekly stock', message: 'Count the weekly stock' }, at: new Date().toISOString() } } })),
   }),
   name: 'Work, a start that is still sending has its row',
@@ -88,7 +88,7 @@ export const WorkSending: Story = {
 }
 
 export const WorkSameNameProjects: Story = {
-  ...page('/workbench/email', {
+  ...page('/work/email', {
     setup: () => update(s => ({
       projects: [...s.projects, project({ id: 'q1-launch-fin', name: 'Tax alert', team: 'fin', status: 'active' })],
       agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, project: 'q1-launch-fin' } : x),
@@ -104,7 +104,7 @@ export const WorkSameNameProjects: Story = {
 
 const BARE: Record<string, string> = { recipients: 'dd-1', brief: 'dd-2' }
 export const WorkSameNameBareProjects: Story = {
-  ...page('/workbench/email', {
+  ...page('/work/email', {
     setup: () => update(s => ({
       projects: [...s.projects, ...['dd-1', 'dd-2'].map(id => project({ id, name: 'Due diligence', status: 'active', description: '', files: [] }))],
       agentSessions: s.agentSessions.map(x => BARE[x.id] ? { ...x, project: BARE[x.id]! } : x),
@@ -125,7 +125,7 @@ const token = (name: string) => getComputedStyle(document.documentElement).getPr
 const numbers = (text: string) => text.match(/\d*\.?\d+/g)!.map(Number)
 const ms = (text: string) => parseFloat(text) * (text.endsWith('ms') ? 1 : 1000)
 export const WorkReorderGlides: Story = {
-  ...page('/workbench/email', {
+  ...page('/work/email', {
     setup: () => update(s => ({
       projects: [...s.projects, project({ id: 'launch-notes', name: 'Client notes', team: 'mkt', status: 'active' })],
       agentSessions: s.agentSessions.map(x => x.id === 'brief' ? { ...x, project: 'launch-notes' } : x),
@@ -164,7 +164,7 @@ export const WorkReorderGlides: Story = {
 }
 
 export const WorkPinnedRow: Story = {
-  ...page('/workbench/email', {
+  ...page('/work/email', {
     setup: () => update(s => ({ agentSessions: s.agentSessions.map(x => x.id === 'recipients' ? { ...x, pinned: true } : x) })),
   }),
   name: 'Work, a pinned chat shows its pin and says Pinned',
@@ -179,7 +179,7 @@ export const WorkPinnedRow: Story = {
 }
 
 export const WorkFoldCounts: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'Work, the Done fold says how many chats it holds',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
@@ -194,7 +194,7 @@ export const WorkFoldCounts: Story = {
 }
 
 export const WorkDoneChildStaysUnderParent: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'Work, a done child of an open chat stays under it, with no copy in Done',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -224,12 +224,12 @@ const BROKEN: [string, string, Parameters<typeof endedAs>[2]][] = [
 ]
 
 export const WorkNoCheckOnBrokenRuns: Story = {
-  ...page('/workbench/ended-failed', { setup: () => update(s => ({ agentSessions: [...s.agentSessions, ...BROKEN.map(([id, title, change]) => endedAs(id, title, change)(s))] })) }),
+  ...page('/work/ended-failed', { setup: () => update(s => ({ agentSessions: [...s.agentSessions, ...BROKEN.map(([id, title, change]) => endedAs(id, title, change)(s))] })) }),
   name: 'Work, a failed, lost or interrupted row shows no check; Mark as done stays in its menu',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
     for (const [id, title] of BROKEN) {
-      navigate('/workbench/' + id)
+      navigate('/work/' + id)
       const link = await nav.findByRole('link', { name: new RegExp('^' + title) })
       await waitFor(() => expect(link).toHaveAttribute('aria-current', 'page'))
       const row = link.closest<HTMLElement>('.wsess-item')!
@@ -248,7 +248,7 @@ export const WorkNoCheckOnBrokenRuns: Story = {
 }
 
 export const WorkEndedRunsShowEndedMarks: Story = {
-  ...page('/workbench/email', { setup: () => update(s => ({ agentSessions: [...s.agentSessions, ...BROKEN.map(([id, title, change]) => endedAs(id, title, change)(s))] })) }),
+  ...page('/work/email', { setup: () => update(s => ({ agentSessions: [...s.agentSessions, ...BROKEN.map(([id, title, change]) => endedAs(id, title, change)(s))] })) }),
   name: 'Work, a failed, lost or interrupted row shows an ended mark, never a dashed or turning one',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -267,7 +267,7 @@ export const WorkEndedRunsShowEndedMarks: Story = {
 }
 
 export const WorkNoCollapseTip: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'Work, a long run brings no tip; Display options holds Collapse running work',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -286,7 +286,7 @@ export const WorkNoCollapseTip: Story = {
 }
 
 export const WorkRunningFoldCount: Story = {
-  ...page('/workbench/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
+  ...page('/work/email', { setup: () => update(s => ({ workView: { ...s.workView, collapseRunning: true } })) }),
   name: 'Work, the Running fold says how many chats are running',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
@@ -301,7 +301,7 @@ export const WorkRunningFoldCount: Story = {
 
 const MANY = Array.from({ length: 30 }, (_, i) => 'older-' + i)
 export const WorkNewChatInView: Story = {
-  ...page('/workbench/email', {
+  ...page('/work/email', {
     setup: () => update(s => {
       const email = s.agentSessions.find(x => x.id === 'email')!
       const old = new Date(Date.parse(email.createdAt) - 86400000).toISOString()
@@ -317,7 +317,7 @@ export const WorkNewChatInView: Story = {
     list.scrollTop = list.scrollHeight
     await waitFor(() => expect(list.scrollTop).toBeGreaterThan(0))
     const id = startWork({ prompt: 'Count the weekly stock', project: 'q1-launch' })
-    navigate('/workbench/' + id)
+    navigate('/work/' + id)
     const row = (await nav.findByRole('link', { name: /^Count the weekly stock/ })).closest<HTMLElement>('.wsess-item')!
     const fade = (side: string) => parseFloat(getComputedStyle(list, side).height)
     await expect(fade('::after')).toBeGreaterThan(0)
@@ -330,13 +330,13 @@ export const WorkNewChatInView: Story = {
     list.scrollTop = 0
     const low = [...list.querySelectorAll('.wsess-item:not(.faded) .wsess-item-link')].at(-2)!
     await expect(low.getBoundingClientRect().top).toBeGreaterThan(list.getBoundingClientRect().bottom)
-    navigate('/workbench/' + low.getAttribute('href')!.split('/workbench/')[1])
+    navigate('/work/' + low.getAttribute('href')!.split('/work/')[1])
     await waitFor(() => {
       const box = low.closest('.wsess-item')!.getBoundingClientRect(), view = list.getBoundingClientRect()
       expect(box.bottom).toBeLessThanOrEqual(view.bottom - fade('::after') + 1)
       expect(box.top).toBeGreaterThanOrEqual(view.top)
     })
-    navigate('/workbench/email')
+    navigate('/work/email')
     await waitFor(() => expect(within(canvasElement).getByText('Revision 2 is ready for Lan’s review.')).toBeVisible())
     const moving = canvasElement.ownerDocument.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
     await Promise.all(moving.map(a => a.finished.catch(() => {})))
@@ -345,7 +345,7 @@ export const WorkNewChatInView: Story = {
 
 const LONG = 'Q1 coffee shop review for the northern region partners'
 export const WorkLongTwinKeepsNumber: Story = {
-  ...page('/workbench/email', {
+  ...page('/work/email', {
     setup: () => update(s => ({
       projects: [...s.projects, ...['long-1', 'long-2'].map(id => project({ id, name: LONG, status: 'active' }))],
       agentSessions: s.agentSessions.map(x => ({ recipients: 'long-1', brief: 'long-2' } as Record<string, string>)[x.id] ? { ...x, project: ({ recipients: 'long-1', brief: 'long-2' } as Record<string, string>)[x.id]! } : x),
@@ -369,7 +369,7 @@ export const WorkLongTwinKeepsNumber: Story = {
 }
 
 export const WorkNewGroupArrives: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'Work, the first chat in a project brings its group in with the row motion',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -379,7 +379,7 @@ export const WorkNewGroupArrives: Story = {
     Element.prototype.animate = function (this: Element, frames: Keyframe[] | PropertyIndexedKeyframes | null, options?: number | KeyframeAnimationOptions) { calls.push({ el: this, frames: frames as Frame[], options: options as KeyframeAnimationOptions }); return animate.call(this, frames, options) }
     try {
       const id = startWork({ prompt: 'Draft the webinar invite', project: 'q1-webinar' })
-      navigate('/workbench/' + id)
+      navigate('/work/' + id)
       await nav.findByRole('group', { name: 'Client tax briefing' })
     } finally {
       Element.prototype.animate = animate
@@ -391,7 +391,7 @@ export const WorkNewGroupArrives: Story = {
     await expect(numbers(reveals[0]!.options.easing!)).toEqual(numbers(token('--ease-list-shift')))
     const old = nav.getByRole('group', { name: 'Tax alert' })
     await expect(calls.filter(c => c.el === old && c.frames.some(f => f.clipPath))).toHaveLength(0)
-    navigate('/workbench/email')
+    navigate('/work/email')
     await waitFor(() => expect(within(canvasElement).getByText('Revision 2 is ready for Lan’s review.')).toBeVisible())
     const moving = canvasElement.ownerDocument.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity)
     await Promise.all(moving.map(a => a.finished.catch(() => {})))
@@ -399,7 +399,7 @@ export const WorkNewGroupArrives: Story = {
 }
 
 export const WorkOpenGroupNoDoubleShift: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'Work, opening a group reveals its rows without a second shift',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -426,7 +426,7 @@ export const WorkOpenGroupNoDoubleShift: Story = {
 }
 
 export const WorkFindInPlace: Story = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   name: 'Work, Find chat opens in place of the magnifier',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
@@ -451,10 +451,10 @@ export const WorkFindInPlace: Story = {
 
 const noChats = () => update({ agentSessions: [], runs: [] })
 
-export const WorkSidebarEmpty: Story = { ...page('/workbench', { setup: noChats }), name: 'Work sidebar empty' }
+export const WorkSidebarEmpty: Story = { ...page('/work', { setup: noChats }), name: 'Work sidebar empty' }
 
 export const WorkSidebarEmptySaysWhatComes: Story = {
-  ...page('/workbench/gone', { setup: noChats }),
+  ...page('/work/gone', { setup: noChats }),
   name: 'Work, an empty sidebar says what comes, with no second New chat button; find and archive keep their words',
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
@@ -483,33 +483,33 @@ const awayFromComposer = async (canvasElement: HTMLElement) => {
 }
 
 export const WorkHeaderNewChatAtHome: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work, the header New chat on Work home puts the cursor in the composer',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
     await awayFromComposer(canvasElement)
     await userEvent.click(within(canvasElement.querySelector<HTMLElement>('.as-work-head')!).getByRole('button', { name: /^New chat/ }))
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
   },
 }
 
 export const WorkNewChatKeyAtHome: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work, C on Work home puts the cursor in an untouched composer',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
     await awayFromComposer(canvasElement)
     const before = composer(canvasElement)!.value
     await userEvent.keyboard('c')
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
     await expect(composer(canvasElement)!.value).toBe(before)
   },
 }
 
 export const WorkCommandNewChatAtHome: Story = {
-  ...page('/workbench'),
+  ...page('/work'),
   name: 'Work, New chat in Work from the command menu on Work home puts the cursor in the composer',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
@@ -517,7 +517,7 @@ export const WorkCommandNewChatAtHome: Story = {
     actions.commandMenu?.()
     await userEvent.click(await screen.findByRole('option', { name: /New chat in Work/ }))
     await waitFor(() => expect(screen.queryByRole('option', { name: /New chat in Work/ })).toBeNull())
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
     await expect(composer(canvasElement)).toHaveFocus()
@@ -525,13 +525,13 @@ export const WorkCommandNewChatAtHome: Story = {
 }
 
 export const WorkMissingChatNewChat: Story = {
-  ...page('/workbench/gone'),
+  ...page('/work/gone'),
   name: 'Work, New chat on a missing chat opens Work home with the cursor in the composer',
   play: async ({ canvasElement }) => {
     await sidebar(canvasElement)
     const start = await within(canvasElement.querySelector<HTMLElement>('main.panel')!).findByRole('button', { name: 'New chat' })
     await userEvent.click(start)
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await waitFor(() => expect(composer(canvasElement)).toHaveFocus())
   },
 }

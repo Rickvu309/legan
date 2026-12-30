@@ -24,7 +24,7 @@ test('the snapshot is read from the site origin with the session, its tag and li
     { collection: 'issues', id: 'b', rev: 3, deleted: true, data: { title: 'Gone' } },
   ] })))
   t.after(site.close)
-  const rows = await serverSnapshot(`${site.origin}/s/workbench?x=1`, SECRET)
+  const rows = await serverSnapshot(`${site.origin}/s/work?x=1`, SECRET)
   assert.deepEqual(rows, [{ collection: 'issues', id: 'a', rev: 2, data: { title: 'Kept' } }])
   assert.deepEqual(site.seen, [{ path: '/api/sync/snapshot', cookie: cookieHeader(SECRET) }])
 })

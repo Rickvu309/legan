@@ -52,7 +52,7 @@ const foundations: [token: string, name: string][] = [
 ]
 const pageIcons: Record<string, string> = {
   Workspace: 'home', Issues: 'issues', Documents: 'documents', Projects: 'projects', 'People and teams': 'members',
-  Views: 'views', Inbox: 'railInbox', Work: 'railWorkbench', Reviews: 'railReviews', Search: 'search',
+  Views: 'views', Inbox: 'railInbox', Work: 'railWork', Reviews: 'railReviews', Search: 'search',
   Settings: 'railSettings', Access: 'user', Workflows: 'connection',
 }
 

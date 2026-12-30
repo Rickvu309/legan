@@ -1,7 +1,7 @@
 sign-in
 move off
 note Before the move, all at legan.app: a computer, a work item open in tab A, a run that is going in tab C and an unsent message in tab B
-go /workbench
+go /work
 drawn
 click button Add computer
 find dialog Add computer
@@ -22,15 +22,15 @@ drawn
 url {site}/
 copy-link
 tab C
-go /workbench
+go /work
 drawn
 click textbox Message Legan
 type {stand-in:until-told} Count the stock until I say stop
 press Enter
-url /workbench/
+url /work/
 see Working until told to finish.
 tab B
-go /workbench
+go /work
 drawn
 click textbox Message Legan
 type {stand-in:report} Write a short note about oat milk
@@ -64,7 +64,7 @@ unsent site has no oat milk
 shot message-came-along
 click textbox Message Legan
 press Enter
-url /workbench/
+url /work/
 wait run settled done
 see Wrote report.md
 server new agentSessions has once oat milk
@@ -120,6 +120,6 @@ drawn
 value textbox Title = Count the beans twice
 note Text that was sent or given up does not come back
 value textbox Leave a comment… =
-go /workbench
+go /work
 drawn
 value textbox Message Legan =

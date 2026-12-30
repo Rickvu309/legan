@@ -80,7 +80,7 @@ export const RemovedWhileWorking: Story = {
 }
 
 export const Files: Story = {
-  ...page('/workbench', { setup: () => putBackFiles('work', [
+  ...page('/work', { setup: () => putBackFiles('work', [
     { fileId: 'file-a', name: 'a.pdf', size: 4096, text: 'failed', lineCount: 0, truncated: false },
     { fileId: 'file-b', name: LONG, size: 4096, text: 'unsupported', lineCount: 0, truncated: false },
     { fileId: 'file-c', name: 'agenda.pdf', size: 4096, text: 'ok', lineCount: 8, truncated: false },
@@ -127,10 +127,10 @@ const thousands = () => {
     { id: 'ask', role: 'user', text: 'Check every contract', at: new Date().toISOString() },
     { id: 'end', role: 'agent', worked: 754, text: 'All contracts are checked.', steps: Array.from({ length: 2400 }, (_, i) => ({ id: `step-${i}`, tool: 'Read', title: `Read contract-${i + 1}.pdf`, status: i < 1200 ? 'error' : 'done' })) },
   ] as ChatMessage[] })
-  return `/workbench/${id}`
+  return `/work/${id}`
 }
 export const ThousandsOfSteps: Story = {
-  ...page('/workbench', { setup: thousands }),
+  ...page('/work', { setup: thousands }),
   name: 'Chat with 2,400 tool steps',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -145,7 +145,7 @@ const manyDocuments = () => update(s => ({
   documents: Array.from({ length: 1284 }, (_, i): Doc => ({ id: `many-${i}`, title: `Hợp đồng thuê số ${i + 1}`, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: new Date().toISOString(), updatedBy: 'legan', body: [] })),
 }))
 export const ThousandsOfDocuments: Story = {
-  ...page('/workbench', { setup: manyDocuments }),
+  ...page('/work', { setup: manyDocuments }),
   name: 'Add to chat with 1,284 documents',
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body)
@@ -172,7 +172,7 @@ const longChat = (where: 'page' | 'panel') => () => {
       ],
     } as AgentSession, ...s.agentSessions],
   }))
-  if (where === 'page') return '/workbench/story-long'
+  if (where === 'page') return '/work/story-long'
   update({ agentPanel: { key: 'panel-long', path: '/projects', session: 'story-long' } })
   return '/projects'
 }
@@ -180,7 +180,7 @@ const staysInside = async (scroller: HTMLElement) => {
   await expect(scroller.scrollWidth, 'the chat does not scroll sideways').toBeLessThanOrEqual(scroller.clientWidth)
   for (const button of scroller.querySelectorAll<HTMLElement>('.ses-choice')) await expect(button.scrollWidth, button.textContent).toBeLessThanOrEqual(button.clientWidth)
 }
-export const LongChat: Story = { ...page('/workbench', { setup: longChat('page') }), name: 'Chat with long words in a question, an error and a checklist' }
+export const LongChat: Story = { ...page('/work', { setup: longChat('page') }), name: 'Chat with long words in a question, an error and a checklist' }
 export const LongChatPhone: Story = {
   ...inFrame('pages-chat-worst--long-chat', 360, 'Long chat at 360px'),
   name: 'Chat with long words in a question, an error and a checklist at 360px',
@@ -206,7 +206,7 @@ export const LongChatPhone: Story = {
   },
 }
 export const LongChatPanel: Story = {
-  ...page('/workbench', { setup: longChat('panel') }),
+  ...page('/work', { setup: longChat('panel') }),
   name: 'Panel with long words in a question, an error and a checklist',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.ownerDocument.querySelector('.ses-choice')).not.toBeNull())

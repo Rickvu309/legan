@@ -248,7 +248,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   })
   const pickIssue = (id: string | null) => {
     setIssueId(id)
-    if ((id ?? null) !== (linked ?? null)) navigate(id ? '/workbench?issue=' + encodeURIComponent(id) : '/workbench', { replace: true })
+    if ((id ?? null) !== (linked ?? null)) navigate(id ? '/work?issue=' + encodeURIComponent(id) : '/work', { replace: true })
     if (id) requestAnimationFrame(focusText)
   }
   const onSources = (next: string[]) => {
@@ -304,9 +304,9 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
         const { left, top } = box.getBoundingClientRect()
         sendOrigin = { x: left + parseFloat(getComputedStyle(box).paddingLeft), y: top, at: performance.now() }
       }
-      return navigate('/workbench/' + id)
+      return navigate('/work/' + id)
     }
-    toast(code ? (issue ? `Legan started working on ${issue.id}` : 'Legan started working') : 'Chat started', { action: 'Open', onAction: () => navigate('/workbench/' + id) })
+    toast(code ? (issue ? `Legan started working on ${issue.id}` : 'Legan started working') : 'Chat started', { action: 'Open', onAction: () => navigate('/work/' + id) })
     if (issue) pickIssue(null)
   }
   const send = (value: string, { background = false }: { background?: boolean } = {}) => {
@@ -315,7 +315,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     if (busy) {
       const typed = !!t || sources.length > 0 || uploads.files.length > 0
       if (typed && !moveToReply(existing!.id, 'work', uploads.moveTo)) toast('This chat already has a draft, so your follow-up stays in New chat.')
-      return navigate('/workbench/' + existing!.id)
+      return navigate('/work/' + existing!.id)
     }
     if (reason?.action) return settle()
     if (blocked) return

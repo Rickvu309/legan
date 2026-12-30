@@ -16,7 +16,7 @@ export function BotSidebar() {
       <div className="side-head"><Text className="side-title" tone="inherit" truncate>Bot</Text></div>
       <nav className="bot-side" aria-label="Bot pages">
         <SidebarItem icon="agent" to={addressOf(null)} current={!pane || pane === 'search'}>Conversation</SidebarItem>
-        <SidebarItem icon="railWorkbench" to={addressOf('work')} current={pane === 'work'}>All work</SidebarItem>
+        <SidebarItem icon="railWork" to={addressOf('work')} current={pane === 'work'}>All work</SidebarItem>
         <SidebarItem icon="gear" to={addressOf('settings')} current={pane === 'settings'}>Settings</SidebarItem>
       </nav>
       <SidebarItem icon="openOut" to={TASK}>{productOf(TASK)!.name}</SidebarItem>

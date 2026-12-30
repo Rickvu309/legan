@@ -28,10 +28,10 @@ export function makeDeckFrom(doc: Doc, { items = [], chat = null }: DeckWork = {
       toast('Legan is still working in this chat. Try again when it stops.', { replaceKey: 'deck-from-report' })
       return null
     }
-    navigate('/workbench/' + session)
+    navigate('/work/' + session)
     return session
   }
   const id = startWork({ issue, prompt, project: issue ? null : doc.project ?? null, sources })
-  if (id) navigate('/workbench/' + id)
+  if (id) navigate('/work/' + id)
   return id
 }

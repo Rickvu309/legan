@@ -29,7 +29,7 @@ const isAwaited = (run: Run, computer: Pick<Computer, 'status'>, runs: readonly 
 
 export function jobPath({ work, choice, session }: Pick<Run, 'work' | 'choice' | 'session'>, known: boolean, factory: boolean) {
   if (work?.key) return factory ? `/work-order/${work.key}` : null
-  return known && choice?.kind !== 'thread' ? `/workbench/${session}` : null
+  return known && choice?.kind !== 'thread' ? `/work/${session}` : null
 }
 
 export function jobsOn(computer: Pick<Computer, 'id' | 'name' | 'status'>, runs: readonly Run[], sessions: readonly Pick<AgentSession, 'id' | 'title'>[], factory = false): Job[] {

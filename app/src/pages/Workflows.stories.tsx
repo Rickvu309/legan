@@ -272,7 +272,7 @@ export const OpenChatInWork: Story = {
     const drawer = await planIssue(canvasElement)
     await userEvent.click(drawer.getByRole('link', { name: 'Open in Work' }))
     await expect(await c.findByRole('textbox', { name: 'Reply' })).toBeVisible()
-    await expect(canvasElement.ownerDocument.location.hash).toMatch(/^#\/workbench\/run/)
+    await expect(canvasElement.ownerDocument.location.hash).toMatch(/^#\/work\/run/)
     await expect(c.queryByRole('complementary', { name: 'Agent' })).toBeNull()
     await waitFor(() => expect(c.getByRole('button', { name: /^Worked for / })).toBeVisible())
     await expect(c.getAllByRole('button', { name: 'Copy message' })).toHaveLength(2)
@@ -313,7 +313,7 @@ export const OpenIssueInWork: Story = {
     await userEvent.click(await c.findByRole('button', { name: 'More build actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Open in Work' }))
     await expect(await c.findByRole('button', { name: 'Remove ADV-84 Clean up the client mailing list' })).toBeVisible()
-    await expect(getRoute().path).toBe('/workbench')
+    await expect(getRoute().path).toBe('/work')
     await expect(getState().agentSessions.some(s => s.issue === 'ADV-84')).toBe(false)
   },
 }

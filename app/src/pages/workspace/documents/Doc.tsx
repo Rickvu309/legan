@@ -156,7 +156,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
   const askLegan = ({ title }: { title?: string | undefined } = {}) => {
     const prompt = `Draft the body of "${title || doc?.title?.trim() || 'this document'}"`
     if (actions.askLegan) actions.askLegan(prompt, { type: 'document', id: idRef.current })
-    else navigate('/workbench')
+    else navigate('/work')
   }
 
   const askAbout = (quote: Quote) => actions.askLegan?.(undefined, { type: 'document', id: quote.documentId, quote })

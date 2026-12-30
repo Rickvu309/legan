@@ -251,7 +251,7 @@ const ICON_TAGS = {
   railReviews: ['reviews', 'approvals', 'rail'],
   railSearch: ['search', 'find', 'lookup', 'rail'],
   railSettings: ['settings', 'preferences', 'config', 'gear', 'rail'],
-  railWorkbench: ['work', 'agent', 'sessions', 'rail'],
+  railWork: ['work', 'agent', 'sessions', 'rail'],
   reply: ['respond', 'thread', 'comment'],
   search: ['find', 'filter', 'lookup', 'magnifier'],
   search16: ['find', 'filter', 'lookup', 'magnifier'],
