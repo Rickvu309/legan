@@ -60,6 +60,21 @@ export function checkThemes(css) {
   return { problems, roleCount: keys.size }
 }
 
+function composite(front, back, color) {
+  const tint = front?.match(/^color-mix\(in srgb, var\((--[\w-]+)\), var\((--[\w-]+)\) (\d+)%\)$/)
+  if (tint) return blend(color(tint[2]), color(tint[1]), Number(tint[3]) / 100)
+  const mix = front?.match(/^color-mix\(in srgb, var\((--[\w-]+)\) (\d+)%, transparent\)$/)
+  return mix ? blend(color(mix[1]), back, Number(mix[2]) / 100) : front
+}
+
+function blend(ink, back, share) {
+  if (share > 1 || !/^#[\da-f]{6}$/i.test(ink) || !/^#[\da-f]{6}$/i.test(back)) return
+  return '#' + ink.slice(1).match(/../g).map((byte, i) => {
+    const ground = parseInt(back.slice(1 + i * 2, 3 + i * 2), 16)
+    return Math.round(parseInt(byte, 16) * share + ground * (1 - share)).toString(16).padStart(2, '0')
+  }).join('')
+}
+
 export function checkContrast(css, pairs = textSurfaces, minimum = MIN_TEXT_CONTRAST) {
   const { roles, shared } = readThemes(css)
   const problems = []
@@ -75,7 +90,8 @@ export function checkContrast(css, pairs = textSurfaces, minimum = MIN_TEXT_CONT
     }
     for (const [foreground, surfaces] of Object.entries(pairs)) {
       for (const background of surfaces) {
-        const ratio = contrastRatio(color(foreground), color(background))
+        const back = composite(color(background), undefined, color)
+        const ratio = contrastRatio(composite(color(foreground), back, color), back)
         const pair = `${theme} ${foreground} on ${background}`
         if (ratio == null) problems.push(`${pair} needs two opaque, six-digit color values`)
         else if (ratio < minimum) problems.push(`${pair} has ${ratio.toFixed(3)}:1 contrast, below ${minimum}:1`)

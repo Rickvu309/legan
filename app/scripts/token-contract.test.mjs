@@ -147,3 +147,18 @@ test('line numbers, carets, step marks and hints are read in both themes, faded 
   }
   assert.deepEqual(faint, [])
 })
+
+test('Factory keyboard outlines reach 3:1 on cards, rows, chips and filled controls in both themes', () => {
+  const read = path => readFileSync(new URL('../src/design-system/' + path, import.meta.url), 'utf8')
+  const hover = read('components/data-display/Chip/Chip.css').match(/button\.chip\[aria-pressed=true\]:hover \{ background: ([^;]+);/)[1]
+  const css = laidOver(read('tokens/tokens.css'), read('tokens/factory.css') + ` :root { --pressed-hover: ${hover}; }`)
+  const base = read('foundations/base.css')
+  const outline = selector => base.split('\n').find(line => line.includes(selector) && line.includes(':focus-visible { --focus-outline:'))?.match(/--focus-outline: 3px solid var\((--[\w-]+)\)/)?.[1] ?? '--focus-ring'
+  const pairs = [
+    ['--focus-ring', ['--panel', '--raised', '--group-surface', '--shell', '--accent-tint', '--pressed', '--hover-raised', '--pressed-hover']],
+    [outline('.btn.primary'), ['--accent', '--accent-hover']],
+    [outline('.btn.danger'), ['--destructive', '--destructive-hover']],
+  ]
+  const problems = pairs.flatMap(([ring, surfaces]) => checkContrast(css, { [ring]: surfaces }, 3).problems)
+  assert.deepEqual(problems, [])
+})
