@@ -236,11 +236,11 @@ async function checkNarrowPreview(id, inventory) {
     const tab = [...lab.querySelectorAll('.reference-toolbar [role=tab]')].find(t => t.textContent === name)
     if (!tab) return 'Missing tab ' + name
     tab.click()
-    const deadline = Date.now() + 3000
+    const deadline = performance.now() + 3000
     do {
       await frame()
       if (lab.querySelector(selector)) return widthError(name)
-    } while (Date.now() < deadline)
+    } while (performance.now() < deadline)
     return 'Empty ' + name
   }
 
