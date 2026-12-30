@@ -1,5 +1,5 @@
 import type { Platform } from '../../platform/index.ts'
-import { appOf, isRecord, type App } from './metadata.ts'
+import { appOf, isRecord, type App, type CanBeSeen } from './metadata.ts'
 import { fetchPinned, type Net, type Refusal } from './pinnedNet.ts'
 
 const LIMITS = { accept: 'application/json', waitMs: 5000, maxBytes: 64 * 1024 }
@@ -25,18 +25,18 @@ function parsed(bytes: Buffer): unknown {
   }
 }
 
-function appIn(bytes: Buffer, id: string): App | null {
+function appIn(bytes: Buffer, id: string, canBeSeen: CanBeSeen): App | null {
   const document = parsed(bytes)
-  if (!isRecord(document) || document['client_id'] !== id || 'client_secret' in document) return null
+  if (!isRecord(document) || document['client_id'] !== id || 'client_secret' in document || 'client_secret_expires_at' in document) return null
   const methods = document['token_endpoint_auth_methods_supported'] ?? [document['token_endpoint_auth_method'] ?? 'none']
   if (!allows(methods, 'none') || !allows(document['grant_types'], 'authorization_code') || !allows(document['response_types'], 'code')) return null
-  const app = appOf(document)
+  const app = appOf(document, canBeSeen)
   return typeof app === 'string' || !app.name ? null : app
 }
 
 export type Documents = { read(id: string): Promise<App | 'busy' | null> }
 
-export function createDocuments({ clock, log }: Pick<Platform, 'clock' | 'log'>, net?: Net): Documents {
+export function createDocuments({ clock, log }: Pick<Platform, 'clock' | 'log'>, canBeSeen: CanBeSeen, net?: Net): Documents {
   const kept = new Map<string, { app: App; until: number }>()
   const asking = new Map<string, Promise<App | null>>()
 
@@ -47,10 +47,9 @@ export function createDocuments({ clock, log }: Pick<Platform, 'clock' | 'log'>,
 
   async function ask(url: URL): Promise<App | null> {
     const id = url.href
-    kept.delete(id)
     const bytes = await fetchPinned(url, LIMITS, net)
     if (typeof bytes === 'string') return refuse(url, bytes)
-    const app = appIn(bytes, id)
+    const app = appIn(bytes, id, canBeSeen)
     if (!app) return refuse(url, 'document')
     const [oldest] = kept.keys()
     if (oldest && kept.size >= KEPT) kept.delete(oldest)

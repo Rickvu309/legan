@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import type { Context } from 'hono'
 import { newId, parseId, type Env, type Platform } from '../../platform/index.ts'
-import { refused, serve, type Answer } from './answer.ts'
+import { bodyOf, refused, serve, type Answer } from './answer.ts'
 import type { Documents } from './cimd.ts'
-import { appOf, returnsTo, type App } from './metadata.ts'
+import { appOf, returnsTo, type App, type CanBeSeen } from './metadata.ts'
 import type { Lane } from './parts.ts'
 
 const HOUR = 60 * 60_000
@@ -64,20 +64,20 @@ export function createApps({ db, clock }: Pick<Platform, 'db' | 'clock'>, docume
   }
 }
 
-const asked = async (c: Context<Env>) => ({ text: await c.req.text(), caller: c.req.header('x-real-ip') })
+const asked = async (c: Context<Env>) => ({ text: await bodyOf(c), caller: c.req.header('x-real-ip') })
 
-function appFrom(text: string): ReturnType<typeof appOf> {
+function appFrom(text: string | null, canBeSeen: CanBeSeen): ReturnType<typeof appOf> {
   try {
-    return appOf(JSON.parse(text))
+    return appOf(JSON.parse(text ?? ''), canBeSeen)
   } catch {
     return 'invalid_client_metadata'
   }
 }
 
-export const clients: Lane = (app, { address, apps }) => {
+export const clients: Lane = (app, { address, apps, identity }) => {
   if (!address) return
   app.post('/oauth/register', serve(asked, async ({ text, caller }): Promise<Answer> => {
-    const wanted = appFrom(text)
+    const wanted = appFrom(text, identity.canBeSeen)
     if (typeof wanted === 'string') return refused(wanted)
     const made = await apps.register(wanted, caller)
     if (!made) return { status: 429, body: { error: 'temporarily_unavailable' } }
