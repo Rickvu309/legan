@@ -64,38 +64,6 @@
 .btn.hubt-more { position: absolute; min-width: 0; padding: 0; border: 1.5px dashed var(--control-off); border-radius: 20px / 13px; font-size: var(--text-md); color: var(--muted); }
 .btn.hubt-add { border-color: color-mix(in srgb, var(--accent-dot) 60%, transparent); color: var(--accent-text); }
 
-.hubt-mark { opacity: .5; }
-.hubt-spill { position: absolute; width: 330px; height: 150px; inset-inline-start: -190px; inset-block-start: -26px; border-radius: 50%; background: radial-gradient(closest-side, var(--hubt-spill), transparent); pointer-events: none; }
-
-.hubt-under { position: absolute; inset-inline-start: 0; width: max-content; transform: translateX(-50%); display: grid; grid-template-columns: minmax(0, max-content); justify-content: center; justify-items: center; gap: var(--space-0-5); font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
-.hubt-under > * { max-width: 100%; }
-.hubt-under > .btn { margin-block-start: var(--space-0-5); }
-.hubt-under b { display: flex; align-items: center; gap: var(--space-1-5); min-width: 0; font: var(--weight-semibold) var(--text-md)/19px var(--font-sans); color: var(--heading); letter-spacing: -.006em; }
-.hubt-under > b:not(:has(> *)), .hubt-under > b > span:not(.hubt-tag) { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hubt-tag { flex: none; padding-inline: var(--space-1-5); border-radius: var(--r-sm); font-size: var(--text-2xs); line-height: 16px; letter-spacing: 0; background: var(--accent); color: var(--on-accent); }
-.hubt-tag[data-later], [data-off] .hubt-tag { background: var(--pressed); color: var(--muted); }
-.hubt-top[data-small] .hubt-thing[data-hub] .hubt-under b { padding: 1px var(--space-2); border-radius: var(--r-md); background: var(--hubt-light); }
-.hubt-dot { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; font-size: inherit; line-height: inherit; color: var(--muted); }
-.hubt-status .hubt-dot { color: var(--body); }
-.hubt-dot > :first-child { flex: none; }
-.hubt-says { font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
-.hubt-under :is(.hubt-says, .hubt-dot > :last-child), .hubt-acc :is(.hubt-says, .hubt-dot > :last-child) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.hubt-hit { position: absolute; border-radius: var(--r-composer); }
-.hubt-choice:has(:focus-visible) .hubt-hit { outline: 2px solid var(--accent-dot); outline-offset: 2px; }
-.hubt-choice input { flex: none; appearance: none; box-sizing: border-box; width: 15px; height: 15px; margin: 0; border: 1.5px solid var(--control-off); border-radius: 50%; background: var(--raised); outline: none; }
-.hubt-choice input:checked { border: 4.5px solid var(--accent); background: var(--on-accent); }
-.hubt-choice input:disabled { opacity: .4; }
-.hubt-week { display: flex; gap: 1px; height: 14px; margin-block: var(--space-1) 1px; }
-.hubt-week i { width: 2px; border-radius: 1px; background: var(--hubt-groove-out); }
-.hubt-week i[data-on] { background: var(--accent-dot); }
-.hubt-week i[data-unknown] { opacity: .45; }
-.hubt-week i[data-day] { margin-inline-end: 2px; }
-.hubt-choice:not([data-chosen]) .hubt-week i[data-on] { background: color-mix(in srgb, var(--accent-dot) 55%, var(--hubt-floor)); }
-
-.hubt-more { position: absolute; display: grid; place-items: center; box-sizing: border-box; padding: 0; border: 1.5px dashed var(--control-off); border-radius: 20px / 13px; background: none; font: var(--weight-medium) var(--text-md)/1 var(--font-sans); color: var(--muted); transition: background-color var(--speed-highlight-out) var(--ease-quad-out); }
-.hubt-more:hover { background: var(--hover-row); transition-duration: var(--speed-highlight-in); }
-.hubt-more[data-add] { border-color: color-mix(in srgb, var(--accent-dot) 60%, transparent); color: var(--accent-text); }
 
 .hubt-mark { position: absolute; inset-inline-start: 0; inset-block-start: 0; pointer-events: none; }
 .hubt-acc { position: absolute; inset-inline-start: 62px; inset-block-start: -29px; display: grid; gap: var(--space-1); }
