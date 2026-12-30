@@ -35,10 +35,92 @@ function standIn() {
 }
 
 const setup = () => update(s => ({
-  workspaceInvites: true, workspace: { ...s.workspace, role: 'Owner' },
+  workspaceInvites: true, workspace: { ...s.workspace, role: 'Owner', isShared: false },
   people: s.people.filter(p => p.id === s.session.me),
   settings: { ...s.settings, preferences: { ...s.settings.preferences, theme: 'Light' } },
 }))
+
+const nameLabel = 'Your colleagues will see you as'
+
+function first(name: string) {
+  return () => {
+    setup()
+    update(s => ({
+      session: { ...s.session, email: 'studio.lead@example.test' },
+      people: s.people.map(p => ({ ...p, name })),
+    }))
+  }
+}
+
+function emptyList() {
+  const restore = standIn()
+  const members = api().members
+  const invite = members.invite
+  const pending = members.pending
+  let sent = false
+  members.pending = async () => sent ? (await pending()).slice(2) : []
+  members.invite = async (address, role, name) => {
+    if (!name) return { status: 'invalid_name', message: 'Enter your name.' }
+    const result = await invite(address, role, name)
+    if (result.status === 'sent' && !sent) {
+      sent = true
+      update(s => ({ people: s.people.map(p => p.id === s.session.me ? { ...p, name } : p) }))
+    }
+    return result
+  }
+  return restore
+}
+
+export const FirstInvitation: Story = {
+  ...page('/members?invite=1', { setup: first('Studio Lead'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await expect(await screen.findByLabelText(nameLabel)).toHaveValue('')
+    await expect(screen.getByText(/Colleagues can read work/)).toHaveTextContent('including earlier work')
+  },
+}
+
+export const ChosenName: Story = {
+  ...page('/members?invite=1', { setup: first('Editor'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await expect(await screen.findByLabelText(nameLabel)).toHaveValue('Editor')
+  },
+}
+
+export const ConfirmedName: Story = {
+  ...page('/members?invite=1', { setup: first('Editor'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const field = await screen.findByLabelText(nameLabel)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'New Editor')
+    await userEvent.type(screen.getByLabelText('Email addresses'), 'new@example.test')
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
+    await expect(await screen.findByText('Invitation sent')).toBeVisible()
+    await expect(screen.queryByLabelText(nameLabel)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await expect(await screen.findByText('New Editor')).toBeVisible()
+  },
+}
+
+export const NameRequested: Story = {
+  ...page('/members?invite=1', { setup: first('Studio Lead'), beforeEach: () => {
+    const restore = standIn()
+    api().members.invite = async () => ({ status: 'invalid_name', message: 'Enter your name.' })
+    return restore
+  } }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const field = await screen.findByLabelText('Email addresses')
+    await userEvent.type(field, 'new@example.test')
+    await expect(screen.queryByLabelText(nameLabel)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
+    await expect(await screen.findByText('Enter your name.')).toBeVisible()
+    await expect(screen.getByLabelText(nameLabel)).toHaveValue('')
+    await expect(field).toHaveValue('new@example.test')
+  },
+}
 
 export const Pending: Story = page('/members', { setup, beforeEach: standIn })
 
@@ -47,7 +129,7 @@ export const MixedAnswers: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     const field = await screen.findByLabelText('Email addresses')
-    await expect(screen.getByText(/Members can also see what you made before/)).toHaveTextContent('every project and issue')
+    await expect(screen.getByText(/Colleagues can read work/)).toHaveTextContent('Your own chats with Legan stay with you.')
     await userEvent.click(field)
     await userEvent.paste('new@example.test, team@example.test, wait@example.test')
     await userEvent.click(await screen.findByRole('button', { name: 'Send 3 invitations' }))

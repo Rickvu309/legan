@@ -1,11 +1,11 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Button, Crumbs, Dialog, Select, Panel, Textarea, copyWithToast, toast } from '../../design-system/index.ts'
+import { Button, Crumbs, Dialog, Input, Select, Panel, Textarea, copyWithToast, toast } from '../../design-system/index.ts'
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { canInvite } from '../../lib/teamState.ts'
 import { addresses, sendInvitations } from './invitationAnswers.ts'
-import { saysWhatTheySee } from './firstInvite.ts'
+import { invitationName, needsName, saysWhatTheySee } from './firstInvite.ts'
 
 type Pending = Awaited<ReturnType<ReturnType<typeof api>['members']['pending']>>
 type Results = Awaited<ReturnType<typeof sendInvitations>>['results']
@@ -23,16 +23,34 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
   const allowed = useStore(canInvite)
+  const workspace = useStore(s => s.workspace)
+  const email = useStore(s => s.session.email)
+  const owner = people.find(person => person.id === me)
+  const alone = !workspace.isShared && people.every(person => person.id === me)
+  const checkName = allowed && workspace.role === 'Owner' && alone
+  const [pending, setPending] = useState<number | null>(null)
+  const [name, setName] = useState<string>()
+  const [nameError, setNameError] = useState('')
+  const proposed = name ?? invitationName(owner?.name ?? '', email)
+  useEffect(() => {
+    if (!checkName) return
+    let current = true
+    void api().members.pending().then(items => { if (current) setPending(items.length) }, () => { if (current) setPending(-1) })
+    return () => { current = false }
+  }, [checkName])
   const [text, setText] = useState('')
   const [role, setRole] = useState<'Member' | 'Admin'>('Member')
   const [results, setResults] = useState<Results>([])
   const [busy, setBusy] = useState(false)
   const list = addresses(text)
   const sent = results.some(r => r.sent)
+  const askName = !!nameError || (!sent && pending !== null && needsName(workspace.role, alone, pending))
+  const disabled = !list.length || busy || !allowed || (checkName && pending === null) || (askName && !proposed.trim())
   const send = async () => {
-    if (busy || !list.length || !allowed) return
+    if (disabled) return
     setBusy(true)
-    const next = await sendInvitations(list, role, api().members.invite)
+    const next = await sendInvitations(list, role, api().members.invite, askName ? proposed.trim() : undefined)
+    setNameError(next.nameError)
     setResults(previous => [...previous.filter(r => r.sent && !list.includes(r.address)), ...next.results])
     setText(next.remaining)
     setBusy(false)
@@ -40,9 +58,15 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   }
   return <Dialog onClose={close} width={556} title="Invite people" className="oinvite" footer={<>
     <Button kind="ghost" onClick={close}>{sent ? 'Done' : 'Cancel'}</Button>
-    <Button kind="primary" disabled={!list.length || busy || !allowed} onClick={send}>{busy ? 'Sending…' : list.length > 1 ? 'Send ' + list.length + ' invitations' : 'Send invitation'}</Button>
+    <Button kind="primary" disabled={disabled} onClick={send}>{busy ? 'Sending…' : list.length > 1 ? 'Send ' + list.length + ' invitations' : 'Send invitation'}</Button>
   </>}>
     <div className="dialog-body">
+      {askName && <div className="invitation-name">
+        <label className="olabel" htmlFor="invite-name">Your colleagues will see you as</label>
+        <Input id="invite-name" disabled={busy} required value={proposed} onChange={e => setName(e.target.value)}
+          aria-invalid={!!nameError} aria-describedby={nameError ? 'invite-name-error' : undefined} />
+        {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
+      </div>}
       <label className="olabel" htmlFor="invite-email">Email addresses</label>
       <Textarea id="invite-email" autoFocus rows={2} disabled={busy} value={text} placeholder="Separate addresses with commas" onChange={e => setText(e.target.value)} />
       <div className="invitation-results" aria-live="polite">

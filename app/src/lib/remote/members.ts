@@ -2,7 +2,7 @@ import { ApiError } from './api.ts'
 
 type Role = 'Admin' | 'Member'
 type Invitation = { id: string; address: string; role: Role; inviter: string | null; sent: string; ends: string }
-type Answer = { status: 'sent' | 'member' | 'full' | 'invalid' } | { status: 'wait'; retryAfter: number }
+type Answer = { status: 'invalid_name'; message: string } | { status: 'sent' | 'member' | 'full' | 'invalid' } | { status: 'wait'; retryAfter: number }
 type Send = (url: string, init: RequestInit) => Promise<Response>
 const invitations = '/api/members/invitations'
 
@@ -15,7 +15,7 @@ export function createMembers(send: Send, onSignedOut: () => void) {
     const data = await response.json().catch(() => null)
     if (response.status === 401) onSignedOut()
     if (response.status !== 200 || !data) {
-      const error = new ApiError({ status: response.status, code: data?.error?.code ?? 'unavailable' })
+      const error = new ApiError({ status: response.status, code: data?.error?.code ?? 'unavailable', message: data?.error?.message })
       throw Object.assign(error, { retryAfter: Number(response.headers.get('retry-after') || data?.error?.retryAfter) || 60 })
     }
     return data as T
@@ -34,10 +34,11 @@ export function createMembers(send: Send, onSignedOut: () => void) {
       if (!Array.isArray(list)) throw new Error('Invalid invitations')
       return list
     },
-    async invite(address: string, role: Role): Promise<Answer> {
+    async invite(address: string, role: Role, name?: string): Promise<Answer> {
       try {
-        return await request<Answer>('POST', invitations, { address, role })
+        return await request<Answer>('POST', invitations, { address, role, name })
       } catch (error) {
+        if (error instanceof ApiError && error.status === 400 && error.code === 'invalid_name') return { status: 'invalid_name', message: error.message }
         if (error instanceof ApiError && error.status === 429 && 'retryAfter' in error) return { status: 'wait', retryAfter: Number(error.retryAfter) }
         throw error
       }
