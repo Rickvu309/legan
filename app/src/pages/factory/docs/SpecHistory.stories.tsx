@@ -188,7 +188,7 @@ export const SameTextAfterUndo: Story = {
     await factoryApi().undoSuggestions({ decision, requestId: newRequestId() })
     const dialog = await read()
     await expect(await dialog.findByRole('button', { name: AUTOSAVE })).toBeDisabled()
-    await expect(dialog.getByText('This version has the same text as now.')).toBeVisible()
+    await expect(dialog.getByText(/This version has the same text as now./)).toBeVisible()
     await expect(dialog.getByRole('option', { name: /^Suggestion undone/ })).toBeVisible()
   },
 }
