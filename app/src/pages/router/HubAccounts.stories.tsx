@@ -45,7 +45,7 @@ const hold = (accounts: HeldAccount[]) => {
 }
 
 type Shown = { accounts?: HeldAccount[]; shares?: boolean; computers?: Computer[]; hub?: Partial<Hub>; routes?: SourceRoutes; calls?: Partial<typeof hubCalls> }
-const shows = ({ accounts = [], shares = false, computers = [DESKTOP, LAPTOP], hub = {}, routes = {}, calls = {} }: Shown = {}) => page('/router/hub/desktop', {
+const shows = ({ accounts = [], shares = false, computers = [DESKTOP, LAPTOP], hub = {}, routes = {}, calls = {} }: Shown = {}) => page('/router/hub/desktop/details', {
   setup: () => {
     held.shares = shares
     update(s => ({ computers, hubs: [{ ...HUB, ...hub }], agentRuns: [], computer: { ...s.computer, machine: 'laptop', routes } }))

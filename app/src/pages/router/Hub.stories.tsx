@@ -64,7 +64,7 @@ const calling = (stubs: Partial<Calls>) => () => {
   Object.assign(hubCalls, stubs)
   return () => { Object.assign(hubCalls, before) }
 }
-const shows = (hubs: Hub[], { path = '/router/hub/desktop', computers = FLEET, calls = {} }: { path?: string; computers?: Computer[]; calls?: Partial<Calls> } = {}) =>
+const shows = (hubs: Hub[], { path = '/router/hub/desktop/details', computers = FLEET, calls = {} }: { path?: string; computers?: Computer[]; calls?: Partial<Calls> } = {}) =>
   page(path, { setup: () => update({ computers, hubs, agentAccounts: [SIGNED_IN], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...asking(), usage: hubs.some(hub => hub.callers.some(one => one.state === 'joined')) ? usage : neverUsed, ...calls }) })
 
 const rows = async (canvasElement: HTMLElement, name: string) => {
@@ -122,8 +122,13 @@ export const OnRouter: Story = {
   play: async ({ canvasElement }) => {
     await waitFor(async () => expect(await rows(canvasElement, 'Hub')).toEqual(['Hub on Desktop3 accounts. 2 computers use it. 87 requests this week.Online']))
     await userEvent.click(within(canvasElement).getByRole('link', { name: /Hub on Desktop/ }))
-    await heading(canvasElement, 'Hub on Desktop')
+    await heading(canvasElement, 'Desktop')
     await expect(getRoute().path).toBe('/router/hub/desktop')
+    await userEvent.click(within(canvasElement).getByRole('link', { name: 'Open Desktop, the hub' }))
+    await heading(canvasElement, 'Hub on Desktop')
+    await expect(getRoute().path).toBe('/router/hub/desktop/details')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(getRoute().path).toBe('/router/hub/desktop'))
     await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
@@ -666,7 +671,7 @@ export const WorkLongNames: Story = {
 }
 
 export const UsedForWork: Story = {
-  ...page('/router/hub/desktop', { setup: () => update(s => ({ computers: FLEET, hubs: [FULL], agentAccounts: [SIGNED_IN], agentRuns: [], computer: { ...s.computer, routes: { document: THROUGH, message: THROUGH } } })) }),
+  ...page('/router/hub/desktop/details', { setup: () => update(s => ({ computers: FLEET, hubs: [FULL], agentAccounts: [SIGNED_IN], agentRuns: [], computer: { ...s.computer, routes: { document: THROUGH, message: THROUGH } } })) }),
   name: 'A hub says which kinds of work are set to use it',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Set to use this hub: Documents and decks; Mail and Telegram.')).toBeVisible()

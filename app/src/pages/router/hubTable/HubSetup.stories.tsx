@@ -1,20 +1,19 @@
 import { useState } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { Computer, Hub, HubAccount, HubCaller, HubRefusalReason } from '../../../../../shared/index.ts'
+import type { Computer, HeldAccount, Hub, HubAccount, HubCaller, HubRefusalReason, OnTimes } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
 import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
-import { HubChoose, LEAD } from './HubChoose.tsx'
+import { LEAD } from './HubChoose.tsx'
 import { HubSignIn, signInLead } from './HubSignIn.tsx'
 import { HubTable } from './HubTable.tsx'
-import type { HeldAccount, OnTimes } from './hubShapes.ts'
 import { useRoom } from './room.ts'
-import { choicesOf, tableOf } from './tableFacts.ts'
-import { smallToChoose, smallToSignIn, tableLayout } from './tableLayout.ts'
+import { tableOf } from './tableFacts.ts'
+import { smallToSignIn, tableLayout } from './tableLayout.ts'
 import './hubTable.css'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-setup', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
@@ -50,6 +49,7 @@ const ONE_KEY = [key('deepseek', 'DeepSeek')]
 const SEVEN = [...ONE_KEY, key('claude', 'Claude key'), key('qwen', 'Qwen 3', { kind: 'local' }), key('gpt', 'GPT key', { form: 'responses' }), key('old', 'Old key', { on: false }), key('glm', 'GLM'), key('kimi', 'Kimi')]
 const hubOn = (callers: HubCaller[] = [], accounts: HubAccount[] = [], more: Partial<Hub> = {}): Hub => ({ id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers, accounts, ...more })
 
+const NOTHING: Partial<Calls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signIn: async () => null, usage: async () => null }
 const calling = (stubs: Partial<Calls>) => () => {
   const before = { ...hubCalls }
   Object.assign(hubCalls, stubs)
@@ -57,9 +57,9 @@ const calling = (stubs: Partial<Calls>) => () => {
 }
 type Shows = { path?: string; hubs?: Hub[]; calls?: Partial<Calls> }
 const CHOOSE = '/router/hub'
-const ON_DESKTOP = '/router/hub?computer=desktop'
+const ON_DESKTOP = '/router/hub/desktop'
 const shows = (computers: Computer[], { path = CHOOSE, hubs = [], calls = {} }: Shows = {}) =>
-  page(path, { setup: () => update({ computers, hubs, hubUses: [], agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ open: async () => true, ...calls }) })
+  page(path, { setup: () => update({ computers, hubs, hubUses: [], agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...NOTHING, ...calls }) })
 const table = (computers: Computer[], hub: Hub, calls: Partial<Calls> = {}) => shows(computers, { path: ON_DESKTOP, hubs: [hub], calls })
 
 const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
@@ -80,7 +80,7 @@ export const Choose: Story = {
     await expect(c.getByRole('radio', { name: /Studio/ })).toBeChecked()
     await userEvent.click(c.getByRole('button', { name: 'Make Studio the hub' }))
     await heading(canvasElement, 'Turn on the hub on Studio')
-    await expect(getRoute().query).toEqual({ computer: 'studio' })
+    await expect(getRoute().path).toBe('/router/hub/studio')
     await userEvent.click(c.getByRole('button', { name: 'Back' }))
     await heading(canvasElement, LEAD.title)
   },
@@ -137,7 +137,6 @@ export const SignIn: Story = {
 }
 export const SignInView: Story = { ...shows(FOUR, { path: ON_DESKTOP }), name: 'Turning the hub on' }
 export const SignInDark: Story = { ...shows(FOUR, { path: ON_DESKTOP }), globals: { theme: 'dark' } }
-export const SignInHubOff: Story = { ...shows(FOUR, { path: ON_DESKTOP, hubs: [hubOn([], [], { on: false })] }), name: 'A hub that is off is turned on again here' }
 export const SignInLongName: Story = shows(LONG, { path: ON_DESKTOP })
 export const SignInPhone: Story = inFrame('pages-router-hub-setup--sign-in-view', 390, 'Turning the hub on, on a phone')
 
@@ -159,6 +158,8 @@ export const FirstDay: Story = {
     await expect(c.queryByText(/can use .* now/)).toBeNull()
     put(() => ({ accounts: ONE_KEY }))
     await expect(await c.findByText('Laptop and Studio can use DeepSeek now.')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Open the hub' }))
+    await expect(await c.findByRole('heading', { name: 'Going through the hub' })).toBeVisible()
   },
 }
 export const KeepsFocus: Story = {
@@ -234,8 +235,8 @@ export const CantCheck: Story = {
   },
 }
 export const HasOne: Story = {
-  ...shows(FOUR, { hubs: [hubOn()], calls: { usage: async () => null } }),
-  name: 'With a hub the address leads to its page',
+  ...shows(FOUR, { hubs: [hubOn()] }),
+  name: 'With a hub the address leads to its screen',
   play: async () => { await waitFor(() => expect(getRoute().path).toBe('/router/hub/desktop')) },
 }
 
@@ -244,29 +245,16 @@ const WEEK: Record<string, OnTimes> = {
   studio: { since: ago(20_000), computer: [{ from: ago(20_000), to: ago(5400), ended: 'not_running' }, { from: ago(5000), to: null, ended: null }], hub: [] },
   laptop: { since: ago(20_000), computer: Array.from({ length: 13 }, (_, i) => ({ from: ago(1440 * (13 - i) + 60), to: i === 12 ? null : ago(1440 * (13 - i) - 480), ended: i === 12 ? null : 'asleep' as const })), hub: [] },
 }
+const byWeek: Calls['onTimes'] = async id => WEEK[id] ?? null
 const AMOUNTS: HeldAccount[] = [
-  { id: 'claude', kind: 'subscription', agent: 'claude', name: 'Claude', plan: 'max', source: null, state: 'ready', windows: [{ name: 'Week', leftPercent: 62, resetsAt: ago(-3000), reportedAt: ago(20) }] },
-  { id: 'chatgpt', kind: 'subscription', agent: 'codex', name: 'ChatGPT', plan: 'pro', source: null, state: 'limit', windows: [{ name: 'Five hours', leftPercent: 0, resetsAt: ago(-120), reportedAt: ago(5) }] },
-  { id: 'deepseek', kind: 'key', agent: 'claude', name: 'DeepSeek', source: null, state: 'ready', windows: [] }, { id: 'ended', kind: 'subscription', agent: 'claude', name: 'Old Claude', plan: 'pro', source: null, state: 'ended', windows: [] },
-  { id: 'low', kind: 'subscription', agent: 'codex', name: 'Second ChatGPT', plan: 'plus', source: null, state: 'ready', windows: [{ name: 'Week', leftPercent: 9, resetsAt: ago(-900), reportedAt: ago(90) }] },
+  { id: 'claude', kind: 'subscription', agent: 'claude', name: 'Claude', plan: 'max', who: null, alsoOn: [], renews: 'sign_in', source: 'claude', state: 'ready', windows: [{ name: 'Week', leftPercent: 62, resetsAt: ago(-3000), reportedAt: ago(20) }] },
+  { id: 'chatgpt', kind: 'subscription', agent: 'codex', name: 'ChatGPT', plan: 'pro', who: null, alsoOn: [], renews: 'sign_in', source: 'chatgpt', state: 'limit', windows: [{ name: 'Five hours', leftPercent: 0, resetsAt: ago(-120), reportedAt: ago(5) }] },
+  { id: 'deepseek', kind: 'key', agent: 'claude', name: 'DeepSeek', who: null, plan: null, alsoOn: [], renews: 'sign_in', source: null, state: 'ready', windows: [] }, { id: 'ended', kind: 'subscription', agent: 'claude', name: 'Old Claude', who: null, plan: 'pro', alsoOn: [], renews: 'sign_in', source: 'ended', state: 'ended', windows: [] },
+  { id: 'low', kind: 'subscription', agent: 'codex', name: 'Second ChatGPT', plan: 'plus', who: null, alsoOn: [], renews: 'sign_in', source: 'low', state: 'ready', windows: [{ name: 'Week', leftPercent: 9, resetsAt: ago(-900), reportedAt: ago(90) }] },
 ]
 
-function WithWeeks() {
-  const [ref, room] = useRoom()
-  const choices = choicesOf([LAPTOP, STUDIO, DESKTOP, TRAVEL], WEEK, {}, new Date())
-  return (
-    <main ref={ref} className="hubt" style={{ height: '100dvh' }}>
-      {room && (
-        <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>
-          <div className="hubt-intro" data-wide><h1>{LEAD.title}</h1><p>{LEAD.text}</p></div>
-          <HubChoose choices={choices} room={room} onMake={() => {}} />
-        </div>
-      )}
-    </main>
-  )
-}
 export const ChooseWithWeeks: Story = {
-  render: () => <WithWeeks />, beforeEach: atClock(STORY_NOW),
+  ...shows([LAPTOP, STUDIO, DESKTOP, TRAVEL], { calls: { onTimes: byWeek } }),
   name: 'Choosing by the last week',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -274,7 +262,7 @@ export const ChooseWithWeeks: Story = {
     await expect(c.getByText('Desktop was on for the whole week, so the others can count on it.')).toBeVisible()
   },
 }
-export const ChooseWithWeeksDark: Story = { render: () => <WithWeeks />, beforeEach: atClock(STORY_NOW), globals: { theme: 'dark' } }
+export const ChooseWithWeeksDark: Story = { ...shows([LAPTOP, STUDIO, DESKTOP, TRAVEL], { calls: { onTimes: byWeek } }), globals: { theme: 'dark' } }
 
 function WithAmounts() {
   const [ref, room] = useRoom()
@@ -283,7 +271,7 @@ function WithAmounts() {
   const small = !!room && tableLayout({ room, hub: 'tower', joined: 2, waiting: 1, tiles: 6, news: false, reasons: false }).small
   return (
     <main ref={ref} className="hubt" style={{ height: '100dvh' }}>
-      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, addTo: '/router/hub/desktop' }} /></div>}
+      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} /></div>}
     </main>
   )
 }
