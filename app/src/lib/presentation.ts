@@ -37,6 +37,7 @@ const vi: Record<string, string> = {
   'No notification selected': 'Chưa chọn thông báo', 'Snooze…': 'Tạm ẩn…', 'Remove snooze': 'Bỏ tạm ẩn',
   Order: 'Sắp xếp', 'Newest first': 'Mới nhất trước', 'Oldest first': 'Cũ nhất trước', Show: 'Hiển thị',
   'Read notifications': 'Thông báo đã đọc', 'Snoozed with the rest': 'Bao gồm mục tạm ẩn', Notifications: 'Thông báo',
+  Notification: 'Thông báo',
   'New notifications show up here': 'Thông báo mới sẽ xuất hiện ở đây', 'Mark as done': 'Đánh dấu đã xong',
   Subscribe: 'Theo dõi', Unsubscribe: 'Bỏ theo dõi', Snooze: 'Tạm ẩn', Expand: 'Mở rộng', Collapse: 'Thu gọn',
   'Later today': 'Hôm nay', Tomorrow: 'Ngày mai', 'Next week': 'Tuần sau',

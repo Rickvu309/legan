@@ -384,3 +384,97 @@ const headAt = (id: string, what: string): Story => ({
 
 export const PlaceHead: Story = headAt('long-place', 'a document')
 export const PlaceDeckHead: Story = headAt('long-place-deck', 'a deck')
+
+const GROWTH = 'Doanh thu tháng 1 tăng 4,5 %'
+const rows = (name: string) => Array.from({ length: 24 }, (_, i) => para(name + i, `Cửa hàng ${i + 1} gửi số liệu bán hàng trước thứ sáu.`))
+const growthIn = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('.ws-editor [data-block]')].find(el => el.textContent.startsWith(GROWTH))
+
+export const LongerThanScreen: Story = {
+  ...onPage(() => add({ title: 'Kế hoạch tháng 1', body: [...rows('before'), para('growth', GROWTH + ', chủ yếu nhờ cửa hàng mới ở Quận 3.'), ...rows('after')] })),
+  name: 'A document longer than the screen',
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(growthIn(canvasElement)).toBeTruthy())
+  },
+}
+
+const askAtTopEdge = (width: number, height: number): Story => ({
+  ...inWindow('longer-than-screen', width, height, `Ask Legan at the top edge at ${width} by ${height}`),
+  name: `Ask Legan moves below a sentence that is scrolled to the top edge in a ${width} by ${height} window`,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-document-worst-case--longer-than-screen', growthIn)
+    await doc.fonts.ready
+    const sentence = growthIn(doc)!
+    let scroller = sentence.parentElement!
+    while (!/auto|scroll/.test(win.getComputedStyle(scroller).overflowY) || scroller.scrollHeight <= scroller.clientHeight) scroller = scroller.parentElement!
+    const range = doc.createRange()
+    range.setStart(sentence.firstChild!, 0)
+    range.setEnd(sentence.firstChild!, GROWTH.length)
+    const words = () => range.getBoundingClientRect()
+    const edge = () => scroller.getBoundingClientRect().top
+    const scrollTo = async (gap: number) => {
+      const ended = new Promise(done => scroller.addEventListener('scrollend', done, { once: true }))
+      scroller.scrollBy({ top: words().top - edge() - gap, behavior: 'instant' })
+      await ended
+      await expect(Math.abs(words().top - edge() - gap), `the sentence is ${gap}px under the top edge`).toBeLessThanOrEqual(1)
+    }
+    await scrollTo(200)
+    const selection = win.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const ask = () => {
+      const button = doc.querySelector('.ed-ask button')
+      expect(button, 'Ask Legan is shown').not.toBeNull()
+      return button!.getBoundingClientRect()
+    }
+    await waitFor(() => expect(ask().bottom, 'the button is above the sentence').toBeLessThanOrEqual(words().top))
+    await scrollTo(4)
+    await waitFor(() => expect(ask().top, 'the button is below the sentence').toBeGreaterThanOrEqual(words().bottom))
+    await expect(selection.toString()).toBe(GROWTH)
+  },
+})
+
+export const AskAtTopEdgeOnPhone: Story = askAtTopEdge(390, 664)
+export const AskAtTopEdgeWide: Story = askAtTopEdge(1280, 800)
+
+const LONG_CHART = 'pages--deck-chart-data-long-labels'
+const EIGHT_ROWS = 'pages--deck-table-fits-8'
+
+const deckIn = (id: string, width: number, height: number, title: string) => ({
+  render: () => <iframe title={title} src={`iframe.html?id=${id}&viewMode=story`} style={{ display: 'block', width, height, border: 0 }} />,
+})
+
+const notesReachable = (id: string, data: string, width: number, height: number): Story => ({
+  ...deckIn(id, width, height, `Speaker notes under ${data} at ${width} by ${height}`),
+  name: `Speaker notes under ${data} can be reached with a finger in a ${width} by ${height} window`,
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, id, found => !!found.querySelector('.dk-data'))
+    await doc.fonts.ready
+    const notes = doc.querySelector('.dk-notes')!
+    const ancestors = (function* () { for (let at = notes.parentElement; at; at = at.parentElement) yield at })()
+    const box = [...ancestors].find(at => at.scrollHeight > at.clientHeight + 1 && win.getComputedStyle(at).overflowY !== 'visible')
+    if (box && /auto|scroll/.test(win.getComputedStyle(box).overflowY)) box.scrollTop = box.scrollHeight
+    await waitFor(() => {
+      const cut = Math.round(notes.getBoundingClientRect().bottom - doc.querySelector('.dk-doc-body')!.getBoundingClientRect().bottom)
+      const holding = ['.dk-canvas-wrap', '.dk-data'].filter(part => win.getComputedStyle(doc.querySelector(part)!).overscrollBehaviorY === 'contain')
+      const faults = [...(cut > 1 ? [`${cut}px of the speaker notes stay below the screen`] : []), ...holding.map(part => `${part} keeps the scroll of a finger to itself`)]
+      expect(faults.join(', '), 'what stops the finger').toBe('')
+    })
+  },
+})
+
+export const NotesUnderChartOnPhone: Story = notesReachable(LONG_CHART, 'chart data', 390, 664)
+export const NotesUnderChartSideways: Story = notesReachable(LONG_CHART, 'chart data', 844, 390)
+export const NotesUnderTableOnPhone: Story = notesReachable(EIGHT_ROWS, 'a table', 390, 664)
+
+export const NotesUnderChartWide: Story = {
+  ...deckIn(LONG_CHART, 1440, 900, 'Speaker notes under chart data on a wide screen'),
+  name: 'A slide, its chart data and the speaker notes fill a wide screen without scrolling',
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, LONG_CHART, found => !!found.querySelector('.dk-data'))
+    await doc.fonts.ready
+    const stage = doc.querySelector('.dk-stage')!
+    await waitFor(() => expect(stage.scrollHeight, 'nothing is left to scroll to').toBeLessThanOrEqual(stage.clientHeight + 1))
+    const end = doc.querySelector('.dk-doc-body')!.getBoundingClientRect().bottom
+    await expect(Math.abs(doc.querySelector('.dk-notes')!.getBoundingClientRect().bottom - end), 'the notes end at the bottom of the page').toBeLessThanOrEqual(1)
+  },
+}

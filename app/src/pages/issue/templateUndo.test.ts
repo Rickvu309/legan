@@ -57,7 +57,8 @@ const real = (path: string) => new URL(path, form).href
 const standIns = new Map([
   ['react', 'export const { useState, useRef, useMemo, effect: useEffect, effect: useLayoutEffect } = globalThis.newIssue'],
   ['../../design-system/index.ts', `export const { notify: toast, open: openDialog } = globalThis.newIssue, confirmDialog = async ({ onConfirm }) => onConfirm(), LABEL_COLORS = [], STATUSES = [], PRIORITIES = [], useCut = () => []
-    ${['Button', 'Inline', 'Tabs', 'Input', 'Textarea', 'Dialog', 'Field', 'Menu', 'Tooltip', 'Text', 'Icon', 'Avatar', 'LeganLogo', 'StatusIcon', 'PriorityIcon', 'IconButton', 'SplitButton'].map(name => `export const ${name} = '${name}'`).join('\n')}`],
+    ${['Button', 'Inline', 'Tabs', 'Input', 'Textarea', 'Dialog', 'Field', 'Menu', 'Tooltip', 'Text', 'Icon', 'Avatar', 'LeganLogo', 'StatusIcon', 'PriorityIcon', 'IconButton', 'SplitButton'].map(name => `export const ${name} = '${name}'`).join('\n')}
+    export { sendsMessage, typesByTouch } from '${real('../../design-system/hooks/sendKey.ts')}'`],
   ['../../lib/store.ts', `export * from '${real('../../lib/store.ts')}'\nimport { getState } from '${real('../../lib/store.ts')}'\nexport const useStore = select => select(getState())`],
   ['../../lib/uploads/keptUploads.ts', 'export const useKeptUploads = () => ({ files: [], ready: [], uploading: false, moveTo() {}, clear() {} })'],
   ['./OfficeInputs.tsx', 'export const FileChip = "FileChip", OfficeInputs = "OfficeInputs", toolItems = () => [], useOffice = (draft, keep) => ({ keep, tool: null, uploads: { ready: [], uploading: false }, check: () => true })'],

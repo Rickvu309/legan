@@ -225,6 +225,39 @@ export const EmptySearch: Story = {
   },
 }
 
+export const NoIssuesYet: Story = {
+  name: 'Open issue in an empty workspace says that there is none yet',
+  parameters: { controls: { disable: true } },
+  render: ({ onSelect, ...args }) => (
+    <CommandMenu {...args} items={[
+      { id: 'new-issue', group: 'Issues', label: 'Create new issue…', icon: 'plus', onSelect: () => onSelect('new-issue') },
+      { id: 'open-issue', group: 'Issues', label: 'Open issue…', icon: 'issues', placeholder: 'Search issues…', empty: 'No issues yet', children: [] },
+    ]} />
+  ),
+  play: async ({ canvasElement, args }) => {
+    const canvas = within(canvasElement)
+    const input = canvas.getByRole('combobox')
+    const status = canvas.getByRole('status')
+    await expect(status, 'the status is there before it has words').toBeEmptyDOMElement()
+    await expect(input).toHaveAttribute('aria-expanded', 'true')
+    await expect(input).toHaveAttribute('aria-controls', canvas.getByRole('listbox').id)
+    await userEvent.click(input)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await expect(status).toHaveTextContent('No issues yet')
+    await expect(canvas.getByRole('status'), 'the words came into the same status').toBe(status)
+    await expect(canvas.queryByRole('listbox'), 'an empty list is not drawn').toBeNull()
+    await expect(input).toHaveAttribute('aria-expanded', 'false')
+    await expect(input).not.toHaveAttribute('aria-controls')
+    await userEvent.keyboard('{Backspace}')
+    await expect(status).toBeEmptyDOMElement()
+    await expect(canvas.getAllByRole('option')).toHaveLength(2)
+    await expect(input).toHaveAttribute('aria-controls', canvas.getByRole('listbox').id)
+    await userEvent.keyboard('{ArrowDown}{Enter}')
+    await expect(status).toHaveTextContent('No issues yet')
+    await expect(args.onClose).not.toHaveBeenCalled()
+  },
+}
+
 export const SearchWithoutAccents: Story = {
   name: 'Search without accents',
   parameters: { controls: { disable: true }, docs: { description: { story: 'The search ignores accents and reads đ as d. The highlight starts on the first row that holds the letters as typed, else on the first row found.' } } },

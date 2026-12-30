@@ -78,13 +78,13 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
     }
     out.push(
       { id: 'new-issue', group: 'Issues', label: 'Create new issue…', icon: 'plus', shortcut: 'C', onSelect: () => actions.newIssue?.() },
-      { id: 'open-issue', group: 'Issues', label: 'Open issue…', icon: 'issues', placeholder: 'Search issues…',
+      { id: 'open-issue', group: 'Issues', label: 'Open issue…', icon: 'issues', placeholder: 'Search issues…', empty: 'No issues yet',
         children: issues.map(i => ({ id: i.id, label: `${i.id}  ${i.title}`, keywords: [i.description ?? ''], iconNode: <StatusIcon status={i.status} />, onSelect: () => navigate('/issue/' + i.id) })) },
       { id: 'new-project', group: 'Projects', label: 'Create new project…', icon: 'project', shortcut: 'N then P', onSelect: () => actions.newProject?.() },
-      { id: 'open-project', group: 'Projects', label: 'Open project…', icon: 'projects', placeholder: 'Search projects…',
+      { id: 'open-project', group: 'Projects', label: 'Open project…', icon: 'projects', placeholder: 'Search projects…', empty: 'No projects yet',
         children: projects.map(p => ({ id: p.id, label: p.name, icon: 'project', onSelect: () => navigate('/project/' + p.id) })) },
       { id: 'new-doc', group: 'Documents', label: 'Create new document…', icon: 'file', shortcut: 'N then D', onSelect: () => actions.newDocument?.() },
-      { id: 'open-doc', group: 'Documents', label: 'Open document…', icon: 'docRow', placeholder: 'Search documents…',
+      { id: 'open-doc', group: 'Documents', label: 'Open document…', icon: 'docRow', placeholder: 'Search documents…', empty: 'No documents yet',
         children: documents.filter(d => documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
       { id: 'ask', group: 'Legan', label: issue ? `Ask Legan about ${issue.id}` : 'Ask Legan…', iconNode: <LeganLogo size={14} />, shortcut: issue && ASKS_ABOUT_ISSUE.test(getRoute().path) ? 'Mod J' : undefined, onSelect: () => actions.askLegan?.(undefined, issue ? { issue: issue.id } : undefined) },
       { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: openNewChat },

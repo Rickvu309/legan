@@ -130,11 +130,15 @@ export function ago(iso: string | null | undefined, now: number = Date.now()): s
   return days < 365 ? Math.floor(days / 30) + 'mo ago' : Math.floor(days / 365) + 'y ago'
 }
 
-export function nextPick(before: readonly string[], ids: readonly string[], picked: string | null | undefined): string | null | undefined {
-  if (!picked || ids.includes(picked)) return picked
-  const at = before.indexOf(picked)
-  if (at < 0) return null
-  return before.slice(at + 1).find(id => ids.includes(id)) ?? before.slice(0, at).reverse().find(id => ids.includes(id)) ?? null
+export function nextPick(before: readonly string[], ids: readonly string[], picked: string | null | undefined, step = 0): string | null | undefined {
+  const end = step ? ids.at(step > 0 ? 0 : -1) ?? null : null
+  if (!picked) return step ? end : picked
+  const now = ids.indexOf(picked)
+  if (now >= 0) return ids[Math.min(ids.length - 1, Math.max(0, now + step))]
+  const order = step < 0 ? before.toReversed() : before
+  const at = order.indexOf(picked)
+  if (at < 0) return end
+  return order.slice(at + 1).find(id => ids.includes(id)) ?? order.slice(0, at).reverse().find(id => ids.includes(id)) ?? end
 }
 
 const COMMAND = /^\/new(@\w+)?\s*/i
