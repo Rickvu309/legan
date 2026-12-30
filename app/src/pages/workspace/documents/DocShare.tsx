@@ -23,6 +23,8 @@ type DialogProps = { id: string; onClose: () => void }
 const short = (role: string) => role === 'Can view' ? 'View' : role === 'Can edit' ? 'Edit' : role
 
 function ShareBody({ id }: BodyProps) {
+  const live = useStore(s => s.workspaceInvites !== undefined)
+  const sharing = useStore(s => available('sharing', s))
   const doc = useStore(s => s.documents.find(d => d.id === id))
   const people = useStore(s => s.people)
   const me = useStore(s => s.session.me)
@@ -32,11 +34,14 @@ function ShareBody({ id }: BodyProps) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
   if (!doc) return null
+  const role = documentRole(doc, me)
+  const own = !live || role === 'Owner'
+  const shareable = sharing && (own || role === 'Can edit')
   const access = accessOf(doc, me)
   const has = (p: Person) => access.some(a => a.person === p.id)
-  const query = q.trim().toLowerCase()
+  const query = shareable ? q.trim().toLowerCase() : ''
   const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
-  const asEmail = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
+  const asEmail = !live && /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
   const options: Option[] = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
   const add = (o: Option | undefined) => {
     if (!o) return
@@ -56,7 +61,6 @@ function ShareBody({ id }: BodyProps) {
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
   const place = documentPlace(doc, { projects, teams, workspace })
-  const shareable = available('sharing')
   return (
     <>
       {shareable && <div className="ws-sp-add">
@@ -80,7 +84,7 @@ function ShareBody({ id }: BodyProps) {
               {o.person && <small>{o.person.email}</small>}
             </div>
           ))}
-          {!options.length && <div className="ws-sp-none">No one found. Type an email to invite.</div>}
+          {!options.length && <div className="ws-sp-none">No one found.{!live && ' Type an email to invite.'}</div>}
         </div>
       ) : (
         <>
@@ -92,13 +96,13 @@ function ShareBody({ id }: BodyProps) {
               <div className="ws-sp-row" key={a.person || a.email}>
                 <Avatar person={person || { name, initials: a.email?.[0]!.toUpperCase() || '?' }} size={16} />
                 <span className="wx-n">{name}</span>
-                {a.role === 'Owner' ? <span className="ws-sp-role wx-static">Owner</span>
+                {a.role === 'Owner' || !own ? <span className="ws-sp-role wx-static">{short(a.role)}</span>
                   : <PickButton className="ws-sp-role" items={roleItems(a)} width={176} align="end" label={`Access for ${name}`}>{short(a.role)}<Icon name="chevronDown" /></PickButton>}
               </div>
             )
           })}
-          {shareable && <div className="ws-sp-h">General access</div>}
-          {shareable && <div className="ws-sp-row">
+          {sharing && own && <div className="ws-sp-h">General access</div>}
+          {sharing && own && <div className="ws-sp-row">
             <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} />
             <span className="wx-n">Anyone in {everyone}</span>
             <PickButton className="ws-sp-role" width={176} align="end" label={`Access for anyone in ${everyone}`} items={[

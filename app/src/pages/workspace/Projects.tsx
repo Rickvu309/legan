@@ -52,6 +52,7 @@ type NewProjectProps = { close: () => void; teamId?: string | undefined; initiat
 function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
   const people = useDisplayPeople()
   const teams = useStore(s => s.teams).filter(availableTeam)
+  const sharing = useStore(s => available('sharing', s))
   const documents = useStore(s => s.documents)
   const labels = useStore(s => s.labels)
   const initiatives = useStore(s => s.initiatives)
@@ -122,7 +123,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
             items={[{ id: 'nolead', label: 'No lead', icon: 'person', checked: !f.lead, onSelect: () => set({ lead: null }) }, ...personItems(people, f.lead, id => set({ lead: id, members: [...new Set([id, ...f.members])] }))]}>
             {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}
           </PickButton>
-          {available('sharing') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
+          {sharing && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
             text={members.length > 1 ? `${members.length} members` : people.find(p => p.id === members[0])?.name || 'Members'}
             items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: toggle(f.members, p.id) }) }))}>
             {members.length ? <AvatarStack ids={members.slice(0, 3)} size={14} /> : <Icon name="members" />}
@@ -267,7 +268,8 @@ export function Projects({ team }: ProjectsProps) {
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
   const [focusId, setFocusId] = useState<string | null>(null)
   const filterBtn = useRef<HTMLButtonElement>(null), displayBtn = useRef<HTMLButtonElement>(null), lastClick = useRef({ x: 0, y: 0 }), hoverId = useRef<string | null | undefined>(null)
-  const ctx = { people, teams, labels, initiatives }
+  const sharing = useStore(s => available('sharing', s))
+  const ctx = { people, teams, labels, initiatives, sharing }
   const [wrapRef, width] = useWidth()
   const compact = width > 0 && width < 900
   const teamsById = useMemo(() => new Map(teams.map(t => [t.id, t])), [teams])
@@ -504,7 +506,8 @@ export function ProjectTable({ projects }: ProjectTableProps) {
   const history = useProjectHistory()
   const [dateFor, setDateFor] = useState<DateFor | null>(null)
   const lastClick = useRef({ x: 0, y: 0 })
-  const ctx = { people, teams, labels, initiatives }
+  const sharing = useStore(s => available('sharing', s))
+  const ctx = { people, teams, labels, initiatives, sharing }
   const [wrapRef, width] = useWidth()
   const narrow = width > 0 && width < 640
   const rowMenu = (p: Row): MenuItem[] => projectRowMenu(p, ctx, {

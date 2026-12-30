@@ -149,6 +149,8 @@ function NewTeam({ close }: { close: () => void }) {
   const [key, setKey] = useState('')
   const [keyTouched, setKeyTouched] = useState(false)
   const [desc, setDesc] = useState('')
+  const privacy = useStore(s => available('privateTeams', s))
+  const sharing = useStore(s => available('sharing', s))
   const [access, setAccess] = useState<TeamAccess>('open')
   const [leadId, setLeadId] = useState(me.id)
   const [errors, setErrors] = useState<TeamErrors>({})
@@ -187,7 +189,7 @@ function NewTeam({ close }: { close: () => void }) {
       <Field label="Description">
         <Input id="team-desc" value={desc} onChange={e => setDesc(e.target.value)} />
       </Field>
-      {available('privateTeams') && <div role="group" aria-label="Visibility">
+      {privacy && <div role="group" aria-label="Visibility">
         <Text size="xs" tone="heading">Visibility</Text>
         {([['open', 'members', 'Workspace'], ['invite', 'shield', 'Private']] satisfies AccessChoice[]).map(([k, icon, label]) => (
           <button type="button" key={k} onClick={() => setAccess(k)} aria-pressed={access === k} className="org-access">
@@ -195,8 +197,9 @@ function NewTeam({ close }: { close: () => void }) {
             {access === k && <Icon name="checkSel" style={{ marginLeft: 'auto' }} />}
           </button>
         ))}
+        {access === 'invite' && <Text size="xs" tone="muted">Projects without a team stay open to everyone in the workspace.</Text>}
       </div>}
-      {available('sharing') && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
+      {sharing && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
         <Select variant="field" style={{ width: 240 }} width={240} value={leadId} onChange={setLeadId}
           options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
       </Field>}

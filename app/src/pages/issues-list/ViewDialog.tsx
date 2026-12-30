@@ -33,6 +33,8 @@ function Labeled({ label, children }: { label: string; children: ReactNode }) {
 }
 
 function ViewDialog({ close, kind: opened, choose, team, filters: initial, prefs, tab, base }: ViewDialogProps) {
+  const live = useStore(s => s.workspaceInvites !== undefined)
+  const sharing = useStore(s => available('sharing', s))
   const me = useStore(s => s.session.me)
   const issues = useStore(s => s.issues)
   const teams = useStore(s => s.teams)
@@ -85,8 +87,8 @@ function ViewDialog({ close, kind: opened, choose, team, filters: initial, prefs
             onToggleOperator={issueView ? (field, op) => setFilters(cur => cur.map(f => f.field === field ? { ...f, not: op === 'is not' } : f)) : undefined} />
         </div>
       </Labeled>
-      {available('sharing') && <Field label="Shared with">
-        <Select variant="field" style={{ width: 200 }} options={['Only me', ...teams.filter(t => t.joined).map(t => t.name), 'Workspace']} value={shared} onChange={setShared} />
+      {sharing && <Field label="Shared with">
+        <Select variant="field" style={{ width: 200 }} options={['Only me', ...teams.filter(t => t.joined && t.members).map(t => ({ value: live ? t.id : t.name, label: t.name })), 'Workspace']} value={shared} onChange={setShared} />
       </Field>}
     </FormDialog>
   )
