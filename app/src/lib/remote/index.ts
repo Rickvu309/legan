@@ -258,7 +258,7 @@ export async function startRemote({
     if (!res) return { state: 'unavailable', status: 0 }
   }
   if (res.status === 401) {
-    await leavePart().then(m => m.sweepDrafts(storage, null, locks as LockManager | null, indexedDB)).catch(() => {})
+    await clear(m => m.sweepDrafts(storage, null, locks as LockManager | null, null))
     leave(loginAddress(here()))
     return { state: 'signed-out' }
   }

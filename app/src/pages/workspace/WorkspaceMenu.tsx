@@ -173,7 +173,7 @@ function CreateDialog({ close }: { close: () => void }) {
   }
   return (
     <WsDialog title="Create workspace" onClose={() => { if (!busy) close() }} width={460}>
-      <form onSubmit={e => { e.preventDefault(); void submit() }}>
+      <form onKeyDown={e => { if (e.key === 'Enter' && e.repeat) e.preventDefault() }} onSubmit={e => { e.preventDefault(); void submit() }}>
         <Stack padding={6} gap={3}>
           <Field label="Workspace name" error={nameError}>
             <Input autoFocus autoComplete="organization" maxLength={64} readOnly={busy} value={name} onChange={e => { setName(e.target.value); setNameError(''); setSlugError('') }} />

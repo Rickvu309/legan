@@ -613,6 +613,17 @@ test('from the first request on, the page tells the server which agents it knows
 
 const COPY = { seq: 7, records: [], numbers: {} }
 
+test('an expired session at startup clears the workspace copy and keeps unsent text', async () => {
+  fresh()
+  const server = backend({ session: 401 })
+  const storage = memoryStorage(TEXT)
+  const rows = new Map<string, unknown>([['acct_1', COPY], ['\u0000last', { seq: COPY.seq }]])
+  const result = await startRemote({ fetch: server.fetch, EventSource: server.EventSource, leave: () => {}, storage, indexedDB: memoryDatabase(rows) })
+  assert.equal(result.state, 'signed-out')
+  assert.equal(rows.size, 0)
+  assert.deepEqual(mineIn(storage), { work: 'typed' })
+})
+
 async function opensWith(kept: object, rows: Stored = new Map<string, unknown>([['\u0000last', { seq: 7, ...kept }], ['acct_1', { ...COPY, ...kept }]]), { fails = 0, seq = 7, closed = [], meanwhile }: { fails?: number; seq?: number; closed?: string[]; meanwhile?: () => void } = {}) {
   fresh()
   const server = backend()

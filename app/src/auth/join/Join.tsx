@@ -36,17 +36,24 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
   const [name, setName] = useState(inbox.name ?? '')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [focus, setFocus] = useState<'name' | 'heading' | 'decline'>(selected ? 'name' : 'heading')
   const [busy, setBusy] = useState<'join' | 'decline' | null>(null)
   const [send] = useState(() => decision(answer))
   const input = useRef<HTMLInputElement>(null)
+  const decline = useRef<HTMLButtonElement>(null)
   const heading = useRef<HTMLElement>(null)
-  useLayoutEffect(() => { (input.current ?? heading.current)?.focus() }, [selected?.id, error])
+  useLayoutEffect(() => {
+    if (busy) return
+    const targets = { name: input, heading, decline }
+    targets[focus].current?.focus()
+  }, [selected?.id, error, focus, busy])
   const choose = useCallback((item?: Invitation, message = '') => {
     select(item)
     setName(inbox.name ?? '')
     setError('')
     setNotice(message)
-  }, [inbox.name])
+    setFocus(item && !selected ? 'name' : 'heading')
+  }, [inbox.name, selected])
   const generation = useRef(0)
   useLayoutEffect(() => {
     if (!list) return
@@ -81,6 +88,7 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     if (!selected) return
     const pending = send(selected.id, accept, name)
     if (!pending) return
+    setFocus(accept ? 'name' : 'decline')
     if ('message' in pending) {
       setError(pending.message)
       input.current?.focus()
@@ -101,7 +109,6 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     if (result.status === 'invalid') return setError(result.message)
     if (result.status === 'failed' || result.status === 'busy') {
       setNotice(result.status === 'busy' ? 'This workspace is busy. Try again.' : 'Couldn’t answer. Try again.')
-      input.current?.focus()
       return
     }
     const next = (updated?.invitations ?? items).filter(item => item.id !== selected.id)
@@ -117,7 +124,7 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
     choose(replacement && next.length > 1 ? undefined : next[0], message)
   }
   const size = onCreate ? 'lg' : 'md'
-  return <Stack gap={4} fullWidth className="join-form">
+  return <Stack gap={4} fullWidth className="join-form" onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault() }}>
     {notice && <Text role="alert" tone="error">{notice}</Text>}
     <Stack gap={2}>
       <Text as="h1" variant="title" tone="heading" tabIndex={-1} ref={heading}>{selected ? <>Join <bdi>{selected.workspace}</bdi></> : items.length ? 'Invitations' : 'No invitations'}</Text>
@@ -130,7 +137,7 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
       </Field>
       <Button kind="primary" size={size} type="submit" disabled={!!busy} loading={busy === 'join'}
         onClick={event => { if (event.detail > 1) event.preventDefault() }}>{busy === 'join' ? 'Joining…' : 'Join'}</Button>
-      <Button size={size} disabled={!!busy} loading={busy === 'decline'}
+      <Button ref={decline} size={size} disabled={!!busy} loading={busy === 'decline'}
         onClick={event => { if (event.detail <= 1) void respond(false) }}>{busy === 'decline' ? 'Declining…' : 'Decline'}</Button>
       {items.length > 1 && <Button kind="ghost" disabled={!!busy} onClick={() => choose()}>All invitations</Button>}
     </Stack> : items.map(item => <Button key={item.id} className="join-choice" onClick={() => choose(item)}>

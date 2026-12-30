@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import type { AuthResult, SignInEnv, Step, StepProps } from './live.ts'
-import { expect, fn, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, fn, userEvent, waitFor, within } from 'storybook/test'
 import { AuthFlow } from './AuthFlow.tsx'
 import { Auth, resetAuth } from './Auth.tsx'
 import { Login } from './Login.tsx'
@@ -833,6 +833,48 @@ export const InvitationsLoading = signedIn('Loading invitations', undefined)
 export const InvitationsRetry = signedIn('Try loading invitations again', null)
 export const InvitationsOpen = signedIn('Open invitations', { name: 'Linh', invitations: [studio, library] })
 export const InvitationsJoin = signedIn('Join from Invitations', { name: 'Linh', invitations: [studio] })
+
+async function heldEnter(target: HTMLElement) {
+  await expect(target).toHaveFocus()
+  await expect(await fireEvent.keyDown(target, { key: 'Enter', repeat: true })).toBe(false)
+}
+
+export const InvitationKeyboard: Story = {
+  ...InvitationsOpen, name: 'Choose and decline invitations one at a time with Enter',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const studio = c.getByRole('button', { name: /Studio/ })
+    studio.focus()
+    await heldEnter(studio)
+    await userEvent.keyboard('{Enter}')
+    await heldEnter(await c.findByRole('textbox', { name: 'Your name' }))
+    await expect(reply).not.toHaveBeenCalled()
+    c.getByRole('button', { name: 'Decline' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await heldEnter(await c.findByRole('heading', { name: 'Join Library' }))
+    await userEvent.keyboard('{Enter}')
+    await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('studio', { accept: false })
+  },
+}
+
+export const InvitationDeclineRetry: Story = {
+  ...InvitationsJoin, name: 'Retry a decline with a fresh press of Enter',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const decline = c.getByRole('button', { name: 'Decline' })
+    decline.focus()
+    for (const status of ['failed', 'busy'] as const) {
+      reply.mockResolvedValueOnce({ status })
+      await userEvent.keyboard('{Enter}')
+      await waitFor(() => expect(c.getByRole('alert')).toHaveTextContent(status === 'busy' ? /workspace is busy/ : /Couldn’t answer/))
+      await heldEnter(decline)
+      await expect(reply).toHaveBeenLastCalledWith('studio', { accept: false })
+    }
+    await expect(reply).toHaveBeenCalledTimes(2)
+  },
+}
+
 export const InvitationsNotice: Story = {
   name: 'An invitation after sign-in',
   render: () => <OverlayHost><Button onClick={() => void invitationNotice({ invited: true }, { list: async () => openInvitations, answer: reply })}>Show invitation</Button></OverlayHost>,
@@ -894,24 +936,26 @@ export const LogInJoinEnded: Story = {
     await userEvent.click(await c.findByRole('button', { name: /Studio/ }))
     await userEvent.click(c.getByRole('button', { name: 'Join' }))
     await expect(await c.findByRole('alert')).toHaveTextContent('Ask for a new one.')
-    await expect(c.getByRole('heading', { name: 'Join Library' })).toBeVisible()
-    await expect(c.getByRole('textbox', { name: 'Your name' })).toHaveFocus()
+    await expect(c.getByRole('heading', { name: 'Join Library' })).toHaveFocus()
   },
 }
 export const InvitationReplaced: Story = {
   ...InvitationsJoin, name: 'Review a replacement invitation',
-  render: () => <Invitations email="linh@tranadvisory.example" answer={reply} inbox={openInvitations}
-    list={async () => ({ name: null, invitations: [{ ...studio, id: 'replacement', role: 'Admin' }] })}
+  render: () => <Invitations email="linh@tranadvisory.example" answer={reply} inbox={{ ...openInvitations, name: 'Linh' }}
+    list={async () => ({ name: 'Linh', invitations: [{ ...studio, id: 'replacement', role: 'Admin' }] })}
     onChangeEmail={noop} onRetry={noop} leave={go} />,
   play: async ({ canvasElement }) => {
     reply.mockResolvedValueOnce({ status: 'ended' })
     const c = within(canvasElement)
-    await userEvent.type(c.getByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
+    await heldEnter(c.getByRole('textbox', { name: 'Your name' }))
+    await userEvent.keyboard('{Enter}')
     await expect(await c.findByRole('alert')).toHaveTextContent('Review the new invitation')
     await expect(c.queryByText(/Ask for a new one/)).toBeNull()
     await expect(c.getByText(/invited you as an Admin/)).toBeVisible()
-    await expect(c.getByRole('textbox', { name: 'Your name' })).toHaveFocus()
+    await heldEnter(c.getByRole('heading', { name: 'Join Studio' }))
+    await userEvent.keyboard('{Enter}')
     await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('studio', { accept: true, name: 'Linh' })
   },
 }
 export const LogInDeclined: Story = {

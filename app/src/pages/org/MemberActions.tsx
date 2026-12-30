@@ -43,7 +43,7 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
   const [error, setError] = useState('')
   const lost = leavingBehind(person.id, teams, projects)
   const current = useStore(s => s.people.find(p => p.id === person.id))
-  const changed = !current || current.name !== person.name || current.role !== person.role || revisionOf(person) !== revision
+  const changed = !busy && (!current || current.name !== person.name || current.role !== person.role || revisionOf(person) !== revision)
   const allowed = !changed && memberAction(workspace.role, me, person.id) === (leave ? 'leave' : 'manage')
   const confirm = async () => {
     if (!allowed || busy) return
@@ -61,9 +61,9 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
       setBusy(false)
     }
   }
-  return <Dialog width={460} title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'} describedBy={description} onClose={close}
+  return <Dialog width={460} title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'} describedBy={description} onClose={() => { if (!busy) close() }}
     footer={<>
-      <Button kind="ghost" onClick={close}>Cancel</Button>
+      <Button kind="ghost" disabled={busy} onClick={close}>Cancel</Button>
       <Button kind="danger" disabled={busy || !allowed} onClick={confirm}>{leave ? 'Leave workspace' : 'Remove'}</Button>
     </>}>
     <div id={description} className="dialog-body member-departure">

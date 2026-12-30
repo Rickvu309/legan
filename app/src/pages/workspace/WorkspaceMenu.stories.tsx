@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, fireEvent, screen, userEvent, waitFor, within } from 'storybook/test'
 import { getState, update, type AppState } from '../../lib/store.ts'
 import { placesTag, productOf, readPlaces } from '../../lib/places/places.ts'
 import { actions } from '../../shell/actions.ts'
@@ -198,6 +198,8 @@ export const CreateWorkspace: Story = {
     await userEvent.type(dialog.getByRole('textbox', { name: 'Workspace name' }), 'Garden Club')
     const address = dialog.getByRole('textbox', { name: 'Workspace address' })
     await expect(address).toHaveValue('garden-club')
+    await userEvent.click(address)
+    await expect(await fireEvent.keyDown(address, { key: 'Enter', repeat: true })).toBe(false)
     await userEvent.clear(address)
     await userEvent.type(address, '-garden')
     await userEvent.click(dialog.getByRole('button', { name: 'Create workspace' }))

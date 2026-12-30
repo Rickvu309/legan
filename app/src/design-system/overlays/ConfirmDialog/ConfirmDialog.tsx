@@ -79,6 +79,7 @@ export function ConfirmDialog({
 
   function keydown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'Enter' || composing(event) || event.defaultPrevented) return
+    if (event.repeat) return event.preventDefault()
     const command = event.metaKey || event.ctrlKey
     if (!command && (event.target as Element).closest?.(SELF_ACTIVATING)) return
     event.preventDefault()

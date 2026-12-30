@@ -374,6 +374,35 @@ function departure(leave: boolean): Story {
 export const RemoveQuestion = departure(false)
 export const LeaveQuestion = departure(true)
 
+export const RemovalPending: Story = {
+  ...RemoveQuestion,
+  play: async context => {
+    await RemoveQuestion.play?.(context)
+    const screen = within(context.canvasElement.ownerDocument.body)
+    const question = screen.getByRole('dialog', { name: 'Remove Mai?' })
+    const dialog = within(question)
+    const members = api().members
+    const remove = members.remove
+    const reply = Promise.withResolvers<void>()
+    members.remove = async (...args) => {
+      await remove(...args)
+      await reply.promise
+    }
+    try {
+      await userEvent.click(dialog.getByRole('button', { name: 'Remove' }))
+      await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+      await expect(dialog.queryByRole('alert')).toBeNull()
+      await userEvent.keyboard('{Escape}')
+      await userEvent.click(dialog.getByRole('button', { name: 'Close' }))
+      await expect(question).toBeVisible()
+    } finally {
+      reply.resolve()
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Remove Mai?' })).toBeNull())
+    await waitFor(() => expect(screen.getByText('Member removed')).toBeVisible())
+  },
+}
+
 function studio(state: 'open' | 'private' | 'outside' | 'last') {
   return () => {
     if (state === 'open') setup()
