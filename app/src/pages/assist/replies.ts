@@ -51,7 +51,7 @@ const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kep
 export const MAY_HAVE_IT = 'Legan may already have this'
 export const STOPS_LATER = 'If so, it’s stopped as soon as it shows up.'
 
-export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: `${MAY_HAVE_IT}. ${STOPS_LATER}`, text: 'Only text can be sent here. Remove what you added, then send it again.' }
+export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem. Try again.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: `${MAY_HAVE_IT}. ${STOPS_LATER}`, text: 'Only text can be sent here. Remove what you added, then send it again.' }
 
 const REFUSED = { stopped: 'This work was stopped, so Legan didn’t start it again.', past: 'Legan is no longer waiting for this answer.' }
 
@@ -193,9 +193,15 @@ function dropQuote(id: string, quote: Quote | null | undefined): void {
   if (sameQuote(quote, extrasOf(replyDraftKey(id)).quote)) keepExtras(replyDraftKey(id), { quote: null })
 }
 
-const TEXT_ONLY: ReadonlySet<string> = new Set(['build_takes_no_files', 'build_takes_no_sources', 'chat_takes_no_files'])
+const TEXT_ONLY: ReadonlySet<string> = new Set(['build_takes_no_files', 'build_takes_no_sources', 'build_takes_no_quotes', 'chat_takes_no_files'])
 
-const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy'])
+const OTHER_CHOICE = [
+  'agent_unknown', 'agent_not_open', 'agent_not_chosen', 'agent_not_for_conversation', 'needs_claude', 'factory_needs_claude',
+  'source_unknown', 'not_your_source', 'hub_not_for_agent', 'machine_unknown', 'machine_revoked', 'machine_paused', 'computer_too_old',
+  'tool_unknown', 'template_gone', 'template_missing', 'chat_takes_no_tool', 'work_order_run',
+]
+
+const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, ...OTHER_CHOICE, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy'])
 
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
   const call = calls.get(requestId)

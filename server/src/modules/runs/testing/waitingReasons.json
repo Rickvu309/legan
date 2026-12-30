@@ -25,8 +25,8 @@
       "Legan on “Desk” is too old. It updates itself when it is idle, and the work begins."
     ],
     [
-      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins.",
-      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use a Mac or a Linux computer, and the work begins."
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Use the same account on a Mac or a Linux computer, and the work begins."
     ],
     [
       "Codex is signed out on “Desk”. Run ~/.legan/bin/legan account login codex there, and the work begins.",
@@ -117,6 +117,22 @@
       "“My gateway” isn’t on a computer that can do this work now. Add it there again, or send this to another account."
     ],
     [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send this again.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send this again."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then send."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send this again.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send this again."
+    ],
+    [
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send.",
+      "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then send."
+    ],
+    [
       "“My gateway” was removed from “Desk”. Add it there again, and the work begins.",
       "“My gateway” was removed from “Desk”. Add it there again, and the work begins."
     ],
@@ -162,8 +178,10 @@
     ]
   ],
   "builds": [
+    "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose a Mac or a Linux computer, then build again.",
     "You have more than one Codex account. Choose the one for this build on the work order, then build again.",
     "The Codex account this work was sent to isn’t on any of your computers now. Sign in to it and connect it in Settings, Computers, or choose another account, then build again.",
-    "“My gateway” isn’t on a computer that can do this work now. Choose another AI, then build again."
+    "“My gateway” isn’t on a computer that can do this work now. Choose another AI, then build again.",
+    "“Desk” runs Windows, and Legan can’t yet keep work inside its own folder there. Choose another AI on a Mac or a Linux computer, then build again."
   ]
 }

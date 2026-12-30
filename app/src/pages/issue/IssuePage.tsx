@@ -525,7 +525,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
       {menu?.kind === 'issue' && (
         <Menu anchor={menu.el} onClose={shut} width={237} items={[
           { id: 'due', label: 'Due date', icon: 'calendar', shortcut: '⇧ D', onSelect: () => openMenu('due') },
-          ...(brief ? [{ id: 'brief', label: 'Open brief', icon: 'agentPanel', onSelect: () => navigate('/document/' + brief.id) }] : []),
+          ...(brief ? [{ id: 'brief', label: 'Open brief', icon: 'detailsTop', onSelect: () => navigate('/document/' + brief.id) }] : []),
           { separator: true },
           { id: 'sub', label: 'Add sub-issue', icon: 'plus', onSelect: addSub },
           { id: 'dup', label: 'Make a copy…', icon: 'compose', onSelect: dupIssue },
