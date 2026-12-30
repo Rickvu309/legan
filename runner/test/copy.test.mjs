@@ -327,7 +327,7 @@ test('a file that a draft names is there, new or not found, by the commit and ne
 
 function changeDefault(b) {
   const tip = commit(b.folder, { 'README.md': 'Next\n' })
-  run(b.folder, 'push', '-q', b.bare, 'HEAD:refs/heads/next')
+  run(b.bare, 'fetch', '-q', b.folder, 'HEAD:refs/heads/next')
   run(b.bare, 'symbolic-ref', 'HEAD', 'refs/heads/next')
   return tip
 }

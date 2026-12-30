@@ -5,7 +5,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import { type MachineId, type Module } from '../../platform/index.ts'
@@ -14,8 +14,8 @@ import { identity, testSignIn } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle } from './index.ts'
 
-const RUNNER = new URL('../../../../runner/', import.meta.url).pathname
-const CLI = join(RUNNER, 'cli.mjs')
+const CLI = new URL('../../../../runner/cli.mjs', import.meta.url).pathname
+const RUNNER = dirname(CLI)
 
 function runner(env: Record<string, string>, args: string[], program = CLI) {
   const child = spawn(process.execPath, [program, ...args], { env: { PATH: process.env['PATH'] ?? '', ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
