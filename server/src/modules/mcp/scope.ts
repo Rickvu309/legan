@@ -61,16 +61,15 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
     const [readable, closed] = [await runs.openRuns(tx, grant, ids), await runs.closedRuns(workspace, ids, { tx })]
     const open = new Set<string>(ids.filter(id => readable.has(id) && !closed.has(id)))
     if (!isChosen) return open
-    for (const id of open) {
-      const given = await runs.givenTo(workspace, id as RunId, { tx })
-      const project = (await runs.get(workspace, id as RunId, { tx }))?.projectId
-      const work = await openWork(given, given, [])
-      const places = new Set([...work.projects].map(records.projectSource))
-      const isInside = (source: string) => work.issues.has(source) || work.documents.has(source) || places.has(source)
-      const sources = [...given, ...(project ? [records.projectSource(project)] : [])]
-      if (!sources.length || !sources.every(isInside)) open.delete(id)
-    }
-    return open
+    const behind = await runs.sourcesOf(tx, workspace, [...open])
+    const given = [...new Set([...behind.values()].flatMap(source => source.given))]
+    const work = await openWork(given, given, [])
+    const places = new Set([...work.projects].map(records.projectSource))
+    const isInside = (source: string) => work.issues.has(source) || work.documents.has(source) || places.has(source)
+    return new Set([...behind].flatMap(([id, { given: own, project }]) => {
+      const sources = [...own, ...(project ? [records.projectSource(project)] : [])]
+      return sources.length && sources.every(isInside) ? [id] : []
+    }))
   }
 
   return async <T>(items: readonly T[], named: (item: T) => Named): Promise<T[]> => {

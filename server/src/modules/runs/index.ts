@@ -140,6 +140,7 @@ export type RunsHandle = {
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[]): Promise<ReadonlySet<string>>
+  sourcesOf(tx: Tx, accountId: AccountId, runIds: readonly string[]): Promise<ReadonlyMap<string, { given: readonly string[]; project: string | null }>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
@@ -652,11 +653,12 @@ export const runs: Module<RunsHandle> = {
       wroteOutside: store.wroteOutside,
       cleanSessions: store.cleanSessions,
       givenTo: store.givenTo,
-      filesBehind: (tx, accountId, runId) => filesBehind(tx, accountId, runId),
+      filesBehind: async (tx, accountId, runId) => (await filesBehind(tx, accountId, [runId])).get(runId) ?? [],
       askedBy: (tx, accountId, runId) => runReader(tx, accountId, runId),
       issueOf: store.issueOf,
       closedRuns: store.closedRuns,
       openRuns: store.openRuns,
+      sourcesOf: store.sourcesOf,
       holdRunning: store.holdRunning,
       events: (accountId, runId, after = 0, wait) => store.eventPage(accountId, runId, after, wait),
       buildStarters: store.buildStarters,
