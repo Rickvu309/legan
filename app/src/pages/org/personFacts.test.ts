@@ -15,3 +15,7 @@ test('what isn’t stored isn’t said', () => {
   assert.deepEqual(personFacts({}, { joined: '' }, people), { joined: null, reportsTo: null })
   assert.deepEqual(personFacts({}, { reportsTo: 'gone' }, people), { joined: null, reportsTo: null })
 })
+
+test('a membership day is shown as a short calendar date', () => {
+  assert.equal(personFacts({ joined: '2026-01-02' }, undefined, people).joined, 'Jan 2, 2026')
+})
