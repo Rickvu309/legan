@@ -60,3 +60,8 @@ test('pasted html keeps headings, lists, checklists, quotes, code and tables', (
   assert.equal(blocks[5]!.text, 'a\n  b')
   assert.equal(textOf(parseInline('line<br>break')), 'line\nbreak')
 })
+
+test('pasted Markdown links keep balanced parentheses in the address', () => {
+  const href = 'https://example.org/wiki/Coffee_(drink)'
+  assert.deepEqual(inlineMarkdown('See [coffee](' + href + ').'), [{ text: 'See ' }, { text: 'coffee', href }, { text: '.' }])
+})
