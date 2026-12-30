@@ -38,6 +38,16 @@
   .s-sessions .setlist-head-actions { margin-top: var(--space-2); }
   .s-sessions .setlist-note > span { display: block; }
 }
+.s-agent-list { outline: none; }
+.s-agent-list .setlist-text { overflow-wrap: anywhere; }
+.s-agent-list .setlist-note > span { display: block; }
+.s-agent-list .setlist-note > .s-agent-facts { display: flex; flex-wrap: wrap; column-gap: var(--space-4); }
+.s-agent-facts > span { min-width: 0; }
+.s-agent-commands .setlist-text { flex: 1; }
+.s-agent-commands .setlist-note > * { margin-top: var(--space-1-5); }
+.s-agent-commands .setlist-note > span:last-child { display: block; }
+.s-agent-dialog .dialog-title { min-width: 0; overflow-wrap: anywhere; }
+.s-agent-problem { flex: 1 1 200px; margin-right: auto; }
 .s-strongval { font-size: var(--text-sm); font-weight: var(--weight-normal); color: var(--heading); overflow-wrap: anywhere; }
 .s-avatar-btn { display: flex; border-radius: 50%; box-shadow: 0 0 0 1px var(--hairline); cursor: default; }
 .s-avatar-face { display: flex; }
