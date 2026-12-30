@@ -1,7 +1,7 @@
 import type { Person, Team, Project } from '../../../../shared/index.ts'
 import type { AppState } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
-import { privateTeam } from '../../lib/teamState.ts'
+import { teamVisibility } from '../../lib/teamState.ts'
 
 type Role = 'Owner' | 'Admin' | 'Member' | undefined
 
@@ -22,7 +22,7 @@ export function leavingBehind(person: string, teams: Pick<Team, 'name' | 'lead' 
   return {
     teams: teams.filter(t => t.lead === person).map(t => t.name),
     projects: projects.filter(p => p.lead === person).map(p => p.name),
-    empty: teams.filter(t => privateTeam(t) && t.members?.includes(person) && t.members.every(id => id === person)).map(t => t.name),
+    empty: teams.filter(t => teamVisibility(t) === 'Private' && t.members?.includes(person) && t.members.every(id => id === person)).map(t => t.name),
   }
 }
 

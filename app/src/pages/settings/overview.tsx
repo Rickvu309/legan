@@ -1,4 +1,4 @@
-import { privateTeam } from '../../lib/teamState.ts'
+import { teamVisibility } from '../../lib/teamState.ts'
 import { useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Button, Icon, LeganLogo } from '../../design-system/index.ts'
@@ -22,7 +22,7 @@ export function Overview() {
   const plan = PLANS[settings.billing.plan] || PLANS.Team
   const admins = people.filter(p => p.role === 'Admin').length
   const open = Math.max(0, plan.seats - people.length)
-  const privateTeams = teams.filter(t => !t.archived && privateTeam(t)).length
+  const privateTeams = teams.filter(t => !t.archived && teamVisibility(t) === 'Private').length
   const agentOn = settings.agent.enabled
   const linked = available('integrations')
   const connects = useStore(s => mayOpen('connections', s))

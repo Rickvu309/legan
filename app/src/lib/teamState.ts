@@ -3,8 +3,9 @@ import type { AppState } from './store.ts'
 
 type TeamAccessFields = Pick<Team, 'access' | 'archived' | 'joined' | 'members'>
 
-export const privateTeam = (team: { access?: string | undefined }): boolean => team.access === 'invite' || team.access === 'private'
-export const availableTeam = (team: TeamAccessFields): boolean => !team.archived && (!privateTeam(team) || (!!team.members && team.joined))
+export const teamVisibility = (team: { access?: string | undefined }): 'Private' | 'Workspace' =>
+  team.access === 'invite' || team.access === 'private' ? 'Private' : 'Workspace'
+export const availableTeam = (team: TeamAccessFields): boolean => !team.archived && (teamVisibility(team) === 'Workspace' || (!!team.members && team.joined))
 
 export function personRole(person: Pick<Person, 'id' | 'role'>, shared: boolean) {
   return shared && person.id === 'mv' ? 'Owner' : person.role
@@ -13,7 +14,7 @@ export function personRole(person: Pick<Person, 'id' | 'role'>, shared: boolean)
 type TeamDetails = Partial<Pick<Team, 'members' | 'lead' | 'joined' | 'archived'>> & { access?: string }
 
 export function teamRights(team: TeamDetails, me: string, role: AppState['workspace']['role']) {
-  const closed = privateTeam(team)
+  const closed = teamVisibility(team) === 'Private'
   const inside = team.lead === me || !!team.members?.includes(me)
   const owner = role === 'Owner'
   const manage = !!team.members && (!role || team.lead === me || (closed ? inside && (owner || !team.lead) : owner || role === 'Admin'))

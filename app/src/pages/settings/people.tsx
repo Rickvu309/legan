@@ -4,7 +4,7 @@ import type { AppState } from '../../lib/store.ts'
 import { besideOthers } from '../../lib/rights/rights.ts'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
-import { personRole, privateTeam, teamRights } from '../../lib/teamState.ts'
+import { personRole, teamRights, teamVisibility } from '../../lib/teamState.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
@@ -24,7 +24,6 @@ type MemberOptions = NonNullable<Parameters<typeof useMemberTable>[0]>
 type MemberRow = Parameters<NonNullable<MemberOptions['linkOf']>>[0]
 type TeamColumn = ComponentProps<typeof SettingsTable<Team>>['columns'][number]
 
-const teamVisibility = (team: { access?: string | undefined }): 'Private' | 'Workspace' => privateTeam(team) ? 'Private' : 'Workspace'
 const present = <T,>(list: (T | false)[]) => list.filter((x): x is T => Boolean(x))
 const toRole = (value: string): PersonRole => value as PersonRole
 
@@ -132,8 +131,8 @@ export function MemberAccess({ id }: { id: string }) {
           {teams.filter(t => !t.archived).map(t => {
             if (!t.members) return null
             const rights = teamRights(t, myId, viewer)
-            if (!rights.visible || (shared && privateTeam(t) && !isOn(t) && !rights.manage && !switched.has(t.id))) return null
-            const priv = privateTeam(t)
+            const priv = teamVisibility(t) === 'Private'
+            if (!rights.visible || (shared && priv && !isOn(t) && !rights.manage && !switched.has(t.id))) return null
             const count = t.members.length + (isOn(t) && !t.members.includes(person.id) ? 1 : 0) - (!isOn(t) && t.members.includes(person.id) ? 1 : 0)
             return (
               <SettingsRow key={t.id} label={t.name}
@@ -278,7 +277,7 @@ export function Teams() {
             </a>
           ) },
           { key: 'description', label: 'Description', width: 180, render: t => <span className="s-cell-desc">{t.description}</span> },
-          privacy && { key: 'visibility', label: 'Visibility', width: 96, render: t => privateTeam(t)
+          privacy && { key: 'visibility', label: 'Visibility', width: 96, render: t => teamVisibility(t) === 'Private'
             ? <Tooltip label="Only its members can open its issues and projects"><span className="s-fact" tabIndex={0}>{metaOf(t, issues).visibility}</span></Tooltip>
             : metaOf(t, issues).visibility },
           { key: 'members', label: 'Members', width: 72, render: t => metaOf(t, issues).numbers.members ?? '-' },
