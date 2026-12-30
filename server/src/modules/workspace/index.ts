@@ -84,7 +84,7 @@ export type WorkspaceHandle = {
   proposalVersions(accountId: AccountId, issues: readonly string[], source: ProposalSource, options?: Reading): ReturnType<typeof readProposalVersions>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
-  issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
+  issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; closed: ReadonlySet<string | undefined>; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
@@ -162,7 +162,7 @@ export const workspace: Module<WorkspaceHandle> = {
       proposalVersions: (accountId, issues, source, options = {}) => readProposalVersions(options.tx ?? platform.db, accountId, issues, source),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
-      issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),
+      issueCandidates: (accountId, { ids, dueBy, closed, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, { by: dueBy, closed }),
       changesSince: (accountId, after, options = {}) => readChanges(platform.db, accountId, after, Math.min(options.limit ?? LIMITS.changesPerRead, LIMITS.changesPerRead), options.person, options.visibleSeq),
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,

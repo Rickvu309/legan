@@ -39,9 +39,9 @@ type SendWork = {
   chosen?: SendComputer | null
   computers?: readonly SendComputer[]
   files?: readonly { state: string }[]
-  will?: { waiting: { text: string } | null; refused: { reason?: string; text: string } | null }
+  will?: { waiting: { text: string } | null; refused: { reason?: string; text: string } | null; unready?: Unready | null }
 }
-type SendReason = { text: string; action?: 'add' | 'choose' | 'agent' | 'computers' | 'outside'; blocked: boolean }
+type SendReason = { text: string; action?: 'add' | 'choose' | 'agent' | 'computers' | 'outside'; blocked: boolean; agents?: true }
 
 const count = (n: number) => n === 1 ? '1 file' : `${n} files`
 export const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1)
@@ -74,21 +74,46 @@ export function sendReason({ busy = false, waiting = null, issue = null, remote 
   const uploading = files.filter(f => f.state === 'uploading').length
   if (uploading) return { text: `Uploading ${count(uploading)}…`, blocked: true }
   if (will?.refused?.reason === 'not_held') return { text: chooseBeforeSending(), action: 'outside', blocked: true }
-  if (will?.refused) return { text: will.refused.text, action: asksAgent(will.refused.reason) ? 'agent' : 'choose', blocked: true }
-  return will?.waiting ? { text: will.waiting.text, blocked: false } : null
+  const answer = will?.refused ?? will?.waiting
+  if (!will || !answer) return null
+  const { refused, unready } = will
+  const agents = unready?.others.length ? { agents: true } as const : null
+  const said = unready?.text ?? answer.text
+  return refused ? { text: said, action: agents || asksAgent(refused.reason) ? 'agent' : 'choose', blocked: true, ...agents } : { text: said, blocked: false, ...agents }
 }
 
-type Found = Pick<ReturnType<typeof workTarget>, 'chosen' | 'list' | 'target'> & { ready: readonly AgentId[] } & NonNullable<SendWork['will']>
+export function saidOnPage(reason: SendReason | null, { busy = false, files = [] }: Pick<SendWork, 'busy' | 'files'> = {}): string | null {
+  const uploading = reason?.blocked && !reason.action && !failedFiles(files)
+  return reason && !busy && !uploading ? reason.text : null
+}
+
+type Place = Pick<Found, 'chosen' | 'list' | 'target' | 'ready' | 'refused'>
+
+const at = (chosen: SendComputer, list: readonly SendComputer[]) => {
+  const said = computerSaid(chosen, list)
+  return said === ONLY_COMPUTER ? lower(said) : `“${said}”`
+}
+
+export function standInWords(agent: AgentId, usual: AgentId | null, { chosen, list, target, ready, refused }: Place): string | null {
+  if (!usual || !chosen || chosen.status !== 'online' || refused) return null
+  if (ready.includes(usual) || ['ready', 'unchecked'].includes(agentOf(target, usual).state)) return null
+  const { label, on, onlyOnLinux } = AGENTS[usual]
+  const why = on(chosen).unsupported ? onlyOnLinux.replace(/\.$/, '') : `${label} isn’t ready on ${at(chosen, list)}`
+  return `${why}, so this goes to ${AGENTS[agent].label}.`
+}
+
+type Found = Pick<ReturnType<typeof workTarget>, 'chosen' | 'list' | 'target'> & { ready: readonly AgentId[] } & Omit<NonNullable<SendWork['will']>, 'unready'>
 type Unready = { text: string; blocked: boolean; others: AgentId[] }
 
 export function unreadyAgent(agent: AgentId, { chosen, list, target, ready, waiting, refused }: Found, needs?: AgentAbility): Unready | null {
   const answer = refused ?? waiting
   if (!answer || !chosen || ready.includes(agent) || refused?.reason === 'not_held') return null
-  const missing = refused?.reason === 'machine_unknown' && chosen.lastSeenAt !== null && agentOf(target, agent).state === 'missing'
-  const said = computerSaid(chosen, list)
+  const { state } = agentOf(target, agent)
+  const unknown = refused?.reason === 'machine_unknown' && chosen.lastSeenAt !== null && state !== 'unchecked'
+  const problem = state === 'missing' ? 'installed' : 'ready'
   const { label, on, onlyOnLinux } = AGENTS[agent]
   return {
-    text: on(chosen).unsupported ? onlyOnLinux : missing ? `${label} isn’t installed on ${said === ONLY_COMPUTER ? lower(said) : `“${said}”`}.` : answer.text,
+    text: on(chosen).unsupported ? onlyOnLinux : unknown ? `${label} isn’t ${problem} on ${at(chosen, list)}.` : answer.text,
     blocked: !!refused,
     others: chosen.status === 'online' ? ready.filter(id => knowsAgent(id) && (!needs || can(id, needs))) : [],
   }

@@ -137,7 +137,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
           {available('members') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
             text={members.length > 1 ? `${members.length} members` : people.find(p => p.id === members[0])?.name || 'Members'}
             items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: toggle(f.members, p.id) }) }))}>
-            {members.length ? <AvatarStack ids={members.slice(0, 3)} size={14} /> : <Icon name="members" />}
+            {members.length ? <span aria-hidden="true" style={{ display: 'contents' }}><AvatarStack ids={members.slice(0, 3)} size={14} /></span> : <Icon name="members" />}
           </PickButton>}
           <DateButton label="Start date" className={'ws-pchip' + (f.start ? '' : ' noval')} value={f.start} onChange={v => set({ start: v })}><Icon name="wsDateAdd" />{f.start || 'Start'}</DateButton>
           <DateButton label="Target date" className={'ws-pchip' + (f.target ? '' : ' noval')} value={f.target} onChange={v => set({ target: v })}><Icon name="calendar" />{f.target || 'Target'}</DateButton>

@@ -571,3 +571,23 @@ export const ReplacedNarrow: Story = {
     await expect(bar.scrollWidth, 'the bar doesn’t scroll sideways').toBeLessThanOrEqual(bar.clientWidth)
   },
 }
+
+export const LongChangeReason: Story = {
+  ...story(clean),
+  name: 'The full reason fits beside the review buttons',
+  play: async ({ canvasElement }) => {
+    const { decision, spec } = await openChange(canvasElement)
+    const reason = 'Khách hàng đã thanh toán nhưng vẫn nhận được thư nhắc vì hệ thống chưa cập nhật trạng thái hóa đơn.'
+    await userEvent.type(await spec.findByRole('textbox', { name: /^Why/ }), reason)
+    await userEvent.type(await spec.findByPlaceholderText('Add a criterion…'), 'Nobody is reminded after they pay.')
+    await userEvent.click(spec.getByRole('button', { name: 'Add to the review' }))
+    const text = await decision.findByText(reason)
+    const edit = decision.getByRole('button', { name: 'Edit' })
+    const remove = decision.getByRole('button', { name: 'Remove the change to REQ-1' })
+    await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
+    await expect(text.scrollHeight).toBeLessThanOrEqual(text.clientHeight)
+    await expect(text.getBoundingClientRect().right).toBeLessThanOrEqual(edit.getBoundingClientRect().left)
+    await expect(edit.getBoundingClientRect().right).toBeLessThanOrEqual(remove.getBoundingClientRect().left)
+    await expect(remove.getBoundingClientRect().right).toBeLessThanOrEqual(canvasElement.clientWidth)
+  },
+}

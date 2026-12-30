@@ -115,6 +115,32 @@ export const Danger: Story = {
   },
 }
 
+function WhereAfterwards() {
+  const [found, setFound] = useState('')
+  return (
+    <Stack align="center" gap={3}>
+      <Button onClick={async ({ currentTarget }) => {
+        await confirmDialog({ title: 'Archive Tax alert?', confirm: 'Archive', onConfirm: async () => {} })
+        const open = document.querySelector('[role=dialog]') ? 'still open' : 'closed'
+        setFound(`The dialog is ${open}. The button ${document.activeElement === currentTarget ? 'has' : 'doesn’t have'} the focus.`)
+      }}>Archive project</Button>
+      <Text role="status" tone="muted">{found}</Text>
+    </Stack>
+  )
+}
+
+export const ClosedBeforeTheAnswer: Story = {
+  name: 'The dialog is closed when the answer arrives',
+  render: () => <WhereAfterwards />,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(c.getByRole('button', { name: 'Archive project' }))
+    await screen.findByRole('dialog', { name: 'Archive Tax alert?' })
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(c.getByRole('status')).toHaveTextContent('The dialog is closed. The button has the focus.'))
+  },
+}
+
 export const Pending: Story = {
   args: {
     trigger: 'Disconnect Gmail',

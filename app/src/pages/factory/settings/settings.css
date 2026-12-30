@@ -53,7 +53,7 @@
 .btn.fac-set-restore { grid-column: state / act; justify-self: end; }
 .fac-set-dates.is-text { padding-inline-end: var(--space-1-5); }
 .btn.fac-set-field { min-width: 0; height: auto; min-height: var(--control-md); border: 0; border-radius: var(--r-md); font-size: var(--text-sm); }
-.btn.fac-set-name { display: block; max-width: 100%; margin-inline-start: calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); line-height: 20px; color: var(--heading); text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.btn.fac-set-name { display: block; min-width: var(--control-md); max-width: 100%; margin-inline-start: calc(-1 * var(--space-2)); padding: var(--space-1) var(--space-2); line-height: 20px; color: var(--heading); text-align: start; white-space: normal; overflow-wrap: anywhere; }
 .btn.fac-set-date { padding: 0 var(--space-1-5); font-weight: var(--weight-normal); color: var(--muted); }
 .fac-set-name.is-text { display: block; padding-block: var(--space-1); font-size: var(--text-sm); font-weight: var(--weight-medium); line-height: 20px; color: var(--heading); overflow-wrap: anywhere; }
 .fac-set-count { display: block; padding-block-end: var(--space-1); font-size: var(--text-xs); line-height: 16px; color: var(--caption); font-variant-numeric: tabular-nums; }
@@ -100,6 +100,7 @@
 }
 @media (pointer: coarse) {
   .btn.fac-set-field, .icon-btn.fac-set-grip { min-height: var(--control-touch); }
+  .btn.fac-set-name { min-width: var(--control-touch); }
 }
 
 .fac-computers { container: settings / inline-size; }

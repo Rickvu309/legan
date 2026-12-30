@@ -12,6 +12,7 @@ import type { DrawnPicture } from './pictures.ts'
 import { png } from './pictures.testkit.ts'
 import { exportDocx } from './docx.ts'
 import { exportPdf, wordToPdf } from './pdf.ts'
+import { createFonts } from './pdfFonts.ts'
 import { ALPHABET, flat, LETTER, MEMO, para as p, readPdf, REPORT, ROWS, template, type ReadPdf } from './fixtures.testkit.ts'
 
 const AT = new Date('2026-12-16T09:00:00Z')
@@ -125,6 +126,23 @@ const fontIn = async (font: string) =>
 
 test('any font name gives a PDF, and a serif stays a serif', async () => {
   assert.deepEqual(await Promise.all(['Georgia', 'Cambria', 'Phông Bịa Đặt', 'Consolas', 'Open Sans', 'Calibri'].map(fontIn)), ['LiberationSerif', 'LiberationSerif', 'LiberationSans', 'LiberationMono', 'LiberationSans', 'Carlito'])
+})
+
+test('a word has its own width in each font, and a font is not asked for its name with every word', () => {
+  const fonts = createFonts()
+  const looks = ['Arial', 'Times New Roman', 'Consolas'].flatMap(font => [false, true].map(bold => ({ font, bold, italic: false })))
+  let asked = 0
+  for (const look of looks) {
+    const { font } = fonts.faceOf(look)
+    const name = font.postscriptName
+    Object.defineProperty(font, 'postscriptName', { get: () => { asked++; return name } })
+  }
+  const widths = () => looks.map(look => fonts.drawn('Phụ lục', look).map(({ face, width }) => [face === fonts.faceOf(look), width]))
+  const first = widths()
+  assert.deepEqual(first, looks.map(look => createFonts().drawn('Phụ lục', look).map(({ width }) => [true, width])))
+  assert.deepEqual(widths(), first)
+  assert.equal(new Set(first.flat().map(([, width]) => width)).size, 5)
+  assert.equal(asked, 0)
 })
 
 test('emoji and signs are drawn, with their invisible parts gone', async () => {
@@ -361,4 +379,19 @@ test('a chart in a report is a PDF table with every name and number in order, un
   assert.deepEqual([first.length, second.length], [2, 2])
   for (const [one = NaN, two = NaN] of [first, second]) assert.ok(Math.abs(one - two) < 0.1, `${one} and ${two}`)
   assert.ok((first[0] ?? NaN) < (second[0] ?? NaN))
+})
+
+test('a PDF looks up a font family once across styles and the next PDF looks it up anew', t => {
+  const fonts = createFonts()
+  const look = { font: 'Custom Georgia', bold: false, italic: false }
+  const asked = t.mock.method(RegExp.prototype, 'test')
+  const lookups = () => asked.mock.calls.filter(call => call.arguments[0] === look.font).length
+  fonts.faceOf(look)
+  const first = lookups()
+  assert.ok(first > 0)
+  fonts.faceOf({ ...look, bold: true })
+  fonts.faceOf({ ...look, italic: true })
+  assert.equal(lookups(), first)
+  createFonts().faceOf(look)
+  assert.equal(lookups(), 2 * first)
 })

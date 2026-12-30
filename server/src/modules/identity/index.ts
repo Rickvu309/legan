@@ -5,7 +5,7 @@ import { HttpError, newId, type AccountId, type Env, type ErrorBody, type MailMe
 import { nameOf } from '../../platform/agents/agentList.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
-import { createHandover, onward } from './handover.ts'
+import { createHandover, onward, startCountAgain } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
@@ -31,6 +31,7 @@ export type IdentityHandle = {
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
+  workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -420,6 +421,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
+    startCountAgain(c)
     return c.json(typeof rule === 'object' && c.req.header('x-legan-page-session') === 'open' ? { ...sessionBody(account), signIn: pageSession(made, hash) } : sessionBody(account))
   }
 
@@ -577,6 +579,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         await db.query(`delete from identity_sessions where account_id = $1`, [accountId])
       },
       signIn: 'select id as account_id, email as address from identity_accounts',
+      lockFirst: ["select pg_advisory_xact_lock(hashtextextended('identity:erasing:' || (select id from erasing), 0))"],
       rows: {
         identity_members: 'person_id = (select id from erasing)',
         identity_accounts: 'id = (select id from erasing)',
@@ -602,6 +605,15 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         [workspace, person],
       )
       return rows[0] ?? null
+    },
+    async workspaceToStore(tx, workspace) {
+      const { rows } = await tx.query<{ free: boolean }>("select pg_try_advisory_xact_lock_shared(hashtextextended('identity:erasing:' || $1, 0)) as free", [workspace])
+      if (!rows[0]?.free) return 'erased'
+      const { rows: [owner] } = await tx.query<{ workspace: AccountId | null }>(
+        'select w.account_id as workspace from identity_accounts a left join identity_workspaces w on w.account_id = a.id where a.id = $1',
+        [workspace],
+      )
+      return owner ? owner.workspace : 'erased'
     },
     connection: rules.connection,
     testSignIn,

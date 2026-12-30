@@ -44,6 +44,11 @@ function readRound(c: Context<Env>): Round | null {
   return known && /^\d{1,2}$/.test(round ?? '') ? { secret: known, round: Number(round) } : null
 }
 
+export function startCountAgain(c: Context<Env>): void {
+  const held = readRound(c)
+  if (held?.round) setRound(c, { ...held, round: 0 })
+}
+
 export function createHandover({ config, db, clock, log }: Platform, rules: SignInRules, forget: (tokenHashes: Buffer[]) => void) {
   const hub = config.siteOrigin
   const apps = new Map(Object.entries(config.apps))
@@ -80,7 +85,10 @@ export function createHandover({ config, db, clock, log }: Platform, rules: Sign
     const next = safeNext(c.req.query('next'), here)
     if (await signedIn(c)) return c.redirect(here + (next ?? '/'))
     const held = readRound(c)
-    if (held && held.round >= MAX_ROUNDS) return toFallback(c, here)
+    if (held && held.round >= MAX_ROUNDS) {
+      log.warn('identity.handover_stopped')
+      return toFallback(c, here)
+    }
     const { secret, round } = held ?? { secret: newToken(), round: 0 }
     setRound(c, { secret, round })
     const issueUrl = hub + withNext(`/api${ROUTE}/issue?app=${app}&challenge=${sha256(secret).toString('base64url')}`, next)

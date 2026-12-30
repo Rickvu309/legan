@@ -3,10 +3,10 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { startModules, type ModuleHandle, type Tx } from '../../platform/index.ts'
-import { eraseAccount, secondIn, testPlatform } from '../../platform/testing/index.ts'
+import { eraseAccount, secondIn, testPlatform, waitFor } from '../../platform/testing/index.ts'
+import { holdRuns } from '../runs/testing/chosen.ts'
 import { setLockWait } from './process.ts'
 import { CLAIM_LEASE_MS } from './queue.ts'
-import { lockRawFile } from './store.ts'
 import { an, history, onTelegram, settleAll, texts } from './testing/chatting.ts'
 import { inThisOrder, untilWaiting } from './testing/holding.ts'
 import { BOT_TOKEN, linkBot, MODULES, OTHER_TOKEN, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
@@ -303,45 +303,60 @@ test('a later mail joins an issue while a forward is placed there: the forward i
   assert.match(asked[0] ?? '', /^Legan added this to ISS-2 .* What should Legan do with it\?/)
 })
 
-test('an account is erased while a message goes to its issue: both finish', async t => {
+async function holdOpen({ platform: { db } }: Setup, take: (tx: Tx) => Promise<unknown>): Promise<() => Promise<void>> {
+  const { promise: goOn, resolve: letGo } = Promise.withResolvers<void>()
+  const { promise: taken, resolve: isTaken, reject } = Promise.withResolvers<void>()
+  const held = db.tx(async tx => { await take(tx); isTaken(); await goOn })
+  held.catch(reject)
+  await taken
+  return () => { letGo(); return held }
+}
+
+for (const first of ['erase', 'message'] as const) test(`an account is erased while a message goes to its issue, and the ${first} waits first: both finish`, async t => {
   const c = await chatting(t)
-  await sendEmail(c.s, mail('erased'))
-  await settleAll(c.s)
+  const { s } = c
+  await sendEmail(s, mail('erased'))
+  await settleAll(s)
   for (const run of await c.computer.claim()) await c.computer.finish(run, 'Done.')
-  await settleAll(c.s)
-  const [stored] = await c.rows('select raw_file_key as key from channels_inbound where account_id = $1 and raw_file_key is not null')
+  await settleAll(s)
+  await s.machines.revoke(c.accountId, c.computer.machineId)
   await c.write({ text: THEIRS, ...FORWARDED })
   await c.post({ text: 'And the deposit too.', ...FORWARDED }, 1)
-  const { s } = c
   s.platform.clock.advance(2100)
   const platform = await testPlatform({ database: s.platform.database, start: s.platform.clock.now(), channels: s.platform.config.channels })
   t.after(() => platform.close())
   const handles: ModuleHandle[] = startModules(MODULES, platform)
-  const erase = async () => {
-    await eraseAccount({ db: platform.db, log: platform.log, files: s.platform.files }, handles, c.accountId, { settleMs: 100, stopMs: 0 })
-    return 'erased'
-  }
-  const { promise: goOn, resolve: letGo } = Promise.withResolvers<void>()
   const jobs: Promise<unknown>[] = []
-  await s.platform.db.tx(async tx => {
-    await lockRawFile(tx, String(stored?.['key']))
-    jobs.push(erase())
-    await untilWaiting(s.platform, 1)
-    await new Promise<void>((resolve, reject) => {
-      jobs.push(s.platform.db.tx(async records => {
-        await c.holdRecords(records)
-        resolve()
-        await goOn
-      }).catch(reject))
-    })
+  const erase = async () => {
+    jobs.push(eraseAccount({ db: platform.db, log: platform.log, files: s.platform.files }, handles, c.accountId, { settleMs: 100, stopMs: 0 }))
+    await untilWaiting(s.platform, jobs.length)
+    const [lock] = await c.rows("select pg_try_advisory_xact_lock_shared(hashtextextended('identity:erasing:' || $1, 0)) as free")
+    assert.deepEqual(lock, { free: false })
+  }
+  const message = async () => {
     jobs.push(s.handle.processNext())
-    await untilWaiting(s.platform, 2)
-  })
-  await sleep(200)
-  await untilWaiting(s.platform, 2)
-  letGo()
-  const [done] = await Promise.all(jobs)
-  assert.deepEqual([done, c.failed()], ['erased', []])
+    await untilWaiting(s.platform, jobs.length)
+  }
+  const holds = [await holdOpen(s, c.holdRecords)]
+  try {
+    if (first === 'erase') {
+      const letRunsGo = await holdOpen(s, tx => holdRuns(tx, c.accountId))
+      holds.push(letRunsGo)
+      await erase()
+      await message()
+      await letRunsGo()
+    } else {
+      await message()
+      await erase()
+    }
+    await waitFor('the erase to reach the message', async () =>
+      (await s.platform.db.query("select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock' and query like '%delete from channels_inbound%'")).rowCount === 1)
+  } finally {
+    await Promise.all(holds.map(letGo => letGo()))
+    await Promise.allSettled(jobs)
+  }
+  await Promise.all(jobs)
+  assert.deepEqual(c.failed(), [])
   assert.deepEqual(await c.issues(), [])
 })
 

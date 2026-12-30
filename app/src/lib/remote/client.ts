@@ -1728,6 +1728,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       }
     },
     unresolvedConflicts: () => [...unresolved],
+    reviewField: (collection: 'projects' | 'factoryPhases', id: string, field: 'name' | 'summary', base: string, mine: string) =>
+      keeper?.reviewField(mutationId(), { op: 'patch', collection, id, data: { [field]: mine } }, { [field]: base }) ?? false,
     answerKept: (id: string, use: boolean, record?: NewNumber) => keeper?.answer(id, use, record),
     revOf,
     held: (collection: string, id: string): HeldCopy | null => copyOf(held.get(rk(collection, id))),

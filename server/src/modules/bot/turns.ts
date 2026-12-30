@@ -12,7 +12,7 @@ import { messagesOf, writePrompt } from './context.ts'
 import { readingOf } from './controls.ts'
 import { beforeOpenId, type Shown } from './documentIds.ts'
 import { markStart, marksIn, unmarkWith, withoutMarks } from './marks.ts'
-import { answer, couldBeSeen, idOf, lockConversation, saidLater } from './entries.ts'
+import { answer, couldBeSeen, idOf, lockConversation, saidLater, turnWorkspace } from './entries.ts'
 import type { Need, NeedsReader } from './needs.ts'
 import type { Reader } from './reading.ts'
 import { agreeingIn, type Dropped, atHand, type Over, type Steps } from './steps.ts'
@@ -114,7 +114,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     await buttons.settle(tx, accountId, held.held_by, given)
     if (given === 'no') {
       await end(tx, held.id, 'stopped')
-      await voice.say(tx, accountId, { key: `turn:${held.id}:left`, channel: message.channel, text: 'All right, I’ll leave them.', belongsTo: message.id, ownOnly: true })
+      await voice.say(tx, accountId, { key: `turn:${held.id}:left`, channel: message.channel, text: 'All right, I’ll leave them.', belongsTo: message.id, workspace: await turnWorkspace(tx, accountId, held.id, message.id), ownOnly: true })
       return
     }
     await tx.query('update bot_turns set held_by = null, first_at = $2, look_at = $2, channel = $3 where id = $1', [held.id, message.at, message.channel])
@@ -134,7 +134,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
     const last = (await messagesOf(tx, turn.id)).at(-1)
     if (!last) return null
     return voice.say(tx, turn.account_id, {
-      key: `turn:${turn.id}:${what}`, channel: turn.channel, text, origin, ownOnly, ...(behind !== undefined && { behind }), ...(given && { given }), belongsTo: last.id,
+      key: `turn:${turn.id}:${what}`, channel: turn.channel, text, origin, ownOnly, ...(behind !== undefined && { behind }), ...(given && { given }), belongsTo: last.id, workspace: await turnWorkspace(tx, turn.account_id, turn.id),
       ...(asks && { question: { ...asks, answers: [{ id: 'yes', label: 'Yes' }, { id: 'no', label: 'No' }] } }),
     })
   }
@@ -445,7 +445,7 @@ export function createTurns({ platform, records, work, documents, names, steps, 
         const answers = (await messagesOf(tx, turnId)).map(message => message.id)
         const named = text ? await names.named(tx, accountId, text) : []
         if (text) await voice.say(tx, accountId, {
-          key: `turn:${turnId}:answer`, channel: turn.channel, text, markdown: true, ...(turn.outside && { items: named.slice(0, MOST_NAMED) }), ...madeFrom(turn, named), belongsTo: answers.at(-1) ?? null, answers, origin, ownOnly: turn.own_only === true, usedWeb: usedWeb || turn.used_web !== false,
+          key: `turn:${turnId}:answer`, channel: turn.channel, text, markdown: true, ...(turn.outside && { items: named.slice(0, MOST_NAMED) }), ...madeFrom(turn, named), belongsTo: answers.at(-1) ?? null, workspace: await turnWorkspace(tx, accountId, turnId), answers, origin, ownOnly: turn.own_only === true, usedWeb: usedWeb || turn.used_web !== false,
           ...(outcome.state === 'asked' && { question: { reason: 'turn', answers: null, expiresAt: after(clock.now(), DAY) } }),
         })
         if (proposed && await steps.settle(tx, accountId, { turnId, channel: turn.channel, belongsTo: answers.at(-1) ?? null }, turn.outside) && turn.outside) log.info('bot.steps_asked', { turnId, accountId, onlyTitles: !turn.outside_read })

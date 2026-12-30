@@ -7,10 +7,11 @@ import { DURATION } from '../../foundations/motion.ts'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { copyText } from '../../foundations/clipboard.ts'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Spinner } from '../../components/feedback/Spinner/Spinner.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import './OverlayHost.css'
 
-export type ToastTone = 'success' | 'error'
+export type ToastTone = 'success' | 'error' | 'running'
 
 export interface ToastOptions {
   action?: ReactNode
@@ -119,7 +120,7 @@ function Host({ children }: OverlayHostProps) {
       setDialogs(d => [...d, { id, render, close: () => setDialogs(x => x.filter(y => y.id !== id)) }])
     },
     closeDialog: () => setDialogs(d => d.slice(0, -1)),
-    toast: (message: ReactNode, { action, onAction, onShow, undo, replaceKey, tone = 'success', duration = action || undo || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
+    toast: (message: ReactNode, { action, onAction, onShow, undo, replaceKey, tone = 'success', duration = tone === 'running' ? Infinity : action || undo || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
       const id = ++nextId.current
       const trigger = returnTarget()
       const replaces = (item: ToastEntry) => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && !item.undo && item.tone === tone)
@@ -198,7 +199,10 @@ function Toast({ item, paused, close, remove }: ToastProps) {
   useLayoutEffect(() => { if (item.closing) dismissed.current() }, [item.closing])
   return (
     <div ref={box} className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
-      <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span><span>{item.message}</span></span>
+      <span className="toast-mark" aria-hidden="true">
+        {item.tone === 'running' ? <Spinner size={14} /> : <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} />}
+      </span>
+      <span><span>{item.message}</span></span>
       {item.action && <Button kind="ghost" size="sm" onClick={() => { dismiss(); close(); item.onAction?.() }}>{item.action}</Button>}
       {item.undo && <Button kind="ghost" size="sm" onClick={() => { dismiss(); close(); item.undo!() }}>Undo</Button>}
       <IconButton icon="close" size="sm" label="Dismiss notification" side="top" onClick={dismiss} />

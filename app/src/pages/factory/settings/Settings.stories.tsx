@@ -408,3 +408,16 @@ export const CustomModules: Story = {
   } }),
   name: 'Work orders first with Tests and Feedback hidden',
 }
+
+export const ShortPhaseName: Story = {
+  ...page(PATH, { setup: () => update({ factoryPhases: [phase(1, null, null, { name: 'A' }), phase(2, null, null, { name: LONG })] }) }),
+  name: 'A one-letter phase name beside a long name',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const short = await c.findByRole('button', { name: 'A, rename' })
+    const long = c.getByRole('button', { name: LONG + ', rename' })
+    const box = short.getBoundingClientRect()
+    await expect(box.width).toBeGreaterThanOrEqual(box.height)
+    await expect(box.left).toBeCloseTo(long.getBoundingClientRect().left)
+  },
+}

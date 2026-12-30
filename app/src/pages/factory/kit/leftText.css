@@ -1,0 +1,3 @@
+.fac-left { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-5); max-width: 640px; margin-inline: auto; padding: var(--space-8) var(--space-4); overflow-wrap: anywhere; }
+.fac-left > .callout { align-self: stretch; }
+.fac-left p { white-space: pre-wrap; }

@@ -102,7 +102,7 @@ const SAID_TO_LEGAN = new Set(['armed', 'unsupported', 'answers_notice'])
 
 export const isHeard = ({ status, reason }: Pick<Kept, 'status' | 'reason'>): boolean => SAID.has(status) || (reason !== null && SAID_TO_LEGAN.has(reason))
 
-export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin }): Promise<void> {
+export async function keep(tx: Tx, conversation: BotHandle, row: Kept, heard: Heard & { origin: Origin; workspace?: AccountId }): Promise<void> {
   if (!row.accountId || !isHeard(row)) return
   if (row.album && heard.kind === 'message') {
     const { rows } = await tx.query<{ id: InboundId }>('select id from channels_inbound where account_id = $1 and album = $2 and text_deleted_at is null order by seq limit 1', [row.accountId, row.album])
@@ -112,7 +112,7 @@ export async function keep(tx: Queryable, conversation: BotHandle, row: Kept, he
   await conversation.record(tx, row.accountId, { ...heard, key: row.id, channel: row.channel, itemId: row.itemId, author: 'person', at: row.at })
 }
 
-export async function storeInbound(tx: Tx, conversation: BotHandle, row: InboundRow, decision: Decision, heard: (Heard & { origin: Origin }) | null): Promise<Stored> {
+export async function storeInbound(tx: Tx, conversation: BotHandle, row: InboundRow, decision: Decision, heard: (Heard & { origin: Origin; workspace?: AccountId }) | null): Promise<Stored> {
   const id = newId('inb', row.receivedAt.getTime())
   const album = decision.accountId ? row.album ?? null : null
   const { rows } = await tx.query<{ id: InboundId }>(

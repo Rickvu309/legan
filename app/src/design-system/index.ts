@@ -127,7 +127,7 @@ export { SelectionBar } from './overlays/SelectionBar/SelectionBar.tsx'
 export { DatePicker, DatePopover, parseDate, parseDates, toDate, formatDate, DEFAULT_PRESETS } from './overlays/DatePicker/DatePicker.tsx'
 export { exitGhost, useExit } from './overlays/exit.ts'
 
-export { useLayer } from './overlays/layers.ts'
+export { hasOpenLayer, useLayer } from './overlays/layers.ts'
 export { isViaKey } from './overlays/modality.ts'
 export { useHotkey } from './hooks/useHotkey.ts'
 export { sendsMessage, typesByTouch } from './hooks/sendKey.ts'

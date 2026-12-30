@@ -27,12 +27,12 @@ import { historyPage, panelHistory } from './panelHistory.ts'
 import { chosenModel, modelRows, pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
 import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
-import { useWorkPick, useWorkTarget } from './workTarget.ts'
+import { useStandIn, useWorkPick, useWorkTarget } from './workTarget.ts'
 import { beforeBuild } from './beforeBuild.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
-import { lower, unreadyAgent } from './work/sendReason.ts'
+import { lower, standInWords, unreadyAgent } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, pickedSources, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
@@ -402,6 +402,8 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const agentIds = needs ? known.filter(id => can(id, needs)) : known
   const choice = runModel({ target: needs && !can(target.agent, needs) ? { ...target, agent: firstAble(needs) } : target, agentIds, session, record, issue, issueSession, pick: own })
   const ready = agentIds.includes(choice.agent)
+  const usual = useStandIn(kind, choice.agent, found.chosen?.id)
+  const standsIn = found.known && (own || !found.chooses) && !session && !issue?.build && !issueSession && ready ? standInWords(choice.agent, usual, found) : null
   const choose = (value: string, agent = choice.agent) => {
     if (session) return setSessionModel(session.id, value)
     if (issue) return patch('issues', issue.id, { build: { agent, model: value, at: new Date().toISOString() } })
@@ -420,7 +422,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
     options: modelRows(target, choice.agent, choice.agent, chosenModel(target, choice.agent, choice.model)).map(m => ({ value: m.value, label: m.short ?? m.label, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: (value: string) => choose(value),
   } : undefined
-  return { ...choice, touched: touched(choice, own), ready, pill, uses, chooseAgent, unready: session ? null : unreadyAgent(choice.agent, found, needs), unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
+  return { ...choice, touched: touched(choice, own), ready, pill, uses, chooseAgent, standsIn, unready: session ? null : unreadyAgent(choice.agent, found, needs), unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
 }
 
 const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -743,6 +745,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
           <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open Router</Button>
         </Callout>
       )}
+      {(remote || place) && !holder && runChoice.standsIn && !runChoice.unready && <Inline wrap padding={2}><span role="status">{runChoice.standsIn}</span></Inline>}
       {runChoice.unready && !runChoice.unable.length && (
         <Inline wrap padding={2}>
           <span role="status">{runChoice.unready.text}</span>

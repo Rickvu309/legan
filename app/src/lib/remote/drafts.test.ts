@@ -158,6 +158,40 @@ test('when the device is full, only drafts nobody can send any more make room, a
   assert.deepEqual([Object.keys(saved(storage).composerDrafts), said], [['comment:ENG-1', 'comment:ENG-2'], 0])
 })
 
+function fullDevice(limit: number) {
+  const storage = smallStorage(limit)
+  const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })
+  const said: string[] = []
+  const gone = ['comment:DELETED-1', 'factory:edit:feedback:gone-1', 'factory:edit:feedback:gone-2']
+  keepDrafts({ store, storage, account: 'acct_1', timers: INSTANT, useless: key => gone.includes(key), onFull: () => { said.push('full') } })
+  const type = (id: string, text: string) => store.update(s => ({ composerDrafts: { ...s.composerDrafts, [id]: text } }))
+  return { said, type, kept: () => Object.keys(saved(storage).composerDrafts).toSorted() }
+}
+
+test('on a full device the text of a deleted Factory record stays while removing the other drafts makes enough room', () => {
+  const { said, type, kept } = fullDevice(300)
+  type('factory:edit:feedback:gone-1', 'x'.repeat(60))
+  type('comment:DELETED-1', 'y'.repeat(60))
+  type('comment:ENG-1', 'z'.repeat(80))
+  assert.deepEqual([kept(), said], [['comment:ENG-1', 'factory:edit:feedback:gone-1'], []])
+})
+
+test('when that is not enough, the text of a deleted Factory record makes room too, and no more of it than needed', () => {
+  const { said, type, kept } = fullDevice(400)
+  type('factory:edit:feedback:gone-1', 'x'.repeat(60))
+  type('factory:edit:feedback:gone-2', 'x'.repeat(60))
+  type('comment:DELETED-1', 'y'.repeat(20))
+  type('comment:ENG-1', 'z'.repeat(170))
+  assert.deepEqual([kept(), said], [['comment:ENG-1', 'factory:edit:feedback:gone-2'], []])
+})
+
+test('the text of a deleted Factory record is not removed for a draft that does not fit anyway', () => {
+  const { said, type, kept } = fullDevice(300)
+  type('factory:edit:feedback:gone-1', 'x'.repeat(60))
+  type('comment:ENG-1', 'z'.repeat(400))
+  assert.deepEqual([kept(), said], [['factory:edit:feedback:gone-1'], ['full']])
+})
+
 test('when that is not enough, everything stored stays, the new text stays in the tab, and it is said once until there is room again', () => {
   const storage = smallStorage(150)
   const store = memoryStore({ issueDrafts: {}, composerDrafts: {} })

@@ -30,22 +30,24 @@ function align<T>(a: readonly T[], b: readonly T[], same: (p: T, q: T) => boolea
 
 export function diffTables(before: Rows, after: Rows): CellChange[][] {
   const at = (rows: Rows, row: number, column: number) => rows[row]?.[column] ?? ''
+  const keys = (rows: Rows) => rows.map(row => row.map(text => text.normalize('NFC')))
+  const left = keys(before), right = keys(after)
   const columnsOf = (rows: Rows) => Array.from({ length: Math.max(0, ...rows.map(row => row.length)) }, (_, c) => {
     const cells = rows.map((_, r) => at(rows, r, c))
     return { key: JSON.stringify(cells), head: cells[0]?.trim(), words: wordsIn(cells.join(' ')) }
   })
-  const columns = align(columnsOf(before), columnsOf(after), (p, q) => p.key === q.key, (p, q) => (!!p.head && p.head === q.head) || related(p.words, q.words))
+  const columns = align(columnsOf(left), columnsOf(right), (p, q) => p.key === q.key, (p, q) => (!!p.head && p.head === q.head) || related(p.words, q.words))
   const kept = columns.filter((pair): pair is [number, number] => pair[0] !== null && pair[1] !== null)
   const rowsOf = (rows: Rows, side: 0 | 1) => rows.map((_, r) => {
     const cells = kept.map(pair => at(rows, r, pair[side]))
     return { key: JSON.stringify(cells), words: wordsIn(cells.join(' ')) }
   })
-  return align(rowsOf(before, 0), rowsOf(after, 1), (p, q) => p.key === q.key, (p, q) => related(p.words, q.words)).map(([r, s]) => columns.flatMap(([c, d]): CellChange[] => {
+  return align(rowsOf(left, 0), rowsOf(right, 1), (p, q) => p.key === q.key, (p, q) => related(p.words, q.words)).map(([r, s]) => columns.flatMap(([c, d]): CellChange[] => {
     if (s !== null && d !== null) {
       const text = at(after, s, d)
       if (r === null || c === null) return [{ kind: 'added', row: s, column: d, text, parts: [{ kind: 'ins', text }] }]
       const old = at(before, r, c)
-      return [{ kind: old === text ? 'same' : 'changed', row: s, column: d, text, parts: diffWords(old, text) }]
+      return [{ kind: at(left, r, c) === at(right, s, d) ? 'same' : 'changed', row: s, column: d, text, parts: diffWords(old, text) }]
     }
     if (r === null || c === null) return [{ kind: 'same', row: s ?? r ?? 0, column: d ?? c ?? 0, text: '', parts: [] }]
     const text = at(before, r, c)
