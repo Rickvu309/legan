@@ -16,3 +16,7 @@ export async function loseMemory(db: Db): Promise<void> {
 export async function markStopped(db: Db, run: RunId, state: 'stopped' | 'done'): Promise<void> {
   await db.query('update runs_runs set state = $2, stop_requested_at = coalesce(ended_at, created_at), ended_at = coalesce(ended_at, created_at) where id = $1', [run, state])
 }
+
+export async function markOutside(db: Db, run: RunId, outside: boolean): Promise<void> {
+  await db.query('update runs_runs set mode = $2, web = $3 where id = $1', [run, outside ? 'outside' : 'work', !outside])
+}

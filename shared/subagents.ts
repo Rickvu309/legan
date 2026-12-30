@@ -12,6 +12,7 @@ export type SubagentsOfChat = {
   goesOn: 'when_done' | 'after_your_answer' | 'at_limit_end' | 'with_your_message' | null
   until: string | null
   used: SubagentsUsed
+  webEnded: string | null
 }
 
 export type SubagentsChat = { main: SubagentsOfChat } | { subagent: { of: string; stoppedBy: SubagentStoppedBy | null } }

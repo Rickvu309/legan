@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
+import { markOutside } from '../runs/testing/turns.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
 
@@ -43,6 +44,22 @@ test('the tokens are those of one request: its turn, its sub-agents and the turn
   assert.deepEqual((await mainOf(s, session)).used, { all: 1140, cached: 1000, notCounted: 2 })
   await write()
   assert.deepEqual((await mainOf(s, session)).used, { all: 0, cached: 0, notCounted: 0 }, 'the next request begins anew')
+})
+
+test('it names the first turn without the web, only when a sub-agent brought text from someone else', async () => {
+  const s = await bench()
+  const { main, session, subs, specs, write } = await family(s, 1)
+  await s.done(main)
+  await s.done(specs[0]!)
+  await s.drain()
+  assert.equal((await mainOf(s, session)).webEnded, null)
+  await markOutside(s.platform.db, subs[0]!.run, true)
+  s.platform.clock.advance(1)
+  const next = await write()
+  await markOutside(s.platform.db, next.id, true)
+  assert.equal((await mainOf(s, session)).webEnded, next.id)
+  await markOutside(s.platform.db, subs[0]!.run, false)
+  assert.equal((await mainOf(s, session)).webEnded, null, 'the person gave the chat that text')
 })
 
 test('a person stops one sub-agent, then all of them, and reads who stopped each', async () => {
