@@ -334,7 +334,7 @@ test('a chat that got a new title without the search is found by the new one aft
   const search = createSearch(s.platform, s.records)
   search.openFor('all')
   await search.fill()
-  assert.deepEqual([await s.chats('zebra'), await s.chats('lunch'), await s.chats('dinner')], [['ses-1'], [], ['ses-2']])
+  assert.deepEqual([await s.chats('zebra'), await s.chats('lunch'), await s.chats('dinner'), await s.chats('prices')], [['ses-1'], [], ['ses-2'], ['ses-2', 'ses-1']])
   assert.deepEqual(await stored(), expected)
 })
 
