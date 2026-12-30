@@ -50,7 +50,7 @@ export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): Peo
 })
 
 export const eraseConnections = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): NonNullable<ModuleHandle['erase']> => {
-  const ofPerson = `grant_id in (select id from grants_grants where person_id = ${ERASED})`
+  const ofGrant = { person: '(select person_id from grants_grants where id = grant_id)' }
   return {
     async close(accountId) {
       await db.query(
@@ -60,11 +60,11 @@ export const eraseConnections = ({ db, clock }: Pick<Platform, 'db' | 'clock'>):
       )
     },
     lockFirst: [`select 1 from grants_grants where account_id = ${ERASED} or person_id = ${ERASED} order by id for update`],
-    rows: {
-      grants_asks: `person_id = ${ERASED}`,
-      grants_codes: ofPerson,
-      grants_grants: `person_id = ${ERASED}`,
-      grants_tokens: ofPerson,
+    personal: {
+      grants_asks: { person: 'person_id' },
+      grants_codes: ofGrant,
+      grants_grants: { person: 'person_id' },
+      grants_tokens: ofGrant,
     },
     keeps: { grants_clients: 'the apps that registered themselves, which name no account' },
   }

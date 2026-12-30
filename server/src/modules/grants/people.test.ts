@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { Platform } from '../../platform/index.ts'
-import { untilWaiting, waitFor } from '../../platform/testing/index.ts'
-import { ADDRESS, connections, EVERYWHERE } from './testing/connections.ts'
+import { rehearseAccount, untilWaiting, waitFor } from '../../platform/testing/index.ts'
+import { ADDRESS, connections, EVERYWHERE, MODULES } from './testing/connections.ts'
 
 const MINUTE = 60_000
 const OF_PEOPLE = ['grants_asks', 'grants_codes', 'grants_grants', 'grants_tokens']
@@ -97,6 +97,27 @@ test('erasing an account leaves no row of its connections, in its own workspace 
   await c.erase(gone.person)
   assert.deepEqual(await rows(), before.map(table => table.filter(row => !names(row))))
   for (const table of before) assert.deepEqual([table.filter(names).length > 0, table.some(row => !names(row))], [true, true])
+})
+
+test('a rehearsal lets the connections of a person go from the workspace of someone else, and only theirs', async t => {
+  const c = await connections(t)
+  const [owner, guest] = [await c.person(), await c.person('Workshop')]
+  const shared = await c.join(owner, guest)
+  for (const reader of [owner, guest, shared]) {
+    await c.connect(reader)
+    await c.allow(reader)
+    await c.asked(reader)
+  }
+  const whose = async () => Promise.all(OF_PEOPLE.map(async table => {
+    const { rows } = await c.db.query<{ person: string }>(
+      table === 'grants_asks' || table === 'grants_grants' ? `select distinct person_id as person from ${table}` : `select distinct g.person_id as person from ${table} join grants_grants g on g.id = grant_id`,
+    )
+    return rows.map(({ person }) => person).toSorted()
+  }))
+  assert.deepEqual(await whose(), OF_PEOPLE.map(() => [owner.person, guest.person].toSorted()))
+  const { outcome } = await rehearseAccount(c.platform, MODULES, guest.person)
+  assert.equal(outcome, 'erased')
+  assert.deepEqual(await whose(), OF_PEOPLE.map(() => [owner.person]))
 })
 
 async function inOneWorkspace(t: TestContext) {
