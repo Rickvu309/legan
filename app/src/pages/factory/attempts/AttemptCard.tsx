@@ -5,6 +5,7 @@ import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { CopyCommand } from '../kit/CopyCommand.tsx'
+import { StepLine } from '../kit/Step.tsx'
 import { StageMark } from '../kit/marks.tsx'
 import { LogBlock } from '../review/CheckLog.tsx'
 import { shownLog } from '../review/log.ts'
@@ -49,6 +50,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
     <ActivityItem className="fac-at-item" label={`Attempt ${n}`} icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<span role="status">{holdOf(attempt, run) ? HELD : words}</span>} actions={end}>
       <div ref={content} className="fac-at">
         <Bar attempt={attempt} runs={runs} />
+        {attempt.startedBy && <StepLine does="Started by" step={attempt.startedBy} />}
         {latest && <Outdated order={order} attempt={attempt} />}
         {feedback && <Asked feedback={feedback} />}
         {failure && (latest ? <LatestFailed order={order} failure={failure} /> : <Callout tone="error" size="sm" title={reasonOf(attempt) || failure.title} />)}
