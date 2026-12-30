@@ -198,7 +198,7 @@ export type Config = {
   taskOrigin: string
   apps: Readonly<Record<string, string>>
   ownOrigins: readonly string[]
-  invitesOpenFor?: 'all' | ReadonlySet<string>
+  invitesOpenFor: 'all' | ReadonlySet<string>
   factoryBuilders: ReadonlySet<string>
   factoryLimitHold: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
