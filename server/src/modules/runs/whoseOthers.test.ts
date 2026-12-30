@@ -37,7 +37,7 @@ async function answers(agent: 'claude' | 'codex', fingerprint: string | null, wo
   const connected = await s.request('POST', `/api/machines/${laptop.machineId}/accounts`, { headers: s.person.headers, body: { agent, method: AGENTS[agent].planSignIn.method, label: shown?.['label'], person: shown?.['person'] ?? null } })
   kept['connecting'] = [connected.status, connected.status === 204 ? null : await connected.json()]
   const { id: signIn } = await s.keyOf(laptop, agent)
-  const answer = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { agent } })
+  const answer = await s.runs.resolve(s.person.accountId, { kind: 'chat', pick: { agent } }, { person: s.person.accountId })
   assert.deepEqual(Object.keys(answer).toSorted(), PLACES)
   kept['a choice'] = answer
 

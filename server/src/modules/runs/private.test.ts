@@ -280,7 +280,7 @@ test('work starts with the issue’s words when it is shared again before the co
 test('waiting factory work fails when its issue becomes private', async () => {
   const s = await bench()
   await s.write('SHUT', { project: 'p-1' })
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-factory', agent: 'claude', message: 'Go', issueId: 'SHUT', factory: { record: null } })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-factory', agent: 'claude', message: 'Go', issueId: 'SHUT', factory: { record: null } })
   await s.write('SHUT', { project: null })
   assert.deepEqual(await s.claim(s.computer.token), [])
   await failedOnce(s, run.id, OWN)
@@ -327,7 +327,7 @@ test('a chat that only reads starts fresh too, and the person hears it when file
   const s = await bench()
   await s.write('SHUT', { project: 'p-1' })
   const says = async (sessionId: string, text: string, more: object = {}) => {
-    const run = await s.runs.start(s.accountId, { sessionId, agent: 'claude', message: 'Go', ...more })
+    const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId, agent: 'claude', message: 'Go', ...more })
     const [command] = await s.poll(s.computer.token, [], [CLAUDE], { version: LATEST_RUNNER_VERSION, closes: true })
     assert.ok(command?.type === 'run')
     const spec = command.run
@@ -355,7 +355,7 @@ async function talk(sessionId: string) {
   await s.put('issues', 'TWO', { title: 'Bonus', description: 'Bonus words', importedPrivate: true, project: 'p-1' })
   let asked = 0
   const says = async (text: string, more: object = {}, end: object = { type: 'done', files: [] }) => {
-    const run = await s.runs.start(s.accountId, { sessionId, issueId: 'OPEN', agent: 'claude', message: `Question ${++asked}`, ...more })
+    const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId, issueId: 'OPEN', agent: 'claude', message: `Question ${++asked}`, ...more })
     const spec = await s.claimed()
     assert.equal((await s.report(s.computer.token, spec.id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: `agent-${sessionId}-${spec.folder}` }, { seq: 2, text, ...end }])).status, 200)
     return { id: run.id, spec, said: (await s.runs.get(s.accountId, run.id))?.text }
@@ -431,7 +431,7 @@ test('a result may go out while every source that was given can be read', async 
   }
   const next = await s.says('Soup.')
   assert.doesNotMatch(JSON.stringify(next.spec), /Nine|Secret/)
-  const again = await s.runs.rerun(s.accountId, next.id)
+  const again = await s.runs.rerun(s.accountId, next.id, { startedBy: s.accountId })
   assert.doesNotMatch(JSON.stringify(await s.claimed()), /Nine|Secret/)
   assert.equal(await s.isClosed(again.id), false)
 })
@@ -441,7 +441,7 @@ test('starting again passes on the person’s own files, never a document that w
   const files = await Promise.all(['mine.txt', 'reference/Pay.docx', 'reference/Pay.docx.txt'].map(async path => ({ path, fileId: (await s.files.put(s.accountId, { name: path.replace('/', '-'), body: Buffer.from(path), source: 'upload' })).id })))
   const first = await s.says('Nine.', { inputs: files.slice(0, 1) })
   await s.platform.db.query('update runs_runs set inputs = $2 where id = $1', [first.id, JSON.stringify(files.map(file => (file.path.endsWith('.docx') ? { ...file, document: 'doc-shut' } : file)))])
-  const again = await s.runs.rerun(s.accountId, first.id)
+  const again = await s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId })
   assert.deepEqual((await s.claimed()).inputs.map(input => input.path), ['mine.txt'])
   assert.deepEqual(await s.runs.givenTo(s.accountId, again.id), ['OPEN'])
 })
@@ -586,7 +586,7 @@ test('a Factory build starts with its prompt unchanged in an account that has a 
 test('what a run was given is every issue, source, document and file of its chat up to it', async () => {
   const s = await bench()
   const start = async (sessionId: string, more: object) => {
-    const run = await s.runs.start(s.accountId, { sessionId, agent: 'claude', message: 'Go', ...more })
+    const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId, agent: 'claude', message: 'Go', ...more })
     await s.ends(await s.claimed(), { type: 'done', text: 'Ready.', files: [] })
     return run.id
   }
@@ -606,10 +606,10 @@ test('what a run was given is every issue, source, document and file of its chat
 test('starting again a run from before the note hands over what the person attached and no old copy', async () => {
   const s = await bench()
   const inputs = await Promise.all(['inputs/mine.txt', 'reference/Pay list.md', 'report.md'].map(async path => ({ path, fileId: (await s.files.put(s.accountId, { name: path, body: Buffer.from(path), source: 'upload' })).id })))
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-1', issueId: 'OPEN', agent: 'claude', message: 'Compare them', inputs })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', issueId: 'OPEN', agent: 'claude', message: 'Compare them', inputs })
   await s.ends(await s.claimed(), { type: 'done', text: 'Done.', files: [] })
   await s.platform.db.query('update runs_runs set given = null where id = $1', [run.id])
-  await s.runs.rerun(s.accountId, run.id)
+  await s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId })
   assert.deepEqual((await s.claimed()).inputs.map(input => input.path), ['inputs/mine.txt'])
 })
 
@@ -626,7 +626,7 @@ for (const closing of ['private', 'deleted', null] as const) test(`work on a doc
   const again = await s.post(`/api/runs/${first.id}/rerun`, { requestId: randomUUID() })
   assert.deepEqual(again.refused, closing ? closing === 'deleted' ? GONE : REFUSED : [200, undefined])
   if (!closing) return assert.match((await s.claimed()).prompt, /Pay list/)
-  await assert.rejects(s.runs.rerun(s.accountId, first.id, { requestId: 'tap:1', unlessMoved: true }), { code: 'issue_private' })
+  await assert.rejects(s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId, requestId: 'tap:1', unlessMoved: true }), { code: 'issue_private' })
   assert.deepEqual(await s.claim(s.computer.token), [])
   await s.send({ sessionId, documentId: 'doc-shut', message: 'Shorter, please' })
   assert.match((await s.claimed()).prompt, /Pay list/)
@@ -687,7 +687,7 @@ for (const [what, about, closes, outcome] of [
     await closes(s)
     const inputs = [{ fileId: (await s.files.put(s.accountId, { name: 'lease.txt', body: Buffer.from('Clause 4'), source: 'upload' })).id, path: 'inputs/lease.txt' }]
     const said = { message: 'See the lease', inputs }
-    const tried = way === 'answer' ? s.runs.answer(s.accountId, first.id, { text: said.message, inputs }) : s.runs.start(s.accountId, { sessionId, ...about, ...said })
+    const tried = way === 'answer' ? s.runs.answer(s.accountId, first.id, { startedBy: s.accountId, text: said.message, inputs }) : s.runs.start(s.accountId, { startedBy: s.accountId, sessionId, ...about, ...said })
     const refused = await tried.then(() => null, (error: { status: number; code: string; message: string }) => [error.status, { code: error.code, message: error.message }])
     const [next] = await s.claim(s.computer.token)
     outcomes.push({ refused, files: next?.inputs.map(input => input.path) ?? null, secret: next?.prompt.includes('Pay list') ?? null })
@@ -775,7 +775,7 @@ for (const [what, sources] of [['the document of its issue', ['doc-gone']], ['a 
 
 test('work says nothing about a source that the person did not choose', async () => {
   const s = await bench()
-  await s.runs.start(s.accountId, { sessionId: 'ses-1', issueId: 'OPEN', message: 'Go', sources: ['SHUT', 'no-such-id'] })
+  await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-1', issueId: 'OPEN', message: 'Go', sources: ['SHUT', 'no-such-id'] })
   const spec = await s.claimed()
   await s.ends(spec, { type: 'done', text: 'Ready.' })
   assert.equal((await s.runs.get(s.accountId, spec.id))?.text, 'Ready.')
@@ -784,7 +784,7 @@ test('work says nothing about a source that the person did not choose', async ()
 test('work with a list of what the person chose says so for a missing one on it, and nothing about the others', async () => {
   const s = await bench()
   const said = async (chosen: string[]) => {
-    await s.runs.start(s.accountId, { sessionId: `ses-${randomUUID()}`, issueId: 'OPEN', message: 'Go', sources: ['SHUT', 'no-such-id'], chosen })
+    await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: `ses-${randomUUID()}`, issueId: 'OPEN', message: 'Go', sources: ['SHUT', 'no-such-id'], chosen })
     const spec = await s.claimed()
     await s.ends(spec, { type: 'done', text: 'Ready.' })
     return (await s.runs.get(s.accountId, spec.id))?.text

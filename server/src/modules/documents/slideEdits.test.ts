@@ -11,7 +11,7 @@ test('a save answers with exactly what it wrote, also when someone saves again r
     remembered: async () => null,
     remember: async () => {},
     read: async () => doc,
-    locked: async (_account: AccountId, _id: string, work: (tx: Tx) => Promise<unknown>) => {
+    writing: async (_account: AccountId, _id: string, work: (tx: Tx) => Promise<unknown>) => {
       const result = await work({} as Tx)
       doc = { ...doc, rev: 6, content: { design: 'someone else’s' } }
       return result
@@ -22,6 +22,6 @@ test('a save answers with exactly what it wrote, also when someone saves again r
     },
   } as unknown as Store
   const decks = { edit: async () => ({ status: 'saved', deck: 'mine' }) } as unknown as DecksHandle
-  const answer = await createSlideEdits({} as Queryable, store, decks)('acct_1' as AccountId, 'deck-1', { requestId: 'r1', edit: { kind: 'text', node: 'a', was: 'x', text: 'y' } })
+  const answer = await createSlideEdits({} as Queryable, store, decks, { replayKey: (_, id) => id })({ workspace: 'acct_1' as AccountId, person: 'acct_1' as AccountId }, 'deck-1', { requestId: 'r1', edit: { kind: 'text', node: 'a', was: 'x', text: 'y' } })
   assert.deepEqual([answer.status, answer.doc.rev, answer.doc.content], ['saved', 5, { design: 'mine' }])
 })

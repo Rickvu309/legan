@@ -20,7 +20,7 @@ async function factoryComputer(c: Awaited<ReturnType<typeof talking>>) {
 
 async function waitingChat(c: Awaited<ReturnType<typeof talking>>) {
   const poll = await factoryComputer(c)
-  const run = await c.runs.start(c.accountId, { sessionId: 'ses-gate', title: 'Violet Gates', agent: 'claude', message: 'Check the gate', factory: { record: null }, projectId: 'portal' })
+  const run = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-gate', title: 'Violet Gates', agent: 'claude', message: 'Check the gate', factory: { record: null }, projectId: 'portal' })
   const [spec] = await poll()
   assert.ok(spec, String(run.queuedReason))
   assert.equal(spec.id, run.id)

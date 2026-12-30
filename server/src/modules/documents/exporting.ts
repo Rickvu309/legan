@@ -1,6 +1,6 @@
 import { HttpError, type AccountId, type Clock, type Log, type Queryable } from '../../platform/index.ts'
 import { DeckEngineError, type DeckFile, type DecksHandle } from '../decks/index.ts'
-import type { WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
+import type { Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { ConvertError, exportFile, inTurn, type ConvertTurn } from './convert.ts'
 import { documentLanguage } from './documentLanguage.ts'
 import { BUSY, DECK_OVER_LIMIT, FAILED, LOST, NO_LETTERS, OVER_LIMIT, PDF_TYPE, TIMEOUT, fileNameFor, type ConvertReason, type ExportedFile } from './files.ts'
@@ -16,22 +16,22 @@ const PROJECTS = 'projects'
 const PRIVATE_ISSUE = 'A private issue in Legan'
 const PRIVATE_DOCUMENT = 'A private document in Legan'
 
-async function projectName(accountId: AccountId, records: WorkspaceHandle, id: unknown): Promise<string | null> {
+async function projectName(reader: Reader, records: WorkspaceHandle, id: unknown): Promise<string | null> {
   if (typeof id !== 'string' || !id) return null
-  const record = await records.get(accountId, PROJECTS, id)
+  const record = await records.get(reader, PROJECTS, id)
   const name = record && !record.deleted ? record.data?.['name'] : null
   return typeof name === 'string' ? name.trim() || null : null
 }
 
-async function linkedRecords(accountId: AccountId, records: WorkspaceHandle, collection: string, ids: readonly string[]): Promise<WorkspaceRecord[]> {
+async function linkedRecords(reader: Reader, records: WorkspaceHandle, collection: string, ids: readonly string[]): Promise<WorkspaceRecord[]> {
   const first = ids[0]
   if (first === undefined) return []
-  if (ids.length > 1) return records.list(accountId, collection, { ids, fields: ['title', 'source', 'outside'] })
-  const record = await records.get(accountId, collection, first)
+  if (ids.length > 1) return records.list(reader, collection, { ids, fields: ['title', 'source', 'outside'] })
+  const record = await records.get(reader, collection, first)
   return record ? [record] : []
 }
 
-async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: DocumentBody, sharedOnly: boolean): Promise<{ body: DocumentBody; outside: boolean }> {
+async function withTitles(reader: Reader, records: WorkspaceHandle, body: DocumentBody, sharedOnly: boolean): Promise<{ body: DocumentBody; outside: boolean }> {
   const issueRefs = new Set<string>()
   const docRefs = new Set<string>()
   for (const block of body) {
@@ -42,11 +42,11 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   const issueIds = [...issueRefs]
   const docIds = [...docRefs]
   const [issues, docs] = await Promise.all([
-    linkedRecords(accountId, records, ISSUES, issueIds),
-    linkedRecords(accountId, records, DOCUMENTS_COLLECTION, docIds),
+    linkedRecords(reader, records, ISSUES, issueIds),
+    linkedRecords(reader, records, DOCUMENTS_COLLECTION, docIds),
   ])
-  const closedIssues = sharedOnly ? await records.closedIssues(accountId, issueIds, { onlyKnown: true }) : null
-  const closedDocs = sharedOnly ? await records.closedDocuments(accountId, docIds) : null
+  const closedIssues = sharedOnly ? await records.closedIssues(reader.workspace, issueIds, { onlyKnown: true }) : null
+  const closedDocs = sharedOnly ? await records.closedDocuments(reader.workspace, docIds) : null
   let outside = false
   const titlesOf = (linked: WorkspaceRecord[], closed: { has(id: string): boolean } | null) => {
     const titles = new Map<string, string>()
@@ -71,7 +71,7 @@ async function withTitles(accountId: AccountId, records: WorkspaceHandle, body: 
   return { body: titled, outside }
 }
 
-export type ExportFor = (accountId: AccountId, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: ConvertTurn }) => Promise<(ExportedFile & { outside: boolean }) | null>
+export type ExportFor = (reader: Reader, documentId: string, options?: { nameProject?: boolean; sharedOnly?: boolean; version?: number | null; format?: 'pdf' | undefined; turn?: ConvertTurn }) => Promise<(ExportedFile & { outside: boolean }) | null>
 
 const NOT_MADE = [503, 'file_not_made', 'The file could not be made. Try again.'] as const
 const REFUSED: Readonly<Record<Exclude<ConvertReason, typeof NO_LETTERS | typeof DECK_OVER_LIMIT>, readonly [number, string, string]>> = {
@@ -113,12 +113,13 @@ function picturesNotRead(error: unknown): unknown {
 
 type Written = { kind: DocState['kind']; data: DocState['data']; title: string; body: DocumentBody }
 
-export async function printed(accountId: AccountId, records: WorkspaceHandle, pictures: Pictures, doc: Written, { nameProject = false, sharedOnly = false, signal }: { nameProject?: boolean; sharedOnly?: boolean; signal?: AbortSignal | undefined } = {}) {
-  const titled = await withTitles(accountId, records, doc.body, sharedOnly)
+export async function printed(reader: Reader, records: WorkspaceHandle, pictures: Pictures, doc: Written, { nameProject = false, sharedOnly = false, signal }: { nameProject?: boolean; sharedOnly?: boolean; signal?: AbortSignal | undefined } = {}) {
+  const accountId = reader.workspace
+  const titled = await withTitles(reader, records, doc.body, sharedOnly)
   const template = await exportTemplate(records, accountId, doc)
   const language = documentLanguage({ title: doc.title, body: doc.body, layout: template?.layout, fields: template?.fields })
   const body = await pictures.draw(accountId, titled.body, signal).catch((error: unknown) => { throw picturesNotRead(error) })
-  return { document: { title: doc.title, language, project: nameProject ? await projectName(accountId, records, doc.data['project']) : null, body, template }, outside: titled.outside }
+  return { document: { title: doc.title, language, project: nameProject ? await projectName(reader, records, doc.data['project']) : null, body, template }, outside: titled.outside }
 }
 
 export const readDesign = async (decks: DecksHandle, accountId: AccountId, version: DocumentVersion): Promise<DeckFile | null> =>
@@ -127,10 +128,11 @@ export const readDesign = async (decks: DecksHandle, accountId: AccountId, versi
 export const designOf: typeof readDesign = (...of) => readDesign(...of).catch(() => null)
 
 export function createExporter(store: Store, pictures: Pictures, records: WorkspaceHandle, decks: DecksHandle, clock: Clock, db: Queryable, log: Pick<Log, 'warn'>): ExportFor {
-  return async (accountId, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
+  return async (reader, documentId, { nameProject = false, sharedOnly = false, version = null, format, turn } = {}) => {
+    const accountId = reader.workspace
     const open = async () => {
       const doc = await store.read(accountId, documentId)
-      if (!doc) return null
+      if (!doc || (sharedOnly && !await records.get(reader, DOCUMENTS_COLLECTION, documentId))) return null
       const kept = version === null ? null : await store.versions.one(db, accountId, documentId, version)
       const content = kept?.body ? { body: kept.body } : kept?.slides ? { slides: kept.slides } : 'design' in doc.content ? null : doc.content
       const outside = doc.outside || (version !== null && ((await store.versions.origin(db, accountId, documentId, version))?.outside !== false || (content !== null && (await store.outside(accountId, content)))))
@@ -160,7 +162,7 @@ export function createExporter(store: Store, pictures: Pictures, records: Worksp
       if (!content) return null
       const at = clock.now().toISOString()
       if ('slides' in content) return format ? null : { ...(await exportFile({ op: 'pptx', title, slides: content.slides, at }, keepPlace)), outside }
-      const { document, outside: linked } = await printed(accountId, records, pictures, { kind: doc.kind, data: doc.data, title, body: content.body }, { nameProject, sharedOnly, signal: turn?.signal })
+      const { document, outside: linked } = await printed(reader, records, pictures, { kind: doc.kind, data: doc.data, title, body: content.body }, { nameProject, sharedOnly, signal: turn?.signal })
       const file = await exportFile(format ? { op: 'pdf', ...document, at: savedAt(kept?.at ?? doc.data['updatedAt'], clock.now()) } : { op: 'docx', ...document, at }, keepPlace)
       return { ...file, outside: outside || linked }
     }

@@ -76,7 +76,7 @@ async function throughHub(setting: boolean, refused: boolean, removed: boolean) 
   else await giveDeskTo(s, somebodyElse())
   const sessionId = sessionOfOrder(id)
   const ask = { sessionId, repository: s.REPO }
-  const resolve = (kind: 'build' | 'test' | 'chat', extra: object = {}) => s.runs.resolve(accountId, { ...ask, kind, ...extra })
+  const resolve = (kind: 'build' | 'test' | 'chat', extra: object = {}) => s.runs.resolve(accountId, { ...ask, kind, ...extra }, { person: accountId })
   const preview = (answer: SourceAnswer) => {
     if (answer.chosen?.machine) assert.equal(answer.chosen.machine, laptop.machineId)
     return [answer.chosen?.reason, answer.chosen?.label, answer.refused?.reason, answer.refused?.text, answer.waiting?.text]

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNS } from './latest.ts'
-import { claimedRun, newAccount, setup } from './testing/setup.ts'
+import { claimedRun, setup } from './testing/setup.ts'
 
 test('the latest run of each session comes back once, with why it waits, what it asked and how it ended', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const waits = await s.start(accountId, { sessionId: 'ses-waits' })
   const { token } = await s.pair(accountId)
   const [spec] = await s.claim(token)
@@ -13,7 +14,7 @@ test('the latest run of each session comes back once, with why it waits, what it
   await s.report(token, waits.id, spec!.leaseToken, [{ seq: 1, type: 'question', text: 'Which year?' }])
   const [asked] = await s.runs.latest(accountId)
   assert.deepEqual([asked?.id, asked?.state, asked?.question, asked?.queuedCause, asked?.endedAt], [waits.id, 'waiting_input', 'Which year?', null, s.platform.clock.now().toISOString()])
-  const next = await s.runs.answer(accountId, waits.id, { text: '2026' })
+  const next = await s.runs.answer(accountId, waits.id, { startedBy: accountId, text: '2026' })
   const alone = await s.start(accountId, { sessionId: 'ses-factory', factory: { record: null } })
   await claimedRun(s)
   const latest = await s.runs.latest(accountId)
@@ -22,7 +23,7 @@ test('the latest run of each session comes back once, with why it waits, what it
 
 test('the latest run of a session has the sources of every run in it, each once', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   for (const sources of [['doc-1', 'ISS-1'], [], ['doc-2', 'doc-1'], []]) {
     await s.start(accountId, { sessionId: 'ses-1', sources })
@@ -36,7 +37,7 @@ test('the latest run of a session has the sources of every run in it, each once'
 
 async function planOf(runs: number, sessions: number, sources: readonly string[]) {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   await s.start(accountId, { sessionId: 'ses-seed', sources: [...sources] })
   const { rows: columns } = await s.platform.db.query<{ name: string }>(`select column_name as name from information_schema.columns where table_name = 'runs_runs' and column_name not in ('id', 'n', 'request_id', 'account_id', 'session_id')`)
   const rest = columns.map(column => column.name).join(', ')

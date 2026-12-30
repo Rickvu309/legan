@@ -802,7 +802,7 @@ test('with ROUTER=off the answer to a build that ran on an address doesn’t go 
   await s.finish(s.desk, run.id, job?.leaseToken ?? '', { type: 'question', question: 'Which one?' })
   assert.equal((await s.run(run.id)).state, 'waiting_input')
   s.platform.config.router = false
-  const next = await s.runs.answer(s.person.accountId, run.id, { text: 'The first.' })
+  const next = await s.runs.answer(s.person.accountId, run.id, { startedBy: s.person.accountId, text: 'The first.' })
   assert.deepEqual(await s.jobs(s.desk, [KEY]), [])
   assert.deepEqual([(await s.run(next.id)).state, (await s.run(next.id)).reason], ['failed', 'account_disconnected'])
 })

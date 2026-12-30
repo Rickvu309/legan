@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { migrate, newId, type AccountId, type Tx } from '../../platform/index.ts'
-import { testPlatform } from '../../platform/testing/index.ts'
-import { identity } from '../identity/index.ts'
+import { testApp, testPlatform } from '../../platform/testing/index.ts'
+import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type Mutation, type Policy } from './index.ts'
 import { LIMITS } from './limits.ts'
 
@@ -23,7 +24,7 @@ const policy: Policy = {
   owner: 'probe',
   reads: 'owner',
   refuses: async (_tx, _accountId, _id, _before, next) => next['refuse'] ? { reason: 'invalid_mutation', text: 'Cannot save.' } : null,
-  async written(tx, accountId, entries) {
+  async written(tx, { workspace: accountId }, entries) {
     observed.get(accountId)?.push({ tx, entries })
   },
 }
@@ -32,7 +33,7 @@ records.policy('plain', { owner: 'probe', reads: 'owner' })
 records.policy('taken', { owner: 'probe', reads: 'owner', takes: async () => ({ status: 'refused', reason: 'not_found' }) })
 const failing: typeof policy = {
   ...policy,
-  async written(tx, accountId, [entry]) {
+  async written(tx, { workspace: accountId }, [entry]) {
     assert.ok(entry)
     const live = await records.get(accountId, 'failing', entry.id, { tx })
     assert.deepEqual(live?.data, entry.after)
@@ -128,6 +129,26 @@ test('each transaction of mutateInParts delivers its own before and after', asyn
   assert.deepEqual(results?.map(result => result.status), ['applied', 'applied'])
   assert.deepEqual(calls.map(call => call.entries), [[{ id: 'a', before: null, after: first }], [{ id: 'a', before: first, after: last }]])
   assert.notEqual(calls[0]?.tx, calls[1]?.tx)
+})
+
+test('the rule is told which person of the workspace wrote', async t => {
+  const { app, platform: { db }, platform: shared } = await testApp([identity, workspace])
+  t.after(() => shared.close())
+  const people = identity.start(shared, () => { throw new Error('Unexpected module') })
+  const kept = workspace.start(shared, <H extends object>() => people as unknown as H)
+  const { accountId: first, headers } = await testSignIn(app, shared)
+  const { accountId: second } = await testSignIn(app, shared, 'second@example.test')
+  assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
+  const members = membersFor(db, first)
+  await members.allowSeveral()
+  await members.join(second, 'Owner')
+  const told: Parameters<Written>[1][] = []
+  kept.policy('notes', { owner: 'probe', reads: 'owner', written: async (_tx, writer) => void told.push(writer) })
+  for (const person of [first, second]) {
+    const results = await kept.mutate({ workspace: first, person }, 'browser', [change('a', 'put', { text: person })])
+    assert.deepEqual(results.map(result => result.status), ['applied'])
+  }
+  assert.deepEqual(told, [{ workspace: first, person: first }, { workspace: first, person: second }])
 })
 
 async function queries(collection: string) {

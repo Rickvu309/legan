@@ -36,7 +36,7 @@ export type Results = {
   textOf(tx: Tx, accountId: AccountId, testCase: TestCase): Promise<TestedText>
   latestIn(tx: Tx, accountId: AccountId, run: string, testCases?: readonly string[]): Promise<ReadonlyMap<string, TestResult>>
   addFromAgent(tx: Tx, accountId: AccountId, items: readonly AgentRan[]): Promise<Array<TestResult | null>>
-  add(tx: Tx, accountId: AccountId, input: SentResult): Promise<TestResult>
+  add(tx: Tx, accountId: AccountId, person: AccountId, input: SentResult): Promise<TestResult>
   isUndone(tx: Tx, accountId: AccountId, id: string): Promise<boolean>
   take(tx: Tx, accountId: AccountId, mutation: Mutation): Promise<Taken>
 }
@@ -123,7 +123,7 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return toConfirm.tested
   }
 
-  const make = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Applied> => {
+  const make = async (tx: Tx, accountId: AccountId, person: AccountId, input: SentResult): Promise<Applied> => {
     const run = await store.read(accountId, 'testRuns', input.run, tx)
     const testCase = await store.read(accountId, 'testCases', input.case, tx)
     if (!run || !testCase || run.data.project !== testCase.data.project || !run.data.cases.includes(input.case)) throw new HttpError(422, 'case_not_in_run', 'This test case is not in that test run. Add it, then record the result again.')
@@ -138,13 +138,13 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
     return insert(tx, accountId, {
       ...more, ...(undoes && { undoes }), ...(confirms && { confirms }), step, project: run.data.project,
       tested: confirms ? await confirmed(tx, accountId, testCase.data as TestCase, input) : await testedOf(tx, accountId, testCase.data as TestCase, tested),
-      at: platform.clock.now().toISOString(), by: accountId,
+      at: platform.clock.now().toISOString(), by: person,
     })
   }
 
   const tryMake = async (tx: Tx, accountId: AccountId, input: SentResult): Promise<Taken> => {
     try {
-      return await make(tx, accountId, input)
+      return await make(tx, accountId, accountId, input)
     } catch (error) {
       if (error instanceof HttpError) return refused(error.code === 'too_large' ? 'too_large' : 'server_owned')
       throw error
@@ -154,11 +154,11 @@ export function createResults({ platform, records, store }: { platform: Pick<Pla
   return {
     textOf,
     latestIn,
-    async add(tx, accountId, input) {
+    async add(tx, accountId, person, input) {
       await records.mutate(accountId, ORIGIN, [], { tx })
       const kept = await read(tx, accountId, input.id)
-      if (!kept) return (await make(tx, accountId, input)).record.data as TestResult
-      if (kept.run === input.run && kept.case === input.case) return kept
+      if (!kept) return (await make(tx, accountId, person, input)).record.data as TestResult
+      if (kept.by === person && kept.run === input.run && kept.case === input.case) return kept
       throw new HttpError(409, 'result_exists', 'Another result already uses this id. Record it again.')
     },
     async addFromAgent(tx, accountId, items) {

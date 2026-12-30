@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { HttpError, type FileId } from '../../platform/index.ts'
 import { an, buttonsOn, settleAll, texts } from './testing/chatting.ts'
-import { account, BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup } from './testing/support.ts'
+import { BOT_TOKEN, linkBot, postUpdate, privateMessage, runner, setup, signIn } from './testing/support.ts'
 
 const GONE = 'The document template you chose was deleted. Choose another one. Your message is kept in the issue.'
 const FILE_GONE = 'One of the files is gone. Send your message again with the file. Your message is kept in the issue.'
@@ -12,7 +12,7 @@ const TOO_LARGE = { document: { ...FILE.document, file_size: 30 * 1024 * 1024 } 
 
 async function working(t: TestContext) {
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'an@example.test')
   await linkBot(s, accountId, an)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -228,7 +228,7 @@ test('a forward held only by a message whose file is gone gets its question once
   await c.loseFile('Give them ten percent off')
   const session = (await c.s.runs.latestForIssue(c.accountId, 'ISS-1'))?.sessionId
   assert.ok(session)
-  await c.s.runs.start(c.accountId, { sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
+  await c.s.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, issueId: 'ISS-1', message: 'Start again', agent: 'claude' })
   const [again] = await c.computer.claim()
   assert.ok(again)
   await c.computer.finish(again, 'Done.')

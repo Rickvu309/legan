@@ -149,7 +149,7 @@ async function rehearse(work, account) {
   if (answer.outcome === 'no_account') return report.finish(1, `${dump} does not hold ${account}. ${FRESH_COPY}`)
   const total = sayFound(report, answer)
   await noteErased(out, account, { rehearsedAt: new Date().toISOString() })
-  return report.finish(0, `rehearsal ok: ${total} rows of ${account} erased in the copy, every other account kept its rows.${alsoEmptied(answer)} The live account was not touched.`)
+  return report.finish(0, `rehearsal ok: ${total} rows of ${account} erased in the copy, every other account kept its rows.${alsoEmptied(answer)} The live account was not touched.`, partsOf(answer))
 }
 
 async function erase(work, account) {
@@ -193,7 +193,7 @@ async function again(work) {
   const listed = Object.entries(await readErased(out)).filter(([, { startedAt }]) => startedAt).map(([account]) => account)
   let failed = 0
   let rows = 0
-  let emptied = 0
+  const emptied = {}
   for (const account of listed) {
     const { erasedAt } = (await readErased(out))[account]
     const answer = await onServer(work, 'again', account)
@@ -203,11 +203,13 @@ async function again(work) {
     }
     const n = sumOf(answer.rows)
     const more = sumOf(answer.emptied)
+    for (const [table, count] of Object.entries(answer.emptied ?? {})) emptied[table] = (emptied[table] ?? 0) + count
     if (!erasedAt || n || more || answer.rawMails) await noteErased(out, account, { erasedAt: new Date().toISOString() })
     rows += n
-    emptied += more
     report.step('ok', 'again', `${account}: ${n} rows, ${answer.rawMails} raw mail files${more ? `, ${more} rows emptied` : ''}`)
   }
-  if (failed) return report.finish(1, `${failed} of ${listed.length} erased accounts could not be erased again. Run the same command once more: it is safe.`)
-  return report.finish(0, `${listed.length} erased account${listed.length === 1 ? '' : 's'} checked, ${rows} rows found and deleted${emptied ? `, ${emptied} rows emptied` : ''}.${rows || emptied ? ` ${nextStep()}` : ''}`)
+  const more = sumOf(emptied)
+  const extra = more ? { emptied } : {}
+  if (failed) return report.finish(1, `${failed} of ${listed.length} erased accounts could not be erased again. Run the same command once more: it is safe.`, extra)
+  return report.finish(0, `${listed.length} erased account${listed.length === 1 ? '' : 's'} checked, ${rows} rows found and deleted${more ? `, ${more} rows emptied` : ''}.${rows || more ? ` ${nextStep()}` : ''}`, extra)
 }
