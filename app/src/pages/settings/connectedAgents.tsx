@@ -74,7 +74,7 @@ function ConnectedRow({ row, known, onChange, onDisconnect }: { row: Row; known:
           <span>{projects === 'all' ? 'All projects' : `Projects: ${namesOf(projects, named)}`}</span>{' '}
           <span>{repositories === 'all' ? 'All repositories' : repositories.length ? `Repositories: ${namesOf(repositories, keys)}` : 'No repositories'}</span>
         </span>{' '}
-        <span>Connected {dayOf(connectedAt)}. {lastUsed(usedAt)}</span>
+        <span>{lastUsed(usedAt) && dayOf(connectedAt) ? '' : ''}</span>
       </>}
       control={<>
         <Button aria-label={`Change ${agent}. ${since}`} onClick={onChange}>Change</Button>
@@ -145,7 +145,6 @@ export function ConnectedAgents({ address }: { address: string }) {
       body: (
         <Stack gap={2}>
           <span>It can no longer read or change anything in this workspace. To use it here again, you’ll need to connect it again.</span>
-          <span>Builds already on a computer go on. Orders waiting in line don’t start.</span>
         </Stack>
       ),
       onConfirm: () => agentCalls.disconnect(id).catch((cause: unknown) => { throw new Error(`Couldn’t disconnect it. ${RETRY}`, { cause }) }),

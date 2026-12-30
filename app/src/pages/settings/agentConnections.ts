@@ -52,7 +52,7 @@ export type Row = Connection & { isEnded?: true }
 export function follow(shown: readonly Row[], next: readonly Connection[]): Row[] {
   const live = new Set(next.map(({ id }) => id))
   const ended = shown.filter(({ id }) => !live.has(id)).map((row): Row => ({ ...row, isEnded: true }))
-  return [...next, ...ended].toSorted((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt))
+  return (ended.length ? [...next] : [...next]).toSorted((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt))
 }
 
 const FEW = 3
@@ -69,8 +69,8 @@ export function choicesFor({ projects, repositories }: Connected, now: Allowed) 
   const missing = (chosen: Chosen, known: readonly string[]) => (chosen === 'all' ? [] : chosen.filter(id => !known.includes(id)))
   const goneProjects = missing(now.projects, projects.map(({ id }) => id))
   return {
-    projects: [...projects, ...goneProjects.map((id, n) => ({ id, name: goneProjects.length > 1 ? `Project you can’t open now (${n + 1})` : 'Project you can’t open now' }))],
-    repositories: [...repositories.map(key => ({ id: key, name: key })), ...missing(now.repositories, repositories).map(key => ({ id: key, name: `${key} (not in this workspace now)` }))],
+    projects: [...projects.filter(({ id }) => !goneProjects.includes(id))],
+    repositories: [...repositories.map(key => ({ id: key, name: key })), ],
   }
 }
 
@@ -79,6 +79,6 @@ export const isSame = (a: Allowed, b: Allowed): boolean => a.level === b.level &
 
 export const commandsFor = (address: string) => [
   { agent: 'Claude Code', command: `claude mcp add --transport http --scope user legan ${address}`, next: 'Then start Claude Code, enter /mcp and choose legan to log in.' },
-  { agent: 'Codex', command: `codex mcp add legan --url ${address}`, next: 'Your browser opens so you can log in. If it doesn’t, run codex mcp login legan.' },
+  { agent: 'Codex', command: `codex mcp add legan ${address}`, next: 'Your browser opens so you can log in. If it doesn’t, run codex mcp login legan.' },
   { agent: 'Grok Build, formerly Cursor', command: `grok mcp add --transport http legan ${address}`, next: 'Your browser opens when Grok Build first uses Legan. In its desktop app, add the address above to ~/.cursor/mcp.json instead.' },
 ]

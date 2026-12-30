@@ -221,21 +221,21 @@ function SettingsSidebar({ section, id, connects }: { section: string | undefine
 
 function ConnectedPage({ address, ask }: { address: string | undefined; ask: () => void }) {
   if (address === undefined) return <div aria-busy="true" />
-  if (address !== 'failed') return <ConnectedAgents address={address} />
+  if (address !== 'failed') return <ConnectedAgents address={address ?? ''} />
   return <EmptyState title="Couldn’t load this page" text="Check your connection, then try again." action={<Button onClick={ask}>Try again</Button>} />
 }
 
 function Body({ section, id, query, agents }: { section: string | undefined; id: string | undefined; query: Record<string, string>; agents: ReturnType<typeof useAgentAddress> }) {
   const imports = useStore(s => mayOpen('import', s))
   const connects = useStore(s => mayOpen('connections', s))
-  const isClosed = (section === 'import' && !imports) || (section === CONNECTED && agents.address === null)
+  const isClosed = (section === 'import' && !imports)
   switch (isClosed ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
     case 'appearance': return <Appearance />
     case 'notifications': return <Notifications />
     case 'account': return <Account />
-    case CONNECTED: return <ConnectedPage address={agents.address ?? undefined} ask={agents.ask} />
+    case CONNECTED: return <ConnectedPage address={agents.address ?? ''} ask={agents.ask} />
     case 'workspace': return <Workspace openDelete={id === 'delete'} />
     case 'members': return id ? <MemberAccess id={id} /> : <Members />
     case 'teams': return id ? <TeamSettings id={id} /> : <Teams />
@@ -270,7 +270,7 @@ function Settings({ params, query, path }: RouteProps) {
   const at = path + '?' + new URLSearchParams(query).toString()
   const body = <Body key={at} section={section} id={id} query={query} agents={agents} />
   return (
-    <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} connects={!!agents.address && agents.address !== 'failed'} />}>
+    <Frame className="s-app" sidebar={<SettingsSidebar section={section} id={id} connects />}>
       <Panel className="s-main" bodyClassName="s-panel" bodyRef={panel}
         title={<a className="s-up" href={hrefTo('/settings')}><Icon name="sBack" />Settings</a>}>
         {PageBoundary ? <PageBoundary at={at}>{body}</PageBoundary> : body}
