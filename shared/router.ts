@@ -48,6 +48,7 @@ export type SourcePlace = {
   version?: string | null
   shares: boolean
   hub?: string
+  hubRuns?: 'key' | 'local'
   guest?: true
   off?: true
   custom?: { kind: OwnSourceKind; model: string | null }

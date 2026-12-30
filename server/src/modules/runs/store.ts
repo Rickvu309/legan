@@ -10,6 +10,7 @@ import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
 import { carriedBy, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
+import { RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { compactEvents } from './compact.ts'
@@ -2045,10 +2046,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return refs.some(({ again }) => again) ? null : run.issueId
   }
 
+  async function tellStopped(tx: Tx, row: RunRow): Promise<void> {
+    if (row.work || row.turn) return
+    await platform.outbox.add(tx, RUN_STOPPED_TOPIC, row.id, { runId: row.id, accountId: row.account_id, sessionId: row.session_id } satisfies RunStopped)
+  }
+
   async function settle(tx: Tx, row: RunRow, announce = true) {
     unreadSince.delete(row.id)
     preparations.delete(row.id)
     if (row.turn) return endTurn(tx, row, row.turn)
+    if (row.state === 'stopped') await tellStopped(tx, row)
     await show(tx, row, true)
     await search.put(tx, row)
     if (row.claimed_by && platform.config.router) await wake.notify(tx, row.account_id)
@@ -2936,6 +2943,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function stopAsking(tx: Tx, row: RunRow): Promise<void> {
     const now = clock.now()
+    await tellStopped(tx, row)
     Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
     await show(tx, row, true)
     await notice(tx, row, 'inbox-stopped')
@@ -2944,6 +2952,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
 
   async function stopRow(tx: Tx, row: RunRow): Promise<void> {
     const now = clock.now()
+    if (!row.stop_requested_at) await tellStopped(tx, row)
     if (row.state === 'queued') {
       Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now, queued_reason: null, queued_cause: null })
       await dropFreshPrompt(tx, row)

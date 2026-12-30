@@ -22,7 +22,7 @@ const desktop = (over: Partial<Computer> = {}) => computer({ id: 'desktop', name
 const places = (over: Partial<Computer> = {}, joined: Partial<JoinedHub> = {}, hub = desktop()): SourcePlace[] => placesOf([join(joined)], [computer(over), hub])
 
 test('a computer that joined has a place for Claude Code when the hub has an account for it that is on, and none for Codex yet', () => {
-  assert.deepEqual(places(), [{ source: KEY, own: KEY, agent: 'claude', label: 'the hub on Desktop', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Desktop' }])
+  assert.deepEqual(places(), [{ source: KEY, own: KEY, agent: 'claude', label: 'the hub on Desktop', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Desktop', hubRuns: 'key' }])
   const agents = (...accounts: HubAccount[]) => places({}, { report: report({ accounts }) }).map(place => place.agent)
   assert.deepEqual(agents(held({ form: 'responses' })), [])
   assert.deepEqual(agents(held(), held({ id: 'acc-2', form: 'responses' })), ['claude'])
@@ -114,7 +114,7 @@ const use = (over: object = {}) => ({ machine_id: 'laptop', mark: 'guest_1', nam
 const byCode = (over: object = {}, joins: JoinedHub[] = [], runnerVersion: string | null = HUB_GUESTS_FROM, latest = HUB_GUESTS_FROM) => placesOf(joins, [computer({ runnerVersion }), desktop()], latest, [use(over)])
 
 test('a hub used by a code is a place under the same rule, named after its person', () => {
-  const place = { source: 'claude/hub/guest_1', own: 'claude/hub/guest_1', agent: 'claude', label: 'Mira’s hub', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Mira', guest: true }
+  const place = { source: 'claude/hub/guest_1', own: 'claude/hub/guest_1', agent: 'claude', label: 'Mira’s hub', machine: 'laptop', machineName: 'Laptop', owner: 'acct_1', state: 'ready', on: true, shares: false, hub: 'Mira', hubRuns: 'key', guest: true }
   assert.deepEqual(byCode(), [place])
   assert.deepEqual(byCode({ state: 'silent' }), [{ ...place, state: 'hub_off' }])
   assert.deepEqual(byCode({ limited: { until: '2026-01-02T00:00:00.000Z' } }), [{ ...place, state: 'hub_limit' }])

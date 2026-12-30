@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
-import { Hono } from 'hono'
-import { newId, startModules, type Env, type Module } from '../../platform/index.ts'
+import { newId, startModules, type Module } from '../../platform/index.ts'
 import { countAccount, NO_MIGRATIONS, testApp, testPlatform } from '../../platform/testing/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -13,7 +12,7 @@ import { createStore } from './store.ts'
 import { toolsOf } from './tools.ts'
 
 const named = newId('acct')
-const platforms = await Promise.all((['off', 'list', 'on'] as const).map(mode => testPlatform({ subagents: { mode, accounts: new Set([named]) } })))
+const platforms = await Promise.all((['off', 'list', 'on'] as const).map(mode => testPlatform({ router: true, subagents: { mode, accounts: new Set([named]) } })))
 after(() => Promise.all(platforms.map(platform => platform.close())))
 
 test('the module is on for nobody, for the named workspaces, or for everybody', () => {
@@ -21,14 +20,15 @@ test('the module is on for nobody, for the named workspaces, or for everybody', 
   assert.deepEqual(platforms.map(platform => [named, other].map(createStore(platform).on)), [[false, false], [true, false], [true, true]])
 })
 
-test('it has no tool, no address and no table yet, whatever the switch says', () => {
-  for (const platform of platforms) {
-    const app = new Hono<Env>()
-    const handle = subagents.start(platform, () => ({ search: { openFor() {} } }) as never)
-    handle.routes?.(app)
-    handle.direct?.(app)
-    assert.deepEqual([app.routes, handle.erase, toolsOf(createStore(platform), named)], [[], undefined, []])
-  }
+test('it has no tool and no address yet, whatever the switch says', () => {
+  for (const platform of platforms) assert.deepEqual(toolsOf(createStore(platform), named), [])
+  assert.deepEqual(Object.keys(subagents), ['name', 'migrations', 'start'])
+})
+
+test('it is on for nobody while the server doesn’t choose the AI of each run by itself', async t => {
+  const platform = await testPlatform({ router: false, subagents: { mode: 'on' } })
+  t.after(() => platform.close())
+  assert.equal(createStore(platform).on(named), false)
 })
 
 for (const [mode, accounts, finds] of [['off', ['me'], false], ['list', [], false], ['list', ['me'], true], ['on', [], true]] as const) {
