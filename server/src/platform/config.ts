@@ -59,6 +59,7 @@ const schema = z.object({
   PORT: z.coerce.number().int().min(0).max(65535).default(8787),
   HOST: z.string().trim().min(1).default('0.0.0.0'),
   SITE_ORIGIN: origin,
+  INVITES_OPEN_FOR: z.union([z.string().trim().pipe(z.literal('all')), workspaceIds]).default(new Set<string>()),
   FACTORY_BUILDERS: workspaceIds,
   FACTORY_LIMIT_HOLD: workspaceIds,
   WINDOWS_TRIES: workspaceIds,
@@ -197,6 +198,7 @@ export type Config = {
   taskOrigin: string
   apps: Readonly<Record<string, string>>
   ownOrigins: readonly string[]
+  invitesOpenFor?: 'all' | ReadonlySet<string>
   factoryBuilders: ReadonlySet<string>
   factoryLimitHold: ReadonlySet<string>
   windowsTries: ReadonlySet<string>
@@ -248,6 +250,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
     taskOrigin: addresses.main,
     apps: addresses.apps,
     ownOrigins: addresses.own,
+    invitesOpenFor: e.INVITES_OPEN_FOR,
     factoryBuilders: e.FACTORY_BUILDERS,
     factoryLimitHold: e.FACTORY_LIMIT_HOLD,
     windowsTries: e.WINDOWS_TRIES,

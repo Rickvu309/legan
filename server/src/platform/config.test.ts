@@ -166,3 +166,15 @@ test('nobody has a hub until the setting says so, and a misspelt value is refuse
   assert.deepEqual(hub({ HUB: 'list', HUB_ACCOUNTS: ` ${workspace}, ` }), ['list', workspace])
   assert.throws(() => loadConfig({ ...base, HUB: 'yes' }), /HUB/)
 })
+
+test('invitations open for listed workspaces or all and stay closed by default', () => {
+  const read = (value?: string) => loadConfig({ ...base, INVITES_OPEN_FOR: value }).invitesOpenFor
+  const one = 'acct_' + '0'.repeat(26)
+  const two = 'acct_' + '1'.repeat(26)
+  for (const empty of [undefined, '', ' ', ',']) assert.deepEqual(read(empty), new Set())
+  assert.deepEqual(read(` ${one}, ${two},${one}`), new Set([one, two]))
+  assert.equal(read(' all '), 'all')
+  for (const wrong of ['*', 'ALL', 'private-value', `all,${one}`]) {
+    assert.throws(() => read(wrong), (error: Error) => error.message.includes('INVITES_OPEN_FOR') && !error.message.includes(wrong))
+  }
+})
