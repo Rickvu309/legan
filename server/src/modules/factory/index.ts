@@ -1,11 +1,12 @@
-import type { Need } from '../../../../shared/index.ts'
-import type { AccountId, Module } from '../../platform/index.ts'
+import type { Module } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { createActions, type FactoryHandle } from './actions/index.ts'
+import type { Actor } from './actor.ts'
 import { createAgentLane } from './agent.ts'
 import { createAgentTests } from './agentTests.ts'
 import { createAttemptReader, createAttempts, createStarts } from './attempts.ts'
@@ -16,7 +17,6 @@ import { createCustomerFeedback } from './customerFeedback.ts'
 import { createDeliveries } from './deliveries.ts'
 import { createHolds } from './holds.ts'
 import { lineOfText } from './line.ts'
-import { createNeeds, type Known } from './needs.ts'
 import { createPresses } from './press.ts'
 import { createOrderPresses, endPresses } from './presses.ts'
 import { createRequirements } from './requirements.ts'
@@ -32,7 +32,7 @@ import { createTests } from './tests.ts'
 import { createTries } from './tries.ts'
 import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
-export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
+export type { Actor, FactoryHandle }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions', 'checkTries'] as const
@@ -78,7 +78,9 @@ export const factory: Module<FactoryHandle> = {
       attempts: createAttemptReader(platform.db, records),
       buildGate: createBuildGate(platform),
     }
-    const context = { ...parts, membershipIn, starts: createStarts(parts), holds: createHolds(parts) }
+    const built: Factory = { ...parts, starts: createStarts(parts), holds: createHolds(parts) }
+    const actions = createActions(built)
+    const context = { ...built, membershipIn, actions }
     context.machines.workSwitch(createSwitch(records))
     context.machines.buildGate(context.buildGate)
     context.runs.workGrants(createWorkGrants(context.machines))
@@ -89,7 +91,7 @@ export const factory: Module<FactoryHandle> = {
       for (const lane of lanes) await lane.changed?.(accountId, run)
     })
     return {
-      needs: createNeeds(platform, records),
+      ...actions,
       erase: { close: accountId => endPresses(platform, accountId) },
       routes(app) {
         for (const lane of lanes) lane.routes(app)
