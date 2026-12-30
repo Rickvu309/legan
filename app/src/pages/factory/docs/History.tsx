@@ -41,8 +41,8 @@ export function History({ record, events }: HistoryProps) {
   const versions = versionRows(listing.versions, revisionRows, person, time)
   const autosave = versions.find(v => v.reason === 'saved' && !v.kept)
   const entries = [
-    ...revisionRows,
-    ...versions.filter(v => v.reason !== 'saved' || v.kept || v === autosave),
+    ...revisionRows.map(row => ({ ...row, kind: 'revision' as const })),
+    ...versions.filter(v => v.reason !== 'saved' || v.kept || v === autosave).map(row => ({ ...row, kind: 'version' as const })),
   ].toSorted((a, b) => b.at.localeCompare(a.at) || b.n - a.n)
   const requirements = useEvery('requirements', record.project)
   const now = nowOf(record, requirements, revisions)
@@ -55,7 +55,7 @@ export function History({ record, events }: HistoryProps) {
       <PaneSection label="Versions" count={entries.length}>
         {!entries.length && !listing.busy && !listing.failed && <p className="doc-pane-empty">{'approved' in record ? 'Approving keeps the text as revision 1.' : 'Approving a blueprint for this requirement keeps the text as revision 1.'} Legan’s changes are kept here too.</p>}
         {now && <Row title={<>Now<small>{now}</small></>} leading={<SpecMark state="edited" />} onOpen={() => openRevisions(record)} />}
-        {shown.map(entry => 'reason' in entry
+        {shown.map(entry => entry.kind === 'version'
           ? <Row key={`v${entry.n}`} title={<>{entry.name}<small>{entry.note}</small></>}
               leading={<Icon name="clock" />} onOpen={() => openRevisions(record, { initial: `v${entry.n}` })} />
           : <Row key={entry.n} title={<>Revision {entry.n}<small>{whatChanged(kept.find(one => one.n === entry.n - 1), kept.find(one => one.n === entry.n)!)}</small><small>{entry.note}, {time(whenText(entry.at))}</small></>}

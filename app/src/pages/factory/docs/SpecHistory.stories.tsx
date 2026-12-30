@@ -79,7 +79,7 @@ export const EarlierText: Story = {
     await expect(history.getByRole('button', { name: /^Autosaved/ })).toBeVisible()
     await userEvent.click(earlier)
     const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-1' }))
-    await expect(await dialog.findByRole('option', { name: /Earlier text.*Kept before the change at/ })).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('option', { name: /Earlier text.*Kept before the change at/ })).toBeVisible())
     await expect(dialog.getByRole('option', { name: /^Autosaved/ })).toBeVisible()
     await expect(await dialog.findByRole('heading', { name: /Send a reminder/ })).toBeVisible()
     await userEvent.click(await dialog.findByRole('button', { name: EARLIER }))
