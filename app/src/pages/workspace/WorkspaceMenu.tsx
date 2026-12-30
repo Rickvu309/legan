@@ -53,7 +53,13 @@ function useWorkspaces() {
   const local = useStore(s => s.session.workspace)
   const cur = workspaces.find(w => w.current)?.id ?? local
   const workspace = useStore(s => s.workspace)
-  const list = workspaces.map(w => w.id === cur ? { ...w, name: workspace.name, initials: workspace.initials, color: workspace.color } : w)
+  const rows = workspaces.map(w => w.id === cur ? { ...w, name: workspace.name, slug: workspace.slug, initials: workspace.initials, color: workspace.color } : w)
+  const names = new Map<string, number>()
+  for (const w of rows) names.set(w.name, (names.get(w.name) ?? 0) + 1)
+  const list = rows.map(w => {
+    const address = w.role && w.slug && names.get(w.name)! > 1 ? workspaceAddress(w.slug) : ''
+    return { ...w, address, search: address ? w.name + ' ' + address : w.name }
+  })
   return { cur, list }
 }
 
@@ -64,11 +70,11 @@ function SwitchDialog({ close }: { close: () => void }) {
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(cur)
   const note = (w: typeof workspaces[number]) => {
-    if (w.role) return <>{w.id === cur && <>Current workspace<MetaGap /></>}{w.role}</>
+    if (w.role) return <>{w.role}{w.address && <><MetaGap />{w.address}</>}</>
     const count = w.id === cur ? people.length : snapshots[w.id]?.people.length ?? 1
     return <>{w.id === cur && <>Current workspace<MetaGap /></>}{count === 1 ? 'Only you' : count + ' people'}</>
   }
-  const list = workspaces.filter(w => w.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const list = workspaces.filter(w => w.search.toLowerCase().includes(q.trim().toLowerCase()))
   const selected = list.some(w => w.id === sel) ? sel : list[0]?.id
   const active = useRef<HTMLButtonElement>(null)
   useLayoutEffect(() => { active.current?.scrollIntoView({ block: 'nearest' }) }, [selected])
@@ -91,9 +97,9 @@ function SwitchDialog({ close }: { close: () => void }) {
         <label className="ws-sw-search"><Icon name="search16" /><Input bare autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
         <div className="ws-sw-list" role="listbox" aria-label="Workspaces">
           {list.map(w => (
-            <button key={w.id} ref={selected === w.id ? active : null} role="option" aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
+            <button key={w.id} ref={selected === w.id ? active : null} role="option" aria-current={w.id === cur || undefined} aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
               <WorkspaceAvatar size={32} label={w.initials} color={w.color} />
-              <span className="wx-t"><b>{w.name}</b><small>{note(w)}</small></span>
+              <span className="wx-t"><Text as="b" truncate>{w.name}</Text><Text as="small" truncate>{note(w)}</Text></span>
               {w.id === cur && <Icon name="checkSel" />}
             </button>
           ))}
@@ -194,7 +200,9 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
       id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: list.some(w => w.role) ? 300 : 220,
       submenu: [
         ...list.map(w => ({
-          id: w.id, label: w.name, searchText: w.name, iconNode: <WorkspaceAvatar size={16} label={w.initials} color={w.color} />,
+          id: w.id, searchText: w.search, ariaLabel: w.role ? w.search + ' ' + w.role : undefined,
+          label: w.address ? <Stack as="span" gap={0}><Text truncate>{w.name}</Text><Text size="xs" tone="muted" truncate>{w.address}</Text></Stack> : w.name,
+          iconNode: <WorkspaceAvatar size={16} label={w.initials} color={w.color} />,
           trail: w.role, checked: w.id === cur, radio: true, onSelect: () => { if (w.id !== cur) switchWorkspace(w.id) },
         })),
         { separator: true },
