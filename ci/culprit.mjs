@@ -71,8 +71,9 @@ const said = (api, issue) => [
 
 const comment = (api, issue, body) => api('-X', 'POST', `repos/{owner}/{repo}/issues/${issue}/comments`, '-f', `body=${body}`)
 
-const redJobs = (api, run) => json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
-  .filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
+const jobsOf = (api, run) => json(api, `repos/{owner}/{repo}/actions/runs/${run}/jobs?filter=latest&per_page=100`).jobs
+
+const redJobs = (api, run) => jobsOf(api, run).filter(job => RED.includes(job.conclusion) && job.name !== 'ci')
 
 export const failedJobs = (api, run) => redJobs(api, run).map(job => job.name)
 
@@ -118,12 +119,14 @@ export function report(api, { branch = 'main', out = console.log } = {}) {
 }
 
 export const DAILY = 'The daily Codex check is red'
+export const TELLS = 'Tell when the daily run is red'
 
 export function daily(api, { run: id, out = console.log }) {
   const url = json(api, `repos/{owner}/{repo}/actions/runs/${id}`).html_url
   const issue = openIssue(api, DAILY)
-  const failed = failedJobs(api, id)
-  if (!failed.length) {
+  const checks = jobsOf(api, id).filter(job => job.name !== TELLS)
+  const failed = checks.filter(job => job.conclusion !== 'success').map(job => `${job.name}: ${job.conclusion ?? 'not finished'}`)
+  if (checks.length && !failed.length) {
     if (!issue) return null
     comment(api, issue, `Green again: ${url}`)
     api('-X', 'PATCH', `repos/{owner}/{repo}/issues/${issue}`, '-f', 'state=closed')
@@ -131,7 +134,7 @@ export function daily(api, { run: id, out = console.log }) {
     return issue
   }
   const body = [
-    'The daily check of the newest Codex failed.', '', 'Failed jobs:', ...failed.map(job => `- ${job}`), '',
+    'The daily check of the newest Codex did not pass.', '', 'Jobs that did not end with success:', ...(failed.length ? failed.map(job => `- ${job}`) : ['- none ran']), '',
     `Run: ${url}`, `Read the log: \`gh run view ${id} --log-failed\``, 'The next green daily run closes this issue.',
   ].join('\n')
   if (issue) {
