@@ -253,6 +253,10 @@ export type LocalAgentCheck = {
   only?: string | null
 }
 
+export type SubagentSettings = { on: boolean; agent?: AgentId; source?: string; model?: string; not?: string[] }
+
+export type SubagentsState = { on: boolean }
+
 export type ThisComputer = {
   status: 'online' | 'not_connected'
   name: string | null
@@ -264,6 +268,7 @@ export type ThisComputer = {
   models: Partial<Record<AgentId, string>>
   machine?: string
   routes?: SourceRoutes
+  subagents?: SubagentSettings
 }
 
 export type ComputerSettings = {
@@ -271,6 +276,7 @@ export type ComputerSettings = {
   models: Partial<Record<AgentId, string>>
   machine?: string
   routes?: SourceRoutes
+  subagents?: SubagentSettings
 }
 
 export type ComputerAgent = {

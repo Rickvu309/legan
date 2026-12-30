@@ -76,13 +76,59 @@ test('an account that is turned off after the choice and before the start starts
   assert.deepEqual(await s.chats(), before)
 })
 
+test('an account that is turned off for sub-agents is used only when the person’s message names it', async () => {
+  const s = await bench()
+  const not = [sourceOf('codex')]
+  await s.settings({ not })
+  const [main, named] = [await s.main(), await s.main({ message: 'Ask Codex to compare them' })]
+  const before = await s.chats()
+  const answer = await s.refused(main.id, { pick: { agent: 'codex' } })
+  assert.equal(answer.reason, 'only_named')
+  assert.ok(answer.choices?.some(choice => choice.agent === 'claude'))
+  assert.ok(!answer.choices?.some(choice => choice.agent === 'codex'))
+  assert.deepEqual(await s.chats(), before)
+  assert.equal(await agentOf(s, (await s.started(main.id)).run), 'claude')
+  assert.equal(await agentOf(s, (await s.started(named.id, { pick: { agent: 'codex' } })).run), 'codex')
+})
+
+test('a default that is turned off for sub-agents starts nothing and names Router, and the wish of the agent is tried next', async () => {
+  const s = await bench()
+  await s.settings({ source: sourceOf('codex'), not: [sourceOf('codex')] })
+  const main = await s.main()
+  const answer = await s.refused(main.id)
+  assert.equal(answer.reason, 'only_named')
+  assert.match(answer.text, /^The default for sub-agents can’t work now: .*choose another default for sub-agents in Router/)
+  assert.equal(await agentOf(s, (await s.started(main.id, { pick: { agent: 'claude' } })).run), 'claude')
+})
+
+test('an account that is turned off for sub-agents after the choice and before the start starts nothing', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const { limit } = s.runs.chats
+  s.runs.chats.limit = async (...given) => {
+    s.runs.chats.limit = limit
+    await s.settings({ not: [sourceOf('codex')] })
+    return limit(...given)
+  }
+  const before = await s.chats()
+  assert.equal((await s.refused(main.id, { pick: { agent: 'codex' } })).reason, 'only_named')
+  assert.deepEqual(await s.chats(), before)
+})
+
+test('a list of turned-off accounts that can’t be read turns sub-agents off', async () => {
+  const s = await bench()
+  const main = await s.main()
+  await s.settings({ not: 'codex' })
+  assert.equal((await s.refused(main.id)).reason, 'off')
+})
+
 test('a paid key is used only as the default for sub-agents or when the chat runs on it, not because a message names it', async () => {
   const s = await bench()
   const source = await withKey(s)
   const main = await s.main({ message: 'Use My gateway' })
   const answer = await s.refused(main.id, { pick: { source } })
   assert.equal(answer.reason, 'costs')
-  assert.match(answer.text, /default for sub-agents in Settings/)
+  assert.match(answer.text, /default for sub-agents in Router/)
   assert.ok(!answer.choices?.some(choice => choice.source === source))
   await s.settings({ source })
   assert.equal((await s.run((await s.started(main.id)).run)).choice?.source, source)

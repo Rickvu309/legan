@@ -1,7 +1,9 @@
 import type { AccountId, Module, RunId } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { stateRoute } from './routes.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -24,6 +26,7 @@ export const subagents: Module<SubagentsHandle> = {
     const { mode, accounts } = platform.config.subagents
     if (mode !== 'off') work.search.openFor(mode === 'on' ? 'all' : accounts)
     const store = createStore(platform)
+    const signedIn = use(identity)
     const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work })
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', ({ payload }) => afterDeletion(payload))
@@ -43,6 +46,7 @@ export const subagents: Module<SubagentsHandle> = {
       stop,
       stopAll,
       wakeId,
+      routes: app => stateRoute(app, signedIn, store),
     }
   },
 }
