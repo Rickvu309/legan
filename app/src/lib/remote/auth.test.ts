@@ -42,6 +42,18 @@ test('each step sends the request the server expects', async () => {
   assert.equal(calls[1]?.headers['content-type'], 'application/json')
 })
 
+test('workspace setup names the account that answered the invitation even after a session change', async () => {
+  const { fetch, calls } = recorder((_url, init) => init.headers['x-legan-account'] === 'acct_1' ? reply(401) : reply(201))
+  const auth = createAuthApi({ fetch })
+  const details = { name: 'Studio', slug: 'studio' }
+  const result = await auth.workspace(details, 'acct_1')
+  assert.equal(result.status, 401)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0]?.headers['x-legan-account'], 'acct_1')
+  assert.equal(calls[0]?.headers['x-legan-workspace'], undefined)
+  assert.equal(calls[0]?.body, JSON.stringify(details))
+})
+
 test('an answer becomes ok with data, a refusal keeps its code, and no network says so', async () => {
   const ok = createAuthApi({ fetch: async () => reply(200, { account: { email: 'a@b.co' } }) })
   assert.deepEqual(await ok.session(), { ok: true, status: 200, data: { account: { email: 'a@b.co' } } })

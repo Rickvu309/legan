@@ -71,6 +71,15 @@ test('the name is required, checked and cleaned before sending one decision', as
   assert.deepEqual(calls, [['POST', '/auth/invitations/open', 'acct_1', undefined, '{"accept":true,"name":"Jo Tran"}']])
 })
 
+test('the name limit applies to the same normalized text the workspace stores', async () => {
+  const { api, calls } = server(200, { status: 'accepted', workspace: { slug: 'studio' } })
+  const name = 'L'.repeat(63) + 'ê'
+  const send = decision(api.answer)
+  assert.deepEqual(await send('open', true, name.normalize('NFD')), { status: 'accepted', slug: 'studio' })
+  assert.equal(calls.length, 1)
+  assert.equal((calls[0] as string[])[4], JSON.stringify({ accept: true, name }))
+})
+
 test('declining needs no name and leaves the next invitation available', async () => {
   const { api, calls } = server(200, { status: 'declined' })
   const send = decision(api.answer)
