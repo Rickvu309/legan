@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import type { TestContext } from 'node:test'
-import { createApp, migrate, startModules, type Config, type Module, type Platform } from '../../../platform/index.ts'
-import { eraseAccount, inThisOrder, testPlatform } from '../../../platform/testing/index.ts'
+import { createApp, migrate, startModules, type Config, type Module, type ModuleHandle, type Platform } from '../../../platform/index.ts'
+import { eraseAccount, inThisOrder, testPlatform, type TestPlatform } from '../../../platform/testing/index.ts'
 import { identity, testSignIn, type IdentityHandle } from '../../identity/index.ts'
 import { membersFor } from '../../identity/testing/members.ts'
 import { workspace } from '../../workspace/index.ts'
 import { grants, type Grant, type GrantsHandle } from '../index.ts'
-import { createStore, type Choice, type Reader } from '../store.ts'
+import { createStore, type Choice, type Reader, type Store } from '../store.ts'
 
 export const ADDRESS = 'https://mcp.legan.test/mcp'
 export const EVERYWHERE: Choice = { level: 'act', projects: 'all', repositories: 'all' }
@@ -15,7 +15,31 @@ export const EVERYWHERE: Choice = { level: 'act', projects: 'all', repositories:
 export const MODULES: readonly Module[] = [identity, workspace, grants]
 const CALLBACK = 'http://127.0.0.1:8123/callback'
 
-export async function connections(t: TestContext, later: readonly Module[] = []) {
+type Issued = { access: string; refresh: string; level: Grant['level'] }
+type Allowed = { code: string; verifier: string; clientId: string; redirectUri: string }
+
+export type Connections = {
+  platform: TestPlatform
+  clock: TestPlatform['clock']
+  db: Platform['db']
+  store: Store
+  start(mcp?: Partial<Config['mcp']>): { handles: ModuleHandle[]; grants: GrantsHandle }
+  grants: GrantsHandle
+  person(name?: string): Promise<Reader>
+  join(owner: Reader, guest: Reader): Promise<Reader>
+  asked(reader: Reader): Promise<{ ask: string; verifier: string }>
+  allow(reader: Reader, choice?: Choice): Promise<Allowed>
+  connect(reader: Reader, choice?: Choice): Promise<Issued & { id: Grant['id'] }>
+  hold(id: Grant['id']): Promise<Grant | null>
+  write(id: Grant['id']): Promise<{ grant: Grant | null; end(): Promise<void> }>
+  remove(by: Reader, member: Reader): Promise<number>
+  leave(reader: Reader): Promise<unknown>
+  erase(account: Reader['person'], through?: Platform['db']): Promise<unknown>
+  queued(id: Grant['id'], jobs: ReadonlyArray<() => Promise<unknown>>): Promise<unknown[]>
+  count(table: string): Promise<number | undefined>
+}
+
+export async function connections(t: TestContext, later: readonly Module[] = []): Promise<Connections> {
   const modules = [...MODULES, ...later]
   const platform = await testPlatform({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
   const running: { release: () => void; done: Promise<unknown> }[] = []
