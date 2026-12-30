@@ -1,9 +1,10 @@
-import { useLayoutEffect, useRef, type ComponentProps } from 'react'
+import { useLayoutEffect, useRef, type ClipboardEvent, type ComponentProps } from 'react'
 import type { SlideTable } from '../../../../../shared/index.ts'
 import { toast, type Menu } from '../../../design-system/index.ts'
 import {
-  canAddColumn, canAddRow, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
+  canAddColumn, canAddRow, counted, canRemoveColumn, canRemoveRow, movedTableColumn, movedTableRow, withoutTableColumn, withoutTableRow, withTableColumn, withTableRow,
 } from './tableEdits.ts'
+import { pastedCells, withCells, withoutCells } from './slidePaste.ts'
 import { enterAddsNoLine } from './oneLineKeys.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unknown[]>[number]
@@ -37,6 +38,15 @@ export function tableActions(table: SlideTable, setTable: (next: SlideTable) => 
   }
   return {
     edit: save,
+    paste: (text: string, row: number, column: number) => {
+      const cells = pastedCells(text)
+      if (!cells) return false
+      const { table: next, kept, cut } = withCells(table, cells, row, column)
+      write(next, row, column)
+      undoable(cut ? `${counted(cut, 'cell')} didn’t fit` : `Pasted ${counted(kept, 'cell')}`,
+        () => write(withoutCells(latest(), next, table), row, column))
+      return true
+    },
     addRow: (at: number, column = 0) => canAddRow(table) && write(withTableRow(table, at), at, column),
     addColumn: (at: number, row = -1) => canAddColumn(table) && write(withTableColumn(table, at), row, at),
     moveRow: (from: number, to: number, column: number) => to >= 0 && to < table.rows.length && write(movedTableRow(table, from, to), to, column),
@@ -56,7 +66,8 @@ export function tableActions(table: SlideTable, setTable: (next: SlideTable) => 
   }
 }
 
-type Actions = ReturnType<typeof tableActions>
+type SlideTableActions = ReturnType<typeof tableActions>
+type Actions = Omit<SlideTableActions, 'paste'>
 
 const sameTable = (a: SlideTable, b: SlideTable | null) => a === b || JSON.stringify(a) === JSON.stringify(b)
 
@@ -100,6 +111,10 @@ export const cellItems = (table: SlideTable, act: Actions, row: number, column: 
 export { enterAddsNoLine, oneLine } from './oneLineKeys.ts'
 
 const rowMoveKey = (e: KeyPress) => e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')
+
+export const cellPaste = (e: ClipboardEvent, act: Pick<SlideTableActions, 'paste'>, row: number, column: number) => {
+  if (act.paste(e.clipboardData.getData('text/plain'), row, column)) e.preventDefault()
+}
 
 export function cellKeyDown(e: KeyPress, table: SlideTable, act: Actions, row: number, column: number) {
   enterAddsNoLine(e)

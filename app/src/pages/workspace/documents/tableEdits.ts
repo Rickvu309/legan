@@ -23,11 +23,13 @@ export function withTableColumn({ columns, rows }: SlideTable, at: number, headi
 export const withoutTableColumn = ({ columns, rows }: SlideTable, at: number): SlideTable => ({ columns: withoutRow(columns, at), rows: rows.map(r => withoutRow(r, at)) })
 export const movedTableColumn = ({ columns, rows }: SlideTable, from: number, to: number): SlideTable => ({ columns: movedRow(columns, from, to), rows: rows.map(r => movedRow(r, from, to)) })
 
-export const rowsMore = (n: number) => `+${n} ${n === 1 ? 'row' : 'rows'}`
+export const counted = (n: number, word: string) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`
+export const pointsMore = (n: number) => `+${counted(n, 'point')}`
+export const rowsMore = (n: number) => `+${counted(n, 'row')}`
 
-export const rowsOff = (n: number) => `${n} ${n === 1 ? 'row' : 'rows'}`
+export const rowsOff = (n: number) => counted(n, 'row')
 
-export const rowsOver = (n: number) => (n === 1 ? '1 row isn’t on this slide.' : `${n} rows aren’t on this slide.`)
+export const rowsOver = (n: number) => `${counted(n, 'row')} ${n === 1 ? 'isn’t' : 'aren’t'} on this slide.`
 
 export const rowsMove = (n: number) => `Move ${rowsOff(n)} to a new slide`
 

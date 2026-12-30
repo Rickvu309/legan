@@ -4,7 +4,7 @@ import { getState, uid, update, type AppState } from '../../../lib/store.ts'
 import { whenText } from './calendar.ts'
 import { coverTitle, newDeckDoc, restoredTo, slideFrom, slidesKey, versionsOf, withVersion } from './deckSlides.ts'
 
-export { LAYOUTS, changeLayout, coverTitle, isDirty, layoutLabel, slidesKey, versionsOf } from './deckSlides.ts'
+export { LAYOUTS, changeLayout, coverTitle, isDirty, layoutDrops, layoutLabel, slidesKey, versionsOf } from './deckSlides.ts'
 
 export const makeSlide = (fields: Partial<Slide> = {}) => slideFrom(fields, uid('slide'))
 export const cloneSlides = (slides: Slide[]) => slides.map(s => ({ ...structuredClone(s), id: uid('slide') }))
