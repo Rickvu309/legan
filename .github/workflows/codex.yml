@@ -14,6 +14,7 @@ on:
       - runner/reach.mjs
       - runner/runner.mjs
       - runner/install/codex-*.mjs
+      - runner/install/copy-check.mjs
 
 permissions:
   contents: read
@@ -87,6 +88,8 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
           echo "LEGAN_CODEX=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
       - run: node runner/install/codex-check.mjs
+      - if: ${{ !cancelled() && env.LEGAN_CODEX != '' }}
+        run: node runner/install/copy-check.mjs
 
   tell:
     name: Tell when the daily run is red

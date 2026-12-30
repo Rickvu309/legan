@@ -1,11 +1,11 @@
-import { rmSync, rmdirSync, statSync } from 'node:fs'
+import { existsSync, rmSync, rmdirSync, statSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { basename, join, relative, sep } from 'node:path'
 import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, agentFolderProblem, buildProblem, changedVersion, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, versionsNow, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, changedVersion, forks, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
@@ -69,6 +69,8 @@ export const KNOWN_EVERYWHERE = ['claude', 'codex']
 const UNNAMED_MS = [1, 5, 30, 60].map(minutes => minutes * 60 * 1000)
 const MOST_AT_ONCE = 3
 const CHAT_OVER = new Set(['settling', 'ended', 'lost'])
+const ASKS = ['fork', 'again']
+const ONLY_ANSWERS = { closed: true, chat: false, web: false, read: null, tools: null, streams: [] }
 const READS_COPY = new Set(['preparing', 'running', 'stopping', 'uploading'])
 const JOB_TALKS = new Set(['preparing', 'running', 'uploading'])
 const JOB_ENDS = { preparing: 'fail', running: 'ended', uploading: 'uploaded' }
@@ -405,7 +407,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }), ask: spec.ask ?? null, ...(spec.ask != null && ONLY_ANSWERS),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
     }
@@ -416,15 +418,25 @@ export function createRunner({
     void flush(run, true)
     if (!validFolder(run.folder)) return dispatch(run, { type: 'fail', error: 'The run names a folder the runner cannot use.' })
     run.cwd = join(home.tasks, run.folder)
-    const problem = hubProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
+    const problem = hubProblem(run) ?? askProblem(run) ?? (run.job ? jobProblem(run) : invalidRun(run, secrets))
     if (problem) return dispatch(run, { type: 'fail', error: problem })
     if (run.hub && run.agent !== 'claude') return dispatch(run, { type: 'fail', error: `Legan can’t use ${AGENTS[run.agent].name} through a hub yet. Choose Claude Code, then start it again.`, reason: 'source_unsupported' })
-    const waiting = [...saving].filter(r => r.folder === run.folder || (run.resumeSessionId && [r.sessionId, r.resumeSessionId].includes(run.resumeSessionId)))
+    const waiting = [...saving].filter(r => (!run.ask && !r.ask && r.folder === run.folder) || (run.resumeSessionId && talksOf(r).includes(run.resumeSessionId)))
     if (waiting.length) run.after = Promise.all([run.after, ...waiting.map(r => r.over)])
-    const busy = [...runs.values()].some(r => r !== run && r.folder === run.folder && UNSETTLED.has(r.state) && r.state !== 'settling')
+    const busy = [...runs.values()].some(r => r !== run && inTheWay(run, r) && UNSETTLED.has(r.state) && r.state !== 'settling')
+    if (busy && run.ask) return dispatch(run, { type: 'fail', error: 'This conversation is still at work, so it can’t answer another question yet.', reason: 'folder_busy' })
     if (busy) return dispatch(run, { type: 'fail', error: 'Another run is still working in this session’s folder.', reason: 'folder_busy' })
     if (probing && needsAgentHere(run)) void Promise.race([probing, pause(probeWaitMs)]).then(() => { probing = null; return prepare(run) })
     else prepare(run)
+  }
+
+  const talksOf = ({ ask, sessionId, resumeSessionId }) => ask === 'fork' ? [sessionId] : [sessionId, resumeSessionId]
+  const inTheWay = (run, other) => run.ask || other.ask ? run.ask !== 'fork' && !!run.resumeSessionId && talksOf(other).includes(run.resumeSessionId) : other.folder === run.folder
+
+  function askProblem({ ask, job, inputs, resumeSessionId }) {
+    if (ask === null) return null
+    if (!ASKS.includes(ask) || job || inputs.length) return 'This computer’s Legan runner can’t answer a question like this from a copy of a chat.'
+    return resumeSessionId ? null : 'The question names no conversation to answer from.'
   }
 
   const needsAgentHere = ({ job }) => !job || (hasAgent(job) && !job.proxy?.address)
@@ -467,6 +479,7 @@ export function createRunner({
     const { wall } = AGENTS[run.agent]
     if (wall && !askedWall && agents.some(a => a.id === run.agent && WALL_PROBLEMS.includes(a.problem))) return void failWithoutWall(run)
     if (!wall && agents.some(a => a.id === run.agent && (a.problem === 'sandbox' || (run.source && a.noSandbox)))) return void failWithoutSandbox(run)
+    if (run.ask && agents.some(a => a.id === run.agent && !forks(a))) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} on this computer can’t answer from a copy of a chat. Update it there, then try again.`, reason: 'agent_outdated' })
     if (!run.source && !run.hub && agents.some(a => a.id === run.agent && a.problem === 'signed_out')) return dispatch(run, { type: 'fail', error: `${AGENTS[run.agent].name} is signed out on this computer. Sign in to it there, then try again.`, reason: 'agent_signed_out' })
     if (run.job && !run.source && !run.hub && agents.some(a => a.id === run.agent && a.ownProvider === null)) {
       void probeNow()
@@ -647,8 +660,18 @@ export function createRunner({
 
   const preparing = run => run.state === 'preparing' && !lifetime.signal.aborted
 
+  async function startAsk(run) {
+    await run.after
+    if (!preparing(run)) return
+    if (!existsSync(run.cwd)) return dispatch(run, { type: 'fail', error: 'The folder of this chat is no longer on this computer, so Legan couldn’t answer from a copy of it.', reason: 'conversation_gone' })
+    run.checked = askAccount(run)
+    run.checked.catch(() => {})
+    await spawnAgent(run)
+  }
+
   async function start(run) {
     if (run.job) return startJob(run)
+    if (run.ask) return startAsk(run)
     try {
       await run.after
       if (!preparing(run)) return
@@ -743,6 +766,7 @@ export function createRunner({
     const going = () => before ? run.state === 'running' && !lifetime.signal.aborted : preparing(run)
     const again = before?.heard ? before : null
     const sessionId = again ? before.sessionId : run.resumeSessionId
+    const fork = run.ask === 'fork'
     const { windowsSandbox, version } = agents.find(a => a.id === run.agent) ?? {}
     const tools = toolsOf(run, api.origin)
     const elsewhere = !!(run.source || run.hub)
@@ -757,7 +781,7 @@ export function createRunner({
       if (problem) return going() && dispatch(run, { type: 'fail', ...problem })
       if (!elsewhere) usual = usualModel?.(commands[run.agent]) ?? null
       if (usualModel && elsewhere && !modelOf(run)) return going() && dispatch(run, { type: 'fail', error: `${name} needs the name of a model for this AI address, so the work didn’t start. Choose a model, then try again.`, reason: 'model' })
-      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, signal: run.work.signal })
+      reach = await reachOf({ ...(before && { newSession: before.sessionId }), command: commands[run.agent], cwd: run.cwd, sessionId, prompt: run.prompt + copyNote(run.seen), model: modelOf(run) ?? usual, web: run.web, closed: run.closed, chat: run.chat, tools, fork, signal: run.work.signal })
     } catch (error) {
       return going() && dispatch(run, { type: 'fail', ...(error.reason ? { error: error.message, reason: error.reason } : { error: `Couldn't start ${name}: ${shownWords(error.message)}` }) })
     }
@@ -799,9 +823,9 @@ export function createRunner({
     let launched
     const began = Promise.withResolvers()
     const since = clock()
-    const last = goesOn && !run.chat ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
+    const last = goesOn && !run.chat && !run.ask ? goesOn.lastAsked(reach.env?.GROK_HOME, sessionId) : null
     try {
-      const given = args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, ...reach })
+      const given = args({ model, sessionId, windowsSandbox, tools, closed: run.closed, chat: run.chat, web: run.web, source, fork, ...reach })
       const env = { ...(source ? source.env(reach.env ?? process.env) : reach.env ?? process.env), ...envOf?.(), ...tools?.env, ...(temp && { TMPDIR: temp, ...(WINDOWS && { TEMP: temp, TMP: temp }) }) }
       if (reach.place) {
         if (source) throw Object.assign(new Error('Legan can’t use this AI address for this work.'), { reason: 'source_unsupported' })
@@ -833,7 +857,7 @@ export function createRunner({
     Object.assign(run, { child, stop, over: launched.closed, ...(command && { pid: child.pid, command }) })
     if (before) save(run, true)
     else dispatch(run, { type: 'spawned' })
-    const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets, sessionId: sessionId ?? reach.newSession, source: !!source, ...(before && { before }) })
+    const parse = parser({ cwd: run.cwd, streams: run.streams, model, secrets, sessionId: fork ? reach.newSession : sessionId ?? reach.newSession, source: !!source, ...(before && { before }) })
     run.rest = parse.rest
     const named = event => event.type === 'started' ? { ...event, ...(!event.model && model && { model }), ...(run.seen && { read: run.seen }) } : event
     const ending = createEnding(source ? undefined : accounts.hears(run.agent))
@@ -863,7 +887,7 @@ export function createRunner({
     function cutHere(refused = false) {
       outer?.close()
       const soFar = parse.soFar()
-      if (run.goneOn || (run.chat && soFar.stepped)) {
+      if (run.goneOn || run.ask || (run.chat && soFar.stepped)) {
         differs = refused ? goesOn.refusal : goesOn.failure
         return
       }
@@ -917,7 +941,7 @@ export function createRunner({
             }
           }
           if (outcome?.type === 'done' && !run.overdue) clearTimeout(run.checkTimer)
-          if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && run.state === 'running') run.early ??= uploadEarly(run)
+          if (outcome?.type === 'done' && !questionOf(outcome.text) && run.agent === 'claude' && !run.ask && run.state === 'running') run.early ??= uploadEarly(run)
         }
         else {
           if (event.type === 'started') run.sessionId = event.sessionId
@@ -967,7 +991,7 @@ export function createRunner({
       if (run.near) await run.near.close()
       if (left) log(`run ${run.id}: ${left} of the processes that ${name} started could not be ended.`)
       if (error) return dispatch(run, run.state === 'stopping' ? { type: 'closed' } : { type: 'fail', error: `Couldn't start ${name}: ${shownWords(error)}` })
-      if (moved && run.state === 'running' && ending.outcome?.type === 'done') differs = grokHeld(differs, (await changedFiles(run.cwd, known(run.folder)).catch(() => null))?.changed.map(({ path }) => path) ?? [], !run.chat && (Object.hasOwn(known(run.folder), REPORT_FILE) ? 'changed' : 'saved'))
+      if (moved && run.state === 'running' && ending.outcome?.type === 'done') differs = grokHeld(differs, (run.ask ? null : await changedFiles(run.cwd, known(run.folder)).catch(() => null))?.changed.map(({ path }) => path) ?? [], !run.chat && (Object.hasOwn(known(run.folder), REPORT_FILE) ? 'changed' : 'saved'))
       if (differs && run.state === 'running') return dispatch(run, { type: 'fail', ...differs })
       if (!run.check || (ending.outcome?.type === 'done' && !run.overdue && run.state === 'running')) return closed(code)
       return closedInCheck(code)
@@ -989,7 +1013,7 @@ export function createRunner({
       if (run.state !== 'running') return
       if (outcome?.type === 'done' && !run.overdue) {
         agentEnded(run, null, source)
-        const question = questionOf(outcome.text)
+        const question = run.ask ? null : questionOf(outcome.text)
         const asked = { type: 'question', text: question }
         if (question && !run.seen?.commit) return dispatch(run, { type: 'ended', event: asked })
         run.outcome = question ? asked : outcome
@@ -1011,6 +1035,7 @@ export function createRunner({
   }
 
   function watchCheck(run, event) {
+    if (run.ask) return event
     const marker = event.type === 'step' && Object.keys(CHECKS).find(file => event.label.endsWith(file))
     if (marker) {
       run.checkStep = { id: event.id, marker }
@@ -1128,6 +1153,7 @@ export function createRunner({
 
   async function upload(run) {
     if (run.job) return
+    if (run.ask) return dispatch(run, { type: 'uploaded', event: { ...run.outcome, files: [] } })
     try {
       const early = await run.early
       if (run.state !== 'uploading') return
@@ -1400,7 +1426,7 @@ export function createRunner({
   function facts(more) {
     hideKeys()
     const sources = reportSources(home, { managed })
-    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => !agent.problem && notChecked(agent) ? { ...agent, problem: 'unchecked' } : agent)
+    const shown = agents?.filter(agent => isKnown(agent) && agent.version).map(({ windowsSandbox: _windows, noSandbox: _closed, ownProvider: _own, held: _held, unsure: _unsure, ...agent }) => ({ ...agent, ...(!agent.problem && notChecked(agent) && { problem: 'unchecked' }), ...(forks({ ...agent, noSandbox: _closed }) && { forks: true }) }))
     const agentsHeld = namesHeld() ? agents?.filter(agent => !isKnown(agent)).map(({ id }) => id) : []
     return pollReport({ agents: shown, ...(agentsHeld?.length && { agentsHeld }), accounts: accounts.report(isKnown), ...(sources?.length && !sourcesOpen ? { sourcesHeld: true } : { sources: sources?.filter(isKnown) }), ...(repos && { repos }), ...(blocked !== undefined && { commands: !blocked }), proxy: host.reported(), hub: { ...hub.facts(), ...visit?.uses() }, ...(gitHub && { github: gitHub }), closes: true, ...more }, secrets, unnamed(log))
   }

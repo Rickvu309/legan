@@ -1,0 +1,225 @@
+import assert from 'node:assert/strict'
+import fs, { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { join } from 'node:path'
+import test from 'node:test'
+import { claudeArgs, codexArgs, forks, grokArgs } from '../agents.mjs'
+import { CHECK_FILE } from '../files.mjs'
+import { COPY_FOLDER } from '../copy.mjs'
+import { grokHome, openGrokHome } from '../grok-home.mjs'
+import { copyConversation } from '../grok-session.mjs'
+import { calls, fakeAgent } from './fake-agents.mjs'
+import { eventually, setup } from './harness.mjs'
+import { UNIX, withGrok } from './with-grok.mjs'
+
+const [FIRST, OTHER] = ['b5a0c2d4-0000-4000-8000-000000000001', 'b5a0c2d4-0000-4000-8000-000000000002']
+const last = list => list.at(-1)
+const after = (args, flag) => args[args.indexOf(flag) + 1]
+
+const TALKER = `const fs = require('node:fs')
+if (process.argv.includes('--version')) { console.log('2.1.347 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('auth')) { console.log(JSON.stringify({ loggedIn: true })); process.exit(0) }
+const out = m => console.log(JSON.stringify(m))
+const args = process.argv.slice(2)
+const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null
+const forked = args.includes('--fork-session')
+let prompt = ''
+process.stdin.on('data', d => prompt += d).on('end', async () => {
+  out({ type: 'system', subtype: 'init', session_id: forked ? '${OTHER}' : resume ?? '${FIRST}', model: 'haiku' })
+  const hold = /\\[until (\\S+)\\]/.exec(prompt)?.[1]
+  if (hold) { fs.writeFileSync(hold + '.waits', ''); while (!fs.existsSync(hold)) await new Promise(ok => setTimeout(ok, 20)) }
+  if (prompt.includes('[write]')) fs.writeFileSync('made.md', '# Made')
+  const text = prompt.includes('[ask]') ? 'LEGAN_QUESTION: Which one?' : JSON.stringify({ prompt, args, cwd: process.cwd(), files: fs.readdirSync('.').sort() })
+  out({ type: 'assistant', message: { model: 'haiku', content: [{ type: 'text', text }] } })
+  out({ type: 'result', subtype: 'success', is_error: false, result: text, total_cost_usd: 0, duration_ms: 1 })
+})`
+
+async function talking(t) {
+  const ctx = await setup(t)
+  ctx.commands.claude = fakeAgent(ctx.dir, 'talker', TALKER)
+  const started = ctx.start()
+  const folder = join(ctx.home.tasks, 'chat-1')
+  const queue = spec => ctx.backend.queueRun({ folder: 'chat-1', model: 'haiku', ...spec })
+  const over = async run => { await ctx.backend.settled(run.id); return ctx.backend.events(run.id) }
+  const ask = spec => over(queue({ prompt: 'What was it?', ask: 'fork', resumeSessionId: FIRST, ...spec }))
+  const held = async (name, spec) => {
+    const file = join(ctx.dir, name)
+    const run = queue({ ...spec, prompt: `${spec.prompt} [until ${file}]` })
+    await eventually(() => existsSync(`${file}.waits`), `${name} waits`)
+    return { run, open: () => writeFileSync(file, '') }
+  }
+  return { ...ctx, ...started, folder, queue, over, ask, held }
+}
+
+test('a question is answered from a copy while the chat itself works, and only the chat sends its files', async t => {
+  const { ask, over, held, folder } = await talking(t)
+  const chat = await held('chat', { prompt: '[write]' })
+  writeFileSync(join(folder, 'half.md'), 'Half of a file')
+  const events = await ask()
+  const done = last(events)
+  assert.deepEqual([done.type, done.files, events.find(({ type }) => type === 'started').sessionId], ['done', [], OTHER], JSON.stringify(done))
+  const { args, prompt, files } = JSON.parse(done.text)
+  assert.deepEqual([prompt, files.includes('half.md')], ['What was it?', true])
+  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session'), after(args, '--tools')], [FIRST, true, 'Read,Glob,Grep,TodoWrite'])
+  chat.open()
+  const own = last(await over(chat.run))
+  assert.deepEqual([own.type, own.files.length], ['done', 2])
+})
+
+test('whatever comes with a question, its copy only reads, and what lies in the folder stays', async t => {
+  const { ask, folder, queue, over } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const lying = [join(COPY_FOLDER, 'README.md'), CHECK_FILE, 'half.md']
+  for (const file of lying) {
+    mkdirSync(join(folder, file, '..'), { recursive: true })
+    writeFileSync(join(folder, file), 'stays')
+  }
+  const done = last(await ask({ closed: false, mode: 'work', web: true, read: { repository: 'github.com/me/app' }, tools: { path: '/api/tools', token: 'made-up', allow: ['mcp__legan__find_records'] } }))
+  assert.equal(done.type, 'done', JSON.stringify(done))
+  const { args, prompt } = JSON.parse(done.text)
+  assert.deepEqual([prompt, after(args, '--tools'), args.includes('--mcp-config'), done.files], ['What was it?', 'Read,Glob,Grep,TodoWrite', false, []])
+  assert.deepEqual(lying.map(file => readFileSync(join(folder, file), 'utf8')), ['stays', 'stays', 'stays'])
+  const next = last(await over(queue({ prompt: 'Go on', resumeSessionId: FIRST })))
+  assert.ok(next.files.length > 0, 'the files are still the chat’s own to send')
+})
+
+test('a second question goes to the same copy, and a copy answers one question at a time', async t => {
+  const { ask, over, queue, held } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const second = await held('second', { prompt: 'And then?', ask: 'again', resumeSessionId: OTHER })
+  const [again, fresh] = [last(await ask({ ask: 'again', resumeSessionId: OTHER })), last(await ask())]
+  assert.deepEqual([again.type, again.reason, fresh.type], ['failed', 'folder_busy', 'done'])
+  second.open()
+  const chat = await held('chat', { prompt: 'Go on', resumeSessionId: FIRST })
+  assert.equal(last(await ask({ ask: 'again', resumeSessionId: FIRST })).reason, 'folder_busy', 'a question never goes into a conversation that works')
+  chat.open()
+  const { args } = JSON.parse(last(await over(second.run)).text)
+  assert.deepEqual([after(args, '--resume'), args.includes('--fork-session')], [OTHER, false])
+})
+
+test('a question that is stopped leaves the chat at work', async t => {
+  const { backend, over, held } = await talking(t)
+  const chat = await held('chat', { prompt: '[write]' })
+  const asked = await held('asked', { prompt: 'What was it?', ask: 'fork', resumeSessionId: FIRST })
+  backend.askStop(asked.run.id)
+  assert.equal(last(await over(asked.run)).type, 'stopped')
+  chat.open()
+  assert.equal(last(await over(chat.run)).type, 'done')
+})
+
+test('an answer that reads like a question to the person is still the answer', async t => {
+  const { ask, over, queue } = await talking(t)
+  await over(queue({ prompt: 'Hello' }))
+  const done = last(await ask({ prompt: '[ask]' }))
+  assert.deepEqual([done.type, done.text], ['done', 'LEGAN_QUESTION: Which one?'])
+})
+
+test('a question that can’t be answered from a copy starts no agent and makes no folder', async t => {
+  const { ask, folder, over, queue } = await talking(t)
+  const gone = last(await ask())
+  assert.deepEqual([gone.type, gone.reason, existsSync(folder)], ['failed', 'conversation_gone', false])
+  await over(queue({ prompt: 'Hello' }))
+  for (const wrong of [{ ask: 'later' }, { ask: true }, { ask: '' }, { resumeSessionId: null }, { inputs: [{ fileId: 'f1', path: 'a.md' }] }]) {
+    const events = await ask(wrong)
+    assert.deepEqual([events.map(({ type }) => type), existsSync(join(folder, 'a.md'))], [['failed'], false], JSON.stringify(wrong))
+  }
+})
+
+test('the computer says which agents can answer from a copy', async t => {
+  const { backend, config, start } = await setup(t)
+  start()
+  const said = () => backend.machines.get(config.machineId).agents ?? []
+  await eventually(() => said().length === 2, 'both agents are reported')
+  const codex = said().find(({ id }) => id === 'codex')
+  assert.deepEqual([said().find(({ id }) => id === 'claude').forks, codex.forks === true], [true, forks(codex)])
+})
+
+test('an agent answers from a copy only in a version that was tried, and where its sandbox holds', () => {
+  const claude = { id: 'claude', version: '2.1.319' }
+  const codex = { id: 'codex', version: '0.177.3' }
+  assert.deepEqual([claude, codex, { ...codex, version: '0.180.0' }].map(forks), [true, true, true])
+  assert.deepEqual([{ ...claude, version: '2.1.318' }, { ...codex, version: '0.177.2' }, { ...codex, version: '0.177.0-alpha.1' }, { ...codex, noSandbox: true }, { ...codex, version: undefined }].map(forks), [false, false, false, false, false])
+  assert.equal(forks({ id: 'grok', version: '1.0.121' }), process.platform === 'linux')
+})
+
+test('only the copy of a conversation gets the words for a copy', () => {
+  const closed = { closed: true, web: false, sessionId: FIRST, model: 'one' }
+  const claude = fork => claudeArgs({ ...closed, grants: { added: [] }, fork })
+  assert.deepEqual(claude(true).filter(arg => !claude(false).includes(arg)), ['--fork-session'])
+  const codex = fork => codexArgs({ ...closed, task: '/one', fork })
+  assert.deepEqual([codex(true).slice(0, 2), codex(false).slice(0, 2)], [['exec', 'fork'], ['exec', 'resume']])
+  assert.deepEqual(codex(true).slice(2), codex(false).slice(2))
+  const grok = fork => grokArgs({ ...closed, newSession: OTHER, fork })
+  assert.deepEqual([after(grok(true), '-r'), after(grok(true), '-s'), grok(true).includes('--fork-session')], [FIRST, OTHER, true])
+  assert.deepEqual([grok(false).includes('-s'), grok(false).includes('--fork-session')], [false, false])
+})
+
+const whole = folder => Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => [join(entry.parentPath, entry.name), readFileSync(join(entry.parentPath, entry.name), 'utf8')]))
+
+test('Grok Build answers from a copy in a home of its own, and the first conversation stays the same', UNIX, async t => {
+  const { dir, start, run } = await withGrok(t)
+  start()
+  const first = (await run({ prompt: 'Say hello', folder: 'one' })).events.find(({ type }) => type === 'started').sessionId
+  const talks = join(grokHome(), 'conversations')
+  const before = whole(join(talks, first))
+  const { events } = await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: first })
+  assert.equal(last(events).type, 'done', JSON.stringify(last(events)))
+  const copy = events.find(({ type }) => type === 'started').sessionId
+  assert.notEqual(copy, first)
+  assert.deepEqual(readdirSync(talks).sort(), [first, copy].sort())
+  assert.deepEqual(whole(join(talks, first)), before)
+  const { args } = last(calls(dir, 'grok'))
+  assert.deepEqual([after(args, '-r'), after(args, '-s'), after(args, '--tools'), args.includes('--allow')], [first, copy, 'read_file,list_dir,grep,todo_write', false])
+  const again = (await run({ prompt: 'And then?', folder: 'one', ask: 'again', resumeSessionId: copy })).events
+  assert.deepEqual([last(again).type, again.find(({ type }) => type === 'started').sessionId, after(last(calls(dir, 'grok')).args, '-r')], ['done', copy, copy])
+})
+
+test('a conversation with Grok Build that is gone has no copy, and nothing is left behind', UNIX, async t => {
+  const { home, start, run } = await withGrok(t)
+  start()
+  const first = (await run({ prompt: 'Say hello', folder: 'one' })).events.find(({ type }) => type === 'started').sessionId
+  const kept = readdirSync(join(grokHome(), 'conversations'))
+  assert.ok(kept.includes(first))
+  const { events } = await run({ prompt: 'What was it?', folder: 'one', ask: 'fork', resumeSessionId: OTHER })
+  assert.deepEqual([last(events).type, last(events).reason], ['failed', 'conversation_gone'])
+  assert.deepEqual(readdirSync(join(grokHome(), 'conversations')), kept)
+  await assert.rejects(openGrokHome({ command: 'grok', cwd: home.home, conversation: first, copyOf: first }), /not valid/)
+})
+
+test('a conversation that is copied while it is written loses only its half last line', UNIX, async t => {
+  const { dir } = await setup(t)
+  const [from, to] = [join(dir, 'from'), join(dir, 'to')]
+  const talk = join(from, 'sessions/%2Fone', FIRST)
+  mkdirSync(talk, { recursive: true })
+  const lines = '{"type":"user"}\n{"type":"assistant"}\n'
+  const files = { 'chat_history.jsonl': `${lines}{"type":"us`, 'updates.jsonl': `${lines}{"whole":true}`, 'summary.json': '{}', 'summary.json.lock': '', 'summary.json.01a2.tmp': '{' }
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(talk, name), text)
+  symlinkSync(join(dir, 'home'), join(talk, 'link'))
+  writeFileSync(join(from, 'sessions/session_search.sqlite'), 'x')
+  assert.equal(copyConversation(from, to, FIRST), true)
+  const copied = join(to, 'sessions/%2Fone', FIRST)
+  assert.deepEqual(readdirSync(copied).sort(), ['chat_history.jsonl', 'summary.json', 'updates.jsonl'])
+  assert.deepEqual([readFileSync(join(copied, 'chat_history.jsonl'), 'utf8'), readFileSync(join(copied, 'updates.jsonl'), 'utf8')], [lines, files['updates.jsonl']])
+  assert.equal(readFileSync(join(talk, 'chat_history.jsonl'), 'utf8'), files['chat_history.jsonl'])
+  assert.equal(copyConversation(from, to, OTHER), false)
+})
+
+test('a file or folder that goes away while its conversation is copied is left out, and the rest is copied', UNIX, async t => {
+  const { dir } = await setup(t)
+  const [from, to] = [join(dir, 'from'), join(dir, 'to')]
+  const talk = join(from, 'sessions/%2Fone', FIRST)
+  mkdirSync(join(talk, 'passing'), { recursive: true })
+  for (const name of ['chat_history.jsonl', 'moment.json', 'summary.json', 'passing/part.json']) writeFileSync(join(talk, name), '{}\n')
+  const list = fs.readdirSync
+  t.mock.method(fs, 'readdirSync', (path, options) => {
+    const found = list(path, options)
+    if (path === talk) for (const name of ['moment.json', 'passing']) rmSync(join(talk, name), { recursive: true })
+    return found
+  })
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  assert.equal(copyConversation(from, to, FIRST), true)
+  const copied = join(to, 'sessions/%2Fone', FIRST)
+  assert.deepEqual(list(copied, { withFileTypes: true }).filter(entry => entry.isFile()).map(({ name }) => name).sort(), ['chat_history.jsonl', 'summary.json'])
+  assert.equal(readFileSync(join(copied, 'summary.json'), 'utf8'), '{}\n')
+})

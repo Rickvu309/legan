@@ -43,7 +43,7 @@ function claudeTools({ chat, closed, web }) {
   return web ? TOOLS : TOOLS.filter(tool => !WEB_TOOLS.includes(tool))
 }
 
-export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, chat = false, web = true, grants = personalGrants(), source } = {}) {
+export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false, chat = false, web = true, grants = personalGrants(), source, fork = false } = {}) {
   const own = claudeTools({ chat, closed, web })
   const ownSetupOff = !!tools || closed || chat || !web
   return [
@@ -52,7 +52,7 @@ export function claudeArgs({ model = 'sonnet', sessionId, tools, closed = false,
     ...(tools ? ['--mcp-config', DECK_SERVER] : []),
     '--settings', settingsOf({ ...(ownSetupOff && { disableAllHooks: true }), permissions: inFolder(grants.added) }, source),
     ...(ownSetupOff ? ['--disable-slash-commands'] : []), ...(chat ? ['--no-session-persistence'] : []),
-    '--model', model, ...(sessionId ? ['--resume', sessionId] : []),
+    '--model', model, ...(sessionId ? ['--resume', sessionId] : []), ...(fork ? ['--fork-session'] : []),
   ]
 }
 
@@ -68,10 +68,10 @@ export const shellTemp = temp => temp && process.platform === 'darwin' ? [`shell
 
 const distrust = folder => `projects=${toml({ [folder]: { trust_level: 'untrusted' } })}`
 
-export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null }) {
+export function codexArgs({ model, sessionId, windowsSandbox, closed = false, web = true, task, reads = [], servers = null, source, temp = null, fork = false }) {
   const off = servers?.length ? [`mcp_servers={${servers.map(name => `${JSON.stringify(name)}={enabled=false}`).join(',')}}`] : []
   return [
-    'exec', ...(sessionId ? ['resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
+    'exec', ...(sessionId ? [fork ? 'fork' : 'resume'] : []), '--json', '--skip-git-repo-check', '--ignore-rules', ...(servers ? [] : ['--ignore-user-config']),
     ...settings(['approval_policy="never"', 'model_reasoning_summary="detailed"', ...(windowsSandbox ? [`windows.sandbox=${windowsSandbox}`] : [])]),
     ...codexProfile(CODEX_PROFILE, reads, closed ? { [task]: 'read' } : { ':tmpdir': 'write', [task]: 'write' }),
     ...settings([distrust(task), ...CODEX_ALONE, ...(closed || !web ? CODEX_NO_WEB : []), ...off, ...(closed ? [] : shellTemp(temp)), ...(source?.codex() ?? [])]), ...(model ? ['-m', model] : []), ...(sessionId ? [sessionId] : []), '-',
@@ -101,17 +101,17 @@ const claudeEnv = () => ({
 const GROK_READS = ['read_file', 'list_dir', 'grep', 'todo_write']
 const GROK_WRITES = ['search_replace', 'write']
 
-export function grokArgs({ model, sessionId, newSession, closed = false, web = true, fence = [] }) {
+export function grokArgs({ model, sessionId, newSession, closed = false, web = true, fence = [], fork = false }) {
   const searches = web && !closed
   return [
-    '-p', '--verbatim', ...(sessionId ? ['-r', sessionId] : ['-s', newSession]), '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '--no-memory', '--no-subagents', '--no-plan',
+    '-p', '--verbatim', ...(sessionId ? ['-r', sessionId] : []), ...(fork ? ['--fork-session'] : []), ...(sessionId && !fork ? [] : ['-s', newSession]), '--output-format', 'streaming-json', '--permission-mode', 'dontAsk', '--no-memory', '--no-subagents', '--no-plan',
     '--tools', [...GROK_READS, ...(closed ? [] : GROK_WRITES), ...(searches ? ['web_search'] : [])].join(','),
     ...(closed ? [] : ['--allow', 'Edit', '--allow', 'Write']), ...(searches ? [] : ['--disable-web-search']), ...(model ? ['--model', model] : []), ...fence,
   ]
 }
 
-async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, prompt, model, web, closed, signal }) {
-  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: sessionId ?? newSession, signed: isSigned(prompt), model, web: web && !closed, closed, signal })
+async function grokReach({ newSession = randomUUID(), command, cwd, sessionId, prompt, model, web, closed, fork = false, signal }) {
+  const { env, args: fence, close, clears, ...place } = await openGrokHome({ command, cwd, conversation: fork ? newSession : sessionId ?? newSession, ...(fork && { copyOf: sessionId }), signed: isSigned(prompt), model, web: web && !closed, closed, signal })
   return { newSession, env, fence, close, clears, place }
 }
 
@@ -236,6 +236,9 @@ export async function changedVersion({ agent, allowed, command, cwd, signal }) {
   if (!version) return `Legan couldn’t see which version of ${name} is on this computer, so this work didn’t start. Try again.`
   return version === allowed ? null : `${name} on this computer is now version ${version}, and this work was given to ${allowed ? `version ${allowed}` : 'another version'}. So it didn’t start. Try again.`
 }
+
+const FORKS_FROM = { codex: '0.177.3' }
+export const forks = ({ id, version, noSandbox }) => !!version && !noSandbox && worksOn(id) && ![oldestOf(id), FORKS_FROM[id]].some(oldest => oldest && newer(oldest, version))
 
 const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
 

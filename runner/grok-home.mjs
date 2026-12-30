@@ -7,6 +7,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { bootOf, startOf, startOfLiving } from './family.mjs'
 import { fence } from './grok-fence.mjs'
 import { GROK_MISSING, grokUse } from './grok-account.mjs'
+import { copyConversation } from './grok-session.mjs'
 import { allowVersion, refuseOld } from './grok-versions.mjs'
 import { clearAllBut, dropUse, takeUse } from './in-use.mjs'
 import { closedPlaces, folderProblem, grokFile, grokHomes, grokSignIn, holds, landing, leganHomes, openEnv } from './reach.mjs'
@@ -178,11 +179,19 @@ export async function clearLeft({ waitMs = OTHERS_END_MS } = {}) {
   } finally { dropUse(use, mark) }
 }
 
-function makeHome(conversation, limits, model) {
+function copyInto(home, conversation) {
+  const from = join(grokHome(), 'conversations', conversation)
+  if (isOwnFolder(from) && copyConversation(from, home, conversation)) return
+  remove(home)
+  throw problem('The conversation of this chat is no longer on this computer, so Legan couldn’t answer from a copy of it.', 'conversation_gone')
+}
+
+function makeHome(conversation, limits, model, copyOf) {
   const all = folderAt(grokHome())
   const runs = folderAt(join(all, 'runs'))
   removeLeft(runs)
   const home = folderAt(conversation === undefined ? join(runs, newRun()) : join(folderAt(join(all, 'conversations')), conversation))
+  if (copyOf !== undefined) copyInto(home, copyOf)
   const { signed, ended } = conversation === undefined ? { signed: limits.signed, ended() {} } : using(conversation, home, limits.signed)
   if (conversation === undefined) open.add(home)
   else clear(home)
@@ -248,9 +257,9 @@ const isMissing = path => { try { lstatSync(path); return false } catch (error) 
 const MOST_FOR_RULES = 450_000
 const onTheLine = args => args.reduce((all, one) => all + Buffer.byteLength(one) + 9, 0)
 
-export async function openGrokHome({ command, cwd, conversation, model, web = false, closed = false, reads = [], tools = [], signed = false, checking = false, prove, signal }) {
+export async function openGrokHome({ command, cwd, conversation, copyOf, model, web = false, closed = false, reads = [], tools = [], signed = false, checking = false, prove, signal }) {
   signal?.throwIfAborted()
-  if (conversation !== undefined && !(typeof conversation === 'string' && OF_THE_RUNNER.test(conversation))) throw new Error('The conversation has an id that is not valid.')
+  if ([conversation, copyOf].some(id => id !== undefined && !(typeof id === 'string' && OF_THE_RUNNER.test(id))) || (copyOf !== undefined && (conversation === undefined || conversation === copyOf))) throw new Error('The conversation has an id that is not valid.')
   if (model != null && !(typeof model === 'string' && MODEL_NAME.test(model))) throw problem('Legan can’t give the name of this model to Grok Build, so the work didn’t start. Choose another model, then try again.', 'model')
   if (process.platform === 'win32') throw problem('Legan doesn’t work with Grok Build on Windows. Choose another agent on this computer.', 'computer_folder')
   const file = grokFile(command)
@@ -267,7 +276,7 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
     .filter((place, _, all) => !all.some(other => place.startsWith(`${other}.`) || (other !== place && holds(other, place))))
   const args = fence({ read, write: closed ? [] : [folder], never: shut }).flatMap(rule => ['--deny', rule])
   if (onTheLine(args) > MOST_FOR_RULES) throw problem('The path to the folder of this work is too long for Grok Build, so the work didn’t start. Move or rename the folder so that its path is shorter, set LEGAN_HOME to a shorter path if it is Legan’s own, or choose another agent.', 'computer_folder')
-  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, signed: signed === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }, model)
+  const { home, close } = makeHome(conversation, { folder, reads: given, writes: !closed, web: web === true, signed: signed === true, tools, closed: closedPlaces(), never, signIn: grokSignIn(), run: randomUUID() }, model, copyOf)
   try {
     const env = grokEnv(home)
     const inspected = await printed(file, ['inspect', '--json'], { cwd: folder, env, signal })
@@ -278,6 +287,7 @@ export async function openGrokHome({ command, cwd, conversation, model, web = fa
     await allowVersion(version, { command: file, record: join(grokHome(), 'checked.json'), checking, prove, signal })
     return { file, env: { ...env, GROK_REQUIRED_MINIMUM_VERSION: version, GROK_REQUIRED_MAXIMUM_VERSION: version }, args, folder, reads: given, home, temp: env.TMPDIR, close, clears: cleared(home) }
   } catch (error) {
+    if (copyOf !== undefined) remove(home)
     close()
     throw error
   }

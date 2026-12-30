@@ -1,5 +1,5 @@
-import { readdirSync, rmSync } from 'node:fs'
-import { join, relative } from 'node:path'
+import { lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, join, relative } from 'node:path'
 import { grokNotReached, grokTurnedAway } from './grok-account.mjs'
 import { JOINER, readLine } from './grok-prompt.mjs'
 import { readReal } from './real-files.mjs'
@@ -94,6 +94,38 @@ export function keptRequest(home, sessionId, last, said) {
   } catch {
     return 'unclear'
   }
+}
+
+const PASSING = /\.(?:lock|tmp)$/
+
+function wholeLines(bytes) {
+  const end = bytes.lastIndexOf('\n') + 1
+  if (end === bytes.length) return bytes
+  try { JSON.parse(bytes.subarray(end)) } catch { return bytes.subarray(0, end) }
+  return bytes
+}
+
+function copyReal(home, from, to) {
+  for (const entry of orNothing(() => readdirSync(from, { withFileTypes: true })) ?? []) {
+    const [source, target] = [join(from, entry.name), join(to, entry.name)]
+    if (entry.isDirectory()) {
+      mkdirSync(target, { mode: 0o700 })
+      copyReal(home, source, target)
+    } else if (entry.isFile() && !PASSING.test(entry.name)) {
+      const bytes = orNothing(() => readReal(home, relative(home, source)))
+      if (bytes) writeFileSync(target, entry.name.endsWith('.jsonl') ? wholeLines(bytes) : bytes, { mode: 0o600, flag: 'wx' })
+    }
+  }
+}
+
+export function copyConversation(from, to, sessionId) {
+  const places = placesOf(from, sessionId).filter(place => orNothing(() => lstatSync(place))?.isDirectory())
+  for (const place of places) {
+    const copy = join(to, 'sessions', basename(dirname(place)), sessionId)
+    mkdirSync(copy, { recursive: true, mode: 0o700 })
+    copyReal(from, place, copy)
+  }
+  return places.length > 0
 }
 
 export function forgetConversation(home, sessionId) {

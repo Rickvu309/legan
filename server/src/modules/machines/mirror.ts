@@ -10,7 +10,7 @@ import { holdLater } from './parts.ts'
 
 export const COLLECTION = 'computers'
 
-export type ComputerAgent = Omit<PageAgent, 'version'> & { version: string | null }
+export type ComputerAgent = Omit<PageAgent, 'version'> & { version: string | null; forks?: true }
 
 export type Shown = Required<Omit<SharedComputer, 'id' | 'notTaken' | 'updateCommand' | 'sameAs' | 'agents'>> & { agents: ComputerAgent[] } & Pick<SharedComputer, 'notTaken' | 'updateCommand' | 'sameAs'>
 
@@ -34,7 +34,7 @@ export const COMPUTER_COLUMNS = 'name, os, agents, repos, commands, proxy, githu
 
 export const isInstalled = ({ version, problem }: ComputerAgent): boolean => version !== null || problem !== 'missing'
 
-export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] => agents.map(({ version, ...agent }) => ({ ...agent, version: version ?? '' }))
+export const forPages = (agents: readonly ComputerAgent[]): PageAgent[] => agents.map(({ version, forks: _forks, ...agent }) => ({ ...agent, version: version ?? '' }))
 
 export function shownComputer(row: ComputerRow, now: Date, siteOrigin: string): Shown {
   const seen = row.last_seen_at
