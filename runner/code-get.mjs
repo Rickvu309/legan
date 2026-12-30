@@ -25,7 +25,7 @@ export async function getCommit({ api, code, repo, commit, tip, temp, signal, se
   try {
     const own = await address()
     if (!own) throw new ProxyFailure('proxy_unreachable', 'Tailscale isn’t running on this computer, so it can’t reach the computer with the code.')
-    const { proof, address: target, computer } = await askLegan(() => api.code.open({ grant: code.grant, address: own, repository: repo.key, commit }), over)
+    const { proof, address: target, computer } = await askLegan(() => api.code.open({ grant: code.grant, address: own, repository: repo.key, commit }, over), over)
     const at = splitAddress(target)
     if (!at || !allowed(at.host)) throw new ProxyFailure('proxy_unreachable', `Legan has no Tailscale address for ${computer}.`)
     const { socket, head } = await connect({ at, own, proof, computer, grant: code.grant, signal: over, secrets, connectMs: times.connectMs, path: CODE_PATH })

@@ -133,7 +133,7 @@ export function createApi({ server, token, log = () => {} }) {
   }
 
   const grant = (step, json, sound) => send('POST', `/api/runner/grants/${step}`, sound, { json })
-  const codeGrant = (step, json, sound) => send('POST', `/api/runner/code/${step}`, sound, { json })
+  const codeGrant = (step, json, sound, signal) => send('POST', `/api/runner/code/${step}`, sound, { json, signal })
 
   async function* download(res, signal) {
     try {
@@ -204,7 +204,7 @@ export function createApi({ server, token, log = () => {} }) {
       finish: json => grant('finish', json, nothing),
     },
     code: {
-      open: json => codeGrant('open', json, answer => word(answer?.proof) && word(answer.address) && word(answer.computer)),
+      open: (json, signal) => codeGrant('open', json, answer => word(answer?.proof) && word(answer.address) && word(answer.computer), signal),
       redeem: json => codeGrant('redeem', json, answer => word(answer?.proof) && word(answer.repository) && word(answer.commit)),
     },
     connections: {

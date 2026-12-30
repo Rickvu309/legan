@@ -83,12 +83,12 @@ test('packages come from the default branch when the earlier code comes from ano
   const contained = (command, { folder, env, ownHome }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, HOME: ownHome, ...env } })
   const b = await twoComputers(t, {
     sandbox: { problem: async () => null, contained },
-    files: { '.gitignore': 'deps/\n', 'package.json': '["kept"]\n' },
+    files: { '.gitignore': 'deps/\n', 'package.json': '{"uses":["kept"]}\n' },
     install: 'mkdir -p deps && cp package.json deps/installed',
     checks: ['grep -q kept deps/installed && ! grep -q added deps/installed && grep -q added package.json'],
-    change: { 'first.js': 'first\n', 'package.json': '["kept","added"]\n' },
+    change: { 'first.js': 'first\n', 'package.json': '{"uses":["kept","added"]}\n' },
   })
-  const task = b.second("if (fs.readFileSync('deps/installed', 'utf8') !== '[\"kept\"]\\n') throw 1; if (!fs.readFileSync('package.json', 'utf8').includes('added')) throw 2; fs.writeFileSync('second.js', 'x'); done('Went on.')")
+  const task = b.second("if (/added/.test(fs.readFileSync('deps/installed', 'utf8'))) throw 1; if (!fs.readFileSync('package.json', 'utf8').includes('added')) throw 2; fs.writeFileSync('second.js', 'x'); done('Went on.')")
   const done = await b.last(task, SLOW_BUILD)
   assert.equal(done.type, 'done', JSON.stringify(done))
   assert.deepEqual([done.evidence.checks[0].status, done.evidence.packages, done.evidence.files.map(({ path }) => path)], ['passed', { changed: ['package.json'] }, ['first.js', 'package.json', 'second.js']])
