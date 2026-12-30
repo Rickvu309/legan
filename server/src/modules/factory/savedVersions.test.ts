@@ -102,3 +102,22 @@ test('approval, suggestion and restore start new groups while preserving the pre
     ['saved', 'After restore'], ['restore', 'My own edit'], ['saved', 'After suggestion'], ['suggestion', 'Suggested text'], ['saved', 'My own edit'],
   ])
 })
+
+test('the earlier text keeps its reason when a revision hides the following save', async () => {
+  const t = await setup()
+  const who = await t.person('writer@example.test')
+  const requirement = await t.requirement(who)
+  const draft = await t.blueprint(who, [requirement.id], { title: 'Earlier text' })
+  const path = `/factory/versions/${draft.id}`
+  const list = async () => (await t.call<SpecVersionPage>(who, 'GET', path)).body.versions.map(({ n, title, reason }) => [n, title, reason])
+  const title = 'Approved text'
+  assert.equal((await t.sync(who, { mutationId: 'edit-before-approval', collection: 'blueprints', id: draft.id, op: 'patch', data: { title } }))?.status, 'applied')
+  assert.equal((await t.approve(who, draft.id)).status, 200)
+  assert.deepEqual(await list(), [[1, 'Earlier text', 'before']])
+
+  const restored = await t.call(who, 'POST', `/factory/specs/${draft.id}/restore`, { requestId: 'earlier', mark: markOf({ ...draft, title }), version: 1 })
+  assert.equal(restored.status, 200)
+  assert.equal((await t.approve(who, draft.id, 'approve-earlier')).status, 200)
+  assert.deepEqual(await list(), [[3, 'Earlier text', 'restore']])
+  assert.equal((await t.call<{ version: SpecVersionContent }>(who, 'GET', `${path}/1`)).body.version.reason, 'before')
+})
