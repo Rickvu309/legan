@@ -16,7 +16,7 @@ type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]
 
 const GO: [string, string, string, string?][] = [
   ['Go to Inbox', 'railInbox', '/inbox', 'G then I'],
-  ['Go to Work', 'railWorkbench', '/work', 'G then W'],
+  ['Go to Work', 'railWork', '/work', 'G then W'],
   ['Go to Reviews', 'railReviews', '/reviews', 'G then R'],
   ['Go to workspace home', 'home', '/workspace', 'G then H'],
   ['Go to My issues', 'issues', '/issues', 'G then M'],

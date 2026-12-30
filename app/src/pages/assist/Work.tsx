@@ -18,7 +18,7 @@ type Props = {
   query: { prompt?: string; issue?: string; project?: string }
 }
 
-export function Workbench({ params, query }: Props) {
+export function Work({ params, query }: Props) {
   const runs = useStore(s => s.runs)
   const enabled = useStore(canAssign)
   const stored = useStore(s => params.id ? sessionById(s, params.id) : null)

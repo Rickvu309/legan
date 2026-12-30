@@ -284,7 +284,7 @@ export function Styleguide() {
                 </Field>
               </div></Card>
             </div>
-            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWorkbench' }]} onSubmit={t => toast('Sent ' + t)} /></Card>
+            <Card title="Composer"><Composer variant="prompt" placeholder="What would you like to work on?" modes={[{ id: 'chat', label: 'Chat', icon: 'agent' }, { id: 'code', label: 'Work', icon: 'railWork' }]} onSubmit={t => toast('Sent ' + t)} /></Card>
           </Section>
 
           <Section id="chips" title="Tabs, chips and badges">

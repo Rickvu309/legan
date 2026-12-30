@@ -594,7 +594,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const started = !!chat || !!session
   const title = session ? sessionName(session as Parameters<typeof sessionName>[0], issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
-  const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWorkbench', path: '/work' }
+  const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWork', path: '/work' }
   const workPath = shown ? inWork.path + '/' + shown.id : inWork.path
   const rename = () => openDialog(close => <RenameChat title={title} onSave={(title: string) => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
   const del = () => { remove('runs', chat!.id); if (onOpen) onOpen(null); else closeAgentPanel(); toast('Chat deleted') }

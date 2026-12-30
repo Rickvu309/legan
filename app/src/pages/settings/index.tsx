@@ -77,7 +77,7 @@ const NAV: NavGroup[] = [
   ] },
   { group: 'Features', items: [
     { id: 'agents', label: 'AI & agents', icon: 'sAgents', to: '/settings/agents' },
-    { id: 'work', label: 'Work', icon: 'railWorkbench', to: '/settings/work' },
+    { id: 'work', label: 'Work', icon: 'railWork', to: '/settings/work' },
     { id: 'automations', label: 'Automations', icon: 'automations', to: '/settings/automations' },
     { id: 'reviews', label: 'Reviews', icon: 'railReviews', to: '/settings/reviews' },
     { id: 'initiatives', label: 'Initiatives', icon: 'initiatives', to: '/settings/initiatives' },

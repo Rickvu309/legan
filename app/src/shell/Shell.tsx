@@ -45,7 +45,7 @@ const teamStyle = (color: string | undefined): TeamStyle | undefined => color ? 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },
   { id: 'inbox', icon: 'railInbox', label: 'Inbox', to: '/inbox', keys: 'G I' },
-  { id: 'work', icon: 'railWorkbench', label: 'Work', to: '/work', keys: 'G W' },
+  { id: 'work', icon: 'railWork', label: 'Work', to: '/work', keys: 'G W' },
   { id: 'reviews', icon: 'railReviews', label: 'Reviews', to: '/reviews', keys: 'G R' },
   { id: 'search', icon: 'railSearch', label: 'Search', to: '/search', keys: '/' },
 ]
