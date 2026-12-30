@@ -4,7 +4,7 @@ import type { Mark } from './marks.ts'
 import { nowWithin, type Need } from './needs.ts'
 import { clockTime, fit, safeTitle, tokens } from './words.ts'
 
-export const CAPS = { rules: 535, now: 500, recent: 4000, found: 1000, facts: 1000 } as const
+export const CAPS = { rules: 599, now: 500, recent: 4000, found: 1000, facts: 1000 } as const
 
 const SMALLEST_MESSAGE = 60
 const MOST_OPEN = 5
@@ -45,6 +45,7 @@ export const rulesOf = (questionPrefix: string, mayRead: boolean): string => [
     ? 'With find_work, read_work and find_messages you can look up the person’s work and this conversation. Look before you say what is in a piece of work or why it stopped. If you don’t have them, say you can’t look now.'
     : 'You can’t see the person’s other work, older messages or your older answers, because the person turned “Read your workspace” off. If you need it, say so. They can turn it on in the Bot settings, under Access.',
   'To start new work, or to add to an open item, call start_work or continue_work. Do it only when the person asks for work, not for an answer you can give here. Legan does it when your answer ends and tells the person, so never announce it yourself. If you must ask something first, ask, and call neither.',
+  'You can’t stop work. If the person asks for that, tell them to send /stop, which stops all they started here, or to open one piece of work in Legan and stop it there. /now lists their work.',
   'If the person asks you to remember something for later, call save_fact.',
   'Write no web or mail address that the person did not write. Legan takes it out.',
   `To ask, end in one line that starts with ${questionPrefix} followed by your question. Keep proposals yes/no.`,

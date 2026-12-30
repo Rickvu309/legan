@@ -12,7 +12,7 @@ import { giveUp, sendOnce } from './once.ts'
 import { takePress } from './press.ts'
 import { receiveTelegram, type TelegramPayload } from './receive.ts'
 import type { OwnBot } from './bots.ts'
-import { TELEGRAM_UPLOAD_LIMIT, TelegramError, type MessageButton } from './telegram-api.ts'
+import { TELEGRAM_DOWNLOAD_LIMIT, TELEGRAM_UPLOAD_LIMIT, TelegramError, type MessageButton } from './telegram-api.ts'
 import { MAX_UPDATE_BYTES, parseUpdate } from './telegram.ts'
 import { sentTogether } from './together.ts'
 
@@ -109,14 +109,14 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
       async read(claim) {
         const t = claim.payload
         const sent = [t, ...claim.album].toSorted((a, b) => (a.messageId ?? 0) - (b.messageId ?? 0))
-        const notes: string[] = []
+        const tooLarge: string[] = []
         const attachments: Attachment[] = []
         const files = sent.flatMap(p => (p.message?.kind === 'document' ? [{ ...p.message.file, messageId: p.messageId }] : []))
         const bot = files.length ? await bots.own(claim.accountId) : null
         const api = bot && bot.botId === t.botId ? bot.api : null
         for (const doc of files) {
           if (!api) break
-          if ((doc.size ?? 0) > 20 * 1024 * 1024) notes.push(`${doc.name ?? 'The file'} is over 20 MB, which Telegram does not let bots download. Upload it in Legan instead.`)
+          if ((doc.size ?? 0) > TELEGRAM_DOWNLOAD_LIMIT) tooLarge.push(doc.name ?? 'The file')
           else {
             const info = await api.getFile(doc.fileId)
             const body = await api.download(info.path)
@@ -124,7 +124,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
           }
         }
         return {
-          notes,
+          notes: [],
           message: {
             channel: id,
             from: t.username ? `@${t.username}` : `telegram:${t.userId ?? ''}`,
@@ -135,6 +135,7 @@ export const telegram = defineChannel<TelegramPayload, TelegramAddress>({
             at: claim.receivedAt,
             attachments,
             bare: claim.kind !== 'step' && sent.every(p => p.bare),
+            ...(tooLarge.length > 0 && { tooLarge }),
             thread: { chatId: t.chatId, personMessageId: claim.kind === 'step' ? sent.at(-1)?.messageId ?? t.messageId : t.messageId },
           },
         }

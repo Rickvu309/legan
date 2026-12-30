@@ -24,8 +24,11 @@ const DATED = String.raw`vào (?:(?:thứ \p{L}{2,4}|th [2-7]|t[2-7]|chủ nhậ
 const SENDER = String.raw`(?: [^<>:]{1,80})? ?<[^<>\s@]+@[^<>\s@]+>`
 const VIETNAMESE_HEADER = new RegExp(`^${DATED}${SENDER} đã viết:$`, 'iu')
 const WRAPPED = /^(?:<|đã viết:$|viết:$)/iu
+const WRAPPED_ADDRESS = /^[^<>\s@]+@[^<>\s@]+> đã viết:$/iu
 
 const plain = (line: string | undefined): string => (line === undefined || line.length > HEADER_LIMIT ? '' : oneLine(nfc(line)))
+
+const together = (first: string, second: string): string => (first.endsWith('<') ? first + second : `${first} ${second}`)
 
 function headersOfQuotes(lines: readonly string[]): ReadonlySet<string> {
   const found = new Set<string>()
@@ -33,8 +36,8 @@ function headersOfQuotes(lines: readonly string[]): ReadonlySet<string> {
     const first = plain(line)
     if (!/^vào /iu.test(first)) continue
     const second = plain(lines[i + 1])
-    const isWrapped = !VIETNAMESE_HEADER.test(first) && WRAPPED.test(second)
-    const header = isWrapped ? `${first} ${second}` : first
+    const isWrapped = !VIETNAMESE_HEADER.test(first) && (first.endsWith('<') ? WRAPPED_ADDRESS : WRAPPED).test(second)
+    const header = isWrapped ? together(first, second) : first
     const below = i + (isWrapped ? 2 : 1)
     if (VIETNAMESE_HEADER.test(header) && lines.slice(below, below + 3).find(next => next.trim())?.trimStart().startsWith('>')) found.add(header)
   }
@@ -46,7 +49,7 @@ function withoutHeaders(lines: readonly string[], headers: ReadonlySet<string>):
   for (let i = 0; i < lines.length; i++) {
     const line = plain(lines[i])
     if (headers.has(line)) continue
-    if (headers.has(`${line} ${plain(lines[i + 1])}`)) i++
+    if (headers.has(together(line, plain(lines[i + 1])))) i++
     else kept.push(lines[i] ?? '')
   }
   return kept
@@ -202,3 +205,9 @@ export function inputPaths(names: readonly string[]): string[] {
 export const retryLine = (url: string): string => `\n\nTry it again: ${url}`
 
 export const withLink = (text: string, address: string): string => `${text}\n\nOpen it: ${address}`
+
+export function whyTooLarge(names: readonly string[], nothing: string): string {
+  const [is, it, most] = names.length > 1 ? ['are', 'them', '50 MB each'] : ['is', 'it', '50 MB']
+  const all = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]
+  return `${all} ${is} over 20 MB, which Telegram does not let bots download.${nothing && ` ${nothing}`} Upload ${it} in Legan instead (up to ${most})${nothing && `, or send your request again without ${it}`}.`
+}

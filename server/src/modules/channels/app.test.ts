@@ -396,6 +396,30 @@ test('a task that a message on the page names has that name, and its text is the
   assert.match((await c.history()).at(-1)?.text ?? '', /ISS-1 Plan the summer party/)
 })
 
+for (const isAsked of [false, true]) test(`“Stop it” in the app ${isAsked ? 'answers the question Legan has just asked, and the work goes on' : 'stops the work that was started there'}`, async t => {
+  const c = await talking(t)
+  await c.start('Write a memo')
+  const [run] = await c.work()
+  assert.ok(run)
+  if (isAsked) {
+    await c.send('Look at the weekly mail')
+    await (await c.turn()).done('LEGAN_ASKS: Keep the weekly mail or stop it?')
+    await c.settle()
+  }
+  assert.equal(await c.send('Stop it'), 201)
+  await c.settle()
+  assert.equal((await c.s.runs.get(c.accountId, run.id))?.state, isAsked ? 'running' : 'stopping')
+  if (isAsked) assert.match((await c.turn()).run.prompt, /Stop it/)
+})
+
+test('/help in the app is answered with what to write and starts no work', async t => {
+  const c = await talking(t)
+  assert.equal(await c.send('/help'), 201)
+  await c.settle()
+  assert.match((await c.history()).at(-1)?.text ?? '', /^Ask me a question, or write what you need.*\n\n\/new and your request/)
+  assert.deepEqual(await c.s.records.list(c.accountId, 'issues'), [])
+})
+
 const ASKED = 'Look at the memo. Say what you would cut and ask me'
 const AGREED = 'Yes, do exactly that.'
 

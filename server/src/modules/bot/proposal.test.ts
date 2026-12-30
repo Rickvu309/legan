@@ -1115,7 +1115,7 @@ for (const [what, { why, after }] of Object.entries(WITHOUT)) for (const words o
   assert.doesNotMatch(nowOf(turn.run.prompt), /answers your question|The history|Is that fine/)
   const told = await turn.start()
   assert.doesNotMatch(told, /goes with it\./)
-  if (words === 'Yes' && why) {
+  if (words === 'Yes') {
     assert.match(told, SHORT)
     await turn.reply('All right.')
     assert.deepEqual(c.taken, [])
@@ -1166,7 +1166,7 @@ test('a reply elsewhere beside a yes keeps the proposal out of the work and away
   c.at(1000)
   const turn = await c.turn('Make it one page', { repliesTo: line })
   assert.doesNotMatch(nowOf(turn.run.prompt), /answers your question|The history/)
-  assert.match(await turn.use('start_work', { messages: [yes] }), /^Noted, but/)
+  assert.match(await turn.use('start_work', { messages: [yes] }), SHORT)
 })
 
 for (const outside of [false, true]) test(`a question that names ${outside ? 'a document marked since' : 'an own document'} counts the same with a “Yes” to it as with a reply`, async t => {

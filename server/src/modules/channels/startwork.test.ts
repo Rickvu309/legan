@@ -248,6 +248,27 @@ test('a bare yes belongs to the card only while it is the last thing Legan said,
   assert.equal((await c.items()).length, 1)
 })
 
+for (const both of [true, false]) test(`a bare yes after a newer message of Legan ${both ? 'and the request that is still open bring “Start …?” again, and the next yes starts it once' : 'starts nothing on its own'}`, async t => {
+  const c = await talking(t)
+  await c.mailed()
+  await c.held('Write a memo')
+  await c.write('/now')
+  await c.settle()
+  await c.write('yes')
+  const turn = await c.turn()
+  assert.equal(turn.ids.length, 2)
+  assert.match(await turn.use('start_work', { messages: both ? turn.ids : turn.ids.slice(-1) }), both ? /^Noted\./ : /^REFUSED: The person’s short answer .+ Nothing starts\./)
+  await turn.done('All right.')
+  const said = await c.settle()
+  assert.deepEqual([(await c.items()).length, await c.work()], [1, []])
+  assert.equal(said.filter(text => text.startsWith('Start “Write a memo')).length, both ? 1 : 0)
+  if (!both) return
+  c.platform.clock.advance(1000)
+  await c.write('yes')
+  await c.settle()
+  assert.deepEqual([(await c.items()).slice(1).map(item => item.title), (await c.work()).length], [['Write a memo'], 1])
+})
+
 test('a notice after the card takes the yes away only if the person saw it in that chat', async t => {
   const c = await talking(t)
   await c.mailed()
@@ -398,15 +419,15 @@ for (const [what, pass] of [
   ['a day later', async c => void c.platform.clock.advance(25 * 60 * 60_000)],
   ['after another question', async c => { await c.write('What is VAT?'); await (await c.turn()).done('A tax.'); await c.settle() }],
 ] as [string, (c: Awaited<ReturnType<typeof talking>>) => Promise<void>][]) {
-  test(`a “yes” ${what} hands over no proposal`, async t => {
+  test(`a “yes” ${what} hands over no proposal and starts nothing`, async t => {
     const c = await talking(t)
     await propose(c)
     await pass(c)
     const { turn, told } = await agree(c)
-    assert.match(told, /^Noted\. /)
-    await turn.done('All right.')
+    assert.match(told, /^REFUSED: The person’s short answer .+ Nothing starts\./)
+    await turn.done('Please write what you need in one sentence.')
     await c.settle()
-    assert.doesNotMatch((await c.work())[0]?.prompt ?? 'What Legan proposed', /What Legan proposed/)
+    assert.deepEqual([await c.items(), await c.work()], [[], []])
   })
 }
 

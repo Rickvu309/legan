@@ -42,14 +42,14 @@ const HELD: HeldItem[] = [
   { id: 'held_6', from: { address: 'relay@oddmail.example', name: null }, subject: 'Fwd: notes', at: '2026-12-15T10:00:00.000Z', reason: 'malformed' },
 ]
 
-function stubChannels() {
+function stubChannels(allowed: string[] = []) {
   reset()
-  return standInChannels({ address: 'requests@in.example.test', senders: [{ address: 'ops@harbor-studio.example', status: 'allowed' }], held: asStandIn(HELD) })
+  return standInChannels({ address: 'requests@in.example.test', senders: ['ops@harbor-studio.example', ...allowed].map(address => ({ address, status: 'allowed' })), held: asStandIn(HELD) })
 }
 
 export const HeldMail: Story = {
   name: 'Held mail, one row per reason',
-  beforeEach: [atClock(HELD_NOW), stubChannels],
+  beforeEach: [atClock(HELD_NOW), () => stubChannels()],
   render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteEmail /></div>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -69,6 +69,33 @@ export const HeldMail: Story = {
     await expect(await within(row!).findByText('Waiting for confirmation')).toBeVisible()
     await expect(within(section).queryByRole('button', { name: 'Allow this sender' })).toBeNull()
     await expect(section.querySelectorAll('.setlist-label')).toHaveLength(6)
+  },
+}
+
+export const HeldMailToSendAgain: Story = {
+  name: 'Held mail, after its sender is allowed',
+  beforeEach: [atClock(HELD_NOW), () => stubChannels()],
+  render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteEmail /></div>,
+  play: async ({ canvasElement }) => {
+    const section = await within(canvasElement).findByRole('region', { name: 'Held mail' })
+    const press = await within(section).findByRole('button', { name: 'Allow this sender' })
+    await expect(within(section).queryByText(/send the request again/)).toBeNull()
+    await userEvent.click(press)
+    const next = await within(section).findByText('Confirm the address, then send the request again. Mail that was held doesn’t start by itself.')
+    await expect(next).toBeVisible()
+    await expect(next.closest('.setlist-row')).toHaveTextContent('Quote for the spring move')
+    await expect(within(section).getAllByText(/send the request again/)).toHaveLength(1)
+  },
+}
+
+export const HeldMailOfAnAllowedSender: Story = {
+  name: 'Held mail, its sender is confirmed',
+  beforeEach: [atClock(HELD_NOW), () => stubChannels([STRANGER])],
+  render: () => <div className="s-panel" style={{ height: '100dvh', overflow: 'auto' }}><RemoteEmail /></div>,
+  play: async ({ canvasElement }) => {
+    const section = await within(canvasElement).findByRole('region', { name: 'Held mail' })
+    await expect(await within(section).findByText('If you still need this, send the request again. Mail that was held doesn’t start by itself.')).toBeVisible()
+    await expect(within(section).queryByRole('button', { name: 'Allow this sender' })).toBeNull()
   },
 }
 

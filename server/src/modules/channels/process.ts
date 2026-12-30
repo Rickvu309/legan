@@ -6,9 +6,10 @@ import type { RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, NewestItem, Placement, Standard } from './channel.ts'
 import { ANSWERED_WITHIN_MS, isAllThere, type Queue, type InboundClaim } from './queue.ts'
+import { createShortReplies, type Settled } from './shortReply.ts'
 import { isWorking, NOT_STARTED, type Attached, type Steps } from './steps.ts'
 import { recentThreadsInChat, saveThread } from './store.ts'
-import { inputPaths, titleAgreed, titleFrom } from './text.ts'
+import { inputPaths, titleAgreed, titleFrom, whyTooLarge } from './text.ts'
 
 export const NOTICE_TOPIC = 'channels.notice'
 const CLOSED = new Set(['done', 'canceled', 'duplicate'])
@@ -23,12 +24,13 @@ export function setLockWait(platform: Platform, waitMs: number): void {
 
 export type Joined = 'reply' | 'newest'
 
-export type Notice = { again?: string; accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
+export type Notice = { again?: string; accountId: AccountId; inboundId: string; workItemId: string; runId: string | null; busy: boolean; blockedBy?: string | null; created: boolean; joined?: Joined | null; instead?: string | null; repeat?: boolean; bare?: boolean; tooLarge?: true; quiet?: boolean; late?: boolean; isPrivate?: boolean; refused?: true; came?: Array<'thread' | 'file'> }
 
-type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
+type Deps = { platform: Platform; conversation: Pick<BotHandle, 'agreedTitle' | 'isOn' | 'shortReply'>; records: WorkspaceHandle; stored: FilesHandle; work: RunsHandle; queue: Pick<Queue, 'finishInbound'>; channels: Channels; steps: Steps }
 
 type Message = Standard<unknown>
 
+const TO_EARLIER = 'To add it to an earlier issue, reply to a message about that issue.'
 const READABLE = /\.(?:pdf|docx?|odt|rtf|txt|md|csv|xlsx?|ods|pptx?|odp)$/i
 
 const cameAs = (m: Message): NonNullable<Notice['came']> => [
@@ -38,8 +40,8 @@ const cameAs = (m: Message): NonNullable<Notice['came']> => [
 
 const sha256 = (body: Uint8Array): string => createHash('sha256').update(body).digest('hex')
 
-const fingerprintOf = (m: Message, addressed: string | null): string =>
-  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', (m.asSent ?? m.text).trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)])])))
+const fingerprintOf = (m: Message, addressed: string | null, answered: string | undefined): string =>
+  sha256(Buffer.from(JSON.stringify([addressed, m.subject ?? '', (m.asSent ?? m.text).trim(), m.attachments.map(a => [a.name, 'fileId' in a ? a.fileId : sha256(a.body)]), ...(answered ? [answered] : [])])))
 
 async function startedByStep(claim: InboundClaim, first: string | undefined, tx: Tx): Promise<boolean> {
   if (first === claim.id || !claim.after || !first) return first === claim.id
@@ -73,6 +75,7 @@ function creationTime(value: unknown): number {
 export function createProcessor({ platform, conversation, records, stored, work, queue, channels, steps }: Deps) {
   const { db, log } = platform
   const origin = 'server:channels'
+  const shortReplies = createShortReplies({ platform, conversation, channels, work })
 
   async function liveIssue(accountId: AccountId, id: string, tx?: Tx): Promise<boolean> {
     return (await records.issue(accountId, id, { tx })) !== null
@@ -193,11 +196,11 @@ export function createProcessor({ platform, conversation, records, stored, work,
   }
 
   async function repeatOf(claim: InboundClaim, m: Message, addressed: string | null, onlyRetry: boolean): Promise<string | null> {
-    const fingerprint = fingerprintOf(m, addressed)
+    const fingerprint = fingerprintOf(m, addressed, channels.of(claim.channel).adapter.heard(claim.payload)?.repliesTo[0])
     await db.query('update channels_inbound set sender = $2, fingerprint = $3 where id = $1 and text_deleted_at is null', [claim.id, m.from, fingerprint])
     const { rows } = await db.query<{ work_item_id: string }>(
       `select work_item_id from channels_inbound
-       where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true' and outcome->>'why' is null and outcome->>'stopped' is null
+       where account_id = $1 and channel = $2 and sender = $3 and fingerprint = $4 and status = 'processed' and id <> $5 and coalesce(outcome->>'repeat', 'false') <> 'true' and outcome->>'why' is null and outcome->>'stopped' is null and outcome->>'tooLarge' is null
          and received_at >= $6 and received_at <= $7 and (not $8 or outcome ? 'again')
        order by received_at desc limit 1`,
       [claim.accountId, claim.channel, m.from, fingerprint, claim.id, new Date(claim.receivedAt.getTime() - REPEAT_WINDOW_MS), claim.receivedAt, onlyRetry],
@@ -228,26 +231,30 @@ export function createProcessor({ platform, conversation, records, stored, work,
     log.info('channels.repeat', { inboundId: claim.id, workItemId: itemId, accountId: claim.accountId })
   }
 
-  type Placed = { itemId: string; joined: Joined | null; instead: string | null; created: boolean; bare: boolean; quiet: boolean }
+  type Placed = { itemId: string; joined: Joined | null; instead: string | null; created: boolean; bare: boolean; quiet: boolean; hasWordsBeside: boolean; settled: Settled | null }
 
-  async function place(claim: InboundClaim, message: Message, continued: string | null, attached: Attached[], tx: Tx): Promise<Placed | null> {
+  async function place(claim: InboundClaim, message: Message, continued: string | null, attached: Attached[], tx: Tx): Promise<Placed | 'stopped' | null> {
     const { adapter, descriptor } = channels.of(claim.channel)
     let m = message
     let itemId = continued
     let joined: Joined | null = itemId ? 'reply' : null
     let instead: string | null = null
     let beside: Placement['beside']
+    let answered = claim.continuesItemId
     if (!itemId) {
       const placed = await adapter.continues(claim, m, tx)
       itemId = placed.continues && (await liveIssue(claim.accountId, placed.continues, tx)) ? placed.continues : null
       instead = placed.instead
-      if (itemId) joined = 'newest'
+      answered ??= placed.continues
+      if (itemId) joined = adapter.chats ? 'newest' : 'reply'
       beside = placed.beside
       if (beside === 'work') m = { ...m, bare: false }
     }
+    if (m.tooLarge) m = { ...m, bare: true }
     const there = await isAllThere(platform, tx, claim, beside === 'question' ? itemId : null)
     if (!there) return null
     await tx.query('set local lock_timeout to default')
+    if (!itemId && answered && (await shortReplies.stopDeleted(tx, claim, m, answered))) return 'stopped'
     const retry = claim.attempt > 1 || claim.after !== undefined
     if (retry) await tx.query(
       `select 1 from channels_threads where account_id = $1
@@ -256,14 +263,15 @@ export function createProcessor({ platform, conversation, records, stored, work,
     )
     const isAgain = !there.begun && retry
     const created = !itemId
+    const settled = itemId ? await shortReplies.settle(tx, claim, m, itemId) : null
     if (!itemId) itemId = await createItem(claim, m, descriptor, attached, tx)
     if (isAgain) await ownWords(claim, m, itemId, tx)
     await saveThread(tx, claim.accountId, itemId, m.channel, adapter.columns(m.thread), claim.receivedAt)
     if (!created && m.origin !== 'own') await records.markOutside(claim.accountId, origin, { mutationId: `${claim.mutationId}:outside:${itemId}`, id: itemId }, { tx })
     if (!created) await addMessage(claim, m, itemId, attached, isAgain, tx)
-    await steps.wait(claim.id, itemId, Boolean(m.bare), tx)
+    if (!settled) await steps.wait(claim.id, itemId, Boolean(m.bare), tx)
     const quiet = beside === 'words' || (beside === 'question' && (await steps.isAskedAbout(claim.accountId, itemId, claim.id, tx)))
-    return { itemId, joined, instead, created, bare: Boolean(m.bare), quiet }
+    return { itemId, joined, instead, created, bare: Boolean(m.bare), quiet, hasWordsBeside: beside === 'words' || beside === 'work', settled }
   }
 
   const oneAtATime = <T>(chat: string | null, act: (tx: Tx) => Promise<T>): Promise<T> => db.tx(async tx => {
@@ -279,6 +287,13 @@ export function createProcessor({ platform, conversation, records, stored, work,
     return !!length && length === asSent.length
   }
 
+  async function couldJoinEarlier(claim: InboundClaim, m: Message, { itemId, created, bare, quiet, instead }: Placed): Promise<boolean> {
+    const { adapter } = channels.of(claim.channel)
+    const { chatId } = adapter.columns(m.thread)
+    if (!created || (bare && quiet) || instead || claim.kind === 'step' || !m.attachments.length || chatId === null || !adapter.repliesByMessage || !conversation.isOn(claim.accountId)) return false
+    return (await recentThreadsInChat(db, claim.accountId, claim.channel, chatId)).some(id => id !== itemId)
+  }
+
   return async function processClaim(claim: InboundClaim): Promise<void> {
     const { adapter } = channels.of(claim.channel)
     const prior = adapter.answers && claim.kind === 'reply' && claim.continuesItemId ? await work.newestOn(claim.accountId, claim.continuesItemId, claim.accountId) : null
@@ -291,19 +306,35 @@ export function createProcessor({ platform, conversation, records, stored, work,
       await queue.finishInbound(claim, null)
       return
     }
+    const { tooLarge } = m
     const regular = adapter.repeats === 'always' || m.attachments.length > 0
-    const repeat = regular || (continued && adapter.repliesByMessage) ? await repeatOf(claim, m, continued, !regular) : null
-    if (repeat) return finishRepeat(claim, repeat)
+    const repeat = !tooLarge && (regular || (continued && adapter.repliesByMessage)) ? await repeatOf(claim, m, continued, !regular) : null
+    if (repeat && !shortReplies.isNoRepeat(claim, m)) return finishRepeat(claim, repeat)
     const attached = await storeAttachments(claim, m)
     const placed = await oneAtATime(chatId === null ? null : `${claim.accountId}:${chatId}`, tx => place(claim, m, continued, attached, tx))
+    if (placed === 'stopped') {
+      await queue.finishInbound(claim, null)
+      return
+    }
     if (!placed || (!placed.bare && !(await db.tx(tx => isAllThere(platform, tx, claim))))) {
       log.info('channels.taken_up_again', { inboundId: claim.id, accountId: claim.accountId })
       return
     }
-    const { itemId, joined, instead, created, bare, quiet } = placed
+    const { itemId, joined, instead, created, bare, quiet, settled } = placed
+    if (settled) {
+      if (settled.is === 'how_far') await finish(claim, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: true, blockedBy: settled.run, created, quiet: true }, notes)
+      else if (settled.is === 'nothing_runs') await finish(claim, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created, quiet: true }, [])
+      else {
+        if (settled.is === 'stop') await db.tx(tx => platform.outbox.add(tx, NOTICE_TOPIC, claim.id, { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: null, busy: false, created } satisfies Notice))
+        await queue.finishInbound(claim, itemId)
+      }
+      log.info('channels.short_reply', { inboundId: claim.id, workItemId: itemId, is: settled.is, accountId: claim.accountId })
+      return
+    }
     const { run, busy, blockedBy, isPrivate, alone, again } = bare ? NOT_STARTED : await steps.startWith(claim.accountId, itemId, claim.id, claim.attempt)
-    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, ...(again && { again }), busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: quiet || alone === true }), ...(isPrivate && { isPrivate }) }
-    await finish(claim, notice, notes)
+    const notice: Notice = { accountId: claim.accountId, inboundId: claim.id, workItemId: itemId, runId: run?.id ?? null, ...(again && { again }), busy, blockedBy, created, joined, instead, came: cameAs(m), ...((bare || alone) && { bare: true, quiet: !tooLarge && (quiet || alone === true) }), ...(tooLarge && { tooLarge: true }), ...(isPrivate && { isPrivate }) }
+    const isGoingOn = tooLarge && !created && ['queued', 'running'].includes(String((await work.latestForIssue(claim.accountId, itemId))?.state))
+    await finish(claim, notice, tooLarge ? [...notes, whyTooLarge(tooLarge, placed.hasWordsBeside ? '' : isGoingOn ? 'Nothing new has started.' : 'Nothing has started.')] : (await couldJoinEarlier(claim, m, placed)) ? [...notes, TO_EARLIER] : notes)
     log.info('channels.processed', { inboundId: claim.id, workItemId: itemId, created, busy, runId: run?.id ?? null, accountId: claim.accountId })
   }
 }

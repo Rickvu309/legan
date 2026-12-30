@@ -8,16 +8,18 @@ const CONNECT_TIMEOUT_MS = 10_000
 const LOOK_TIMEOUT_MS = 3000
 const LOOK_KEPT_MS = 60_000
 const BOT_LIMITS = { work: 'changing a Telegram bot', lockMs: 2 * CONNECT_TIMEOUT_MS + 5000 }
-const UPDATES = 2
+const TAKES_PRESSES = 2
+const HEARS_EDITS = 3
 const HOUR_MS = 60 * 60_000
 const DAY_MS = 24 * HOUR_MS
 const LOOK_AFTER_MS = 60_000
-const DUE = `(look_at <= $1 or ($2 and look_at is null and updates < ${UPDATES}))`
+const DUE = `(look_at <= $1 or ($2 and look_at is null and updates < ${TAKES_PRESSES}))`
 export const COMMANDS: ReadonlyArray<{ command: string; description: string }> = [
   { command: 'new', description: 'Start a new task' },
   { command: 'now', description: 'See what is going on' },
   { command: 'stop', description: 'Stop what you started here' },
   { command: 'pause', description: 'Stop notices for a while' },
+  { command: 'help', description: 'See what you can write and send' },
 ]
 
 export type TelegramBot = {
@@ -196,14 +198,14 @@ export function createBots(platform: Platform): Bots {
 
   async function renew(k: Uint8Array, row: BotRow): Promise<TelegramApi | null> {
     const { account_id: accountId, bot_id: botId, hook_id: hookId } = row
-    const isAsked = row.updates >= UPDATES
+    const isAsked = row.updates >= TAKES_PRESSES
     const finish = (ms: number | null, secret?: string) => locked(accountId, null, async tx => {
       const saved = await tx.query(
         `update channels_telegram_bots set look_at = $4,
            old_secret_hash = case when $5::text is not null then secret_hash when updates < $6 then old_secret_hash end,
-           secret_hash = coalesce($5, secret_hash), updates = case when $5 is null then updates else $6 end
+           secret_hash = coalesce($5, secret_hash), updates = case when $5 is null then updates else $7 end
          where account_id = $1 and hook_id = $2 and look_at = $3`,
-        [accountId, hookId, row.look_at, ms === null ? null : new Date(clock.now().getTime() + ms), secret ? sha256(secret) : null, UPDATES],
+        [accountId, hookId, row.look_at, ms === null ? null : new Date(clock.now().getTime() + ms), secret ? sha256(secret) : null, TAKES_PRESSES, HEARS_EDITS],
       )
       return saved.rowCount > 0
     })
@@ -355,7 +357,7 @@ export function createBots(platform: Platform): Bots {
               same ? previous?.chat_username : null,
               same ? previous?.linked_at : null,
               clock.now(),
-              UPDATES,
+              HEARS_EDITS,
               new Date(clock.now().getTime() + LOOK_AFTER_MS),
             ],
           )
@@ -417,8 +419,8 @@ export function createBots(platform: Platform): Bots {
         log.warn('channels.telegram_token_unreadable', { accountId, botId: row.bot_id })
         return null
       }
-      const isAsked = row.updates >= UPDATES && row.secret_hash === sha256(hookSecret(k, row.hook_id))
-      if (row.updates >= UPDATES && !isAsked) await db.query('update channels_telegram_bots set updates = 1, look_at = null where account_id = $1 and secret_hash = $2', [accountId, row.secret_hash])
+      const isAsked = row.updates >= TAKES_PRESSES && row.secret_hash === sha256(hookSecret(k, row.hook_id))
+      if (row.updates >= TAKES_PRESSES && !isAsked) await db.query('update channels_telegram_bots set updates = 1, look_at = null where account_id = $1 and secret_hash = $2', [accountId, row.secret_hash])
       return { api: api(token), botId: Number(row.bot_id), chatId: row.chat_id === null ? null : Number(row.chat_id), takesPresses: c.telegramButtons && isAsked }
     },
 

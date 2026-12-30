@@ -2,6 +2,7 @@ import type { Readable } from 'node:stream'
 import { HttpError, MailError, MAX_MAIL_ATTACHMENT_BYTES, whole, takesUpTo, type AccountId, type InboundId, type Platform } from '../../../platform/index.ts'
 import { defineChannel, NEW_REQUEST, NO_THREAD, type Attachment, type ChannelDeps, type Claim, type Descriptor, type Heard, type Outgoing } from '../channel.ts'
 import { sha256 } from '../crypto.ts'
+import type { Shown } from '../shortReply.ts'
 import { replySubject, retryLine, titleFrom } from '../text.ts'
 import { checkSignature, MAX_SIGNED_BYTES, normalizeAddress, NOTICE_MAILBOX, questionAddress, withoutQuestionPart } from './email.ts'
 import { answerLength } from './answer.ts'
@@ -9,6 +10,7 @@ import { deliverMail } from './deliver.ts'
 import { emailRef } from '../refs.ts'
 import { emailHeard } from './heard.ts'
 import { readFiles, withoutQuote } from './large.ts'
+import { issueOfOwnMail } from './ownMail.ts'
 import { receiveEmail, type EmailPayload } from './receive.ts'
 import { ownWords, quotesLegan, saysSomething, withoutForwardLine } from './words.ts'
 
@@ -105,11 +107,11 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         const name = parsed?.from?.name || null
         const asSent = (await answersLegan(claim)) ? await withoutQuote(raw, error => log.warn('channels.reply_not_split', { inboundId: claim.id, error: error instanceof Error ? error.message : String(error) })) : raw.trim()
         const notes: string[] = []
-        const attachments: Attachment[] = []
+        const attachments: Array<Attachment & Shown> = []
         if (parsed?.attachments.length) {
           const bytes = await kit.bytesOf(await openRawEmail(platform, id, claim.accountId, claim.id))
           const { files, total } = await readFiles(bytes)
-          for (const [index, { filename, body }] of files.entries()) attachments.push({ name: whole(filename ?? '') || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}` })
+          for (const [index, { filename, body, isShown }] of files.entries()) attachments.push({ name: whole(filename ?? '') || `attachment-${index + 1}`, body, key: `channels:${claim.id}:${index}`, ...(isShown && { isShown }) })
           if (total > files.length) notes.push(`Only the first ${files.length} attachments were kept.`)
         }
         return {
@@ -149,7 +151,10 @@ export const email = defineChannel<EmailPayload, EmailAddress>({
         return bytes === null ? 0 : answerLength(payload.parsed, bytes, text, { subject: question.subject ?? '', text: question.text }, c.taskEmailDomain)
       },
 
-      continues: async () => NEW_REQUEST,
+      async continues(claim, _message, tx) {
+        const { parsed } = claim.payload
+        return claim.kind === 'new' && parsed ? { continues: await issueOfOwnMail(tx ?? db, claim, parsed, clock.now()), instead: null } : NEW_REQUEST
+      },
 
       columns: a => ({ ...NO_THREAD, emailTo: a.to, emailSubject: a.subject, emailLastMessageId: a.lastMessageId, emailReferences: a.references }),
       address: row => ({ to: row.emailTo, subject: row.emailSubject, lastMessageId: row.emailLastMessageId, references: row.emailReferences }),

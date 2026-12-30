@@ -1,6 +1,7 @@
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import type { RunsHandle, RunView } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
+import { byRef, saidLater, seenFrom } from './entries.ts'
 
 const ASKS_LAST = /[?？][\s\p{Z}\p{Pe}\p{Pf}\p{Pi}"'`!！\p{Extended_Pictographic}\p{Emoji_Modifier}\p{RI}\p{Cf}\p{Mn}]*$/u
 const STOPPED: ReadonlySet<RunView['state']> = new Set(['failed', 'lost', 'stopped'])
@@ -33,4 +34,18 @@ export async function isAboutStopped({ db, records, work }: Deps, accountId: Acc
   const [issue, closed, madeAgain, run] = await Promise.all([records.issue(accountId, item), records.closedIssues(accountId, [item]), records.madeAgainAt(accountId, [item]), work.newestOn(accountId, item, accountId).then(own => own ?? work.newestOn(accountId, item))])
   if (!issue || CLOSED.has(String(issue.status)) || closed.has(item) || (madeAgain.get(item) ?? at) > at) return false
   return run !== null && STOPPED.has(run.state) && new Date(run.createdAt) <= at
+}
+
+export type HeardIn = { channel: string; writtenAt: Date | null }
+
+export async function isAnswer({ db, work }: Pick<Deps, 'db' | 'work'>, accountId: AccountId, refs: readonly string[], heard: HeardIn | null, now: Date): Promise<boolean> {
+  const { rowCount } = await db.query(
+    `select 1 from bot_entries q where q.account_id = $1 and q.kind = 'question' and q.reason = 'turn' and q.answered_at is null and q.expires_at > $2
+       and case when cardinality($3::text[]) > 0 then q.refs && $3::text[]
+         else ${seenFrom('$4::text', '$5')} and not exists (select 1 from bot_entries later where ${saidLater('$4::text')}) end limit 1`,
+    [accountId, now, refs, heard?.channel ?? null, heard?.writtenAt ?? null],
+  )
+  if (rowCount) return true
+  const about = (await byRef(db, accountId, refs))?.itemId
+  return !!about && (await work.newestOn(accountId, about))?.state === 'waiting_input'
 }

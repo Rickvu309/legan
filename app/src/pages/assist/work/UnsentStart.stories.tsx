@@ -241,6 +241,18 @@ export const UnsentStartStoppingEdit = unsentStory('Discard stays available whil
   await expect(c.getByRole('button', { name: 'Discard' })).toBeVisible()
 })
 
+export const UnsentStartStopped = unsentStory('Unsent start stopped while it was on its way says after a reload that Legan may have it', undefined, async ({ canvasElement }) => {
+  const c = within(canvasElement)
+  await c.findByText('Sending…', { selector: '.ses-status *' })
+  await userEvent.click(await c.findByRole('button', { name: 'Stop responding' }))
+  await c.findByText('Stopping…', { selector: '.ses-status *' })
+  reloadPage()
+  await waitFor(() => expect(c.getByText('Legan may already have this', { selector: '.ses-callout *' })).toBeVisible())
+  await expect(c.getByText('If so, it’s stopped as soon as it shows up.')).toBeVisible()
+  await expect(c.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(server.calls).toHaveLength(1)
+})
+
 export const UnsentStartWaitsForFirst = unsentStory('An edited start keeps the reply while waiting for the first message', undefined, ({ canvasElement }) => waitForFirst(canvasElement))
 
 const editedBefore = () => Promise.reject(Object.assign(new Error('Legan already has this message. This chat shows it in a moment.'), { code: 'start_arrived', status: 409 }))

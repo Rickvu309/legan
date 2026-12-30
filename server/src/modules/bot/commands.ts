@@ -4,6 +4,7 @@ import type { Pause } from './controls.ts'
 import { isClosedNow } from './hidden.ts'
 import { behindNeed, MOST_SHOWN, moreInLegan, nowText, type NeedsReader } from './needs.ts'
 import type { Notices } from './notices.ts'
+import { endsStop, wordsIn } from './shortReplies.ts'
 import type { Dropped } from './steps.ts'
 import { wordsOf, type Thinking, type Turns } from './turns.ts'
 import type { Voice } from './voice.ts'
@@ -11,7 +12,7 @@ import { firstWords, lineOf, NOTHING_STOPPED, safeTitle, type Item } from './wor
 
 const COMMAND_TOPIC = 'bot.command'
 
-export type Command = { name: 'now' | 'stop' | 'pause'; rest: string }
+export type Command = { name: 'help' | 'now' | 'stop' | 'pause'; rest: string }
 
 export type StopWork = (accountId: AccountId, messageKey: string) => Promise<{ stopped: Item[]; letGo: Item[] }>
 
@@ -26,11 +27,27 @@ function listed(heading: string, said: readonly string[], items: readonly Item[]
 }
 
 export function commandIn(text: string): Command | null {
-  const [, name, rest] = /^\/(now|stop|pause)(?:@\w+)?(?:\s+(\S[\s\S]*))?$/i.exec(text.trim()) ?? []
+  const [, name, rest] = /^\/(help|now|stop|pause)(?:@\w+)?(?:\s+(\S[\s\S]*))?$/i.exec(text.trim()) ?? []
   if (!name) return null
   const command = { name: name.toLowerCase() as Command['name'], rest: rest?.trim().toLowerCase() ?? '' }
+  if (command.name === 'stop') return endsStop(wordsIn(command.rest)) ? command : null
   return command.rest && command.name !== 'pause' ? null : command
 }
+
+const POINTS_AT_ONE = new Set(['it', 'this', 'that'])
+
+export const stopsOne = ({ name, rest }: Command): boolean => name === 'stop' && wordsIn(rest).some(word => POINTS_AT_ONE.has(word))
+
+export const WHAT_STOP_DOES = 'I haven’t stopped anything. Send /stop to stop my answer, the work you started here and your waiting messages. To stop one piece of work, open it in Legan.'
+
+const HELP_LINES = (isOn: boolean, hasNotices: boolean): string[] => [
+  isOn ? 'Ask me a question, or write what you need and I start work on it.' : 'Write what you need and I start work on it.',
+  '',
+  '/new and your request: always a new issue',
+  '/now: what needs you, what is working and what is ready to check',
+  `/stop: stop ${isOn ? 'my answer, ' : ''}the work you started here and your waiting messages`,
+  ...(hasNotices ? ['/pause: no notices until you send /pause off'] : []),
+]
 
 const PAUSES: Record<string, { wanted: Pause; said: string }> = {
   '': { wanted: 'until_on', said: 'No notices until you send /pause off. I still answer you here.' },
@@ -42,8 +59,8 @@ type Asked = { accountId: AccountId; entryId: string; messageKey?: string; chann
 
 export type Commands = { run(tx: Tx, accountId: AccountId, command: Command, message: { id: string; key: string; channel: string }): Promise<void> }
 
-export function createCommands({ platform, records, voice, turns, thinking, needs, pause, stopWork }: { platform: Platform; records: Pick<WorkspaceHandle, 'closedRefs'>; voice: Voice; turns: Turns; thinking(): Thinking | null; needs(): NeedsReader; pause: Notices['pause']; stopWork(): StopWork | null }): Commands {
-  const { db, log, outbox } = platform
+export function createCommands({ platform, records, voice, turns, thinking, needs, isOn, pause, stopWork }: { platform: Platform; records: Pick<WorkspaceHandle, 'closedRefs'>; voice: Voice; turns: Turns; thinking(): Thinking | null; needs(): NeedsReader; isOn(accountId: AccountId): boolean; pause: Notices['pause']; stopWork(): StopWork | null }): Commands {
+  const { config, db, log, outbox } = platform
 
   async function stop(accountId: AccountId, messageKey: string, ended: string[], dropped: Dropped[]): Promise<Answer> {
     for (const turn of ended) await thinking()?.stop(accountId, turn)
@@ -81,13 +98,17 @@ export function createCommands({ platform, records, voice, turns, thinking, need
 
   return {
     async run(tx, accountId, { name, rest }, message) {
+      if (name === 'help') {
+        await voice.say(tx, accountId, { key: `command:${message.id}`, channel: message.channel, text: HELP_LINES(isOn(accountId), config.bot.notices).join('\n'), belongsTo: message.id, ownOnly: true })
+        return
+      }
       if (name === 'pause') {
         const known = PAUSES[rest]
         if (known) await pause(tx, accountId, known.wanted)
         await voice.say(tx, accountId, { key: `command:${message.id}`, channel: message.channel, text: known?.said ?? 'Send /pause to stop notices, /pause week to stop them for a week, or /pause off to get them again.', belongsTo: message.id, ownOnly: true })
         return
       }
-      const { turns: ended, dropped } = name === 'stop' ? await turns.close(tx, accountId) : { turns: null, dropped: [] }
+      const { turns: ended, dropped } = name === 'stop' ? await turns.close(tx, accountId, message.id) : { turns: null, dropped: [] }
       await outbox.add(tx, COMMAND_TOPIC, message.id, { accountId, entryId: message.id, messageKey: message.key, channel: message.channel, turns: ended, dropped } satisfies Asked)
     },
   }

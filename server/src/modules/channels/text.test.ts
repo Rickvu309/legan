@@ -104,13 +104,14 @@ test('the words of a reply stay as the person wrote them, also when they look li
     'Vào thứ hai anh Nam đã viết:\nLàm lại phần 2',
     'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 tôi gọi anh Nam\nvà anh Nam <nam@khachhang.vn> đã viết: làm lại phần 2',
     'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Nam <nam@khachhang.vn> đã viết:\n\nLàm lại phần 2',
+    'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Nam <\nnam@khachhang.vn> đã viết:\n\nLàm lại phần 2',
     'Theo thư Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Nam <nam@khachhang.vn> đã viết:\n\nLàm lại phần 2',
   ]
   for (const reply of replies) for (const form of ['NFC', 'NFD']) assert.equal(stripQuoted(reply.normalize(form)), reply.normalize(form))
 })
 
 const LEGAN_ADDRESS = 'Legan <task@in.legan.app>'
-const QUOTE_HEADERS = [`Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS} đã viết:`, `Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS}\nđã viết:`, 'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Legan\n<task@in.legan.app> đã viết:', `Vào 15 thg 12, 2026, lúc 13:40, ${LEGAN_ADDRESS} đã viết:`, 'Vào CN, 6 thg 12, 2026 lúc 9:05 Nguyễn Thị Ánh Tuyết <tuyet@khachhang.vn> đã viết:']
+const QUOTE_HEADERS = [`Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS} đã viết:`, `Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 ${LEGAN_ADDRESS}\nđã viết:`, 'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Legan\n<task@in.legan.app> đã viết:', 'Vào Th 3, 15 thg 12, 2026 vào lúc 13:40 Legan <\ntask@in.legan.app> đã viết:', `Vào 15 thg 12, 2026, lúc 13:40, ${LEGAN_ADDRESS} đã viết:`, 'Vào CN, 6 thg 12, 2026 lúc 9:05 Nguyễn Thị Ánh Tuyết <tuyet@khachhang.vn> đã viết:']
 
 test('only the quote goes, and what stands above, between and below stays in order', () => {
   for (const header of QUOTE_HEADERS) for (const form of ['NFC', 'NFD']) for (const eol of ['\n', '\r\n']) for (const gap of ['\n', '\n\n']) {

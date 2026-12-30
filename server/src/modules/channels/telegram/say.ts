@@ -17,6 +17,7 @@ const SAY = {
   old_link: 'This link no longer works. If this bot is yours, open Bot settings in Legan, choose Telegram and press Start in Telegram there.',
   private: 'This bot is private. It only works for the person who connected it to Legan.',
   linked_already: 'This chat is linked. Write what you need, or send /now to see your work.',
+  edited: 'I can’t read changes to a message. Please send it again as a new message.',
   armed: ASKS_FOR_REQUEST,
 }
 

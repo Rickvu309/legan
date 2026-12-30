@@ -9,14 +9,15 @@ import { needs } from '../needs/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
 import type { AgreedTitle } from './agreed.ts'
-import { commandIn, createCommands, type StopWork } from './commands.ts'
+import { commandIn, createCommands, stopsOne, WHAT_STOP_DOES, type StopWork } from './commands.ts'
 import { createButtons, SAID, type ShowChoice } from './buttons.ts'
 import { answersWhen, readiness, toTalk } from './computers.ts'
 import { conversationFiles } from './held.ts'
 import { isOwnNow } from './context.ts'
 import { askedZone, ownZone, readsOf, zoneIn, type ZoneShown } from './controls.ts'
+import { edgesOf, localAt } from './day.ts'
 import { APP, ERASE_LOCK, answer, arrived, byRef, card, hold, holdBack, join, lockConversation, openAmong, place, readAround, readNewer, readPage, record, repliedTo, sent, shownAt, shownEntries, UNKNOWN_PLACE, withoutFiles, type Answered, type EntryFile, type NewCard, type NewEntry, type Origin, type Page } from './entries.ts'
-import { isAboutStopped, isQuestion, restartOf } from './asking.ts'
+import { isAboutStopped, isAnswer, isQuestion, restartOf, type HeardIn } from './asking.ts'
 import { createWording, shownBy } from './documentIds.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
 import { exportRoute } from './exporting.ts'
@@ -29,6 +30,7 @@ import { createReader } from './reading.ts'
 import { createRemoving, type Sent } from './removing.ts'
 import { searchRoute } from './searching.ts'
 import { agreedTitle, createSteps, proposed, standing, type Over, type TakeWork } from './steps.ts'
+import { isStopAlone, shortReply, type ShortReply } from './shortReplies.ts'
 import { createStops } from './stops.ts'
 import { createTools } from './tools.ts'
 import { createUndo, type UndoWork } from './undo.ts'
@@ -39,7 +41,7 @@ export type { Answered, EntryFile, NewCard, NewEntry }
 
 type Parts = { thinking: Thinking; needs: NeedsReader; speak: Speak; partly: Partly; dropRest: DropRest; stopWork: StopWork; takeWork: TakeWork; undoWork: UndoWork; over: Over; sent: Sent; typing(accountId: AccountId, channel: string): Promise<void>; tells: Tells; reach: Reach; begun: Begun; showChoice: ShowChoice }
 
-type Route = 'command' | 'turn' | 'question' | 'needs_claude' | 'work'
+type Route = 'command' | 'stop_told' | 'turn' | 'question' | 'needs_claude' | 'work'
 
 export type BotHandle = {
   record(tx: Queryable, accountId: AccountId, entry: NewEntry): Promise<string>
@@ -57,8 +59,10 @@ export type BotHandle = {
   connect(parts: Partial<Parts>): void
   isOn(accountId: AccountId): boolean
   openAmong(tx: Queryable, accountId: AccountId, keys: readonly string[]): Promise<ReadonlySet<string>>
-  route(accountId: AccountId, typed: string, repliesTo?: readonly string[]): Promise<Route>
+  route(accountId: AccountId, typed: string, repliesTo?: readonly string[], heard?: HeardIn | null): Promise<Route>
+  shortReply(text: string): ShortReply | null
   shownAt(accountId: AccountId, entryId: string): Promise<Date | null>
+  dayBegan(tx: Tx, accountId: AccountId): Promise<Date>
   lock(tx: Tx, accountId: AccountId): Promise<unknown>
   hear(tx: Tx, accountId: AccountId, key: string, route: Route, writtenAt: Date | null, pressed?: Pressed | null): Promise<void>
   say(tx: Tx, accountId: AccountId, key: string, text: string): Promise<void>
@@ -130,7 +134,7 @@ export const bot: Module<BotHandle> = {
     const removing = createRemoving(platform, turns, outside.thinking, () => parts.sent ?? null)
     const notices = createNotices({ platform, identity: signedIn, work, records, voice, stops, buttons, needs: listed, readable, showChoice: () => (parts.showChoice ? showChoice : null), tells: () => parts.tells ?? null, reach: () => parts.reach ?? null, begun: () => parts.begun ?? null, dropRest: () => parts.dropRest ?? null, speak: () => (parts.speak ? speak : null) })
     const undo = createUndo(platform, signedIn, voice, buttons, () => parts.undoWork ?? null)
-    const commands = createCommands({ ...outside, records, turns, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
+    const commands = createCommands({ ...outside, records, turns, isOn, pause: notices.pause, stopWork: () => parts.stopWork ?? null })
 
     const readyToTalk = async (accountId: AccountId, tx?: Tx) => {
       const choice = await chatTurns.choice(accountId, tx)
@@ -185,8 +189,14 @@ export const bot: Module<BotHandle> = {
       isOn,
       openAmong,
       shownAt: (accountId, entryId) => shownAt(db, accountId, entryId),
-      async route(accountId, typed, repliesTo = []) {
-        if (commandIn(typed)) return 'command'
+      async dayBegan(tx, accountId) {
+        const zone = await zoneIn(tx, accountId, await every.zone(accountId, { tx }))
+        return edgesOf(localAt(clock.now(), zone).day, zone).from
+      },
+      async route(accountId, typed, repliesTo = [], heard = null) {
+        const command = commandIn(typed)
+        if (command) return repliesTo.length && stopsOne(command) ? 'stop_told' : 'command'
+        if (isStopAlone(typed) && !(await isAnswer({ db, work }, accountId, repliesTo, heard, clock.now()))) return repliesTo.length ? 'stop_told' : 'command'
         if (!isOn(accountId)) return 'work'
         if (facts.isPlain(typed) || (await facts.canUndo(accountId, typed))) return 'command'
         const choice = await readyToTalk(accountId)
@@ -195,6 +205,7 @@ export const bot: Module<BotHandle> = {
         if (is === 'other_only') return 'needs_claude'
         return is === 'ready' && repliesTo.length && isQuestion(typed) && (await isAboutStopped({ db, records, work }, accountId, repliesTo)) ? 'question' : 'turn'
       },
+      shortReply,
       lock: lockConversation,
       async hear(tx, accountId, key, route, writtenAt, pressed = null) {
         await lockConversation(tx, accountId)
@@ -213,7 +224,12 @@ export const bot: Module<BotHandle> = {
           await voice.say(tx, accountId, { key: `needs_claude:${accountId}:${day}`, channel: message.channel, text, belongsTo: message.id, ownOnly: true })
           return
         }
-        const command = commandIn(message.text ?? '')
+        if (route === 'stop_told') {
+          await voice.say(tx, accountId, { key: `stop_told:${message.id}`, channel: message.channel, text: WHAT_STOP_DOES, belongsTo: message.id, ownOnly: true })
+          return
+        }
+        const text = message.text ?? ''
+        const command = commandIn(text) ?? (isStopAlone(text) ? { name: 'stop' as const, rest: '' } : null)
         if (!command) await facts.hear(tx, accountId, message, writtenAt)
         else await commands.run(tx, accountId, command, { ...message, key })
       },

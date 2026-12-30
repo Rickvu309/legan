@@ -58,9 +58,44 @@ test('a notice opens the item with a button, and only failed work can be tried a
   const { rows } = await c.s.platform.db.query<{ row: string }>('select s::text as row from channels_sends s')
   assert.ok(rows.length && rows.every(({ row }) => !row.includes(failed.again.slice(0, 22))))
 
+  for (const updates of [2, 3]) {
+    await c.s.platform.db.query('update channels_telegram_bots set updates = $1', [updates])
+    assert.deepEqual(labels((await c.fails()).buttons), ['Open', 'Try again', 'Less of this'], `a bot registered as ${updates}`)
+  }
   await c.s.platform.db.query('update channels_telegram_bots set updates = 1')
   assert.deepEqual((await c.fails()).buttons, [OPEN], 'without presses only the link is there')
 })
+
+for (const updates of [2, 3]) {
+  test(`a bot with registration version ${updates} takes presses and is left alone, also when its address is looked at`, async t => {
+    const c = await told(t)
+    const { db, clock } = c.s.platform
+    const row = async () => (await db.query<{ updates: number; look_at: Date | null }>('select updates, look_at from channels_telegram_bots')).rows
+    const asked = () => c.s.telegramCalls.flatMap(call => (call.method === 'setWebhook' || call.method === 'getWebhookInfo' ? [call.method] : []))
+    await db.query('update channels_telegram_bots set updates = $1, look_at = null', [updates])
+    const { buttons, less, message } = await c.fails()
+    assert.deepEqual(labels(buttons), ['Open', 'Try again', 'Less of this'])
+    c.s.telegramCalls.length = 0
+    assert.equal(await c.press(less, { on: message }), '“Failed” notices now come only in the morning message.')
+    assert.equal(await c.s.renewNext(), false)
+    assert.deepEqual([asked(), await row()], [[], [{ updates, look_at: null }]])
+    await db.query('update channels_telegram_bots set look_at = $1', [clock.now()])
+    assert.equal(await c.s.renewNext(), true)
+    assert.deepEqual([asked(), await row()], [['getWebhookInfo'], [{ updates, look_at: null }]])
+  })
+
+  test(`a bot with registration version ${updates} and another secret goes back to 1, shows no buttons and is registered again`, async t => {
+    const c = await told(t)
+    const { db } = c.s.platform
+    await db.query("update channels_telegram_bots set updates = $1, look_at = null, secret_hash = 'another'", [updates])
+    assert.deepEqual((await c.fails()).buttons, [OPEN])
+    assert.deepEqual((await db.query('select updates, look_at from channels_telegram_bots')).rows, [{ updates: 1, look_at: null }])
+    c.s.telegramCalls.length = 0
+    assert.equal(await c.s.renewNext(), true)
+    assert.equal(c.s.telegramCalls.filter(call => call.method === 'setWebhook').length, 1)
+    assert.deepEqual(labels((await c.fails()).buttons), ['Open', 'Try again', 'Less of this'])
+  })
+}
 
 test('a notice about an issue that was imported as private opens Legan itself, can’t be tried again and gives no title when it is pressed', async t => {
   const c = await told(t)
