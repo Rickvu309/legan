@@ -3947,7 +3947,7 @@ export const SessionSentWithoutTextStill = sentWithStory('Session sent with, fil
 }, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })
 
 export const SessionWaitingForFilesStill: Story = {
-  ...page('/workbench', { setup: () => {
+  ...page('/work', { setup: () => {
     const to = codeSession({ runs: 2, starting: true })
     update({ agentRuns: [fixture<AgentRun>({ id: 'run-story-2', session: 'story-theme', issue: null, state: 'queued', queuedCause: null, queuedReason: 'Reading files.', sources: [], inputs: [{ fileId: 'file_story_2', path: 'inputs/Pricing 2027.pdf', text: 'waiting' }] })] })
     return to
