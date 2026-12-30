@@ -34,6 +34,7 @@ const NEWEST = 300
 const COMMON = SAMPLE / 10
 const ENOUGH = SAMPLE / 20
 const READ = 6000
+const COUNT_STEP = 500
 const LONG = 150
 const TITLE_WORD = '=title'
 
@@ -57,14 +58,20 @@ const NEWEST_WITH = `with newest as materialized (
 )
 select session_id, run_id, kind, at from best order by at desc, session_id limit $4`
 
-const HOW_COMMON = `with ends as materialized (
+const HOW_COMMON = `with recursive ends as materialized (
   select min(at) as oldest, max(at) as newest from runs_search where account_id = $1 and person_id = $2
 ), sample as materialized (
   select distinct on (s.ctid) s.words from ends cross join generate_series(0, ${SAMPLE / 10 - 1}) as part cross join lateral (
     select ctid, words from runs_search where account_id = $1 and person_id = $2 and at <= newest - (newest - oldest) * part / ${SAMPLE / 10} order by at desc limit 10
   ) s
+), counted as (
+  select 0 as step, ${COUNT_STEP}::bigint as last, 0::bigint as texts, 'infinity'::timestamptz as before
+  union all
+  select step + 1, newest.texts, newest.texts, newest.oldest from counted cross join lateral (
+    select count(*) as texts, min(at) as oldest from (select at from runs_search where account_id = $1 and person_id = $2 and at < before order by at desc limit ${COUNT_STEP}) next
+  ) newest where last = ${COUNT_STEP} and step < ${(READ * 2) / COUNT_STEP}
 )
-select lexeme as word, count(*)::int as texts, (select count(*)::int from sample) as size, (select count(*)::int from (select 1 from runs_search where account_id = $1 and person_id = $2 limit ${READ * 2}) own) as own from sample cross join lateral unnest(words) where lexeme = any($3) group by lexeme`
+select lexeme as word, count(*)::int as texts, (select count(*)::int from sample) as size, (select sum(texts)::int from counted) as own from sample cross join lateral unnest(words) where lexeme = any($3) group by lexeme`
 
 const SOME_WORDS = `with hits as materialized (
   select 1 << (asked.place - 1)::int as bit, s.account_id, s.person_id, s.session_id, s.run_id, s.kind, s.at, s.size
