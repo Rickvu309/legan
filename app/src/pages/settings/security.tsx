@@ -125,7 +125,7 @@ export function AuditLog({ query }: { query: Record<string, string> }) {
   const stamp = (e: AuditEntry) => time(e.date === 'Jan 15' ? e.time : `${e.date}, ${e.time}`)
 
   const exportCsv = () => {
-    download('audit-log.csv', [['Date', 'Time', 'Actor', 'Event', 'Issue'], ...rows.map(e => [e.date, e.time, byline(nameOf(e.actor), e.agent), e.event, e.issue ?? ''])].map(r => r.map(csvCell).join(',')).join('\n'))
+    download('audit-log.csv', [['Date', 'Time', 'Actor', 'Event', 'Issue'], ...rows.map(e => [e.date, e.time, nameOf(e.actor), e.event, e.issue ?? ''])].map(r => r.map(csvCell).join(',')).join('\n'))
     toast('Exported audit-log.csv')
   }
 
