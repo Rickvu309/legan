@@ -126,7 +126,9 @@ test('restoring a grouped autosave uses the text shown to the reader', async () 
   const t = await setupAgent()
   const { person } = t
   await t.type({ title: 'Shown autosave' })
-  const path = `/factory/versions/${t.requirementId}/2`
+  const rows = await t.call<SpecVersionPage>(person, 'GET', `/factory/versions/${t.requirementId}`)
+  assert.equal(rows.body.versions[0]?.reason, 'saved')
+  const path = `/factory/versions/${t.requirementId}/${rows.body.versions[0]!.n}`
   const shown = (await t.call<{ version: SpecVersionContent }>(person, 'GET', path)).body.version
   await t.type({ title: 'Newer autosave' })
   const newer = (await t.call<{ version: SpecVersionContent }>(person, 'GET', path)).body.version
