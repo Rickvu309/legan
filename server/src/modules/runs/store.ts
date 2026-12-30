@@ -10,6 +10,7 @@ import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Co
 import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
+import { carriedBy } from './carried.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
 import { hubRefusal } from './hubUse.ts'
 import { compactEvents } from './compact.ts'
@@ -117,7 +118,7 @@ export type EventPage = { events: RunEvent[]; lastSeq: number; more: boolean; li
 
 export type Program = { agent: Agent; model: string | null }
 
-export type QuoteSource = { run: string | null; document: string | null }
+export type QuoteSource = { run: string | null; document: string | null; carried?: true }
 
 export type Chosen = 'by the person in the app' | readonly string[]
 
@@ -126,6 +127,8 @@ export type StartInput = {
   openBuilds?: OpenBuild[]
   sessionId: string
   requestId?: string | null
+  parent?: string
+  carries?: readonly RunId[]
   insteadOf?: readonly string[]
   issueId?: string | null
   documentId?: string | null
@@ -783,7 +786,7 @@ const CONVERTED = new Set(['report.md', 'deck.json'])
 
 const settledOf = (row: RunRow): RunSettled => ({ runId: row.id, accountId: row.account_id, sessionId: row.session_id, state: row.state, issueId: row.issue_id, documentId: row.document_id, converts: [...row.result_files, ...(row.draft ? [row.draft] : [])].some(file => CONVERTED.has(file.path) || takenBack(row, file)) })
 
-type NewAsk = Pick<QueueInput, 'ask' | 'message' | 'quoted' | 'answer' | 'inputs' | 'title'>
+type NewAsk = Pick<QueueInput, 'ask' | 'message' | 'quoted' | 'answer' | 'inputs' | 'title' | 'parent'>
 type Opened = { before?: readonly Mutation[]; asked?: readonly Activity[] }
 
 const shownRun = (row: RunRow): Mutation => ({ mutationId: `runs:${row.id}:${row.rev}`, collection: RUNS_COLLECTION, id: row.id, op: 'put', data: recordData(row) })
@@ -794,7 +797,7 @@ function askedIn(row: RunRow, { ask, message, quoted, answer, inputs }: NewAsk):
   return [{ id: `${row.id}-ask`, runId: row.id, ...(row.request_id && { requestId: row.request_id }), at: row.created_at.toISOString(), type: 'prompt', body: message, ...(quoted?.length && { quoted }), ...(answer && { answer }), ...(files.length > 0 && { files }) }]
 }
 
-const newSession = (row: RunRow, title: NewAsk['title'], live: boolean): Mutation => ({
+const newSession = (row: RunRow, { title, parent }: NewAsk, live: boolean): Mutation => ({
   mutationId: `runs:${row.id}:session`,
   collection: SESSIONS_COLLECTION,
   id: row.session_id,
@@ -806,6 +809,7 @@ const newSession = (row: RunRow, title: NewAsk['title'], live: boolean): Mutatio
     documents: row.document_id && live ? [row.document_id] : [],
     project: row.project_id,
     title: title ?? '',
+    ...(parent && { parent }),
     agent: row.agent,
     createdAt: row.created_at.toISOString(),
     sources: row.sources,
@@ -1180,9 +1184,13 @@ export type WorkInput = {
 export type WorkAttemptRef = Pick<BuildSpec, 'order' | 'attempt'>
 
 export type Still = (tx: Tx) => Promise<void>
+export type Also = (tx: Tx, run: RunView) => Promise<void>
 
 export type QueueInput = {
   still?: Still
+  also?: Also
+  parent?: string
+  carries?: readonly RunId[]
   knows?: Knows
   sessionId: string
   requestId: string | null
@@ -1281,9 +1289,9 @@ const ANY_SOURCE = ['documents', 'issues'] as const
 
 type WaitingRow = RunRow & { given: string[] | null; kinds: SourceKinds | null; quote: QuoteSource[] | null }
 type Rewrite = { row: WaitingRow; removed: string[]; without: RunId[]; outside: boolean; web: boolean }
-type About = { rewrite?: Rewrite } & Pick<QueueInput, 'chosen' | 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'startedBy'>
+type About = { rewrite?: Rewrite } & Pick<QueueInput, 'chosen' | 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'startedBy' | 'carries'>
 
-export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { starts?: true; sessionId?: string | null; quote?: readonly QuoteSource[] | undefined } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'chosen'>>
+export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { starts?: true; sessionId?: string | null; quote?: readonly QuoteSource[] | undefined; carries?: readonly RunId[] } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'chosen'>>
 export type BuildAsk = { starts?: true; openBuilds?: OpenBuild[]; sessionId: string; repository: string; pick: SourcePick | null }
 type BuildEntries = ReturnType<MachinesHandle['buildEntries']>
 type Looks = {
@@ -2057,7 +2065,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   async function showNew(tx: Tx, row: RunRow, input: NewAsk, live: boolean) {
     if (!isQuiet(row.work)) {
       await records.mutate(row.account_id, ORIGIN, hasSession(row.work) ? [] : [shownRun(row)], { tx })
-      if (hasSession(row.work)) await showSession(tx, row, { before: [newSession(row, input.title, live), shownRun(row)], asked: askedIn(row, input) })
+      if (hasSession(row.work)) await showSession(tx, row, { before: [newSession(row, input, live), shownRun(row)], asked: askedIn(row, input) })
     }
     await tellWork(tx, row)
   }
@@ -2069,7 +2077,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function runsBefore(accountId: AccountId, sessionId: string, { last = null, afresh = false }: { last?: RunId | null; afresh?: boolean } = {}) {
-    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: SourceKinds | null }>(`select id, kinds, without, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
+    const { rows } = await db.query<Pick<RunRow, 'id' | 'without' | 'created_at' | 'sources' | 'project_id' | 'factory' | 'mode' | 'state' | 'note' | 'issue_id' | 'document_id' | 'chosen' | 'started_by' | 'stop_requested_at' | 'reason'> & Based & { began: boolean; never: boolean; inputs: RunFile[] | null; marked: boolean; kinds: SourceKinds | null; carried: boolean }>(`select id, kinds, without, coalesce(quote @> '[{"carried":true}]', false) as carried, ${NEVER_BEGAN} as never, ${BEGAN} as began, used_web is true as marked, chosen, ${STARTER}, stop_requested_at, reason, created_at, sources, project_id, factory, case when $4 and mode = 'work' then null else mode end as mode, state, note, issue_id, document_id, repeats, agreed, agreed_from, agent_session_id, resume_session_id, case when mode is null or $4 then inputs end as inputs from runs_runs where account_id = $1 and session_id = $2 and ($3::text is null or n <= (select n from runs_runs where id = $3)) order by n`, [accountId, sessionId, last, afresh])
     return rows
   }
 
@@ -2444,7 +2452,8 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const { sourceIds, kinds, projectId, factory, earlier, cutoff, sources, documentId } = await sessionContext(accountId, sent)
     const input = { ...sent, documentId, sources }
     const chat = input.chat || earlier.some(run => run.mode === 'chat')
-    const [refused, again, issues, documents, found, talk] = await Promise.all([
+    const [carried, refused, again, issues, documents, found, talk] = await Promise.all([
+      carriedBy(db, accountId, input.startedBy ?? accountId, input.carries),
       refusedFor(accountId, [{ id: input.issueId, at: clock.now() }, ...earlier.map(run => ({ id: run.issue_id, at: run.created_at }))]),
       refusedAgain(accountId, input),
       records.closedIssues(accountId, sourceIds, { onlyKnown: true }),
@@ -2466,18 +2475,19 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }) : { open: await records.openTo(reader, asked), denied: null }
     const read = found.filter(({ collection, id }) => collection === 'projects' || (!hidden.has(id) && (collection !== 'documents' || open.has(id))))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
-    const answerOf = (record: WorkspaceRecord | null | undefined) => mayUseWeb(reader, { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record)
+    const barred = carried.outside || earlier.some(run => run.carried) || !!input.rewrite?.row.quote?.some(place => place.carried)
+    const answerOf = (record: WorkspaceRecord | null | undefined) => barred ? false : mayUseWeb(reader, { issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record)
     const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
     const answer = answerOf(holder)
     return {
-      answerOf, answer, inNewChat: !input.issueId && !answer && isAllowedInNewChat(reader, holder), denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
+      carried, barred, answerOf, answer, inNewChat: !input.issueId && !answer && isAllowedInNewChat(reader, holder), denied, documentId, sources, kinds, refused: refused ?? again, cutoff,
       given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: reached.filter(id => open.has(id)),
       issue: issue && typeof issue['document'] === 'string' && !open.has(issue['document']) ? { ...issue, document: null } : issue,
     }
   }
 
-  async function judge(accountId: AccountId, { factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
-    const marked = await markedOf(accountId, { quoted, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
+  async function judge(accountId: AccountId, { carried, factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
+    const marked = await markedOf(accountId, { quoted: quoted || carried.outside, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
     return { marked, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed: answer }) }
   }
 
@@ -2487,10 +2497,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return { read, ids: read.map(({ id }) => id), outside: read.some(({ outside }) => outside) }
   }
 
-  async function wouldReach(accountId: AccountId, { kind, latest, quote = [], issueId, documentId, projectId, sources = [], inputs = [], startedBy, chosen }: Omit<ResolveAsk, 'sessionId'> & { latest: RunRow | null; startedBy: AccountId }) {
+  async function wouldReach(accountId: AccountId, { kind, latest, carries, quote = [], issueId, documentId, projectId, sources = [], inputs = [], startedBy, chosen }: Omit<ResolveAsk, 'sessionId'> & { latest: RunRow | null; startedBy: AccountId }) {
     const about: About = {
       sessionId: latest?.session_id ?? '', issueId: issueId ?? latest?.issue_id ?? null, documentId: documentId ?? latest?.document_id ?? null, projectId: projectId ?? null,
-      sources, inputs, chosen, quote, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread', startedBy,
+      ...(carries && { carries }), sources, inputs, chosen, quote, previous: latest?.id ?? null, factory: kind === 'factory_chat' ? { record: null } : null, chat: kind === 'thread', startedBy,
     }
     const [gathered, pages] = await Promise.all([gather(accountId, about), quotedPages(accountId, quote)])
     if (gathered.denied) throw gathered.denied
@@ -2653,7 +2663,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'startedBy' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
   async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>) {
-    const { factory, earlier, chat, read, context, issue } = gathered
+    const { carried, barred, factory, earlier, chat, read, context, issue } = gathered
     const { rewrite } = input
     const revisions = new Map<string, number>()
     const readDocument = ({ id: document, rev }: { id: string; rev: number }) => revisions.set(document, Math.max(rev, revisions.get(document) ?? 0))
@@ -2667,7 +2677,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const asked = rewrite || !earlier.length ? attached : [...attached, ...await readSince(accountId, { sessionId: input.sessionId, inputs: attached, without }, input.repeats)]
     const given = new Set(asked.flatMap(f => (f.project ? [] : f.path)))
     const omitQuote = rewrite && input.quote?.some(place => (place.document && (rewrite.removed.includes(place.document) || !rewrite.row.given?.includes(place.document))) || (place.run && without.some(runId => runId === place.run)))
-    const from = omitQuote ? [] : input.quote ?? []
+    const from = omitQuote ? [] : (input.quote ?? []).filter(place => !place.carried)
     const quotes = from.length > 0 ? quoteSpans(input.message, from.some(({ run, document }) => run || document)) : []
     const pages = await quotedPages(accountId, quotes.length > 0 ? from : [])
     if (!rewrite) for (const page of pages.read) readDocument(page)
@@ -2680,7 +2690,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const leftOut = held.projectFiles === 'all' ? [] : context.projectFiles.filter(f => marked.projectFiles.has(f.fileId))
     const leftNotes = held.projectFiles === 'all' && rewrite?.row.mode !== 'work' ? [] : [...context.outsideNotes]
     const project = context.project && { ...context.project, notes: context.project.notes.filter(note => !leftNotes.includes(note.name)) }
-    const told = held.mode === 'outside' && !held.web && !issue ? CHAT_NOTE : leftOutNote([...leftOut.map(f => f.name), ...leftNotes], input.issueId)
+    const told = held.mode === 'outside' && !held.web && (barred || !issue) ? CHAT_NOTE : leftOutNote([...leftOut.map(f => f.name), ...leftNotes], input.issueId)
     const heard = (runs: typeof earlier) => runs.flatMap(run => (run.state === 'done' && run.note ? run.note.split('\n\n') : []))
     const isFresh = without.length > 0 && !heard(earlier.slice(without.length)).some(text => text.startsWith(FRESH_NOTE))
     const hadFiles = isFresh && (await attachedBefore(accountId, input.sessionId, without))
@@ -2769,17 +2779,18 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         instructions,
         context: added?.context ?? null,
         ...(factory && { limit: FACTORY_CHARS }),
-        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue ? input.issueId : null, inNewChat: gathered.inNewChat } : null,
+        noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue && !barred ? input.issueId : null, inNewChat: gathered.inNewChat } : null,
       })
       const prompt = await promptFor(resume)
       const freshPrompt = resume ? await promptFor(null) : null
       for (const record of read) if (record.collection === 'documents' && shown.documents.has(record.id)) readDocument(record)
       const quotedRuns = quotes.length ? from.flatMap(place => place.run ?? []) : []
       const results = inputs.filter(file => !file.document).map(file => file.fileId)
-      const fromWeb = earlier.some(run => run.marked) || ((revisions.size || shown.issues.size) && await rules.webBehind?.(tx, accountId, revisions, [...shown.issues])) || await markedResults(tx, accountId, quotedRuns, results)
+      const fromWeb = carried.usedWeb || earlier.some(run => run.marked) || ((revisions.size || shown.issues.size) && await rules.webBehind?.(tx, accountId, revisions, [...shown.issues])) || await markedResults(tx, accountId, quotedRuns, results)
       return { asking, prompt, freshPrompt, snapshot: fromWeb ? true : null }
     }
-    return { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, from, quotes }
+    const places = [...(quotes.length > 0 ? from : []), ...(carried.outside ? input.carries ?? [] : []).map(run => ({ run, document: null, carried: true as const }))]
+    return { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, places }
   }
 
   async function holdStarter(tx: Tx, workspace: AccountId, person: AccountId) {
@@ -2844,7 +2855,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
     const mayChange = [...new Set([...still, ...chosenNow(input, read)])]
     const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless)
-    const { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, from, quotes } = prepared
+    const { marked, reach, held, folder, inputs, note, added, without, noted, kinds, prompts, places } = prepared
     if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
       await input.still?.(tx)
@@ -2933,7 +2944,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
          on conflict (account_id, request_id) do nothing returning ${COLUMNS}`,
         [id, accountId, input.sessionId, input.requestId, input.issueId, sent.documentId, context.projectId, JSON.stringify(input.sources),
           agent, model, input.message, prompt, JSON.stringify(inputs), resume, folder, target.machineId,
-          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web && !repository, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, without, noted, input.repeats ?? null, repository && JSON.stringify({ repository }), quotes.length > 0 ? JSON.stringify(from) : null, JSON.stringify(mayChange), input.insteadOf?.length ? input.insteadOf : null, snapshot, JSON.stringify(kinds)],
+          waiting?.text ?? null, waiting?.cause ?? null, now, freshPrompt, added?.check ?? null, added?.slidesCheck ?? null, factory && JSON.stringify(factory), kind, ...choiceColumns(chosen), reach.mode, reach.web && !repository, note, input.tool && JSON.stringify(input.tool), input.startedBy, input.startedFrom, without, noted, input.repeats ?? null, repository && JSON.stringify({ repository }), places.length > 0 ? JSON.stringify(places) : null, JSON.stringify(mayChange), input.insteadOf?.length ? input.insteadOf : null, snapshot, JSON.stringify(kinds)],
       )
       if (!inserted) {
         const first = await byRequest(tx, accountId, input)
@@ -2949,8 +2960,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
         await records.markOutside(accountId, ORIGIN, { mutationId: `runs:${id}:outside`, id: input.issueId }, { tx })
       }
       await notice(tx, inserted, 'inbox-start')
+      if (refusesOutside(inserted) && input.carries?.length) throw notHeld()
       if (refusesOutside(inserted)) await endWithoutRunner(tx, inserted, NOT_HELD)
       else await wake.notify(tx, accountId)
+      await input.also?.(tx, view(inserted))
       logFor(inserted).info('runs.queued', { sessionId: input.sessionId, agent, mode: reach.mode, web: reach.web, inputs: inputs.length, resuming: resume !== null, ...(input.previous && { previousRunId: input.previous }) })
       return view(inserted)
     }).catch((error: unknown) => {
