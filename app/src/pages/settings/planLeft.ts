@@ -9,12 +9,19 @@ const ASK_AGAIN_MS = 5 * 60_000
 
 export function followLeft(show: (left: PlansLeft | null) => void): () => void {
   let open = true
+  let requested = 0
+  let shown = 0
   let again: ReturnType<typeof setTimeout> | undefined
   const ask = () => {
     clearTimeout(again)
     if (document.visibilityState !== 'visible') return
     again = setTimeout(ask, ASK_AGAIN_MS)
-    planCalls.left().then(answer => { if (open) show(answer) }, () => {})
+    const request = ++requested
+    planCalls.left().then(answer => {
+      if (!open || request < shown) return
+      shown = request
+      show(answer)
+    }, () => {})
   }
   ask()
   document.addEventListener('visibilitychange', ask)
