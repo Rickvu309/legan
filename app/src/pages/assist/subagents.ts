@@ -1,10 +1,10 @@
 import type { AgentSession, SessionRun, SubagentState, SubagentWaiting, SubagentsOfChat } from '../../../../shared/index.ts'
-import { STATE_LABEL, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
+import { STATE_LABEL, firstLine, isLive, latestRun, sessionState } from '../../lib/agent/agentSession.ts'
 import { startedByChat } from './writer.ts'
 
 type Chat = Pick<AgentSession, 'id' | 'runs' | 'activities'>
 
-export type Waits = { count: number; asks: boolean }
+export type Waits = { count: number; asks: boolean; ids: readonly string[] }
 
 const NONE: readonly AgentSession[] = []
 const known = new WeakMap<readonly AgentSession[], ReadonlyMap<string, readonly AgentSession[]>>()
@@ -39,20 +39,29 @@ export const goesOn = (chat: Chat): boolean => isLive(latestRun(chat)) || sessio
 export function waitsFor(main: Chat, subagents: readonly Chat[]): Waits | null {
   if (!subagents.length || isLive(latestRun(main)) || sessionState(main) !== 'complete') return null
   const going = subagents.filter(one => goesOn(one) && isAsked(one))
-  return going.length ? { count: going.length, asks: going.some(one => sessionState(one) === 'awaitingInput') } : null
+  return going.length ? { count: going.length, asks: going.some(one => sessionState(one) === 'awaitingInput'), ids: going.map(({ id }) => id) } : null
 }
 
 export const countOf = (n: number): string => `${n} ${n === 1 ? 'sub-agent' : 'sub-agents'}`
 
-export const waitsLabel = ({ count, asks }: Waits): string => (asks ? 'A sub-agent needs your answer' : `Waiting for ${countOf(count)}`)
+export const waitsLabel = ({ count, asks }: Pick<Waits, 'count' | 'asks'>): string => (asks ? 'A sub-agent needs your answer' : `Waiting for ${countOf(count)}`)
 
 export const stopsAlso = (subagents: readonly Chat[]): number => subagents.filter(one => goesOn(one) && latestRun(one)?.state !== 'stopping').length
 
 const ASKS: Partial<Record<SubagentState, string>> = { asks_main: 'Asks the main chat', asks_you: 'Needs your answer' }
 
+const SAYS_NOTHING = 'The run failed.'
+
+function whyEnded(chat: Chat): string {
+  const run = latestRun(chat)
+  const why = firstLine(chat.activities.findLast(a => a.type === 'error' && a.runId === run?.id)?.body)
+  return why === SAYS_NOTHING ? '' : why
+}
+
 export const stateWords = (chat: Chat, waiting: { label: string; reason: string | null } | null, read: SubagentWaiting | undefined): string => {
   if (waiting) return waiting.label === 'Waiting for its turn' || !waiting.reason ? waiting.label : `${waiting.label}. ${waiting.reason}`
   const state = sessionState(chat)
+  if (state === 'error' || state === 'lost') return [STATE_LABEL[state], whyEnded(chat)].filter(Boolean).join('. ')
   return (state === 'awaitingInput' && read && ASKS[read.state]) || STATE_LABEL[state]
 }
 
@@ -60,9 +69,27 @@ type Said = { lead?: string; text: string }
 
 const timeOf = (at: string): string => new Date(at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 
-export function goesOnLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | null, waits: Waits | null): Said | null {
+type Asking = { id: string; name: string }
+
+const asksLine = (asking: readonly Asking[]): string => (asking.length === 1 ? `“${asking[0]!.name}” needs your answer.` : `${countOf(asking.length)} need your answer.`)
+
+function doneWhen({ count, ids }: Waits, asking: readonly Asking[]): string {
+  if (!asking.every(({ id }) => ids.includes(id))) return `${countOf(count)} ${count === 1 ? 'is' : 'are'}`
+  const others = count - asking.length
+  if (!asking.length || !others) return count === 1 ? 'it is' : 'they are'
+  return `${asking.length === 1 ? 'that one' : 'these'} and ${others} ${others === 1 ? 'other' : 'others'} are`
+}
+
+export function goesOnLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | null, waits: Waits | null, asking: readonly Asking[] = []): Said | null {
+  if (!asking.length) return restLine(read, waits, asking)
+  const rest = read && restLine(read, waits, asking)
+  const more = rest && (read.goesOn === 'when_done' ? [rest.text] : [rest.lead, rest.text]).filter(Boolean).join(' ')
+  return { lead: asksLine(asking), text: more ?? '' }
+}
+
+function restLine(read: Pick<SubagentsOfChat, 'goesOn' | 'ready' | 'until'> | null, waits: Waits | null, asking: readonly Asking[]): Said | null {
   if (!read) return waits && { lead: `Waiting for ${countOf(waits.count)}.`, text: '' }
-  if (read.goesOn === 'when_done') return waits ? { lead: `Waiting for ${countOf(waits.count)}.`, text: `Legan goes on when ${waits.count === 1 ? 'it is' : 'they are'} done.` } : { text: 'Legan goes on by itself.' }
+  if (read.goesOn === 'when_done') return waits ? { lead: `Waiting for ${countOf(waits.count)}.`, text: `Legan goes on when ${doneWhen(waits, asking)} done.` } : { text: 'Legan goes on by itself.' }
   if (read.goesOn === 'after_your_answer') return { text: 'Legan goes on after your answer.' }
   if (read.goesOn === 'at_limit_end') return { lead: 'Waiting for the AI account.', text: read.until ? `Legan goes on at ${timeOf(read.until)}.` : 'Legan goes on when its limit starts again.' }
   if (read.goesOn !== 'with_your_message') return null
