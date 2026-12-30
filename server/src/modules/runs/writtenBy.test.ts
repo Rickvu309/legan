@@ -69,6 +69,7 @@ test('an agent’s message to a chat that asked is not the person’s answer', a
   assert.ok(persons.includes(ANSWER_DECIDES))
   assert.match(persons, /This earlier request was cancelled before you began/)
   assert.doesNotMatch(persons, /The person cancelled/)
+  assert.match(persons, /\n> Agent: Yes, wipe it\n/)
   assert.match(persons, /If the new request only tells you to go on, such as “Continue”, it means this one/)
 })
 
@@ -146,4 +147,36 @@ test('work that waits and is prepared again keeps who wrote its message and the 
   assert.match(row!.prompt, /Another AI agent wrote the request/)
   assert.match(row!.prompt, new RegExp(`${MARK}[^\\n]*\\n[^\\n]*READ-IT\\n[^\\n]*${MARK}`))
   assert.deepEqual((await s.run(run.id)).writtenBy, { by: 'agent', chat: 'mail' })
+})
+
+test('a message that the person did not write takes over no document that the person let a failed run change', async () => {
+  const { s, me, main } = await setup()
+  await s.write('documents', 'DOC', { title: 'D', body: [{ type: 'p', text: 'x' }] })
+  for (const [name, writtenBy] of [['person', undefined], ['agent', { by: 'agent', run: main.id as RunId }], ['legan', { by: 'legan' }]] as const) {
+    const failed = await s.given({ sessionId: `yes-${name}`, sources: ['DOC'], chosen: ['DOC'], message: 'Change it' })
+    await s.end(failed, { type: 'failed', error: 'No.' })
+    const next = await s.startNamed({ sessionId: `yes-${name}`, message: 'Go on', ...(writtenBy && { writtenBy }) })
+    assert.deepEqual((await s.runs.chats.asker(s.platform.db, me, next.id))?.chosen, writtenBy ? [] : ['DOC'], name)
+    await s.runs.stop(me, next.id)
+  }
+})
+
+test('a message with words of a chat that holds text from someone else is marked as a whole, whoever else wrote it than the person', async () => {
+  const { s, main, spec, said } = await setup()
+  await s.issue('MAIL', { outside: true })
+  const mail = await s.given({ sessionId: 'mail', issueId: 'MAIL' })
+  await s.end(mail)
+  const carries = [mail.id as RunId]
+  const agent = { by: 'agent', run: main.id as RunId } as const
+  const whole = new RegExp(`${MARK}[^\\n]*\\n[^\\n]*MAIL-TEXT and more\\n[^\\n]*${MARK}`)
+  for (const [id, more] of Object.entries<Partial<StartInput>>({ legan: { writtenBy: { by: 'legan' } }, agent: { writtenBy: agent }, part: { writtenBy: { by: 'legan' }, quoted: [[0, 9]], quote: [{ run: mail.id as RunId, document: null }] } })) {
+    const run = await s.startNamed({ sessionId: id, message: 'MAIL-TEXT and more', carries, ...more })
+    assert.deepEqual([run.mode, run.web], ['outside', false], id)
+    const works = await spec(run.id)
+    assert.match(works.prompt, whole, id)
+    assert.deepEqual((await said(id)).at(-1)?.[2], [[0, 18]], id)
+    await s.end(works)
+  }
+  const clean = await s.startNamed({ sessionId: 'clean', message: 'MAIL-TEXT and more', carries: [main.id as RunId], writtenBy: { by: 'legan' } })
+  assert.doesNotMatch((await spec(clean.id)).prompt, new RegExp(MARK))
 })

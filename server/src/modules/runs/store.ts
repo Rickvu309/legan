@@ -2348,7 +2348,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const chat = input.chat || earlier.some(run => run.mode === 'chat')
     const [carried, writer, refused, again, issues, documents, found, talk] = await Promise.all([
       carriedBy(db, accountId, input.startedBy ?? accountId, input.carries),
-      writerOf(db, accountId, input.startedBy ?? accountId, input.writtenBy),
+      writerOf(db, accountId, input.writtenBy),
       refusedFor(accountId, [{ id: input.issueId, at: clock.now() }, ...earlier.map(run => ({ id: run.issue_id, at: run.created_at }))]),
       refusedAgain(accountId, input),
       records.closedIssues(accountId, sourceIds, { onlyKnown: true }),
@@ -2363,10 +2363,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const read = found.filter(record => record.collection === 'projects' || !hidden.has(record.id))
     const context = readContext(read, { issueId: input.issueId, documentId: input.documentId, projectId, sourceIds })
     const issue = read.find(record => record.collection === 'issues' && record.id === input.issueId)?.data
+    const written = writer ?? input.quote?.find(place => place.wrote) ?? null
     const barred = carried.outside || earlier.some(run => run.carried) || !!input.rewrite?.row.quote?.some(place => place.carried)
     const answerOf = (record: WorkspaceRecord | null | undefined) => barred ? null : webFor({ issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record, records.isOutside)
     const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
-    return { carried, barred, written: writer.place ?? input.quote?.find(place => place.wrote) ?? null, wroteOutside: writer.outside, refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && isAllowedInNewChat(holder, records.isOutside) }
+    return { carried, barred, written, wroteOutside: !!written && carried.outside, refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && isAllowedInNewChat(holder, records.isOutside) }
   }
 
   async function judge(accountId: AccountId, { carried, factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
@@ -2700,7 +2701,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     }
     const id = newId('run', clock.now().getTime())
     const hasSources = input.inputs.length > 0 || context.projectFiles.length > 0 || context.sources.documents.length > 0 || (await sessionHadFiles(db, accountId, input.sessionId))
-    const left = leftByFailed(input, earlier.at(-1)).filter(doc => (!input.replyToRun && !input.sources.includes(doc)) || read.some(record => record.collection === 'documents' && record.id === doc && record.data && (!record.data['issue'] || record.data['issue'] === input.issueId)))
+    const left = (gathered.written ? [] : leftByFailed(input, earlier.at(-1))).filter(doc => (!input.replyToRun && !input.sources.includes(doc)) || read.some(record => record.collection === 'documents' && record.id === doc && record.data && (!record.data['issue'] || record.data['issue'] === input.issueId)))
     const isLeft = left.length > 0 && ![...(await originsOf(accountId, input.inputs)).values()].some(file => file.outside)
     const handedOn = isList(input.chosen) ? [] : [...(input.stillChosen ?? []), ...(isLeft ? left : [])].filter(chosenId => earlier.at(-1)?.chosen?.includes(chosenId))
     const still = handedOn.length > 0 && (await db.tx(tx => agreementStands(tx, accountId, input.sessionId))) ? handedOn : []
@@ -3293,7 +3294,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (read && before && knewWhat(before)) {
       const from = before.agreed === 'held' ? before.agreed_from : (before.repeats ?? before.id)
       const source = from && (await one(tx, `select ${COLUMNS} from runs_runs where account_id = $1 and id = $2`, [row.account_id, from]))
-      return source && source.started_by === row.started_by && (await agreedIn(tx, source, ask)).text !== null ? { text: null, given: [], agreed: 'held', agreed_from: from } : asked
+      return !row.written_by && source && source.started_by === row.started_by && (await agreedIn(tx, source, ask)).text !== null ? { text: null, given: [], agreed: 'held', agreed_from: from } : asked
     }
     const isLeftOut = before !== null && row.without.includes(before.id)
     const earlier = before && !read && !isLeftOut && before.agreed !== 'asked' ? await agreedIn(tx, before, ask) : null

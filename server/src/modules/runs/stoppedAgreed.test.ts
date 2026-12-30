@@ -137,3 +137,17 @@ test('a message that the person did not write takes up no work the person agreed
     await platform.close()
   }
 })
+
+test('a message that the person did not write goes on with no agreed work, also where the agent still knows it', async () => {
+  for (const by of ['person', 'agent', 'legan'] as const) {
+    const { runs, account, send, report, follow, platform } = await conversation('A')
+    const writer = await send('Compare', { sessionId: 'ses-writer' })
+    await runs.stop(account, writer.id)
+    await send(YES, { requestId: REQUESTS.first })
+    await report([{ type: 'started', sessionId: 'agent-notes' }, { type: 'failed', error: 'No network' }])
+    const { run, view } = await follow(AGAIN, by === 'person' ? {} : { writtenBy: by === 'agent' ? { by, run: writer.id } : { by } })
+    assert.equal(!!run?.resumeSessionId, by === 'person', by)
+    assert.equal(view?.state, by === 'person' ? 'running' : 'waiting_input', by)
+    await platform.close()
+  }
+})

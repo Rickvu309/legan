@@ -236,6 +236,7 @@ const groundlessLine = (count: number): string => count === 1
   : `(${count} earlier answers of yours are left out, because what they were based on is gone. If the request needs them, ask.)`
 
 const PLACEHOLDER = '(One request was cancelled. It is named below.)'
+const speaker = (from: PromptMessage['from']) => (from === 'legan' ? 'You' : from === 'agent' ? 'Agent' : 'Person')
 const cancelled = (m: PromptMessage) => m.unstarted === 'stopped' || m.unstarted === 'lost'
 
 const NEW_REQUEST = '\n\nThe new request:\n'
@@ -259,8 +260,9 @@ function cancellations(messages: readonly PromptMessage[], atEnd: boolean, messa
   if (!stops.length) return { block: '', count: 0 }
   const kept: string[] = []
   let left = EARLIER_CHARS - 1000
-  for (const { text, quoted } of stops.toReversed()) {
-    const words = withBlocks(text, quoted ?? [], MESSAGE_CHARS).replace(/^/gm, '> ')
+  const hasAgents = stops.some(m => m.from === 'agent')
+  for (const { from, text, quoted } of stops.toReversed()) {
+    const words = `${hasAgents ? `${speaker(from)}: ` : ''}${withBlocks(text, quoted ?? [], MESSAGE_CHARS)}`.replace(/^/gm, '> ')
     left -= words.length + 2 + PLACEHOLDER.length + 1
     if (left < 0) break
     kept.unshift(words)
@@ -273,7 +275,7 @@ function cancellations(messages: readonly PromptMessage[], atEnd: boolean, messa
   const next = message && !proposed && messages.findLast(m => m.from !== 'legan') === stops.at(-1)
   const block = [
     missing && `(${missing} older cancelled ${missing === 1 ? 'request is' : 'requests are'} left out.)`,
-    kept.length && (stops.some(m => m.from === 'agent') ? `${plural ? 'These earlier requests were' : 'This earlier request was'} cancelled${why}:` : `The person cancelled ${what}${why}:`),
+    kept.length && (hasAgents ? `${plural ? 'These earlier requests were' : 'This earlier request was'} cancelled${why}:` : `The person cancelled ${what}${why}:`),
     kept.join('\n\n'),
     kept.length && (next ? goOn(plural) : leaveLine(plural)),
   ].filter(Boolean).join('\n')
@@ -292,8 +294,7 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number, { b
       continue
     }
     if (left < 0) continue
-    const writer = `${from === 'agent' ? 'Agent' : 'Person'}${unstarted === 'other' ? ' (not started)' : ''}`
-    const line = `${from === 'legan' ? 'You' : writer}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
+    const line = `${speaker(from)}${from !== 'legan' && unstarted === 'other' ? ' (not started)' : ''}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
     if (block) left--
     left -= line.length
     if (left < 0) continue
