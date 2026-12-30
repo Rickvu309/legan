@@ -7,7 +7,16 @@ type Session = ReturnType<typeof seed>['session']
 
 type FreshInfo = Parameters<typeof fresh>[1]
 
-type WorkspaceEntry = { id: string; name: string; initials: string; color?: string }
+type WorkspaceEntry = {
+  id: string
+  name: string
+  initials: string
+  color?: string
+  slug?: string
+  role?: 'Owner' | 'Admin' | 'Member'
+  own?: true
+  current?: boolean
+}
 
 type Quote = { label: string; text: string; runId?: string | undefined; documentId?: string | undefined }
 

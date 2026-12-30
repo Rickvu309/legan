@@ -31,14 +31,12 @@ export function choosePlace({ person, workspaces }: Places, slug: string, storag
   let last: string | null = null
   try { last = storage?.getItem(lastKey(person)) ?? null } catch {}
   const target = workspaces.find(entry => entry.slug === slug || entry.oldSlugs?.includes(slug))
-  const place = target ?? workspaces.find(entry => entry.own) ?? workspaces.find(entry => entry.id === last) ?? workspaces[0]
+  const place = target ?? workspaces.find(entry => entry.id === last) ?? workspaces.find(entry => entry.own) ?? workspaces[0]
   return { place, missed: !!slug && slug !== 'app' && !target }
 }
 
 export function rememberPlace(storage: DeviceStorage | null, person: string, workspace: string) {
-  if (workspace !== person) {
-    try { storage?.setItem(lastKey(person), workspace) } catch {}
-  }
+  try { storage?.setItem(lastKey(person), workspace) } catch {}
 }
 
 export const deviceKey = (person: string, workspace?: string) => !workspace || workspace === person ? person : person + '~' + workspace

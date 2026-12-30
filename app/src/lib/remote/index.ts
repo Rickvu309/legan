@@ -295,7 +295,10 @@ export async function startRemote({
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, isShared: answer.alone !== true, role: roleIn(membership), name: answer.workspace.name, slug: answer.workspace.slug }
-  update({ ...start, workspace, session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
+  const entries = (places: NonNullable<typeof membership>) => places.workspaces.map(({ id, name, slug, role, own }) => ({
+    id, name, slug, role, initials: initialsOf(name), current: id === (page.workspace ?? account.id), ...(own && { own }),
+  }))
+  update({ ...start, workspace, workspaces: membership ? entries(membership) : [], session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
@@ -452,9 +455,8 @@ export async function startRemote({
     }
     if (places.workspaces.some(w => w.id === page.workspace)) {
       const role = roleIn(places)
-      if (workspace!.role === role) return
       workspace = { ...workspace!, role }
-      update(s => ({ workspace: { ...s.workspace, role } }))
+      update(s => ({ workspaces: entries(places), workspace: s.workspace.role === role ? s.workspace : { ...s.workspace, role } }))
       return
     }
     leaving = true
