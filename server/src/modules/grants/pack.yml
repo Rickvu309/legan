@@ -5,7 +5,9 @@ dependencies:
   - server/src/modules/identity
   - server/src/modules/identity#testing
   - server/src/modules/workspace
-public: [index.ts]
+public:
+  runtime: [index.ts]
+  testing: [testing/connections.ts]
 enforce_public_types: true
 max_public_names: 4
 owns_tables: [grants_clients, grants_asks, grants_codes, grants_grants, grants_tokens]
