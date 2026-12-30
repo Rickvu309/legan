@@ -35,7 +35,7 @@ async function studio(t: TestContext) {
     async wake() {},
   }
   const changes = service.memberships(effects)
-  const invite = service.invitations(effects, async (_tx, who) => who.person === workspace ? 'Taylor' : 'Morgan')
+  const invite = service.invitations(effects, async (_tx, who) => who.person === workspace ? 'Taylor' : 'Morgan', async () => {})
   const actor = { workspace, person: workspace }
   const reader = (id: AccountId) => ({ workspace, person: id })
   const send = (to = address, by = workspace, role: 'Member' | 'Admin' = 'Member') => invite.send(reader(by), to, role)
@@ -339,7 +339,7 @@ test('fifty open invitations fill a workspace independently of members and other
   const id = await first()
   for (let i = 1; i < 50; i++) assert.equal(await send('p' + i + '@example.test'), 'sent')
   assert.equal(await send('more@example.test'), 'full')
-  assert.equal(await invite.send({ workspace: outsider, person: outsider }, address, 'Member'), 'sent')
+  assert.equal(await invite.send({ workspace: outsider, person: outsider }, address, 'Member', undefined, 'Taylor'), 'sent')
   assert.equal(await invite.withdraw(actor, id), 'withdrawn')
   assert.equal(await send('more@example.test'), 'sent')
 })

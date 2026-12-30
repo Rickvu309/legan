@@ -50,7 +50,7 @@ async function setup(t: TestContext, connect = true, alone = false, profile?: { 
     async joined() {},
     async leaving() {},
     async wake() {},
-  }, async (_tx, who) => profile?.name ?? (who.person === workspace ? 'Taylor' : 'Morgan'))
+  }, async (_tx, who) => profile?.name ?? (who.person === workspace ? 'Taylor' : 'Morgan'), async () => {})
   const send = (to = address, who = owner, role = 'Member', where = workspace) => call(who, 'POST', path, { address: to, role }, where)
   const withdraw = (id: string, who = owner) => call(who, 'DELETE', path + '/' + id, undefined, workspace)
   const received = (who = person) => call(who, 'GET', inbox)

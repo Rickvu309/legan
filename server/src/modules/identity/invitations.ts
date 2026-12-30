@@ -87,7 +87,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
     return { sql: sql + (session ? ' and i.account_id = any($4::text[])' : ' and i.account_id = any($3::text[])'), args: [[...setting]] }
   }
 
-  function invitations(effects: Effects, name: Name) {
+  function invitations(effects: Effects, name: Name, confirm: (tx: Tx, reader: Reader, name: string) => Promise<void>) {
     inviterName = name
     const { locked } = membershipWork(effects, revoke)
     const mayInvite = (actor: Reader, people: Person[], role: Role) => {
@@ -95,7 +95,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
       return by && manager(by.role) && effects.membershipWrite({ ...actor, role: by.role, sole: false }, null, role).kind === 'allowed'
     }
 
-    const send = (actor: Reader, address: string, role: Person['role'], limit?: (tx: Tx, person: AccountId) => Promise<number>) => db.tx(async tx => {
+    const send = (actor: Reader, address: string, role: Person['role'], limit?: (tx: Tx, person: AccountId) => Promise<number>, value?: unknown) => db.tx(async tx => {
       const { workspace, person } = actor
       if (!openFor(workspace) || !await tryEraseLock(tx, workspace, person)) return 'missing'
       const { people } = await locked(tx, workspace)
@@ -103,6 +103,9 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
       if ((role !== 'Admin' && role !== 'Member') || !mayInvite(actor, people, role)) return 'forbidden'
       const email = normalize(address)
       if (!email) return 'invalid'
+      const first = people.length === 1 && !(await tx.query('select 1 from identity_invitations where account_id = $1 order by id limit 1', [workspace])).rowCount
+      const confirmed = first ? personName(value) : null
+      if (first && !confirmed) throw new HttpError(400, 'invalid_name', 'Enter a name of 1 to 64 characters without @.')
       const now = clock.now()
       await tx.query("update identity_invitations set state = 'expired', ended_at = expires_at where account_id = $1 and ended_at is null and expires_at <= $2", [workspace, now])
       if (limit) {
@@ -118,6 +121,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
         return 'sent'
       }
       if (open.rowCount >= 50) return 'full'
+      if (confirmed) await confirm(tx, actor, confirmed)
       await tx.query(
         `insert into identity_invitations (id, account_id, email, inviter, role, sent_at, expires_at, state)
          values ($1,$2,$3,$4,$5,$6,$7,'open')`,

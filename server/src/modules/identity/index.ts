@@ -127,7 +127,7 @@ const email = z
   .transform(value => nfc(value.trim()).toLowerCase())
   .pipe(z.email().max(254))
 
-const sendBody = z.object({ address: z.string(), role: z.enum(['Admin', 'Member']) }).strict()
+const sendBody = z.object({ name: z.unknown().optional(), address: z.string(), role: z.enum(['Admin', 'Member']) }).strict()
 const answerBody = z.object({ accept: z.boolean(), name: z.unknown().optional() }).strict()
 const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
 const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
@@ -734,9 +734,9 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     holdAccount,
     advanceReaders,
     memberships,
-    invitations(effects, name) {
+    invitations(effects, name, confirm) {
       if (connected) throw new Error('Invitations are already connected.')
-      connected = invitations(effects, name)
+      connected = invitations(effects, name, confirm)
       return connected
     },
     connection: rules.connection,
@@ -772,8 +772,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       })
       app.post('/members/invitations', async c => {
         if (!connected?.enabled()) return c.notFound()
-        const { address, role } = sendBody.parse(await c.req.json())
-        const result = await connected.send(await this.requireReader(c), address, role, invitationLimit)
+        const { address, role, name } = sendBody.parse(await c.req.json())
+        const result = await connected.send(await this.requireReader(c), address, role, invitationLimit, name)
         if (typeof result === 'string') return invitationResult(c, result)
         const wait = result.retryAfter
         const amount = wait < 60 ? wait : Math.ceil(wait / 60)

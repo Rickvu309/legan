@@ -43,14 +43,14 @@ async function setup(t: TestContext) {
   const inbox = '/auth/invitations'
   const list = async () => (await (await call(colleague, inbox)).json() as { invitations: { id: string; inviter: string | null }[] }).invitations
   const send = async (role = 'Member') => {
-    assert.deepEqual(await (await call(owner, '/members/invitations', { address, role })).json(), { status: 'sent' })
+    assert.deepEqual(await (await call(owner, '/members/invitations', { address, role, name: 'Taylor' })).json(), { status: 'sent' })
     return (await list())[0]!.id
   }
   const accept = (invitation: string, name = ' Alex   Smith ') => call(colleague, inbox + '/' + invitation, { accept: true, name })
   const profile = () => ws.get(id, 'people', person)
   const role = () => db.tx(async tx => (await service.membershipIn(tx, reader))?.role)
   const change = (next: 'Admin' | 'Member' | null, self = false) => db.tx(tx => next ? changes!.setRole(tx, actor, person, next) : changes!.leave(tx, self ? reader : actor, person))
-  return { platform, clock, ws, owner, colleague, person, reader, id, members, send, accept, profile, change, role, create, list, call }
+  return { app, platform, clock, ws, owner, colleague, person, reader, id, members, send, accept, profile, change, role, create, list, call }
 }
 
 test('the single membership constraint keeps an invitation open and the workspace unchanged', async t => {
@@ -202,4 +202,112 @@ test('an inviter appears by name or as null in both lists', async t => {
     const sent = await (await call(owner, '/members/invitations')).json() as { invitations: { inviter: string | null }[] }
     assert.equal(sent.invitations[0]?.inviter, expected)
   }
+})
+
+const route = '/members/invitations'
+const invitation = { address: 'alex@example.test', role: 'Member' }
+
+test('a first invitation requires the Owner to confirm a visible name', async t => {
+  const { ws, id, call, owner, platform, list } = await setup(t)
+  const post = (name?: unknown) => call(owner, route, { ...invitation, name })
+  platform.config.invitesOpenFor = new Set()
+  assert.equal((await post()).status, 404)
+  platform.config.invitesOpenFor = 'all'
+  assert.deepEqual(await (await call(owner, route, { ...invitation, address: 'invalid' })).json(), { status: 'invalid' })
+  for (const name of [undefined, ' ', 7, 'a@b', 'x'.repeat(65)]) {
+    const response = await post(name)
+    assert.equal(response.status, 400)
+    assert.equal((await response.json() as { error: { code: string } }).error.code, 'invalid_name')
+  }
+  assert.equal(await ws.get(id, 'people', 'mv'), null)
+  assert.deepEqual(await list(), [])
+  assert.deepEqual(await (await post('Owner')).json(), { status: 'sent' })
+  const profile = await ws.get(id, 'people', 'mv')
+  assert.deepEqual(profile?.data, {
+    id: 'mv', name: 'Owner', first: 'Owner', initials: 'O', role: 'Admin', teams: [], online: false,
+    lastSeen: '', localTime: '', title: '', color: '#647572', joined: platform.clock.now().toISOString().slice(0, 10),
+  })
+  assert.equal((await list())[0]?.inviter, null)
+  assert.deepEqual(await (await post('Another')).json(), { status: 'sent' })
+  assert.deepEqual(await (await post()).json(), { status: 'sent' })
+  assert.deepEqual(await ws.get(id, 'people', 'mv'), profile)
+  assert.equal((await list()).length, 1)
+})
+
+test('confirmation changes only the three name fields on the sender and ended invitations count', async t => {
+  const { ws, id, person, call, owner, colleague, list } = await setup(t)
+  const data = { name: 'Owner', first: 'Owner', initials: 'O', role: 'Admin', title: 'Lead', color: 'green', extra: true }
+  const writes = await ws.mutate<string>(id, 'server:workspace', ['mv', person].map(key => ({
+    mutationId: 'workspace:seed:' + key, collection: 'people', id: key, op: 'put', data: { ...data, id: key },
+  })))
+  assert.ok(writes.every(one => one.status === 'applied'))
+  const before = await ws.get(id, 'people', 'mv')
+  const other = await ws.get(id, 'people', person)
+  assert.equal((await call(owner, route, invitation)).status, 400)
+  assert.deepEqual(await ws.get(id, 'people', 'mv'), before)
+  assert.deepEqual(await (await call(owner, route, { ...invitation, name: ' Sam   Lee ' })).json(), { status: 'sent' })
+  const confirmed = await ws.get(id, 'people', 'mv')
+  assert.deepEqual(confirmed?.data, { ...before?.data, name: 'Sam Lee', first: 'Sam', initials: 'SL' })
+  const [one] = await list()
+  assert.equal(one?.inviter, 'Sam Lee')
+  assert.equal((await call(colleague, '/auth/invitations/' + one!.id, { accept: false })).status, 200)
+  assert.deepEqual(await (await call(owner, route, invitation)).json(), { status: 'sent' })
+  assert.deepEqual(await ws.get(id, 'people', 'mv'), confirmed)
+  assert.deepEqual(await ws.get(id, 'people', person), other)
+})
+
+test('two first invitations confirm the sender once', async t => {
+  const { ws, id, call, owner } = await setup(t)
+  const results = await Promise.all(['Taylor', 'Sam'].map(name => call(owner, route, { ...invitation, address: name + '@example.test', name })))
+  for (const result of results) assert.deepEqual(await result.json(), { status: 'sent' })
+  const profile = await ws.get(id, 'people', 'mv')
+  assert.equal(profile?.rev, 1)
+  assert.ok(profile?.data?.name === 'Taylor' || profile?.data?.name === 'Sam')
+  const body = await (await call(owner, route)).json() as { invitations: { inviter: string }[] }
+  assert.deepEqual(body.invitations.map(one => one.inviter), [profile.data.name, profile.data.name])
+})
+
+test('a failed send rolls back the confirmed profile and invitation together', async t => {
+  const { platform, ws, id, call, owner, list } = await setup(t)
+  const { db } = platform
+  const transaction = db.tx
+  let sawBoth = false
+  db.tx = (work, limits) => transaction(async tx => {
+    const result = await work(tx)
+    if ((await tx.query('select 1 from identity_invitations')).rowCount) {
+      sawBoth = (await ws.get(id, 'people', 'mv', { tx }))?.data?.name === 'Taylor'
+      throw new Error('Refused send')
+    }
+    return result
+  }, limits)
+  const response = await call(owner, route, { ...invitation, name: 'Taylor' })
+  db.tx = transaction
+  assert.equal(response.status, 500)
+  assert.ok(sawBoth)
+  assert.equal(await ws.get(id, 'people', 'mv'), null)
+  assert.deepEqual(await list(), [])
+})
+
+test('a full profile gives a clear refusal and keeps the invitation unsent', async t => {
+  const { ws, id, call, owner, list } = await setup(t)
+  const data = { name: 'A', title: '' }
+  data.title = 'x'.repeat(WORKSPACE_LIMITS.recordBytes - Buffer.byteLength(JSON.stringify(data)))
+  const [put] = await ws.mutate<string>(id, 'browser', [{ mutationId: 'full', collection: 'people', id: 'mv', op: 'put', data }])
+  assert.equal(put?.status, 'applied')
+  const response = await call(owner, route, { ...invitation, name: 'Taylor' })
+  assert.equal(response.status, 400)
+  assert.deepEqual(await response.json(), { error: { code: 'invalid_name', message: 'Your profile is full.' } })
+  assert.deepEqual((await ws.get(id, 'people', 'mv'))?.data, data)
+  assert.deepEqual(await list(), [])
+})
+
+test('an automatic profile without confirmation gives a null inviter in both lists', async t => {
+  const { ws, id, call, owner, list, members, app, platform } = await setup(t)
+  await members.allowSeveral()
+  await ws.mutate<string>(id, 'browser', [{ mutationId: 'seed', collection: 'people', id: 'mv', op: 'put', data: { name: 'Owner' } }])
+  await members.join((await testSignIn(app, platform, 'third@example.test')).accountId, 'Member')
+  assert.deepEqual(await (await call(owner, route, invitation)).json(), { status: 'sent' })
+  assert.equal((await list())[0]?.inviter, null)
+  const sent = await (await call(owner, route)).json() as { invitations: { inviter: string | null }[] }
+  assert.deepEqual(sent.invitations.map(one => one.inviter), [null])
 })
