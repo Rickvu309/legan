@@ -22,7 +22,7 @@ export const hubCalls = {
   countsAfterMs: 6 * 60_000,
   waitsLongMs: 2 * 60_000,
   before: async (hub: string): Promise<HubPlanBefore | null> => remote() ? api().request<HubPlanBefore>('GET', `${at(hub)}/plan`) : null,
-  plan: async (hub: string, computers: readonly string[], leftOut: readonly string[] = []): Promise<HubPlan | null> => (await api().request<{ plan: HubPlan | null }>('PUT', '/hub-plan', { json: { hub, computers, ...(leftOut.length && { leftOut }) } })).plan,
+  plan: async (hub: string, computers: readonly string[], leftOut: readonly string[] = [], plan?: string): Promise<HubPlan | null> => (await api().request<{ plan: HubPlan | null }>('PUT', '/hub-plan', { json: { hub, computers, ...(leftOut.length && { leftOut }), ...(plan && { plan }) } })).plan,
   planAgain: async (plan: string, machine: string): Promise<void> => { await api().request('POST', `/hub-plan/${encodeURIComponent(plan)}/again`, { json: { machine } }) },
   endPlan: async (plan: string): Promise<void> => { await api().request('DELETE', `/hub-plan/${encodeURIComponent(plan)}`) },
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,

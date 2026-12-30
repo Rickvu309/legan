@@ -4,7 +4,7 @@ import type { HeldAccount, Hub, HubPlan, HubPlanComputer, HubPlanHubState } from
 import { needOf, topOf, type Need, type Top } from './needs.ts'
 import { isInPane, nextStep, type Next } from './nextStep.ts'
 import { hubText, isStopped } from './planFacts.ts'
-import { stepsOf, tableOf } from './tableFacts.ts'
+import { stepsOf, tableOf, type Step } from './tableFacts.ts'
 
 const NOW = new Date('2026-12-30T10:00:00.000Z')
 const NAMES = { desktop: 'Desktop', laptop: 'Laptop', studio: 'Studio', mini: 'Mini' }
@@ -30,7 +30,7 @@ type Case = {
 
 const CLAUDE: HeldAccount = { id: 'claude', kind: 'subscription', agent: 'claude', name: 'Claude', plan: 'max', who: null, alsoOn: [], renews: 'sign_in', source: 'claude', state: 'ready', windows: [] }
 
-function shown({ plan = null, setup = 'on', on = true, away = [], joined = [], leftOut = [], signedOut = [], account = false, failedOff = false, ready = false }: Case): { next: Next | null; labels: string[] } {
+function shown({ plan = null, setup = 'on', on = true, away = [], joined = [], leftOut = [], signedOut = [], account = false, failedOff = false, ready = false }: Case): { next: Next | null; acts: Step['act'][] } {
   const computers = (Object.keys(NAMES) as Id[]).map(id => ({ id, name: NAMES[id], os: 'macOS 16.2', status: away.includes(id) ? 'offline' as const : 'online' as const, lastSeenAt: NOW.toISOString() }))
   const setsUp: HubPlan | undefined = plan ? { id: 'plan', hub: { machine: 'desktop', state: setup, reason: null }, askedAt: NOW.toISOString(), endsAt: NOW.toISOString(), computers: Object.entries(plan).map(([machine, is]) => ({ machine, state: ENTRIES[is][0], reason: ENTRIES[is][1] })) } : undefined
   const hub: Hub = { id: 'desktop', machine: 'desktop', on, address: '100.64.0.9:47820', version: null, accounts: [], ...(leftOut.length && { leftOut }), callers: joined.map(machine => ({ join: machine, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null })) }
@@ -40,7 +40,7 @@ function shown({ plan = null, setup = 'on', on = true, away = [], joined = [], l
     state: away.includes('desktop') ? 'offline' : on ? 'online' : 'off', turning: null, need: needs['desktop'] ?? null, problem: failedOff ? 'Desktop didn’t answer.' : null, failed: failedOff ? 'hub_off' : null,
     text: on ? null : hubText(setsUp, 'Desktop').text ?? 'The hub is off.', stopped: isStopped(setsUp, on),
   })
-  return { next: nextStep({ top, on, ready: ready && !top, table }), labels: stepsOf(table).flatMap(({ act }) => act?.label ?? []) }
+  return { next: nextStep({ top, on, ready: ready && !top, table }), acts: stepsOf(table).map(({ act }) => act) }
 }
 
 const uses = (machine: Id): Next => ({ does: 'use', machine })
@@ -74,6 +74,8 @@ const CASES: [string, Case, Next | null][] = [
   ['a hub that is off', { on: false, joined: ALL }, TOP],
   ['a hub that was turned off in the middle', { plan: { laptop: 'approval' }, setup: 'off', on: false }, TOP],
   ['a hub whose computer is away', { on: false, away: ['desktop'], plan: { laptop: 'approval' }, setup: 'turning_on' }, null],
+  ['ready, but one still needs the person', { plan: { laptop: 'joined', studio: 'approval', mini: 'joining' }, joined: ['laptop'], account: true, ready: true }, uses('studio')],
+  ['one refused and one that lost Tailscale', { plan: { laptop: 'joining', studio: 'blocked', mini: 'joining' }, signedOut: ['laptop'], account: true }, uses('studio')],
   ['a finished setup', { joined: ALL, account: true, ready: true }, { does: 'ready', machine: null }],
   ['a hub without a setup asks for the first computer', {}, uses('laptop')],
 ]
@@ -95,7 +97,7 @@ test('in every mix of two computers and an account, the next step is one that ca
 })
 
 test('the list of steps names the same computer', () => {
-  for (const [name, one, next] of CASES) if (next?.does === 'use') assert.ok(shown(one).labels.some(label => label.includes(NAMES[next.machine as Id])), name)
+  for (const [name, one, next] of CASES) if (next?.does === 'use' || (next?.does === 'see' && next.machine)) assert.ok(shown(one).acts.some(act => act?.machine === next.machine), name)
 })
 
 test('the main button moves into the pane that is open for its computer', () => {
