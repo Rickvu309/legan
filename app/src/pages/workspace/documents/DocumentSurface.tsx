@@ -32,7 +32,8 @@ import { isPainted, keptHere, prebuiltDeck, type AnySlide, type ShownDoc } from 
 import { usePaintedDeck } from './paintedDeck.ts'
 import { isDeck, setSlides, versionsOf } from './deckModel.ts'
 import { addDocumentPage, cloneBlocks, setDocumentOwner, touch } from './DocumentActions.tsx'
-import { canEditDocument, documentLocationChange, documentRole, documentTeam, toPrivate, withoutProject } from './documentState.ts'
+import { moveDocument } from './documentAccess.ts'
+import { canEditDocument, documentPermissions, documentRole, documentTeam, toPrivate, withoutProject } from './documentState.ts'
 import type { LocationChange } from './documentState.ts'
 import { editorIdOf, ownerIdOf, personOf } from './documentPeople.ts'
 import { daysSince, editStamp, editedWhen, timeNow, todayLong, updatedDay } from './documentDates.ts'
@@ -472,7 +473,7 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
   const project = useStore(s => doc.project ? s.projects.find(p => p.id === doc.project) : undefined)
   const teamId = useStore(s => documentTeam(doc, s.projects))
   const team = useStore(s => s.teams.find(t => t.id === teamId && availableTeam(t)))
-  const place = (changes: LocationChange) => patch('documents', doc.id, current => documentLocationChange(current, changes, getState().projects))
+  const place = (changes: LocationChange) => moveDocument(doc.id, changes)
   const { projects, teams: allTeams } = getState()
   const teams = allTeams.filter(availableTeam)
   const projectItems = [
@@ -623,10 +624,10 @@ function useBodyEditing({ id, doc, newDocument }: { id: string | null | undefine
     titleRef.current = doc.title
     setTitle(doc.title)
   }, [doc?.title]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => remote()?.onRefused((change, reason) => {
+  useEffect(() => remote()?.onRefused((change, reason, info) => {
     if (change.op !== 'patch' || change.collection !== 'documents' || change.id !== idRef.current || change.data?.['title'] !== storedTitle(titleRef.current)) return
     markTold(change)
-    refused.current = true
+    refused.current = info.told = true
     setRefusal(reason === 'too_large' ? 'This title isn’t saved, because the document has reached its size limit.' : 'Couldn’t save this title. Try again in a moment.')
   }), [])
   const takeSavedTitle = () => {
@@ -713,7 +714,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const layout = template && (template.layout || template.id)
   const language = useMemo(() => (written?.some(b => b.type === 'table' && b.chartKind) ? documentLanguage({ layout, title: named, body: written, fields }) : undefined), [layout, named, written, fields])
   const pages = useSameList(s => (id ? s.documents.filter(d => d.parent === id && documentRole(d, s.session)) : []))
-  const role = stored ? documentRole(stored, session) : liveDeck ? 'Can view' : undefined
+  const role = useStore(s => stored ? documentRole(stored, session, s) : liveDeck ? 'Can view' : undefined)
+  const manage = useStore(s => stored && documentPermissions(stored, s).manage)
   const deck = isDeck(doc)
   const view = VIEWS.includes(asked as string) ? asked as string : defaultViewOf(doc)
   const claim = useEditClaim(doc ? id : null, mode === 'edit' && role !== 'Can view')
@@ -876,7 +878,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
                 <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="ws-doc-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
                   onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
                 {titleNotice}
-                <div className={'ws-doc-metarow' + (review.lead ? ' is-led' : '')}><DocMeta doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />{review.lead}</div>
+                <div className={'ws-doc-metarow' + (review.lead ? ' is-led' : '')}><DocMeta doc={doc!} readOnly={readOnly || !manage} onOpenPage={onOpenPage} />{review.lead}</div>
                 {painting && painting.status !== 'ready' ? <PaintedReading painting={painting} /> : <DeckReading slides={(review.shows as AnySlide[] | null) ?? slides!} title={doc!.title} onChange={readOnly || painting || review.shows ? undefined : slides => { touched(); setSlides(doc!.id, slides) }}
                   changed={review.marked ?? marks.marked} marksArrived={marks.arrived} reviewing={review.active} onOpenSlide={slideId => { setSlide(slideId); changeView('layout') }} onAsk={askSlide} />}
                 {review.layer}
@@ -895,7 +897,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
         <Textarea ref={titleField} bare autoSize data-block="title" rows={1} className="dk-title type-title" value={title} placeholder="Untitled deck" aria-label="Title" readOnly={readOnly || !!review.shows}
           onChange={e => onTitle(e.target.value.replace(/\n/g, ' '))} onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }} />
         {titleNotice}
-        <DeckChips doc={doc!} readOnly={readOnly} onOpenPage={onOpenPage} />
+        <DeckChips doc={doc!} readOnly={readOnly || !manage} onOpenPage={onOpenPage} />
       </div>
     )
     return children({
@@ -956,7 +958,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             </div>
             {titleNotice}
             <div className={'ws-doc-metarow' + (review.lead ? ' is-led' : '')}>
-              {doc ? <DocByline doc={doc} home={home} readOnly={readOnly} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
+              {doc ? <DocByline doc={doc} home={home} readOnly={readOnly || !manage} onHistory={canHistory ? openHistory : undefined} onOpenPage={onOpenPage} />
                 : newDocument && <span className="ws-doc-meta wx-static"><Icon name={newDocument.icon} />{newDocument.label}</span>}
               {claim.editing && onOpenPage && !review.shows && <Button kind="ghost" icon="plus" className="ws-addpage" disabled={lock.locked} onClick={() => editing.addPage(onOpenPage)}>Add page</Button>}
               {review.lead}
@@ -969,7 +971,8 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
             {template && <div className="ws-doc-chips"><CutTip name={template.standard ? <span>{template.name}<br /><span className="ws-tip-standard">{template.standard}</span></span> : template.name} whole={template.standard}>{ref => <span className="ws-chip ws-tchip"><Icon name="template" /><span ref={ref} className="ws-chip-cut">{template.name}</span></span>}</CutTip></div>}
             {template && <TemplateFields doc={doc!} template={template} readOnly={readOnly} flagged={flagged} />}
             <div className="ws-doc-body" ref={first} onPointerDownCapture={() => restoreAfter('press', id, pressed)} onFocusCapture={() => restoreAfter('focus', id, pressed)} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) flush() }}>
-              <Editor documentId={idRef} key={(doc?.restoredAt || 0) + (review.shows ? ':kept' : '')} initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows} language={language}
+              <Editor documentId={idRef} key={(doc?.restoredAt || 0) + (review.shows ? ':kept' + (review.pictureVersion?.version ?? '') : '')} pictureVersion={review.pictureVersion}
+                initial={(review.shows as Block[] | null) ?? doc?.body ?? []} incoming={(review.shows ? undefined : editing.incoming) as Block[] | undefined} pressed={pressed} onChange={onBody} onAskLegan={askLegan} onAskAbout={askText} onOpenPage={onOpenPage} readOnly={readOnly || !!review.shows} language={language}
                 changed={view === 'reading' ? review.marked ?? marks.marked : undefined} marksArrived={marks.arrived} controls={formatControls} />
             </div>
             {review.layer}

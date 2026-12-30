@@ -9,3 +9,9 @@ test('a new account opens on Home', () => {
   const state = { ...seed(), ...demo.seeded.data(), ...data() } as unknown as AppState
   assert.equal(fresh(state, { email: 'linh@tranadvisory.example' }).settings?.preferences.home, 'Home')
 })
+
+test('the first username belongs to the reader', () => {
+  const state = { ...seed(), ...demo.seeded.data(), ...data() } as unknown as AppState
+  const named = (me: string) => fresh({ ...state, session: { ...state.session, me } }, { email: 'Linh@tranadvisory.example' }).settings?.username
+  assert.deepEqual([named('mv'), named('acct_1')], [{ mv: 'linh' }, { acct_1: 'linh' }])
+})

@@ -6,4 +6,5 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib/remote
+  - app/src/lib/rights
 max_public_names: 12

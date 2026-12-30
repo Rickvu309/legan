@@ -3,12 +3,16 @@ import type { ComponentProps } from 'react'
 import type { Person, Team, TeamAccess } from '../../../../shared/index.ts'
 import { DataTable, Button, EmptyState, IconButton, Icon, Avatar, PrefixInput, Select, Menu, Field, Input, FormDialog, Text, openDialog, toast, usePopover, Panel } from '../../design-system/index.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
-import { useStore, update, insert, uid } from '../../lib/store.ts'
+import { getState, useStore, update, insert } from '../../lib/store.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
+import { remote } from '../../lib/remote/index.ts'
+import { savedBy, whenSaved } from '../../lib/saved/saved.ts'
 import { useMe, firstName, downloadCsv } from './common.tsx'
-import { availableTeam, teamVisibility as visibility } from '../../lib/teamState.ts'
+import { availableTeam, teamRights, teamVisibility as visibility } from '../../lib/teamState.ts'
 import { stamped, whenSort, whenText } from '../../lib/when.ts'
 import { available } from '../../lib/available.ts'
 import { teamId } from './ids.ts'
+import { joinTeam, startTeam } from './teamChanges.ts'
 
 type TeamColumn = ComponentProps<typeof DataTable<Team>>['columns'][number]
 
@@ -21,22 +25,38 @@ type AccessChoice = [TeamAccess, string, string]
 const autoKey = (name: string) => (name.trim().split(/\s+/)[0] || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase()
 
 export function setMembership(team: Team, me: Pick<Person, 'id'>, join: boolean) {
-  if (!join && team.lead === me.id) { toast(`Choose another lead before leaving ${team.name}`, { tone: 'error' }); return }
-  update(s => ({
-    teams: s.teams.map(t => t.id === team.id ? { ...t, joined: join, members: join ? [...new Set([...t.members, me.id])] : t.members.filter(m => m !== me.id) } : t),
-    people: s.people.map(p => p.id === me.id ? { ...p, teams: join ? [...new Set([...p.teams, team.id])] : p.teams.filter(x => x !== team.id) } : p),
-    teamActivity: { ...s.teamActivity, [team.id]: [{ id: uid('ta'), who: me.id, text: join ? 'joined the team' : 'left the team', sub: team.name, time: 'Now' }, ...(s.teamActivity?.[team.id] || [])] },
-  }))
+  const state = getState()
+  const current = state.teams.find(t => t.id === team.id)
+  if (!current || !!current.joined === join || !teamRights(current, me.id, state.workspace.role).membership(me.id)) return
+  const change = () => update(s => joinTeam(s, team.id, me.id, join))
+  if (!current.members) {
+    const client = remote()
+    const off = client?.onRefused((m, _reason, info) => {
+      if (m.collection === 'teams' && m.id === team.id && m.data?.['joined'] === true) info.told = true
+    })
+    void savedBy(client, change).then(saved => {
+      const answer = getState().teams.find(t => t.id === team.id)
+      if (saved && answer?.joined && answer.members) toast('Joined team')
+      else toast('Couldn’t join. Try again.', { tone: 'error' })
+    }).finally(() => off?.())
+    return
+  }
+  const say = () => toast(join ? `Joined ${team.name}` : `Left ${team.name}`)
+  if (besideOthers()) whenSaved(change, say)
+  else change()
   if (!join && !availableTeam({ ...team, joined: false }) && getRoute().path.startsWith('/team/') && getRoute().path.split('/')[2] === team.id) navigate('/teams')
-  toast(join ? `Joined ${team.name}` : `Left ${team.name}`)
+  if (!besideOthers()) say()
 }
 
 function MembershipPill({ team, me }: { team: Team; me: Pick<Person, 'id'> }) {
   const p = usePopover<HTMLButtonElement>()
+  const role = useStore(s => s.workspace.role)
+  const rights = teamRights(team, me.id, role)
+  if (!team.members || (!team.joined && !rights.membership(me.id))) return null
   return (
     <span onClick={e => e.stopPropagation()}>
-      {team.joined && !team.members.some(m => m !== me?.id) ? (
-        <span className="ojoined" style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
+      {team.joined && !rights.membership(me.id) ? (
+        <span className="ojoined" title={rights.leaveReason ?? undefined} style={{ background: 'var(--pressed)', color: 'var(--muted)' }}><Icon name="orgJoined" size={10} />Joined</span>
       ) : team.joined ? (
         <>
           <button ref={p.ref} className="ojoined" aria-haspopup="menu" aria-expanded={p.open} aria-label={`Joined, membership in ${team.name}`} onClick={p.toggle}><Icon name="orgJoined" size={10} />Joined</button>
@@ -58,6 +78,7 @@ const MEMBERSHIP = [
 export function Teams() {
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
+  const role = useStore(s => s.workspace.role)
   const me = useMe()
   const [q, setQ] = useState('')
   const [member, setMember] = useState('any')
@@ -69,13 +90,13 @@ export function Teams() {
   const shown = useMemo(() => {
     const t = q.trim().toLowerCase()
     const val = (x: Team) => {
-      const fields: Record<string, string | number | undefined> = { name: x.name, description: x.description || '', visibility: visibility(x), members: x.members.length, issues: counts[x.id], created: whenSort(x.created) }
+      const fields: Record<string, string | number | undefined> = { name: x.name, description: x.description || '', visibility: visibility(x), members: x.members?.length ?? -1, issues: counts[x.id], created: whenSort(x.created) }
       return fields[sort.key]
     }
-    return teams.filter(availableTeam)
-      .filter(x => (member === 'any' || (member === 'joined') === !!x.joined) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
+    return teams.filter(x => role ? !x.archived && teamRights(x, me.id, role).visible : availableTeam(x))
+      .filter(x => (member === 'any' || (member === 'joined') === !!(x.members && x.joined)) && (!t || x.name.toLowerCase().includes(t) || x.key.toLowerCase().includes(t)))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [teams, q, member, sort, counts])
+  }, [teams, q, member, sort, counts, me.id, role])
   const columns = ([
     { key: 'name', label: 'Name', width: 312, render: team => (
       <span className="who">
@@ -84,15 +105,15 @@ export function Teams() {
         <MembershipPill team={team} me={me} />
       </span>
     ) },
-    { key: 'description', label: 'Description', render: team => <span className="muted">{team.description}</span> },
+    { key: 'description', label: 'Description', render: team => <span className="muted">{teamRights(team, me.id, role).joinNotice ?? team.description}</span> },
     { key: 'visibility', label: 'Visibility', width: 110, render: visibility },
-    { key: 'members', label: 'Members', width: 92, render: team => team.members.length },
-    { key: 'issues', label: 'Issues', width: 82, render: team => counts[team.id] || '-' },
+    { key: 'members', label: 'Members', width: 92, render: team => team.members?.length ?? '-' },
+    { key: 'issues', label: 'Issues', width: 82, render: team => team.members && counts[team.id] || '-' },
     { key: 'created', label: 'Created', width: 84, render: team => whenText(team.created, { day: true }) || '-' },
   ] satisfies TeamColumn[]).map((column): TeamColumn => ({ ...column, sortable: true }))
   const exportCsv = () => {
     downloadCsv('teams.csv', ['Name', 'Identifier', 'Description', 'Visibility', 'Members', 'Issues', 'Created'],
-      shown.map(t => [t.name, t.key, t.description, visibility(t), t.members.length, counts[t.id], whenText(t.created, { day: true })]))
+      shown.map(t => [t.name, t.key, t.description, visibility(t), t.members?.length, t.members && counts[t.id], whenText(t.created, { day: true })]))
     toast('Exported teams.csv')
   }
 
@@ -141,12 +162,13 @@ export function Teams() {
 function NewTeam({ close }: { close: () => void }) {
   const teams = useStore(s => s.teams)
   const people = useStore(s => s.people)
-  const workspace = useStore(s => s.workspace)
   const me = useMe()
   const [name, setName] = useState('')
   const [key, setKey] = useState('')
   const [keyTouched, setKeyTouched] = useState(false)
   const [desc, setDesc] = useState('')
+  const privacy = useStore(s => available('privateTeams', s))
+  const sharing = useStore(s => available('sharing', s))
   const [access, setAccess] = useState<TeamAccess>('open')
   const [leadId, setLeadId] = useState(me.id)
   const [errors, setErrors] = useState<TeamErrors>({})
@@ -164,10 +186,7 @@ function NewTeam({ close }: { close: () => void }) {
     const id = teamId(name, teams)
     const members = [...new Set([me.id, leadId])]
     insert('teams', { id, name: name.trim(), key, icon: 'teamClient', color: TEAM_COLORS[teams.length % TEAM_COLORS.length], description: desc.trim(), lead: leadId, members, joined: true, pinned: true, access, created: stamped('Today') })
-    update(s => ({
-      people: s.people.map(p => members.includes(p.id) ? { ...p, teams: [...new Set([...p.teams, id])] } : p),
-      teamActivity: { ...s.teamActivity, [id]: [] },
-    }))
+    update(s => startTeam(s, id, members))
     close()
     toast(`Created ${name.trim()}`, { action: 'Open', onAction: () => navigate('/team/' + id) })
   }
@@ -188,16 +207,17 @@ function NewTeam({ close }: { close: () => void }) {
       <Field label="Description">
         <Input id="team-desc" value={desc} onChange={e => setDesc(e.target.value)} />
       </Field>
-      {available('members') && <div role="group" aria-label="Who can join">
-        <Text size="xs" tone="heading">Who can join</Text>
-        {([['open', 'members', `Anyone in ${workspace.name}`], ['invite', 'shield', 'Invite only']] satisfies AccessChoice[]).map(([k, icon, label]) => (
+      {privacy && <div role="group" aria-label="Visibility">
+        <Text size="xs" tone="heading">Visibility</Text>
+        {([['open', 'members', 'Workspace'], ['invite', 'shield', 'Private']] satisfies AccessChoice[]).map(([k, icon, label]) => (
           <button type="button" key={k} onClick={() => setAccess(k)} aria-pressed={access === k} className="org-access">
             <Icon name={icon} />{label}
             {access === k && <Icon name="checkSel" style={{ marginLeft: 'auto' }} />}
           </button>
         ))}
+        {access === 'invite' && <Text size="xs" tone="muted">Projects without a team stay open to everyone in the workspace.</Text>}
       </div>}
-      {available('members') && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
+      {sharing && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
         <Select variant="field" style={{ width: 240 }} width={240} value={leadId} onChange={setLeadId}
           options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
       </Field>}

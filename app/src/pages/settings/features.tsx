@@ -2,13 +2,14 @@ import type { CSSProperties } from 'react'
 import type { AgentSettings, FeatureSettings, ProjectStatus } from '../../../../shared/index.ts'
 import { useStore } from '../../lib/store.ts'
 import { available, factoryOn } from '../../lib/available.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
 import { navigate } from '../../lib/router.ts'
 import { Button, Icon, Select, Toggle, SettingsSection, SettingsCard, SettingsRow } from '../../design-system/index.ts'
 import { PROJECT_STATUS, ProjectStatusIcon } from '../workspace/common.tsx'
 import { Page, Val, setIn } from './kit.tsx'
 
 type FeatureId = keyof FeatureSettings
-type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; type: 'toggle'; value: boolean; locked?: undefined }
+type ToggleRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; helpBeside?: string; type: 'toggle'; value: boolean; locked?: undefined }
 type SelectRow = { key: string; group?: 'agent'; local?: boolean; label: string; help?: string; type: 'select'; options: readonly string[]; value?: string; locked?: undefined }
 type InfoRow = { key?: undefined; local?: undefined; label: string; help?: string; type?: undefined; value?: string; locked?: boolean }
 type Row = ToggleRow | SelectRow | InfoRow
@@ -92,7 +93,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
       { rows: [
         { key: 'access', label: 'Default access', help: 'Who can open a new document.', type: 'select', options: ['Workspace', 'Team', 'Only me'], value: 'Only me' },
         { key: 'history', label: 'Version history', type: 'toggle', value: true },
-        { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', type: 'toggle', value: true },
+        { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', helpBeside: 'When this is off, only the workspace owner can download documents and decks.', type: 'toggle', value: true },
       ] },
     ],
   },
@@ -111,6 +112,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
   const f = FEATURES[id]
   const saved = useStore(s => s.settings.features?.[id])
   const settings = useStore(s => s.settings)
+  const isBeside = useStore(besideOthers)
   const savedValues: Record<string, unknown> | undefined = saved
   const groupValues = (group: 'agent'): Record<string, unknown> => settings[group]
   const get = <R extends ControlRow>(r: R) => (r.group ? groupValues(r.group)?.[r.key] : savedValues?.[r.key] ?? r.value) as R['value']
@@ -125,7 +127,7 @@ export function FeaturePage({ id }: { id: FeatureId }) {
       {f.sections.map((sec, i) => sec.statuses ? <ProjectStatuses key={i} title={sec.title} /> : (
         <SettingsSection key={i} title={sec.title}>
           <SettingsCard>
-            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
+            {sec.rows.filter(r => !r.local || available('localSettings')).map(r => <SettingsRow key={r.label} label={r.label} description={(isBeside && 'helpBeside' in r && r.helpBeside) || r.help} locked={r.locked} control={r.locked ? undefined : control(r)} />)}
           </SettingsCard>
         </SettingsSection>
       ))}

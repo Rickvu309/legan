@@ -7,6 +7,7 @@ import { forgetDrafts, sweepDrafts } from './leave.ts'
 import { OLD_MS, keepChanges } from './kept.ts'
 import { beforeItsIssue } from './newIssues.ts'
 import { accessOf, passedTo } from '../access/access.ts'
+import { issueIdSource } from '../issueFields.ts'
 import { ASKED, TOGETHER } from './keys.ts'
 import type { Doc, Issue } from '../../../../shared/index.ts'
 import type { AppState } from '../store.ts'
@@ -15,7 +16,7 @@ import type { Data } from './records.ts'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
 type Row = Data & { id: string }
-type State = { factoryPhases: Row[]; issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
+type State = { issueNumbers?: Record<string, number>; factoryPhases: Row[]; issues: Row[]; projects: Row[]; documents: Row[]; activity: Record<string, Data[]>; auditLog: Row[] } & Data
 type Fate = 'answered' | 'cut' | 'late, 503' | 'landed' | 'landed, 503' | 'turned down'
 
 const turn = async (n = 12) => { for (let i = 0; i < n; i++) await new Promise(resolve => globalThis.setImmediate(resolve)) }
@@ -906,7 +907,7 @@ test('an undone delete that is sent again after a reload and refused is not pass
     if (status === 200) server.mutate = list => list.map(m => ({ mutationId: m.mutationId, status: 'refused', reason: 'forbidden' }))
     const next = await openPage(server, browser, { status, restore: false })
     const told: unknown[] = []
-    next.client.onRefused((m, _reason, quiet) => { if (m.id === 'ISS-1' && m.collection === 'issues') told.push([m.op, quiet]) })
+    next.client.onRefused((m, _reason, info) => { if (m.id === 'ISS-1' && m.collection === 'issues') told.push([m.op, !!info.quiet]) })
     await next.keep()
     await turn(30)
     server.mutate = mutate
@@ -4637,4 +4638,64 @@ test('an issue finished again by Undo and moved meanwhile by somebody else keeps
   next.answer(question!.id, true)
   await turn(30)
   assert.deepEqual([issue()?.['status'], issue()?.['finishedAt'], next.questions()], ['done', FINISHED, []])
+})
+
+function hideTakenNumbers(server: Server, count: number) {
+  for (let i = 2; i < count + 2; i++) theirsOn(server, `ISS-${i}`)
+  const mutate = server.mutate
+  server.mutate = list => mutate(list).map(answer => answer.status === 'conflict' ? { ...answer, record: null } : answer)
+}
+
+const numbersOn = (page: Page) => issueIdSource({
+  teams: [], issues: page.state().issues, askedChanges: page.questions(), issueNumbers: page.state().issueNumbers,
+})
+
+for (const restore of [false, true]) test(`a hidden number conflict keeps the comment and link when choosing the next number ${restore ? 'with saved changes' : 'before saved changes load'}`, async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser(), { restore })
+  hideTakenNumbers(server, 1)
+  make(page, 'ISS-2', 'Mine')
+  page.say('ISS-2', 'My comment')
+  page.change('issues', 'ISS-1', { links: ['ISS-2'] })
+  await turn(30)
+  if (!restore) await page.keep()
+  await turn(30)
+  assert.deepEqual(page.questions().map(q => [q.kind, q.record]), [['taken', 'ISS-2']])
+  page.answer(page.questions()[0]!.id, true, numbersOn(page))
+  await turn(30)
+  assert.equal(server.get('issues', 'ISS-2')?.['title'], 'Someone else’s')
+  assert.equal(server.get('issues', 'ISS-3')?.['title'], 'Mine')
+  assert.deepEqual(saidOn(server, 'ISS-2'), [])
+  assert.deepEqual(saidOn(server, 'ISS-3'), ['My comment'])
+  assert.deepEqual(server.get('issues', 'ISS-1')?.['links'], ['ISS-3'])
+  assert.deepEqual(page.questions(), [])
+})
+
+test('after 30 hidden number conflicts the 31st try saves the item', async () => {
+  const server = seeded()
+  const page = await openPage(server, makeBrowser())
+  hideTakenNumbers(server, 30)
+  make(page, 'ISS-2', 'Mine')
+  for (let i = 2; i < 32; i++) {
+    await turn(30)
+    assert.deepEqual(page.questions().map(q => [q.kind, q.record]), [['taken', `ISS-${i}`]])
+    page.answer(page.questions()[0]!.id, true, numbersOn(page))
+  }
+  await turn(30)
+  const tries = page.posts.flat().filter(m => m.collection === 'issues' && m.op === 'put')
+  assert.deepEqual(tries.map(m => m.id), Array.from({ length: 31 }, (_, i) => `ISS-${i + 2}`))
+  assert.equal(server.get('issues', 'ISS-32')?.['title'], 'Mine')
+  assert.deepEqual(page.questions(), [])
+})
+
+test('the team count in the snapshot skips 30 hidden numbers on the first try', async () => {
+  const server = seeded()
+  const snapshot = server.snapshot()
+  hideTakenNumbers(server, 30)
+  server.snapshot = () => ({ ...snapshot, numbers: { ISS: 31 } })
+  const page = await openPage(server, makeBrowser())
+  make(page, numbersOn(page)(null), 'Mine')
+  await turn(30)
+  assert.deepEqual(page.posts.flat().filter(m => m.collection === 'issues').map(m => m.id), ['ISS-32'])
+  assert.equal(server.get('issues', 'ISS-32')?.['title'], 'Mine')
 })

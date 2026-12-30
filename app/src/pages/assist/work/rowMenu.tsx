@@ -6,12 +6,13 @@ import { pageLink } from '../../../lib/pageLink.ts'
 import { getState } from '../../../lib/store.ts'
 import { canAssign } from '../access.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
+import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { RenameChat } from '../AgentPanel.tsx'
 import { runAgain, stopWork } from '../sessions.ts'
 import { itemFor, projectNames } from '../workList.ts'
 import { pendingRerun } from '../rerun.ts'
 import {
-  archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
+  archive, itemOf, kindOf, markDone, markDoneWithUndo, markUnread, offersProjects, pin, removeFromParent, rename, setProject, snooze, snoozeUntil, unarchive, unsnooze,
 } from './triage.ts'
 import { documentMark } from '../../../lib/documentMark.ts'
 
@@ -25,7 +26,7 @@ const shown = (rows: Row[]): MenuItem[] => rows.filter((x): x is MenuItem => !!x
 
 export const openRename = (id: string) => {
   const x = itemOf(getState(), id)
-  if (!x) return
+  if (!x || (kindOf(getState(), id) === 'session' && !isOwnChat(x))) return
   openDialog((close: () => void) => <RenameChat heading="Rename chat" title={itemFor(getState(), id)?.title ?? x.title} onSave={(v: string) => rename(id, v)} close={close} />)
 }
 
@@ -46,6 +47,7 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
   const record = itemOf(s, item.id)
   if (!record) return []
   const kind = kindOf(s, item.id)
+  const own = kind !== 'session' || isOwnChat(record, s)
   const live = kind === 'session' ? isLive(latestRun(record as AgentSession)) : !!(record as AgentChat).busy
   const answer = kind === 'session' ? (record as AgentSession).activities.findLast(a => a.type === 'response' && !a.signal && !a.about)?.body : (record as AgentChat).messages?.findLast(m => m.role !== 'user')?.text
   const documentId = 'document' in record ? record.document : undefined
@@ -55,29 +57,29 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
   if (archived) {
     return [
       { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => navigate('/work/' + item.id) },
-      { id: 'unarchive', label: 'Unarchive', icon: 'asArchive', onSelect: () => unarchive(item.id) },
+      ...(own ? [{ id: 'unarchive', label: 'Unarchive', icon: 'asArchive', onSelect: () => unarchive(item.id) }] : []),
     ]
   }
   return shown([
-    !header && !item.done && { id: 'pin', label: item.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => pin(item.id, !item.pinned) },
-    !header && snoozeItem({ ...item, live }),
-    !header && (item.done
+    own && !header && !item.done && { id: 'pin', label: item.pinned ? 'Unpin' : 'Pin', icon: 'pin', onSelect: () => pin(item.id, !item.pinned) },
+    own && !header && snoozeItem({ ...item, live }),
+    own && !header && (item.done
       ? { id: 'notdone', label: 'Mark as not done', icon: 'check', onSelect: () => markDone(item.id, false) }
       : { id: 'done', label: 'Mark as done', icon: 'check', onSelect: () => markDoneWithUndo(item.id) }),
-    item.unread
+    own && (item.unread
       ? { id: 'read', label: 'Mark as read', icon: 'checkCircle', onSelect: () => markUnread(item.id, false) }
-      : { id: 'unread', label: 'Mark as unread', icon: 'asUnreadOnly', onSelect: () => markUnread(item.id) },
-    { separator: true },
-    { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => openRename(item.id) },
-    !item.issue && projects.length > 0 && {
+      : { id: 'unread', label: 'Mark as unread', icon: 'asUnreadOnly', onSelect: () => markUnread(item.id) }),
+    own && { separator: true },
+    own && { id: 'rename', label: 'Rename…', icon: 'edit', shortcut: '⇧ R', onSelect: () => openRename(item.id) },
+    own && !item.issue && offersProjects(record, projects) && {
       id: 'project', label: 'Project', icon: 'project', submenuWidth: 220, submenu: [
         { id: 'none', label: 'No project', checked: !record.project, onSelect: () => setProject(item.id, null) },
-        { separator: true },
+        ...(projects.length ? [{ separator: true }] : []),
         ...projects.map(p => ({ id: p.id, label: names.get(p.id)?.name ?? p.name, trail: names.get(p.id)?.hint, icon: 'project', checked: record.project === p.id, onSelect: () => setProject(item.id, p.id) })),
       ],
     },
-    record.parent && { id: 'unparent', label: 'Remove from parent', icon: 'leave', onSelect: () => removeFromParent(item.id) },
-    { separator: true },
+    own && record.parent && { id: 'unparent', label: 'Remove from parent', icon: 'leave', onSelect: () => removeFromParent(item.id) },
+    own && { separator: true },
     {
       id: 'copy', label: 'Copy', icon: 'copy', submenuWidth: 200, submenu: shown([
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(link, 'Link copied') },
@@ -91,7 +93,7 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
     kind === 'session' && !pendingRerun(record as AgentSession, s.rerunning?.[item.id]) && (live
       ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(item.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(item.id) }),
-    { separator: true },
-    { id: 'archive', label: 'Archive', icon: 'asArchive', onSelect: () => archive(item.id) },
+    own && { separator: true },
+    own && { id: 'archive', label: 'Archive', icon: 'asArchive', onSelect: () => archive(item.id) },
   ])
 }

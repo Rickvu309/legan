@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
-import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
+import { ONLY_STARTER, branchPlace, buildsYourself, reviewsFirst, failureWords, isLate, laterOf, openedOf, pullTrouble, refusedWords, type Place, unseenWords, waitingWords } from './words.ts'
 
 const place: Place = { computer: 'Studio Mac', os: 'macOS 15.2', repository: 'github.com/kestrel/client-portal' }
 
@@ -225,4 +225,42 @@ test('the displayed reset time rounds a partial minute up to the next minute', (
   const next = new Date(ended.getTime() + 24 * 60000)
   next.setSeconds(0, 0)
   assert.ok(text.includes(`until ${whenText(next.toISOString(), { mid: true })}.`), text)
+})
+
+test('nobody but the starter is asked to deliver or to check, and a refused press says the same', () => {
+  const pulls = [{ state: 'closed' }, { state: 'open', lost: true }, { state: 'closed', lost: true }].map(one => pullTrouble({ number: 128, ...one } as Parameters<typeof pullTrouble>[0], 'a'.repeat(40), false))
+  const failed = failureWords({ reason: null, error: null }, place, false)
+  for (const one of pulls) assert.deepEqual([one?.check, one?.text.at(-1)], [false, ONLY_STARTER])
+  assert.deepEqual([failed.text, failed.act, failed.command, failed.link], [ONLY_STARTER, 'none', undefined, undefined])
+  assert.equal(unseenWords({ reason: 'gh_missing', error: '' }, place, false).text, 'Follow this pull request on GitHub.')
+  assert.equal(unseenWords({ reason: 'not_by_itself', error: 'Legan stopped.' }, place).text, 'Follow this pull request on GitHub.')
+  assert.deepEqual([{ code: 'not_starter' }, { code: 'busy' }, null].map(refusedWords), [ONLY_STARTER, null, null])
+})
+
+test('a reason that comes without its text, and a word that this page does not know, still give whole sentences', () => {
+  for (const reason of [...REASONS, 'a_later_word']) {
+    const { title, text } = failureWords({ reason, error: undefined } as unknown as Parameters<typeof failureWords>[0], place)
+    assert.ok(title && text, String(reason))
+    assert.doesNotMatch(title + text, /undefined|null/, String(reason))
+  }
+  for (const reason of ['a_later_word', 'constructor']) assert.equal(unseenWords({ reason } as unknown as Parameters<typeof unseenWords>[0], place).text, 'Choose Check GitHub to try again.', reason)
+})
+
+test('a colleague is told to build again only where a new build is allowed, and in doubt only who can deliver', () => {
+  const [order, reader] = [{ stage: 'delivery_failed', archivedAt: null }, { role: 'Member', computers: [{ status: 'online', pausedAt: null }], open: true }] as const
+  const may = (more: object = {}, who: object = {}, state?: 'open' | 'closed') => buildsYourself({ ...order, ...more }, state && { state }, { ...reader, ...who })
+  assert.deepEqual([may(), may({}, { role: 'Owner' }), may({}, {}, 'closed')], [true, true, true])
+  assert.deepEqual([may({}, { role: 'Guest' }), may({}, { role: undefined }), may({}, { computers: [] }), may({}, { computers: [{ status: 'offline' }, { status: 'online', pausedAt: '2027-01-13T09:00:00.000Z' }] }), may({}, { computers: undefined }), may({}, { open: false }), may({}, {}, 'open'), may({ archivedAt: '2027-01-13T09:00:00.000Z' })], Array(8).fill(false))
+  for (const stage of ['review', 'accepted', 'delivering', 'delivered', 'closed', 'canceled']) assert.equal(may({ stage }), false, stage)
+  const { text, act } = failureWords({ reason: null, error: null }, place, false, true)
+  assert.deepEqual([text, act], [`${ONLY_STARTER} You can build this work order again on your own computer.`, 'build'])
+})
+
+test('on accepted work the way through the review is named only to who can go it to the end', () => {
+  const reader = { role: 'Member', computers: [{ status: 'online' }], open: true } as const
+  const may = (stage: string, who: object = {}, state?: 'open', newer = false) => reviewsFirst({ stage } as Parameters<typeof reviewsFirst>[0], state && { state }, { ...reader, ...who }, newer)
+  assert.equal(may('accepted'), true)
+  assert.deepEqual([may('accepted', { role: 'Guest' }), may('accepted', { computers: [] }), may('accepted', { open: false }), may('accepted', {}, 'open'), may('accepted', {}, undefined, true)], Array(5).fill(false))
+  for (const stage of ['review', 'delivering', 'delivered', 'delivery_failed', 'closed', 'canceled']) assert.equal(may(stage), false, stage)
+  for (const stage of ['accepted', 'delivery_failed'] as const) assert.notEqual(may(stage), buildsYourself({ stage }, null, reader), 'never both sentences')
 })

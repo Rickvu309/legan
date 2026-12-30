@@ -59,7 +59,7 @@ function DefaultComputerRow({ chosen, computers }: NonNullable<ReturnType<typeof
 }
 
 export function WhatGoesWhere() {
-  useEffect(() => { if (available('conversation') && getState().conversation === undefined) void actions.readConversation?.() }, [])
+  useEffect(() => { if (available('conversation', getState()) && getState().conversation === undefined) void actions.readConversation?.() }, [])
   const arrived = useStore(s => s.computers)
   const list = arrived ?? NO_COMPUTERS
   const computer = useStore(s => s.computer)

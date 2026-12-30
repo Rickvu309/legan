@@ -9,6 +9,7 @@ const IDLE_WITHIN_MS = 2000
 let reading: Promise<boolean | null> | null = null
 
 export function readConversation(): Promise<boolean | null> {
+  if (!available('personalWorkspace', getState())) return Promise.resolve(false)
   reading ??= api().request<BotState>('GET', '/bot/state').then(({ on }) => {
     if (getState().conversation !== on) update({ conversation: on })
     return on
@@ -18,7 +19,7 @@ export function readConversation(): Promise<boolean | null> {
 
 export function useConversationAtStart(): void {
   useEffect(() => {
-    if (!available('conversation')) return undefined
+    if (!available('conversation', getState())) return undefined
     const read = () => { if (getState().conversation === undefined) void readConversation() }
     if (typeof requestIdleCallback !== 'function') {
       const timer = setTimeout(read, IDLE_WITHIN_MS / 2)

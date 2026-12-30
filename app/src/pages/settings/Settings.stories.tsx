@@ -190,7 +190,7 @@ export const SettingsTeam: Story = {
     await expect(await c.findByRole('heading', { level: 1, name: 'Advisory' })).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Visibility: Workspace' }))
     await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Private' }))
-    await expect(await c.findByText('Only its members can see this team')).toBeVisible()
+    await expect(await c.findByText('Only its members can open its issues and projects')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: /^General/ }))
     const edit = await screen.findByRole('dialog', { name: 'Edit team' })
     await waitFor(() => expect(edit).toBeVisible())
@@ -252,13 +252,13 @@ export const SettingsMemberChangedMeanwhile: Story = {
     const c = within(canvasElement)
     const { people, teams, session } = getState()
     const person = people.find(p => p.role === 'Member' && p.id !== session.me)!
-    const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members.includes(person.id))
+    const [mine, theirs] = teams.filter(t => !t.archived && t.lead !== person.id && !t.members?.includes(person.id))
     const team = (id: string) => getState().teams.find(t => t.id === id)!
     navigate(`/settings/members/${person.id}`)
     await userEvent.click(await c.findByRole('switch', { name: `Member of ${mine!.name}` }))
     update(s => ({
       people: s.people.map(p => (p.id === person.id ? { ...p, role: 'Admin' as const } : p)),
-      teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...t.members, person.id] } : t)),
+      teams: s.teams.map(t => (t.id === theirs!.id ? { ...t, members: [...(t.members ?? []), person.id] } : t)),
     }))
     await userEvent.click(c.getByRole('button', { name: 'Save changes' }))
     await waitFor(() => expect(team(mine!.id).members).toContain(person.id))
@@ -543,7 +543,7 @@ export const SettingsEmailConnect: Story = {
     const pendingRow = senders.getByText('lan@kestrel.example').closest<HTMLElement>('.setlist-row')!
     await expect(pendingRow).toHaveTextContent('Waiting for the email from this address. Send one email from it to task@in.legan.app.')
     await expect(within(pendingRow).getByText('task@in.legan.app').tagName).toBe('STRONG')
-    const signIn = getState().people.find(p => p.id === getState().session.me)!.email
+    const signIn = getState().people.find(p => p.id === getState().session.me)!.email!
     await expect(senders.getByText(signIn).closest('.setlist-row')).not.toHaveTextContent('Waiting for the email')
     const again = await addSender()
     await userEvent.type(again, `${signIn}{Enter}`)
@@ -745,7 +745,7 @@ export const SettingsEmailSaysWhatLiveDoes: Story = {
     const c = within(canvasElement)
     const senders = await c.findByRole('region', { name: 'Allowed senders' })
     await expect(senders).toHaveTextContent(LIVE_SENDERS)
-    const stranger = getState().people.find(p => p.id === getState().session.me)!.email
+    const stranger = getState().people.find(p => p.id === getState().session.me)!.email!
     await userEvent.click(c.getByRole('button', { name: 'Send test message' }))
     const heldList = await c.findByRole('region', { name: 'Held mail' })
     const held = within(heldList)

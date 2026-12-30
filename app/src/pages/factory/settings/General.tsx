@@ -4,7 +4,8 @@ import { Field, Icon, Input, SettingsCard, SettingsRow, SettingsSection, Select,
 import { useKeptField } from '../../../lib/keptField/keptField.ts'
 import { titleTooLong } from '../../../lib/titles/titles.ts'
 import { hrefTo } from '../../../lib/router.ts'
-import { getState, patch } from '../../../lib/store.ts'
+import { getState, patch, useStore } from '../../../lib/store.ts'
+import { isOffered } from '../frame/offered.ts'
 import { settingsPath } from '../frame/paths.ts'
 import { MOST_REVIEWS, reviewLimitOf } from '../press/line.ts'
 import { SettingsFrame } from './SettingsFrame.tsx'
@@ -12,7 +13,7 @@ import { Repositories } from './Repositories.tsx'
 
 const SETUP = [
   { page: 'phases', icon: 'calendar', label: 'Phases', text: 'Plan when work orders start and finish.' },
-  { page: 'labels', icon: 'tag', label: 'Labels', text: 'Organize work orders, tests and feedback.' },
+  { page: 'labels', icon: 'tag', label: 'Labels', text: 'Organize work orders, tests and feedback.', plain: 'Organize work orders and tests.' },
   { page: 'modules', icon: 'grid', label: 'Modules', text: 'Choose which modules appear in the sidebar and in what order.' },
 ]
 
@@ -28,6 +29,7 @@ export function General({ project }: { project: Project }) {
       patch('projects', project.id, { [field]: before })
     } })
   }
+  const feedback = useStore(s => isOffered('feedback', s))
   const limit = reviewLimitOf(project)
   const setLimit = (next: string) => {
     patch('projects', project.id, { reviewLimit: Number(next) })
@@ -44,8 +46,8 @@ export function General({ project }: { project: Project }) {
       </SettingsCard>
       <SettingsSection title="Project setup">
         <SettingsCard flush>
-          {SETUP.map(({ page, icon, label, text }) => (
-            <SettingsRow key={page} icon={icon} label={label} description={text} href={hrefTo(settingsPath(project.id, page))}><Icon name="chevronRight" className="fac-set-go" /></SettingsRow>
+          {SETUP.map(({ page, icon, label, text, plain = text }) => (
+            <SettingsRow key={page} icon={icon} label={label} description={feedback ? text : plain} href={hrefTo(settingsPath(project.id, page))}><Icon name="chevronRight" className="fac-set-go" /></SettingsRow>
           ))}
         </SettingsCard>
       </SettingsSection>

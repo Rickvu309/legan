@@ -2,6 +2,7 @@ import { useId, useState } from 'react'
 import type { MouseEvent, ReactNode } from 'react'
 import { ActionMenu, Button, Icon, Stack, Text } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
+import { besideOthers } from '../../lib/rights/rights.ts'
 import { useStore } from '../../lib/store.ts'
 import { SlideRow, documentMenuItems, personOf, requestReview, useRunChangeCount } from '../workspace/documents/index.ts'
 import { ProposedIssues } from './ProposedIssues.tsx'
@@ -23,7 +24,7 @@ export function download(doc: Pick<Doc, 'id' | 'kind'>) {
 function useRestorer(item: ResultItem) {
   return useStore(s => {
     const by = item.restored ?? item.used
-    if (!by) return null
+    if (!by || (!by.by && besideOthers(s))) return null
     const { person, name } = personOf(by.by, s.people, s.session.me, s.workspace)
     if (person && person.id === s.session.me) return 'You'
     return person ? name : 'A former member'
@@ -106,7 +107,8 @@ export function ResultCard({ item, open = false, onOpen, again = null, refused =
   const made = useStore(s => editedFrom(s.documentVersions, item.id))
   const edited = item.n != null && item.n !== now && item.n === made ? now : null
   const current = item.n == null || item.n === now || edited != null
-  const exportable = useStore(s => s.settings.features?.documents?.export !== false) && current && !!doc && exportsOf(doc).length > 0
+  const canExport = useStore(() => !!doc && exportsOf(doc).length > 0)
+  const exportable = canExport && current && !!doc
   const changes = useRunChangeCount(item.id, OUTCOME[outcome].countsChanges ? item.n : null)
   const restorer = useRestorer(item)
   const why = explains(item)

@@ -361,6 +361,7 @@ function LinkField({ at, onApply, onClose }: LinkFieldProps) {
 type Props = {
   documentId?: RefObject<string | null | undefined>
   initial: Block[]
+  pictureVersion?: Parameters<typeof PictureFigure>[0]['version']
   incoming?: Block[] | undefined
   pressed?: RefObject<boolean> | undefined
   onChange?: ((blocks: Block[]) => void) | undefined
@@ -376,7 +377,7 @@ type Props = {
   controls?: ((controls: EditorControls | null) => void) | undefined
 }
 
-export function Editor({ documentId, initial, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
+export function Editor({ documentId, initial, pictureVersion, incoming, pressed, onChange, onAskLegan, onAskAbout, onOpenPage = navigate, readOnly, language, placeholder = 'Type / for commands', changed, marksArrived = false, takesPictures = true, controls }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [blocks, setBlocks] = useState<EdBlock[]>(initial.length ? initial : [newBlock()])
   const [slash, setSlash] = useState<Slash | null>(null)
@@ -1010,7 +1011,7 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
       case 'table':
         if (b.chartKind) return <ReportChart key={b.id} block={b as ChartBlock} locale={(language ?? documentLanguage({ body: blocks })) === 'vi' ? 'vi-VN' : 'en-US'} readOnly={readOnly} changed={marked ? CHANGED : undefined} onRows={rows => replace(b.id, { ...b, rows })} onRemove={() => remove(b.id)} />
         return <TableBlock key={b.id} b={b} reg={reg} on={on} readOnly={readOnly} changed={marked} />
-      case 'picture': return <PictureFigure key={b.id} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
+      case 'picture': return <PictureFigure key={b.id} version={pictureVersion} picture={b as PictureBlock} upload={pictures.uploads[b.id]} on={onPicture} readOnly={readOnly} changed={marked} changedWords={CHANGED} />
       case 'issue': case 'doc': return <LinkBlock key={b.id} b={b} on={on} readOnly={readOnly} changed={marked} />
       case 'code': return <CodeBlock key={b.id} {...common} />
       case 'h': return <Editable key={b.id} {...common} outer label="Heading" ph="Heading"

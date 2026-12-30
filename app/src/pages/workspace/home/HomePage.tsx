@@ -4,6 +4,7 @@ import type { Doc, Team } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, Collection, DocumentCardGrid, EmptyChord, EmptyState, Icon, IconButton, Text, WorkspaceAvatar, copyWithToast, registerIcons, usePopover } from '../../../design-system/index.ts'
 import { navigate, hrefTo } from '../../../lib/router.ts'
 import { useStore, type AppState } from '../../../lib/store.ts'
+import { may } from '../../../lib/rights/rights.ts'
 import { actions } from '../../../shell/actions.ts'
 import { AgentButton } from '../../../shell/AgentButton.tsx'
 import { pageLink } from '../../../lib/pageLink.ts'
@@ -114,7 +115,8 @@ export function HomePage({ team, tab, options, description, details, automations
   const [home, setHome] = useDocumentView(team ? 'home:team:' + team.id : 'home:workspace', { recentHidden: false })
   const recentHidden = home.recentHidden && latest.length > 0
   const restore = [...more, ...recentHidden ? [{ id: 'show-recent', icon: 'docRow', label: 'Show recently updated', onSelect: () => setHome({ recentHidden: false }) }] : []]
-  const resources = homeResources({ workspace, team, documents: docs, create, restore })
+  const arranged = useStore(s => !!team || may('workspace', 'change', s))
+  const resources = homeResources({ workspace, team, documents: docs, create, restore, arranged })
   const mark = (size: number) => team ? <Icon name={team.icon} size={size} /> : <WorkspaceAvatar label={workspace.initials} color={workspace.color} size={size} />
   const title = <>
     {mark(16)}<Text tone="inherit" truncate title={name}>{name}</Text>
@@ -142,7 +144,7 @@ export function HomePage({ team, tab, options, description, details, automations
             {details && <div className="home-details">{details}</div>}
           </header>
           {first}
-          <Pins team={team} documents={docs} readable={latest.length > 0} session={session} create={create} />
+          {arranged && <Pins team={team} documents={docs} readable={latest.length > 0} session={session} create={create} />}
           {resources.groups}
           {!recentHidden && (
             <HomeSection title="Recently updated" actions={<>

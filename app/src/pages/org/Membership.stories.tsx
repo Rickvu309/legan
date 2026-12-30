@@ -1,0 +1,452 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
+import { page, pageParameters } from '../StoryPage.tsx'
+import { api } from '../../lib/remote/index.ts'
+import { getState, update } from '../../lib/store.ts'
+import { ownerAlone } from './firstInvite.ts'
+
+const meta = {
+  title: 'Pages/Membership',
+  tags: ['!autodocs'],
+  parameters: pageParameters,
+} satisfies Meta
+
+export default meta
+type Story = StoryObj<typeof meta>
+
+function standIn() {
+  return invitationFixture(false)
+}
+
+function emptyList() {
+  return invitationFixture(true)
+}
+
+function invitationFixture(empty: boolean) {
+  const members = api().members
+  const original = { ...members }
+  const dates = { sent: '2027-01-01T12:00:00Z', ends: '2027-01-15T12:00:00Z' }
+  let nextId = 1
+  let pending: Awaited<ReturnType<typeof members.pending>> = empty ? [] : [
+    { id: 'one', address: 'design@example.test', role: 'Member', inviter: 'Mai', ...dates },
+    { id: 'two', address: 'product@example.test', role: 'Admin', inviter: null, ...dates },
+  ]
+  members.setRole = async (id, role) => { update(s => ({ people: s.people.map(p => p.id === id ? { ...p, role } : p) })) }
+  members.remove = async id => { update(s => ({ people: s.people.filter(p => p.id !== id) })) }
+  members.pending = async () => pending
+  members.withdraw = async id => { pending = pending.filter(i => i.id !== id) }
+  members.invite = async (address, role, name) => {
+    const { workspace, people, session } = getState()
+    const confirmName = !pending.length && ownerAlone(workspace, { people, me: session.me })
+    if (confirmName && !name) return { status: 'invalid_name', message: 'Enter your name.' }
+    if (address.startsWith('team')) return { status: 'member' }
+    if (address.startsWith('wait')) return { status: 'wait', retryAfter: 90 }
+    if (confirmName && name) {
+      update(s => ({ people: s.people.map(p => p.id === s.session.me ? { ...p, name } : p) }))
+    }
+    if (pending.some(item => item.address === address)) {
+      pending = pending.map(item => item.address === address ? { ...item, role } : item)
+    } else {
+      pending = [...pending, { ...dates, id: 'invite-' + nextId++, address, role, inviter: null }]
+    }
+    return { status: 'sent' }
+  }
+  return () => { Object.assign(members, original) }
+}
+
+const setup = () => update(s => ({
+  conversation: false,
+  workspaceInvites: true, workspace: { ...s.workspace, role: 'Owner', isShared: false },
+  people: s.people.filter(p => p.id === s.session.me),
+}))
+
+const nameLabel = 'Your colleagues will see you as'
+
+function first(name: string) {
+  return () => {
+    setup()
+    update(s => ({
+      session: { ...s.session, email: 'studio.lead@example.test' },
+      people: s.people.map(p => ({ ...p, name })),
+    }))
+  }
+}
+
+export const FirstInvitation: Story = {
+  ...page('/members?invite=1', { setup: first('Studio Lead'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await expect(await screen.findByLabelText(nameLabel)).toHaveValue('')
+    await expect(screen.getByText(/Colleagues can read work/)).toHaveTextContent('including earlier work')
+  },
+}
+
+export const ChosenName: Story = {
+  ...page('/members?invite=1', { setup: first('Editor'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await expect(await screen.findByLabelText(nameLabel)).toHaveValue('Editor')
+  },
+}
+
+export const ConfirmedName: Story = {
+  ...page('/members?invite=1', { setup: first('Editor'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const field = await screen.findByLabelText(nameLabel)
+    await userEvent.clear(field)
+    await userEvent.type(field, 'New Editor')
+    await userEvent.type(screen.getByLabelText('Email addresses'), 'new@example.test')
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
+    await waitFor(() => expect(screen.getByText('Invitation sent')).toBeVisible())
+    await expect(screen.queryByLabelText(nameLabel)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    await waitFor(() => expect(screen.getByText('New Editor')).toBeVisible())
+  },
+}
+
+export const CancelBatch: Story = {
+  ...page('/members?invite=1', { setup, beforeEach: standIn }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const members = api().members
+    const invite = members.invite
+    const calls: string[] = []
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let firstSend: ReturnType<typeof invite> | undefined
+    members.invite = (...args) => {
+      calls.push(args[0])
+      if (calls.length > 1) return invite(...args)
+      firstSend = gate.then(() => invite(...args))
+      return firstSend
+    }
+    try {
+      await userEvent.type(await screen.findByLabelText('Email addresses'), 'one@example.test, two@example.test')
+      await userEvent.click(screen.getByRole('button', { name: 'Send 2 invitations' }))
+      await expect(calls).toEqual(['one@example.test'])
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    } finally {
+      release()
+      await firstSend
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(calls).toEqual(['one@example.test'])
+  },
+}
+
+export const FirstInvitationRetry: Story = {
+  ...page('/members?invite=1', { setup: first('Editor'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const members = api().members
+    const invite = members.invite
+    const calls: string[] = []
+    members.invite = async (...args) => {
+      calls.push(args[0])
+      if (calls.length === 2) return { status: 'wait', retryAfter: 60 }
+      return invite(...args)
+    }
+    await expect(await screen.findByLabelText(nameLabel)).toHaveValue('Editor')
+    const field = screen.getByLabelText('Email addresses')
+    await userEvent.type(field, 'one@example.test, two@example.test')
+    await userEvent.click(screen.getByRole('button', { name: 'Send 2 invitations' }))
+    await waitFor(() => expect(screen.getByText('Wait 1 minute.')).toBeVisible())
+    await expect(field).toHaveValue('two@example.test')
+    await expect(screen.queryByLabelText(nameLabel)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
+    await waitFor(() => expect(screen.getAllByText('Invitation sent')).toHaveLength(2))
+    await expect(calls).toEqual(['one@example.test', 'two@example.test', 'two@example.test'])
+    await expect(field).toHaveValue('')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    const row = (await screen.findByRole('link', { name: 'one@example.test' })).closest<HTMLElement>('.invitation-row')!
+    await userEvent.click(within(row).getByRole('button', { name: 'Withdraw' }))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'one@example.test' })).toBeNull())
+    await waitFor(() => expect(screen.getByRole('link', { name: 'two@example.test' })).toBeVisible())
+  },
+}
+
+export const NameRequested: Story = {
+  ...page('/members?invite=1', { setup: first('Studio Lead'), beforeEach: () => {
+    const restore = standIn()
+    api().members.invite = async () => ({ status: 'invalid_name', message: 'Enter your name.' })
+    return restore
+  } }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const field = await screen.findByLabelText('Email addresses')
+    await userEvent.type(field, 'new@example.test')
+    await expect(screen.queryByLabelText(nameLabel)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
+    await waitFor(() => expect(screen.getByText('Enter your name.')).toBeVisible())
+    const name = screen.getByLabelText(nameLabel)
+    await expect(name).toHaveFocus()
+    await expect(name).toHaveValue('')
+    await expect(name).toHaveAccessibleDescription('Enter your name.')
+    await userEvent.keyboard('Editor')
+    await expect(name).toHaveValue('Editor')
+    await expect(screen.queryByText('Enter your name.')).toBeNull()
+    await expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
+    await expect(field).toHaveValue('new@example.test')
+  },
+}
+
+export const Pending: Story = page('/members', { setup, beforeEach: standIn })
+
+export const SearchPending: Story = {
+  ...Pending,
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    const search = await screen.findByRole('textbox', { name: 'Search by name or email' })
+    await userEvent.type(search, 'DESIGN')
+    await waitFor(() => expect(screen.getByRole('link', { name: 'design@example.test' })).toBeVisible())
+    await expect(screen.queryByRole('link', { name: 'product@example.test' })).toBeNull()
+    await expect(search).toHaveFocus()
+  },
+}
+
+export const WithdrawWhenClosed: Story = {
+  ...page('/members', { beforeEach: standIn, setup: () => {
+    setup()
+    update(() => ({ workspaceInvites: false }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await screen.findByRole('link', { name: 'design@example.test' })
+    await expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull()
+    for (const address of ['design@example.test', 'product@example.test']) {
+      const row = (await screen.findByRole('link', { name: address })).closest<HTMLElement>('.invitation-row')!
+      await userEvent.click(within(row).getByRole('button', { name: 'Withdraw' }))
+      await waitFor(() => expect(screen.queryByRole('link', { name: address })).toBeNull())
+    }
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'Pending' })).toBeNull())
+    await expect(screen.queryByRole('button', { name: 'Invite' })).toBeNull()
+  },
+}
+
+export const MixedAnswers: Story = {
+  ...page('/members?invite=1', { setup, beforeEach: standIn }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const field = await screen.findByLabelText('Email addresses')
+    await expect(screen.getByText(/Colleagues can read work/)).toHaveTextContent('Your own chats with Legan stay with you.')
+    await userEvent.click(field)
+    await userEvent.paste('new@example.test, team@example.test, wait@example.test')
+    await userEvent.click(await screen.findByRole('button', { name: 'Send 3 invitations' }))
+    await waitFor(() => expect(screen.getByText('Invitation sent')).toBeVisible())
+    await expect(field).toHaveValue('team@example.test, wait@example.test')
+  },
+}
+
+export const MixedAnswersRetry: Story = {
+  ...page('/members?invite=1', { setup, beforeEach: standIn }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const members = api().members
+    const invite = members.invite
+    const calls: string[] = []
+    const sent = ['one@example.test', 'two@example.test']
+    const remaining = ['three@example.test', 'four@example.test', 'five@example.test']
+    let limited = true
+    members.invite = async (...args) => {
+      calls.push(args[0])
+      if (limited && args[0] === remaining[0]) return { status: 'wait', retryAfter: 90 }
+      return invite(...args)
+    }
+    const field = await screen.findByLabelText('Email addresses')
+    await userEvent.click(field)
+    await userEvent.paste([...sent, ...remaining].join(', '))
+    await userEvent.click(screen.getByRole('button', { name: 'Send 5 invitations' }))
+    await waitFor(() => expect(screen.getByText('Wait 2 minutes.')).toBeVisible())
+    await expect(calls).toEqual([...sent, remaining[0]])
+    await expect(field).toHaveValue(remaining.join(', '))
+    limited = false
+    await userEvent.click(screen.getByRole('button', { name: 'Send 3 invitations' }))
+    await waitFor(() => expect(screen.getAllByText('Invitation sent')).toHaveLength(5))
+    await expect(calls).toEqual([...sent, remaining[0], ...remaining])
+    await expect(field).toHaveValue('')
+    await expect(screen.queryByText('Wait 2 minutes.')).toBeNull()
+  },
+}
+
+const colleague = {
+  id: 'colleague', joined: '2026-01-02', role: 'Member' as const, name: 'Mai', first: 'Mai', initials: 'M', title: '', color: 'var(--external-avatar)',
+  teams: [], online: false, lastSeen: '', localTime: '',
+}
+
+function withColleague() {
+  setup()
+  update(s => ({ people: [...s.people, colleague], workspace: { ...s.workspace, isShared: true } }))
+}
+
+export const InvitationAccepted: Story = {
+  ...page('/members', { setup, beforeEach: standIn }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await screen.findByRole('link', { name: 'design@example.test' })
+    const other = screen.getByRole('link', { name: 'product@example.test' })
+    other.focus()
+    const pending = await api().members.pending()
+    api().members.pending = async () => pending.slice(1)
+    withColleague()
+    await screen.findByRole('button', { name: 'More for Mai' })
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'design@example.test' })).toBeNull())
+    await expect(other).toHaveFocus()
+  },
+}
+
+export const Colleague: Story = {
+  ...page('/members', { beforeEach: standIn, setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    const row = (await screen.findByRole('button', { name: 'More for Mai' })).closest('tr')!
+    await expect(row).toHaveTextContent('Jan 2, 2026')
+    await expect(row).not.toHaveTextContent('undefined')
+    await expect(row).not.toHaveTextContent('@')
+    const search = screen.getByLabelText('Search by name or email')
+    await userEvent.type(search, 'Mai')
+    await expect(search).toHaveFocus()
+    const more = screen.getByRole('button', { name: 'More for Mai' })
+    for (let i = 0; i < 20 && document.activeElement !== more; i++) await userEvent.tab()
+    await expect(more).toHaveFocus()
+    await waitFor(() => expect(more).toBeVisible())
+    await userEvent.clear(search)
+  },
+}
+
+export const ColleagueProfile: Story = {
+  ...page('/person/colleague', { beforeEach: standIn, setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Mai' })).toBeVisible())
+    await expect(screen.getByText('Jan 2, 2026')).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Copy email' })).toBeNull()
+  },
+}
+
+export const OwnerProfile: Story = {
+  ...page('/settings/account', { setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Owner')).toBeVisible()
+  },
+}
+
+export const ColleagueAccess: Story = {
+  ...page('/settings/members/colleague', { beforeEach: standIn, setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    const person = (await screen.findByText('Mai')).closest('.s-user')!
+    await expect(person).not.toHaveTextContent('undefined')
+    await expect(person).not.toHaveTextContent('@')
+  },
+}
+
+function departure(leave: boolean): Story {
+  const id = colleague.id
+  return {
+    ...page('/members', { beforeEach: standIn, setup: () => {
+      setup()
+      update(s => ({
+        workspaceInvites: false,
+        session: { ...s.session, me: leave ? id : s.session.me },
+        workspace: { ...s.workspace, role: leave ? 'Member' : 'Owner', isShared: true },
+        people: [...s.people, colleague],
+        teams: [{ ...s.teams[0]!, name: 'Studio', lead: id, access: 'invite', members: [id] }],
+        projects: [{ ...s.projects[0]!, name: 'Autumn launch', lead: id }],
+      }))
+    } }),
+    play: async ({ canvasElement }) => {
+      const screen = within(canvasElement.ownerDocument.body)
+      await userEvent.click(await screen.findByRole('button', { name: 'More for Mai' }))
+      await userEvent.click(await screen.findByText(leave ? 'Leave workspace' : 'Remove from workspace'))
+      const question = await screen.findByRole('dialog', { name: leave ? 'Leave workspace?' : 'Remove Mai?' })
+      const dialog = within(question)
+      await expect(question).toHaveAccessibleDescription(leave ? /Your unfinished jobs stop/ : /Their unfinished jobs stop/)
+      await expect(question).toHaveAccessibleDescription(/computers disconnect from this workspace/)
+      await expect(question).toHaveAccessibleDescription(/Issues, projects and documents stay/)
+      await expect(question).toHaveAccessibleDescription(leave ? /documents you kept private/ : /documents they kept private/)
+      await waitFor(() => expect(dialog.getByText('Autumn launch')).toBeVisible())
+      await waitFor(() => expect(dialog.getByText('Private teams without members')).toBeVisible())
+    },
+  }
+}
+
+export const RemoveQuestion = departure(false)
+export const LeaveQuestion = departure(true)
+
+function studio(state: 'open' | 'private' | 'outside' | 'last') {
+  return () => {
+    if (state === 'open') setup()
+    else withColleague()
+    update(s => {
+      const outside = state === 'outside'
+      const team = {
+        id: 'studio', name: 'Studio', key: 'STU', icon: 'teamClient', description: '', created: 'Today',
+        joined: !outside, pinned: !outside, lead: outside || state === 'last' ? null : s.session.me,
+        ...(outside ? {} : { members: state === 'private' ? [s.session.me, colleague.id] : [s.session.me] }),
+      }
+      return { teams: [{ ...team, access: state === 'open' ? 'open' : 'invite' }] }
+    })
+  }
+}
+
+export const PrivateTeam: Story = {
+  ...page('/settings/teams/studio', { setup: studio('private') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove Mai' })).toBeVisible())
+    await expect(screen.getByText('Team lead')).toBeVisible()
+  },
+}
+
+export const HiddenRoster: Story = {
+  ...page('/settings/teams', { setup: studio('outside') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    const row = (await screen.findByRole('button', { name: 'More for Studio' })).closest('tr')!
+    await expect(within(row).getAllByText('-')).toHaveLength(2)
+    await expect(within(row).queryByRole('button', { name: 'Join team' })).toBeNull()
+  },
+}
+
+export const OwnerEntry: Story = {
+  ...page('/team/studio', { setup: studio('outside') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await waitFor(() => expect(screen.getByText('The team will see that you joined.')).toBeVisible())
+    await expect(screen.getByRole('button', { name: 'Join team' })).toBeEnabled()
+  },
+}
+
+export const MakePrivate: Story = {
+  ...page('/settings/teams', { setup: studio('open') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await userEvent.click(await screen.findByRole('button', { name: 'More for Studio' }))
+    await userEvent.click(await screen.findByText('Make private'))
+    await waitFor(() => expect(screen.getByText(/Projects without a team stay open/)).toBeVisible())
+    await expect(screen.getByRole('button', { name: 'Make private' })).toBeEnabled()
+  },
+}
+
+export const LastMember: Story = {
+  ...page('/settings/teams/studio', { setup: studio('last') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await waitFor(() => expect(screen.getByText('Add another member before leaving this private team.')).toBeVisible())
+    await expect(screen.getByText('Add member')).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Leave team' })).toBeNull()
+  },
+}
+
+export const ProjectMembers: Story = {
+  ...page('/project/launch', { setup: () => {
+    withColleague()
+    update(s => ({ projects: [{ ...s.projects[0]!, id: 'launch', name: 'Launch', members: [s.session.me], lead: s.session.me }] }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await userEvent.click(await screen.findByRole('button', { name: /^Members\b/ }))
+    await waitFor(() => expect(screen.getByRole('menuitemcheckbox', { name: /\bMai$/ })).toBeVisible())
+  },
+}

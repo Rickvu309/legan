@@ -12,13 +12,15 @@ import { useKeptScroll } from './keptScroll.ts'
 import { NeedsYouKey } from './NeedsYou.tsx'
 import { moduleOrder } from './moduleOrder.ts'
 import { MODULES, type FactoryModule } from './modules.ts'
+import { useOffered } from './offered.ts'
 import { createIn, modulePath, type ModuleId } from './paths.ts'
 
 type FrameProps = { project: Project; module: ModuleId; section?: string | null; current: string | null; children: ReactNode }
 
 export function FactoryFrame({ project, module, section = null, current, children }: FrameProps) {
   const facts = useFacts(project.id)
-  const { ordered, off } = moduleOrder(MODULES, project.factoryModules)
+  const modules = useOffered(MODULES)
+  const { ordered, off } = moduleOrder(modules, project.factoryModules)
   useOneDemoComputer()
   const { waiting, running } = useMemo(() => ({ waiting: needsYou(facts), running: agentLists(facts).running }), [facts])
   const { path, raw } = useRoute()
@@ -37,7 +39,7 @@ export function FactoryFrame({ project, module, section = null, current, childre
   }
   return (
     <>
-      <FactorySidebar project={project} module={module} current={current} waiting={waiting} running={running} main={away === here} entering={entering} onMain={() => setAway(here)} onOpen={open} onLink={enter} />
+      <FactorySidebar project={project} module={module} current={current} waiting={waiting} running={running} main={away === here} entering={entering} onMain={() => setAway(here)} onOpen={open} onLink={enter} modules={modules} />
       {ordered.map(item => <ModuleKey hidden={off.has(item.id)} key={item.id} item={item} project={project.id} onOpen={open} />)}
       <NeedsYouKey project={project.id} />
       <CreateKey module={module} section={section} project={project.id} />

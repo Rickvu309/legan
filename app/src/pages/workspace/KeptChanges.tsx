@@ -1,7 +1,9 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { Button, Dialog, SettingsCard, SettingsRow, copyWithToast, openDialog, priorityLabel, statusLabel, toast } from '../../design-system/index.ts'
 import { dueFields, dueISO, issueIdSource } from '../../lib/issueFields.ts'
 import { onConflict, remote } from '../../lib/remote/index.ts'
+import { markTold } from '../../lib/told/told.ts'
+import { useNavigationLabel } from '../../lib/presentation.ts'
 import { getState, uid, update, useStore } from '../../lib/store.ts'
 import type { AppState } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
@@ -9,10 +11,26 @@ import { projectStatus } from './common.tsx'
 import { whyNotMine } from './keptAnswer.ts'
 import { excerpt, quoted } from './excerpt.ts'
 import { ownerNotice } from './ownerNotice.ts'
+import { refusedNotice, refusedTogether, type Refused } from './refused.ts'
 
 type Ask = NonNullable<AppState['askedChanges']>[number]
 
 const NONE: Ask[] = []
+
+let refused: readonly Refused[] = []
+const sentences = new Map<string, string>()
+const sentenceFor = (ask: Ask | undefined) => (ask?.kind === 'refused' ? sentences.get(ask.collection + ':' + ask.record) : undefined)
+const watchers = new Set<() => void>()
+const setRefused = (next: readonly Refused[]) => {
+  refused = next
+  for (const fn of watchers) fn()
+}
+const watch = (fn: () => void) => {
+  watchers.add(fn)
+  return () => { watchers.delete(fn) }
+}
+const useRefused = () => useSyncExternalStore(watch, () => refused)
+const without = ({ id }: Refused) => setRefused(refused.filter(one => one.id !== id))
 
 const nameOf = ({ mine, theirs, record }: Ask) => {
   const name = theirs?.['title'] ?? theirs?.['name'] ?? mine['title'] ?? mine['name']
@@ -96,7 +114,7 @@ function details(ask: Ask): string {
   if (ask.kind === 'taken' && ask.collection === 'issues') return [ask.theirs ? `Another issue already uses ${ask.record}.` : `${ask.record} was already used.`, staysIn(ask)].filter(Boolean).join(' ')
   if (ask.kind === 'taken') return 'Another item already uses its address.'
   if (ask.kind === 'gone') return 'Deleted before your change was saved.'
-  if (ask.kind === 'refused') return 'Legan couldn’t save this. Make the change again.'
+  if (ask.kind === 'refused') return sentenceFor(ask) ?? 'Legan couldn’t save this. Make the change again.'
   return fieldsOf(ask).map(field => {
     const { mine, theirs } = pair(ask, field)
     return `Now ${ended(theirs)} Yours was ${ended(mine)}`
@@ -133,13 +151,16 @@ function answer(ask: Ask, use: boolean) {
 
 function Review({ close }: { close: () => void }) {
   const asks = useStore(s => s.askedChanges) ?? NONE
+  const lost = useRefused()
+  const t = useNavigationLabel()
+  const left = asks.length + lost.length
   const body = useRef<HTMLDivElement>(null)
   const at = useRef(0)
   const rows = () => [...body.current?.querySelectorAll('.setlist-row') ?? []]
-  useEffect(() => { if (!asks.length) close() }, [asks.length, close])
+  useEffect(() => { if (!left) close() }, [left, close])
   useLayoutEffect(() => {
-    if (document.activeElement === document.body) rows()[Math.min(at.current, asks.length - 1)]?.querySelector('button')?.focus()
-  }, [asks])
+    if (document.activeElement === document.body) rows()[Math.min(at.current, left - 1)]?.querySelector('button')?.focus()
+  }, [asks, lost, left])
   return (
     <Dialog onClose={close} width={600} title="Changes that weren’t saved">
       <div ref={body} className="dialog-body" onFocus={e => { at.current = rows().findIndex(row => row.contains(e.target)) }}
@@ -151,15 +172,24 @@ function Review({ close }: { close: () => void }) {
               <Button size="sm" {...(quiet && { kind: 'ghost' as const })} aria-label={`${text}: ${label}`} onClick={() => answer(ask, use)}>{text}</Button>
             )
             return (
-              <SettingsRow key={ask.id} label={label} description={details(ask)} control={ask.kind === 'gone' || ask.kind === 'refused'
+              <SettingsRow key={ask.id} label={label} description={t(details(ask))} control={ask.kind === 'gone' || ask.kind === 'refused'
                 ? <>
-                    {ask.said && wordsOf(ask).text && <Button size="sm" kind="ghost" aria-label={`Copy text: ${label}`} onClick={() => copyWithToast(wordsOf(ask).text, 'Comment copied')}>Copy text</Button>}
+                    {ask.said && wordsOf(ask).text && <Button size="sm" kind="ghost" aria-label={`Copy text: ${label}`} onClick={() => copyWithToast(wordsOf(ask).text, 'Comment copied')}>{t('Copy text')}</Button>}
                     {choice('Dismiss', false)}
                   </>
                 : <>
                     {choice(ask.kind === 'taken' ? 'Discard' : 'Keep current', false, true)}
                     {choice(ask.kind === 'taken' ? 'Create as new' : 'Use mine', true)}
                   </>} />
+            )
+          })}
+          {lost.map(one => {
+            const label = one.name ? quoted(one.name) : 'Your change'
+            return (
+              <SettingsRow key={one.id} label={label} description={[t(one.message || 'Your change wasn’t saved.'), one.text && one.text !== one.name && `Yours was ${ended(excerpt(one.text, ''))}`].filter(Boolean).join(' ')} control={<>
+                {one.text && <Button size="sm" kind="ghost" aria-label={`${t('Copy text')}: ${label}`} onClick={() => copyWithToast(one.text, 'Text copied')}>{t('Copy text')}</Button>}
+                <Button size="sm" aria-label={`Dismiss: ${label}`} onClick={() => without(one)}>Dismiss</Button>
+              </>} />
             )
           })}
         </SettingsCard>
@@ -170,13 +200,45 @@ function Review({ close }: { close: () => void }) {
 
 export function KeptChanges() {
   const asks = useStore(s => s.askedChanges) ?? NONE
+  const t = useNavigationLabel()
+  const say = useRef(t)
+  say.current = t
   const seen = useRef(0)
+  useEffect(() => {
+    let batch: Parameters<typeof refusedTogether>[0][number][] = []
+    return remote()?.onRefused((change, _reason, info) => {
+      const key = change.collection + ':' + change.id
+      if (info.message) sentences.set(key, info.message)
+      else sentences.delete(key)
+      if (!getState().workspace.isShared && !info.message) return
+      markTold(change)
+      batch.push({ change, info })
+      if (batch.length > 1) return
+      setTimeout(() => {
+        const news = refusedTogether(batch)
+        batch = []
+        if (!news.length) return
+        const ids = new Set(news.map(one => one.id))
+        setRefused([...refused.filter(one => one.text && !ids.has(one.id)), ...news])
+        const [only, ...others] = refused
+        const single = !others.length && !getState().askedChanges?.length ? only : undefined
+        const count = refused.length + (getState().askedChanges?.length ?? 0)
+        toast(say.current(refusedNotice(count, single)).replace('<n>', String(count)), {
+          tone: 'error', replaceKey: 'kept-changes',
+          ...(single && !single.text ? {} : single && !single.message
+            ? { duration: Infinity, action: say.current('Copy text'), onAction: () => void copyWithToast(single.text, 'Text copied').then(copied => { if (copied) without(single) }) }
+            : { duration: Infinity, action: say.current('Review'), onAction: () => openDialog(close => <Review close={close} />) }),
+        })
+      }, 0)
+    })
+  }, [])
   useEffect(() => onConflict('documents', ({ mine, server }) => {
     if (mine.op === 'patch' && 'owner' in mine.data) toast(ownerNotice(mine.data['owner'], server?.data?.['owner'], getState().people), { tone: 'error', replaceKey: 'document-owner' })
   }), [])
   useEffect(() => {
     if (asks.length > seen.current) {
-      toast(notice(asks), { tone: 'error', replaceKey: 'kept-changes', duration: Infinity, action: 'Review', onAction: () => openDialog(close => <Review close={close} />) })
+      const sentence = asks.length === 1 && sentenceFor(asks[0])
+      toast(sentence ? say.current(sentence) : notice(asks), { tone: 'error', replaceKey: 'kept-changes', duration: Infinity, action: say.current('Review'), onAction: () => openDialog(close => <Review close={close} />) })
     }
     seen.current = asks.length
   }, [asks])

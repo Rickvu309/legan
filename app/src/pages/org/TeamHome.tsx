@@ -14,7 +14,9 @@ import { useMe } from './common.tsx'
 import { openInvite } from './Members.tsx'
 import { setMembership } from './Teams.tsx'
 import { dueFields } from '../../lib/issueFields.ts'
-import { availableTeam, canInvite } from '../../lib/teamState.ts'
+import { TeamDoor } from './TeamDoor.tsx'
+import { canInvite } from './membership.ts'
+import { availableTeam, teamRights } from '../../lib/teamState.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof ActionMenu>['items']>, unknown[]>[number]
 
@@ -24,16 +26,17 @@ const orgTeamItems = (team: Team) => actions.teamItems?.(team) as MenuItem[]
 
 function TeamOptions({ team }: { team: Team }) {
   const me = useMe()
+  const join = useStore(s => teamRights(team, s.session.me, s.workspace.role).membership(s.session.me))
   const favorite = useStore(s => s.favorites.some(f => f.kind === 'team' && f.id === team.id))
   useHotkey('alt+f', () => actions.toggleTeamFavorite?.(team), { enabled: !!team.joined })
   return <>
     {team.joined ? <IconButton icon="star" className="oicon-btn-star" pressed={favorite} keys="⌥ F"
       label={favorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => actions.toggleTeamFavorite?.(team)} />
-      : <Button size="sm" onClick={() => setMembership(team, me, true)}>Join team</Button>}
+      : join && <Button size="sm" onClick={() => setMembership(team, me, true)}>Join team</Button>}
     <ActionMenu label="Team options" size="md" align="start" width={200}
       items={() => team.joined && actions.teamItems ? orgTeamItems(team) : [
         { id: 'issues', label: 'Open issues', icon: 'issues', onSelect: () => navigate('/team/' + team.id + '/issues') },
-        { id: 'join', label: 'Join team', icon: 'plus', onSelect: () => setMembership(team, me, true) },
+        ...(join ? [{ id: 'join', label: 'Join team', icon: 'plus', onSelect: () => setMembership(team, me, true) }] : []),
       ]} />
   </>
 }
@@ -41,7 +44,12 @@ function TeamOptions({ team }: { team: Team }) {
 function TeamDetails({ team }: { team: Team }) {
   const menu = usePopover<HTMLButtonElement>()
   const people = useDisplayPeople()
-  const invite = useStore(canInvite)
+  const invite = useStore(s => s.workspaceInvites === undefined && canInvite(s))
+  const role = useStore(s => s.workspace.role)
+  const me = useStore(s => s.session.me)
+  const sharing = useStore(s => available('sharing', s))
+  const rights = teamRights(team, me, role)
+  if (!team.members) return null
   const members = team.members.map(id => people.find(p => p.id === id)).filter((p): p is Person => !!p)
   return <>
     <button type="button" ref={menu.ref} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle}>
@@ -51,6 +59,7 @@ function TeamDetails({ team }: { team: Team }) {
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} width={240} items={[
       ...members.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />,
         trail: p.id === team.lead ? 'Lead' : undefined, onSelect: () => navigate('/person/' + p.id) })),
+      ...(sharing && role && rights.manage ? [{ separator: true }, { id: 'manage', label: 'Manage members', icon: 'members', onSelect: () => navigate('/settings/teams/' + team.id) }] : []),
       ...(invite ? [{ separator: true }, { id: 'invite', label: 'Invite people', icon: 'plus', onSelect: () => openInvite(team.id) }] : []),
     ]} />}
   </>
@@ -136,7 +145,7 @@ function TeamAutomations({ team, canCreate }: { team: Team; canCreate: boolean }
   )
 }
 
-export function TeamHome({ params, path, query }: TeamHomeProps) {
+function OpenTeam({ params, path, query }: TeamHomeProps) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
   const settings = useStore(s => s.settings.features?.automations)
   const me = useMe()
@@ -160,3 +169,5 @@ export function TeamHome({ params, path, query }: TeamHomeProps) {
     </HomePage>
   )
 }
+
+export const TeamHome = (props: TeamHomeProps) => <TeamDoor id={props.params.id}><OpenTeam {...props} /></TeamDoor>

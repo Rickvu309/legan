@@ -632,3 +632,41 @@ test('an ordinary save is one request, and leaves no copy on the device and no m
   await browser.clock.run(5000)
   assert.equal(saves.length, 1)
 })
+
+test('both joined tabs leave on removal and keep each message once for the same person only', async () => {
+  const browser = freshBrowser()
+  const answer = browser.answer.bind(browser)
+  let removed = false
+  const selected = new Set<Page>()
+  const workspace = { id: 'acct_2', name: 'Linh Law', slug: 'linh-law', role: 'Member' }
+  browser.answer = (path, method, body, page) => {
+    if (browser.account === 'acct_1') {
+      if (path === '/auth/workspaces') {
+        selected.add(page)
+        return { status: 200, body: { person: browser.account, workspaces: removed ? [] : [workspace] } }
+      }
+      if (path === '/auth/session' && !selected.has(page)) return { status: 409, body: { error: { code: 'workspace_needed' } } }
+    }
+    return answer(path, method, body, page)
+  }
+  const { a, b } = await twoTabs(browser)
+  a.set('session:first', 'first message')
+  b.set('session:second', 'second message')
+  await browser.clock.run(500)
+  assert.ok(browser.copies.has('acct_1~acct_2'))
+  removed = true
+  a.fire('pageshow')
+  b.fire('pageshow')
+  await browser.clock.run(3000)
+  assert.deepEqual([a.path, b.path], ['/linh-law', '/linh-law'])
+  const words = () => [...browser.storage].filter(([key]) => key.startsWith('legan.unsent.')).map(([, text]) => text).sort()
+  assert.deepEqual(words(), ['first message', 'second message'])
+  assert.ok(!browser.copies.has('acct_1~acct_2'))
+  assert.deepEqual(browser.left(), [])
+  browser.signInAgain('acct_10')
+  const other = await browser.open()
+  await browser.clock.run(3000)
+  assert.ok(other.started)
+  assert.deepEqual(words(), [])
+  assert.ok(!other.shows('first message') && !other.shows('second message'))
+})

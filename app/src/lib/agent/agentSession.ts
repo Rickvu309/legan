@@ -72,11 +72,21 @@ export function createSession({ id, issue = null, document = null, project = nul
   return { id, issue, document, project, title, creator, createdAt: now, agent, sessionId: null, activities: [], plan: null, runs: [], ...(folder && { folder }), ...(sources.length > 0 && { sources }) }
 }
 
+const ENDED: Partial<Record<RunState, ShownState>> = { done: 'complete', failed: 'error', stopped: 'stopped', waiting_input: 'awaitingInput' }
+
+function endOfColleague({ runs, activities }: Pick<AgentSession, 'runs' | 'activities'>): ShownState | undefined {
+  const run = latestRun<Partial<SessionRun>>({ runs })
+  if (!run?.state || run.agent || activities.some(a => a.runId === run.id)) return undefined
+  return run.state === 'stopped' && run.interrupted ? 'interrupted' : ENDED[run.state]
+}
+
 export function sessionState(session: Pick<AgentSession, 'runs' | 'activities'>): ShownState {
   const run = latestRun(session)
   const last = session.activities.findLast(a => !a.about)
   if (isLive(run)) return notStarted(run) ? 'pending' : run!.state === 'stopping' ? 'stopping' : 'active'
   if (run?.state === 'lost') return 'lost'
+  const ended = endOfColleague(session)
+  if (ended) return ended
   if (!last) return 'pending'
   if (last.type === 'elicitation') return 'awaitingInput'
   if (last.type === 'response') return last.signal === 'stop' ? (run?.interrupted === true ? 'interrupted' : 'stopped') : 'complete'
@@ -138,6 +148,8 @@ export function statusLine(session: Pick<AgentSession, 'runs' | 'activities'>, w
     return (step?.type === 'action' ? step.action!.label : firstLine(step?.body)) || stateLine('active')
   }
   if (run?.state === 'lost') return STATE_LABEL.lost
+  const ended = endOfColleague(session)
+  if (ended) return STATE_LABEL[ended]
   const last = session.activities.at(-1)
   if (last?.type === 'response') return last.signal === 'stop' ? stateLabel(session) : firstLine(last.body) || STATE_LABEL.complete
   if (last?.type === 'elicitation' || last?.type === 'error') return firstLine(last.body) || stateLabel(session)

@@ -155,3 +155,15 @@ test('Newest in Triage puts the request that arrived last first, also when the s
   const placed = { ...issues[0]!, id: 'CL-4', source: undefined, createdAt: '2027-01-12T12:00:00.000Z' } as unknown as Issue
   assert.deepEqual(triageList([placed, ...issues], 'cl').map(i => i.id), ['CL-3', 'CL-4', 'CL-2', 'CL-1'], 'an issue put there by a person counts from when it was made')
 })
+
+test('a conversation that comes without its steps gets an empty list, keeps its identity and is never sent back', () => {
+  const colleague = { collection: 'agentSessions', id: 'ses-1', data: { issue: 'ISS-1', createdAt: '2027-01-13T09:00:00.000Z', runs: [{ id: 'r1', state: 'done' }] } }
+  const own = { collection: 'agentSessions', id: 'ses-2', data: { title: 'Mine', activities: [{ id: 'a1' }], runs: [] } }
+  const shown = assemble('agentSessions', [colleague, own], []) as { id: string; activities: unknown[] }[]
+  assert.deepEqual(shown.map(({ id, activities }) => [id, activities.length]), [['ses-1', 0], ['ses-2', 1]])
+  const again = assemble('agentSessions', [structuredClone(colleague), structuredClone(own)], shown) as unknown[]
+  assert.ok(again.every((one, i) => one === shown[i]))
+  assert.deepEqual(changes('agentSessions', shown, again), [])
+  assert.equal('activities' in colleague.data, false)
+  assert.deepEqual(assemble('issues', [{ collection: 'issues', id: 'ISS-1', data: { title: 'One' } }], []), [{ id: 'ISS-1', title: 'One' }])
+})
