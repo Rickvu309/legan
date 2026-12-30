@@ -148,7 +148,7 @@ async function main() {
   const dist = await buildSite()
   const source = options.ref ? { root: code, worker: (await import(pathToFileURL(join(code, 'site/worker/index.js')).href)).default } : {}
   const listed = { builder: newAccountIds(), bot: newAccountIds() }
-  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, switches: options.switches, say })
+  const { pg, telegram, site, server } = await startLegan({ ...source, builders: listed.builder.join(','), bots: listed.bot.join(','), work, stops, assets: assetsFrom(dist), sitePort: options.port, twoAddresses: options.twoAddresses, invitations: options.invitations, switches: options.switches, say })
   const mail = mailbox(server.mailLog)
   const bench = makeBench(join(work, 'bench'))
   const computer = bench.computers.build
@@ -184,6 +184,7 @@ async function main() {
   }
   const write = async (text, values) => (await query(text, values)).rowCount
   const read = async (text, values) => (await query(text, values)).rows
+  if (options.invitations) await write('alter table identity_members drop constraint identity_members_one_per_workspace')
   const leganLinks = body => {
     const mine = new Set([site.origin, ...Object.values(site.apps ?? {})])
     return [...new Set(String(body.text ?? '').match(/https?:\/\/[^\s<>"')]+/g) ?? [])].filter(link => mine.has(new URL(link).origin))

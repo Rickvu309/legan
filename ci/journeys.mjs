@@ -33,15 +33,22 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
     io.err(`no journey or group ${unknown.join(', ')}; the journeys are in ci/verify/journeys/ and the groups are ${Object.keys(GROUPS).join(', ')} in ci/journeys-lane.mjs`)
     return 2
   }
-  const alone = journeys.filter(name => needsTwoAddresses(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false))))
-  const groups = [{ names: journeys.filter(name => !alone.includes(name)), twoAddresses: false }, ...alone.map(name => ({ names: [name], twoAddresses: true }))].filter(group => group.names.length)
+  const together = []
+  const groups = []
+  for (const name of journeys) {
+    const twoAddresses = needsTwoAddresses(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false)))
+    const invitations = name === 'invitations'
+    if (twoAddresses || invitations) groups.push({ names: [name], twoAddresses, invitations })
+    else together.push(name)
+  }
+  if (together.length) groups.unshift({ names: together, twoAddresses: false, invitations: false })
   const failed = []
   const evidence = []
-  for (const { names, twoAddresses } of groups) {
+  for (const { names, twoAddresses, invitations } of groups) {
     const at = Date.now()
     let stack
     try {
-      stack = await up({ build: build && !evidence.length, twoAddresses })
+      stack = await up({ build: build && !evidence.length, twoAddresses, invitations })
     } catch (error) {
       io.err(`no stack for ${names.join(', ')} after ${seconds(at)}: ${error.message}`)
       return 2
