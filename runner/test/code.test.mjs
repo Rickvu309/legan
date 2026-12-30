@@ -2,7 +2,9 @@ import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import fsp from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -646,6 +648,115 @@ test('two builds reach a shallow clone at once, also when it lacks the commit th
   assert.deepEqual(lines().sort(), [...before, desk.first].sort())
   assert.equal(git(desk.desktop, 'log', '--format=%H', shallowBuild(desk, 1)), `${shallowBuild(desk, 1)}\n${desk.first}`)
   git(desk.desktop, 'fsck', '--strict', shallowBuild(desk, 1), shallowBuild(desk, 2))
+})
+
+function whole(folder, head) {
+  git(folder, 'update-ref', 'refs/heads/legan/arrived', head)
+  for (const args of [['log', '--oneline', head], ['rev-list', '--objects', '--all'], ['fsck', '--full', '--strict'], ['fetch', '-q', 'origin'], ['gc', '-q', '--prune=now'], ['fsck', '--full'], ['archive', '--output=../whole.tar', head], ['fetch', '-q', '--deepen=1', 'origin']]) git(folder, ...args)
+}
+const partly = {
+  receiver(source, to) {
+    const desktop = withoutStart.receiver(source, to)
+    const { folder, first } = source
+    const ids = [first, ...['', 'src', 'README.md'].map(path => git(folder, 'rev-parse', `${first}:${path}`))]
+    const gone = git(folder, 'rev-parse', `${first}:src/sum.js`)
+    execFileSync('git', ['unpack-objects', '-q'], { cwd: desktop, input: execFileSync('git', ['pack-objects', '--stdout', '-q'], { cwd: folder, input: `${ids.join('\n')}\n`, stdio: ['pipe', 'pipe', 'ignore'] }) })
+    writeFileSync(join(desktop, '.git/shallow'), `${first}\n`, { flag: 'a' })
+    assert.equal(kept(desktop, gone), false)
+    return desktop
+  },
+}
+const changedLater = ({ folder, first }) => {
+  git(folder, 'checkout', '-q', 'main')
+  assert.equal(git(folder, 'rev-parse', 'HEAD'), first)
+  commit(folder, { 'src/sum.js': 'later\n' })
+}
+
+test('a start that is only partly in a shallow clone is fetched again, and the repository is whole afterwards', async t => {
+  const cases = {
+    'a file is missing': (source, to) => { changedLater(source); return partly.receiver(source, to) },
+    'its line is missing': (source, to) => {
+      const { folder } = source
+      commit(folder, { 'second.txt': 'second\n' })
+      git(folder, 'push', '-q', 'origin', 'main')
+      const start = git(folder, 'rev-parse', 'HEAD')
+      const desktop = withoutStart.receiver({ ...source, first: start }, to)
+      const file = join(desktop, '.git/shallow')
+      const lines = readFileSync(file)
+      git(desktop, 'fetch', '-q', '--depth=1', 'origin', start)
+      writeFileSync(file, lines)
+      return desktop
+    },
+  }
+  for (const [name, receiver] of Object.entries(cases)) {
+    const desk = await desks(t, { receiver })
+    const head = shallowBuild(desk, 2)
+    await desk.get(head)
+    assert.doesNotThrow(() => whole(desk.desktop, head), name)
+  }
+})
+
+test('a start that loses a file while the code arrives is refused, and nothing is kept', async t => {
+  const desk = await desks(t, { receiver: (source, to) => {
+    changedLater(source)
+    const desktop = withoutStart.receiver(source, to)
+    const list = git(source.folder, 'rev-list', '--objects', '--no-object-names', source.first)
+    execFileSync('git', ['unpack-objects', '-q'], { cwd: desktop, input: execFileSync('git', ['pack-objects', '--stdout', '-q'], { cwd: source.folder, input: `${list}\n`, stdio: ['pipe', 'pipe', 'ignore'] }) })
+    writeFileSync(join(desktop, '.git/shallow'), `${source.first}\n`, { flag: 'a' })
+    return desktop
+  } })
+  const { laptop, desktop, first } = desk
+  const head = shallowBuild(desk, 1)
+  const id = git(laptop, 'rev-parse', `${first}:src/sum.js`)
+  const get = await stranger(t, desk, async wire => {
+    await wire.put('settings', rawOf(laptop, head))
+    await eventually(() => readdirSync(desk.temp, { recursive: true }).some(name => /tmp_pack/.test(name)), 'Git to wait for the code')
+    rmSync(join(desktop, '.git/objects', id.slice(0, 2), id.slice(2)), { force: true })
+    await wire.putAll('pack', [packOf(laptop, `${head}\n^${first}\n`)])
+    await wire.put('sent')
+  })
+  const before = files(desktop)
+  await assert.rejects(get(head), refused('base_missing', /only partly on this computer/))
+  assert.deepEqual(files(desktop).filter(name => !before.includes(name)), [])
+  assert.deepEqual(readdirSync(desk.temp), [])
+})
+
+test('a runner that is killed between the files and the line leaves a repository that works, and the code arrives later', async t => {
+  const { open, rename } = fsp
+  const back = () => { Object.assign(fsp, { open, rename }); syncBuiltinESMExports() }
+  t.after(back)
+  const second = (source, to) => {
+    commit(source.folder, { 'second.txt': 'second\n' })
+    git(source.folder, 'push', '-q', 'origin', 'main')
+    return withoutStart.receiver({ ...source, first: git(source.folder, 'rev-parse', 'HEAD') }, to)
+  }
+  for (const [name, moves] of Object.entries({ 'after the first file': 1, 'before the line': Infinity })) {
+    const desk = await desks(t, { receiver: second })
+    const { laptop, desktop, dir } = desk
+    const head = shallowBuild(desk, 1)
+    const { raw, chunks } = await packCommit(laptop, head)
+    const place = join(dir, 'killed')
+    mkdirSync(place)
+    const received = await receiveCommit(desk.repo, head, baseIn(raw, head), { temp: place, tip: git(desktop, 'rev-parse', 'HEAD') })
+    for await (const chunk of chunks) await received.write(chunk)
+    const killed = Promise.withResolvers()
+    const never = () => { killed.resolve(); return new Promise(() => {}) }
+    let left = moves
+    fsp.rename = (...args) => left-- > 0 ? rename(...args) : never()
+    fsp.open = (file, ...args) => String(file).endsWith('shallow.lock') ? never() : open(file, ...args)
+    syncBuiltinESMExports()
+    void received.finish().catch(killed.reject)
+    await killed.promise
+    back()
+    assert.equal(existsSync(join(desktop, '.git/shallow.lock')), false, name)
+    const copy = join(dir, 'copy')
+    cpSync(desktop, copy, { recursive: true })
+    assert.doesNotThrow(() => { for (const args of [['fsck'], ['gc', '-q'], ['fetch', '-q', 'origin'], ['fetch', '-q', '--deepen=1', 'origin'], ['log', '--all']]) git(copy, ...args) }, name)
+    await desk.get(shallowBuild(desk, 2))
+    assert.doesNotThrow(() => whole(desktop, shallowBuild(desk, 2)), name)
+    await desk.get(head, { grant: grantOf('b') })
+    assert.doesNotThrow(() => whole(desktop, head), name)
+  }
 })
 
 test('a shallow clone stays as it was when the code is refused or the start can’t be fetched', async t => {

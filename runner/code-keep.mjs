@@ -29,6 +29,18 @@ async function write(file, content) {
   }
 }
 
+async function addLine(shallow, start, signal) {
+  const lock = `${shallow}.lock`
+  const file = await locked(lock, signal)
+  try {
+    await write(file, [...new Set([...await linesOf(shallow), start])].map(line => `${line}\n`).join(''))
+    await rename(lock, shallow)
+  } catch (error) {
+    await rm(lock, { force: true }).catch(() => {})
+    throw error
+  }
+}
+
 export async function keepFiles(from, { objects, shallow, start = null, signal }) {
   const into = join(objects, 'pack')
   const ready = []
@@ -42,19 +54,14 @@ export async function keepFiles(from, { objects, shallow, start = null, signal }
       ready.push([part, join(into, name)])
       await write(file, createReadStream(join(from, name), { signal }))
     }
-    if (start) {
-      const lock = `${shallow}.lock`
-      const file = await locked(lock, signal)
-      ready.push([lock, shallow])
-      await write(file, [...new Set([...await linesOf(shallow), start])].map(line => `${line}\n`).join(''))
-    }
     signal?.throwIfAborted()
     while (ready.length) {
       const [part, to] = ready[0]
       await rename(part, to)
-      if (to !== shallow) moved.unshift(to)
+      moved.unshift(to)
       ready.shift()
     }
+    if (start) await addLine(shallow, start, signal)
   } catch (error) {
     for (const file of [...moved, ...ready.map(([part]) => part)]) await rm(file, { force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {})
     throw error

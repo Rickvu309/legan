@@ -20,6 +20,7 @@ const tooLarge = (what, limits) => new ProxyFailure('tree_too_large', `The code 
 const holdsKey = what => new ProxyFailure('change_holds_key', `${what} holds a key that is saved on the computer with the code, so the code stayed there.`)
 const damaged = cause => new ProxyFailure('proxy_cut', 'The code of the earlier build arrived damaged, or isn’t the code Legan asked for, so nothing was kept.', { cause })
 const notHere = said => new ProxyFailure('base_missing', said ? `The commit that the earlier build starts from isn’t on this computer, and Git couldn’t get it: ${said}` : 'The earlier build starts from a commit that isn’t on the default branch here, so its code can’t be used.')
+const notWhole = () => new ProxyFailure('base_missing', 'The commit that the earlier build starts from is only partly on this computer, so its code can’t be used.')
 const notBuilt = () => new ProxyFailure('commit_missing', 'The commit of this build doesn’t start from one commit of the default branch, so it can’t be sent.')
 
 const holding = ({ signal, gitMs = GIT_MS }) => ({ env: { ...gitEnv(), GIT_NO_REPLACE_OBJECTS: '1' }, signal, timeout: gitMs, killSignal: 'SIGKILL' })
@@ -121,6 +122,11 @@ export async function packCommit(cwd, commit, { limits = LIMITS, secrets = [], .
   return { base, raw, chunks: chunks() }
 }
 
+const isWhole = (at, commit, tip, held) => run([...at, 'rev-list', '--objects', '--quiet', commit, `^${tip}`], held).then(() => true, error => {
+  if (typeof error.cause?.code !== 'number') throw error
+  return false
+})
+
 async function settingsOf(repo, ask) {
   const { ok, stdout, stderr } = await ask(['config', '--list', '-z'])
   if (!ok) throw new Error(gitSaid(stderr))
@@ -151,12 +157,12 @@ export async function receiveCommit(repo, commit, base, { temp, tip, limits = LI
   async function findBase() {
     const isHere = async env => (await ask(['cat-file', '-e', `${base}^{commit}`], { env })).ok
     const lines = await linesOf(place.shallow)
-    if (await isHere()) {
-      if (lines.length || (await ask(['merge-base', '--is-ancestor', base, tip])).ok) return
+    if (!lines.length) {
+      if (await isHere() && (await ask(['merge-base', '--is-ancestor', base, tip])).ok) return
       held.signal?.throwIfAborted()
       throw notHere()
     }
-    if (!lines.length) throw notHere()
+    if (await isWhole(at, base, tip, held)) return
     const env = { ...await settingsOf(repo, ask), GIT_DIR: store }
     const { ok, stderr } = await ask(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--depth=1', repo.remote, base], { env })
     held.signal?.throwIfAborted()
@@ -197,6 +203,7 @@ export async function receiveCommit(repo, commit, base, { temp, tip, limits = LI
       await done
       let list = await listOf(at, commit, await changesOf(at, base, commit, limits, held), held)
       if (place.start) list += await listOf(at, base, await entriesOf(at, tip, base, held), held)
+      if (!await isWhole(at, commit, tip, held)) throw notWhole()
       const keep = join(dir, 'keep')
       await mkdir(keep)
       await run([...at, 'pack-objects', '-q', join(keep, 'pack')], { ...held, input: list })
