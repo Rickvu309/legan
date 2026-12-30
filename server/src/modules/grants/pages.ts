@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { parseId } from '../../platform/index.ts'
+import { shownAs } from './appPlace.ts'
 import { isOpen } from './check.ts'
 import { choiceFields, placesOf, seenOf } from './choice.ts'
 import type { Lane } from './parts.ts'
@@ -8,11 +8,7 @@ import type { Grant } from './store.ts'
 
 const changeBody = choiceFields.extend({ seen: z.string().min(1).max(100) })
 
-function connectionId(text: string): Grant['id'] {
-  const id = parseId('grant', text)
-  if (!id) throw refusal('connection_gone')
-  return id
-}
+const connectionId = (text: string): Grant['id'] => text as Grant['id']
 
 export const pages: Lane = (app, { platform: { config }, identity, records, people, address }) => {
   const addressFor = (workspace: Grant['workspace']) => (isOpen(config.mcp, workspace) ? address : null)
@@ -28,8 +24,8 @@ export const pages: Lane = (app, { platform: { config }, identity, records, peop
     const reader = await openReader(c)
     const [all, places] = await Promise.all([people.list(reader), placesOf(records, reader)])
     const connections = all.flatMap(one => {
-      const { id, agent, level, projects, repositories, connectedAt, usedAt, endedAt } = one
-      return endedAt ? [] : [{ id, agent, level, projects, repositories, connectedAt, usedAt, seen: seenOf(one) }]
+      const { id, agent, redirectUri, level, projects, repositories, connectedAt, usedAt, endedAt } = one
+      return endedAt ? [] : [{ id, agent, ...shownAs({ agent, redirectUri }), level, projects, repositories, connectedAt, usedAt, seen: seenOf(one) }]
     })
     return c.json({ connections, ...places })
   })
