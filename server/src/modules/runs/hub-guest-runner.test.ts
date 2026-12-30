@@ -132,7 +132,7 @@ if (action === 'whois') console.log(JSON.stringify({ Node: { StableID: 'device-'
 else console.log(action === 'get' ? 'false' : ${JSON.stringify(JSON.stringify(status))})`)
     const env = { PATH: process.env['PATH'] ?? '', HOME: own, LEGAN_HOME: join(own, 'home'), LEGAN_CLAUDE: program('claude', CLAUDE), LEGAN_CODEX: join(own, 'none'), LEGAN_GROK: join(own, 'no-grok'), LEGAN_TAILSCALE: tailscale }
     const legan = (args: string[]) => {
-      const child = spawn(process.execPath, [CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(process.execPath, ['--import=' + join(process.cwd(), '../ci/calendar-clock.mjs'), CLI, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
       let said = ''
       for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { said += String(chunk); output += String(chunk) })
       children.add(child)

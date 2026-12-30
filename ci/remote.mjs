@@ -120,6 +120,7 @@ async function bench({ rounds, issues }, out) {
 }
 
 export async function perform({ task, options }, out, runLane = exec) {
+  if (task === 'static') return exec(process.execPath, ['--import=../ci/calendar-clock.mjs', '--test', '--test-timeout=60000', 'src/**/*.test.ts', 'scripts/**/*.test.mjs'], { cwd: join(root, 'app') })
   const lane = laneArgs({ task, options })
   if (lane) {
     const check = task === 'server' && options.shard?.startsWith('1/') ? await runLane(process.execPath, ['ci/run.mjs', 'server:static']) : 0

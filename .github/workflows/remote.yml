@@ -39,6 +39,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  TZ: Asia/Ho_Chi_Minh
   PLAYWRIGHT: 1.65.0
 
 jobs:

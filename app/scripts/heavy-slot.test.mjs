@@ -263,7 +263,7 @@ registerStack('fake stack')
 stopWhenIdle(${JSON.stringify(touched)}, limit => { console.log('idle after ' + limit); process.exit(0) })
 console.log('registered')
 setInterval(() => {}, 1000)`
-  const child = spawn(process.execPath, ['--input-type=module', '-e', stack], { env: envFor(dir, { LEGAN_STACK_IDLE_MINUTES: '0.02' }), stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, ['--import=' + join(process.cwd(), '../ci/calendar-clock.mjs'), '--input-type=module', '-e', stack], { env: envFor(dir, { LEGAN_STACK_IDLE_MINUTES: '0.02' }), stdio: ['ignore', 'pipe', 'pipe'] })
   const keepTouching = setInterval(() => utimesSync(touched, new Date(), new Date()), 200)
   t.after(() => { clearInterval(keepTouching); child.kill('SIGKILL') })
   let out = ''
