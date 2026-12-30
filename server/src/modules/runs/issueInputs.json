@@ -1,0 +1,367 @@
+[
+  {
+    "name": "the documents of the issue, of its project, and the ones the project lists",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": [
+        {"id": "theirs", "issue": "ADV-2"},
+        {"id": "plan", "project": "launch"},
+        {"id": "guide"},
+        {"id": "outline", "issue": "ADV-1", "project": "launch"},
+        {"id": "loose", "issue": "ADV-1"},
+        {"id": "far", "issue": "ADV-1", "project": "other"},
+        {"id": "elsewhere", "project": "other"}
+      ]
+    },
+    "sources": ["plan", "guide", "outline", "loose", "far"],
+    "files": [],
+    "scoped": [
+      {"projects": ["launch"], "sources": ["plan", "outline"], "leftOut": 3},
+      {"projects": ["launch", "other"], "sources": ["plan", "outline", "far"], "leftOut": 2},
+      {"projects": ["other"], "outside": true},
+      {"projects": [], "outside": true}
+    ]
+  },
+  {
+    "name": "an issue without a project",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "files": [{"fileId": "a"}]}],
+      "documents": [
+        {"id": "theirs", "issue": "ADV-2"},
+        {"id": "plan", "project": "launch"},
+        {"id": "guide"},
+        {"id": "outline", "issue": "ADV-1", "project": "launch"},
+        {"id": "loose", "issue": "ADV-1"},
+        {"id": "far", "issue": "ADV-1", "project": "other"},
+        {"id": "elsewhere", "project": "other"}
+      ]
+    },
+    "sources": ["outline", "loose", "far"],
+    "files": ["a"],
+    "scoped": [
+      {"projects": ["launch"], "outside": true}
+    ]
+  },
+  {
+    "name": "a project that is gone",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "gone"}],
+      "documents": [
+        {"id": "theirs", "issue": "ADV-2"},
+        {"id": "plan", "project": "launch"},
+        {"id": "guide"},
+        {"id": "outline", "issue": "ADV-1", "project": "launch"},
+        {"id": "loose", "issue": "ADV-1"},
+        {"id": "far", "issue": "ADV-1", "project": "other"},
+        {"id": "elsewhere", "project": "other"},
+        {"id": "kept", "project": "gone"}
+      ]
+    },
+    "sources": ["outline", "loose", "far"],
+    "files": []
+  },
+  {
+    "name": "an issue with nothing",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": []
+    },
+    "sources": [],
+    "files": []
+  },
+  {
+    "name": "documents closed to the person are left out and not counted",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": [
+        {"id": "mine", "issue": "ADV-1", "owner": "me", "visibility": "Only you", "draft": true},
+        {"id": "private", "issue": "ADV-1", "owner": "ann", "visibility": "Only you"},
+        {"id": "draft", "project": "launch", "owner": "ann", "draft": true},
+        {"id": "shared", "project": "launch", "owner": "ann", "visibility": "Only you", "access": [{"person": "me", "role": "Can view"}]},
+        {"id": "listed", "project": "launch", "owner": "ann", "visibility": "Restricted", "access": [{"person": "bo", "role": "Can edit"}]},
+        {"id": "everyone", "project": "launch", "owner": "ann", "visibility": "Workspace", "access": [{"person": "bo", "role": "Can edit"}]},
+        {"id": "team", "issue": "ADV-1", "team": "joined"},
+        {"id": "closed", "issue": "ADV-1", "team": "invite"},
+        {"id": "archived", "issue": "ADV-1", "team": "old"},
+        {"id": "unknown", "issue": "ADV-1", "team": "nowhere"},
+        {"id": "through", "issue": "ADV-1", "team": "open", "project": "secret"}
+      ]
+    },
+    "sources": ["mine", "shared", "everyone", "team"],
+    "files": [],
+    "scoped": [
+      {"projects": ["launch"], "sources": ["shared", "everyone"], "leftOut": 2}
+    ]
+  },
+  {
+    "name": "a guest gives no documents",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Guest"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch", "files": [{"fileId": "a"}]}],
+      "documents": [
+        {"id": "theirs", "issue": "ADV-2"},
+        {"id": "plan", "project": "launch"},
+        {"id": "guide"},
+        {"id": "outline", "issue": "ADV-1", "project": "launch"},
+        {"id": "loose", "issue": "ADV-1"},
+        {"id": "far", "issue": "ADV-1", "project": "other"},
+        {"id": "elsewhere", "project": "other"}
+      ]
+    },
+    "sources": [],
+    "files": ["a"]
+  },
+  {
+    "name": "a person alone in the workspace opens every document, and a closed team stays closed",
+    "state": {
+      "session": {"me": "me", "alone": true},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": [
+        {"id": "private", "issue": "ADV-1", "owner": "ann", "visibility": "Only you"},
+        {"id": "closed", "issue": "ADV-1", "team": "invite"}
+      ]
+    },
+    "sources": ["private"],
+    "files": []
+  },
+  {
+    "name": "fifty documents keep their order",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": [
+        {"id": "p00", "project": "launch", "updatedAt": "2026-01-01T00:00:00.000Z"},
+        {"id": "p01", "project": "launch", "updatedAt": "2026-01-02T00:00:00.000Z"},
+        {"id": "p02", "project": "launch", "updatedAt": "2026-01-03T00:00:00.000Z"},
+        {"id": "p03", "project": "launch", "updatedAt": "2026-01-04T00:00:00.000Z"},
+        {"id": "p04", "project": "launch", "updatedAt": "2026-01-05T00:00:00.000Z"},
+        {"id": "p05", "project": "launch", "updatedAt": "2026-01-06T00:00:00.000Z"},
+        {"id": "p06", "project": "launch", "updatedAt": "2026-01-07T00:00:00.000Z"},
+        {"id": "p07", "project": "launch", "updatedAt": "2026-01-08T00:00:00.000Z"},
+        {"id": "p08", "project": "launch", "updatedAt": "2026-01-09T00:00:00.000Z"},
+        {"id": "p09", "project": "launch", "updatedAt": "2026-01-10T00:00:00.000Z"},
+        {"id": "p10", "project": "launch", "updatedAt": "2026-01-11T00:00:00.000Z"},
+        {"id": "p11", "project": "launch", "updatedAt": "2026-01-12T00:00:00.000Z"},
+        {"id": "p12", "project": "launch", "updatedAt": "2026-01-13T00:00:00.000Z"},
+        {"id": "p13", "project": "launch", "updatedAt": "2026-01-14T00:00:00.000Z"},
+        {"id": "p14", "project": "launch", "updatedAt": "2026-01-15T00:00:00.000Z"},
+        {"id": "p15", "project": "launch", "updatedAt": "2026-01-16T00:00:00.000Z"},
+        {"id": "p16", "project": "launch", "updatedAt": "2026-01-17T00:00:00.000Z"},
+        {"id": "p17", "project": "launch", "updatedAt": "2026-01-18T00:00:00.000Z"},
+        {"id": "p18", "project": "launch", "updatedAt": "2026-01-19T00:00:00.000Z"},
+        {"id": "p19", "project": "launch", "updatedAt": "2026-01-20T00:00:00.000Z"},
+        {"id": "p20", "project": "launch", "updatedAt": "2026-01-21T00:00:00.000Z"},
+        {"id": "p21", "project": "launch", "updatedAt": "2026-01-22T00:00:00.000Z"},
+        {"id": "p22", "project": "launch", "updatedAt": "2026-01-23T00:00:00.000Z"},
+        {"id": "p23", "project": "launch", "updatedAt": "2026-01-24T00:00:00.000Z"},
+        {"id": "p24", "project": "launch", "updatedAt": "2026-01-25T00:00:00.000Z"},
+        {"id": "p25", "project": "launch", "updatedAt": "2026-01-26T00:00:00.000Z"},
+        {"id": "p26", "project": "launch", "updatedAt": "2026-01-27T00:00:00.000Z"},
+        {"id": "p27", "project": "launch", "updatedAt": "2026-01-28T00:00:00.000Z"},
+        {"id": "p28", "project": "launch", "updatedAt": "2026-02-01T00:00:00.000Z"},
+        {"id": "p29", "project": "launch", "updatedAt": "2026-02-02T00:00:00.000Z"},
+        {"id": "p30", "project": "launch", "updatedAt": "2026-02-03T00:00:00.000Z"},
+        {"id": "p31", "project": "launch", "updatedAt": "2026-02-04T00:00:00.000Z"},
+        {"id": "p32", "project": "launch", "updatedAt": "2026-02-05T00:00:00.000Z"},
+        {"id": "p33", "project": "launch", "updatedAt": "2026-02-06T00:00:00.000Z"},
+        {"id": "p34", "project": "launch", "updatedAt": "2026-02-07T00:00:00.000Z"},
+        {"id": "p35", "project": "launch", "updatedAt": "2026-02-08T00:00:00.000Z"},
+        {"id": "p36", "project": "launch", "updatedAt": "2026-02-09T00:00:00.000Z"},
+        {"id": "p37", "project": "launch", "updatedAt": "2026-02-10T00:00:00.000Z"},
+        {"id": "p38", "project": "launch", "updatedAt": "2026-02-11T00:00:00.000Z"},
+        {"id": "p39", "project": "launch", "updatedAt": "2026-02-12T00:00:00.000Z"},
+        {"id": "p40", "project": "launch", "updatedAt": "2026-02-13T00:00:00.000Z"},
+        {"id": "p41", "project": "launch", "updatedAt": "2026-02-14T00:00:00.000Z"},
+        {"id": "p42", "project": "launch", "updatedAt": "2026-02-15T00:00:00.000Z"},
+        {"id": "p43", "project": "launch", "updatedAt": "2026-02-16T00:00:00.000Z"},
+        {"id": "p44", "project": "launch", "updatedAt": "2026-02-17T00:00:00.000Z"},
+        {"id": "p45", "project": "launch", "updatedAt": "2026-02-18T00:00:00.000Z"},
+        {"id": "p46", "project": "launch", "updatedAt": "2026-02-19T00:00:00.000Z"},
+        {"id": "p47", "project": "launch", "updatedAt": "2026-02-20T00:00:00.000Z"},
+        {"id": "p48", "project": "launch", "updatedAt": "2026-02-21T00:00:00.000Z"},
+        {"id": "p49", "project": "launch", "updatedAt": "2026-02-22T00:00:00.000Z"}
+      ]
+    },
+    "sources": ["p00", "p01", "p02", "p03", "p04", "p05", "p06", "p07", "p08", "p09", "p10", "p11", "p12", "p13", "p14", "p15", "p16", "p17", "p18", "p19", "p20", "p21", "p22", "p23", "p24", "p25", "p26", "p27", "p28", "p29", "p30", "p31", "p32", "p33", "p34", "p35", "p36", "p37", "p38", "p39", "p40", "p41", "p42", "p43", "p44", "p45", "p46", "p47", "p48", "p49"],
+    "files": []
+  },
+  {
+    "name": "more than fifty: the issue’s first, then the latest change",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": [
+        {"id": "p00", "project": "launch", "updatedAt": "2026-01-01T00:00:00.000Z"},
+        {"id": "p01", "project": "launch", "updatedAt": "2026-01-02T00:00:00.000Z"},
+        {"id": "p02", "project": "launch", "updatedAt": "2026-01-03T00:00:00.000Z"},
+        {"id": "p03", "project": "launch", "updatedAt": "2026-01-04T00:00:00.000Z"},
+        {"id": "p04", "project": "launch", "updatedAt": "2026-01-05T00:00:00.000Z"},
+        {"id": "p05", "project": "launch", "updatedAt": "2026-01-06T00:00:00.000Z"},
+        {"id": "p06", "project": "launch", "updatedAt": "2026-01-07T00:00:00.000Z"},
+        {"id": "p07", "project": "launch", "updatedAt": "2026-01-08T00:00:00.000Z"},
+        {"id": "p08", "project": "launch", "updatedAt": "2026-01-09T00:00:00.000Z"},
+        {"id": "p09", "project": "launch", "updatedAt": "2026-01-10T00:00:00.000Z"},
+        {"id": "p10", "project": "launch", "updatedAt": "2026-01-11T00:00:00.000Z"},
+        {"id": "p11", "project": "launch", "updatedAt": "2026-01-12T00:00:00.000Z"},
+        {"id": "p12", "project": "launch", "updatedAt": "2026-01-13T00:00:00.000Z"},
+        {"id": "p13", "project": "launch", "updatedAt": "2026-01-14T00:00:00.000Z"},
+        {"id": "p14", "project": "launch", "updatedAt": "2026-01-15T00:00:00.000Z"},
+        {"id": "p15", "project": "launch", "updatedAt": "2026-01-16T00:00:00.000Z"},
+        {"id": "p16", "project": "launch", "updatedAt": "2026-01-17T00:00:00.000Z"},
+        {"id": "p17", "project": "launch", "updatedAt": "2026-01-18T00:00:00.000Z"},
+        {"id": "p18", "project": "launch", "updatedAt": "2026-01-19T00:00:00.000Z"},
+        {"id": "p19", "project": "launch", "updatedAt": "2026-01-20T00:00:00.000Z"},
+        {"id": "p20", "project": "launch", "updatedAt": "2026-01-21T00:00:00.000Z"},
+        {"id": "p21", "project": "launch", "updatedAt": "2026-01-22T00:00:00.000Z"},
+        {"id": "p22", "project": "launch", "updatedAt": "2026-01-23T00:00:00.000Z"},
+        {"id": "p23", "project": "launch", "updatedAt": "2026-01-24T00:00:00.000Z"},
+        {"id": "p24", "project": "launch", "updatedAt": "2026-01-25T00:00:00.000Z"},
+        {"id": "p25", "project": "launch", "updatedAt": "2026-01-26T00:00:00.000Z"},
+        {"id": "p26", "project": "launch", "updatedAt": "2026-01-27T00:00:00.000Z"},
+        {"id": "p27", "project": "launch", "updatedAt": "2026-01-28T00:00:00.000Z"},
+        {"id": "p28", "project": "launch", "updatedAt": "2026-02-01T00:00:00.000Z"},
+        {"id": "p29", "project": "launch", "updatedAt": "2026-02-02T00:00:00.000Z"},
+        {"id": "p30", "project": "launch", "updatedAt": "2026-02-03T00:00:00.000Z"},
+        {"id": "p31", "project": "launch", "updatedAt": "2026-02-04T00:00:00.000Z"},
+        {"id": "p32", "project": "launch", "updatedAt": "2026-02-05T00:00:00.000Z"},
+        {"id": "p33", "project": "launch", "updatedAt": "2026-02-06T00:00:00.000Z"},
+        {"id": "p34", "project": "launch", "updatedAt": "2026-02-07T00:00:00.000Z"},
+        {"id": "p35", "project": "launch", "updatedAt": "2026-02-08T00:00:00.000Z"},
+        {"id": "p36", "project": "launch", "updatedAt": "2026-02-09T00:00:00.000Z"},
+        {"id": "p37", "project": "launch", "updatedAt": "2026-02-10T00:00:00.000Z"},
+        {"id": "p38", "project": "launch", "updatedAt": "2026-02-11T00:00:00.000Z"},
+        {"id": "p39", "project": "launch", "updatedAt": "2026-02-12T00:00:00.000Z"},
+        {"id": "p40", "project": "launch", "updatedAt": "2026-02-13T00:00:00.000Z"},
+        {"id": "p41", "project": "launch", "updatedAt": "2026-02-14T00:00:00.000Z"},
+        {"id": "p42", "project": "launch", "updatedAt": "2026-02-15T00:00:00.000Z"},
+        {"id": "p43", "project": "launch", "updatedAt": "2026-02-16T00:00:00.000Z"},
+        {"id": "p44", "project": "launch", "updatedAt": "2026-02-17T00:00:00.000Z"},
+        {"id": "p45", "project": "launch", "updatedAt": "2026-02-18T00:00:00.000Z"},
+        {"id": "p46", "project": "launch", "updatedAt": "2026-02-19T00:00:00.000Z"},
+        {"id": "p47", "project": "launch", "updatedAt": "2026-02-20T00:00:00.000Z"},
+        {"id": "p48", "project": "launch", "updatedAt": "2026-02-21T00:00:00.000Z"},
+        {"id": "p49", "project": "launch", "updatedAt": "2026-02-22T00:00:00.000Z"},
+        {"id": "old", "issue": "ADV-1", "updatedAt": "2020-01-01T00:00:00.000Z"},
+        {"id": "undated", "issue": "ADV-1"},
+        {"id": "typed", "project": "launch", "touched": 1893456000000},
+        {"id": "away", "issue": "ADV-1", "project": "other", "updatedAt": "2019-01-01T00:00:00.000Z"}
+      ]
+    },
+    "sources": ["old", "away", "undated", "typed", "p49", "p48", "p47", "p46", "p45", "p44", "p43", "p42", "p41", "p40", "p39", "p38", "p37", "p36", "p35", "p34", "p33", "p32", "p31", "p30", "p29", "p28", "p27", "p26", "p25", "p24", "p23", "p22", "p21", "p20", "p19", "p18", "p17", "p16", "p15", "p14", "p13", "p12", "p11", "p10", "p09", "p08", "p07", "p06", "p05", "p04"],
+    "files": [],
+    "scoped": [
+      {"projects": ["launch"], "sources": ["typed", "p49", "p48", "p47", "p46", "p45", "p44", "p43", "p42", "p41", "p40", "p39", "p38", "p37", "p36", "p35", "p34", "p33", "p32", "p31", "p30", "p29", "p28", "p27", "p26", "p25", "p24", "p23", "p22", "p21", "p20", "p19", "p18", "p17", "p16", "p15", "p14", "p13", "p12", "p11", "p10", "p09", "p08", "p07", "p06", "p05", "p04", "p03", "p02", "p01"], "leftOut": 3}
+    ]
+  },
+  {
+    "name": "documents with the same date keep their order",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch"}],
+      "documents": [
+        {"id": "s00", "project": "launch"},
+        {"id": "s01", "project": "launch"},
+        {"id": "s02", "project": "launch"},
+        {"id": "s03", "project": "launch"},
+        {"id": "s04", "project": "launch"},
+        {"id": "s05", "project": "launch"},
+        {"id": "s06", "project": "launch"},
+        {"id": "s07", "project": "launch"},
+        {"id": "s08", "project": "launch"},
+        {"id": "s09", "project": "launch"},
+        {"id": "s10", "project": "launch"},
+        {"id": "s11", "project": "launch"},
+        {"id": "s12", "project": "launch"},
+        {"id": "s13", "project": "launch"},
+        {"id": "s14", "project": "launch"},
+        {"id": "s15", "project": "launch"},
+        {"id": "s16", "project": "launch"},
+        {"id": "s17", "project": "launch"},
+        {"id": "s18", "project": "launch"},
+        {"id": "s19", "project": "launch"},
+        {"id": "s20", "project": "launch"},
+        {"id": "s21", "project": "launch"},
+        {"id": "s22", "project": "launch"},
+        {"id": "s23", "project": "launch"},
+        {"id": "s24", "project": "launch"},
+        {"id": "s25", "project": "launch"},
+        {"id": "s26", "project": "launch"},
+        {"id": "s27", "project": "launch"},
+        {"id": "s28", "project": "launch"},
+        {"id": "s29", "project": "launch"},
+        {"id": "s30", "project": "launch"},
+        {"id": "s31", "project": "launch"},
+        {"id": "s32", "project": "launch"},
+        {"id": "s33", "project": "launch"},
+        {"id": "s34", "project": "launch"},
+        {"id": "s35", "project": "launch"},
+        {"id": "s36", "project": "launch"},
+        {"id": "s37", "project": "launch"},
+        {"id": "s38", "project": "launch"},
+        {"id": "s39", "project": "launch"},
+        {"id": "s40", "project": "launch"},
+        {"id": "s41", "project": "launch"},
+        {"id": "s42", "project": "launch"},
+        {"id": "s43", "project": "launch"},
+        {"id": "s44", "project": "launch"},
+        {"id": "s45", "project": "launch"},
+        {"id": "s46", "project": "launch"},
+        {"id": "s47", "project": "launch"},
+        {"id": "s48", "project": "launch"},
+        {"id": "s49", "project": "launch"},
+        {"id": "s50", "project": "launch"},
+        {"id": "s51", "project": "launch"}
+      ]
+    },
+    "sources": ["s00", "s01", "s02", "s03", "s04", "s05", "s06", "s07", "s08", "s09", "s10", "s11", "s12", "s13", "s14", "s15", "s16", "s17", "s18", "s19", "s20", "s21", "s22", "s23", "s24", "s25", "s26", "s27", "s28", "s29", "s30", "s31", "s32", "s33", "s34", "s35", "s36", "s37", "s38", "s39", "s40", "s41", "s42", "s43", "s44", "s45", "s46", "s47", "s48", "s49"],
+    "files": []
+  },
+  {
+    "name": "the fifty files attached last, the newest at the end",
+    "state": {
+      "session": {"me": "me", "alone": false},
+      "people": [{"id": "me", "role": "Member"}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
+      "issues": [{"id": "ADV-1", "project": "launch", "files": [{"fileId": "f00"}, {"fileId": "f01"}, {"fileId": "f02"}, {"fileId": "f03"}, {"fileId": "f04"}, {"fileId": "f05"}, {"fileId": "f06"}, {"fileId": "f07"}, {"fileId": "f08"}, {"fileId": "f09"}, {"fileId": "f10"}, {"fileId": "f11"}, {"fileId": "f12"}, {"fileId": "f13"}, {"fileId": "f14"}, {"fileId": "f15"}, {"fileId": "f16"}, {"fileId": "f17"}, {"fileId": "f18"}, {"fileId": "f19"}, {"fileId": "f20"}, {"fileId": "f21"}, {"fileId": "f22"}, {"fileId": "f23"}, {"fileId": "f24"}, {"fileId": "f25"}, {"fileId": "f26"}, {"fileId": "f27"}, {"fileId": "f28"}, {"fileId": "f29"}, {"fileId": "f30"}, {"fileId": "f31"}, {"fileId": "f32"}, {"fileId": "f33"}, {"fileId": "f34"}, {"fileId": "f35"}, {"fileId": "f36"}, {"fileId": "f37"}, {"fileId": "f38"}, {"fileId": "f39"}, {"fileId": "f40"}, {"fileId": "f41"}, {"fileId": "f42"}, {"fileId": "f43"}, {"fileId": "f44"}, {"fileId": "f45"}, {"fileId": "f46"}, {"fileId": "f47"}, {"fileId": "f48"}, {"fileId": "f49"}, {"fileId": "f50"}, {"fileId": "f51"}, {"fileId": "f52"}]}],
+      "documents": []
+    },
+    "sources": [],
+    "files": ["f03", "f04", "f05", "f06", "f07", "f08", "f09", "f10", "f11", "f12", "f13", "f14", "f15", "f16", "f17", "f18", "f19", "f20", "f21", "f22", "f23", "f24", "f25", "f26", "f27", "f28", "f29", "f30", "f31", "f32", "f33", "f34", "f35", "f36", "f37", "f38", "f39", "f40", "f41", "f42", "f43", "f44", "f45", "f46", "f47", "f48", "f49", "f50", "f51", "f52"]
+  }
+]

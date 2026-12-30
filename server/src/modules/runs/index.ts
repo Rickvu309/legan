@@ -13,6 +13,7 @@ import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
 import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
+import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
 import { closedChoice } from './closedChoice.ts'
@@ -98,6 +99,7 @@ export type RerunInput = { knows?: Knows; startedBy?: AccountId; requestId?: str
 
 export type RunsHandle = {
   start(accountId: AccountId, input: StartInput, options?: { tx?: Tx; replyToRun?: string; still?: Still }): Promise<RunView>
+  issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
@@ -592,6 +594,12 @@ export const runs: Module<RunsHandle> = {
         if (!serverSession.test(sessionId) || await session(accountId, sessionId)) return
         const arrived = await platform.db.query('select 1 from runs_runs where account_id = $1 and session_id = $2 and request_id = $3', [accountId, sessionId, id])
         if (!arrived.rowCount) throw new HttpError(400, 'invalid_request', 'Invalid input')
+      },
+      async issueInputs(accountId, issueId, options = {}) {
+        const chosen = issueInputs(await readIssueInputs(records, accountId, issueId, options.person ?? accountId), issueId, options.projects)
+        if (!chosen) return null
+        const { inputs } = await attached(accountId, chosen.files.flatMap(file => parseId('file', file.fileId) ?? []).map(id => ({ fileId: id })))
+        return { sources: chosen.sources, inputs, leftOut: chosen.leftOut }
       },
       answer,
       rerun,
