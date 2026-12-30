@@ -1,0 +1,2 @@
+.byline-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--muted); }
+.byline-agent { display: inline-block; min-width: 0; max-width: 9em; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
