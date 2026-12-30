@@ -11,6 +11,7 @@ import { shownLog } from '../review/log.ts'
 import { useTarget } from '../target/useTarget.ts'
 import { slots } from '../work-orders/slots.ts'
 import { Answer, UnsentAnswer } from './Answer.tsx'
+import { builtOnLine } from './builtOn.ts'
 import { Evidence } from './Evidence.tsx'
 import { failureOf, reasonOf, stoppedLine, type Failure } from './failures.ts'
 import { changedSince } from './changed.ts'
@@ -42,6 +43,7 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
   const run = runs.at(-1)
   const stopped = stoppedLine(attempt, { began: !runs.length || runs.some(one => one.claimedAt), byYou: !run?.interrupted })
   const feedback = attempt.feedback.at(-1)
+  const finished = state === 'done' || !!attempt.evidence
   const { ReviewSlot } = slots
   return (
     <ActivityItem className="fac-at-item" label={`Attempt ${n}`} icon={<StageMark stage={stage} latestAttempt={state} />} actorName={`Attempt ${n}`} action={<span role="status">{holdOf(attempt, run) ? HELD : words}</span>} actions={end}>
@@ -54,7 +56,8 @@ export function AttemptCard({ order, attempts, attempt, latest = false, seek = f
         <Run attempt={attempt} run={run} session={session} SessionBody={SessionBody} />
         {state === 'waiting_input' && (!run || run.state === 'waiting_input') && <Answer key={run?.id ?? attempt.run} attempt={attempt} run={run?.id ?? attempt.run} question={SessionBody && session ? null : questionOf(stored, runs)} />}
         {latest && <UnsentAnswer attempt={attempt} />}
-        {(state === 'done' || attempt.evidence) && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
+        {!finished && attempt.builtOn?.why && <p className="fac-at-quiet">{builtOnLine(attempt)}</p>}
+        {finished && <Evidence attempt={attempt} orderKey={order.key} accepted={review?.decision === 'accepted'} />}
         {review && ReviewSlot && <ReviewSlot order={order} attempts={attempts} attempt={attempt} />}
       </div>
     </ActivityItem>

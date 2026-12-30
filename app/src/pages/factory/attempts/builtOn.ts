@@ -1,0 +1,36 @@
+import type { WorkAttempt } from '../../../../../shared/index.ts'
+
+type Names = { from: string; here: string }
+
+const WHY: Record<string, (names: Names) => string> = {
+  machine_offline: n => `${n.from} was offline`,
+  machine_paused: n => `${n.from} was paused in Legan`,
+  machine_revoked: n => `${n.from} was removed from Legan`,
+  runner_outdated: n => `Legan on ${n.from} or ${n.here} is too old to pass on code`,
+  runner_outdated_here: n => `Legan on ${n.here} is too old to get code from another computer`,
+  commit_missing: n => `${n.from} no longer has that code`,
+  proxy_off: n => `the proxy was off on ${n.from}`,
+  proxy_unreachable: n => `${n.here} couldn’t reach ${n.from} over Tailscale`,
+  proxy_version: n => `${n.from} and ${n.here} have different versions of Legan`,
+  proxy_busy: n => `${n.from} was busy sending other code`,
+  proxy_cut: n => `the code didn’t arrive whole from ${n.from}`,
+  timed_out: n => `getting the code from ${n.from} took too long`,
+  tree_too_large: () => 'the code was too large to send',
+  change_holds_key: n => `the code holds a key that is saved on ${n.from}`,
+  patch_refused: () => 'the code holds another Git repository',
+  base_missing: n => `${n.here} couldn’t get the commit that the code starts from`,
+  disk_full: n => `the disk of ${n.here} was full`,
+  shallow_locked: n => `the file .git/shallow.lock blocks the repository on ${n.here}`,
+  grant_refused: n => `Legan gave no permission to get the code from ${n.from}`,
+}
+
+export function builtOnLine({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): string | null {
+  if (!builtOn || builtOn.coming) return null
+  const { attempt, how, why, computer } = builtOn
+  if (how === 'commit') return `Built on what attempt ${attempt} changed.`
+  const start = `Started again from the default branch, with attempt ${attempt}’s report`
+  if (!why) return `${start}.`
+  const reason = Object.hasOwn(WHY, why) ? WHY[why] : undefined
+  const names = { from: computer ?? 'the other computer', here: target.machineName }
+  return `${start}, because ${reason ? reason(names) : `${names.here} couldn’t get the code from ${names.from}`}.`
+}
