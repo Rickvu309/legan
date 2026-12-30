@@ -16,12 +16,12 @@ const { folder, first } = repository(dir)
 const repo = { key: 'git.example.com/acme/app', path: folder }
 const CODE = { attempt: 1, commit: 'a'.repeat(40), branch: 'legan/wo-1-attempt-1-abcdef', computer: 'Laptop', other: true, prompt: 'the code is here' }
 
-async function start({ getCode = async () => {}, askCode = async () => ({ grant: 'g' }), code = CODE, signal = new AbortController().signal } = {}) {
+async function start({ againMs = 0, showMs, getCode = async () => {}, askCode = async () => ({ grant: 'g' }), code = CODE, signal = new AbortController().signal } = {}) {
   const events = []
   const lines = []
   const got = []
   const context = { signal, log: line => lines.push(line), emit: event => events.push(event), secrets: ['QZQZQZQZQZQZ'], askCode, getCode: async options => { got.push(options); return getCode(options) } }
-  const from = await findCode(code, { repo, dir, tip: async () => first, context, step, keep: finish => finish(), againMs: 0 })
+  const from = await findCode(code, { repo, dir, tip: async () => first, context, step, keep: finish => finish(), againMs, showMs })
   return { from, events, lines, got, said: events.filter(({ type }) => type === 'code') }
 }
 
@@ -47,7 +47,7 @@ test('a failure without a reason, or with one that is no word, is unknown and st
 })
 
 test('a permission that Legan refuses or can’t give is a reason like the others', async () => {
-  for (const [error, why] of [[new Refused(403, 'proxy_off', 'Off.'), 'proxy_off'], [new Refused(404, undefined, 'No.'), 'grant_refused'], [new Unreachable('No answer.'), 'grant_refused']]) {
+  for (const [error, why] of [[new Refused(403, 'proxy_off', 'Off.'), 'proxy_off'], [new Refused(404, undefined, 'No.'), 'grant_refused'], [new Unreachable('No answer.'), 'legan_unreachable'], [Object.assign(new ProxyFailure('grant_refused', 'No answer.'), { unheard: true }), 'legan_unreachable']]) {
     const { from, said, got } = await start({ askCode: async () => { throw error } })
     assert.deepEqual([from, said, got.length], [null, [{ type: 'code', how: 'summary', why }], 0])
   }
@@ -61,6 +61,22 @@ test('a busy computer is asked once more with a new permission, and not a third 
     assert.deepEqual(got.map(({ code }) => code.grant), ['g1', 'g2'])
     assert.deepEqual([from, said[0].how, said[0].why], busy === 1 ? [CODE.commit, 'commit', undefined] : [null, 'summary', 'proxy_busy'])
   }
+})
+
+test('only a busy computer is asked again, after a wait', async () => {
+  const other = await start(fails(new ProxyFailure('proxy_cut', 'Cut.')))
+  assert.equal(other.got.length, 1)
+  const began = performance.now()
+  assert.equal((await start({ againMs: 400, ...fails(new ProxyFailure('proxy_busy', 'Busy.')) })).got.length, 2)
+  assert.ok(performance.now() - began >= 390)
+})
+
+test('the step shows how much has arrived, and ends with the size alone', async () => {
+  const MB = 1024 * 1024
+  const details = async options => (await start(options)).events.flatMap(({ type, detail }) => type === 'step' && detail ? [detail] : [])
+  const bring = async ({ onBytes }) => { onBytes(MB); onBytes(9 * MB) }
+  assert.deepEqual(await details({ showMs: 0, getCode: bring }), ['1.0 MB so far', '9.0 MB so far', '9.0 MB'])
+  assert.deepEqual(await details({ getCode: bring }), [])
 })
 
 test('a stopped run, a lost lease and a removed computer end the step, and nothing is said about a start', async () => {

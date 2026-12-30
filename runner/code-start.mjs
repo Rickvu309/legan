@@ -10,16 +10,23 @@ const SHOW_MS = 3000
 const WORD = /^[a-z_]{1,32}$/
 const HASH = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
-const megabytes = bytes => `${(bytes / 1024 / 1024).toFixed(1)} MB so far`
+const megabytes = bytes => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 
-const failureOf = error => error instanceof Refused ? new ProxyFailure(error.code ?? 'grant_refused', error.message) : error instanceof Unreachable ? new ProxyFailure('grant_refused', error.message) : error
+const failureOf = error => error instanceof Refused ? new ProxyFailure(error.code ?? 'grant_refused', error.message) : error instanceof Unreachable || error.unheard ? new ProxyFailure('legan_unreachable', error.message) : error
 
-function counted(emit) {
+function counted(emit, showMs) {
   let shownAt = performance.now()
-  return bytes => {
-    if (performance.now() - shownAt < SHOW_MS) return
-    shownAt = performance.now()
-    emit(megabytes(bytes))
+  let shown = false
+  let last = 0
+  return {
+    more(bytes) {
+      last = bytes
+      if (performance.now() - shownAt < showMs) return
+      shownAt = performance.now()
+      shown = true
+      emit(`${megabytes(bytes)} so far`)
+    },
+    end() { if (shown) emit(megabytes(last)) },
   }
 }
 
@@ -46,7 +53,7 @@ export function startAsked(job, prompt) {
   return { code, prompt: from => from ? withCode : without }
 }
 
-export async function findCode(code, { repo, dir, tip, context, step, keep, againMs = AGAIN_MS }) {
+export async function findCode(code, { repo, dir, tip, context, step, keep, againMs = AGAIN_MS, showMs = SHOW_MS }) {
   const { signal, log, emit, secrets = [], askCode, getCode } = context
   const says = start => {
     emit({ type: 'code', ...start })
@@ -55,7 +62,8 @@ export async function findCode(code, { repo, dir, tip, context, step, keep, agai
   if (await builtHere(repo.path, code.commit)) return says({ how: 'commit', from: 'here' })
   const shown = { id: 'legan-code', tool: 'Legan', label: `Getting the code of attempt ${code.attempt}` }
   try {
-    await step(context, 'code', shown.label, () => bringCode({ code, repo, dir, tip, secrets, signal, askCode, getCode, keep }, counted(detail => emit({ type: 'step', ...shown, detail })), againMs))
+    const size = counted(detail => emit({ type: 'step', ...shown, detail }), showMs)
+    await step(context, 'code', shown.label, () => bringCode({ code, repo, dir, tip, secrets, signal, askCode, getCode, keep }, size.more, againMs).finally(size.end))
     return says({ how: 'commit', from: 'computer' })
   } catch (error) {
     signal.throwIfAborted()

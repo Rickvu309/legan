@@ -94,10 +94,10 @@ async function tidy(dir, contained, saved) {
   }
 }
 
-export function keptFor(kept, dir) {
+export function keptFor(kept, dir, { commit, install }) {
   try {
     const note = JSON.parse(readFileSync(join(kept, NOTE), 'utf8'))
-    if (note.place !== dir) return null
+    if (note.place !== dir || note.commit !== commit || (install && note.install !== install)) return null
     utimesSync(kept, new Date(), new Date())
     return note
   } catch {
