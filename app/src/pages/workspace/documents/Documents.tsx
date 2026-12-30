@@ -325,10 +325,7 @@ export function Documents({ query, path }: DocumentsProps) {
     return (
       <Collection title={title} create={create} label="Documents" tabs={tabs} value={tab} onChange={goTab} tools={tools}>
         {newMenu}
-        <EmptyState illustration="documents" variant="feature" title={mine ? 'No documents of yours yet' : sharedTab ? 'Nothing shared with you yet' : 'No documents yet'}
-          text={sharedTab ? 'Documents shared with you directly show here'
-            : mine ? 'Documents you write show here, wherever they live'
-              : 'Briefs, notes and letters, next to the work they belong to'}
+        <EmptyState illustration="documents" variant="feature" title={sharedTab ? 'Nothing shared with you yet' : 'No documents yet'}
           action={!sharedTab && <Button kind="primary" onClick={newDoc}>Create document<EmptyChord keys={['N', 'D']} /></Button>} />
       </Collection>
     )
@@ -416,8 +413,8 @@ export function Documents({ query, path }: DocumentsProps) {
           ))}
         </div>
         {!rows.length && <div className="ws-nomatch">{filters.length
-          ? <>No documents match. <Button kind="ghost" onClick={() => set({ filters: [] })}>Clear filters</Button></>
-          : 'No documents in the library yet.'}</div>}
+          ? <>No matching documents <Button kind="ghost" onClick={() => set({ filters: [] })}>Clear filters</Button></>
+          : 'No documents in the library yet'}</div>}
         {lib && <div className="ws-libnote"><Icon name="shield" />Legan uses only the sources you link.</div>}
       </div>
       {reminder}

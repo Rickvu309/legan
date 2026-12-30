@@ -959,7 +959,7 @@ async function logOut(where) {
 
 async function checkLicences(slug, width) {
   const where = `/${slug}/settings at ${width}px`
-  const link = `[...document.querySelectorAll('a')].find(a => a.textContent === 'Licences of the software inside Legan')`
+  const link = `[...document.querySelectorAll('a')].find(a => a.textContent === 'Open-source licenses')`
   await cdp.open(origin + `/${slug}/settings`, { width, height: 900 })
   if (!await until(where, `!!${link}`, 20000)) return
   const { href, target, inside } = await cdp.evaluate(`(() => {

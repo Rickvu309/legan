@@ -12,7 +12,7 @@ go /settings
 click link Software factory
 url /settings/factory
 drawn
-click switch Enable the software factory
+click switch Enable software factory
 server storeValues has "factory":{"enabled":true}
 shot a-switch
 reload

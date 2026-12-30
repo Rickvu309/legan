@@ -6,7 +6,7 @@ type Searchable = { words: string; only?: Partial<Record<Need, string>>; rows?: 
 const PAGES: Partial<Record<string, Searchable>> = {
   overview: {
     words: 'home summary',
-    rows: ['Licences of the software inside Legan'],
+    rows: ['Open-source licenses'],
   },
   preferences: {
     words: 'general default home view display names first day week language time format unsent draft missing text',
@@ -50,7 +50,7 @@ const PAGES: Partial<Record<string, Searchable>> = {
   },
   work: {
     words: 'runs tasks legan',
-    rows: ['Enable Work', 'Show sources beside chats', ['Keep finished chats', 'localSettings']],
+    rows: ['Enable Work', ['Keep finished chats', 'localSettings']],
   },
   automations: {
     words: 'rules triggers',
@@ -70,7 +70,7 @@ const PAGES: Partial<Record<string, Searchable>> = {
   },
   factory: {
     words: 'requirements blueprints work orders build code pull requests',
-    rows: ['Enable the software factory'],
+    rows: ['Enable software factory'],
   },
   connections: {
     words: 'connections',

@@ -51,7 +51,7 @@ export function NeedsYou({ project, rows, nameOf }: NeedsYouProps) {
                 toNeeds(project)
               }}>All on Home</a></li>
             </ul>
-          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label="Nothing needs you right now"><EmptyState variant="compact" title="Nothing needs you right now" text="Questions, reviews and approvals show here." /></div>}
+          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label="Nothing needs you"><EmptyState variant="compact" title="Nothing needs you" /></div>}
         </Popover>
       )}
     </>

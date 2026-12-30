@@ -2,7 +2,7 @@ sign-in
 go /inbox
 drawn
 click button Display options
-see-no Enable priority inbox
+see-no Priority inbox
 click button Ordering: Newest
 click menuitemradio Oldest
 click switch Show unread first

@@ -219,10 +219,9 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   const keyWidth: CSSProperties & { '--issue-key-width': string } = { '--issue-key-width': idChars + 'ch' }
   const body = !base.length ? (
     <EmptyState illustration="issues" variant="feature" title="No issues in this project yet"
-      text="Issues for this project show up here."
       action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>} />
   ) : !shown.length ? (
-    <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
+    <EmptyState variant="compact" illustration="filter" title="No matching issues"
       action={<Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: 'all' }) }}>Clear filters</Button>} />
   ) : board ? (
     <div style={{ display: 'contents' }} onMouseMove={onPointer}>

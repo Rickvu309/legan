@@ -56,8 +56,8 @@ export const ProjectEngagementEmpty: Story = {
   ...page('/project/' + ID, { setup: engage({}) }), name: 'Project engagement with nothing yet',
   play: async ({ canvasElement }) => {
     const { made, work, sources } = await sections(canvasElement)
-    await expect(made.getByText(/^Reports, decks and files/)).toBeVisible()
-    await expect(work.getByText(/^Open issues/)).toBeVisible()
+    await expect(made.getByText('No deliverables yet')).toBeVisible()
+    await expect(work.getByText('No open issues')).toBeVisible()
     await expect(sources.getByRole('button', { name: /^Add the files Legan should read/ })).toBeVisible()
     await expect(sources.queryByText(/Legan reads/)).toBeNull()
   },

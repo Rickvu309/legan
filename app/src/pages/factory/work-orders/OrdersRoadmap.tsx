@@ -29,8 +29,8 @@ export function OrdersRoadmap(props: OrdersViewProps) {
     if (!arranged.count && arranged.narrowed) return <NothingFound noun={ORDERS} onClear={onClear} />
     if (!facts.phases.length) return (
       <EmptyState variant="compact" illustration="issues" title="No phases yet"
-        text={`A phase is a stretch of time with the work orders planned for it. ${orderCount(rows.length)} without a phase ${rows.length === 1 ? 'waits' : 'wait'} until you add one.`}>
-        <Button kind="primary" icon="plus" onClick={() => addPhase(project)}>Add the first phase</Button>
+        text={`${orderCount(rows.length)} without a phase.`}>
+        <Button kind="primary" icon="plus" onClick={() => addPhase(project)}>Add phase</Button>
       </EmptyState>
     )
     if (!room) return null

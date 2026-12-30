@@ -220,7 +220,7 @@ function MapDraft({ draft }: { draft: ImportDraft }) {
       <SettingsCard className="s-note-card">
         <Icon name={problem ? 'sSkip' : 'statusInProgress'} />
         <div>
-          {problem ? <><div className="a">{problem}</div><div className="b">Pick a field for each column you want to bring in.</div></> :
+          {problem ? <><div className="a">{problem}</div>{!running && <div className="b">Pick a field for each column you want to bring in.</div>}</> :
             skipped.length > 0 ? <><div className="a">{skippedLabel(skipped.length)}</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'} and skip {skipped.length === 1 ? 'this row' : `these ${skipped.length} rows`}.{undatedNote(undated, total)}</div></> :
             <><div className="a">Ready to import</div><div className="b">We’ll import {total} private issue{total === 1 ? '' : 's'}{ownerAt < 0 ? ' without owners' : ''}.{undatedNote(undated, total)}</div></>}
         </div>
@@ -267,7 +267,7 @@ function CorrectRows({ close, count }: { close: () => void; count: number }) {
 export function ImportResults() {
   const job = useStore(s => s.importJob)
   const teams = useStore(s => s.teams)
-  if (!job) return <Page crumbs={CRUMBS}><EmptyState title="No import yet" text="Import a CSV file to see results here." /></Page>
+  if (!job) return <Page crumbs={CRUMBS}><EmptyState title="No imports yet" /></Page>
   const done = job.status === 'done'
   const teamName = teamLabel(teams, job.team)
   const correctable = job.skipped.filter(needsOwner).length

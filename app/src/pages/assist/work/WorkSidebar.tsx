@@ -259,7 +259,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
         {list.total === 0 && (
           q || archived || show !== 'all'
             ? <p className="as-side-empty">{q ? `No chats match “${q.trim()}”` : archived ? 'Nothing archived' : 'No matching chats'}</p>
-            : <div className="as-side-empty"><EmptyState variant="compact" title="No chats yet" text="Chats you start with Legan show up here." /></div>
+            : <div className="as-side-empty"><EmptyState variant="compact" title="No chats yet" /></div>
         )}
       </nav>
       {list.running.length > 0 && (

@@ -134,7 +134,7 @@ export function TestCases({ project, open }: { project: Project; open: string | 
   }
 
   const list = !rows.length ? (
-    <EmptyState variant="compact" illustration="issues" title="No test cases yet" text="A test case says what to do and what should happen, so anyone can check it the same way.">
+    <EmptyState variant="compact" illustration="issues" title="No test cases yet">
       <Button kind="primary" onClick={() => openNewTestCase({ project: project.id })}>New test case</Button>
     </EmptyState>
   ) : (

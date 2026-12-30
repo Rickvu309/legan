@@ -29,8 +29,8 @@ function ProjectUpdates() {
     .sort((a, b) => whenSort(b.post.date) - whenSort(a.post.date)).slice(0, 5)
   if (!feed.length) return (
     <HomeSection title="Project updates">
-      <EmptyState variant="inline" title="Updates posted on projects show here"
-        action={<Button kind="secondary" onClick={() => actions.newProject?.()}>New project<EmptyChord kind="" keys={['N', 'P']} /></Button>} />
+      <EmptyState variant="inline" title="No project updates yet"
+        action={!projects.length ? <Button kind="secondary" onClick={() => actions.newProject?.()}>New project<EmptyChord kind="" keys={['N', 'P']} /></Button> : undefined} />
     </HomeSection>
   )
   return (
@@ -65,7 +65,7 @@ function FactoryProjects() {
     if (at > (newest.get(project) ?? '')) newest.set(project, at)
   }
   const shown = projects.filter(p => newest.has(p.id)).toSorted((a, b) => newest.get(b.id)!.localeCompare(newest.get(a.id)!)).slice(0, FACTORY_SHOWN)
-  const open = <Button kind={shown.length ? 'ghost' : 'secondary'} href={hrefTo('/factory')}>Open the Factory</Button>
+  const open = <Button kind={shown.length ? 'ghost' : 'secondary'} href={hrefTo('/factory')}>Open Factory</Button>
   if (!shown.length) return <HomeSection title="Software factory"><EmptyState variant="inline" title="Write what a project should do, and agents build it" action={open} /></HomeSection>
   return (
     <HomeSection title="Software factory" actions={open}>

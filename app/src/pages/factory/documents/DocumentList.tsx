@@ -46,9 +46,7 @@ export function DocumentList({ project }: { project: Project }) {
     <Panel title={<Crumbs items={[{ label: 'Documents' }]} />} actions={<><NewDocument project={project.id} onUpload={upload} /><AgentButton context={{ type: 'project', id: project.id }} /></>}
       toolbar={rows.length > 1 && <SegmentedControl label="Order" variant="pills" value={order} onChange={choose} options={ORDERS} />}>
       {!rows.length && (
-        <EmptyState variant="compact" illustration="documents" title="No documents yet" text="Keep the research, notes and briefs behind this project here.">
-          <Button kind="primary" onClick={() => navigate(documentsPath(project.id, 'new'))}>New document</Button>
-        </EmptyState>
+        <EmptyState variant="compact" illustration="documents" title="No documents yet" />
       )}
       <div className="fac-doc-list" data-over={over || undefined} {...zone}>
         {picker}
@@ -59,7 +57,7 @@ export function DocumentList({ project }: { project: Project }) {
           </div>
         )}
         {(!!files.length || !!uploads.length) && <Files files={files} uploads={uploads} />}
-        {files.length + rows.length <= FEW && <DropPlace onChoose={upload}>Drop files here, such as a brief or a price list. Legan reads them in every chat about this project. It reads a document when you add it to the chat.</DropPlace>}
+        {files.length + rows.length <= FEW && <DropPlace onChoose={upload}>Drop files here to make them available in project chats.</DropPlace>}
       </div>
     </Panel>
   )

@@ -48,7 +48,7 @@ function Pins({ team, documents, readable, session, create }: PinsProps) {
         {!choosing && <div className="home-pin-actions">{choose}</div>}
       </div>
       {choosing ? (
-        <EmptyState variant="inline" title={blank ? `Create a document, then pin the ones ${audience} uses most` : `Pin the documents ${audience} uses most`}
+        <EmptyState variant="inline" title="No pinned documents yet"
           action={blank ? <Button kind="secondary" onClick={create}>Create document<EmptyChord kind="" keys={['N', 'D']} /></Button> : choose} />
       ) : (
         <DocumentCardGrid plain label="Pinned documents" className="home-pins">
@@ -151,7 +151,7 @@ export function HomePage({ team, tab, options, description, details, automations
               {latest.length > 0 && <SectionMenu onHide={() => setHome({ recentHidden: true })} />}
             </>}>
               {latest.length ? <RecentDocuments documents={latest} team={team} />
-                : <EmptyState variant="inline" title="Documents show here as people edit them" />}
+                : <EmptyState variant="inline" title="No recent documents yet" />}
             </HomeSection>
           )}
           {children}

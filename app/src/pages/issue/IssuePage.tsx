@@ -86,7 +86,7 @@ export function IssuePage({ params, actions: headerActions, as, comment, steppin
 function IssueNotFound({ id, as }: { id: string; as?: ElementType | undefined }) {
   return (
     <Panel as={as}>
-      <EmptyState variant="compact" illustration="issues" title="Issue not found" text={`${id} was moved, deleted or never existed.`}>
+      <EmptyState variant="compact" illustration="issues" title="Issue not found">
         <Button kind="primary" onClick={() => navigate('/search?q=' + encodeURIComponent(id))}>Search issues</Button>
       </EmptyState>
     </Panel>
@@ -433,12 +433,12 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
           )}
           {(issue.files || []).length > 0 && (
             <div className="iss-files" role="list" aria-label="Files">
-              {issue.files!.map(f => <div key={f.fileId} role="listitem" className="iss-file"><FileRow file={f} variant="plain" onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from work item" /></div>)}
+              {issue.files!.map(f => <div key={f.fileId} role="listitem" className="iss-file"><FileRow file={f} variant="plain" onOpen={() => openFilePreview(f)} onRemove={() => removeFile(f)} removeLabel="Remove from issue" /></div>)}
             </div>
           )}
           {making && (
             <Inline className="iss-working" role="status" gap={2} wrap={!waiting}>
-              {waiting ? <WorkSessionMark status="waiting" /> : <Spinner size="sm" />}<Text>{waiting ? waitingText(waiting) : 'Legan is working on this issue.'}</Text>
+              {waiting ? <WorkSessionMark status="waiting" /> : <Spinner size="sm" />}<Text>{waiting ? waitingText(waiting) : 'Legan is working'}</Text>
               <Button ref={stop} size="sm" onClick={() => work.id && stopWork(work.id)}>Stop</Button>
             </Inline>
           )}
@@ -478,7 +478,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
               )}
             </>
           ) : (
-            <button className="iss-add" onClick={addSub}><Icon name="plus" />Add sub-issues</button>
+            <button className="iss-add" onClick={addSub}><Icon name="plus" />Add sub-issue</button>
           )}
           <div className="iss-rule" />
 

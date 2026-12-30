@@ -39,7 +39,7 @@ function ProgressCard({ c, label }: { c: ProjectCounts; label: string }) {
   if (!total) return (
     <div className="ws-progress">
       <div className="ws-sidehead">Progress</div>
-      <div className="ws-side-note">Progress appears once its projects have issues.</div>
+      <div className="ws-side-note">No issues yet</div>
     </div>
   )
   return (
@@ -65,7 +65,7 @@ function Activity({ items }: { items?: ActivityNote[] | undefined }) {
           <div><span>{a.text}</span><small>{time(whenText(a.time))}</small></div>
         </div>
       ))}
-      {!items?.length && <p className="ws-icard-note">No activity yet.</p>}
+      {!items?.length && <p className="ws-icard-note">No activity yet</p>}
     </InspectorCard>
   )
 }
@@ -76,7 +76,7 @@ export function InitiativePage({ params, query }: InitiativePageProps) {
   const people = useDisplayPeople()
   const updates = useStore(s => s.updates)
   const wait = useWait(params.id, !!ini)
-  if (!ini) return wait ?? <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button>} /></Panel>
+  if (!ini) return wait ?? <Panel title={<Crumbs items={[{ label: 'Initiatives', to: '/initiatives' }, { label: 'Not found' }]} />}><EmptyState title="Initiative not found" action={<Button kind="primary" onClick={() => navigate('/initiatives')}>Back to initiatives</Button>} /></Panel>
   const tab = ['projects', 'updates'].includes(query.tab!) ? query.tab! : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <InitiativeBody key={ini.id} ini={ini} projects={projects} people={people} updates={updates} tab={tab} compose={compose} />
@@ -201,7 +201,6 @@ function InitiativeBody({ ini, projects, people, updates, tab, compose }: Initia
       <div className="ws-pissues-tab">
         {ps.length ? <ProjectTable projects={ps} /> : (
           <EmptyState illustration="projects" variant="feature" title="No projects in this initiative"
-            text="Projects toward this goal show up here."
             action={<Button kind="primary" onClick={newProject}>Create new project</Button>} />
         )}
       </div>

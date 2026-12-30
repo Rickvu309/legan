@@ -80,7 +80,7 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   if (pick === undefined) {
     return (
       <HistoryDialog label={title} title={<b>{title}</b>} onClose={onClose}>
-        <EmptyState title="No revisions yet" text="There is nothing saved to compare with." />
+        <EmptyState title="No revisions yet" />
       </HistoryDialog>
     )
   }

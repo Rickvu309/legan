@@ -126,7 +126,7 @@ export function Insights({ issues, state, onClose }: { issues: Issue[]; state: C
       </div>
       <div className="il-chart">
         {total === 0 ? (
-          <p className="il-chart-empty">{issues.length ? 'No completed issues to chart yet' : 'Charts fill in once this view has issues'}</p>
+          <p className="il-chart-empty">{issues.length ? 'No completed issues yet' : 'No issues to chart'}</p>
         ) : <>
           <div className="il-grid" aria-hidden="true">
             {ticks.map(t => (
@@ -193,7 +193,7 @@ export function Details({ issues, state, filters, onToggle }: { issues: Issue[];
     for (const i of issues) c[i.team!] = (c[i.team!] || 0) + 1
     return state.teams.filter(t => c[t.id]).map(t => ({ id: t.id, label: t.name, n: c[t.id]!, lead: <Icon name={t.icon} /> }))
   }, [tab, issues, state])
-  const empty = !issues.length ? 'No issues in this view' : { labels: 'None of these issues have labels', projects: 'None of these issues are in a project' }[tab]
+  const empty = !issues.length ? 'No issues' : { labels: 'No labels', projects: 'No projects' }[tab]
   return (
     <aside className="il-side il-details" aria-label="Details">
       <div className="il-detail-pick">

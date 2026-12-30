@@ -16,7 +16,7 @@ export const AnotherLogin: StoryObj<typeof meta> = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     signOutFailed(412)
-    await waitFor(() => expect(screen.getByText('You’re still logged in.')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('Couldn’t log out. Reload and try again.')).toBeVisible())
     await expect(screen.getByRole('button', { name: 'Reload' })).toBeVisible()
     await expect(screen.getByRole('button', { name: 'Dismiss notification' })).toBeVisible()
   },

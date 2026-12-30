@@ -104,10 +104,10 @@ function SessionDetails({ session, issue, run, docs, onOpenDocument }: DetailsPr
           <PropertyRow icon="agent" label="Agent">{AGENT_NAME[(run?.agent ?? session.agent)!]}</PropertyRow>
           {model && <PropertyRow icon="sparkle" label="Model">{model}</PropertyRow>}
           {computer && <PropertyRow icon="computer" label="Computer">{computer}</PropertyRow>}
-          {started && <PropertyRow icon="calendar" label="Started">Started {started}</PropertyRow>}
-          {last && <PropertyRow icon="clock" label="Last activity">Last activity {last}</PropertyRow>}
-          {worked > 0 && <PropertyRow icon="server" label="Worked">Worked for {duration(worked)}</PropertyRow>}
-          {issue && <PropertyRow icon={<StatusIcon status={issue.status} />} label="Work item" href={hrefTo('/issue/' + issue.id)}>{issue.id} {issue.title}</PropertyRow>}
+          {started && <PropertyRow icon="calendar" label="Started">{started}</PropertyRow>}
+          {last && <PropertyRow icon="clock" label="Last activity">{last}</PropertyRow>}
+          {worked > 0 && <PropertyRow icon="server" label="Worked">{duration(worked)}</PropertyRow>}
+          {issue && <PropertyRow icon={<StatusIcon status={issue.status} />} label="Issue" href={hrefTo('/issue/' + issue.id)}>{issue.id} {issue.title}</PropertyRow>}
           {project && <PropertyRow icon="projects" label="Project" href={hrefTo('/project/' + project.id)}>{project.name}</PropertyRow>}
           {docs.map(doc => <PropertyRow key={doc.id} icon={documentMark(doc)} label={isDeck(doc) ? 'Deck' : 'Document'} onClick={() => onOpenDocument(doc.id)}>{doc.title?.trim() || 'Untitled'}</PropertyRow>)}
         </PropertySection>

@@ -69,7 +69,7 @@ export function EditDocumentTemplate({ id }: { id: string }) {
   const [err, setErr] = useState('')
   const nameField = useRef<HTMLInputElement>(null)
   if (!existing && !isNew) {
-    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
+    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" /></Page>
   }
   const num = (v: string) => Math.max(0, Number(String(v).replace(',', '.')) || 0)
   const { name, summary, standard, format, fields } = templateNow(base, draft)
@@ -89,7 +89,7 @@ export function EditDocumentTemplate({ id }: { id: string }) {
     back()
   }
   return (
-    <Page crumbs={CRUMBS} title={isNew ? 'New document template' : 'Edit document template'} sub="Documents made from it start with these fields and this outline, and export to Word on this page.">
+    <Page crumbs={CRUMBS} title={isNew ? 'New document template' : 'Edit document template'} sub="New documents start with these fields, outline, and page setup for Word export.">
       <div className="s-form s-dtpl">
         <div className="grp">
           <label className="s-fl" htmlFor="dt-name">Name</label>
@@ -109,7 +109,7 @@ export function EditDocumentTemplate({ id }: { id: string }) {
           <div className="s-dtpl-page">
             {MARGINS.map(([k, label]) => (
               <label key={k} className="s-dtpl-num"><span>{label} margin</span>
-                <Input inputMode="decimal" value={String(format.margins[k])} aria-label={`${label} margin in millimetres`} onChange={e => change('margins', { [k]: num(e.target.value) })} /><i>mm</i></label>
+                <Input inputMode="decimal" value={String(format.margins[k])} aria-label={`${label} margin in millimeters`} onChange={e => change('margins', { [k]: num(e.target.value) })} /><i>mm</i></label>
             ))}
             <label className="s-dtpl-num s-dtpl-font"><span>Font</span><Input value={format.font} aria-label="Font" onChange={e => change('page', { font: e.target.value })} /></label>
             <label className="s-dtpl-num"><span>Size</span><Input inputMode="decimal" value={String(format.size)} aria-label="Font size in points" onChange={e => change('page', { size: num(e.target.value) || 11 })} /><i>pt</i></label>

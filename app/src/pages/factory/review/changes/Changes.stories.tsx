@@ -280,6 +280,6 @@ export const NoFiles: Story = {
   name: 'No files',
   args: { sample: () => ({ files: [], truncated: false, patch: { state: 'ready', text: '' } }) },
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('This attempt changed no files.')).toBeVisible()
+    await expect(await within(canvasElement).findByText('No files changed')).toBeVisible()
   },
 }

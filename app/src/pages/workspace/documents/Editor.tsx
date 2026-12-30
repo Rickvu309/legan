@@ -1058,7 +1058,6 @@ export function Editor({ documentId, initial, incoming, pressed, onChange, onAsk
               </div>
             ))}
           </div>
-          {onAskLegan && <div className="ws-slash-foot">Review the draft before sharing.</div>}
         </div>
       )}
       {picker && (

@@ -114,8 +114,8 @@ export function RecordNotFound({ kind, id }: { kind: RecordKind; id: string }) {
   if (left) return <Panel title={<Crumbs items={[{ label: 'Factory', to: FACTORY_START }, { label: id }]} />}><LeftText id={id} left={left} /></Panel>
   return (
     <Panel title={<Crumbs items={[{ label: 'Factory', to: FACTORY_START }, { label: 'Not found' }]} />}>
-      <EmptyState variant="compact" title={`${name} not found`} text={`${id} was moved, archived or never existed.`}>
-        <Button kind="primary" onClick={() => navigate(FACTORY_START)}>Back to the Factory</Button>
+      <EmptyState variant="compact" title={`${name} not found`}>
+        <Button kind="primary" onClick={() => navigate(FACTORY_START)}>Back to Factory</Button>
       </EmptyState>
     </Panel>
   )

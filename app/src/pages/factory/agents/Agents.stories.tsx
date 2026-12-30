@@ -103,8 +103,9 @@ export const NotFound: Story = {
   ...page(`${PATH}/gone`, { setup: smallProject }),
   name: 'A chat that is gone says so and offers a new one',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'New chat' }))
-    await waitFor(() => expect(getRoute().path).toBe(PATH))
+    const empty = await within(canvasElement).findByText('Chat not found')
+    await expect(empty).toBeVisible()
+    await expect(within(empty.closest('.empty') as HTMLElement).queryByRole('button', { name: 'New chat' })).toBeNull()
   },
 }
 

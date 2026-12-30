@@ -111,8 +111,8 @@ const workspaceWithZone = (timeZone: string): Story => ({
   render: () => <Workspace openDelete={false} local={false} />,
   play: async ({ canvasElement }) => {
     const description = timeZone
-      ? 'Decides when work is due on Home. Legan’s notices use it too, unless you choose another time zone in Bot settings.'
-      : 'No time zone chosen. Work on Home is due by UTC, which is London time in winter.'
+      ? 'Used for due dates on Home and Legan notifications, unless overridden in Bot settings.'
+      : 'No time zone set. Due dates default to UTC.'
     await expect(await within(canvasElement).findByText(description)).toBeVisible()
   },
 })
@@ -173,7 +173,7 @@ export const SettingsFactory: Story = {
     await userEvent.click(nav.getByRole('link', { name: 'Software factory' }))
     await expect(await c.findByRole('heading', { level: 1, name: 'Software factory' })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Software factory' })).toHaveAttribute('aria-current', 'page')
-    const toggle = c.getByRole('switch', { name: 'Enable the software factory' })
+    const toggle = c.getByRole('switch', { name: 'Enable software factory' })
     await expect(toggle).toBeChecked()
     await userEvent.click(toggle)
     await waitFor(() => expect(factoryOn(getState())).toBe(false))
@@ -980,7 +980,6 @@ export const SettingsFactsInPlace: Story = {
     await c.findByRole('heading', { level: 1, name: 'Teams' })
     const teamsPage = canvasElement.querySelector('.s-page')!
     await expect(looseText(teamsPage).map(n => n.textContent)).toEqual([])
-    await expect(c.getByText(/Agents read a team’s items/).closest('.setlist-page-head')).not.toBeNull()
     navigate('/settings/import')
     await userEvent.upload(await c.findByLabelText('Choose a CSV file'), new File(['Title,Team\nWrite a brief,ADV'], 'brief.csv', { type: 'text/csv' }))
     await userEvent.click(await c.findByRole('button', { name: 'Start import' }))
@@ -1011,7 +1010,7 @@ export const SettingsSubPageBackLink: Story = {
     for (const [path, label, to] of pages) {
       navigate(path)
       const back = await waitFor(() => {
-        const links = [...canvasElement.querySelectorAll('.s-panel a')].filter(a => a.closest('.s-page') && a.textContent.trim() === label)
+        const links = [...canvasElement.querySelectorAll('.s-panel a.s-backlink')].filter(a => a.closest('.s-page') && a.textContent.trim() === label)
         expect(links, path).toHaveLength(1)
         expect(links[0]).not.toBe(prev)
         return links[0]!

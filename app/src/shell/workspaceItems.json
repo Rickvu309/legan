@@ -4,5 +4,5 @@
   { "key": "initiatives", "label": "Initiatives", "icon": "initiatives", "to": "/initiatives", "tip": "Go to initiatives", "keys": "G then N" },
   { "key": "projects", "label": "Projects", "icon": "projects", "to": "/projects", "tip": "Go to projects", "keys": "G then P" },
   { "key": "views", "label": "Views", "icon": "views", "to": "/views", "tip": "Go to views", "keys": "G then U" },
-  { "key": "automations", "label": "Automations", "icon": "automations", "to": "/automations", "tip": "Go to Automations", "keys": "G then L" }
+  { "key": "automations", "label": "Automations", "icon": "automations", "to": "/automations", "tip": "Go to automations", "keys": "G then L" }
 ]

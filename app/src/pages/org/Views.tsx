@@ -140,11 +140,10 @@ export function Views({ query }: { query: { tab?: string | undefined } }) {
   return (
     <Collection title="Views" tabs={tabs} value={kind} onChange={tab => navigate(viewsPath(tab))} create={{ label: 'New view', onClick: () => newView(kind) }} tools={tools}>
       {shown.length === 0 && mine && views.some(v => v.kind === kind) ? (
-        <EmptyState title={kind === 'projects' ? 'No project views of yours' : 'No issue views of yours'} text="Views you create show up here."
+        <EmptyState title={kind === 'projects' ? 'You haven’t created any project views' : 'You haven’t created any issue views'}
           action={<Button onClick={() => setView({ mine: false })}>Show all views</Button>} />
       ) : shown.length === 0 ? (
         <EmptyState illustration="views" variant="feature" title={kind === 'projects' ? 'No project views yet' : 'No issue views yet'}
-          text={kind === 'projects' ? 'Saved project filters show up here.' : 'Saved issue filters show up here.'}
           action={<Button kind="primary" onClick={() => newView(kind)}>Create new view<span className="empty-chord"><Kbd kind="on-accent">{ALT}</Kbd><Kbd kind="on-accent">V</Kbd></span></Button>} />
       ) : (
         <DataTable stackOnNarrow label="Saved views" minWidth={690} className="org-table org-views" columns={viewColumns.filter(c => c.key === 'name' || props[c.key])}
@@ -175,8 +174,8 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
   if (!view) {
     return wait ?? (
       <Panel title={<Crumbs items={[{ label: 'Views', to: '/views' }, { label: 'Not found' }]} />}>
-        <EmptyState title="View not found" text="It may have been deleted."
-          action={<Button kind="primary" onClick={() => navigate('/views')}>Back to Views</Button>} />
+        <EmptyState title="View not found"
+          action={<Button kind="primary" onClick={() => navigate('/views')}>Back to views</Button>} />
       </Panel>
     )
   }
@@ -211,8 +210,7 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
       actions={actions}
       toolbar={<>{view.filters.map(f => <Chip key={f}>{f}</Chip>)}</>}>
       {rows.length === 0 ? (
-        <EmptyState title={view.kind === 'projects' ? 'No projects match this view' : 'No issues match this view'}
-          text={view.kind === 'projects' ? 'Projects that fit its filters show up here as they change.' : 'Issues that fit its filters show up here as they change.'} />
+        <EmptyState title={view.kind === 'projects' ? 'No matching projects' : 'No matching issues'} />
       ) : groups.map(g => {
         if (!grouped) return g.items.map(row)
         const key = view.id + ':' + g.id

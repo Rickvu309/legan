@@ -161,7 +161,7 @@ export const SlashListAsk: Story = {
     lineIn(canvasElement).focus()
     await userEvent.keyboard('/')
     const list = await listIn(canvasElement)
-    await expect(list.closest('.ws-slash')).toHaveTextContent('Review the draft before sharing.')
+    await expect(list).toBeVisible()
     await userEvent.keyboard('{Enter}')
     await expect(asked).toHaveBeenCalledTimes(1)
     await expect(saved.mock.lastCall![0].find(block => block.id === 'line')).toMatchObject({ type: 'p', text: '' })

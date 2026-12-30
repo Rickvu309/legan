@@ -83,7 +83,7 @@ export function Account() {
 
       <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="Your data" description="Write to us from the address of your account. You can ask us what we store about you, and ask us to correct or delete it."
+          <SettingsRow label="Your data" description="Email us from your account address to request, update, or delete your data."
             control={<a className="s-learn" href="mailto:support@legan.app">support@legan.app</a>} />
         </SettingsCard>
       </SettingsSection>
@@ -97,13 +97,13 @@ export function Notifications() {
   const T = (k: Exclude<keyof NotificationSettings, 'digest'>, label: string, help: string) => <SettingsRow key={k} label={label} description={help} control={<Toggle checked={n[k]} onChange={v => set(k, v)} label={label} />} />
   return (
     <Page title="Notifications">
-      <SettingsSection title="Drafts and agents" description="Choose what reaches you when an agent needs you">
+      <SettingsSection title={available('reviews') ? 'Drafts and agents' : 'Agents'}>
         <SettingsCard>
-          {T('draftReady', 'Work finished', 'Legan finished what you asked for.')}
+          {T('draftReady', 'Work finished', 'When an agent finishes a task.')}
           {T('agentInput', 'Agent needs you', 'An agent asked a question, couldn’t finish or lost contact with your computer.')}
           {available('localSettings') && T('connectionLost', 'Connection lost', 'A paused draft needs you to sign in again.')}
           {available('localSettings') && T('emailSent', 'Email sent', 'When Gmail accepts an approved message.')}
-          {available('conversation') && <SettingsRow label="Notices from Legan" description="Choose what Legan writes to you about, when and where." to="/bot?open=settings"><Val>Bot settings</Val><Go /></SettingsRow>}
+          {available('conversation') && <SettingsRow label="Bot notifications" description="Choose what Legan notifies you about and where." to="/bot?open=settings"><Val>Bot settings</Val><Go /></SettingsRow>}
         </SettingsCard>
       </SettingsSection>
       {available('localSettings') && <>
@@ -147,7 +147,7 @@ export function Preferences() {
           {S('home', 'Default home view', Object.keys(HOME_VIEWS).filter(view => !hiddenPath(HOME_VIEWS[view]!)), 'Select which view to display when launching Legan')}
           {S('names', 'Display names', ['Full name', 'First name'], 'Select how names are displayed in the Legan interface')}
           {S('weekStart', 'First day of the week', ['Monday', 'Sunday', 'Saturday'], 'Used for date pickers')}
-          {S('timeFormat', 'Time format', ['12-hour', '24-hour'], 'Used for issue activity, due dates and audit entries')}
+          {S('timeFormat', 'Time format', ['12-hour', '24-hour'], available('security') ? 'Used for issue activity, due dates, and audit entries.' : 'Used for issue activity and due dates.')}
           {S('language', 'Language', ['English', 'Tiếng Việt'], 'Used for main navigation and Inbox controls')}
         </SettingsCard>
       </SettingsSection>
@@ -172,15 +172,15 @@ export function Appearance() {
   const { theme, pointerCursors } = useStore(s => s.settings.preferences)
   return (
     <Page title="Appearance">
-      <SettingsSection title="Interface and theme">
+      <SettingsSection>
         <SettingsCard>
-          <SettingsRow label="App sidebar" description="Customize sidebar item visibility and ordering"
+          <SettingsRow label="App sidebar" description="Choose which items appear in the sidebar and their order."
             control={<Button onClick={openCustomize}>Customize</Button>} />
-          <SettingsRow label="Use pointer cursors" description="Change the cursor to a pointer when hovering over any interactive elements"
+          <SettingsRow label="Use pointer cursors" description="Show a pointer cursor on interactive elements."
             control={<Toggle checked={!!pointerCursors} onChange={v => setIn('preferences', { pointerCursors: v })} label="Use pointer cursors" />} />
         </SettingsCard>
         <SettingsCard>
-          <SettingsRow label="Interface theme" description="Select or customize your interface color scheme" control={
+          <SettingsRow label="Interface theme" control={
             <Pick value={theme} options={THEMES} onChange={v => setIn('preferences', { theme: asTheme(v) })} ariaLabel="Interface theme" />
           } />
         </SettingsCard>

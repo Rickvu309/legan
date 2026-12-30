@@ -459,7 +459,6 @@ export const WorkSidebarEmptySaysWhatComes: Story = {
   play: async ({ canvasElement }) => {
     const nav = await sidebar(canvasElement)
     await expect(await nav.findByText('No chats yet')).toBeVisible()
-    await expect(nav.getByText('Chats you start with Legan show up here.')).toBeVisible()
     await expect(nav.queryByRole('button', { name: 'New chat' })).toBeNull()
     const head = within(canvasElement.querySelector<HTMLElement>('.as-work-head')!)
     await userEvent.click(head.getByRole('button', { name: /^Find chat/ }))

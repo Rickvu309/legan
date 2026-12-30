@@ -106,7 +106,7 @@ const chooseModel = async (canvasElement: HTMLElement, name: string) => {
 }
 const tryAgain = async (canvasElement: HTMLElement) => userEvent.click(await within(await within(canvasElement).findByRole('group', { name: MEMO })).findByRole('button', { name: 'Try again' }))
 const create = (dialog: Scope) => userEvent.click(dialog.getByRole('button', { name: 'Create issue' }))
-const working = (canvasElement: HTMLElement) => within(canvasElement).findByText('Legan is working on this issue.')
+const working = (canvasElement: HTMLElement) => within(canvasElement).findByText('Legan is working')
 
 async function startedFrom(canvasElement: HTMLElement): Promise<Input> {
   await waitFor(() => expect(server.starts).toHaveLength(1))
@@ -669,7 +669,7 @@ export const MailWorking = story('Issue that came by mail, a tool waits for the 
   arrives('stopped', BEFORE_TOOL)
 
   const form = await openOn(canvasElement, MEMO)
-  await expect(c.queryByText('Legan is working on this issue.')).toBeNull()
+  await expect(c.queryByText('Legan is working')).toBeNull()
   await expect(form.getByText('This issue’s text')).toBeVisible()
   await fill(form, 'Reader', 'Finance director')
   await userEvent.click(form.getByRole('button', { name: 'Start' }))

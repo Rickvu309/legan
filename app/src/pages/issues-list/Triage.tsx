@@ -133,7 +133,7 @@ export function Triage({ params }: { params: { id: string } }) {
 
   const wait = useWait(teamId, !!team)
   if (!team) {
-    return wait ?? <Panel title="Triage"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
+    return wait ?? <Panel title="Triage"><EmptyState title="Team not found" action={<Button kind="primary" onClick={() => navigate('/teams')}>Back to teams</Button>} /></Panel>
   }
 
   const fav = favorites.some(f => f.kind === 'team-triage' && f.id === teamId)
@@ -166,7 +166,7 @@ export function Triage({ params }: { params: { id: string } }) {
     const kinds = feeding?.length ? feeding : KNOWN_SOURCES
     return (
       <EmptyState illustration="issues" variant="feature" title="No requests yet"
-        text={`${labels(kinds, OR)} requests land here to accept or decline.`}
+        text={!feeding?.length ? `${labels(kinds, OR)} requests land here to accept or decline.` : undefined}
         action={!feeding ? null
           : !feeding.length ? KNOWN_SOURCES.map(kind => (
             <Button key={kind} icon={sourceOf(kind).icon} onClick={() => navigate('/bot/' + kind)}>Connect {sourceOf(kind).label}</Button>
@@ -179,14 +179,12 @@ export function Triage({ params }: { params: { id: string } }) {
   const firstRun = Feeding
     ? <Feeding teamId={teamId}>{firstRunFor as (channels: unknown) => ReactNode}</Feeding>
     : firstRunFor(Object.entries(channels).filter(([, ch]) => ch.status === 'connected' && triageTeam(ch, teams)?.id === teamId).map(([kind]) => kind))
-  const createTriage = () => actions.newIssue?.({ team: teamId, status: TRIAGE })
   const detail = !all.length ? firstRun
     : sel.size > 0 ? <EmptyState illustration="inbox" variant="compact" title={plural(sel.size, 'issue') + ' selected'} />
     : picked ? <IssuePage as="section" params={{ id: picked }} actions={<IconButton className="tri-back" icon="arrowLeft" label="Back to Triage" onClick={() => pick(null)} />} />
     : (
       <EmptyState illustration="inbox" variant="compact" title={list.length ? plural(list.length, 'issue') + ' to triage' : 'No matching issues'}
-        action={list.length ? <Button size="sm" icon="plus" onClick={createTriage}>Create triage issue</Button>
-          : <Button size="sm" onClick={() => setFilters([])}>Clear filters</Button>} />
+        action={list.length ? undefined : <Button size="sm" onClick={() => setFilters([])}>Clear filters</Button>} />
     )
 
   const rowMenu = (t: string[]): MenuItem[] => [

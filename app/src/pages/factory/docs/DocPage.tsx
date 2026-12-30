@@ -184,7 +184,7 @@ export function DocPage({ kind, record, edits, isNew, placeholder, primary: next
         )}
         {pane && (
           <SidePane id="factory" initial={300} title={{ relations: 'Relations', comments: 'Comments', history: 'History' }[pane]} onClose={close}>
-            {pane === 'relations' && <Relations groups={relations} whole={whole} empty={`Blueprints, work orders and tests that use ${key} show up here.`} />}
+            {pane === 'relations' && <Relations groups={relations} whole={whole} empty="" />}
             {pane === 'comments' && <CommentsList comments={comments} content={content} active={thread} onActive={setThread} onQuote={one => { setThread(one.comment.id); scrollToThread(column.current, one) }} />}
             {pane === 'history' && history}
           </SidePane>

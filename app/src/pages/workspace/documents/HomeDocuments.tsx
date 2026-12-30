@@ -37,7 +37,6 @@ type NoDocumentsProps = { team?: Team | undefined; create: () => void }
 export function NoDocuments({ team, create }: NoDocumentsProps) {
   return (
     <EmptyState illustration="documents" variant="feature" title="No documents yet"
-      text={team ? `Notes and guides shared with ${team.name}` : 'Notes, guides and policies for the whole workspace'}
       action={<Button kind="primary" onClick={create}>Create document<EmptyChord keys={['N', 'D']} /></Button>} />
   )
 }

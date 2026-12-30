@@ -9,7 +9,7 @@ export const InboxUnreadKeepsOpenItem = {
   ...page('/inbox'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Show unreads only' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Unread only' }))
     const list = within(c.getByRole('listbox', { name: 'Notifications' }))
     await userEvent.click(list.getByRole('option', { name: /FIN-32/ }))
     await waitFor(() => expect(list.getByRole('option', { name: /FIN-32/ })).toHaveAttribute('aria-selected', 'true'))
@@ -58,7 +58,7 @@ export const WorkSessionShowsIssueAnswer = {
     await waitFor(() => expect(details.getByText('Done')).toBeVisible(), { timeout: 9000 })
     await waitFor(() => expect(details.getByRole('button', { name: /^draft\.md/ })).toBeVisible())
     const answer = canvasElement.querySelector('.as-ses-col .ses-response').textContent
-    await userEvent.click(details.getByRole('link', { name: /^Work item: ADV-84/ }))
+    await userEvent.click(details.getByRole('link', { name: /^Issue: ADV-84/ }))
     const card = within(await c.findByRole('article', { name: 'Comment by Legan' }))
     await expect(card.getByText(answer)).toBeVisible()
     await expect(card.getByRole('button', { name: /^draft\.md/ })).toBeVisible()

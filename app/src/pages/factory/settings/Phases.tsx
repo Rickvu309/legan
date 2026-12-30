@@ -118,8 +118,8 @@ export function Phases({ project }: { project: Project }) {
           options={[{ id: 'active', label: `Active ${active.length}` }, { id: 'past', label: `Past ${past.length}` }]} />
       )}
       <SettingsCard flush className="fac-set-card">
-        {!phases.length && <EmptyState variant="compact" title="No phases yet" text="The first one starts today and lasts 4 weeks. You can change both." action={<Button kind="primary" icon="plus" onClick={() => add()}>Add phase</Button>} />}
-        {phases.length > 0 && !shown.length && <EmptyState variant="compact" title="No active phases" text="Every phase has ended or is archived." />}
+        {!phases.length && <EmptyState variant="compact" title="No phases yet" action={<Button kind="primary" icon="plus" onClick={() => add()}>Add phase</Button>} />}
+        {phases.length > 0 && !shown.length && <EmptyState variant="compact" title="No active phases" />}
         {shown.length > 0 && (
           <ul className="fac-set-phases" ref={list} data-moving={!!drag || undefined}>
             {shown.map((phase, n) => {

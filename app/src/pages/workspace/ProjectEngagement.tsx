@@ -84,7 +84,7 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
               : <ResourceLink key={d.doc.id} variant="plain" className="ws-res" icon={documentMark(d.doc)} title={d.doc.title} subtitle={madeBy(d, people, me, workspace)} to={'/document/' + d.doc.id} />)}
           </div>
           <ShowAll total={made.length} limit={LINK_ROWS} all={allMade} onToggle={() => setAllMade(a => !a)} /></>
-          : <p className="ws-psec-empty">Reports, decks and files made for this project show up here</p>}
+          : <p className="ws-psec-empty">No deliverables yet</p>}
       </ProjectSection>
 
       <ProjectSection className="ws-pwork" title="Work" open={workOpen} onToggle={() => setWorkOpen(o => !o)}
@@ -94,7 +94,7 @@ export function ProjectEngagement({ p, who, set }: ProjectEngagementProps) {
           ? <div className="ws-pwork-list" role="list" style={keys}>
             {rows.map(i => <IssueRow key={i.id} role="listitem" id={i.id} title={i.title} status={i.status} due={dueFields(i).due} assignee={i.assignee} to={'/issue/' + i.id} />)}
           </div>
-          : <p className="ws-psec-empty">Open issues for this project show up here</p>}
+          : <p className="ws-psec-empty">No open issues</p>}
       </ProjectSection>
 
       <ProjectResources p={p} who={who} set={set} sources={sources} reads={reads} />
