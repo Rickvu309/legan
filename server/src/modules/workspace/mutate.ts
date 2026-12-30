@@ -200,7 +200,7 @@ type BatchEntry =
   | { kind: 'unchanged'; collection: string; id: string }
   | { kind: 'refused'; outcome: Outcome }
 
-const CLOSED_TO_AGENTS: ReadonlySet<string> = new Set(['initiatives', 'teams', 'templates', 'documentGuidelines'])
+const CLOSED_TO_AGENTS: ReadonlySet<string> = new Set(['teams', 'templates', 'documentGuidelines'])
 
 const recordKey = (collection: string, id: string) => `${collection}\0${id}`
 const SETTINGS_KEY = recordKey(SETTINGS_RECORD.collection, SETTINGS_RECORD.id)
