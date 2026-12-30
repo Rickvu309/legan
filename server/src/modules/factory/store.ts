@@ -123,7 +123,6 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
       if (first) return first.response
       return db.tx(async tx => {
         await still?.(tx)
-        await store.letIn(tx, actor)
         await store.lock(tx, accountId)
         let answer = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (!answer) {
