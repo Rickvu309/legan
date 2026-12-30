@@ -110,8 +110,12 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
       }
       const member = await tx.query('select 1 from identity_members m join identity_accounts a on a.id = m.person_id where m.account_id = $1 and a.email = $2', [workspace, email])
       if (member.rowCount) return 'member'
-      const open = await tx.query<{ email: string }>('select email from identity_invitations where account_id = $1 and ended_at is null', [workspace])
-      if (open.rows.some(one => one.email === email)) return 'sent'
+      const open = await tx.query<{ id: string; email: string }>('select id, email from identity_invitations where account_id = $1 and ended_at is null', [workspace])
+      const existing = open.rows.find(one => one.email === email)
+      if (existing) {
+        await tx.query('update identity_invitations set role = $2 where id = $1 and role <> $2', [existing.id, role])
+        return 'sent'
+      }
       if (open.rowCount >= 50) return 'full'
       await tx.query(
         `insert into identity_invitations (id, account_id, email, inviter, role, sent_at, expires_at, state)

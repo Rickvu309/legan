@@ -343,3 +343,32 @@ test('fifty open invitations fill a workspace independently of members and other
   assert.equal(await invite.withdraw(actor, id), 'withdrawn')
   assert.equal(await send('more@example.test'), 'sent')
 })
+
+for (const [from, to] of [['Admin', 'Member'], ['Member', 'Admin']] as const) {
+  test(`an authorized sender changes only the role from ${from} to ${to} through acceptance`, async t => {
+    const { send, first, rows, admin, clock, invite, actor, person, answer, db, service, reader, members, outsider, platform } = await studio(t)
+    assert.equal(await send(address, actor.person, from), 'sent')
+    const id = await first()
+    const before = await rows()
+    clock.advance(60_000)
+    assert.equal(await send(address, outsider, to), 'forbidden')
+    assert.deepEqual(await rows(), before)
+    await members.join(outsider, 'Guest')
+    assert.equal(await send(address, outsider, to), 'forbidden')
+    assert.deepEqual(await rows(), before)
+    await members.setRole(outsider, 'Member')
+    assert.equal(await send(address, outsider, to), 'forbidden')
+    assert.deepEqual(await rows(), before)
+    platform.config.invitesOpenFor = new Set()
+    assert.equal(await send(address, admin, to), 'missing')
+    assert.deepEqual(await rows(), before)
+    platform.config.invitesOpenFor = 'all'
+    assert.equal(await send(address.toUpperCase(), admin, to), 'sent')
+    assert.equal(await send(address, admin, to), 'sent')
+    assert.deepEqual(await rows(), [{ ...before[0], role: to }])
+    assert.deepEqual((await invite.openInvitations(actor)).map(one => [one.id, one.role]), [[id, to]])
+    assert.deepEqual((await invite.forPerson(person)).invitations.map(one => [one.id, one.role]), [[id, to]])
+    assert.equal(await answer(id), 'accepted')
+    assert.equal((await db.tx(tx => service.membershipIn(tx, reader(person))))?.role, to)
+  })
+}
