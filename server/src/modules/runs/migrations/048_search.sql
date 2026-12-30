@@ -7,9 +7,13 @@ create table runs_search (
   at timestamptz not null,
   words tsvector not null,
   primary key (account_id, session_id, run_id, kind)
-);
+) with (toast_tuple_target = 128);
+
+alter table runs_search alter column words set storage external;
 
 create index runs_search_words on runs_search using gin (words);
+
+create index runs_search_newest on runs_search (account_id, person_id, at desc);
 
 alter table runs_runs add column searched boolean not null default false;
 

@@ -23,13 +23,65 @@ const MOST_WORDS = 12
 const FOUND = 10
 const CHATS_AT_ONCE = 20
 const RUNS_AT_ONCE = 100
+const SAMPLE = 50
+const NEWEST = 300
+const COMMON = SAMPLE / 10
+const ENOUGH = SAMPLE / 20
+const TITLE_WORD = '=title'
 
 const IN_A_CHAT = `r.turn is null and r.work->>'quiet' is null and coalesce(r.work->>'action', '') not in ('checks', 'test', 'compare')`
 const IS_OVER = `(r.state in ('done', 'failed', 'stopped', 'waiting_input') or coalesce(r.late ? 'end', false))`
 
+const ALL_WORDS = `with hits as materialized (
+  select account_id, person_id, session_id, run_id, kind, at from runs_search where words @@ $3::tsquery
+), chats as materialized (
+  select session_id, bool_or(kind = 'title') as titled, max(at) as newest from hits where account_id = $1 and person_id = $2 group by session_id order by titled desc, newest desc, session_id limit $4
+), best as (
+  select distinct on (session_id) session_id, run_id, kind, at, titled, newest from chats join hits using (session_id) where account_id = $1 and person_id = $2 order by session_id, kind = 'title' desc, at desc, run_id
+)
+select session_id, run_id, kind, at from best order by titled desc, newest desc, session_id`
+
+const NEWEST_WITH = `with newest as materialized (
+  select session_id, run_id, kind, at, words from runs_search where account_id = $1 and person_id = $2 order by at desc limit ${NEWEST}
+), best as (
+  select distinct on (session_id) session_id, run_id, kind, at from newest where words @@ $3::tsquery and kind <> 'title' order by session_id, at desc, run_id
+)
+select session_id, run_id, kind, at from best order by at desc, session_id limit $4`
+
+const HOW_COMMON = `with sample as materialized (
+  select words from runs_search where account_id = $1 and person_id = $2 order by at desc limit ${SAMPLE}
+)
+select lexeme as word, count(*)::int as texts, (select count(*)::int from sample) as size from sample cross join lateral unnest(words) where lexeme = any($3) group by lexeme`
+
+const SOME_WORDS = `with hits as materialized (
+  select 1 << (asked.place - 1)::int as bit, s.account_id, s.person_id, s.session_id, s.run_id, s.kind, s.at
+  from unnest($3::text[]) with ordinality as asked(word, place) join runs_search s on s.words @@ asked.word::tsquery
+), own as materialized (
+  select session_id, bit_or(bit) as bits, coalesce(bit_or(bit) filter (where kind = 'title'), 0) as titled, max(at) as newest
+  from hits where account_id = $1 and person_id = $2 and session_id <> all($5) group by session_id
+), worth as materialized (
+  select 1 << place as bit, ln(1 + count(*)::float / greatest(1, count(*) filter (where bits & (1 << place) <> 0))) as points
+  from own cross join generate_series(0, cardinality($3::text[]) - 1) as place group by place
+), scores as materialized (
+  select bits, titled, sum(points * case when titled & bit <> 0 then 2 else 1 end) as total
+  from (select distinct bits, titled from own) kinds join worth on bits & bit <> 0 group by bits, titled
+), chats as materialized (
+  select session_id, total, newest from own join scores using (bits, titled) order by total desc, newest desc, session_id limit $4
+), theirs as materialized (
+  select * from hits where session_id = any(array(select session_id from chats)) and account_id = $1 and person_id = $2
+), texts as (
+  select session_id, run_id, kind, at, total, newest, sum(points) as points from chats join theirs using (session_id) join worth using (bit) group by session_id, run_id, kind, at, total, newest
+), best as (
+  select distinct on (session_id) * from texts order by session_id, points desc, at desc, run_id
+)
+select session_id, run_id, kind, at from best order by total desc, newest desc, session_id`
+
+const OWNER = `select person_id from runs_search where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`
+
 const wordsOf = (text: string): string[] => [...new Set(folded(cut(text, MOST_CHARS)).match(WORD))]
 const ownerWord = ({ workspace, person }: Reader): string => `=${workspace}=${person}`
 const stored = (owner: Reader, text: string): string => [ownerWord(owner), ...wordsOf(text)].join(' ')
+const storedTitle = (owner: Reader, title: string): string => `${TITLE_WORD} ${stored(owner, title)}`
 const askedFor = (owner: Reader, words: readonly string[]): string => [ownerWord(owner), ...words].map(word => `'${word}'`).join(' & ')
 const titleIn = (data: Readonly<Record<string, unknown>> | null | undefined): string => (typeof data?.['title'] === 'string' ? data['title'].trim() : '')
 
@@ -38,29 +90,28 @@ export function createSearch({ db, log }: Pick<Platform, 'db' | 'log'>, records:
   let filling = false
   const isOpen = (workspace: string) => accounts === 'all' || accounts.has(workspace)
 
-  async function ownerOf(tx: Tx, workspace: AccountId, session: string): Promise<Reader | null> {
-    const { rows: [known] } = await tx.query<{ person_id: AccountId }>(`select person_id from runs_search where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`, [workspace, session])
-    if (known) return { workspace, person: known.person_id }
+  async function enter(tx: Tx, workspace: AccountId, session: string): Promise<Reader | null> {
     const [chat] = await records.list(workspace, CHATS, { tx, ids: [session], fields: ['title'] })
     const { rows: [first] } = await tx.query<{ person: AccountId; created_at: Date }>(`select coalesce(started_by, account_id) as person, created_at from runs_runs r where account_id = $1 and session_id = $2 and ${IN_A_CHAT} order by n limit 1`, [workspace, session])
     if (!chat || !first) return null
     const owner = { workspace, person: first.person }
     await tx.query(
       `insert into runs_search (account_id, person_id, session_id, run_id, kind, at, words) values ($1, $2, $3, '', 'title', $4, array_to_tsvector(string_to_array($5, ' ')))`,
-      [workspace, owner.person, session, first.created_at, stored(owner, titleIn(chat.data))],
+      [workspace, owner.person, session, first.created_at, storedTitle(owner, titleIn(chat.data))],
     )
     return owner
   }
 
   async function write(tx: Tx, workspace: AccountId, session: string, runs: readonly RunId[]): Promise<boolean> {
-    const owner = await ownerOf(tx, workspace, session)
-    if (!owner) return false
-    const { rows } = await tx.query<{ id: RunId; message: string; answer: string; asked_at: Date; answered_at: Date; over: boolean }>(
-      `select r.id, case when r.repeats is null then r.message else '' end as message, r.created_at as asked_at, coalesce(r.ended_at, r.created_at) as answered_at, ${IS_OVER} as over,
+    const { rows } = await tx.query<{ id: RunId; person: AccountId | null; message: string; answer: string; asked_at: Date; answered_at: Date; over: boolean }>(
+      `select r.id, (${OWNER}) as person, case when r.repeats is null then r.message else '' end as message, r.created_at as asked_at, coalesce(r.ended_at, r.created_at) as answered_at, ${IS_OVER} as over,
          concat_ws(' ', (select e.data->>'text' from runs_events e where r.question is not null and e.run_id = r.id and e.type = 'text' and strpos(e.data->>'text', $4) > 0 order by e.seq desc limit 1), r.question, r.result_text, r.late->'end'->>'text') as answer
        from runs_runs r where r.account_id = $1 and r.session_id = $2 and r.id = any($3) and ${IN_A_CHAT}`,
       [workspace, session, runs, QUESTION_PREFIX],
     )
+    const person = rows[0]?.person
+    const owner = person ? { workspace, person } : rows.length ? await enter(tx, workspace, session) : null
+    if (!owner) return false
     const texts = rows.flatMap(({ id, message, answer, asked_at, answered_at }) => [
       { id, kind: 'message', at: asked_at, words: stored(owner, message) },
       ...(answer ? [{ id, kind: 'answer', at: answered_at, words: stored(owner, answer) }] : []),
@@ -103,7 +154,29 @@ export function createSearch({ db, log }: Pick<Platform, 'db' | 'log'>, records:
         return 0
       })
     }
+    await db.query(`select gin_clean_pending_list('runs_search_words')`)
     return filled
+  }
+
+  async function withAll(reader: Reader, words: readonly string[], most: number, areCommon: boolean): Promise<Hit[]> {
+    const ask = async (sql: string, ...more: string[]) => (await db.query<Hit>(sql, [reader.workspace, reader.person, askedFor(reader, [...words, ...more]), most])).rows
+    if (!areCommon) return ask(ALL_WORDS)
+    const titled = await ask(ALL_WORDS, TITLE_WORD)
+    const named = new Set(titled.map(hit => hit.session_id))
+    const hits = [...titled, ...(await ask(NEWEST_WITH)).filter(hit => !named.has(hit.session_id))]
+    return hits.length < most ? ask(ALL_WORDS) : hits.slice(0, most)
+  }
+
+  async function search(reader: Reader, words: readonly string[], most: number): Promise<Hit[]> {
+    const { workspace, person } = reader
+    const { rows: sample } = await db.query<{ word: string; texts: number; size: number }>(HOW_COMMON, [workspace, person, words])
+    const texts = new Map(sample.map(row => [row.word, row.size < SAMPLE ? 0 : row.texts]))
+    let read = 0
+    const telling = words.map(word => ({ word, texts: texts.get(word) ?? 0 })).toSorted((a, b) => a.texts - b.texts).filter((one, place) => (read += one.texts) <= (place ? ENOUGH : COMMON)).map(one => one.word)
+    const exact = await withAll(reader, words, most, !telling.length)
+    if (exact.length >= most || words.length < 2 || !telling.length) return exact
+    const { rows } = await db.query<Hit>(SOME_WORDS, [workspace, person, telling.map(word => askedFor(reader, [word])), most - exact.length, exact.map(hit => hit.session_id)])
+    return [...exact, ...rows]
   }
 
   return {
@@ -118,8 +191,8 @@ export function createSearch({ db, log }: Pick<Platform, 'db' | 'log'>, records:
         if (!before) {
           await tx.query('update runs_runs set searched = false where id in (select id from runs_runs where account_id = $1 and session_id = $2 and searched for update skip locked)', [workspace, id])
         } else if (titleIn(before) !== titleIn(after)) {
-          const { rows: [known] } = await tx.query<{ person_id: AccountId }>(`select person_id from runs_search where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`, [workspace, id])
-          if (known) await tx.query(`update runs_search set words = array_to_tsvector(string_to_array($3, ' ')) where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`, [workspace, id, stored({ workspace, person: known.person_id }, titleIn(after))])
+          const { rows: [known] } = await tx.query<{ person_id: AccountId }>(OWNER, [workspace, id])
+          if (known) await tx.query(`update runs_search set words = array_to_tsvector(string_to_array($3, ' ')) where account_id = $1 and session_id = $2 and run_id = '' and kind = 'title'`, [workspace, id, storedTitle({ workspace, person: known.person_id }, titleIn(after))])
         }
       }
     },
@@ -134,15 +207,10 @@ export function createSearch({ db, log }: Pick<Platform, 'db' | 'log'>, records:
       })
     },
     async find(reader, text, most = FOUND) {
-      const { workspace, person } = reader
+      const { workspace } = reader
       const words = wordsOf(text).slice(0, MOST_WORDS)
       if (!isOpen(workspace) || !words.length) return []
-      const { rows: hits } = await db.query<Hit>(
-        `select session_id, run_id, kind, at from (
-           select distinct on (session_id) session_id, run_id, kind, at from runs_search where words @@ $3::tsquery and account_id = $1 and person_id = $2 order by session_id, kind = 'title' desc, at desc
-         ) best order by kind = 'title' desc, at desc limit $4`,
-        [workspace, person, askedFor(reader, words), most],
-      )
+      const hits = await search(reader, words, most)
       const live = new Map((await records.list(workspace, CHATS, { ids: hits.map(hit => hit.session_id), fields: ['title'] })).map(chat => [chat.id, titleIn(chat.data)]))
       return hits.flatMap(hit => {
         const title = live.get(hit.session_id)
