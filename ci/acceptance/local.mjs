@@ -35,7 +35,12 @@ export async function startPostgres(work, { persistent = false } = {}) {
   const { default: EmbeddedPostgres } = await import(require.resolve('embedded-postgres'))
   const port = await freePort()
   const databaseDir = join(work, 'pg')
-  const pg = new EmbeddedPostgres({ databaseDir, port, user: 'legan', password: 'legan', persistent, onLog: () => {}, onError: () => {} })
+  const postgresFlags = persistent ? [] : [
+    '-c', 'fsync=off',
+    '-c', 'synchronous_commit=off',
+    '-c', 'full_page_writes=off',
+  ]
+  const pg = new EmbeddedPostgres({ databaseDir, port, user: 'legan', password: 'legan', persistent, postgresFlags, onLog: () => {}, onError: () => {} })
   const fresh = !persistent || !existsSync(join(databaseDir, 'PG_VERSION'))
   if (fresh) await pg.initialise()
   await pg.start()
