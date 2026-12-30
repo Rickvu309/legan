@@ -357,9 +357,9 @@ export async function pinOrder(factory: Factory, tx: Tx, accountId: AccountId, i
   return settle(tx, accountId, order, { pins, ...(listed && { criteria: listed }) })
 }
 
-const ORDER_MOVES = ['ready', 'draft', 'cancel', 'reopen'] as const
+export const orderMove = z.enum(['ready', 'draft', 'cancel', 'reopen'])
 
-export type OrderMove = (typeof ORDER_MOVES)[number]
+export type OrderMove = z.infer<typeof orderMove>
 
 const MOVED: Record<OrderMove, (order: WorkOrder, now: () => string) => Partial<WorkOrder>> = {
   ready(order) {
@@ -404,7 +404,7 @@ export function createWorkOrders({ requireReader, actions: { plan } }: WithActio
 
       app.post('/factory/work-orders/:id/pins', takesUpTo(MAX_PINS_REQUEST), async c => c.json({ workOrder: await plan.pinWorkOrder(await requireReader(c), idIn(c), await c.req.json()) }))
 
-      for (const move of ORDER_MOVES) {
+      for (const move of orderMove.options) {
         app.post(`/factory/work-orders/:id/${move}`, async c => c.json({ workOrder: await plan.moveWorkOrder(await requireReader(c), idIn(c), move, await c.req.json()) }))
       }
     },
