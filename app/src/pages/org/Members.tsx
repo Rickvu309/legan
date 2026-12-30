@@ -17,7 +17,7 @@ import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
 import { saysWhatTheySee } from './firstInvite.ts'
-import { personFacts } from './personFacts.ts'
+import { joinedDate, personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
 import './members.css'
 
@@ -158,7 +158,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
       ? <MemberRole person={item.person} editable={shared ? memberAction(viewer, me.id, item.id) === 'manage' : me.role === 'Admin' && localRoles} renderMenu={roleMenu} />
       : <span className="mem-muted">{item.role}</span> },
     { key: 'teams', label: 'Teams', width: 72, render: (item: MemberRow) => item.pending ? '' : plural(item.teamCount, 'team') },
-    { key: 'joined', label: 'Joined', width: 80 },
+    { key: 'joined', label: 'Joined', width: shared ? 108 : 80, render: item => joinedDate(item.joined) },
     available('presence') && { key: 'seen', label: 'Last seen', width: 136, render: (item: MemberRow) => item.pending
       ? <Badge>Pending</Badge>
       : <span className="mem-seen">{item.online
