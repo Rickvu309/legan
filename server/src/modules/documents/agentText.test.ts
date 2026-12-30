@@ -43,7 +43,7 @@ test('judging old work again takes the mark from a clean document, and never fro
   }
   for (const id of ['touched', 'made-before', 'made-after']) assert.equal(await send(id, 'patch', { title: 'From an agent' }, agent), 'applied')
   assert.equal(await send('touched', 'patch', { agentWords: null }), 'server_owned')
-  assert.equal(await send('clean', 'patch', { agentWords: true }), 'server_owned')
+  assert.equal(await send('clean', 'patch', { agentWords: '2027-01-15T09:00:00.000Z' }), 'server_owned')
   const makeAgain = async (id: string) => assert.equal(await send(id, 'put', { title: 'From an agent', body: BODY }), 'applied')
   for (const id of ['made-before', 'made-after']) assert.equal(await send(id, 'delete'), 'applied')
   await makeAgain('made-before')

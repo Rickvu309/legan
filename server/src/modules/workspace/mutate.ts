@@ -118,7 +118,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const known = current ?? (erased && Object.fromEntries(Object.entries(erased).filter(([key]) => key in marks || rules?.undeletedFields?.includes(key))))
   const next: Data = m.op === 'patch' ? { ...current, ...m.data } : { ...m.data }
   if (browser && m.op === 'put') {
-    for (const field of [...serverOwned, ...(live ? [] : rules?.undeletedFields ?? [])]) if (!(field in m.data) && known && field in known) next[field] = known[field]
+    for (const field of [...serverOwned, ...(live ? [] : rules?.undeletedFields ?? [])]) if (known && field in known && (!(field in m.data) || (field === AGENT_WORDS && String(m.data[field]) < String(known[field])))) next[field] = known[field]
   }
   if (browser && remembered) for (const [field, isSet] of Object.entries(marks)) if (next[field] === undefined && isSet(remembered)) next[field] = true
   const titleField = rules?.titleField
@@ -149,7 +149,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   }
   const written = browser && rules?.signs ? signed(next, remembered, rules.signs, agent) : next
   if (!written) return { outcome: refused('server_owned') }
-  if (browser && agent && rules?.words && wroteWords(rules.words(written), remembered && rules.words(remembered))) Object.assign(written, { outside: true }, written['web'] ? { web: null } : null, serverOwned.includes(AGENT_WORDS) ? { [AGENT_WORDS]: true } : null)
+  if (browser && agent && rules?.words && wroteWords(rules.words(written), remembered && rules.words(remembered))) Object.assign(written, { outside: true }, written['web'] ? { web: null } : null, serverOwned.includes(AGENT_WORDS) ? { [AGENT_WORDS]: now.toISOString() } : null)
   const data = shared ? ownSettings(written, shared) : written
   const roleCopy = origin === 'server:workspace' && m.collection === PEOPLE_COLLECTION && m.op === 'patch' &&
     Object.keys(m.data).length === 1 && (m.data['role'] === 'Admin' || m.data['role'] === 'Member')
@@ -305,7 +305,7 @@ export async function unmarkInPlace(tx: Tx, accountId: AccountId, collection: st
   if (!ids.length) return
   for (const table of ['workspace_records', 'workspace_changes']) {
     await tx.query(
-      `update ${table} set data = data - 'outside' where account_id = $1 and collection = $2 and id = any($3) and data -> 'outside' = 'true'::jsonb and data -> $4::text is distinct from 'true'::jsonb`,
+      `update ${table} set data = data - 'outside' where account_id = $1 and collection = $2 and id = any($3) and data -> 'outside' = 'true'::jsonb and data ->> $4::text is null`,
       [accountId, collection, ids, AGENT_WORDS],
     )
   }
@@ -351,7 +351,7 @@ export async function applyBatch(
   const invalidOf = new Map<Mutation, RefusalReason | null>()
   const mutations = sent.map(one => {
     const asked = keyedBy(withWholeText(one), by)
-    const invalid = validate(asked) ?? (agent && CLOSED_TO_AGENTS.has(asked.collection) ? 'forbidden' : null)
+    const invalid = validate(asked)
     const id = invalid ? null : by?.own?.idOf(asked) ?? null
     const m = id === null ? asked : { ...asked, id }
     if (id !== null) own.add(m)
@@ -517,6 +517,7 @@ export async function applyBatch(
       const refusal = await policy.refuses(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, m.id, current?.deleted ? null : current?.data ?? null, decision.data)
       if (refusal) decision = { outcome: refused(refusal.reason, refusal.text) }
     }
+    if (agent && CLOSED_TO_AGENTS.has(m.collection) && !('outcome' in decision)) decision = { outcome: refused('forbidden') }
     if ('outcome' in decision) {
       const outcome = decision.outcome
       if (outcome.status === 'conflict') inBatch.set(m.mutationId, { kind: 'conflict', collection: m.collection, id: m.id })

@@ -1,0 +1,14 @@
+{
+  "id": "copy",
+  "kind": "deck",
+  "title": "Plan copy",
+  "team": "mkt",
+  "draft": false,
+  "owner": "me",
+  "visibility": "Workspace",
+  "slides": [],
+  "outside": true,
+  "autoTitle": false,
+  "pinned": false,
+  "updatedBy": "me"
+}
