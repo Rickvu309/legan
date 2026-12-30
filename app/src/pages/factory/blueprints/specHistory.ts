@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Blueprint, Requirement, SpecVersion } from '../../../../../shared/index.ts'
+import type { Blueprint, Requirement, SpecVersion, TextAuthor } from '../../../../../shared/index.ts'
+import { byline } from '../../../lib/byline/byline.tsx'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
@@ -79,6 +80,12 @@ export function useHistoryPeople() {
   return { me, nameOf, person: (id: string) => id === me ? 'you' : nameOf(id) }
 }
 
+type PersonOf = (id: string) => string | undefined
+
+export const actorOf = ({ by, agent }: Pick<SpecVersion, 'by' | 'agent'>, person: PersonOf) => agent ? byline(person(by) ?? 'someone who left', agent) : person(by)
+
+export const authorWords = (textBy: TextAuthor, person: PersonOf) => `Text by ${actorOf(textBy, person)}${textBy.edited ? ', edited since' : ''}`
+
 const versionNames = {
   suggestion: 'Legan’s suggestion',
   undo: 'Suggestion undone',
@@ -92,16 +99,17 @@ export const newestFirst = (a: { at: string; n: number; kind: string }, b: { at:
 
 type RevisionTime = { n: number; at: string }
 
-export function versionRows(versions: readonly SpecVersion[], revisions: readonly RevisionTime[], person: (id: string) => string | undefined, time: (text: string) => string) {
+export function versionRows(versions: readonly SpecVersion[], revisions: readonly RevisionTime[], person: PersonOf, time: (text: string) => string) {
   const byNumber = new Map(versions.map(v => [v.n, v]))
   const when = (at: string) => time(whenText(at))
-  return versions.map(version => ({ ...version, name: versionNames[version.reason], note: versionNote(version, byNumber, revisions, person, when) }))
+  return versions.map(version => ({ ...version, name: version.reason === 'suggestion' && version.agent ? 'Suggestion' : versionNames[version.reason], note: versionNote(version, byNumber, revisions, person, when) }))
 }
 
-function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVersion>, revisions: readonly RevisionTime[], person: (id: string) => string | undefined, time: (at: string) => string): string {
+function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVersion>, revisions: readonly RevisionTime[], person: PersonOf, time: (at: string) => string): string {
   const at = time(version.at)
-  if (version.reason === 'before') return `Kept before the change, ${at}`
-  const by = person(version.by)
+  if (version.reason === 'before') return `${version.textBy ? `${authorWords(version.textBy, person)}. ` : ''}Kept before the change, ${at}`
+  const by = actorOf(version, person)
+  if (version.reason === 'suggestion' && version.agent) return `Suggested by ${by}, accepted, ${at}`
   if (version.reason === 'suggestion') return by && version.by !== 'legan' ? `Accepted by ${by}, ${at}` : `Accepted, ${at}`
   if (version.reason === 'restore') {
     const from = version.restoredFrom

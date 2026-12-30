@@ -10,16 +10,16 @@ import { factoryApi } from '../api.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { markOf } from '../kit/spec.ts'
 import { blueprintState, type LinkedRequirement } from './state.ts'
-import { newestFirst, specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
+import { actorOf, authorWords, newestFirst, specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
 import { useSpecRestore } from './useSpecRestore.ts'
 
 type Entry = { n: number; at: string; note: string }
 
 type Facts = { person: (id: string) => string | undefined; revisions: readonly SpecRevision[]; orders: readonly Pick<WorkOrder, 'key' | 'pins'>[] }
 
-function noteOf(revision: SpecRevision, { revisions, orders, person }: Facts): string {
+function causeOf(revision: SpecRevision, { revisions, orders, person }: Facts): string {
   if (revision.kind === 'blueprint' && revision.cause === 'approved') {
-    const by = person(revision.by)
+    const by = actorOf(revision, person)
     return by ? `Approved by ${by}` : 'Approved'
   }
   if (revision.cause === 'proposal') return 'From a review'
@@ -29,6 +29,8 @@ function noteOf(revision: SpecRevision, { revisions, orders, person }: Facts): s
     : orders.find(o => o.pins && has([o.pins.blueprint, ...o.pins.requirements]))
   return user ? `Frozen for ${user.key}` : 'Frozen'
 }
+
+const noteOf = (revision: SpecRevision, facts: Facts): string => `${revision.textBy ? `${authorWords(revision.textBy, facts.person)}. ` : ''}${causeOf(revision, facts)}`
 
 export const entriesOf = (id: string, facts: Facts): Entry[] =>
   facts.revisions.filter(r => r.of === id).toSorted((a, b) => b.n - a.n).map(r => ({ n: r.n, at: r.at, note: noteOf(r, facts) }))
