@@ -64,7 +64,8 @@ create table grants_tokens (
   account_id text not null,
   kind text not null check (kind in ('access', 'refresh')),
   generation integer not null,
-  expires_at timestamptz not null
+  expires_at timestamptz not null,
+  replaced_at timestamptz
 );
 
 create index grants_tokens_grant on grants_tokens (grant_id);
