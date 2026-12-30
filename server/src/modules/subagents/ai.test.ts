@@ -298,6 +298,7 @@ test('the hub of another person is used only as the default for sub-agents or wh
   const source = 'claude/hub/guest-1'
   const place = { source, own: source, agent: 'claude', label: 'Linh’s hub', machine: s.desk.machineId, machineName: 'Desk', owner: s.me, state: 'ready', on: true, shares: false, hub: 'Linh', guest: true } satisfies SourcePlace
   s.machines.hubs.places = async () => [place]
+  s.machines.hubs.all = async () => ({ places: [place], accounts: [] })
   const answer = await s.refused(main.id, { pick: { source } })
   assert.equal(answer.reason, 'costs')
   assert.match(answer.text, /belongs to another person/)
