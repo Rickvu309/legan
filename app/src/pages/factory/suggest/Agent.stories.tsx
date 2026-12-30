@@ -503,7 +503,7 @@ export const OnlyCodex: Story = {
   play: async () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Agent' }))
     const root = await panel()
-    await waitFor(() => expect(root.getByText('The Factory needs Claude Code')).toBeVisible())
+    await waitFor(() => expect(root.getByText('Factory needs Claude Code')).toBeVisible())
     await expect(root.queryByRole('combobox', { name: 'Model' })).toBeNull()
     const field = root.getByRole('textbox')
     await userEvent.type(field, 'Draft this{Enter}')

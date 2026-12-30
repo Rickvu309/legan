@@ -77,6 +77,6 @@ export const CancelImport = {
     await userEvent.click(await c.findByRole('button', { name: 'Start import' }))
     await userEvent.click(await c.findByRole('button', { name: 'Cancel import' }))
     navigate('/settings/import/results')
-    await expect(await c.findByText('No import yet')).toBeVisible()
+    await expect(await c.findByText('No imports yet')).toBeVisible()
   },
 }

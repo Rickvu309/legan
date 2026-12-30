@@ -62,7 +62,7 @@ export function Work({ params, query }: Props) {
           : run ? <ChatPage key={run.id} run={run} />
             : (
               <Panel>
-                <EmptyState illustration="work" variant="compact" title="This chat was deleted or never existed">
+                <EmptyState illustration="work" variant="compact" title="Chat not found">
                   <Button kind="primary" onClick={openNewChat}>New chat</Button>
                 </EmptyState>
               </Panel>

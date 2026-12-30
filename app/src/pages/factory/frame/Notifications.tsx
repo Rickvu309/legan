@@ -54,7 +54,7 @@ export function Notifications({ project }: { project: string }) {
               </ul>
               {more}
             </div>
-          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label={notes.length ? 'Nothing unread' : 'No notifications'}>{notes.length ? <EmptyState variant="compact" title="Nothing unread" /> : <EmptyState variant="compact" title="No notifications" text="Legan tells you here when a build finishes or needs an answer." />}</div>}
+          ) : <div ref={firstStop} role="status" tabIndex={0} aria-label={notes.length ? 'Nothing unread' : 'No notifications'}><EmptyState variant="compact" title={notes.length ? 'Nothing unread' : 'No notifications'} /></div>}
         </Popover>
       )}
     </>

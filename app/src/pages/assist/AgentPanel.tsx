@@ -725,7 +725,6 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
           ))}
         </div>
       )}
-      {!started && suggestions.length === 0 && <p className="ap-hint">Ask about anything in this workspace.</p>}
       {session && (
         <RecordLinks value={place && factory ? factory.link : null}>
         <div className="ap-session">
@@ -740,7 +739,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const foot = (
     <div key="foot" ref={footer} className="ap-foot" onKeyDownCapture={e => removeQuoteOnBackspace(e, { quote, value: text, onRemove: () => setQuote(null) })}>
       {runChoice.unable.length > 0 && (
-        <Callout tone="pending" size="sm" icon="server" title={`The Factory needs ${anyAgent('factoryChat')}`}>
+        <Callout tone="pending" size="sm" icon="server" title={`Factory needs ${anyAgent('factoryChat')}`}>
           <p>Only {BOTH.format(runChoice.unable)} {runChoice.unable.length > 1 ? 'are' : 'is'} ready on your computer. Install {anyAgent('factoryChat')} there or sign in to it, then send your message.</p>
           <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open Router</Button>
         </Callout>

@@ -1807,7 +1807,7 @@ export const SessionDroppedModel: Story = {
 }
 
 const LONG_TITLE = 'Quarterly review of the riverside kiosk launch with every supplier price, the cup count per day and the plan for the second site'
-const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
+const LEGAN_WORKING = 'Legan is working on this'
 
 type DocSession = { docs?: string[]; live?: boolean; view?: AppState['documentView'] | null; long?: boolean | string; issue?: string | null }
 
@@ -2616,10 +2616,9 @@ export const SessionDetailsFull: Story = {
     await waitFor(() => expect(p.getByText('Bàn làm việc')).toBeVisible())
     await expect(p.getByText('Claude Sonnet')).toBeVisible()
     const session = themeSession()
-    await expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible()
-    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1)!.at)}`)).toBeVisible()
-    await expect(p.getByText(/^Worked for /)).toBeVisible()
-    const item = p.getByRole('link', { name: /^Work item: ADV-84/ })
+    await expect(p.getByText(dayAt(session.createdAt))).toBeVisible()
+    await expect(p.getByText(dayAt(session.activities.at(-1)!.at))).toBeVisible()
+    const item = p.getByRole('link', { name: /^Issue: ADV-84/ })
     const project = p.getByRole('link', { name: /^Project: / })
     await expect(item).toHaveAttribute('href', expect.stringMatching(/\/issue\/ADV-84$/))
     await expect(project).toHaveAttribute('href', expect.stringMatching(/\/project\/[^/]+$/))
@@ -2640,11 +2639,10 @@ export const SessionDetailsBare: Story = {
   play: async () => {
     const p = await detailsPane()
     const session = themeSession()
-    await waitFor(() => expect(p.getByText(`Started ${dayAt(session.createdAt)}`)).toBeVisible())
-    await expect(p.getByText(`Last activity ${dayAt(session.activities.at(-1)!.at)}`)).toBeVisible()
-    await expect(p.getByText(/^Worked for /)).toBeVisible()
-    await expect(p.queryByRole('button', { name: /^(Work item|Project|Document|Deck): / })).toBeNull()
-    await expect(p.queryByRole('link', { name: /^(Work item|Project): / })).toBeNull()
+    await waitFor(() => expect(p.getByText(dayAt(session.createdAt))).toBeVisible())
+    await expect(p.getByText(dayAt(session.activities.at(-1)!.at))).toBeVisible()
+    await expect(p.queryByRole('button', { name: /^(Issue|Project|Document|Deck): / })).toBeNull()
+    await expect(p.queryByRole('link', { name: /^(Issue|Project): / })).toBeNull()
   },
 }
 

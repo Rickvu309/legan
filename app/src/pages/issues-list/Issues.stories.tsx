@@ -1034,8 +1034,8 @@ export const EmptyStatesOneLine: Story = {
         return found
       })
       const lines = [...empty!.querySelectorAll('.empty-text, .empty-caption')]
-      await expect(lines.length, path).toBe(1)
-      await expect(lines[0]!.textContent!.length, path).toBeLessThanOrEqual(48)
+      await expect(lines.length, path).toBe(0)
+      await expect(empty!.querySelectorAll('.empty-title').length, path).toBe(1)
       await expect(empty!.querySelectorAll('.empty-acts button').length, path).toBe(1)
     }
   },

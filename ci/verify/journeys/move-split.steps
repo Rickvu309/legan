@@ -180,7 +180,7 @@ click link ~Turn it on in workspace settings
 url {office}/
 url /settings/factory
 drawn
-click switch Enable the software factory
+click switch Enable software factory
 server storeValues has "factory":{"enabled":true}
 note Logging out of the Factory ends at the sign-in page of legan.app
 address factory

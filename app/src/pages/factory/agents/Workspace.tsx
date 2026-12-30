@@ -44,7 +44,7 @@ export function Workspace({ facts, following, tab, onTab }: WorkspaceProps) {
         {tab === 'requirements' ? <Requirements facts={facts} /> : tab === 'pulls' ? <Pulls pulls={pulls} /> : (
           <>
             {chosen ? tab === 'files' ? <Files key={chosen.order.id} built={chosen} /> : <Review built={chosen} attempts={facts.attempts} />
-              : <EmptyState variant={following || built.length ? 'inline' : 'compact'} title={following ? 'Nothing to review yet' : 'No builds yet'} text={following ? 'The checks and the changed files show here when the build finishes.' : 'When an agent finishes a build, its checks and its changed files show here.'} />}
+              : <EmptyState variant={following || built.length ? 'inline' : 'compact'} title={following ? 'Nothing to review yet' : 'No builds yet'} />}
             <Others built={built.filter(one => one !== chosen)} onPick={pick} />
           </>
         )}
@@ -85,7 +85,7 @@ function Review({ built, attempts }: { built: Built; attempts: HomeFacts['attemp
         <CheckList attempt={attempt} />
         {nothing && <p className="fac-at-quiet">{nothing}</p>}
       </section>
-      <Button kind={waits ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n)}>{waits ? `Review attempt ${attempt.n}` : 'Open the review'}</Button>
+      <Button kind={waits ? 'primary' : 'secondary'} to={reviewPath(order.key, attempt.n)}>{waits ? `Review attempt ${attempt.n}` : 'Open review'}</Button>
     </>
   )
 }
@@ -147,7 +147,7 @@ function Others({ built, onPick }: { built: readonly Built[]; onPick: (order: st
 
 function Pulls({ pulls }: { pulls: readonly Pull[] }) {
   const { shown, more } = useShortList(pulls, { first: FIRST })
-  if (!pulls.length) return <EmptyState variant="compact" title="No pull requests yet" text="When you deliver a work order, its pull request shows here." />
+  if (!pulls.length) return <EmptyState variant="compact" title="No pull requests yet" />
   return (
     <>
       <ul className="fac-work-rows">
@@ -166,7 +166,7 @@ function Pulls({ pulls }: { pulls: readonly Pull[] }) {
 
 function Requirements({ facts: { requirements } }: { facts: HomeFacts }) {
   const { shown, more } = useShortList(requirements, { first: FIRST })
-  if (!requirements.length) return <EmptyState variant="compact" title="No requirements yet" text="Ask Legan to suggest the first one, or write it yourself." />
+  if (!requirements.length) return <EmptyState variant="compact" title="No requirements yet" />
   return (
     <>
       <ul className="fac-work-rows">

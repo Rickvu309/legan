@@ -424,7 +424,7 @@ export function Projects({ team }: ProjectsProps) {
     <>
       <IconButton ref={filterBtn} icon="filter" label="Filter" keys="F" kind="secondary" pressed={pop === 'filter' || filters.length > 0} onClick={() => setPop(x => x === 'filter' ? null : 'filter')} />
       <IconButton ref={displayBtn} icon="display" label="Display options" kind="secondary" pressed={pop === 'display'} onClick={() => setPop(x => x === 'display' ? null : 'display')} />
-      <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...(health ? HEALTH.map((h): [string, ReactNode] => [h.id, projects.filter(p => p.health === h.id).length]) : [])]} note="Open a project to see its updates, milestones and linked issues." />
+      <InfoButton icon="details" label="Details" title="Details" rows={[['Projects', projects.length], ...(health ? HEALTH.map((h): [string, ReactNode] => [h.id, projects.filter(p => p.health === h.id).length]) : [])]} />
       <AgentButton context={team ? { team: team.id } : { type: 'workspace' }} />
     </>
   )
@@ -449,7 +449,6 @@ export function Projects({ team }: ProjectsProps) {
     return (
       <Collection title={title} label="Projects" create={create} tools={tools}>
         <EmptyState illustration="projects" variant="feature" title={team ? 'No projects in ' + team.name + ' yet' : 'No projects yet'}
-          text="Work toward one outcome shows up here."
           action={<Button kind="primary" onClick={newProject}>Create new project<EmptyChord keys={['N', 'P']} /></Button>} />
         {overlays}
       </Collection>
@@ -482,7 +481,7 @@ export function Projects({ team }: ProjectsProps) {
   const fitted = fitColumns(columns, width, LIST_GIVES_WAY)
 
   const body = !list.length ? (
-    <EmptyState variant="compact" illustration="filter" title="No matching projects" text="Projects that match these filters show up here." action={<Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button>} />
+    <EmptyState variant="compact" illustration="filter" title="No matching projects" action={<Button onClick={() => { clearFilters(); setView({ closed: 'all' }) }}>Clear filters</Button>} />
   ) : view.layout === 'board' ? (
     <ProjectBoard groups={groups!} onOpen={open} onContext={onBoardContext} />
   ) : (

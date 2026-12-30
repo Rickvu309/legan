@@ -208,7 +208,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
     { id: 'archive', label: t('Archive'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(th) },
     sleeping(th.latest)
       ? { id: 'unsnooze', label: t('Remove snooze'), icon: 'clock', onSelect: () => unSnooze(th) }
-      : { id: 'snooze', label: t('Snooze…'), icon: 'clock', shortcut: 'H', submenu: snoozes(th) },
+      : { id: 'snooze', label: t('Snooze'), icon: 'clock', shortcut: 'H', submenu: snoozes(th) },
     { separator: true },
     th.latest.issue
       ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate(commentPath(th.latest.issue!, th.latest.comment)) }
@@ -245,7 +245,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
       { id: 'project', label: t('Project'), icon: 'project', options: usedProjects.map(x => ({ value: x.id, label: x.name, icon: 'project' })) },
       { id: 'initiative', label: t('Initiative'), icon: 'initiatives', options: used(usedProjects.map(p => p.initiative), initiatives).map(x => ({ value: x.id, label: x.name, icon: 'initiatives' })) },
       { id: 'priority', label: t('Issue priority'), icon: 'priorityHigh', options: PRIORITIES.filter(p => inboxIssues.some(i => (i.priority || 'none') === p.id)).map(p => ({ value: p.id, label: p.label, iconNode: <PriorityIcon priority={p.id} /> })) },
-      { id: 'status', label: t('Issue status type'), icon: 'statusTodo', options: STATUSES.filter(s => inboxIssues.some(i => i.status === s.id)).map(s => ({ value: s.id, label: s.label, iconNode: <StatusIcon status={s.id} /> })) },
+      { id: 'status', label: t('Issue status'), icon: 'statusTodo', options: STATUSES.filter(s => inboxIssues.some(i => i.status === s.id)).map(s => ({ value: s.id, label: s.label, iconNode: <StatusIcon status={s.id} /> })) },
     ].map((d: Definition) => ({ ...d, options: d.options.map(o => ({ ...o, checked: on(d.id, o.value) })) }))
   }, [needsOptions, filters, kept, issueById, people, teams, projects, initiatives, agentName, t])
   const addFilter: AddFilter = (filter, def, option) => setFilters(list => list.some(f => f.key === def.id && f.val === option!.value)
@@ -253,7 +253,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
     : [...list, { id: def.id + ':' + option!.value, key: def.id, val: option!.value as string, field: def.label, fieldIcon: def.icon!, operator: 'is', value: option!.label }])
   const shown = filters.map(f => ({ ...f, valueNode: definitions.find(d => d.id === f.key)?.options.find(o => o.value === f.val)?.iconNode }))
 
-  const emptyList = !kept.length ? { title: t('No notifications'), text: t('Legan tells you here when it finishes or needs you.'), action: <Button size="sm" onClick={() => actions.newIssue?.({ mode: 'chat' })}>{t('New chat')}</Button> }
+  const emptyList: { title: string; text?: string; action?: ReactNode } = !kept.length ? { title: t('No notifications') }
     : filters.length ? { title: t('No matching notifications'), action: <Button size="sm" onClick={() => setFilters(() => [])}>{t('Clear filters')}</Button> }
     : view.unreadOnly ? { title: t('No unread notifications'), action: <Button size="sm" onClick={() => setView({ unreadOnly: false })}>{t('Show all')}</Button> }
     : { title: t('No notifications') }
@@ -265,11 +265,11 @@ export function Inbox({ params }: { params: { id?: string } }) {
           <span className="side-title" style={{ flex: 'none', marginRight: 4 }}>{t('Inbox')}</span>
           <IconButton ref={moreMenu.ref} icon="more" label={t('Inbox options')} pressed={moreMenu.open} onClick={moreMenu.toggle} />
           <span className="spacer" />
-          <IconButton className="in-unread" icon="asUnreadOnly" label={t('Show unreads only')} pressed={!!view.unreadOnly} onClick={() => setView({ unreadOnly: !view.unreadOnly })} />
+          <IconButton className="in-unread" icon="asUnreadOnly" label={t('Unread only')} pressed={!!view.unreadOnly} onClick={() => setView({ unreadOnly: !view.unreadOnly })} />
           <IconButton ref={filterMenu.ref} icon="filter" label={t('Filter')} keys="F" pressed={needsOptions} onClick={filterMenu.toggle} />
           <IconButton ref={displayMenu.ref} icon="display" label={t('Display options')} pressed={displayMenu.open} onClick={displayMenu.toggle} />
           <IconButton icon="compose" label={t('Create new…')} kind="tinted" onClick={() => actions.newIssue?.()}
-            tooltip={<span className="in-create-tip"><span><Kbd>C</Kbd>{t('to create an issue')}</span><span><Kbd>B</Kbd>{t('to start an agent chat')}</span></span>} />
+            tooltip={<span className="in-create-tip"><span><Kbd>C</Kbd>{t('to create an issue')}</span><span><Kbd>B</Kbd>{t('to start a chat')}</span></span>} />
         </div>
         {moreMenu.open && (
           <Menu anchor={moreMenu.anchor} onClose={moreMenu.close} width={200}
@@ -277,25 +277,25 @@ export function Inbox({ params }: { params: { id?: string } }) {
               { id: 'all', label: t('Mark all as read'), icon: 'checkCircle', onSelect: markAllRead },
               { id: 'archive', label: t('Archive read'), icon: 'asArchive', onSelect: archiveRead },
               { separator: true },
-              { id: 'settings', label: t('Go to settings'), icon: 'railSettings', onSelect: () => navigate('/settings/notifications') },
+              { id: 'settings', label: t('Notification settings'), icon: 'railSettings', onSelect: () => navigate('/settings/notifications') },
             ]} />
         )}
         {filterMenu.open && (
           <FilterMenu anchor={filterMenu.anchor} onClose={filterMenu.close} align="start" width={262}
-            placeholder={t('Add Filter…')} searchShortcut="F" availableFilters={definitions} onAdd={addFilter} />
+            placeholder={t('Add filter…')} searchShortcut="F" availableFilters={definitions} onAdd={addFilter} />
         )}
         {displayMenu.open && (
           <Popover anchor={displayMenu.anchor} onClose={displayMenu.close} align="start" width={302} className="in-display" label={t('Display options')}>
             <div className="dpop">
               {canPrioritize && (
                 <div className="dpop-section">
-                  <ToggleRow label={t('Enable priority inbox')} checked={!!view.priorityInbox} onChange={v => setView({ priorityInbox: v })} />
+                  <ToggleRow label={t('Priority inbox')} checked={!!view.priorityInbox} onChange={v => setView({ priorityInbox: v })} />
                 </div>
               )}
               <div className="dpop-section">
                 <div className="dpop-row">
-                  <span className="dpop-row-label">{t('Group unreads by')}</span>
-                  <Select size="sm" value={prioritized ? 'priority' : view.grouping ?? 'none'} disabled={prioritized} ariaLabel={t('Group unreads by')}
+                  <span className="dpop-row-label">{t('Group unread by')}</span>
+                  <Select size="sm" value={prioritized ? 'priority' : view.grouping ?? 'none'} disabled={prioritized} ariaLabel={t('Group unread by')}
                     options={prioritized ? [{ value: 'priority', label: t('Priority inbox') }] : [{ value: 'none', label: t('No grouping') }, { value: 'type', label: t('Notification type') }]}
                     onChange={v => setView({ grouping: v as View['grouping'] })} />
                 </div>
@@ -353,14 +353,14 @@ export function Inbox({ params }: { params: { id?: string } }) {
             <LatestEvent events={history} opened={params.id} />
             {backButton}
             <IconButton ref={snoozeMenu.ref} icon="clock" label={t('Snooze')} keys="H" pressed={snoozeMenu.open} onClick={snoozeMenu.toggle} />
-            <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Mark as done' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
+            <IconButton icon={selected.read ? 'asArchive' : 'check'} label={t(selected.read ? 'Archive' : 'Mark as read')} keys={selected.read ? 'E' : 'U'} onClick={() => (selected.read ? archive() : toggleRead())} />
           </div>} />
           {snoozeList}
         </div>
       ) : (
         <Panel className="in-detail-empty">
           {kept.length > 0
-            ? <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} text={t('Open one to see what happened.')} />
+            ? <EmptyState illustration="inbox" variant="compact" title={t('No notification selected')} />
             : <EmptyState illustration="inbox" variant="compact" title={emptyList.title} text={emptyList.text} action={emptyList.action} />}
         </Panel>
       )}

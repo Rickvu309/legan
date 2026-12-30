@@ -34,7 +34,7 @@ export function Labels({ project }: { project: Project }) {
               {words}<Icon name="chevronRight" className="fac-set-go" />
             </SettingsRow>
           ))}
-          {!all.length && <EmptyState variant="compact" title="No labels yet" text="Labels group work orders, tests and feedback." />}
+          {!all.length && <EmptyState variant="compact" title="No labels yet" />}
           {all.length > 0 && !shown.length && <EmptyState variant="compact" title={`No labels match “${find.trim()}”`} action={<Button onClick={clear}>Clear</Button>} />}
         </SettingsCard>
         <p className="sr-only" role="status">{find.trim() ? `${shown.length} ${shown.length === 1 ? 'label' : 'labels'}` : ''}</p>

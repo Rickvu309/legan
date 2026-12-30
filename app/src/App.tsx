@@ -71,8 +71,8 @@ function PageFailed() {
 function NotFound() {
   return (
     <Panel title="Page not found">
-      <EmptyState title="Page not found" text="This page was moved or never existed.">
-        <Button kind="primary" onClick={() => navigate('/workspace')}>Back to Home</Button>
+      <EmptyState title="Page not found">
+        <Button kind="primary" onClick={() => navigate('/workspace')}>Back to home</Button>
       </EmptyState>
     </Panel>
   )

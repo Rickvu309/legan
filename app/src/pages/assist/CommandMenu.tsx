@@ -18,7 +18,7 @@ const GO: [string, string, string, string?][] = [
   ['Go to Inbox', 'railInbox', '/inbox', 'G then I'],
   ['Go to Work', 'railWork', '/work', 'G then W'],
   ['Go to Reviews', 'railReviews', '/reviews', 'G then R'],
-  ['Go to workspace home', 'home', '/workspace', 'G then H'],
+  ['Go to Home', 'home', '/workspace', 'G then H'],
   ['Go to My issues', 'issues', '/issues', 'G then M'],
   ['Go to Search', 'railSearch', '/search'],
   ['Go to Documents', 'documents', '/documents'],
@@ -110,7 +110,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
       content: <span className="cmdm-label">{record.title} <Text tone="muted">{[record.key, record.kind, record.words()].filter(Boolean).join(', ')}</Text></span>,
     })), query.trim())
     if (hits.length > RECORDS_SHOWN) records.push({
-      id: 'factory-more', group: 'Search', label: `Search the Factory for “${query.trim()}”`, icon: 'search', onSelect: () => navigate(`/search?${new URLSearchParams({ q: query.trim(), type: 'factory' })}`),
+      id: 'factory-more', group: 'Search', label: `Search Factory for “${query.trim()}”`, icon: 'search', onSelect: () => navigate(`/search?${new URLSearchParams({ q: query.trim(), type: 'factory' })}`),
     })
     const matches = defer(records)
     const factory = defer(found.commands)

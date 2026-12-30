@@ -61,7 +61,11 @@ export const EmptyList: Story = {
 
 export const NothingApproved: Story = {
   ...page(LIST, { setup: () => { startOver(); update(s => ({ blueprints: s.blueprints!.map(one => ({ ...one, approved: null })) })) } }),
-  play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByRole('button', { name: 'See blueprints' })).toBeVisible() },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement)
+    await expect(await canvas.findByRole('button', { name: 'New work order' })).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: 'See blueprints' })).toBeNull()
+  },
 }
 
 export const Draft: Story = {

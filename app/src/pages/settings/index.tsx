@@ -233,7 +233,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
       if (isFeature(section)) return <FeaturePage id={section} />
       return (
         <div style={{ height: '100%' }}>
-          <EmptyState title="Page not found" text="This settings page was moved or never existed."
+          <EmptyState title="Page not found"
             action={<Button kind="primary" onClick={() => navigate('/settings')}>Back to settings</Button>} />
         </div>
       )

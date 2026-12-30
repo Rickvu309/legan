@@ -326,7 +326,7 @@ function removeComputer(computer: Computer, name: string, builds: boolean, list:
 function Freshness({ computer }: { computer: Computer }) {
   const d = useDates()
   if (!computer.lastSeenAt) return <>{computer.os}. Not connected yet.</>
-  if (computer.status === 'online') return <>{computer.os}. Online. These details stay up to date while it’s online.</>
+  if (computer.status === 'online') return <>{computer.os}. Online.</>
   return (
     <>
       {computer.os}. Offline, last seen {recentText(computer.lastSeenAt) ?? d.when(computer.lastSeenAt)}. {computer.detailsOld && 'These details may have changed since then. '}
@@ -355,7 +355,7 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   }, [id, name, own, computers, list, one])
   if (!computer) return (
     <Page crumbs={crumbs}>
-      <EmptyState title="Computer not found" text="It may have been removed from Legan." />
+      <EmptyState title="Computer not found" />
     </Page>
   )
   return (

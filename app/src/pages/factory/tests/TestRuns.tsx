@@ -53,7 +53,7 @@ export function TestRuns({ project }: { project: Project }) {
     .toSorted((a, b) => (SORTS[view.sort.key] ?? SORTS['created']!)(a, b) * (view.sort.dir === 'desc' ? -1 : 1))
   if (!rows.length) {
     return (
-      <EmptyState variant="compact" illustration="issues" title="No test runs yet" text="A test run is one session of testing, such as before a release. Pick the test cases, then record what happened.">
+      <EmptyState variant="compact" illustration="issues" title="No test runs yet">
         <Button kind="primary" onClick={() => openNewTestRun({ project: project.id })}>New test run</Button>
       </EmptyState>
     )

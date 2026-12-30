@@ -17,7 +17,7 @@ function picker(workspace?: Partial<WorkspaceSettings>) {
 test('the workspace shows its saved time zone once with spaces in the city name', () => {
   const { row } = picker({ timeZone: 'America/New_York' })
   assert.equal(row.value, 'America/New_York')
-  assert.equal(row.description, 'Decides when work is due on Home. Legan’s notices use it too, unless you choose another time zone in Bot settings.')
+  assert.equal(row.description, 'Used for due dates on Home and Legan notifications, unless overridden in Bot settings.')
   assert.deepEqual(row.options.filter(option => option.value === row.value), [
     { value: 'America/New_York', label: 'America/New York' },
   ])
@@ -26,7 +26,7 @@ test('the workspace shows its saved time zone once with spaces in the city name'
 test('the picker shows UTC when the workspace has no saved time zone', () => {
   for (const workspace of [undefined, {}, { timeZone: '' }]) {
     const { row, writes } = picker(workspace)
-    assert.equal(row.description, 'No time zone chosen. Work on Home is due by UTC, which is London time in winter.')
+    assert.equal(row.description, 'No time zone set. Due dates default to UTC.')
     assert.equal(row.value, 'UTC')
     assert.deepEqual(row.options.find(option => option.value === row.value), { value: 'UTC', label: 'UTC' })
     assert.deepEqual(writes, [])
@@ -35,7 +35,7 @@ test('the picker shows UTC when the workspace has no saved time zone', () => {
 
 test('an unreadable time zone shows the UTC default without changing the workspace', () => {
   const { row, writes } = picker({ timeZone: 'unknown' })
-  assert.equal(row.description, 'No time zone chosen. Work on Home is due by UTC, which is London time in winter.')
+  assert.equal(row.description, 'No time zone set. Due dates default to UTC.')
   assert.equal(row.value, 'UTC')
   assert.ok(!row.options.some(option => option.value === 'unknown'))
   assert.deepEqual(writes, [])
@@ -47,7 +47,7 @@ test('opening an old time zone label shows its real zone without saving it', () 
   const workspace = { timeZone: 'Ho Chi Minh City (GMT+7)' }
   const { row, writes } = picker(workspace)
   assert.equal(row.value, 'Asia/Ho_Chi_Minh')
-  assert.equal(row.description, 'Decides when work is due on Home. Legan’s notices use it too, unless you choose another time zone in Bot settings.')
+  assert.equal(row.description, 'Used for due dates on Home and Legan notifications, unless overridden in Bot settings.')
   assert.deepEqual(row.options.find(option => option.value === row.value), {
     value: 'Asia/Ho_Chi_Minh', label: 'Asia/Ho Chi Minh',
   })

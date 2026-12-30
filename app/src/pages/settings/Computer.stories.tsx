@@ -62,7 +62,7 @@ export const ComputerReady: Story = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await expect(await c.findByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible()
-    await expect(c.getByText('macOS 16.2. Online. These details stay up to date while it’s online.')).toBeVisible()
+    await expect(c.getByText('macOS 16.2. Online.')).toBeVisible()
     const run = await region(canvasElement, 'What it can run')
     await expect(rowOf(run, 'Run commands')).toHaveTextContent('Ready')
     for (const label of ['Claude Code', 'Codex']) {

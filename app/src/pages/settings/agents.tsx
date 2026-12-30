@@ -24,7 +24,7 @@ export function Agents() {
   const set = (c: Partial<AgentSettings>) => setIn('agent', c)
   const access = available('agentAccess')
   return (
-    <Page title={"AI & agents"} sub={available('reviews') ? 'Agents prepare private drafts. A person approves every send.' : 'Agents work on your issues, documents and projects.'}>
+    <Page title={"AI & agents"} sub={available('reviews') ? 'Agents prepare private drafts. A person approves every send.' : undefined}>
       <SettingsSection className="s-section" title="Installed agents">
         <SettingsCard flush>
           <SettingsRow href={access ? hrefTo('/settings/agents/legan') : undefined} icon={<LeganLogo size={16} />} label="Legan" description="Emails, summaries and project updates from linked items.">
@@ -67,7 +67,7 @@ export function AgentSetup() {
 
       <SettingsSection className="s-section" title="Access">
         <SettingsCard flush>
-          <SettingsRow label="Enable Legan" description="Pause tasks and draft suggestions across the workspace.">
+          <SettingsRow label="Enable Legan" description="Allow Legan to take tasks and suggest drafts across the workspace.">
             <Toggle size="lg" checked={a.enabled} onChange={v => set({ enabled: v })} label="Enable Legan" />
           </SettingsRow>
           <MenuRow label="Teams" help="Legan can take work in these teams." value={picked.join(', ') || 'No teams'} width={220}

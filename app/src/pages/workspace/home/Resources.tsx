@@ -125,7 +125,7 @@ function ResourceGroup({ section, sections, change, documents }: GroupProps) {
     </>}>
       {items.length ? <ul className="home-resource-list">{items.map(item =>
         <Resource key={item.id} item={item} section={section} change={change} />)}</ul>
-        : <p className="home-hint">Use + to add a document or link.</p>}
+        : <p className="home-hint">No documents or links yet</p>}
     </HomeSection>
   )
 }

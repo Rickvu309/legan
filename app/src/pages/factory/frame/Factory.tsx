@@ -52,14 +52,14 @@ export function Factory(props: RouteProps) {
   if (!on && !kind) return <OffPage />
   const Alone = route?.Page ?? route?.WithoutProject
   if (!project && Alone) return <Alone {...props} />
-  if (!project) return <Notice title="Project not found" text="It may have been deleted." action="Back to the Factory" to={FACTORY_START} />
+  if (!project) return <Notice title="Project not found" action="Back to Factory" to={FACTORY_START} />
   if (params['module'] === 'search' && !section && actions.ProjectResults) return (
     <FactoryFrame project={project} module="search" current={null}>
       <actions.ProjectResults key={project.id} project={project.id} query={props.query} />
     </FactoryFrame>
   )
   const item = params['item'] ?? null
-  if (!module || (item && module.deeper !== section)) return <Notice title="Page not found" text="This page was moved or never existed." action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
+  if (!module || (item && module.deeper !== section)) return <Notice title="Page not found" action={`Back to ${project.name}`} to={`/factory/${project.id}`} />
   return (
     <FactoryFrame project={project} module={module.id} section={kind ? KINDS[kind].section ?? null : section} current={key ?? (id === 'documents' || id === 'agents' ? section : id === 'settings' ? section ?? 'general' : null)}>
       {route?.Page ? <route.Page {...props} /> : <module.Page key={project.id} project={project} section={section} item={item} kind={kind} record={key} />}

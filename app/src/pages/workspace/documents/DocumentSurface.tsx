@@ -183,7 +183,7 @@ export const READ_ONLY_ELSEWHERE = 'Read-only here. It’s open for editing else
 
 export const READ_ONLY_IN_DEMO = 'The slides in this demo are read-only.'
 
-export const LEGAN_WORKING = 'Legan is working on this. Changes show when it finishes.'
+export const LEGAN_WORKING = 'Legan is working on this'
 
 function useLeaving(on: boolean) {
   const [leaving, setLeaving] = useState(false)
@@ -823,7 +823,7 @@ function Surface({ id, view: asked, onViewChange, history = false, onHistoryChan
   const askText = onAskAbout && doc ? (picked: { blockId: string | null; text: string; blocks: Block[] }) => askAbout(textReference({ ...picked, title: titleRef.current } as Parameters<typeof textReference>[0])) : undefined
   const askSlide = onAskAbout && stored ? (slideId: string) => askAbout(slideReference(slides ?? [], slideId)) : undefined
 
-  if (id && !doc) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="Document not found" text="It may have been deleted." /> })
+  if (id && !doc) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="Document not found" /> })
   if (doc && !role) return children({ toolbar: null, bodyClassName: '', body: <EmptyState title="You can’t open this document" text="Ask its owner to share it with you." /> })
 
   const says = liveDeck?.note || (claim.elsewhere ? READ_ONLY_ELSEWHERE : prebuiltDeck(doc) && READ_ONLY_IN_DEMO)

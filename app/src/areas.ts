@@ -18,10 +18,10 @@ export function startDemo({ base, added }: DemoRows): void {
 }
 
 export const signOutFailed = (status?: number) => status === 412
-  ? toast('You’re still logged in.', { tone: 'error', duration: Infinity, action: 'Reload', onAction: () => location.reload() })
-  : toast('Couldn’t sign out. Check your connection, then try again.', { tone: 'error' })
+  ? toast('Couldn’t log out. Reload and try again.', { tone: 'error', duration: Infinity, action: 'Reload', onAction: () => location.reload() })
+  : toast('Couldn’t log out. Check your connection and try again.', { tone: 'error' })
 
-const storageFull = () => toast('Storage is full. New text isn’t kept.', { tone: 'error' })
+const storageFull = () => toast('Browser storage is full. Unsent drafts won’t be saved locally.', { tone: 'error' })
 
 const nameInStore: Naming = (collection, id) => {
   const rows = (getState() as unknown as Record<string, unknown>)[collection]

@@ -69,7 +69,7 @@ shot filled-in
 click button Create issue
 note walk step 6: Let Legan work
 url /issue/
-see Legan is working on this issue.
+see Legan is working
 find button Stop
 shot working
 wait run settled done

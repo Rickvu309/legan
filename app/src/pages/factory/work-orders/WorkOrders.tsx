@@ -6,7 +6,6 @@ import { AgentButton } from '../../../shell/AgentButton.tsx'
 import type { ModulePageProps } from '../frame/modules.ts'
 import { listPath, recordPath } from '../kit/kinds.ts'
 import { RecordCrumb } from '../kit/RecordCrumb.tsx'
-import { useRecords } from '../kit/useEdits.ts'
 import { arrange, unfolded, type OrderGroup } from './arrange.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
 import { OrdersBoard } from './OrdersBoard.tsx'
@@ -29,7 +28,6 @@ export function WorkOrders({ project, record }: ModulePageProps) {
   const views = useOrdersView(project.id)
   const { view, set } = views
   const [search, setSearch] = useState('')
-  const buildable = useRecords('blueprints', project.id).some(one => one.approved)
   const arranged = useMemo(() => arrange(rows, view, search, facts), [rows, view, search, facts])
   const keys = useMemo(() => arranged.groups.flatMap(group => view.closed.includes(group.id) ? [] : (view.show === 'table' ? unfolded(group.rows, view.closed) : group.rows).map(row => row.key)), [arranged, view.closed, view.show])
   const order = useStore(s => record ? s.workOrders?.find(one => one.key === record) ?? null : null)
@@ -48,9 +46,8 @@ export function WorkOrders({ project, record }: ModulePageProps) {
             <Show project={project.id} rows={rows} arranged={arranged} facts={facts} view={view} set={set} openId={order?.id ?? null} onOpen={openOrder} onAdd={add} onClear={clear} />
           </div>
         ) : (
-          <EmptyState variant="compact" illustration="issues" title="No work orders yet" text="A work order is one piece of work that an agent can build and you can check.">
+          <EmptyState variant="compact" illustration="issues" title="No work orders yet">
             <Button kind="primary" onClick={() => openNewWorkOrder({ project: project.id })}>New work order</Button>
-            {!buildable && <Button onClick={() => navigate(listPath('blueprint', project.id))}>See blueprints</Button>}
           </EmptyState>
         )}
       </OrderSheet>
