@@ -4,6 +4,7 @@ import type { DataOf } from '../../../../shared/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import type { MutationResult, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import { keyOf, type Actor, type Touched } from './actor.ts'
+import { editedSince } from './agentSteps.ts'
 import { recordId } from './content.ts'
 import { createSwitch, requireOn } from './switch.ts'
 
@@ -59,6 +60,9 @@ export function idFrom(given: unknown): string {
 }
 
 export const idIn = (c: Context): string => idFrom(c.req.param('id'))
+
+const TEXT = ['title', 'body', 'criteria']
+const SIGNED: readonly string[] = ['requirements', 'blueprints']
 
 const live = <C extends ReadCollection>(record: WorkspaceRecord<C> | null): Draft<C> | null =>
   record?.data && !record.deleted ? { id: record.id, rev: record.rev, data: record.data } : null
@@ -181,7 +185,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
     },
 
     async patch(tx, accountId, collection, id, data, also) {
-      const record = await write(tx, accountId, collection, id, 'patch', data, also)
+      const isUnsigned = SIGNED.includes(collection) && !('textBy' in data) && TEXT.some(field => field in data)
+      const before = isUnsigned ? (await store.read(accountId, collection, id, tx))?.data : null
+      const record = await write(tx, accountId, collection, id, 'patch', before ? { ...data, ...editedSince(before, { ...before, ...data }) } : data, also)
       const draft = live(record)
       if (!draft) throw notFound()
       return draft
