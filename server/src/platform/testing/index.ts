@@ -289,7 +289,7 @@ const PLAIN_KEY = /^(?:[\w.:-]|<legan\.[0-9a-f]{32}@in\.legan\.app>)+$/
 
 const checkKey = (topic: string, key: string) => assert.match(key, PLAIN_KEY, `A key of ${topic} is made of something else than ids, numbers and days`)
 
-export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; limitHold?: ReadonlySet<string> }
+export type TestPlatformOptions = { loopbackProxies?: boolean; database?: string; start?: Date; every?: Platform['every']; edgeSecret?: string; taskOrigin?: string; factoryOrigin?: string; officeOrigin?: string; addresses?: Pick<Config, 'taskOrigin' | 'apps' | 'ownOrigins'>; channels?: Partial<Config['channels']>; decks?: Partial<Config['decks']>; bot?: Partial<Config['bot']>; router?: boolean; runnerHost?: Config['runnerHost']; grokBuild?: 'open'; ownSourcesFor?: Partial<Config['ownSourcesFor']>; hub?: Partial<Config['hub']>; mcp?: Partial<Config['mcp']>; limitHold?: ReadonlySet<string> }
 
 async function openPlatform(options: TestPlatformOptions, template?: string): Promise<TestPlatform> {
   open++
@@ -354,6 +354,7 @@ async function openPlatform(options: TestPlatformOptions, template?: string): Pr
     ownSourcesFor: { mode: 'on', accounts: new Set(), ...options.ownSourcesFor },
     decks: { on: true, working: 2, awake: 8, memoryMb: 700, togetherMb: 1_940, ...options.decks },
     hub: { mode: 'off', accounts: new Set(), ...options.hub },
+    mcp: { mode: 'off', accounts: new Set(), host: null, ...options.mcp },
     s3: null,
     loopbackProxies: options.loopbackProxies ?? false,
     version: PACKAGE_VERSION,

@@ -166,3 +166,51 @@ test('nobody has a hub until the setting says so, and a misspelt value is refuse
   assert.deepEqual(hub({ HUB: 'list', HUB_ACCOUNTS: ` ${workspace}, ` }), ['list', workspace])
   assert.throws(() => loadConfig({ ...base, HUB: 'yes' }), /HUB/)
 })
+
+const mcp = (env: Record<string, string>) => loadConfig({ ...base, SITE_ORIGIN: 'https://legan.app', BACKEND_ORIGIN: 'https://api-one.up.railway.app', ...env }).mcp
+
+test('no outside agent connects until MCP says so, and a misspelt value is refused', () => {
+  assert.deepEqual([mcp({}), mcp({ MCP: 'on' })], [{ mode: 'off', accounts: new Set(), host: null }, { mode: 'on', accounts: new Set(), host: null }])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => mcp({ MCP: wrong }), /MCP: /)
+})
+
+test('MCP=list needs workspaces in MCP_ACCOUNTS, and the server says so when there is none', () => {
+  const workspace = `acct_${'0'.repeat(26)}`
+  assert.deepEqual(mcp({ MCP: 'list', MCP_ACCOUNTS: ` ${workspace}, ` }), { mode: 'list', accounts: new Set([workspace]), host: null })
+  assert.throws(() => mcp({ MCP: 'list' }), /MCP_ACCOUNTS: required when MCP is list/)
+  for (const none of ['', ' , ']) assert.throws(() => mcp({ MCP: 'list', MCP_ACCOUNTS: none }), /MCP_ACCOUNTS: required when MCP is list/)
+  assert.deepEqual([mcp({ MCP: 'off', MCP_ACCOUNTS: '' }).mode, mcp({ MCP: 'on', MCP_ACCOUNTS: '' }).mode], ['off', 'on'])
+})
+
+test('MCP_HOST is a bare name, and empty is the same as not set', () => {
+  assert.equal(mcp({ MCP_HOST: 'mcp.legan.app' }).host, 'mcp.legan.app')
+  assert.equal(mcp({ MCP_HOST: ' ' }).host, null)
+  for (const wrong of ['https://mcp.legan.app', 'mcp.legan.app:443', 'mcp.legan.app.', 'Mcp.legan.app', 'mcp']) assert.throws(() => mcp({ MCP_HOST: wrong }), /MCP_HOST: must be a lowercase name like mcp\.legan\.app/, wrong)
+})
+
+test('MCP_HOST lies under SITE_ORIGIN', () => {
+  for (const name of ['mcp.example.com', 'mcp-legan.app', 'mcp.legan.app.example.com']) assert.throws(() => mcp({ MCP_HOST: name }), /MCP_HOST: must be a name under the address in SITE_ORIGIN/, name)
+})
+
+test('MCP_HOST begins with mcp', () => {
+  for (const name of ['agents.legan.app', 'my-mcp.legan.app']) assert.throws(() => mcp({ MCP_HOST: name }), /MCP_HOST: must begin with mcp/, name)
+})
+
+test('MCP_HOST and RUNNER_HOST are never the same name', () => {
+  const both = { MCP_HOST: 'mcp.legan.app', RUNNER_HOST: 'runner.legan.app' }
+  assert.equal(mcp(both).host, 'mcp.legan.app')
+  for (const name of Object.values(both)) assert.throws(() => mcp({ MCP_HOST: name, RUNNER_HOST: name }), /_HOST: must begin with/, name)
+})
+
+test('MCP_HOST is not the host of BACKEND_ORIGIN, which has to be set', () => {
+  assert.throws(() => mcp({ MCP_HOST: 'mcp.legan.app', BACKEND_ORIGIN: 'https://mcp.legan.app' }), /MCP_HOST: must not be the host of BACKEND_ORIGIN/)
+  assert.throws(() => mcp({ MCP_HOST: 'mcp.legan.app', BACKEND_ORIGIN: '' }), /MCP_HOST: needs BACKEND_ORIGIN/)
+})
+
+test('MCP_HOST is no address people open, old and coming ones included', () => {
+  const product = { key: 'mcp', address: 'https://mcp.legan.app', nextAddress: 'https://mcp-next.legan.app', open: false, pages: '*', oldAddresses: ['https://mcp-old.legan.app'] }
+  const load = (name: string) => loadConfig({ ...base, SITE_ORIGIN: 'https://legan.app', BACKEND_ORIGIN: 'https://api-one.up.railway.app', MCP_HOST: name }, { site: 'https://legan.app', products: [product] })
+  for (const name of ['mcp.legan.app', 'mcp-next.legan.app', 'mcp-old.legan.app']) assert.throws(() => load(name), /MCP_HOST: must not be an address people open/, name)
+  assert.equal(load('mcp-agents.legan.app').mcp.host, 'mcp-agents.legan.app')
+  assert.throws(() => mcp({ TASK_ORIGIN: 'https://mcp.legan.app', MCP_HOST: 'mcp.legan.app' }), /MCP_HOST: must not be an address people open/)
+})
