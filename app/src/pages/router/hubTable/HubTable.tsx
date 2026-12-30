@@ -8,7 +8,7 @@ import { cutToFit, shortName, type AccountTile, type HubTable as Table, type OnT
 import { accountLine, computerLine, reachOf, tableLayout, type Room, type Spot, type TableLayout } from './tableLayout.ts'
 import type { Flow } from './workNow.ts'
 
-export type TableDoes = { act: (computer: OnTable) => void; blocked: string | undefined; more: (list: 'computers' | 'accounts') => void; add: () => void; open: (pane: Pane) => void }
+export type TableDoes = { act: (computer: Pick<OnTable, 'id'>) => void; blocked: string | undefined; more: (list: 'computers' | 'accounts') => void; add: () => void; open: (pane: Pane) => void }
 
 type Lights = { picked: Pane | null; open: (pane: Pane) => void; shine: (pane: Pane | null) => void; dims: (pane: Pane) => boolean }
 

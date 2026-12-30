@@ -12,6 +12,7 @@ import { addHubAccount } from '../HubAccountDialog.tsx'
 import { newestOf } from '../countsLater.ts'
 import { useQuestions } from '../hubAccountActs.ts'
 import { hubView } from '../hubFacts.ts'
+import { signInsIn } from '../hubHeld.ts'
 import { useHubHolds } from '../hubHolds.ts'
 import { GROUPINGS, HUB_WORDS, thisWeek } from '../hubTokens.ts'
 import { Tokens, useCountsAfter, useHubWeek, type WeekRead } from '../hubUsage.tsx'
@@ -29,7 +30,7 @@ import { useHours, useNow, useOnTimes, useSignInEnd, useWeeks } from './live.ts'
 import { openOf, paneAt, type Pane, type Query } from './panes.ts'
 import { useRoom } from './room.ts'
 import { standingOf, staysOf } from './stays.ts'
-import { choicesOf, heldOn, readyLine, shortName, tableOf, usedByAccount } from './tableFacts.ts'
+import { choicesOf, heldOn, idsOf, readyLine, shortName, tableOf, usedByAccount } from './tableFacts.ts'
 import type { Room } from './tableLayout.ts'
 import { onSince } from '../../../lib/onTimes/onTimes.ts'
 import { flowsOf, isSettingUp, isUsed, limitNews, withWork, workOn, type Flow } from './workNow.ts'
@@ -96,7 +97,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const [list, setList] = useState<'computers' | 'accounts' | null>(null)
   const [lit, setLit] = useState<Flow | null>(null)
   const [settingUp, setSettingUp] = useState(false)
-  const view = hubView(hub, computers, now, held.filter(({ kind, state: at }) => kind === 'subscription' && at !== 'disconnected').length)
+  const view = hubView(hub, computers, now, signInsIn(held, idsOf(hub)).filter(({ state: at }) => at !== 'disconnected').length)
   const { id, name, state } = view
   const holder = computers.find(computer => computer.id === id)
   const [unnamed, setUnnamed] = useState(0)
@@ -156,7 +157,7 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
       {list === 'accounts' && <AccountsDialog table={table} onOpen={one => { setList(null); show({ open: openOf({ is: 'account', id: one }) }) }} onAdd={() => { setList(null); does.add() }} onClose={() => setList(null)} />}
       {query.show === 'counts' && <CountsDialog id={id} name={name} week={week} current={current} newest={newest} onClose={() => show(query.open ? { open: query.open } : {})} />}
       {pane && createPortal(<HubDetail pane={pane} onClose={() => show({})} at={{
-        hub, view, table, held, read, question, week, standing, startedAt: on && times ? onSince(times.hub) : null, now, does,
+        hub, view, table, held, read, question, week, standing, going, failed, startedAt: on && times ? onSince(times.hub) : null, now, does,
         allCounts: () => show({ ...(query.open && { open: query.open }), show: 'counts' }), unnamed: () => setUnnamed(n => n + 1),
       }} />, row)}
     </>

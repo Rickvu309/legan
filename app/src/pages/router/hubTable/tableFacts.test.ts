@@ -126,7 +126,7 @@ test('the steps follow what is there', () => {
 
 test('the ready sentence names only what works now, and says where a subscription’s work runs', () => {
   const key = { id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true } as const
-  const line = (callers: string[], accounts: HeldAccount[]) => readyLine(table(hub(callers.map(id => caller(id))), undefined, { held: accounts }))
+  const line = (callers: string[], accounts: HeldAccount[]) => readyLine(table(hub(callers.map(id => caller(id)), { accounts: [key] }), undefined, { held: accounts }))
   const own = heldOn(hub([], { accounts: [key] }))
   const claude = held({ source: 'claude/mark/one' })
   const rests = held({ id: 'b', state: 'limit', windows: [{ name: 'five_hour', leftPercent: 0, resetsAt: at(-3), reportedAt: at(0) }] })
@@ -156,7 +156,7 @@ test('while the hub’s computer is away, an account says what Legan knew last a
 })
 
 test('until the list is loaded nobody says that an account is ready', () => {
-  const [account] = heldOn(hub(), null, [{ id: 'a', machine: 'desktop', agent: 'claude', plan: 'max', source: 's', state: 'ready' } as AgentAccount])
+  const [account] = heldOn(hub(), null, [{ id: 'a', machine: 'desktop', agent: 'claude', method: 'claude.ai', plan: 'max', source: 's', state: 'ready' } as AgentAccount])
   const table = (unread: string) => tableOf({ hub: hub(), hubs: [hub()], computers: [DESKTOP, LAPTOP], held: [account!], unread, now: NOW })
   const [tile] = table('Checking…').accounts
   assert.deepEqual([tile!.says.text, tile!.usable, tile!.unsure], ['Checking…', false, true])
@@ -174,10 +174,23 @@ test('the accounts are the ones the hub names, and until it has answered the one
   const signIn = { id: 'agac_1', machine: 'desktop', agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@k•••.com', person: null, source: 'claude/mark/one', state: 'expired', connectedAt: at(9), checkedAt: at(1), expiresAt: null } as AgentAccount
   const before = heldOn(one, null, [signIn, { ...signIn, id: 'agac_2', machine: 'laptop' }])
   assert.deepEqual(before.map(({ id, name, agent, state }) => [id, name, agent, state]), [['agac_1', 'Claude', 'claude', 'expired'], ['k', 'Studio key', 'claude', 'ready'], ['g', 'GPT key', null, 'ready']])
-  const answer = [held(), held({ id: 'k', kind: 'key', name: 'Studio key' }), held({ id: 'g', kind: 'key', name: 'GPT key', agent: 'codex' })]
+  const answer = [held(), held({ id: 'k', kind: 'key', name: 'Studio key', source: null }), held({ id: 'g', kind: 'key', name: 'GPT key', agent: null, source: null })]
   assert.deepEqual(heldOn(one, { accounts: answer, shares: false }, [signIn]).map(({ id, agent }) => [id, agent]), [['a', 'claude'], ['k', 'claude'], ['g', null]])
   const changed = { ...one, accounts: [{ ...one.accounts[0]!, on: false }, { ...one.accounts[0]!, id: 'new', label: 'New key' }] }
   assert.deepEqual(heldOn(changed, { accounts: answer, shares: false }).map(({ id, state }) => [id, state]), [['a', 'ready'], ['k', 'off'], ['new', 'ready']])
+})
+
+test('a program signed in with its own key is an account on the hub like any other', () => {
+  const one = hub([], { accounts: [{ id: 'k', label: 'Studio key', kind: 'key', form: 'anthropic', on: true }] })
+  const own = held({ id: 'agac_1', kind: 'key', name: 'Team key', plan: null, renews: 'key' })
+  const answer = [own, held({ id: 'k', kind: 'key', name: 'Studio key', plan: null, source: null })]
+  const accounts = heldOn(one, { accounts: answer, shares: false })
+  const [tile, hubs] = tableOf({ hub: one, hubs: [one], computers: [DESKTOP, LAPTOP], held: accounts, now: NOW }).accounts
+  assert.deepEqual([tile!.name, tile!.kind, tile!.usable, tile!.shared, hubs!.shared], ['Team key', 'API key', true, false, true])
+  const unnamed = tableOf({ hub: one, hubs: [one], computers: [DESKTOP, LAPTOP], held: heldOn(one, { accounts: [{ ...own, source: null }], shares: false }), now: NOW }).accounts[0]!
+  assert.deepEqual([unnamed.usable, unnamed.shared], [false, false])
+  const known = { id: 'agac_1', machine: 'desktop', agent: 'claude', method: 'api_key', plan: null, label: 'Team key', source: 'claude/mark/one', state: 'ready', connectedAt: at(9), checkedAt: at(1), expiresAt: null } as AgentAccount
+  assert.deepEqual(heldOn(one, null, [known, { ...known, id: 'agac_2', method: 'oauth_token', address: { host: 'models.example.com', custom: true } }, { ...known, id: 'agac_3', method: 'oauth_token' }]).map(({ id, kind, name, renews }) => [id, kind, name, renews]), [['agac_1', 'key', 'Team key', 'key'], ['agac_2', 'key', 'Team key', 'key'], ['agac_3', 'subscription', 'Claude', 'sign_in'], ['k', 'key', 'Studio key', 'key']])
 })
 
 test('a subscription that isn’t connected to Legan does no work', () => {

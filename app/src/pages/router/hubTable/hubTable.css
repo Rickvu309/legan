@@ -154,7 +154,7 @@
 .hubt-counts .setlist-head { padding-inline: 0; }
 
 .hubt-pane { font-size: var(--text-sm); line-height: 19px; color: var(--muted); }
-.hubt-pane > :is(p, .callout, .hubt-pane-top, .hubt-pane-acts, .hubt-pane-ask, .hubt-pane-end) { margin: 0 var(--space-4) var(--space-3); }
+.hubt-pane > :is(p, .callout, .hubt-pane-top, .hubt-pane-way, .hubt-pane-acts, .hubt-pane-ask, .hubt-pane-end) { margin: 0 var(--space-4) var(--space-3); }
 .hubt-pane p { margin-block: 0; text-wrap: pretty; }
 .hubt-pane p + p { margin-block-start: var(--space-2); }
 .hubt-pane > p { margin-block-end: var(--space-3); }
@@ -163,6 +163,7 @@
 .hubt-pane-top > div { display: grid; min-width: 0; font-size: var(--text-xs); line-height: 17px; }
 .hubt-pane-top b { font: var(--weight-medium) var(--text-md)/20px var(--font-sans); color: var(--heading); }
 .hubt-pane-mark { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: var(--r-item); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule), var(--shadow-control); color: var(--heading); }
+.hubt-pane-way { display: grid; gap: var(--space-3); }
 .hubt-pane-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .hubt-pane-ask { display: grid; gap: var(--space-3); padding: var(--space-3); border-radius: var(--r-card); background: var(--pressed); }
 .hubt-pane-ask b { display: block; font-weight: var(--weight-medium); color: var(--heading); }
