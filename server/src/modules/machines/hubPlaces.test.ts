@@ -3,9 +3,9 @@ import { test } from 'node:test'
 import type { HubAccount, HubReport, SourcePlace } from '../../../../shared/index.ts'
 import { newId } from '../../platform/index.ts'
 import { hubTargetFor, workTargets } from './availability.ts'
-import { isHubKey, placesOf, type JoinedHub } from './hubPlaces.ts'
+import { accountPlaces, isHubKey, placesOf, type JoinedHub } from './hubPlaces.ts'
 import { HUB_CODEX_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
-import { oneBefore } from './testing/install.ts'
+import { HUB_ACCOUNT_FROM, oneBefore } from './testing/install.ts'
 import type { Computer } from './store.ts'
 
 const REPO = 'github.com/example/shop'
@@ -155,4 +155,13 @@ test('a place on a computer whose update needs a command carries that, and no ot
   const marks = (changes: object) => places({ ...older, ...changes }).map(place => [place.state, place.needsCommand])
   assert.deepEqual(marks({ notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' } }), [['runner_outdated', true]])
   for (const other of [{}, { notTaken: { version: LATEST_RUNNER_VERSION, why: 'not_started' } }]) assert.deepEqual(marks(other), [['runner_outdated', undefined]])
+})
+
+const named = (caller: string, hub: string) => accountPlaces([join({ report: report({ version: hub }) })], [computer({ runnerVersion: caller }), desktop()], HUB_ACCOUNT_FROM).map(one => [one.account, one.state, one.machineName])
+
+test('an account of the hub waits for a runner that can name it, on the computer and on the hub', () => {
+  const old = oneBefore(HUB_ACCOUNT_FROM)
+  assert.deepEqual(named(HUB_ACCOUNT_FROM, HUB_ACCOUNT_FROM), [['acc-1', 'ready', 'Laptop']])
+  assert.deepEqual(named(old, HUB_ACCOUNT_FROM), [['acc-1', 'runner_outdated', 'Laptop']])
+  assert.deepEqual(named(HUB_ACCOUNT_FROM, old), [['acc-1', 'runner_outdated', 'Desktop']])
 })
