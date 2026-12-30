@@ -8,7 +8,7 @@ import { writers } from './testing/writers.ts'
 type Data = Record<string, unknown>
 type Setup = Awaited<ReturnType<typeof setup>>
 type Change = Parameters<Setup['mutations']>[0][number]
-type Guard = { who?: 'owner' | 'member'; before?: (s: Setup) => Change[]; sends: (s: Setup) => Change[]; answers: string[] }
+type Guard = { who?: 'owner' | 'member'; before?: (s: Setup) => Change[]; sends: (s: Setup) => Change[]; answers: string[]; agentAnswers?: string[] }
 
 const agent = { id: 'grant-1', name: 'Claude' }
 const EMPTY_LEVELS = (): Data => Array.from({ length: LIMITS.recordLevels + 1 }).reduce<Data>(inner => ({ inner }), {})
@@ -30,11 +30,11 @@ const GUARDS: Record<RefusalReason, Guard> & Record<string, Guard> = {
   server_owned: { sends: s => [['put', 'issues', 'i-1', issue({ web: { by: s.member, at: 'now' } })], ['put', 'issues', 'i-2', issue({ outside: false })]], answers: ['server_owned', 'server_owned'] },
   switched_off: { who: 'owner', sends: () => [['put', 'closedNotes', 'n-1', { text: 'Ready' }]], answers: ['switched_off'] },
   taken_out: {
-    who: 'owner', before: s => [['put', 'teams', 't-1', team('OPS', [s.owner, s.member])], ['patch', 'teams', 't-1', { members: [s.owner] }]],
-    sends: s => [['patch', 'teams', 't-1', { members: [s.owner, s.member] }]], answers: ['taken_out'],
+    who: 'owner', before: s => [['put', 'teams', 't-1', team('OPS', [s.owner, s.member])], ['put', 'projects', 'p-1', { name: 'Launch', team: 't-1', members: [s.owner, s.member] }], ['patch', 'projects', 'p-1', { members: [s.owner] }]],
+    sends: s => [['patch', 'projects', 'p-1', { members: [s.owner, s.member] }]], answers: ['taken_out'],
   },
   forbidden: { before: () => [['put', 'issues', 'i-1', issue()]], sends: s => [['put', 'activity', 'c-1', said(s, { who: s.colleague })]], answers: ['forbidden'] },
-  identifier_taken: { before: s => [['put', 'teams', 't-1', team('OPS', [s.owner])]], sends: s => [['put', 'teams', 't-2', team('OPS', [s.member])]], answers: ['identifier_taken'] },
+  identifier_taken: { before: s => [['put', 'teams', 't-1', team('OPS', [s.owner])]], sends: s => [['put', 'teams', 't-2', team('OPS', [s.member])]], answers: ['identifier_taken'], agentAnswers: ['forbidden'] },
   agent_not_open: { who: 'owner', sends: () => [['put', 'askingNotes', 'n-1', { text: 'Ready' }]], answers: ['agent_not_open'] },
   'an older revision': { before: () => [['put', 'issues', 'i-1', issue()]], sends: () => [['patch', 'issues', 'i-1', { title: 'Changed' }, { baseRev: 0 }]], answers: ['conflict'] },
   'a field that somebody else changed': {
@@ -72,5 +72,15 @@ async function result(t: TestContext, { who = 'member', before, sends }: Guard, 
 for (const [name, guard] of Object.entries(GUARDS)) test(`an agent meets the same guard as the person it writes for: ${name}`, async t => {
   const [person, byAgent] = [await result(t, guard, {}), await result(t, guard, { agent })]
   assert.deepEqual(person.said, guard.answers)
-  assert.deepEqual(byAgent, person)
+  if (guard.agentAnswers) assert.deepEqual(byAgent.said, guard.agentAnswers)
+  else assert.deepEqual(byAgent, person)
+})
+
+for (const collection of ['initiatives', 'teams', 'templates', 'documentGuidelines']) test(`an agent writes nothing in ${collection}, which its person can change`, async t => {
+  const s = await setup(t)
+  const write = async (id: string, options: { agent?: typeof agent }) => (await s.records.mutate(s.owner, 'browser', s.mutations([['put', collection, id, { name: 'Plan', title: 'Plan' }]]), options))[0]
+  const answer = await write('one', { agent })
+  assert.equal(answer?.status === 'refused' && answer.reason, 'forbidden')
+  assert.equal(await s.stored('one', collection), null)
+  assert.equal((await write('two', {}))?.status, 'applied')
 })
