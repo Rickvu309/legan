@@ -1,6 +1,6 @@
 import { invitations } from './invitations.ts'
 import { safeNext } from '../address.ts'
-import { choosePlace, lastPlace, placesOf, rememberPlace } from './workspaces.ts'
+import { choosePlace, lastPlace, placesOf, rememberPlace } from './places.ts'
 import { forgetChoicesAndWords, joinedKeys, notices, removeMissing, showNotices } from './removed.ts'
 
 interface AuthRequest {

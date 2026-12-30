@@ -1,6 +1,6 @@
 import { PREFIX, clearOthers, keysOf, draftOwner, wipeText, type DeviceStorage, type MaybeIndexedDB } from './device.ts'
 import { SLICES, isData, keyOf, printOf, rawOlder, readDrafts, type Slice, type Stored } from './stored.ts'
-import { deviceKey, type Places } from './workspaces.ts'
+import { deviceKey, type Places } from './places.ts'
 
 const WORDS = 'legan.unsent.'
 const prefixOf = (person: string) => WORDS + person + '.'
