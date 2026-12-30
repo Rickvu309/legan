@@ -265,3 +265,12 @@ test('work that is prepared again keeps what it carries, and tries again with th
   const again = await s.runs.rerun(s.person.accountId, run.id)
   assert.equal((await s.platform.db.query<{ quote: unknown }>('select quote from runs_runs where id = $1', [again.id])).rows[0]?.quote, null)
 })
+
+test('a chat that carried only a person’s own words keeps the web that the person allows later', async () => {
+  const s = await outsideBench('claude')
+  await allowed(s, ['A'])
+  const own = await s.start({ pick: { agent: 'claude' } })
+  const part = await s.start({ sessionId: 'part', pick: { agent: 'claude' }, carries: [own.id] })
+  await s.runs.stop(s.person.accountId, part.id)
+  assert.deepEqual(await reach(s, (await s.start({ sessionId: 'part', pick: { agent: 'claude' }, issueId: 'A' })).id), ['outside', true])
+})

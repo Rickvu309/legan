@@ -1,4 +1,4 @@
-import type { AgentId, AgentProtocol, HubForm, HubReport, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
+import type { AgentId, AgentProtocol, HubForm, HubReport, HubServes, HubSource, SourcePlace, SourceState } from '../../../../shared/index.ts'
 import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
 import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
@@ -11,7 +11,10 @@ export { hubIn }
 
 const FORM_OF: Record<AgentProtocol, HubForm | null> = { 'anthropic-messages': 'anthropic', 'openai-responses': 'responses', 'openai-chat': null }
 const THROUGH_A_HUB = AGENT_IDS.filter(agent => can(agent, 'hub'))
-const serves = (forms: readonly string[], agent: AgentId): boolean => forms.some(form => form === FORM_OF[AGENTS[agent].protocol])
+function runsOn(serves: readonly HubServes[], agent: AgentId): HubServes['kind'] | null {
+  const kinds = serves.filter(({ form }) => form === FORM_OF[AGENTS[agent].protocol]).map(({ kind }) => kind)
+  return kinds.length ? (kinds.every(kind => kind === 'local') ? 'local' : 'key') : null
+}
 
 const hubKey = (agent: AgentId, hub: string): HubSource => `${agent}/hub/${hub}`
 
@@ -27,16 +30,16 @@ export type JoinedHub = { id: string; caller: string; hub: string; name: string;
 const SOMEBODY = 'another person'
 const labelOf = ({ name }: Pick<UseRow, 'name'>) => `${name ?? SOMEBODY}’s hub`
 
-type Reach = { caller: string; hub: string; name: string; label: string; on: boolean; forms: readonly string[]; guest?: true; limited?: boolean }
+type Reach = { caller: string; hub: string; name: string; label: string; on: boolean; serves: readonly HubServes[]; guest?: true; limited?: boolean }
 
 const throughJoins = (joins: readonly JoinedHub[], computers: readonly Computer[]): Reach[] => joins.map(({ caller, hub, name, answering, report }) => ({
   caller, hub, name, label: `the hub on ${name}`,
   on: answering && computers.some(c => c.id === hub && c.status === 'online'),
-  forms: report.accounts.filter(account => account.on).map(account => account.form),
+  serves: report.accounts.filter(account => account.on),
 }))
 
 const throughUses = (uses: readonly UseRow[]): Reach[] => uses.filter(({ state }) => state !== 'refused').map(use => ({
-  caller: use.machine_id, hub: use.mark, name: use.name ?? SOMEBODY, label: labelOf(use), on: use.state === 'answers', forms: use.forms.map(({ form }) => form), guest: true, limited: !!use.limited,
+  caller: use.machine_id, hub: use.mark, name: use.name ?? SOMEBODY, label: labelOf(use), on: use.state === 'answers', serves: use.forms, guest: true, limited: !!use.limited,
 }))
 
 const needs = ({ guest }: Pick<Reach, 'guest'>): string => (guest ? HUB_GUESTS_FROM : HUB_JOBS_FROM)
@@ -52,12 +55,14 @@ export function placesOf(joins: readonly JoinedHub[], computers: readonly Comput
   const reaches = [...throughJoins(joins, computers), ...throughUses(uses.filter(use => !joins.some(({ caller }) => caller === use.machine_id)))]
   const knows = (reach: Reach, version: string | null) => [latest, version].some(one => !isBehind(one, needs(reach)))
   return computers.filter(({ os }) => !/windows/i.test(os)).flatMap(computer => reaches.filter(reach => reach.caller === computer.id && knows(reach, computer.runnerVersion ?? null)).flatMap(reach =>
-    THROUGH_A_HUB.filter(agent => serves(reach.forms, agent)).map((agent): SourcePlace => {
+    THROUGH_A_HUB.flatMap((agent): SourcePlace[] => {
+      const hubRuns = runsOn(reach.serves, agent)
+      if (!hubRuns) return []
       const { hub, name, label, guest } = reach
       const source = hubKey(agent, hub)
       const state = hubState(computer, agent, reach)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
-      return { source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: false, hub: name, ...(guest && { guest }) }
+      return [{ source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: false, hub: name, hubRuns, ...(guest && { guest }) }]
     })))
 }
 
