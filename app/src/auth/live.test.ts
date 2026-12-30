@@ -23,6 +23,7 @@ const unnamed = { account: { email: EMAIL }, workspace: null }
 async function open(t: TestContext, { search, hash = '', session = refused, verified = known, onward }: { search: string; hash?: string; session?: AuthResult; verified?: typeof known | typeof unnamed; onward?: string }) {
   const left: string[] = []
   const started: (Goal | undefined)[] = []
+  let wall = Date.now()
   let flow: SignInFlow | undefined
   const env: Parameters<typeof useLiveSignIn>[0] = {
     auth: {
@@ -35,7 +36,7 @@ async function open(t: TestContext, { search, hash = '', session = refused, veri
     location: () => ({ pathname: '/login', search, hash, origin: ORIGIN }),
     replaceAddress: () => {},
     leave: path => { left.push(path) },
-    now: () => Date.now(),
+    now: () => wall,
   }
   function Page() {
     flow = useLiveSignIn(env)
@@ -56,6 +57,13 @@ async function open(t: TestContext, { search, hash = '', session = refused, veri
       await press<EmailProps>('email', props => props.onSubmit())
       await press<CodeProps>('code', props => props.onCodeChange('123456'))
     },
+    async asksForSecondMail() {
+      await press<EmailProps>('email', props => props.onEmailChange(EMAIL))
+      await press<EmailProps>('email', props => props.onSubmit())
+      wall += 60_000
+      await act(async () => t.mock.timers.tick(1000))
+      await press<CodeProps>('code', props => props.onResend())
+    },
     byLink: () => press<LinkProps>('link', props => props.onSubmit()),
     async namesWorkspace() {
       assert.deepEqual(left, [])
@@ -70,6 +78,21 @@ test('a code leads back to the consent page, and the server is told of it for th
   await page.byCode()
   assert.deepEqual(page.started, [{ next: CONSENT }])
   assert.deepEqual(page.left, [CONSENT])
+})
+
+test('the second email also leads back to the consent page', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const page = await open(t, { search: TO_CONSENT })
+  await page.asksForSecondMail()
+  assert.deepEqual(page.started, [{ next: CONSENT }, { next: CONSENT }])
+})
+
+test('a person on the way to a product keeps the product when the page to come back to is the consent page', async t => {
+  const goal = { app: 'office', next: CONSENT }
+  const page = await open(t, { search: `?${new URLSearchParams(goal)}` })
+  await page.byCode()
+  assert.deepEqual(page.started, [goal])
+  assert.deepEqual(page.left, [`/login?open&${new URLSearchParams(goal)}`])
 })
 
 test('a link leads to the consent page the server remembered, whatever browser opens it', async t => {
