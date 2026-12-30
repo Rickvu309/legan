@@ -2,7 +2,7 @@ import { createLimit, type Platform } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 
 const FIVE_MINUTES_MS = 5 * 60_000
-const AT_ONCE = { writes: 2, reads: 6, ofPerson: 8 }
+const AT_ONCE = { writes: 200, reads: 600, ofPerson: 800 }
 const WAIT_MS = 3000
 
 type Turn = Pick<Grant, 'id' | 'person'> & { writes: boolean }
