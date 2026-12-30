@@ -5,9 +5,15 @@ type Members = ReturnType<typeof api>['members']
 type Answer = Awaited<ReturnType<Members['invite']>>
 type Result = { address: string; sent: boolean; message: string }
 
-export function canSeeInvitations(state: NonNullable<Parameters<typeof available>[1]>): boolean {
+type State = NonNullable<Parameters<typeof available>[1]>
+
+export function canListInvitations(state: State): boolean {
   if (state.workspaceInvites === undefined) return available('invites')
-  return (state.workspace.role === 'Owner' || state.workspace.role === 'Admin') && (available('invites', state) || available('roles', state))
+  return state.workspace.role === 'Owner' || state.workspace.role === 'Admin'
+}
+
+export function canSeeInvitations(state: State, pending = false): boolean {
+  return canListInvitations(state) && (pending || available('invites', state) || available('roles', state))
 }
 
 export const addresses = (text: string) => [...new Set(text.toLowerCase().split(/[\s,;]+/).filter(Boolean))]

@@ -4,7 +4,7 @@ import { api, ApiError } from '../../lib/remote/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { canInvite } from './membership.ts'
-import { addresses, sendInvitations } from './invitationAnswers.ts'
+import { addresses, canListInvitations, sendInvitations } from './invitationAnswers.ts'
 import { invitationName, needsName, ownerAlone, saysWhatTheySee } from './firstInvite.ts'
 
 type Pending = Awaited<ReturnType<ReturnType<typeof api>['members']['pending']>>
@@ -13,6 +13,8 @@ const listeners = new Set<() => void>()
 const refresh = () => listeners.forEach(load => load())
 
 function SignIn() {
+  const allowed = useStore(canInvite)
+  if (!allowed) return null
   return <div className="invitation-signin">
     <p>Legan doesn’t send email. Ask each person you invited to sign in to Legan with the address you used.</p>
     <Button onClick={() => copyWithToast(location.origin, 'Site address copied')}>Copy site address</Button>
@@ -128,17 +130,23 @@ function Withdraw({ id, detail }: { id: string; detail: boolean }) {
   </div>
 }
 
-export function PendingInvitations({ id, search = '', role = 'all' }: { id?: string; search?: string; role?: string }) {
+export function usePendingInvitations(id?: string) {
+  const enabled = useStore(s => s.workspaceInvites !== undefined && canListInvitations(s))
   const [list, setList] = useState<Pending | 'loading' | 'failed'>('loading')
   const [attempt, setAttempt] = useState(0)
   const retry = () => setAttempt(n => n + 1)
   useEffect(() => {
+    setList('loading')
+    if (!enabled) return
     let current = true
     listeners.add(retry)
-    setList('loading')
     void api().members.pending().then(items => { if (current) setList(items) }, () => { if (current) setList('failed') })
     return () => { current = false; listeners.delete(retry) }
-  }, [attempt, id])
+  }, [attempt, enabled, id])
+  return { list, retry }
+}
+
+export function PendingInvitations({ list, retry, id, search = '', role = 'all' }: ReturnType<typeof usePendingInvitations> & { id?: string; search?: string; role?: string }) {
   const detail = id !== undefined
   const items = Array.isArray(list) ? list.filter(i => detail ? id === i.id : (role === 'all' || role === 'Pending' || role === i.role) && i.address.toLowerCase().includes(search)) : []
   const content = <section className="invitation-list" aria-label="Pending">

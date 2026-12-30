@@ -1,8 +1,8 @@
 import { memberItems, roleItems } from './MemberActions.tsx'
 import { canInvite, hasMemberAddress, memberAction, memberContact } from './membership.ts'
 export { memberContact }
-import { InvitePeople, PendingInvitations } from './Invitations.tsx'
-import { canSeeInvitations } from './invitationAnswers.ts'
+import { InvitePeople, PendingInvitations, usePendingInvitations } from './Invitations.tsx'
+import { canListInvitations, canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
@@ -79,7 +79,7 @@ const personPath = (item: MemberRow) => item.pending ? '/invitation/' + item.id 
 
 export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTable, tableProps = {} }: MemberTableOptions = {}) {
   const allowInvites = useStore(canInvite)
-  const showPending = useStore(canSeeInvitations)
+  const invitations = usePendingInvitations()
   const server = useStore(s => s.workspaceInvites !== undefined)
   const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
@@ -94,6 +94,8 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const [q, setQ] = useState('')
   const [sort, setSort] = useState<MemberSort>({ key: 'name', dir: 'asc' })
   const [role, setRole] = useState('all')
+  const hasPending = Array.isArray(invitations.list) && invitations.list.length > 0
+  const showPending = useStore(s => canSeeInvitations(s, hasPending || role === 'Pending'))
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const t = q.trim().toLowerCase()
   const { live, teamsOf } = useMemo(() => teamMemberships(teams), [teams])
@@ -175,7 +177,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     <Button onClick={exportCsv}>Export CSV</Button>
     {allowInvites && <Button kind="primary" onClick={() => openInvite()}>Invite</Button>}
   </>
-  const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && <PendingInvitations search={t} role={role} />
+  const pendingList = server && showPending && role !== 'Agent' && role !== 'Owner' && <PendingInvitations {...invitations} search={t} role={role} />
   const actionsFor = (item: MemberRow) => [
     ...(rowActions?.(item) ?? [{ id: 'profile', label: 'Open profile', icon: 'user', onSelect: () => navigate(linkOf(item)) }]),
     ...(item.person ? memberItems(item.person) : []),
@@ -487,11 +489,12 @@ function InviteMenu({ inv }: { inv: InviteRecord }) {
 }
 
 export function Invitation({ params }: { params: { id: string } }) {
-  const shown = useStore(canSeeInvitations)
+  const shown = useStore(canListInvitations)
+  const invitations = usePendingInvitations(params.id)
   const server = useStore(s => s.workspaceInvites !== undefined)
   useEffect(() => { if (!shown) navigate('/', { replace: true }) }, [shown])
   if (!shown) return null
-  if (server) return <PendingInvitations id={params.id} />
+  if (server) return <PendingInvitations {...invitations} id={params.id} />
   return <DemoInvitation id={params.id} />
 }
 
