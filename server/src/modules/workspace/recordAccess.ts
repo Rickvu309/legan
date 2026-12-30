@@ -8,7 +8,7 @@ type Read = Pick<WorkspaceRecord, 'collection' | 'id' | 'data'>
 type Data = NonNullable<WorkspaceRecord['data']>
 
 export const PLACED_BY_DATA: readonly string[] = ['issues', 'savedViews', 'orgViews', 'templates', 'automations']
-const PLACED_BY_KIND: readonly string[] = ['labels', 'labelGroups', 'people', 'storeValues']
+const PLACED_BY_KIND: readonly string[] = ['labels', 'labelGroups', 'labelMeta', 'people', 'storeValues']
 export const PLACE_FIELDS: readonly string[] = ['team', 'project', 'importedPrivate', 'owner', 'shared', 'access', 'members', 'lead']
 
 const TEAM_OUTSIDE = ['name', 'key', 'icon', 'color', 'access', 'archived']

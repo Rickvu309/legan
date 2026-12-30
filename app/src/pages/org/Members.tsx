@@ -163,7 +163,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
       ? <MemberRole key={viewer} person={item.person} editable={shared ? memberAction(viewer, me.id, item.id) === 'manage' : me.role === 'Admin' && localRoles} renderMenu={roleMenu} />
       : <span className="mem-muted">{item.role}</span> },
     { key: 'teams', label: 'Teams', width: 72, render: (item: MemberRow) => item.pending ? '' : plural(item.teamCount, 'team') },
-    { key: 'joined', label: 'Joined', width: shared ? 108 : 80, render: item => joinedDate(item.joined) },
+    { key: 'joined', label: 'Joined', width: shared ? 128 : 80, render: item => joinedDate(item.joined) },
     available('presence') && { key: 'seen', label: 'Last seen', width: 136, render: (item: MemberRow) => item.pending
       ? <Badge>Pending</Badge>
       : <span className="mem-seen">{item.online
@@ -500,7 +500,7 @@ export function Invitation({ params }: { params: { id: string } }) {
   const shown = useStore(canListInvitations)
   const invitations = usePendingInvitations(params.id)
   const server = useStore(s => s.workspaceInvites !== undefined)
-  useEffect(() => { if (!shown) navigate('/', { replace: true }) }, [shown])
+  useEffect(() => { if (!shown) navigate('/members', { replace: true }) }, [shown])
   if (!shown) return null
   if (server) return <PendingInvitations {...invitations} id={params.id} />
   return <DemoInvitation id={params.id} />

@@ -50,7 +50,7 @@ export async function usesOf(q: Queryable, accountId: AccountId, machineIds: rea
 
 type WeekRow = { first: string | null; hubs: HubUsedWeek['hubs'] | null; rows: HubUsedWeek['rows'] | null }
 
-export function createHubUses({ platform, records, requireAccount }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
+export function createHubUses({ platform, records, requireReader }: PartContext, { open, fromMachine }: Pick<Hubs, 'open' | 'fromMachine'>): Part {
   const { db, clock, log } = platform
 
   async function mirror(tx: Tx, accountId: AccountId, machineId: MachineId, next: UseRow | null) {
@@ -145,9 +145,9 @@ export function createHubUses({ platform, records, requireAccount }: PartContext
         return c.json({ ok: true })
       })
       app.get('/machines/:id/hub/used', async c => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         if (!open(accountId)) throw closed()
-        return c.json(await week(accountId, accountId, c.req.param('id'), weekQuery.parse(c.req.query()).from))
+        return c.json(await week(accountId, person, c.req.param('id'), weekQuery.parse(c.req.query()).from))
       })
     },
   }

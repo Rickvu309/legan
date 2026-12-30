@@ -15,6 +15,12 @@ type Teams = ReadonlyMap<string, { access: string; members: readonly string[] }>
 type Decision<Fields> = { kind: 'allowed'; fields: Fields } | { kind: 'refused'; as: 'missing' | 'forbidden' }
 
 const PROFILE = ['name', 'first', 'initials', 'title', 'color', 'username']
+const VISIBLE_NAME = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
+function validProfileName(value: unknown): boolean {
+  if (typeof value !== 'string' || !value.isWellFormed()) return false
+  const name = value.normalize('NFC').replace(/\s+/g, ' ').trim()
+  return name.length > 0 && name.length <= 64 && VISIBLE_NAME.test(name) && !/[@\p{Bidi_Control}\p{Cc}]/u.test(name) && name.toLowerCase() !== 'legan'
+}
 const PLAIN = ['name', 'status', 'start', 'target', 'lead', 'health', 'priority', 'summary', 'description', 'descriptionBody', 'color', 'labels', 'milestones', 'initiative']
 const MARKS = ['pinned', 'starred']
 const VIEW_MARKS = ['favorite']
@@ -61,7 +67,31 @@ export function profileWrite(actor: Actor, person: string, stored: Data | null, 
   if (personIn(actor.workspace, person) !== actor.person) return actor.role === 'Guest' ? missing : forbidden
   const kept = change.op === 'put' && Object.hasOwn(stored, 'teams') ? { teams: stored['teams'] } : {}
   const sent = { ...omit(sentIn(change), ['teams']), ...kept }
-  return change.op !== 'delete' && changesOnly(omit(stored, ['teams']), omit(after(stored, change, sent), ['teams']), PROFILE) ? allowed(sent) : forbidden
+  const next = after(stored, change, sent)
+  if (change.op !== 'delete' && Object.hasOwn(sent, 'name') && !validProfileName(next['name'])) return forbidden
+  return change.op !== 'delete' && changesOnly(omit(stored, ['teams']), omit(next, ['teams']), PROFILE) ? allowed(sent) : forbidden
+}
+
+export function roleWrite(actor: Actor, collection: string, stored: Data | null, change: Change, teams: Teams, readable: boolean): Decision<Data> {
+  if (soleOwner(actor)) return allowed(sentIn(change))
+  if (!actor.role || actor.role === 'Guest') return missing
+  if (collection === 'labels') {
+    if (!stored && change.op === 'put') return allowed(sentIn(change))
+    return actor.role === 'Owner' || actor.role === 'Admin' ? allowed(sentIn(change)) : forbidden
+  }
+  if (actor.role !== 'Owner' && actor.role !== 'Admin') return forbidden
+  if (collection === 'templates') {
+    if (stored && !readable) return missing
+    if (change.op !== 'delete') {
+      const teamId = after(stored, change, sentIn(change))['team']
+      if (teamId !== undefined && teamId !== null && teamId !== '') {
+        if (typeof teamId !== 'string') return forbidden
+        const team = teams.get(teamId)
+        if (!team || (team.access !== 'open' && !team.members.includes(actor.person))) return forbidden
+      }
+    }
+  }
+  return allowed(sentIn(change))
 }
 
 export function teamWrite(actor: Actor, id: string, stored: Data | null, change: Change, holds: { issues: boolean; projects: boolean }): Decision<Data> {

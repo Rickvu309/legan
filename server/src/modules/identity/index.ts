@@ -147,8 +147,9 @@ function automaticName(name: string, address: string) {
   return stored === local
 }
 function personName(value: unknown, address?: string) {
+  if (typeof value !== 'string' || !value.isWellFormed()) return null
   const name = workspaceName.safeParse(value).data
-  return name && !/[@\p{Bidi_Control}]/u.test(name) && !(address && automaticName(name, address)) ? name : null
+  return name && name.toLowerCase() !== 'legan' && !/[@\p{Bidi_Control}]/u.test(name) && !(address && automaticName(name, address)) ? name : null
 }
 const slugText = z
   .string()

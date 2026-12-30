@@ -1,5 +1,5 @@
 import { createMembers } from './members.ts'
-import { joinedKeys, removeMissing, showNotices } from './removed.ts'
+import { joinedKeys, markRemoved, removeMissing, showNotices } from './removed.ts'
 import { forgetOtherPerson } from './lastPerson.ts'
 import { OWN_KEYS, knownAgents, withAgents, choosePlace, deviceKey, namedLink, naming, namingUpload, placesOf, rememberPlace, staysHere, type Page } from './workspaces.ts'
 import { createTakenOut } from './takenOut.ts'
@@ -518,6 +518,7 @@ export async function startRemote({
     try {
       await removeMissing(storage, indexedDB, places, { workspace: page.workspace, drafts: { issueDrafts, composerDrafts } })
     } finally {
+      markRemoved(account.id)
       leave(where.pathname + where.search + where.hash)
     }
   }

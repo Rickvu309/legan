@@ -153,7 +153,7 @@ const list = async (q: Queryable, owner: AccountId): Promise<OwnSource[]> => (aw
 
 export type Addresses = Pick<ReturnType<typeof createOwnSources>, 'places' | 'held' | 'keyRefused'>
 
-export function createOwnSources({ platform, records, requireAccount }: Pick<PartContext, 'platform' | 'records' | 'requireAccount'>) {
+export function createOwnSources({ platform, records, requireReader }: Pick<PartContext, 'platform' | 'records' | 'requireReader'>) {
   const { config } = platform
   const everybody = () => config.router && config.ownSourcesFor.mode === 'on'
   const listed = () => (config.router && config.ownSourcesFor.mode === 'list' ? config.ownSourcesFor.accounts : new Set<string>())
@@ -232,10 +232,10 @@ export function createOwnSources({ platform, records, requireAccount }: Pick<Par
     },
     routes(app) {
       app.put('/machines/:id/sources/:sourceId', async (c: Context<Env>) => {
-        const accountId = await requireAccount(c)
+        const { workspace: accountId, person } = await requireReader(c)
         const { on } = onBody.parse(await c.req.json())
         const sourceId = parseId('asrc', c.req.param('sourceId'))
-        const machineId = await ownComputer(platform.db, accountId, accountId, c.req.param('id') ?? '')
+        const machineId = await ownComputer(platform.db, accountId, person, c.req.param('id') ?? '')
         if (!inUse(accountId) || !machineId || !sourceId) throw missing()
         await platform.db.tx(async tx => {
           await tx.query('select 1 from machines_computers where id = $1 and account_id = $2 for no key update', [machineId, accountId])

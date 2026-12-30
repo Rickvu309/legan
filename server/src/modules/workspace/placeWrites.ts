@@ -1,5 +1,5 @@
 import { newId, type Clock, type Tx } from '../../platform/index.ts'
-import { entersTeam, moveInTeam, profileWrite, projectWrite, teamFeedWrite, teamWrite, viewWrite } from './changeRights.ts'
+import { entersTeam, moveInTeam, profileWrite, projectWrite, roleWrite, teamFeedWrite, teamWrite, viewWrite } from './changeRights.ts'
 import type { Rule } from './documentWrites.ts'
 import type { Mutation, MutationResult, Policy, Reader } from './index.ts'
 import { applyBatch, isRecordId } from './mutate.ts'
@@ -26,7 +26,8 @@ export const TEAMS = 'teams' as const
 export const PROJECTS = 'projects' as const
 export const VIEWS: readonly string[] = ['savedViews', 'orgViews']
 export const FEED = 'teamActivity'
-const RULED: readonly string[] = [PEOPLE_COLLECTION, TEAMS, PROJECTS, ...VIEWS, FEED]
+const ROLE_COLLECTIONS: readonly string[] = ['labels', 'labelGroups', 'labelMeta', 'templates', 'documentTemplates', 'documentGuidelines', 'deckTemplates']
+const RULED: readonly string[] = [PEOPLE_COLLECTION, TEAMS, PROJECTS, ...VIEWS, FEED, ...ROLE_COLLECTIONS]
 const FEED_RULES: ReadonlyMap<string, Policy> = new Map([[FEED, { owner: 'workspace', reads: readsFor(FEED) }]])
 const REMOVES: Change = { op: 'delete' }
 const HOLDS_NOTHING = { issues: false, projects: false }
@@ -83,6 +84,7 @@ export function placeWritesIn(tx: Tx, reader: Reader, membership: Membership, ru
     if (collection === TEAMS) return teamWrite(actor, id, stored, change, await holds('team'))
     if (collection === PROJECTS) return projectWrite(actor, stored && await files.seen(id, stored, rev), change, await teamsNow(), await holds('project'))
     if (collection === FEED) return teamFeedWrite(actor, change, await mayRead(asked))
+    if (ROLE_COLLECTIONS.includes(collection)) return roleWrite(actor, collection, stored, change, await teamsNow(), await mayRead(asked))
     return viewWrite(actor, stored, change, await mayRead(asked))
   }
 

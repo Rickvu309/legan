@@ -1328,7 +1328,7 @@ export type Store = {
   answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, still?: Still): Promise<RunView>
   buildStarters: typeof buildStarters
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
-  accessFor(reader: Reader, runId: RunId, issueOnly?: boolean): Promise<'starter' | 'source' | 'state' | null>
+  accessFor(reader: Reader, runId: RunId, issueOnly?: boolean): Promise<'starter' | 'source' | null>
   ownRuns(accountId: AccountId, person: AccountId, ids: string[], tx?: Tx): Promise<Set<string>>
   answersOf(q: Queryable, accountId: AccountId, order: string, person: AccountId): Promise<WorkAnswer[]>
   textAbove(q: Queryable, accountId: AccountId, runId: RunId): Promise<string | null>
@@ -2359,8 +2359,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     if (row.turn || row.work || row.factory) return null
     const { allowed } = await readableRuns(tx, reader, new Set([runId]))
     const source = allowed.get(runId)
-    if (!source) return null
-    if (!source.named.length) return 'state'
+    if (!source || !source.named.length) return null
     const files = await filesBehind(tx, workspace, runId)
     if (files.length) {
       const open = await stored.openIn(tx, reader, files)

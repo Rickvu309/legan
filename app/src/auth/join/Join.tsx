@@ -49,7 +49,7 @@ export function Join({ inbox, list, answer, leave, onCreate, onExpired, email, o
   }, [selected?.id, error, focus, busy])
   const choose = useCallback((item?: Invitation, message = '') => {
     select(item)
-    setName(inbox.name ?? '')
+    setName(current => current || (inbox.name ?? ''))
     setError('')
     setNotice(message)
     setFocus(item && !selected ? 'name' : 'heading')

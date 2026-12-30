@@ -6,6 +6,7 @@ import { choosePlace, createMembers, naming, placesOf } from '../../app/src/lib/
 import { modules } from '../../server/src/modules.ts'
 import { testSignIn } from '../../server/src/modules/identity/index.ts'
 import { membersFor } from '../../server/src/modules/identity/testing/members.ts'
+import { LATEST_RUNNER_VERSION, setPollHold } from '../../server/src/modules/machines/index.ts'
 import { testApp } from '../../server/src/platform/testing/index.ts'
 
 const address = 'member@example.test'
@@ -293,19 +294,32 @@ async function colleagues(t) {
   return { app, asOwner, send, platform, owner, member, person, workspace, joined, manager, asMember: member.members(workspace), profile, invite, removed }
 }
 
-test('a colleague connects their own computer while Factory actions stay private to the workspace owner', async t => {
-  const { app, asOwner, send, manager, person } = await colleagues(t)
+test('a colleague connects their own computer to run shared work while Factory actions stay private to the workspace owner', async t => {
+  const { app, platform, asOwner, send, manager, person } = await colleagues(t)
+  setPollHold(platform, 0)
   const pairing = await send('/api/machines/pairing', post({}))
   assert.equal(pairing.status, 200)
   const { code } = await pairing.json()
   const paired = await app.request('/api/runner/pair', post({ code, name: 'Desk', os: 'Linux' }))
   assert.equal(paired.status, 200)
-  const { machineId } = await paired.json()
+  const { machineId, token } = await paired.json()
   const machines = async ask => (await (await ask('/api/machines')).json()).computers.map(machine => machine.id)
   assert.deepEqual(await machines(send), [machineId])
   assert.deepEqual(await machines(asOwner), [])
   const disconnect = ask => ask('/api/machines/' + machineId, { ...post({}), method: 'DELETE' })
   assert.equal((await disconnect(asOwner)).status, 404)
+  const runnerHeaders = { authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+  const report = { version: LATEST_RUNNER_VERSION, running: [], agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] }
+  assert.equal((await app.request('/api/runner/poll', { method: 'POST', headers: runnerHeaders, body: JSON.stringify(report) })).status, 200)
+  const started = await send('/api/runs', post({ requestId: 'colleague-run-1', sessionId: 'ses-colleague-1', message: 'Check agenda', agent: 'claude', machineId }))
+  assert.equal(started.status, 200)
+  const { run } = await started.json()
+  const claimed = await app.request('/api/runner/poll', { method: 'POST', headers: runnerHeaders, body: JSON.stringify(report) })
+  assert.equal(claimed.status, 200)
+  const { commands } = await claimed.json()
+  assert.equal(commands.some(cmd => cmd.type === 'run' && cmd.run.id === run.id), true)
+  assert.equal((await asOwner('/api/runs/' + run.id)).status, 404)
+  assert.equal((await asOwner('/api/runs/' + run.id + '/events')).status, 404)
   async function requirement(ask, requestId) {
     const response = await ask('/api/factory/requirements', post({ requestId, project: 'studio', title: 'Plan' }))
     return [response.status, (await response.json()).error.code]
@@ -316,6 +330,28 @@ test('a colleague connects their own computer while Factory actions stay private
   assert.deepEqual(await requirement(send, 'admin'), [404, 'not_found'])
   assert.equal((await disconnect(send)).status, 204)
   assert.deepEqual(await machines(send), [])
+})
+
+test('shared label, template, and profile name rules match member and admin roles', async t => {
+  const { send, manager, person } = await colleagues(t)
+  let seq = 0
+  const mutate = async (collection, id, op, data) => {
+    const res = await send('/api/sync/mutations', post({ mutations: [{ mutationId: 'role-m-' + ++seq, collection, id, op, ...(data && { data }) }] }))
+    assert.equal(res.status, 200)
+    return (await res.json()).results[0]
+  }
+  assert.equal((await mutate('labels', 'urgent', 'put', { name: 'Urgent', color: '#ff0000' })).status, 'applied')
+  assert.equal((await mutate('labels', 'urgent', 'patch', { name: 'Edited' })).status, 'refused')
+  assert.equal((await mutate('labelMeta', 'urgent', 'put', { value: { description: 'Important' } })).status, 'refused')
+  for (const bad of ['', 'a@b.test', 'Legan', 'x'.repeat(65)]) {
+    assert.equal((await mutate('people', person, 'patch', { name: bad })).status, 'refused', bad)
+  }
+  assert.equal((await mutate('people', person, 'patch', { name: 'Alex Morgan' })).status, 'applied')
+  await manager.setRole(person, 'Admin')
+  assert.equal((await mutate('labels', 'urgent', 'patch', { name: 'Priority' })).status, 'applied')
+  assert.equal((await mutate('labelMeta', 'urgent', 'put', { value: { description: 'Important' } })).status, 'applied')
+  assert.equal((await mutate('templates', 'private-tpl', 'put', { name: 'Secret', team: 'quiet' })).status, 'refused')
+  assert.equal((await mutate('templates', 'open-tpl', 'put', { name: 'Public', team: 'studio' })).status, 'applied')
 })
 
 test('the shared workspace mailbox stays private after promotion', async t => {
