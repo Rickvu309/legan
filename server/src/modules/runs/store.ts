@@ -2403,7 +2403,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       : new Map<string, { id: RunId; session_id: string; started_by: AccountId }[]>()
     const ownSessionRuns = sessionRows.flatMap(row => {
       const sessionRuns = bySession.get(row.id) ?? []
-      return sessionRuns.length && sessionRuns.every(one => one.started_by === reader.person) ? sessionRuns.map(one => one.id) : []
+      return sessionRuns.length && sessionRuns.every(item => item.started_by === reader.person) ? sessionRuns.map(item => item.id) : []
     })
     const ids = new Set<string>([
       ...notices.map(({ run }) => run),
@@ -2420,7 +2420,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       ...runRows.filter(row => allowed.get(row.id)?.started_by === reader.person),
       ...sessionRows.filter(row => {
         const sessionRuns = bySession.get(row.id) ?? []
-        return sessionRuns.length > 0 && sessionRuns.every(one => one.started_by === reader.person && allowed.has(one.id))
+        return sessionRuns.length > 0 && sessionRuns.every(item => item.started_by === reader.person && allowed.has(item.id))
       }),
     ]
     return new Map(shown.map(row => [row, { documents: [], allowWithoutDocuments: true }]))

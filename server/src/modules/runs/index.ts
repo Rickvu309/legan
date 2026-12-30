@@ -334,7 +334,7 @@ export const runs: Module<RunsHandle> = {
     records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: closedChoice(accounts, next => next['value']) })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
     const written: Written[] = []
-    const search = createSearch(platform, records)
+    const search = createSearch(platform, records, accounts)
     records.policy(SESSIONS_COLLECTION, {
       written: search.changed, removed: search.removed,
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],

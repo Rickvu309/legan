@@ -4,7 +4,7 @@ import { after } from 'node:test'
 import { newId, type AccountId, type MachineId, type Module, type OutboxMessage } from '../../../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../../../platform/testing/index.ts'
 import { files, type FilesHandle } from '../../files/index.ts'
-import { identity, testSignIn } from '../../identity/index.ts'
+import { identity, testSignIn, type IdentityHandle } from '../../identity/index.ts'
 import { LATEST_RUNNER_VERSION, machines, setPollHold, type MachinesHandle, type RunnerCommand, type RunSpec } from '../../machines/index.ts'
 import { workspace, type WorkspaceHandle } from '../../workspace/index.ts'
 import { runs, type RunsHandle } from '../index.ts'
@@ -30,12 +30,12 @@ export async function setup(options: TestPlatformOptions = {}, others: readonly 
   await Promise.all(closers.splice(0).map(close => close()))
   const settled: OutboxMessage[] = []
   const waiting: RunWaiting[] = []
-  let handles: { machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
+  let handles: { accounts: IdentityHandle; machines: MachinesHandle; records: WorkspaceHandle; runs: RunsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(platform, use) {
-      handles = { machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
+      handles = { accounts: use(identity), machines: use(machines), records: use(workspace), runs: use(runs), files: use(files) }
       handles.machines.workSwitch(async () => null)
       handles.runs.buildGate(async () => null)
       for (const topic of SETTLED_TOPICS) platform.outbox.on(topic, async message => void settled.push(message))

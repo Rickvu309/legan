@@ -1,4 +1,5 @@
 import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
 import { aboveQuestion, withoutMarker } from './question.ts'
@@ -120,7 +121,7 @@ function answerOf({ result, late, note, question, above }: Said): string {
 
 const remove = (tx: Tx, workspace: AccountId, chats: readonly string[]) => tx.query('delete from runs_search where account_id = $1 and session_id = any($2)', [workspace, chats])
 
-export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | 'clock'>, records: Pick<WorkspaceHandle, 'list' | 'mutate'>): Search {
+export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | 'clock'>, records: Pick<WorkspaceHandle, 'list' | 'mutate'>, accounts?: Pick<IdentityHandle, 'account'>): Search {
   let accounts: 'all' | ReadonlySet<string> = new Set()
   let filling = false
   let isLookedThrough = false
@@ -129,14 +130,9 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
 
   async function enter(tx: Tx, workspace: AccountId, session: string): Promise<Reader | null> {
     const [chat] = await records.list(workspace, CHATS, { tx, ids: [session], fields: ['title'] })
-    const { rows: [first] } = await tx.query<{ person: AccountId; created_at: Date }>(
-      `select coalesce(started_by, account_id) as person, created_at from runs_runs r
-       where account_id = $1 and session_id = $2 and ${IN_A_CHAT}
-         and (not exists (select 1 from identity_accounts where id = $1) or exists (select 1 from identity_accounts where id = coalesce(r.started_by, r.account_id)))
-       order by n limit 1`,
-      [workspace, session],
-    )
+    const { rows: [first] } = await tx.query<{ person: AccountId; created_at: Date }>(`select coalesce(started_by, account_id) as person, created_at from runs_runs r where account_id = $1 and session_id = $2 and ${IN_A_CHAT} order by n limit 1`, [workspace, session])
     if (!chat || !first) return null
+    if (accounts && first.person !== workspace && (await accounts.account(workspace)) && !(await accounts.account(first.person))) return null
     const owner = { workspace, person: first.person }
     await tx.query(
       `insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words) values ($1, $2, $3, '', 'title', $4, 0, array_to_tsvector(string_to_array($5, ' ')))`,

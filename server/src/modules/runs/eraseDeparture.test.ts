@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createSearch } from './search.ts'
 import { MODULES } from './testing/setup.ts'
 import { testSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
@@ -81,8 +82,9 @@ test('erasing an Admin ends their work and access in another workspace while the
 
   const result = await erase(admin.accountId)
   assert.equal(result.outcome, 'erased')
-  s.runs.search.openFor('all')
-  await s.runs.search.fill()
+  const search = createSearch(s.platform, s.records, s.accounts)
+  search.openFor('all')
+  await search.fill()
   assert.equal((await s.platform.db.query('select 1 from runs_search where person_id = $1', [admin.accountId])).rowCount, 0)
   assert.equal(await members.hasInvitation(s.platform.db), false)
   assert.equal(await members.availableForChange(admin.accountId), false)
