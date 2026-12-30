@@ -5,11 +5,11 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, agentFolderProblem, buildProblem, changedVersion, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, changedVersion, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, versionsNow, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
-import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
+import { CHECK_FILE, DECK_CHECK_FILE, FileChanged, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
 import { clearLeft, clearOwnRuns, removeUnused } from './grok-home.mjs'
@@ -382,10 +382,11 @@ export function createRunner({
       try {
         return await request()
       } catch (error) {
-        if (!(error instanceof Unreachable) || lifetime.signal.aborted) throw error
+        const changed = error instanceof FileChanged
+        if (!(changed || error instanceof Unreachable) || lifetime.signal.aborted) throw error
         if (attempt === 0) log(`run ${run.id}: ${error.message} Trying again.`)
-        if (run.sentAt !== sentAt) tries++
-        if (!run.built && tries > retryMs.length) throw error
+        if (changed || run.sentAt !== sentAt) tries++
+        if ((changed || !run.built) && tries > retryMs.length) throw error
         sentAt = run.sentAt
         await pause(retryMs[Math.min(attempt, retryMs.length - 1)], run.work.signal)
       }
@@ -785,7 +786,7 @@ export function createRunner({
       void drop()
       return going() && dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
-    const changed = run.outside && await changedVersion({ agent: run.agent, allowed: run.allowed, command: commands[run.agent], signal: run.work.signal })
+    const changed = run.outside && await changedVersion({ agent: run.agent, allowed: run.allowed, command: commands[run.agent], cwd: run.cwd, signal: run.work.signal })
     if (!going()) return drop()
     if (changed) {
       void drop()
@@ -1561,6 +1562,11 @@ export function createRunner({
       void tidy()
       setInterval(() => void tidy(), probeEveryMs).unref()
       try { repos = savedRepos(home) } catch (error) { log(`Couldn't read the repositories on this computer: ${error.message}`) }
+      const saved = agents
+      const learnVersions = async () => {
+        const now = await versionsNow(saved, commands)
+        if (agents === saved) agents = now
+      }
       const lend = () => host.start().catch(error => log(`Couldn't start the proxy: ${error.message}`))
       const learned = Promise.all([learnSandbox(), watchRepos(), lend()])
       const firstLook = async () => {
@@ -1568,7 +1574,7 @@ export function createRunner({
         lookedAt ??= began
       }
       firstLook().catch(() => {})
-      await Promise.race([Promise.all([learned, hub.start()]), pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
+      await Promise.race([Promise.all([learned, learnVersions(), hub.start()]), pause(blocked === undefined ? FIRST_FACTS_MS : FACTS_MS)])
       await recover()
       void tidyTalks()
       setInterval(() => void tidyTalks(), probeEveryMs).unref()

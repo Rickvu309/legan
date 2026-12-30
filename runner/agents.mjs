@@ -222,10 +222,17 @@ function inFolder(granted, alsoDeny = []) {
 
 const versionIn = said => said.match(/\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,20})?/)?.[0]
 
-export async function changedVersion({ agent, allowed, command, signal }) {
+const versionOf = async (command, cwd, signal) => versionIn((await quiet(command, ['--version'], cwd, 10000, signal)).stdout)
+
+export const versionsNow = (agents, commands) => Promise.all(agents.map(async agent => {
+  const version = AGENTS[agent.id]?.outsideByVersion && agent.version && commands[agent.id] && await versionOf(commands[agent.id])
+  return version ? { ...agent, version } : agent
+}))
+
+export async function changedVersion({ agent, allowed, command, cwd, signal }) {
   const { name, outsideByVersion } = AGENTS[agent]
   if (!outsideByVersion) return null
-  const version = versionIn((await quiet(command, ['--version'], undefined, 10000, signal)).stdout)
+  const version = await versionOf(command, cwd, signal)
   if (!version) return `Legan couldn’t see which version of ${name} is on this computer, so this work didn’t start. Try again.`
   return version === allowed ? null : `${name} on this computer is now version ${version}, and this work was given to ${allowed ? `version ${allowed}` : 'another version'}. So it didn’t start. Try again.`
 }
@@ -481,11 +488,15 @@ async function sandboxOf(command, scratch) {
   return { ok: false }
 }
 
+const DEAF_MS = 1000
+
 export function quiet(command, args, cwd, timeout = 10000, signal) {
   return new Promise(ok => {
     const resolved = resolveCommand(command)
     if (!resolved) return ok({ failed: true, stdout: '', stderr: '' })
     const child = execFile(resolved.file, [...resolved.prefix, ...args], { cwd, timeout, signal, windowsHide: true, maxBuffer: 16 * 1024 * 1024 }, (error, stdout, stderr) => ok({ failed: !!error, stdout: String(stdout), stderr: String(stderr) }))
+    const last = setTimeout(() => child.kill('SIGKILL'), timeout + DEAF_MS).unref()
+    child.once('exit', () => clearTimeout(last))
     child.stdin?.end()
   })
 }
