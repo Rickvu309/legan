@@ -1,4 +1,5 @@
 import type { ModuleHandle, Platform } from '../../platform/index.ts'
+import { mayChoose, seenOf, type Places } from './choice.ts'
 import { endGrant, GRANT, grantOf, listed, type Choice, type Grant, type GrantRow, type Reader } from './store.ts'
 
 const USED_EVERY_MS = 60_000
@@ -9,7 +10,7 @@ type Connected = Grant & { connectedAt: Date; usedAt: Date | null; endedAt: Date
 
 export type People = {
   list(reader: Reader): Promise<Connected[]>
-  change(reader: Reader, id: Grant['id'], choice: Choice): Promise<Grant | null>
+  change(reader: Reader, id: Grant['id'], choice: Choice, from: { seen: string; places: Places }): Promise<Grant | 'connection_gone' | 'connection_changed' | 'choice_gone'>
   disconnect(reader: Reader, id: Grant['id']): Promise<boolean>
   used(id: Grant['id']): Promise<void>
 }
@@ -23,12 +24,20 @@ export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): Peo
     return rows.map(row => ({ ...grantOf(row), connectedAt: row.connected_at, usedAt: row.used_at, endedAt: row.ended_at }))
   },
 
-  async change({ workspace, person }, id, { level, projects, repositories }) {
-    const { rows: [row] } = await db.query<GrantRow>(
-      `update grants_grants g set level = $4, projects = $5, repositories = $6 where ${OF_READER} and g.id = $3 and g.ended_at is null returning ${GRANT}`,
-      [workspace, person, id, level, listed(projects), listed(repositories)],
-    )
-    return row ? grantOf(row) : null
+  change({ workspace, person }, id, choice, { seen, places }) {
+    return db.tx(async tx => {
+      const { rows: [row] } = await tx.query<GrantRow>(
+        `select ${GRANT} from grants_grants g where ${OF_READER} and g.id = $3 and g.ended_at is null for no key update`,
+        [workspace, person, id],
+      )
+      if (!row) return 'connection_gone'
+      const now = grantOf(row)
+      if (seenOf(now) !== seen) return 'connection_changed'
+      if (!mayChoose(choice, places, now)) return 'choice_gone'
+      const { level, projects, repositories } = choice
+      await tx.query('update grants_grants set level = $2, projects = $3, repositories = $4 where id = $1', [id, level, listed(projects), listed(repositories)])
+      return { ...now, level, projects, repositories }
+    })
   },
 
   disconnect({ workspace, person }, id) {

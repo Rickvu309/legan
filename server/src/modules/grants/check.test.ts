@@ -88,14 +88,14 @@ test('a level, projects or repositories that shrink between two writes hold for 
     const after = { ...before, ...less }
     const write = await c.write(id)
     assert.deepEqual(write.grant, before)
-    const changed = c.grants.change(reader, id, { ...start, ...less })
+    const changed = c.change(reader, id, start, { ...start, ...less })
     await untilWaiting(c.platform, 1)
     await write.end()
     assert.deepEqual(await changed, after)
     assert.deepEqual([await c.hold(id), await c.grants.check(access)], [after, after])
     const back = { ...before, ...EVERYWHERE }
-    assert.deepEqual(await c.queued(id, [() => c.grants.change(reader, id, EVERYWHERE), () => c.hold(id)]), [back, back])
-    assert.deepEqual(await c.queued(id, [() => c.grants.change(reader, id, { ...start, ...less }), () => c.hold(id)]), [after, after])
+    assert.deepEqual(await c.queued(id, [() => c.change(reader, id, after, EVERYWHERE), () => c.hold(id)]), [back, back])
+    assert.deepEqual(await c.queued(id, [() => c.change(reader, id, EVERYWHERE, { ...start, ...less }), () => c.hold(id)]), [after, after])
   }
 })
 
