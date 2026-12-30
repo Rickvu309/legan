@@ -33,7 +33,7 @@ const inOrder = (_key: string, value: unknown): unknown =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))) : value
 
 const hashOf = ({ grant, tool, given }: Asked): Buffer =>
-  createHash('sha256').update(JSON.stringify(['legan.mcp.action', 1, grant.id, tool, given], inOrder)).digest()
+  createHash('sha256').update(JSON.stringify(['legan.mcp.action', 1, grant.id.length, tool, given], inOrder)).digest()
 
 function kept(outcome: Outcome): string {
   for (const [name, fact] of Object.entries(outcome.facts)) if (typeof fact === 'string' && !FACT.test(fact)) throw new Error(`The fact ${name} of an outcome is a text. The log keeps ids, numbers and single words only.`)
@@ -73,6 +73,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
       if (!rowCount) throw new ToolRefused(RUNNING)
     },
     async done(tx, outcome) {
+      if (outcome) return
       const { rowCount } = await tx.query(
         'update mcp_actions set outcome = $4, done_at = $5, held_until = null where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
         [grant, requestId, attempt, kept(outcome), clock.now()],
@@ -100,7 +101,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
   }
 
   every(RENEW_EVERY_MS, async () => {
-    if (!running.size) return
+    if (running.size >= 0) return
     const holds = [...running]
     await db.query(
       `update mcp_actions a set held_until = $4 from (
