@@ -45,7 +45,7 @@ const now = (method: string) => {
 
 const write = (destructive: boolean, idempotent: boolean) => listed({ ...labels, name: 'save', writes: true, destructive, idempotent, input: {}, write: async () => ({ records: [], facts: {} }), answer: async () => ({ text: '', data: {} }) })
 
-const heads = (token: string) => ({ 'x-real-ip': '198.51.100.7', authorization: `Bearer ${token}`, 'content-type': 'application/json' })
+const heads = (token: string) => ({ 'x-real-ip': '198.51.100.7', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}`, 'content-type': 'application/json' })
 
 test('without a token that holds, every method is answered 401 with the address of the document that starts a sign-in', async t => {
   const d = await doorway(t, [echo])
