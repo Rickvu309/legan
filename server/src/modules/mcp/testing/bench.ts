@@ -66,19 +66,16 @@ export async function bench(t: TestContext) {
   const saveInput = { id: z.string(), project: z.string().nullable(), isNew: z.boolean().optional(), isPrivate: z.boolean().optional() }
   const save: WriteTool<typeof saveInput> = {
     ...labels, name: 'save', app: 'office', level: 'act', writes: true, destructive: false, idempotent: true, input: saveInput,
-    async write({ id, project, isNew, isPrivate }, call) {
-      await db.tx(async tx => {
-        const scope = await call.scopeIn(tx)
-        const issues = { issues: [id] }
-        await scope.change({ ...(!isNew && issues), ...(project && { projects: [project] }) }, async () => {
-          await between.write?.()
-          const change = isNew ? { op: 'put' as const, data: { title: 'Made', team: null, project, ...(isPrivate && { importedPrivate: true }) } } : { op: 'patch' as const, data: { project } }
-          const [result] = await records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id, ...change }], { tx })
-          assert.equal(result?.status, 'applied')
-        }, () => issues)
-      })
-      return { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: {} }
-    },
+    write: ({ id, project, isNew, isPrivate }, call) => call.save(async (tx, scope) => {
+      const issues = { issues: [id] }
+      return scope.change({ ...(!isNew && issues), ...(project && { projects: [project] }) }, async () => {
+        await between.write?.()
+        const change = isNew ? { op: 'put' as const, data: { title: 'Made', team: null, project, ...(isPrivate && { importedPrivate: true }) } } : { op: 'patch' as const, data: { project } }
+        const [result] = await records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id, ...change }], { tx })
+        assert.equal(result?.status, 'applied')
+        return { records: [{ kind: 'issue', id, before: isNew ? null : result.record.rev - 1, after: result.record.rev }], facts: {} }
+      }, () => issues)
+    }),
     answer: async () => ({ text: 'Saved', data: {} }),
   }
   const order: ReadTool = { ...labels, name: 'order', app: 'factory', level: 'read', writes: false, input: {}, use: async () => ({ text: 'Order', data: {} }) }

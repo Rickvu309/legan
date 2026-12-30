@@ -157,9 +157,6 @@
   "machines/own-sources.ts": {
     "`machines:source:${row.id}:${randomUUID()}`": []
   },
-  "mcp/call.ts": {
-    "`mcp:${grant.id}:${request_id}`": ["request_id"]
-  },
   "runs/index.ts": {
     "`runs:document:${key}`": ["key"]
   },

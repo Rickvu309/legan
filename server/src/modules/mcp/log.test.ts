@@ -5,7 +5,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { eraseAccount, rehearseAccount, testPlatform, untilWaiting } from '../../platform/testing/index.ts'
+import { eraseAccount, rehearseAccount, testPlatform, untilWaiting, waitFor } from '../../platform/testing/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { ADDRESS, connections, EVERYWHERE, type Connections } from '../grants/testing/connections.ts'
 import { membersFor } from '../identity/testing/members.ts'
@@ -16,16 +16,19 @@ import type { Stopped } from './testing/stopped.ts'
 import type { Outcome } from './types.ts'
 
 type Given = Record<string, unknown>
-type Tool = 'issue' | 'unasked' | 'requirement' | 'run'
+type Tool = 'issue' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'run' | 'later' | 'unmarked' | 'twice'
 
 const SECOND = 1_000
-const DAY = 24 * 60 * 60 * SECOND
+const MINUTE = 60 * SECOND
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
 const refused = (text: string): Sent => ({ content: [{ type: 'text', text }], isError: true })
 const RUNNING = refused('This call is still running. Send it again with the same request_id in a few seconds to hear how it ended.')
-const OTHER_CALL = refused('This request_id already belongs to another call, so nothing was changed. Choose a new request_id for a new call.')
-const ENDED = refused('This connection has ended, so nothing was changed.')
+const OTHER_CALL = refused('This request_id was sent before with another call, so this call did nothing. First read whether the change you want is already there. Only if it is missing, send this call with a new request_id.')
+const ENDED = refused('This connection has ended.')
 const MISSING = refused('There is nothing like that here, or this connection can’t open it.')
-const idIn = (row: Given | undefined) => (row?.['outcome'] as Outcome | undefined)?.records[0]?.id
+const recordsIn = (row: Given | undefined) => (row?.['outcome'] as Outcome | undefined)?.records ?? []
+const idIn = (row: Given | undefined) => recordsIn(row)[0]?.id
 const isFault = (sent: Sent) => /Something went wrong/.test(sent.content[0].text)
 
 async function renew(on: Server) {
@@ -42,14 +45,15 @@ async function setup(t: TestContext) {
     t.after(() => platform.close())
     return platform
   }
-  const server = async () => {
-    const made = serverOn(await platformOf())
+  const server = async (options?: Parameters<typeof serverOn>[1]) => {
+    const made = serverOn(await platformOf(), options)
     servers.push(made)
     return made
   }
   const [first, second] = [await server(), await server()]
-  const later = (ms: number) => {
+  const later = async (ms: number) => {
     for (const { clock } of [c, ...servers.map(({ platform }) => platform)]) clock.advance(ms)
+    await c.db.query("update mcp_actions set started_at = started_at - $1 * interval '1 millisecond', held_until = held_until - $1 * interval '1 millisecond', done_at = done_at - $1 * interval '1 millisecond'", [ms])
   }
   let n = 0
   const put = async (reader: Reader, collection: string, id: string, data: Given) => {
@@ -81,7 +85,7 @@ async function setup(t: TestContext) {
     t.after(() => release.resolve())
     return { reached: reached.promise, go: () => release.resolve() }
   }
-  return { c, first, second, platformOf, later, put, turn, owner, connect, grant, ask, made, rows, pause }
+  return { c, first, second, server, platformOf, later, put, turn, owner, connect, grant, ask, made, rows, pause }
 }
 
 async function stoppedAt(t: TestContext, { c, grant }: { c: Connections; grant: Grant }, tool: Tool, point: Point) {
@@ -100,7 +104,7 @@ async function stoppedAt(t: TestContext, { c, grant }: { c: Connections; grant: 
   assert.equal(signal, 'SIGKILL', said)
 }
 
-const STOPS: readonly (readonly [tool: Tool, point: Point, where: string, made: number, then: 'waits' | 'answers'])[] = [
+const STOPS: readonly (readonly [tool: Tool, point: Point, where: string, made: number, then: 'waits' | 'answers', whole?: number])[] = [
   ['issue', 'asked', 'before the hold', 0, 'answers'],
   ['issue', 'held', 'after the hold and before the write', 0, 'waits'],
   ['issue', 'written', 'during the write', 0, 'waits'],
@@ -108,49 +112,50 @@ const STOPS: readonly (readonly [tool: Tool, point: Point, where: string, made: 
   ['issue', 'committed', 'after the commit of both', 1, 'answers'],
   ['issue', 'answering', 'before the answer', 1, 'answers'],
   ['requirement', 'held', 'before the Factory writes', 0, 'waits'],
-  ['requirement', 'committed', 'between the commit of the Factory and the mark', 1, 'waits'],
-  ['requirement', 'answering', 'after the mark of a Factory call', 1, 'answers'],
+  ['requirement', 'between', 'after the Factory committed its record with the mark', 1, 'answers'],
+  ['requirement', 'answering', 'before the answer of a Factory call', 1, 'answers'],
+  ['pair', 'between', 'between two parts of a Factory call', 1, 'waits', 2],
   ['run', 'held', 'before a run starts', 0, 'waits'],
-  ['run', 'committed', 'between the start of a run and the mark', 1, 'waits'],
+  ['run', 'between', 'between the start of a run and the mark', 1, 'waits'],
   ['run', 'answering', 'after the mark of a started run', 1, 'answers'],
 ]
 
-for (const [tool, point, where, madeThen, then] of STOPS) {
-  test(`a server that is killed ${where} leaves a call that a repeat ends with one record, and the repeat ${then === 'waits' ? 'waits until the hold is over' : 'is answered at once'}`, async t => {
+for (const [tool, point, where, madeThen, then, whole = 1] of STOPS) {
+  test(`a server that is killed ${where} leaves a call that a repeat completes once, and the repeat ${then === 'waits' ? 'waits until the hold is over' : 'is answered at once'}`, async t => {
     const s = await setup(t)
     await stoppedAt(t, s, tool, point)
     assert.equal(await s.made(tool), madeThen)
     const repeat = () => s.ask(s.first, tool, { title: 'Saffron' })
     if (then === 'waits') {
       assert.deepEqual(await repeat(), RUNNING)
-      s.later(30 * SECOND - 1)
+      await s.later(20 * SECOND)
       assert.deepEqual(await repeat(), RUNNING)
-      s.later(1)
+      await s.later(10 * SECOND)
     }
     const answer = await repeat()
     assert.equal(answer.isError, undefined, answer.content[0].text)
-    assert.equal(await s.made(tool), 1)
+    assert.equal(await s.made(tool), whole)
     assert.deepEqual(await s.ask(s.second, tool, { title: 'Saffron' }), answer)
-    assert.equal(await s.made(tool), 1)
+    assert.equal(await s.made(tool), whole)
     const [row, ...others] = await s.rows()
-    assert.deepEqual([others.length, idIn(row)], [0, answer.structuredContent?.['id']])
+    assert.deepEqual([others.length, idIn(row), recordsIn(row).length], [0, answer.structuredContent?.['id'], whole])
   })
 }
 
-for (const tool of ['issue', 'unasked', 'requirement', 'run'] as const) {
+for (const tool of ['issue', 'requirement', 'pair', 'run', 'later'] as const) {
   test(`a first call (${tool}) that wakes up after a repeat has done its work writes nothing and answers with the outcome of the repeat`, async t => {
     const s = await setup(t)
     const late = s.pause(s.first, 'held')
     const first = s.ask(s.first, tool, { title: 'Saffron' })
     await late.reached
-    s.later(30 * SECOND)
+    await s.later(30 * SECOND)
     const answer = await s.ask(s.second, tool, { title: 'Saffron' })
     assert.equal(answer.isError, undefined)
     const rows = await s.rows()
-    s.later(SECOND)
+    await s.later(SECOND)
     late.go()
     assert.deepEqual(await first, answer)
-    assert.deepEqual([await s.made(tool), await s.rows()], [1, rows])
+    assert.deepEqual([await s.made(tool), await s.rows()], [tool === 'pair' ? 2 : 1, rows])
   })
 }
 
@@ -160,7 +165,7 @@ for (const tool of ['issue', 'requirement', 'run'] as const) {
     const [late, repeat] = [s.pause(s.first, 'held'), s.pause(s.second, 'held')]
     const first = s.ask(s.first, tool, { title: 'Saffron' })
     await late.reached
-    s.later(30 * SECOND)
+    await s.later(30 * SECOND)
     const again = s.ask(s.second, tool, { title: 'Saffron' })
     await repeat.reached
     late.go()
@@ -173,17 +178,17 @@ for (const tool of ['issue', 'requirement', 'run'] as const) {
   })
 }
 
-test('a first call that wakes up after its Factory record was made does not write over the mark of the repeat', async t => {
+test('a first call that wakes up between its run and its mark does not write over the mark of the repeat', async t => {
   const s = await setup(t)
-  const late = s.pause(s.first, 'committed')
-  const first = s.ask(s.first, 'requirement', { title: 'Saffron' })
+  const late = s.pause(s.first, 'between')
+  const first = s.ask(s.first, 'run', { title: 'Saffron' })
   await late.reached
-  s.later(30 * SECOND)
-  const answer = await s.ask(s.second, 'requirement', { title: 'Saffron' })
+  await s.later(30 * SECOND)
+  const answer = await s.ask(s.second, 'run', { title: 'Saffron' })
   const rows = await s.rows()
-  s.later(SECOND)
+  await s.later(SECOND)
   late.go()
-  assert.deepEqual([await first, await s.rows(), await s.made('requirement')], [answer, rows, 1])
+  assert.deepEqual([await first, await s.rows(), await s.made('run')], [answer, rows, 1])
 })
 
 test('a repeat that comes while an expired call commits waits for it and gets its outcome', async t => {
@@ -191,7 +196,7 @@ test('a repeat that comes while an expired call commits waits for it and gets it
   const late = s.pause(s.first, 'marked')
   const first = s.ask(s.first, 'issue', { title: 'Saffron' })
   await late.reached
-  s.later(30 * SECOND)
+  await s.later(30 * SECOND)
   const repeat = s.ask(s.second, 'issue', { title: 'Saffron' })
   await untilWaiting(s.c.platform, 1)
   late.go()
@@ -205,13 +210,13 @@ test('a call that works for long keeps its hold as long as its server renews it,
   const first = s.ask(s.first, 'issue', { title: 'Saffron' })
   await long.reached
   for (let i = 0; i < 6; i++) {
-    s.later(10 * SECOND)
+    await s.later(10 * SECOND)
     await renew(s.first)
     await renew(s.second)
   }
-  s.later(30 * SECOND - 1)
+  await s.later(20 * SECOND)
   assert.deepEqual(await s.ask(s.second, 'issue', { title: 'Saffron' }), RUNNING)
-  s.later(1)
+  await s.later(10 * SECOND)
   const answer = await s.ask(s.second, 'issue', { title: 'Saffron' })
   assert.equal(answer.isError, undefined)
   long.go()
@@ -237,15 +242,150 @@ test('a call refused for a cause can be sent again with the same id once the cau
 
 test('a fault after the write is healed: at once when the mark is there, and by a repeat when it is not', async t => {
   const s = await setup(t)
-  s.first.at.reached = async point => {
-    if (point === 'committed') throw new Error('The connection to the database was lost.')
+  const failAt = (now: Point) => {
+    s.first.at.reached = async point => {
+      if (point === now) throw new Error('The connection to the database was lost.')
+    }
   }
-  const issue = await s.ask(s.first, 'issue', { title: 'Saffron' })
-  assert.equal(issue.isError, undefined)
-  assert.deepEqual(await s.ask(s.second, 'issue', { title: 'Saffron' }), issue)
-  assert.ok(isFault(await s.ask(s.first, 'requirement', { title: 'Saffron' }, 'r-2')))
-  assert.equal((await s.ask(s.second, 'requirement', { title: 'Saffron' }, 'r-2')).isError, undefined)
-  assert.deepEqual([await s.made('issue'), await s.made('requirement')], [1, 1])
+  failAt('committed')
+  for (const [n, tool] of (['issue', 'requirement'] as const).entries()) {
+    const answer = await s.ask(s.first, tool, { title: 'Saffron' }, `r-${n}`)
+    assert.equal(answer.isError, undefined)
+    assert.deepEqual(await s.ask(s.second, tool, { title: 'Saffron' }, `r-${n}`), answer)
+  }
+  failAt('between')
+  for (const [tool, whole] of [['run', 1], ['pair', 3]] as const) {
+    assert.ok(isFault(await s.ask(s.first, tool, { title: 'Saffron' }, tool)))
+    assert.equal((await s.ask(s.second, tool, { title: 'Saffron' }, tool)).isError, undefined)
+    assert.equal(await s.made(tool), whole)
+  }
+  assert.equal(await s.made('issue'), 1)
+})
+
+test('a repeat whose answer fails for a fault says that the change was made', async t => {
+  const s = await setup(t)
+  await s.ask(s.first, 'issue', { title: 'Saffron' })
+  s.second.at.reached = async point => {
+    if (point === 'answering') throw new Error('The connection to the database was lost.')
+  }
+  const sent = await s.ask(s.second, 'issue', { title: 'Saffron' })
+  assert.match(sent.content[0].text, /^The change was made, but .* req_\w+\.$/)
+  assert.equal(sent.isError, undefined)
+})
+
+for (const tool of ['forgets', 'titled', 'named'] as const) {
+  test(`a write (${tool}) whose outcome is missing or holds a text saves nothing, and can be sent again`, async t => {
+    const s = await setup(t)
+    for (const on of [s.first, s.second]) assert.ok(isFault(await s.ask(on, tool, { title: '発売準備の計画' })))
+    assert.deepEqual([await s.made('issue'), await s.made('requirement')], [0, 0])
+    const [row, ...others] = await s.rows()
+    assert.deepEqual([others.length, row?.['outcome'], row?.['held_until']], [0, null, null])
+  })
+}
+
+test('a part that tells of no change is a fault, and a second change in one part is not saved', async t => {
+  const s = await setup(t)
+  assert.ok(isFault(await s.ask(s.first, 'unmarked', { title: 'Saffron' })))
+  assert.equal((await s.rows())[0]?.['outcome'], null)
+  assert.ok(isFault(await s.ask(s.first, 'twice', { title: 'Saffron' }, 'r-2')))
+  assert.deepEqual([(await s.rows())[1]?.['outcome'], await s.made('twice')], [null, 1])
+})
+
+test('a call that waits for its connection while a repeat takes it over writes nothing', async t => {
+  const s = await setup(t)
+  const [late, repeat] = [s.pause(s.first, 'held'), s.pause(s.second, 'held')]
+  const first = s.ask(s.first, 'later', { title: 'Saffron' })
+  await late.reached
+  await s.later(30 * SECOND)
+  const busy = await s.c.write(s.grant.id)
+  const again = s.ask(s.second, 'later', { title: 'Saffron' })
+  await untilWaiting(s.c.platform, 1)
+  late.go()
+  await untilWaiting(s.c.platform, 2)
+  await busy.end()
+  await repeat.reached
+  assert.deepEqual(await first, RUNNING)
+  assert.equal(await s.made('later'), 0)
+  repeat.go()
+  assert.equal((await again).isError, undefined)
+  assert.equal(await s.made('later'), 1)
+})
+
+test('the server of a call that was taken over does not renew the hold of the repeat', async t => {
+  const s = await setup(t)
+  const [late, repeat] = [s.pause(s.first, 'held'), s.pause(s.second, 'held')]
+  const calls = [s.ask(s.first, 'issue', { title: 'Saffron' })]
+  await late.reached
+  await s.later(30 * SECOND)
+  calls.push(s.ask(s.second, 'issue', { title: 'Saffron' }))
+  await repeat.reached
+  await s.later(20 * SECOND)
+  await renew(s.first)
+  await s.later(10 * SECOND)
+  const answer = await s.ask(s.first, 'issue', { title: 'Saffron' })
+  assert.equal(answer.isError, undefined)
+  late.go()
+  repeat.go()
+  assert.deepEqual(await Promise.all(calls), [answer, answer])
+  assert.equal(await s.made('issue'), 1)
+})
+
+test('the renewal passes over a row that is locked, renews the others, and asks nothing once every call has ended', async t => {
+  const s = await setup(t)
+  const release = Promise.withResolvers<void>()
+  let held = 0
+  s.first.at.reached = async point => {
+    if (point !== 'held') return
+    held++
+    await release.promise
+  }
+  t.after(() => release.resolve())
+  const calls = ['r-1', 'r-2', 'r-3'].map(id => s.ask(s.first, 'issue', { title: 'Saffron', project: id === 'r-3' ? 'nowhere' : 'launch' }, id))
+  await waitFor('three calls to be held', () => held === 3)
+  await s.later(20 * SECOND)
+  await s.c.db.tx(async tx => {
+    await tx.query("select 1 from mcp_actions where request_id = 'r-1' for update")
+    await renew(s.first)
+  })
+  await s.later(10 * SECOND)
+  const { rows } = await s.c.db.query<{ request_id: string }>('select request_id from mcp_actions where held_until > clock_timestamp() order by 1')
+  assert.deepEqual(rows.map(row => row.request_id), ['r-2', 'r-3'])
+  release.resolve()
+  assert.deepEqual((await Promise.all(calls)).map(answer => !answer.isError), [true, true, false])
+  const query = t.mock.method(s.first.platform.db, 'query')
+  await renew(s.first)
+  assert.equal(query.mock.callCount(), 0)
+})
+
+test('a call that never ends is renewed for ten minutes and no longer', async t => {
+  const s = await setup(t)
+  const stuck = s.pause(s.first, 'held')
+  const first = s.ask(s.first, 'issue', { title: 'Saffron' })
+  await stuck.reached
+  await s.later(9 * MINUTE)
+  await renew(s.first)
+  assert.deepEqual(await s.ask(s.second, 'issue', { title: 'Saffron' }), RUNNING)
+  await s.later(MINUTE)
+  await renew(s.first)
+  const answer = await s.ask(s.second, 'issue', { title: 'Saffron' })
+  assert.equal(answer.isError, undefined)
+  stuck.go()
+  assert.deepEqual(await first, answer)
+  assert.equal(await s.made('issue'), 1)
+})
+
+test('the clock of a server does not matter to a hold', async t => {
+  const s = await setup(t)
+  const long = s.pause(s.first, 'held')
+  s.first.platform.clock.advance(DAY)
+  const first = s.ask(s.first, 'issue', { title: 'Saffron' })
+  await long.reached
+  assert.deepEqual(await s.ask(s.second, 'issue', { title: 'Saffron' }), RUNNING)
+  await s.later(30 * SECOND)
+  const answer = await s.ask(s.second, 'issue', { title: 'Saffron' })
+  assert.equal(answer.isError, undefined)
+  long.go()
+  assert.deepEqual(await first, answer)
 })
 
 test('the same id with other arguments or for another tool is refused and writes nothing, whether the first call is done or still runs', async t => {
@@ -255,7 +395,7 @@ test('the same id with other arguments or for another tool is refused and writes
   await long.reached
   const others = async () => {
     for (const given of [{ title: 'Crocus' }, { title: 'Saffron', project: 'atelier' }, { title: 'Saffron', labels: [{ name: 'a' }] }]) assert.deepEqual(await s.ask(s.second, 'issue', given), OTHER_CALL)
-    for (const tool of ['unasked', 'requirement'] as const) assert.deepEqual(await s.ask(s.second, tool, { title: 'Saffron' }), OTHER_CALL)
+    for (const tool of ['titled', 'requirement'] as const) assert.deepEqual(await s.ask(s.second, tool, { title: 'Saffron' }), OTHER_CALL)
   }
   await others()
   long.go()
@@ -264,13 +404,21 @@ test('the same id with other arguments or for another tool is refused and writes
   assert.deepEqual([await s.made('issue'), await s.made('requirement')], [1, 0])
 })
 
-test('the order of fields and defaults that are left out do not make other arguments, and the order of a list does', async t => {
+test('the order of fields does not make other arguments, and the order of a list or a default that is written out does', async t => {
   const s = await setup(t)
   const [a, b] = [{ name: 'a', color: 'red' }, { name: 'b' }]
   const answer = await s.ask(s.first, 'issue', { title: 'Saffron', labels: [a, b], marks: { x: '1', y: '2' } })
   assert.equal(answer.isError, undefined)
-  assert.deepEqual(await s.ask(s.first, 'issue', { marks: { y: '2', x: '1' }, labels: [{ color: 'red', name: 'a' }, b], fact: 'word', project: 'launch', title: 'Saffron' }), answer)
-  assert.deepEqual(await s.ask(s.first, 'issue', { title: 'Saffron', labels: [b, a], marks: { x: '1', y: '2' } }), OTHER_CALL)
+  assert.deepEqual(await s.ask(s.first, 'issue', { marks: { y: '2', x: '1' }, labels: [{ color: 'red', name: 'a' }, b], title: 'Saffron' }), answer)
+  for (const given of [{ title: 'Saffron', labels: [b, a], marks: { x: '1', y: '2' } }, { title: 'Saffron', labels: [a, b], marks: { x: '1', y: '2' }, project: 'launch' }]) assert.deepEqual(await s.ask(s.first, 'issue', given), OTHER_CALL)
+  assert.equal(await s.made('issue'), 1)
+})
+
+test('a repeat is known on a newer server whose tool has one more field with a default', async t => {
+  const s = await setup(t)
+  const answer = await s.ask(s.first, 'issue', { title: 'Saffron' })
+  assert.equal(answer.isError, undefined)
+  assert.deepEqual(await s.ask(await s.server({ isNewer: true }), 'issue', { title: 'Saffron' }), answer)
   assert.equal(await s.made('issue'), 1)
 })
 
@@ -309,18 +457,16 @@ test('a repeat is answered under the rights of today', async t => {
   assert.deepEqual([await s.made('issue'), (await s.rows()).filter(row => row['done_at']).length], [0, 1])
 })
 
-test('a row holds ids, revisions and single words, and a text in an outcome stops the write', async t => {
+test('a row holds ids, revisions, declared facts and times, and nothing of the arguments', async t => {
   const s = await setup(t)
   const id = (await s.ask(s.first, 'issue', { title: 'Saffron' })).structuredContent?.['id']
-  const now = s.c.clock.now()
-  const [{ given_hash: hash, ...row } = {}] = await s.rows()
+  const [{ given_hash: hash, started_at: startedAt, done_at: doneAt, ...row } = {}] = await s.rows()
   assert.equal((hash as Buffer).length, 32)
+  assert.ok(startedAt instanceof Date && doneAt instanceof Date && startedAt <= doneAt)
   assert.deepEqual(row, {
-    grant_id: s.grant.id, request_id: 'r-1', account_id: s.owner.workspace, person_id: s.owner.person, tool: 'issue', attempt: 1, started_at: now, held_until: null, done_at: now,
-    outcome: { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: { fact: 'word' } },
+    grant_id: s.grant.id, request_id: 'r-1', account_id: s.owner.workspace, person_id: s.owner.person, tool: 'issue', attempt: 1, held_until: null,
+    outcome: { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: { state: 'open' } },
   })
-  assert.ok(isFault(await s.ask(s.first, 'issue', { title: 'Saffron', fact: 'Two words' }, 'r-2')))
-  assert.equal(await s.made('issue'), 1)
 })
 
 for (const tool of ['issue', 'requirement', 'run'] as const) {
@@ -415,7 +561,7 @@ test('the rows of a person leave with their account from every workspace, stay w
 test('a row goes after 90 days, and a repeat after that is a new call', async t => {
   const s = await setup(t)
   const hourly: (() => unknown)[] = []
-  const platform = await testPlatform({ database: s.c.platform.database, start: s.c.clock.now(), every: (ms, job) => void (ms === 60 * 60 * SECOND && hourly.push(job)) })
+  const platform = await testPlatform({ database: s.c.platform.database, start: s.c.clock.now(), every: (ms, job) => void (ms === HOUR && hourly.push(job)) })
   t.after(() => platform.close())
   serverOn(platform)
   const sweep = async () => {
@@ -424,18 +570,19 @@ test('a row goes after 90 days, and a repeat after that is a new call', async t 
   const { access, refresh } = await s.c.connect(s.owner)
   const grant = await s.c.grants.check(access)
   assert.ok(grant)
-  const ask = () => s.ask(s.first, 'issue', { title: 'Saffron' }, 'r-1', grant)
-  const answer = await ask()
-  s.later(45 * DAY)
+  const ask = (id = 'r-1') => s.ask(s.first, 'issue', { title: 'Saffron' }, id, grant)
+  const [answer] = [await ask(), await ask('r-2')]
+  await s.later(45 * DAY)
   assert.ok(await s.c.store.refresh({ token: refresh, clientId: 'app-one' }, ADDRESS))
-  s.later(45 * DAY - 1)
-  platform.clock.advance(90 * DAY - 1)
+  await s.later(45 * DAY - HOUR)
+  await sweep()
   assert.deepEqual(await ask(), answer)
-  await sweep()
-  assert.equal((await s.rows()).length, 1)
-  platform.clock.advance(1)
-  await sweep()
-  assert.equal((await s.rows()).length, 0)
+  await s.later(HOUR)
+  await s.c.db.tx(async tx => {
+    await tx.query("select 1 from mcp_actions where request_id = 'r-2' for update")
+    await sweep()
+  })
+  assert.deepEqual((await s.rows()).map(row => row['request_id']), ['r-2'])
   assert.equal((await ask()).isError, undefined)
-  assert.equal(await s.made('issue'), 2)
+  assert.equal(await s.made('issue'), 3)
 })

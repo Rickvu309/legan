@@ -46,12 +46,23 @@ export type Outcome = {
   facts: Readonly<Record<string, string | number | boolean>>
 }
 
+export type FactKind = 'id' | 'number' | 'boolean' | readonly string[]
+
+declare const saved: unique symbol
+export type Saved = { readonly [saved]: true }
+
+export type PartActor = Actor & {
+  still(tx: Tx): Promise<void>
+  done(tx: Tx, touched: Outcome['records'] | null): Promise<void>
+}
+
 export type WriteCall = {
-  actor: Actor & { still(tx: Tx): Promise<void> }
+  actor: Actor
   signal: AbortSignal
-  scopeIn(tx: Tx): Promise<WriteScope>
   key: string
-  done(tx: Tx, outcome: Outcome): Promise<void>
+  part(n: number): string
+  save(work: (tx: Tx, scope: WriteScope) => Promise<Outcome>): Promise<Saved>
+  act(...parts: readonly ((actor: PartActor, key: string) => Promise<unknown>)[]): Promise<Saved>
 }
 
 export type ReadAnswer = Answer & { served?(): Promise<void> }
@@ -71,7 +82,8 @@ export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = Listed<S> & {
   writes: true
   destructive: boolean
   idempotent: boolean
-  write(given: Given<S>, call: WriteCall): Promise<Outcome>
+  facts?: Readonly<Record<string, FactKind>>
+  write(given: Given<S>, call: WriteCall): Promise<Saved>
   answer(outcome: Outcome, call: Call): Promise<Answer>
 }
 
@@ -99,9 +111,9 @@ export type WorkTarget = {
   kind: string
   app: App
   tools: readonly AgentTool[]
-  start(asked: { ids: readonly string[]; agent: string | null; model: string | null; computer: string | null }, call: WriteCall): Promise<Outcome>
-  answer(asked: { id: string; text: string }, call: WriteCall): Promise<Outcome>
-  stop(id: string, call: WriteCall): Promise<Outcome>
+  start(asked: { ids: readonly string[]; agent: string | null; model: string | null; computer: string | null }, call: WriteCall): Promise<Saved>
+  answer(asked: { id: string; text: string }, call: WriteCall): Promise<Saved>
+  stop(id: string, call: WriteCall): Promise<Saved>
 }
 
 export type Kinds = (parts: Parts) => readonly RecordKind[]

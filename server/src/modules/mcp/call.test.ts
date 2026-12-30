@@ -7,33 +7,38 @@ import { WorkspaceError } from '../workspace/index.ts'
 import { createCalls, inputOf } from './call.ts'
 import type { Sent } from './answers.ts'
 import type { ActionLog } from './log.ts'
+import type { WriteScope } from './scope.ts'
 import type { AgentTool, Call, Outcome, Parts, ReadTool, WriteCall, WriteTool } from './types.ts'
 
-const tx = { query: async () => ({ rows: [], rowCount: 0 }) } as unknown as Tx
+const tx: Tx = { query: async () => ({ rows: [], rowCount: 0 }), afterCommit: committed => committed() }
 const textOf = (sent: Sent) => sent.content[0].text
 const refused = (text: string): Sent => ({ content: [{ type: 'text', text }], isError: true })
 const NO_TOOL = refused('There is no such tool.')
 const grant: Grant = { id: newId('grant'), workspace: newId('acct'), person: newId('acct'), agent: 'Stand-in', level: 'act', projects: 'all', repositories: 'all' }
 const input = { title: z.string() }
-const plain: Pick<ActionLog, 'once'> = { once: async (_asked, write) => ({ outcome: await write({ still: async () => {}, done: async () => {} }), isRepeat: false }) }
+const plain: Pick<ActionLog, 'once'> = {
+  async once(_asked, write) {
+    let outcome: Outcome | undefined
+    await write({ still: async () => {}, check: given => given, done: async (_tx, given) => void (outcome = given) })
+    assert.ok(outcome)
+    return { outcome, isRepeat: false }
+  },
+}
 
 const partsOf = (now: Grant | null, notes: LogFields[] = []) => {
   const told = async (_tx: Tx, id: string) => (id === grant.id ? now : null)
   const log = createLog({ write: line => void notes.push(JSON.parse(line) as LogFields) })
-  return { platform: { config: { edgeSecret: null }, log } as unknown as Platform, grants: { look: told, hold: told }, records: {} as Parts['records'], runs: {} as Parts['runs'] }
+  return { platform: { config: { edgeSecret: null }, log, db: { tx: async (work: (inside: Tx) => Promise<unknown>) => work(tx) } } as unknown as Platform, grants: { look: told, hold: told }, records: {} as Parts['records'], runs: {} as Parts['runs'] }
 }
 
 function setup(now: Grant | null, given: Grant = grant, signal: AbortSignal = new AbortController().signal) {
-  const wrote: { title: string; call: WriteCall }[] = []
+  const wrote: { title: string; call: WriteCall; scope: WriteScope }[] = []
   const save: WriteTool<typeof input> = {
     name: 'save', title: 'Save', words: 'Saves.', app: 'office', level: 'act', input, writes: true, destructive: false, idempotent: true,
-    async write({ title }, call) {
-      await call.actor.still(tx)
-      wrote.push({ title, call })
-      const outcome: Outcome = { records: [{ kind: 'issue', id: 'LEG-1', before: null, after: 1 }], facts: {} }
-      await call.done(tx, outcome)
-      return outcome
-    },
+    write: ({ title }, call) => call.save(async (_tx, scope) => {
+      wrote.push({ title, call, scope })
+      return { records: [{ kind: 'issue', id: 'LEG-1', before: null, after: 1 }], facts: {} }
+    }),
     answer: async ({ records }) => ({ text: records.map(record => record.id).join(), data: {} }),
   }
   const read: { title: string; call: Call }[] = []
@@ -62,27 +67,29 @@ function setup(now: Grant | null, given: Grant = grant, signal: AbortSignal = ne
 
 test('a write tool gets the agent, the person and a key made from the connection and the request, and its answer is built from the outcome', async () => {
   const { wrote, use } = setup(grant)
-  assert.equal(textOf(await use('save', { title: 'One', request_id: 'r-1' })), 'LEG-1')
-  assert.equal(wrote.length, 1)
-  const { title, call } = wrote[0]!
-  assert.deepEqual([title, call.key, call.actor.workspace, call.actor.person, call.actor.agent], ['One', `mcp:${grant.id}:r-1`, grant.workspace, grant.person, { id: grant.id, name: 'Stand-in' }])
+  for (const id of ['r-1', 'r-1', 'r-2']) assert.equal(textOf(await use('save', { title: 'One', request_id: id })), 'LEG-1')
+  const [first, again, other] = wrote.map(({ call }) => call.key)
+  assert.match(String(first), /^mcp:[\w-]{43}$/)
+  assert.deepEqual([again === first, other === first], [true, false])
+  assert.deepEqual([wrote[0]!.title, wrote[0]!.call.actor], ['One', { workspace: grant.workspace, person: grant.person, agent: { id: grant.id, name: 'Stand-in' } }])
 })
 
-test('the longest request_id gives a key that fits the 101 characters a Factory request may have', async () => {
+test('the longest request_id leaves room for many parts in the 101 characters that a Factory request may have', async () => {
   const { wrote, use } = setup(grant)
   await use('save', { title: 'One', request_id: 'x'.repeat(64) })
-  assert.equal(wrote[0]!.call.key.length, 101)
+  const { key, part } = wrote[0]!.call
+  assert.deepEqual([key.length, part(1), part(2)], [47, `${key}.1`, `${key}.2`])
 })
 
 test('inside a write the level is read again, and a connection that ended or may no longer write writes nothing', async () => {
-  for (const [now, answer] of [[null, refused('This connection has ended, so nothing was changed.')], [{ ...grant, level: 'suggest' }, NO_TOOL]] as const) {
+  for (const [now, answer] of [[null, refused('This connection has ended.')], [{ ...grant, level: 'suggest' }, NO_TOOL]] as const) {
     const { wrote, use } = setup(now)
     assert.deepEqual(await use('save', { title: 'One', request_id: 'r-1' }), answer)
     assert.deepEqual(wrote, [])
   }
   const narrowed = setup({ ...grant, projects: ['p-1'] })
   await narrowed.use('save', { title: 'One', request_id: 'r-1' })
-  assert.deepEqual((await narrowed.wrote[0]!.call.scopeIn(tx)).grant.projects, ['p-1'])
+  assert.deepEqual(narrowed.wrote[0]!.scope.grant.projects, ['p-1'])
 })
 
 test('a connection is offered the tools of its level and below, and one above it is answered like one that does not exist', async () => {
@@ -111,7 +118,7 @@ test('an unknown tool, a write without a usable request_id and a field the tool 
 test('every write goes through the log once, with the request it came from', async () => {
   const { asked, use } = setup(grant)
   await use('save', { title: 'One', request_id: 'r-1' })
-  assert.deepEqual(asked.map(({ allowed: _allowed, ...one }) => one), [{ grant, tool: 'save', requestId: 'r-1', given: { title: 'One' } }])
+  assert.deepEqual(asked.map(({ allowed: _allowed, tool, ...one }) => [tool.name, one]), [['save', { grant, requestId: 'r-1', given: { title: 'One' } }]])
 })
 
 test('the input that an agent sees has a required request_id on a write tool, and none on a read tool', () => {
@@ -178,7 +185,7 @@ test('a call without arguments reaches a tool that needs none', async () => {
 test('a write tool with an input of its own named request_id is refused when the tools are put together', () => {
   const taking: WriteTool = {
     name: 'taking', title: 'Taking', words: 'Takes.', app: 'office', level: 'act', input: { request_id: z.string() }, writes: true, destructive: false, idempotent: true,
-    write: async () => ({ records: [], facts: {} }),
+    write: (_given, call) => call.save(async () => ({ records: [], facts: {} })),
     answer: async () => ({ text: '', data: {} }),
   }
   assert.throws(() => createCalls({ ...partsOf(null), log: plain }, [taking]), /The tool taking has an input named request_id/)

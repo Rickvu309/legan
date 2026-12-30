@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { startModules, ToolRefused, type AccountId, type Module, type ModuleHandle } from '../../../platform/index.ts'
+import { startModules, ToolRefused, type AccountId, type Module, type ModuleHandle, type Tx } from '../../../platform/index.ts'
 import type { TestPlatform } from '../../../platform/testing/index.ts'
 import { bot } from '../../bot/index.ts'
 import { decks } from '../../decks/index.ts'
@@ -18,12 +18,12 @@ import { createCalls, type Calls } from '../call.ts'
 import { mcp } from '../index.ts'
 import { createActionLog } from '../log.ts'
 import { MISSING } from '../scope.ts'
-import type { Call, Outcome, WriteTool } from '../types.ts'
+import type { Call, Outcome, PartActor, WriteCall, WriteTool } from '../types.ts'
 
 export const LATER: readonly Module[] = [files, machines, runs, decks, documents, factory, needs, bot, mcp]
 export const EVERY_MODULE: readonly Module[] = [identity, workspace, grants, ...LATER]
 
-export type Point = 'asked' | 'held' | 'written' | 'marked' | 'committed' | 'answering'
+export type Point = 'asked' | 'held' | 'written' | 'marked' | 'between' | 'committed' | 'answering'
 const told = async ({ records: [record] }: Outcome) => ({ text: String(record?.id), data: { id: record?.id } })
 type Job = { ms: number; job: () => unknown }
 
@@ -37,10 +37,10 @@ export type Server = {
   made(place: AccountId, tool: string): Promise<number>
 }
 
-export function serverOn(platform: TestPlatform): Server {
+export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Server {
   const handles = startModules(EVERY_MODULE, platform)
   const handleOf = <H extends object>(module: Module<H>) => handles[EVERY_MODULE.indexOf(module)] as H
-  const [records, connected, work, { plan }] = [handleOf(workspace), handleOf(grants), handleOf(runs), handleOf(factory)]
+  const [records, connected, work, { plan: planning }] = [handleOf(workspace), handleOf(grants), handleOf(runs), handleOf(factory)]
   const { db } = platform
   const at: Server['at'] = { reached: async () => {} }
   const labels = { title: 'Stand-in', words: 'Stands in.', app: 'office', level: 'act', writes: true, destructive: false, idempotent: true } as const
@@ -50,61 +50,82 @@ export function serverOn(platform: TestPlatform): Server {
     project: z.string().default('launch'),
     labels: z.array(z.object({ name: z.string(), color: z.string().optional() })).default([]),
     marks: z.record(z.string(), z.string()).default({}),
-    fact: z.string().default('word'),
+    ...(isNewer && { priority: z.string().default('none') }),
   }
-  const issueTool = (name: string, asks: boolean): WriteTool<typeof issueInput> => ({
-    ...labels, name, input: issueInput,
-    async write({ title, project, fact }, call) {
+  const makeIssue = async (tx: Tx, call: WriteCall, title: string, project: string): Promise<Outcome['records']> => {
+    const id = `issue-${randomUUID()}`
+    const [result] = await records.mutate<string>(call.actor, 'browser', [{ mutationId: randomUUID(), collection: 'issues', id, op: 'put', data: { title, team: null, project } }], { tx })
+    assert.equal(result?.status, 'applied')
+    await at.reached('written')
+    return [{ kind: 'issue', id, before: null, after: result.record.rev }]
+  }
+  const showIssue = async ({ records: [record] }: Outcome, call: Call) => {
+    await at.reached('answering')
+    const [row] = await db.tx(async tx => (await call.scopeIn(tx)).list('issues', { ids: [String(record?.id)] }))
+    if (!row) throw new ToolRefused(MISSING)
+    return { text: String(row.data?.['title']), data: { id: row.id } }
+  }
+  const issueTool = (name: string, outcomeOf: (made: Outcome['records'], title: string) => Outcome): WriteTool<typeof issueInput> => ({
+    ...labels, name, input: issueInput, facts: { state: ['open', 'done'] },
+    async write({ title, project }, call) {
       await at.reached('held')
-      const id = `issue-${randomUUID()}`
-      const outcome = await db.tx(async tx => {
-        const write = async () => {
-          const [result] = await records.mutate<string>(call.actor, 'browser', [{ mutationId: randomUUID(), collection: 'issues', id, op: 'put', data: { title, team: null, project } }], { tx })
-          assert.equal(result?.status, 'applied')
-          return { records: [{ kind: 'issue', id, before: null, after: result.record.rev }], facts: { fact } }
-        }
-        const made = asks ? await (await call.scopeIn(tx)).change({ projects: [project] }, write, () => ({ issues: [id] })) : await write()
-        await at.reached('written')
-        await call.done(tx, made)
-        await at.reached('marked')
-        return made
-      })
+      const done = await call.save((tx, scope) => scope.change({ projects: [project] }, async () => outcomeOf(await makeIssue(tx, call, title, project), title), ({ records: made }) => ({ issues: made.map(({ id }) => id) })))
       await at.reached('committed')
-      return outcome
+      return done
     },
-    async answer({ records: [record] }: Outcome, call: Call) {
-      await at.reached('answering')
-      const [row] = await db.tx(async tx => (await call.scopeIn(tx)).list('issues', { ids: [String(record?.id)] }))
-      if (!row) throw new ToolRefused(MISSING)
-      return { text: String(row.data?.['title']), data: { id: row.id } }
-    },
+    answer: showIssue,
   })
+  const issue = issueTool('issue', made => ({ records: made, facts: { state: 'open' } }))
+  const forgets: typeof issue = {
+    ...issue, name: 'forgets',
+    write: ({ title, project }, call) => call.save(async tx => void (await makeIssue(tx, call, title, project)) as unknown as Outcome),
+  }
 
-  const requirementInput = { title: z.string() }
-  const requirement: WriteTool<typeof requirementInput> = {
-    ...labels, name: 'requirement', app: 'factory', input: requirementInput,
+  const titleInput = { title: z.string() }
+  type TitleTool = WriteTool<typeof titleInput>
+  const acting = (name: string, app: TitleTool['app'], write: (title: string, call: WriteCall) => ReturnType<TitleTool['write']>): TitleTool => ({
+    ...labels, name, app, input: titleInput,
     async write({ title }, call) {
       await at.reached('held')
-      const { id } = await plan.createRequirement(call.actor, { requestId: call.key, project: 'launch', title })
+      const done = await write(title, call)
       await at.reached('committed')
-      return { records: [{ kind: 'requirement', id, before: null, after: 1 }], facts: {} }
+      return done
     },
     async answer(outcome) {
       await at.reached('answering')
       return told(outcome)
     },
+  })
+  const plan = (title: string) => async (actor: PartActor, key: string) => {
+    const { id } = await planning.createRequirement(actor, { requestId: key, project: 'launch', title })
+    await at.reached('between')
+    return id
   }
-  const run: WriteTool<typeof requirementInput> = {
-    ...labels, name: 'run', input: requirementInput,
-    async write(_given, call) {
-      await at.reached('held')
-      const { workspace: place, person, still } = call.actor
-      const { id } = await work.start(place, { requestId: call.key, sessionId: `session-${randomUUID()}`, agent: 'claude', message: 'Plan', startedBy: person }, { still })
-      await at.reached('committed')
-      return { records: [{ kind: 'run', id, before: null, after: null }], facts: {} }
-    },
-    answer: requirement.answer,
+  const markedLater = (part: (actor: PartActor, key: string) => Promise<Outcome['records']>) => async (actor: PartActor, key: string) => {
+    const made = await part(actor, key)
+    await at.reached('between')
+    await db.tx(tx => actor.done(tx, made))
   }
+  const later = (call: WriteCall, title: string) => markedLater(actor => db.tx(async tx => {
+    await actor.still(tx)
+    return makeIssue(tx, call, title, 'launch')
+  }))
+  const acts = [
+    acting('requirement', 'factory', (title, call) => call.act(plan(title))),
+    acting('pair', 'factory', (title, call) => call.act(plan(title), plan(title))),
+    acting('named', 'factory', (title, call) => call.act((actor, key) => plan(title)({ ...actor, done: (tx, touched) => actor.done(tx, touched && touched.map(one => ({ ...one, id: title }))) }, key))),
+    acting('run', 'office', (_title, call) => call.act(markedLater(async ({ workspace: place, person, still }, key) => {
+      const { id } = await work.start(place, { requestId: key, sessionId: `session-${randomUUID()}`, agent: 'claude', message: 'Plan', startedBy: person }, { still })
+      return [{ kind: 'run', id, before: null, after: null }]
+    }))),
+    acting('later', 'office', (title, call) => call.act(later(call, title))),
+    acting('unmarked', 'office', (_title, call) => call.act(async () => {})),
+    acting('twice', 'factory', (title, call) => call.act(async (actor, key) => {
+      await plan(title)(actor, key)
+      await plan(title)(actor, `${key}.again`)
+    }, plan(title))),
+  ]
+  const tools = [issue, issueTool('titled', (made, title) => ({ records: made, facts: { state: title } })), forgets, ...acts]
 
   const jobs: Job[] = []
   const log = createActionLog({ ...platform, every: (ms, job) => void jobs.push({ ms, job }) })
@@ -115,10 +136,21 @@ export function serverOn(platform: TestPlatform): Server {
       return connected.look(...asked)
     },
   }
-  const calls = createCalls({ platform, records, runs: work, grants: looking, log }, [issueTool('issue', true), issueTool('unasked', false), requirement, run])
+  const seen: typeof db = {
+    ...db,
+    tx: (inside, limits) => db.tx(tx => inside({
+      ...tx,
+      async query(sql, params) {
+        const answer = await tx.query(sql, params)
+        if (sql.includes('set outcome =')) await at.reached('marked')
+        return answer as never
+      },
+    }), limits),
+  }
+  const calls = createCalls({ platform: { ...platform, db: seen }, records, runs: work, grants: looking, log }, tools)
   const made: Server['made'] = async (place, tool) => {
     if (tool === 'run') return (await work.latest(place)).length
-    return (await records.list<string>(place, tool === 'requirement' ? 'requirements' : 'issues')).length
+    return (await records.list<string>(place, ['requirement', 'pair', 'twice'].includes(tool) ? 'requirements' : 'issues')).length
   }
   return { platform, handles, records, calls, jobs, at, made }
 }

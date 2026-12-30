@@ -4,7 +4,8 @@ import type { Grant } from '../grants/index.ts'
 import { WorkspaceError } from '../workspace/index.ts'
 import { createPages, refusal, sentOf, type Sent } from './answers.ts'
 import { isOffered, MISSING, readScope, writeScope } from './scope.ts'
-import type { AgentTool, Call, Parts, WriteCall, WriteTool } from './types.ts'
+import type { AgentTool, Call, Parts, WriteTool } from './types.ts'
+import { keysOf, writingWith } from './writing.ts'
 
 export type Calls = {
   list(grant: Grant): AgentTool[]
@@ -15,7 +16,7 @@ type CallParts = Pick<Parts, 'platform' | 'records' | 'runs'> & { grants: Pick<P
 
 const NO_TOOL = 'There is no such tool.'
 const STOPPED = 'This call was stopped before it ended. Send it again to hear the rest.'
-const NOTHING_CHANGED = 'This connection has ended, so nothing was changed.'
+const ENDED = 'This connection has ended.'
 const requestId = z
   .string()
   .regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
@@ -31,48 +32,48 @@ function known(error: unknown): string | null {
 
 const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError'))
 
-function stillOffered(tool: AgentTool, now: Grant | null, ended: string): Grant {
-  if (!now) throw new ToolRefused(ended)
+function stillOffered(tool: AgentTool, now: Grant | null): Grant {
+  if (!now) throw new ToolRefused(ENDED)
   if (!isOffered(tool, now)) throw new ToolRefused(NO_TOOL)
   return now
 }
 
 export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {
-  const { platform: { config, log: notes }, grants, log } = parts
+  const { platform: { config, db, log: notes }, grants, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
   const pages = createPages(config.edgeSecret?.reveal())
   const list: Calls['list'] = grant => tools.filter(tool => isOffered(tool, grant))
 
-  async function answered(grant: Grant, tool: AgentTool, given: unknown, signal: AbortSignal): Promise<Sent> {
+  async function answered(grant: Grant, tool: AgentTool, sent: unknown, signal: AbortSignal): Promise<Sent> {
     const actor = { workspace: grant.workspace, person: grant.person, agent: { id: grant.id, name: grant.agent } }
-    const args = whole(given ?? {})
+    const args = whole(sent ?? {})
     const callFor = (asked: Readonly<Record<string, unknown>>): Call => ({
       actor,
       signal,
       page: pages(grant.id, tool.name, asked),
       async scopeIn(tx) {
         await tx.query('set transaction isolation level repeatable read, read only')
-        return readScope(parts, tx, stillOffered(tool, await grants.look(tx, grant.id), 'This connection has ended.'))
+        return readScope(parts, tx, stillOffered(tool, await grants.look(tx, grant.id)))
       },
     })
     if (!tool.writes) {
       const asked = inputOf(tool).parse(args)
       const { served, ...answer } = await tool.use(asked, callFor(asked))
-      const { sent, isWhole } = sentOf(answer)
-      if (isWhole) await served?.()
-      return sent
+      const made = sentOf(answer)
+      if (made.isWhole) await served?.()
+      return made.sent
     }
     const { request_id, ...asked } = writeInput(tool).parse(args)
-    const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tool, await grants[by](tx, grant.id), NOTHING_CHANGED)
-    const { outcome, isRepeat } = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked, allowed }, run => {
+    const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tool, await grants[by](tx, grant.id))
+    const { request_id: _sent, ...given } = args as Record<string, unknown>
+    const { outcome, isRepeat } = await log.once({ grant, tool, requestId: request_id, given, allowed }, run => {
       const scopeIn = async (tx: Tx) => {
         const now = await allowed(tx, 'hold')
         await run.still(tx)
         return writeScope(parts, tx, now)
       }
-      const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${grant.id}:${request_id}`, done: run.done }
-      return tool.write(asked, call)
+      return tool.write(asked, writingWith({ actor, signal, ...keysOf(grant.id, request_id), db, run, scopeIn }))
     })
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent

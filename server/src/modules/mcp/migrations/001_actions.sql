@@ -6,7 +6,7 @@ create table mcp_actions (
   tool text not null,
   given_hash bytea not null check (octet_length(given_hash) = 32),
   attempt integer not null default 1,
-  started_at timestamptz not null,
+  started_at timestamptz not null default clock_timestamp(),
   held_until timestamptz,
   outcome jsonb,
   done_at timestamptz,
