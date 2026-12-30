@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Block, ParagraphBlock } from '../../../../../shared/index.ts'
 import { changeCount, diffBlocks, diffWords, movedAt, restoreEffect } from './docDiff.ts'
+import { blockRuns, sliceRuns } from './richText.ts'
 
 const p = (id: string, text: string): Block => ({ id, type: 'p', text })
 const h = (id: string, text: string): Block => ({ id, type: 'h', text })
@@ -234,4 +235,39 @@ test('two versions of a document keep every block exactly once, whatever moved',
     const { takesOut, bringsBack } = restoreEffect(before, after)
     assert.equal(before.length - takesOut, after.length - bringsBack)
   }
+})
+
+test('Vietnamese edits preserve the stored words and the emphasis of the removed word in either direction', () => {
+  const first = 'Cửa hàng bán', last = 'chiếc ghế.'
+  for (const form of ['NFD', 'NFC']) {
+    const before = (first + ' bốn ' + last).normalize(form)
+    const after = (first + ' sáu ' + last).normalize(form === 'NFC' ? 'NFD' : 'NFC')
+    const parts = diffWords(before, after)
+    assert.deepEqual(parts.filter(p => p.kind !== 'same').map(p => p.text), ['bốn'.normalize(form), after.split(' ')[3]])
+    assert.equal(parts.filter(p => p.kind !== 'del').map(p => p.text).join(''), after)
+    assert.equal(parts.filter(p => p.kind !== 'ins').map(p => p.kind === 'same' ? p.before ?? p.text : p.text).join(''), before)
+    const prefix = parts[0]!
+    assert.ok(prefix.kind === 'same')
+    const start = (prefix.before ?? prefix.text).length
+    const runs = blockRuns({ text: before, html: (first + ' <b>bốn</b> ' + last).normalize(form) })
+    assert.deepEqual(sliceRuns(runs, start, start + parts[1]!.text.length), [{ text: 'bốn'.normalize(form), b: 1 }])
+  }
+})
+
+test('canonical equivalents keep the original blocks and count only substantive edits', () => {
+  const blocks = (text: string): Block[] => [p('a', text), { type: 'p', id: 'b', text, html: '<b>' + text + '</b>' }, { type: 'table', id: 'c', rows: [[text]], cellHtml: [['<b>' + text + '</b>']] }]
+  const old = blocks('Ghế'.normalize('NFD')), next = blocks('Ghế')
+  assert.equal(changeCount(diffBlocks(old, next)), 0)
+  assert.deepEqual(diffBlocks(next, old).map(e => e.block), old)
+  for (const [a, b] of [['Đỗ', 'Do'], ['ma', 'má'], ['①', '1']] as const) assert.equal(changeCount(diffBlocks([p('a', a)], [p('a', b)])), 1)
+  const code = (text: string): Block => ({ type: 'code', id: 'c', text })
+  assert.deepEqual(kinds([code('ế')], [code('ế'.normalize('NFD'))]), ['removed', 'added'])
+})
+
+test('shared words retain both spellings between edits and across a formatting change', () => {
+  const text = 'chiếc ghế', before = text.normalize('NFD')
+  assert.deepEqual(diffWords('Một ' + before + ' cũ', 'Hai ' + text + ' mới')[2], { kind: 'same', text: ' chiếc ghế ', before: ' ' + before + ' ' })
+  const [entry] = diffBlocks([p('a', before)], [{ id: 'a', type: 'p', text, html: '<b>' + text + '</b>' }])
+  assert.ok(entry?.kind === 'changed')
+  assert.deepEqual(entry.parts, [{ kind: 'same', text, before }])
 })
