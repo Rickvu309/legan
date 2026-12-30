@@ -248,6 +248,27 @@ test('a bare yes belongs to the card only while it is the last thing Legan said,
   assert.equal((await c.items()).length, 1)
 })
 
+for (const both of [true, false]) test(`a bare yes after a newer message of Legan ${both ? 'and the request that is still open bring “Start …?” again, and the next yes starts it once' : 'starts nothing on its own'}`, async t => {
+  const c = await talking(t)
+  await c.mailed()
+  await c.held('Write a memo')
+  await c.write('/now')
+  await c.settle()
+  await c.write('yes')
+  const turn = await c.turn()
+  assert.equal(turn.ids.length, 2)
+  assert.match(await turn.use('start_work', { messages: both ? turn.ids : turn.ids.slice(-1) }), both ? /^Noted\./ : /^REFUSED: The person’s short answer .+ Nothing starts\./)
+  await turn.done('All right.')
+  const said = await c.settle()
+  assert.deepEqual([(await c.items()).length, await c.work()], [1, []])
+  assert.equal(said.filter(text => text.startsWith('Start “Write a memo')).length, both ? 1 : 0)
+  if (!both) return
+  c.platform.clock.advance(1000)
+  await c.write('yes')
+  await c.settle()
+  assert.deepEqual([(await c.items()).slice(1).map(item => item.title), (await c.work()).length], [['Write a memo'], 1])
+})
+
 test('a notice after the card takes the yes away only if the person saw it in that chat', async t => {
   const c = await talking(t)
   await c.mailed()
