@@ -1564,6 +1564,7 @@ export function createRunner({
       try { repos = savedRepos(home) } catch (error) { log(`Couldn't read the repositories on this computer: ${error.message}`) }
       const saved = agents
       const learnVersions = async () => {
+        if (!probing) return
         const now = await versionsNow(saved, commands)
         if (agents === saved) agents = now
       }
