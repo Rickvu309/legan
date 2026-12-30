@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { Decorator, Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import { expect, screen, spyOn, userEvent, waitFor, within } from 'storybook/test'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
 import { demoState } from '../../lib/agent/computer.ts'
@@ -367,6 +367,39 @@ export const SettingsAuditSearch: Story = {
     await c.findByText('No events match')
     update(s => ({ people: s.people.map(p => p.id === 'hp' ? { ...p, name: 'Trần Uyên Thảo' } : p) }))
     await c.findByText('Approved invoice reminder and sent')
+  },
+}
+export const SettingsAuditByAgent: Story = {
+  ...page('/settings/audit', { setup: () => update(s => ({
+    auditLog: [
+      { id: 'by-agent', date: 'Jan 15', time: '10:42 AM', actor: 'mv', agent: { id: 'grant-1', name: 'Claude' }, event: 'Changed the due date', issue: 'ADV-1' },
+      { id: 'by-long', date: 'Jan 15', time: '10:41 AM', actor: 'hp', agent: { id: 'grant-2', name: 'Assistant for the whole finance department of Northwind Industries' }, event: 'Added a comment', issue: 'ADV-1' },
+      ...s.auditLog,
+    ],
+  })) }),
+  name: 'Audit log, entries written by an agent for a person',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByText('Changed the due date')
+    const people = getState().people
+    const [mine, theirs] = ['mv', 'hp'].map(id => people.find(p => p.id === id)!.name)
+    await expect(canvasElement.querySelectorAll('.s-audit-row .who')[0]).toHaveTextContent(`Claude for ${mine}`)
+    await expect(canvasElement.querySelectorAll('.s-audit-row .who')[1]).toHaveTextContent(`Assistant for the whole finance department of Northwind Industries for ${theirs}`)
+    const shown = canvasElement.querySelectorAll('.s-audit-row .who > span:last-child')[1]!
+    await expect(shown.scrollWidth, 'the person shows whole beside a long name').toBeLessThanOrEqual(shown.clientWidth)
+    const search = c.getByRole('textbox', { name: 'Search the audit log' })
+    await userEvent.type(search, 'claude for')
+    await waitFor(() => expect(c.queryByText('Added a comment')).toBeNull())
+    await expect(c.getByText('Changed the due date')).toBeVisible()
+    await userEvent.clear(search)
+    await userEvent.click(c.getByRole('button', { name: 'Filter by actor: All actors' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: `Claude for ${mine}` }))
+    await waitFor(() => expect(canvasElement.querySelectorAll('.s-audit-row')).toHaveLength(1))
+    const saved = spyOn(URL, 'createObjectURL')
+    await userEvent.click(c.getByRole('button', { name: 'Export CSV' }))
+    const file = saved.mock.calls[0]![0] as Blob
+    saved.mockRestore()
+    await expect(await file.text(), 'the export names the agent and the person').toContain(`"Jan 15","10:42 AM","Claude for ${mine}","Changed the due date"`)
   },
 }
 export const SettingsAuditEmpty: Story = { ...page('/settings/audit', { fresh: true }), name: 'Empty audit log' }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ComponentProps, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { Avatar, Button, EmptyState, FilterBar, FilterMenu, Icon, IconButton, Kbd, Menu, Popover, PriorityIcon, PRIORITIES, Select, StatusIcon, STATUSES, Toggle, toast, usePopover, useHotkey, Panel, Sidebar, VirtualList, WorkSessionMark } from '../../design-system/index.ts'
 import { SESSION_MARK, sessionState } from '../../lib/agent/agentSession.ts'
+import { AgentMark, NoteLine } from '../../lib/byline/byline.tsx'
 import { useNavigationLabel } from '../../lib/presentation.ts'
 import { actions } from '../../shell/actions.ts'
 import { navigate } from '../../lib/router.ts'
@@ -407,6 +408,8 @@ const eventAction = (n: Note, opened: string | undefined) => {
   return card.title ? { label: 'Open ' + card.title, to } : null
 }
 
+const NoteMark = ({ n, size }: { n: Note; size: number }) => n.agent ? <AgentMark size={size} /> : <Avatar id={n.who} size={size} />
+
 function LatestEvent({ events, opened }: { events: Note[]; opened: string | undefined }) {
   const t = useNavigationLabel()
   const earlier = usePopover<HTMLButtonElement>()
@@ -415,9 +418,9 @@ function LatestEvent({ events, opened }: { events: Note[]; opened: string | unde
   const action = eventAction(n, opened)
   return (
     <div className="in-latest" role="group" aria-label={t('Latest notification')}>
-      <Avatar id={n.who} size={16} />
+      <NoteMark n={n} size={16} />
       <span className="in-latest-text">
-        <span className="in-event-line">{n.line || t('An earlier update on Legan’s work')}</span>
+        <span className="in-event-line"><NoteLine note={{ ...n, line: n.line || t('An earlier update on Legan’s work') }} /></span>
         {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
       </span>
       <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
@@ -444,9 +447,9 @@ function Events({ events, opened, onOpen }: { events: Note[]; opened: string | u
         const action = eventAction(n, opened)
         return (
           <li key={n.id} className={'in-event' + (i ? ' older' : '')}>
-            <Avatar id={n.who} size={18} />
+            <NoteMark n={n} size={18} />
             <span className="in-event-text">
-              <span className="in-event-line">{n.line || t('An earlier update on Legan’s work')}</span>
+              <span className="in-event-line"><NoteLine note={{ ...n, line: n.line || t('An earlier update on Legan’s work') }} /></span>
               {n.kind === 'mention' && n.body?.text && <span className="in-event-quote">{n.body.text}</span>}
             </span>
             <time className="in-event-time">{whenText(n.at ?? n.time, { short: true })}</time>
@@ -470,7 +473,7 @@ function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext
       }}>
       {!read && <span className="as-unread" aria-label="Unread" />}
       <span className="in-av">
-        <Avatar id={n.who} size={28} />
+        <NoteMark n={n} size={28} />
         {state ? <span className="in-badge in-mark" aria-hidden="true"><WorkSessionMark status={SESSION_MARK[state] as MarkStatus} done={state === 'complete'} /></span>
           : badge && <span className="in-badge">{badge === '@' ? '@' : <Icon name={badge} size={7} />}</span>}
       </span>
@@ -480,7 +483,7 @@ function Row({ id, n, read, asleep, issue, session, selected, onClick, onContext
           <span className="in-time">{asleep ? <><Icon name="clock" />{whenText(n.snoozed, { short: true })}</> : whenText(n.at ?? n.time, { short: true })}</span>
         </div>
         <div className="in-bottom">
-          <div className="as-row-line">{n.line || t('An earlier update on Legan’s work')}</div>
+          <div className="as-row-line"><NoteLine note={{ ...n, line: n.line || t('An earlier update on Legan’s work') }} /></div>
           {issue && <StatusIcon status={issue.status} />}
         </div>
       </div>
