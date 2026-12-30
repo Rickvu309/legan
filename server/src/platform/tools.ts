@@ -6,13 +6,16 @@ const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26']
 
 export class ToolRefused extends Error {}
 
-export type Tool = { name: string; about: string; reads: boolean; input: z.ZodType; use(given: unknown): Promise<string> }
+export type Tool = { name: string; about: string; reads: boolean; input: z.ZodType; listed: { name: string }; use(given: unknown): Promise<string> }
 
 export const tool = <S extends z.ZodType>(name: string, about: string, { reads, input, use }: { reads: boolean; input: S; use(given: z.output<S>): Promise<string> }): Tool =>
-  ({ name, about, reads, input, use: async given => use(input.parse(given)) })
-
-const listed = ({ name, about, reads, input }: Tool) =>
-  ({ name, description: about, inputSchema: z.toJSONSchema(input, { io: 'input' }), annotations: { readOnlyHint: reads, destructiveHint: false, openWorldHint: false } })
+  ({
+    name, about, reads, input,
+    get listed() {
+      return { name, description: about, inputSchema: z.toJSONSchema(input, { io: 'input' }), annotations: { readOnlyHint: reads, destructiveHint: false, openWorldHint: false } }
+    },
+    use: async given => use(input.parse(given)),
+  })
 
 const call = z.object({ id: z.unknown().optional().transform(id => id ?? null), method: z.string(), params: z.record(z.string(), z.unknown()).catch({}) })
 
@@ -42,7 +45,7 @@ export async function answerTools(body: string, tools: readonly Tool[]): Promise
     return result({ protocolVersion: PROTOCOLS.includes(wanted) ? wanted : PROTOCOLS[0], capabilities: { tools: {} }, serverInfo: { name: 'legan', version: '1' } })
   }
   if (method === 'ping') return result({})
-  if (method === 'tools/list') return result({ tools: tools.map(listed) })
+  if (method === 'tools/list') return result({ tools: tools.map(({ listed }) => listed) })
   if (method !== 'tools/call') return { jsonrpc: '2.0', id, error: { code: -32601, message: `${method.slice(0, 60)} is not available here.` } }
   const wanted = tools.find(one => one.name === params['name'])
   if (!wanted) return said('There is no such tool.', true)

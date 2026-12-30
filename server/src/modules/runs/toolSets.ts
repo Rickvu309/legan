@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { answerTools, HttpError, parseId, takesUpTo, type Db, type Env, type RunId } from '../../platform/index.ts'
 import type { ToolsProvider } from './store.ts'
 
-type ToolSet = { path: string; names: readonly string[] }
+export type ToolSet = { path: string; tools: readonly { name: string }[]; instructions?: string }
 
 type Entry = ToolSet & { provide: ToolsProvider }
 
@@ -15,7 +15,6 @@ type Asked = { id: unknown; method: string; name: unknown }
 const ROUTE = '/runs/tools'
 const PATH = `/api${ROUTE}`
 const MAX_REQUEST_BYTES = 8_000_000
-const PREFIX = 'mcp__legan__'
 
 const closed = () => new HttpError(401, 'tools_closed', 'These tools are closed, because the run that used them has ended.')
 
@@ -44,27 +43,10 @@ function askedIn(body: string): Asked | null {
   }
 }
 
-type Reply = { result?: { tools?: { name: string }[]; instructions?: string } }
-
-async function replyIn(response: Response): Promise<Reply> {
-  const text = await response.text()
-  return JSON.parse(text.startsWith('{') ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? '{}')) as Reply
-}
-
 function pass(c: Context<Env>, { entry, token }: Opened, body: Uint8Array<ArrayBuffer>): Promise<Response> {
   const headers = new Headers(c.req.raw.headers)
-  for (const name of ['accept-encoding', 'transfer-encoding']) headers.delete(name)
   headers.set('authorization', `Bearer ${token}`)
-  headers.set('content-length', String(body.byteLength))
   return c.get('within')(new Request(new URL(entry.path, c.req.url), { method: 'POST', headers, body, signal: c.req.raw.signal }))
-}
-
-async function together(c: Context<Env>, opened: readonly Opened[], body: Uint8Array<ArrayBuffer>) {
-  const responses = await Promise.all(opened.map(async one => ({ entry: one.entry, response: await pass(c, one, body) })))
-  const good = responses.filter(({ response }) => response.ok)
-  for (const { entry, response } of responses) if (!response.ok) c.get('log').warn('runs.tools_left_out', { path: entry.path, status: response.status })
-  if (!good.length) return { failed: responses[0]?.response, replies: [] }
-  return { failed: null, replies: await Promise.all(good.map(async ({ entry, response }) => ({ entry, result: (await replyIn(response)).result }))) }
 }
 
 export function createToolSets(db: Pick<Db, 'query'>) {
@@ -82,52 +64,52 @@ export function createToolSets(db: Pick<Db, 'query'>) {
     return { path: PATH, token: sealed(run.runId, handOverMark(rows[0].lease_hash), answered.map(({ path, token }) => [path, token])), allow: answered.flatMap(({ allow }) => allow) }
   }
 
-  async function open(c: Context<Env>): Promise<Opened[]> {
+  function opened(c: Context<Env>) {
     if (c.req.header('origin') !== undefined || c.req.header('cookie') !== undefined) throw closed()
-    const [run, mark, sets] = readKey(c.req.header('authorization'))
-    const opened = sets.flatMap(([path, token]) => entries.filter(entry => entry.path === path).map(entry => ({ entry, token })))
-    if (opened.length !== sets.length || new Set(opened.map(({ entry }) => entry)).size !== sets.length) throw closed()
+    const [run, mark, given] = readKey(c.req.header('authorization'))
+    const sets = given.map(([path, token]): Opened => {
+      const entry = entries.find(each => each.path === path)
+      if (!entry) throw closed()
+      return { entry, token }
+    })
+    if (new Set(sets.map(({ entry }) => entry)).size !== sets.length) throw closed()
+    return { run, mark, sets }
+  }
+
+  async function requireRunning(run: string, mark: string): Promise<void> {
     const { rows } = await db.query<{ lease_hash: string }>("select lease_hash from runs_runs where id = $1 and state = 'running' and lease_hash is not null", [parseId('run', run)])
     if (!rows[0] || !timingSafeEqual(Buffer.from(handOverMark(rows[0].lease_hash)), Buffer.from(mark))) throw closed()
-    return opened
   }
 
   async function answer(c: Context<Env>): Promise<Response> {
-    const opened = await open(c)
-    if (c.req.method !== 'POST') return c.body(null, 405)
+    const { run, mark, sets } = opened(c)
     const body = new Uint8Array(await c.req.arrayBuffer())
+    await requireRunning(run, mark)
+    if (c.req.method !== 'POST') return c.body(null, 405)
     const text = new TextDecoder().decode(body)
     const asked = askedIn(text)
+    const owner = asked?.method === 'tools/call' && sets.find(({ entry }) => entry.tools.some(tool => tool.name === asked.name))
+    if (owner) return pass(c, owner, body)
     c.header('cache-control', 'no-store')
-    if (asked?.method === 'tools/call') {
-      const owner = opened.find(({ entry }) => entry.names.includes(`${PREFIX}${String(asked.name)}`))
-      if (owner) return pass(c, owner, body)
-    }
-    if (asked?.method === 'tools/list') {
-      const { failed, replies } = await together(c, opened, body)
-      if (failed) return failed
-      const tools = replies.flatMap(({ entry, result }) => (result?.tools ?? []).filter(tool => entry.names.includes(`${PREFIX}${tool.name}`)))
-      return c.json({ jsonrpc: '2.0', id: asked.id, result: { tools } })
-    }
+    if (asked?.method === 'tools/list') return c.json({ jsonrpc: '2.0', id: asked.id, result: { tools: sets.flatMap(({ entry }) => entry.tools) } })
     const reply = await answerTools(text, [])
-    if (asked?.method === 'initialize' && reply && 'result' in reply) {
-      const { failed, replies } = await together(c, opened, body)
-      if (failed) return failed
-      const instructions = replies.flatMap(({ result }) => result?.instructions ?? []).join('\n\n')
-      return c.json({ ...reply, result: { ...(reply.result as object), ...(instructions && { instructions }) } })
-    }
+    const instructions = sets.flatMap(({ entry }) => entry.instructions ?? []).join('\n\n')
+    if (asked?.method === 'initialize' && instructions && reply && 'result' in reply) return c.json({ ...reply, result: { ...(reply.result as object), instructions } })
     return reply ? c.json(reply) : c.body(null, 202)
   }
 
   return {
     provide,
-    add(provider: ToolsProvider, { path, names }: ToolSet): void {
+    add(provider: ToolsProvider, set: ToolSet): void {
+      const { path, tools } = set
+      const wrong = tools.find(({ name }) => !/^[a-z_]+$/.test(name))
+      if (wrong) throw new Error(`The tool ${wrong.name} at ${path} has a name that computers refuse. Use only the letters a to z and _.`)
       for (const entry of entries) {
         if (entry.path === path) throw new Error(`Two sets of tools are at ${path}. Give each set a path of its own.`)
-        const both = names.find(name => entry.names.includes(name))
-        if (both) throw new Error(`The tools at ${entry.path} and at ${path} both have one named ${both.replace(PREFIX, '')}. Give one of them another name.`)
+        const both = tools.find(({ name }) => entry.tools.some(tool => tool.name === name))
+        if (both) throw new Error(`The tools at ${entry.path} and at ${path} both have one named ${both.name}. Give one of them another name.`)
       }
-      entries.push({ path, names, provide: provider })
+      entries.push({ ...set, provide: provider })
     },
     routes(app: Hono<Env>): void {
       app.all(ROUTE, takesUpTo(MAX_REQUEST_BYTES), c => answer(c))

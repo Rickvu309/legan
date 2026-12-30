@@ -226,7 +226,7 @@ export function createAgentLane(factory: Factory): Lane {
       [run.runId, run.accountId, run.sessionId, run.projectId, sha256(token), clock.now()],
     )
     return { path: TOOLS_PATH, token, allow: toolNames }
-  }, { path: TOOLS_PATH, names: toolNames })
+  }, { path: TOOLS_PATH, tools: toolsFor(() => { throw closed() }).map(({ listed }) => listed) })
 
   runs.namedFiles({
     ask: (accountId, run) => db.tx(tx => suggestions.namedBy(tx, accountId, run)),
@@ -314,7 +314,7 @@ export function createAgentLane(factory: Factory): Lane {
       app.all('/factory/tools', takesUpTo(MAX_REQUEST_BYTES, 'This is too much text for one suggestion. Send it in parts.'), async c => {
         const place = await placeOf(tokenOf(c))
         if (c.req.method !== 'POST') return c.body(null, 405)
-        const reply = await answerTools(await c.req.text(), toolsFor(deskOf(place)))
+        const reply = await answerTools(await c.req.text(), toolsFor(() => deskOf(place)))
         c.header('cache-control', 'no-store')
         return reply ? c.json(reply) : c.body(null, 202)
       })

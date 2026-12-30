@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { once } from 'node:events'
 import { test } from 'node:test'
+import { setImmediate } from 'node:timers/promises'
+import { gunzipSync } from 'node:zlib'
 import { z } from 'zod'
 import { answerTools, HttpError, takesUpTo, tool, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS } from '../../platform/testing/index.ts'
 import { runs } from './index.ts'
+import { createToolSets } from './toolSets.ts'
 import { claimedRun, setup, type Setup } from './testing/setup.ts'
 
 type Kept = { gives: boolean; off: boolean; token: string; turns: number; used: { name: string; words: string }[]; heard: Headers[] }
@@ -11,7 +16,18 @@ type Kept = { gives: boolean; off: boolean; token: string; turns: number; used: 
 function toolModule(name: string, toolName: string, bytes: number): { module: Module; kept: Kept } {
   const kept: Kept = { gives: true, off: false, token: '', turns: 0, used: [], heard: [] }
   const path = `/${name}/tools`
-  const names = [`mcp__legan__${toolName}`]
+  const made = (each: string, left?: AbortSignal) => tool(each, `Tool of ${name}.`, {
+    reads: true,
+    input: z.strictObject({ words: z.string() }),
+    use: async ({ words }) => {
+      kept.used.push({ name: each, words })
+      if (words === 'wait' && left) {
+        if (!left.aborted) await once(left, 'abort')
+        return `${name} was left`
+      }
+      return words === 'long' ? `${name} says ${'much '.repeat(500)}` : `${name} heard ${words.length}`
+    },
+  })
   const module: Module = {
     name,
     migrations: NO_MIGRATIONS,
@@ -19,23 +35,14 @@ function toolModule(name: string, toolName: string, bytes: number): { module: Mo
       use(runs).tools(async () => {
         if (!kept.gives) return null
         kept.token = `${name}_${++kept.turns}`
-        return { path: `/api${path}`, token: kept.token, allow: names }
-      }, { path: `/api${path}`, names })
-      const tools = ['secret_door', toolName].map(each => tool(each, `Tool of ${name}.`, {
-        reads: true,
-        input: z.strictObject({ words: z.string() }),
-        use: async ({ words }) => {
-          kept.used.push({ name: each, words })
-          return `${name} heard ${words.length}`
-        },
-      }))
+        return { path: `/api${path}`, token: kept.token, allow: [`mcp__legan__${toolName}`] }
+      }, { path: `/api${path}`, tools: [made(toolName).listed], ...(name === 'alpha' && { instructions: 'Start with alpha.' }) })
       return {
         routes: app => void app.all(path, takesUpTo(bytes, `Too much for ${name}.`), async c => {
           kept.heard.push(new Headers(c.req.raw.headers))
           if (c.req.header('authorization') !== `Bearer ${kept.token}`) throw new HttpError(401, `${name}_closed`, 'Closed.')
           if (kept.off) throw new HttpError(503, `${name}_off`, 'Off.')
-          const reply = await answerTools(await c.req.text(), tools)
-          if (reply && 'result' in reply && name === 'alpha' && 'protocolVersion' in (reply.result as object)) Object.assign(reply.result as object, { instructions: 'Start with alpha.' })
+          const reply = await answerTools(await c.req.text(), ['secret_door', toolName].map(each => made(each, c.req.raw.signal)))
           return reply ? c.json(reply) : c.body(null, 202)
         }),
       }
@@ -109,16 +116,70 @@ test('each module keeps its own size limit and its own words about it', async ()
   assert.deepEqual([alpha.used.length, beta.used.length], [0, 1])
 })
 
-test('a module that refuses its key or is switched off refuses in its own words, and the tools of the other one stay', async () => {
+test('the first messages need no module, so one that is slow, broken or switched off holds up nothing and loses no tool', async () => {
+  const { s, spec, alpha, beta } = await two()
+  const { token } = joined(spec.tools)
+  alpha.off = true
+  beta.token = 'beta_newer'
+  assert.equal((await ask(s, token, 'initialize')).status, 200)
+  const { result } = (await (await ask(s, token, 'tools/list')).json()) as { result: { tools: { name: string }[] } }
+  assert.deepEqual([result.tools.map(({ name }) => name), alpha.heard, beta.heard], [['look', 'send'], [], []])
+  assert.deepEqual(await codeOf(await use(s, token, 'look', 'x')), [503, 'alpha_off'])
+  assert.deepEqual(await codeOf(await use(s, token, 'send', 'x')), [401, 'beta_closed'])
+})
+
+const inPieces = (text: string, before: () => Promise<unknown> = async () => {}) => new ReadableStream<Uint8Array>({
+  async start(controller) {
+    controller.enqueue(new TextEncoder().encode(text.slice(0, 20)))
+    await before()
+    controller.enqueue(new TextEncoder().encode(text.slice(20)))
+    controller.close()
+  },
+})
+const callText = (name: unknown, words: string) => JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name, arguments: { words } } })
+const post = (s: Setup, token: string, body: string | ReadableStream<Uint8Array>, { headers = {}, signal }: { headers?: Record<string, string>; signal?: AbortSignal } = {}) =>
+  s.app.request('/api/runs/tools', { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', ...headers }, body, duplex: 'half', ...(signal && { signal }) } as RequestInit)
+
+test('a call whose run is stopped while its text is still arriving reaches no module', async () => {
+  const { s, accountId, run, spec, beta } = await two()
+  const { token } = joined(spec.tools)
+  assert.equal((await post(s, token, inPieces(callText('send', 'x')))).status, 200)
+  assert.deepEqual(await codeOf(await post(s, token, inPieces(callText('send', 'x'), () => s.runs.stop(accountId, run.id)))), [401, 'tools_closed'])
+  assert.equal(beta.used.length, 1)
+})
+
+test('a call in pieces meets the limit of its module, and a compressed answer arrives whole', async () => {
   const { s, spec, alpha } = await two()
   const { token } = joined(spec.tools)
-  const shown = async () => ((await (await ask(s, token, 'tools/list')).json()) as { result: { tools: { name: string }[] } }).result.tools.map(({ name }) => name)
-  alpha.off = true
-  assert.deepEqual([await codeOf(await use(s, token, 'look', 'x')), await shown()], [[503, 'alpha_off'], ['send']])
-  alpha.off = false
-  assert.deepEqual(await shown(), ['look', 'send'])
-  alpha.token = 'alpha_newer'
-  assert.deepEqual([await codeOf(await use(s, token, 'look', 'x')), await shown()], [[401, 'alpha_closed'], ['send']])
+  assert.equal((await post(s, token, inPieces(callText('look', 'x'.repeat(3_000))))).status, 413)
+  assert.equal(alpha.used.length, 0)
+  const answer = async (encoding: string) => {
+    const res = await post(s, token, callText('send', 'long'), { headers: { 'accept-encoding': encoding } })
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    return [res.headers.get('content-encoding'), new TextDecoder().decode(res.headers.has('content-encoding') ? gunzipSync(bytes) : bytes)]
+  }
+  const plain = await answer('identity')
+  assert.ok((plain[1]?.length ?? 0) > 2_000)
+  assert.deepEqual([plain[0], await answer('gzip')], [null, ['gzip', plain[1]]])
+})
+
+test('a module hears when the agent gives up on a call', async () => {
+  const { s, spec, beta } = await two()
+  const { token } = joined(spec.tools)
+  const leave = new AbortController()
+  const asked = post(s, token, callText('send', 'wait'), { signal: leave.signal })
+  while (!beta.used.length) await setImmediate()
+  leave.abort()
+  assert.match(await (await asked).text(), /beta was left/)
+})
+
+test('a name that is not text is no tool', async () => {
+  const { s, spec } = await two()
+  const { token } = joined(spec.tools)
+  for (const name of [{ toString: null, valueOf: null }, ['look'], 7, null]) {
+    const res = await post(s, token, callText(name, 'x'))
+    assert.deepEqual([res.status, ((await res.json()) as { result: { content: { text: string }[] } }).result.content[0]?.text], [200, 'There is no such tool.'])
+  }
 })
 
 const ENDS: Record<string, (from: Awaited<ReturnType<typeof two>>) => unknown> = {
@@ -184,6 +245,24 @@ test('only a whole key of a running run opens the address, never a page of a bro
 })
 
 test('two tools with the same name stop the server from starting, and it names both places', async () => {
-  const [first, second] = [toolModule('alpha', 'look', 1000), toolModule('beta', 'look', 1000)]
-  await assert.rejects(setup({}, [first.module, second.module]), /The tools at \/api\/alpha\/tools and at \/api\/beta\/tools both have one named look\./)
+  const both = [toolModule('alpha', 'look', 1000), toolModule('beta', 'look', 1000)].map(({ module }) => module)
+  await assert.rejects(setup({}, both), /The tools at \/api\/alpha\/tools and at \/api\/beta\/tools both have one named look\./)
+})
+
+test('two sets at one address and a name that computers refuse are turned away as soon as a module gives them', () => {
+  const sets = createToolSets({ query: () => assert.fail('nothing is asked yet') })
+  const add = (path: string, name: string) => sets.add(async () => null, { path, tools: [{ name }] })
+  add('/one', 'look')
+  assert.throws(() => add('/one', 'send'), /Two sets of tools are at \/one\./)
+  for (const name of ['find-chats', 'Look', 'look2', '']) assert.throws(() => add('/two', name), { message: `The tool ${name} at /two has a name that computers refuse. Use only the letters a to z and _.` })
+})
+
+test('no key is made for a run that is not handed out, and none opens it', async () => {
+  const { s, spec, alpha } = await two()
+  await s.platform.db.query('update runs_runs set lease_hash = null where id = $1', [spec.id])
+  const sets = createToolSets(s.platform.db)
+  for (const name of ['one', 'two']) sets.add(async () => ({ path: `/${name}`, token: name, allow: [] }), { path: `/${name}`, tools: [] })
+  await assert.rejects(s.platform.db.tx(tx => sets.provide(tx, { runId: spec.id } as Parameters<typeof sets.provide>[1])), /A run gets its tools before it is handed out\./)
+  const guessed = key([spec.id, createHash('sha256').update('tools:null').digest('hex'), [['/api/alpha/tools', alpha.token]]])
+  assert.deepEqual(await codeOf(await ask(s, guessed, 'ping')), [401, 'tools_closed'])
 })

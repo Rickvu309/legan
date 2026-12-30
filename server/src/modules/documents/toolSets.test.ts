@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
+import { setTimeout } from 'node:timers/promises'
 import { z } from 'zod'
 import { answerTools, tool, type Module } from '../../platform/index.ts'
 import { NO_MIGRATIONS } from '../../platform/testing/index.ts'
@@ -13,14 +14,13 @@ const chats: Module = {
   name: 'chats',
   migrations: NO_MIGRATIONS,
   start(_platform, use) {
-    const set = { path: '/api/chats/tools', names: ['mcp__legan__find_chats'] }
-    use(runs).tools(async () => ({ path: set.path, token: 'chats_key', allow: [...set.names] }), set)
     const find = tool('find_chats', 'Finds chats.', { reads: true, input: z.strictObject({}), use: async () => 'One chat.' })
+    use(runs).tools(async () => ({ path: '/api/chats/tools', token: 'chats_key', allow: ['mcp__legan__find_chats'] }), { path: '/api/chats/tools', tools: [find.listed] })
     return { routes: app => void app.post('/chats/tools', async c => c.json(await answerTools(await c.req.text(), [find]))) }
   },
 }
 
-const both = await setup({}, [chats])
+const both = await setup({ working: 1 }, [chats])
 after(() => both.close())
 
 const ask = async (token: string, method: string, params: object = {}) => {
@@ -55,6 +55,16 @@ test('a chat that makes slides uses the tools of another module in the same run,
   const edited = await ask(token, 'tools/call', { name: 'airdesign_execute', arguments: { deck, script: 'update({ target: "s:4", text: "Nine" })' } })
   assert.deepEqual([edited.status, edited.reply.result.isError ?? false], [200, false], edited.text)
   assert.match(JSON.stringify(await both.painted(`/api/decks/runs/${run.id}`)), /Nine/)
+  await both.start('Make slides', { sessionId: 'ses-other' })
+  const other = toolsOf(await both.claim())
+  let slow = true
+  const holds = ask(token, 'tools/call', { name: 'airdesign_execute', arguments: { deck, script: 'const from = Date.now(); while (Date.now() - from < 5000);' } }).finally(() => { slow = false })
+  await setTimeout(300)
+  const waits = ask(other.token, 'tools/call', { name: 'airdesign_get_app_state', arguments: {} })
+  while (!both.platform.logs.some(line => line['event'] === 'decks.waiting')) await setTimeout(10)
+  const [hello, list] = await Promise.all([ask(other.token, 'initialize', { protocolVersion: '2025-06-18' }), ask(other.token, 'tools/list')])
+  assert.deepEqual([slow, hello.status, list.reply.result.tools.length], [true, 200, 6], 'the first messages wait for no slide place')
+  assert.deepEqual([(await holds).status, (await waits).status], [200, 200])
   const large = await ask(token, 'tools/call', { name: 'airdesign_execute', arguments: { deck, script: 'x'.repeat(4_000_000) } })
   assert.equal(large.status, 413)
   assert.match(large.text, /This change to the deck is too large\. Make it in smaller steps\./)
