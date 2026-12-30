@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react'
 import { Button, Dialog, SettingsCard, SettingsRow } from '../../../design-system/index.ts'
 import { Dot } from './HubThings.tsx'
+import { useKeepsFocus } from './keepsFocus.ts'
 import type { Choice, HubTable } from './tableFacts.ts'
 import type { TableDoes } from './HubTable.tsx'
 
@@ -19,6 +21,8 @@ export function ChoicesDialog({ choices, chosen, onChoose, onClose }: { choices:
   )
 }
 
+const RowActs = ({ children }: { children: ReactNode }) => <span className="hubt-row-acts" {...useKeepsFocus<HTMLSpanElement>()}>{children}</span>
+
 export function ComputersDialog({ table, does, onClose }: { table: HubTable; does: TableDoes; onClose: () => void }) {
   return (
     <Dialog title="Your other computers" onClose={onClose}>
@@ -28,8 +32,10 @@ export function ComputersDialog({ table, does, onClose }: { table: HubTable; doe
             const { id, name, says, why, act } = computer
             return (
               <SettingsRow key={id} className="pc-row" label={name} description={why}>
-                {says?.tone && <span role="status"><Dot tone={says.tone}>{says.text}</Dot></span>}
-                {act && <Button size="sm" disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
+                <RowActs>
+                  {says?.tone && <span role="status"><Dot tone={says.tone}>{says.text}</Dot></span>}
+                  {act && <Button size="sm" disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
+                </RowActs>
               </SettingsRow>
             )
           })}

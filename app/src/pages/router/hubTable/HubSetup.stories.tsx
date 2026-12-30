@@ -161,6 +161,24 @@ export const FirstDay: Story = {
     await expect(await c.findByText('Laptop and Studio can use DeepSeek now.')).toBeVisible()
   },
 }
+export const KeepsFocus: Story = {
+  ...table(FOUR, hubOn(), { use: async machine => `join-${machine}` }),
+  name: 'After an approval the focus stays with what takes the button’s place',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    const c = within(canvasElement)
+    c.getByRole('button', { name: 'Approve: Studio' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(words(document.activeElement!)).toBe('StudioJoining…'))
+    put(() => ({ callers: [caller('studio')] }))
+    await waitFor(() => expect(words(document.activeElement!)).toBe('StudioConnected'))
+    c.getByRole('button', { name: 'Approve Laptop' }).focus()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(document.activeElement).toBe(c.getByRole('button', { name: 'Approve Mini' })))
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(words(document.activeElement!)).toMatch(/^Bring in your other computers/))
+  },
+}
 export const FirstDayView: Story = { ...table(FOUR, hubOn()), name: 'A new hub' }
 export const FirstDayDark: Story = { ...table(FOUR, hubOn()), globals: { theme: 'dark' } }
 export const NoOtherComputer: Story = { ...table([DESKTOP], hubOn([], ONE_KEY)), name: 'A hub without another computer' }
@@ -203,6 +221,17 @@ export const NotOpen: Story = {
   ...shows(FOUR, { calls: { open: async () => false } }),
   name: 'A workspace without hubs is told so',
   play: async ({ canvasElement }) => { await expect(await within(canvasElement).findByText('Hubs aren’t open for this workspace')).toBeVisible() },
+}
+export const CantCheck: Story = {
+  ...shows(FOUR, { calls: { open: async () => { throw new Error('away') } } }),
+  name: 'A first request that failed is said, and can be tried again',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Couldn’t open this page')).toBeVisible()
+    Object.assign(hubCalls, { open: async () => true })
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await heading(canvasElement, LEAD.title)
+  },
 }
 export const HasOne: Story = {
   ...shows(FOUR, { hubs: [hubOn()], calls: { usage: async () => null } }),
