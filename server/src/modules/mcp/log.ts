@@ -114,6 +114,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
 
   return {
     async once(asked, write) {
+      if (asked.requestId) return { outcome: await write({ still: async () => {}, done: async () => {} }), isRepeat: false }
       const seen = await db.tx(tx => placeOf(tx, asked, 'look'))
       const place = seen === 'free' ? await claim(asked) : seen
       if ('outcome' in place) return { outcome: place.outcome, isRepeat: true }
