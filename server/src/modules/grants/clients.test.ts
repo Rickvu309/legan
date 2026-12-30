@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { Hono } from 'hono'
+import { migrate, newId, startModules, type Env } from '../../platform/index.ts'
+import { inThisOrder, testPlatform } from '../../platform/testing/index.ts'
+import { identity } from '../identity/index.ts'
+import { workspace } from '../workspace/index.ts'
+import { createDocuments } from './cimd.ts'
+import { createApps } from './clients.ts'
+import { grants } from './index.ts'
+import { createStore } from './store.ts'
+
+const HOST = 'mcp.legan.test'
+const HOUR = 60 * 60_000
+const DAY = 24 * HOUR
+const CALLBACK = 'https://agent.example.com/callback'
+const FIRST = '198.51.100.7'
+const FULL = [429, { error: 'temporarily_unavailable' }]
+
+type Said = { status: number; body: Record<string, unknown>; headers: Headers }
+
+async function setup(t: TestContext) {
+  const jobs: { ms: number; job: () => unknown }[] = []
+  const platform = await testPlatform({ mcp: { mode: 'on', host: HOST }, every: (ms, job) => void jobs.push({ ms, job }) })
+  t.after(() => platform.close())
+  const modules = [identity, workspace, grants]
+  await migrate(platform.db, modules)
+  const app = new Hono<Env>()
+  app.use((c, next) => {
+    c.set('log', platform.log)
+    return next()
+  })
+  startModules(modules, platform).at(-1)?.direct?.(app)
+  const send = async (body: string, from: string | null = FIRST): Promise<Said> => {
+    const res = await app.request('/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json', ...(from && { 'x-real-ip': from }) }, body })
+    return { status: res.status, body: (await res.json()) as Record<string, unknown>, headers: res.headers }
+  }
+  const register = (metadata: unknown = {}, from: string | null = FIRST) => send(JSON.stringify({ redirect_uris: [CALLBACK], ...(metadata as object) }), from)
+  const registered = async (metadata?: unknown) => {
+    const { status, body } = await register(metadata, `${Math.random()}`)
+    assert.equal(status, 201, JSON.stringify(body))
+    return body as { client_id: string; client_name?: string; redirect_uris: string[] }
+  }
+  const sweep = async () => { for (const { ms, job } of jobs) if (ms === HOUR) await job() }
+  const rows = async () => (await platform.db.query<{ id: string; name: string | null; is_from: boolean }>('select id, name, source_hash is not null as is_from from grants_clients order by created_at, id')).rows
+  const seed = (count: number) => platform.db.query("insert into grants_clients (id, redirect_uris, created_at) select 'seed-' || n, array[$1], $2 from generate_series(1, $3::int) n", [CALLBACK, platform.clock.now(), count])
+  return { platform, clock: platform.clock, apps: createApps(platform, createDocuments(platform)), send, register, registered, sweep, rows, seed }
+}
+
+const told = ({ status, body }: Said) => [status, body]
+
+test('an app registers without a secret, whatever way to sign in it asks for', async t => {
+  const c = await setup(t)
+  for (const more of [{}, { token_endpoint_auth_method: 'client_secret_basic', grant_types: ['client_credentials'], client_secret: 'made-up' }]) {
+    const { status, body, headers } = await c.register({ client_name: 'Cursor', ...more })
+    const { client_id: id, ...rest } = body
+    assert.match(String(id), /^app_[0-9A-Z]{26}$/)
+    assert.deepEqual([status, headers.get('cache-control'), rest], [201, 'no-store', {
+      client_id_issued_at: c.clock.now().getTime() / 1000,
+      client_name: 'Cursor',
+      redirect_uris: [CALLBACK],
+      token_endpoint_auth_method: 'none',
+      grant_types: ['authorization_code', 'refresh_token'],
+      response_types: ['code'],
+    }])
+    assert.deepEqual(await c.apps.known(String(id), CALLBACK), { agent: 'Cursor' })
+  }
+})
+
+const TAKEN = [CALLBACK, 'https://agent.example.com:8443/cb?x=1', 'http://localhost/callback', 'http://127.0.0.1:8123/cb', 'http://[::1]:8123/cb', 'cursor://anysphere.cursor-retrieval/oauth/callback', 'vscode://vscode.git/callback']
+const DROPPED = [
+  'javascript:alert(1)', 'javascript://localhost/%0aalert(1)', 'data:text/html,hello', 'file:///etc/hosts', 'about:blank', 'other://agent/cb', 'cursor:callback',
+  'https://*.example.com/cb', 'https://agent.example.com/*', 'https://agent.example.com/cb#top', 'https://agent.example.com/cb#', 'https://user@agent.example.com/cb', 'https://user:secret@agent.example.com/cb', 'cursor://user@agent/cb',
+  'http://agent.example.com/cb', 'http://localhost.example.com/cb', 'http://10.0.0.5/cb', 'http://0.0.0.0/cb',
+  'https://agent.example.com/a b', 'https://agent.example.com/\u0000', 'https://agent.example.com\\@other.example/cb', ' https://agent.example.com/cb', 'https://agént.example.com/cb', `https://agent.example.com/${'a'.repeat(2048)}`, '/callback', '', 7, null, {},
+]
+
+test('a return address is https, this computer, Cursor or VS Code, and a bad one is dropped while the rest is registered', async t => {
+  const c = await setup(t)
+  assert.deepEqual((await c.registered({ redirect_uris: TAKEN })).redirect_uris, TAKEN)
+  for (const bad of DROPPED) {
+    assert.deepEqual((await c.registered({ redirect_uris: [bad, CALLBACK] })).redirect_uris, [CALLBACK], String(bad))
+    assert.deepEqual(told(await c.register({ redirect_uris: [bad] })), [400, { error: 'invalid_redirect_uri' }], String(bad))
+  }
+})
+
+test('a registration without a return address, with too many or without a form gets an OAuth error and leaves nothing', async t => {
+  const c = await setup(t)
+  for (const addresses of [[], undefined, null, CALLBACK]) assert.deepEqual(told(await c.register({ redirect_uris: addresses })), [400, { error: 'invalid_redirect_uri' }])
+  assert.deepEqual(told(await c.register({ redirect_uris: Array.from({ length: 11 }, () => CALLBACK) })), [400, { error: 'invalid_client_metadata' }])
+  for (const body of ['', '{', '[]', 'null', '"text"', 'redirect_uris=x']) assert.deepEqual(told(await c.send(body)), [400, { error: 'invalid_client_metadata' }], body)
+  assert.deepEqual(await c.rows(), [])
+})
+
+test('a name is plain text of at most 80 characters, and an app without one is named by where it returns to', async t => {
+  const c = await setup(t)
+  const names: [given: unknown, kept: string | undefined][] = [
+    ['  My\n\tagent  ', 'My agent'],
+    ['a\u0000b\u202ec\u200bd\ud800', 'abcd'],
+    ['<b>Agent</b>', '<b>Agent</b>'],
+    ['n'.repeat(5000), 'n'.repeat(80)],
+    [`${'n'.repeat(79)}🚀`, 'n'.repeat(79)],
+    ['\u200b \u202e', undefined],
+    [7, undefined],
+  ]
+  for (const [given, kept] of names) assert.equal((await c.registered({ client_name: given })).client_name, kept, JSON.stringify(given))
+  const { client_id: id } = await c.registered({ redirect_uris: ['http://localhost/callback'] })
+  assert.deepEqual(await c.apps.known(id, 'http://localhost:54321/callback'), { agent: 'localhost:54321' })
+})
+
+test('one caller registers 10 apps an hour', async t => {
+  const c = await setup(t)
+  for (let n = 0; n < 10; n++) assert.equal((await c.register()).status, 201)
+  assert.deepEqual(told(await c.register()), FULL)
+  assert.equal((await c.register({}, '2001:db8:0:1::')).status, 201)
+  c.clock.advance(HOUR - 1)
+  await c.sweep()
+  assert.equal((await c.register()).status, 429)
+  c.clock.advance(1)
+  assert.equal((await c.register()).status, 201)
+})
+
+test('callers whose address is not known are counted only for the day', async t => {
+  const c = await setup(t)
+  for (let n = 0; n < 11; n++) assert.equal((await c.register({}, null)).status, 201)
+  assert.equal((await c.rows()).some(row => row.is_from), false)
+  await c.seed(988)
+  assert.equal((await c.register({}, null)).status, 201)
+  assert.deepEqual(told(await c.register({}, null)), FULL)
+})
+
+test('two registrations at the same moment do not pass the limit together', async t => {
+  const c = await setup(t)
+  for (let n = 0; n < 9; n++) await c.register()
+  const said = (await inThisOrder(c.platform, tx => tx.query("select pg_advisory_xact_lock(hashtextextended('grants:register', 0))"), [() => c.register(), () => c.register()])) as Said[]
+  assert.deepEqual(said.map(({ status }) => status), [201, 429])
+})
+
+test('all callers together register 1,000 apps a day', async t => {
+  const c = await setup(t)
+  await c.seed(999)
+  assert.equal((await c.register()).status, 201)
+  assert.deepEqual(told(await c.register({}, '198.51.100.8')), FULL)
+  c.clock.advance(DAY - 1)
+  assert.equal((await c.register()).status, 429)
+  c.clock.advance(1)
+  assert.equal((await c.register()).status, 201)
+})
+
+test('a registration nobody approved goes after 30 days, one that was approved or is being asked about stays, and the caller is forgotten after an hour', async t => {
+  const c = await setup(t)
+  const store = createStore(c.platform)
+  const reader = { workspace: newId('acct'), person: newId('acct') }
+  const ask = (clientId: string) => store.ask({ clientId, agent: 'Agent', redirectUri: CALLBACK, resource: `https://${HOST}/mcp`, level: 'read', state: null }, 'c'.repeat(43))
+  const [unused, denied, approved, open] = [await c.registered(), await c.registered(), await c.registered(), await c.registered()].map(one => one.client_id)
+  assert.ok(unused && denied && approved && open)
+  const answer = async (clientId: string, isAllowed: boolean) => {
+    const id = await ask(clientId)
+    await store.openAsk(id, reader)
+    assert.ok(await store.answerAsk(id, reader, isAllowed ? { level: 'read', projects: 'all', repositories: 'all' } : null))
+  }
+  await answer(denied, false)
+  await answer(approved, true)
+  await c.platform.db.query('update grants_grants set generation = 1, connected_at = created_at')
+  c.clock.advance(HOUR - 1)
+  await c.sweep()
+  assert.deepEqual((await c.rows()).map(row => row.is_from), [true, true, true, true])
+  c.clock.advance(1)
+  await c.sweep()
+  assert.deepEqual((await c.rows()).map(row => row.is_from), [false, false, false, false])
+  c.clock.advance(30 * DAY - HOUR - 1)
+  await ask(open)
+  await c.sweep()
+  assert.equal((await c.rows()).length, 4)
+  c.clock.advance(1)
+  await c.sweep()
+  assert.deepEqual((await c.rows()).map(({ id }) => id).toSorted(), [approved, open].toSorted())
+  assert.equal(await c.apps.known(unused, CALLBACK), 'unknown_app')
+  c.clock.advance(HOUR)
+  await c.sweep()
+  assert.deepEqual((await c.rows()).map(({ id }) => id), [approved])
+})
+
+const USED: [what: string, registered: string, used: string, isKnown: boolean][] = [
+  ['the same address', CALLBACK, CALLBACK, true],
+  ['another path', CALLBACK, 'https://agent.example.com/other', false],
+  ['https at another port', CALLBACK, 'https://agent.example.com:8443/callback', false],
+  ['Cursor at another path', 'cursor://agent/a', 'cursor://agent/b', false],
+  ['localhost at any port', 'http://localhost/cb', 'http://localhost:54321/cb', true],
+  ['127.0.0.1 at another port', 'http://127.0.0.1:8123/cb', 'http://127.0.0.1:9999/cb', true],
+  ['[::1] without its port', 'http://[::1]:8123/cb', 'http://[::1]/cb', true],
+  ['localhost with another query', 'http://localhost/cb?x=1', 'http://localhost:5000/cb?x=2', false],
+  ['localhost at another path', 'http://localhost/cb', 'http://localhost:5000/other', false],
+  ['localhost as 127.0.0.1', 'http://localhost/cb', 'http://127.0.0.1:5000/cb', false],
+  ['localhost over https', 'http://localhost/cb', 'https://localhost:5000/cb', false],
+  ['localhost with a hash', 'http://localhost/cb', 'http://localhost:5000/cb#', false],
+  ['localhost with a user name', 'http://localhost/cb', 'http://user@localhost:5000/cb', false],
+  ['no address', 'http://localhost/cb', 'localhost:5000/cb', false],
+]
+
+test('an app may return only to an address it registered, on this computer at any port', async t => {
+  const c = await setup(t)
+  for (const [what, address, used, isKnown] of USED) {
+    const { client_id: id } = await c.registered({ client_name: 'Agent', redirect_uris: [address] })
+    assert.deepEqual(await c.apps.known(id, used), isKnown ? { agent: 'Agent' } : 'unknown_address', what)
+  }
+  for (const id of [newId('app'), 'app', '', '\u0000', 'http://agent.example.com/client.json', 'https://127.0.0.1/client.json']) assert.equal(await c.apps.known(id, CALLBACK), 'unknown_app', id)
+})
