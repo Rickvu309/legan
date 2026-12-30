@@ -1,9 +1,15 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { Resolver } from 'node:dns/promises'
 import { once } from 'node:events'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, request, type IncomingHttpHeaders, type IncomingMessage, type RequestOptions, type ServerResponse } from 'node:http'
+import { createServer as createTlsServer, request as tlsRequest } from 'node:https'
 import type { AddressInfo, LookupFunction } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import type { TLSSocket } from 'node:tls'
 import { gzipSync } from 'node:zlib'
 import { createLog } from '../../platform/index.ts'
 import { fixedClock, waitFor } from '../../platform/testing/index.ts'
@@ -23,6 +29,7 @@ type Page = (res: ServerResponse, id: string) => unknown
 type Names = readonly string[] | 'silent'
 
 const json = (body: unknown): Page => res => res.end(JSON.stringify(body))
+const isText = (text: string) => /\S/.test(text)
 const own: Page = (res, id) => res.end(JSON.stringify({ ...DOCUMENT, client_id: id }))
 
 async function setup(t: TestContext, page: Page = json(DOCUMENT), names: readonly Names[] = [[PUBLIC]]) {
@@ -58,7 +65,7 @@ async function setup(t: TestContext, page: Page = json(DOCUMENT), names: readonl
   }
   const net = { resolve, request: standIn as unknown as Net['request'] }
   const clock = fixedClock()
-  const documents = createDocuments({ clock, log: createLog({ write: line => logs.push(JSON.parse(line) as Record<string, unknown>) }) }, net)
+  const documents = createDocuments({ clock, log: createLog({ write: line => logs.push(JSON.parse(line) as Record<string, unknown>) }) }, isText, net)
   const whys = () => logs.map(({ why }) => why)
   const refuses = async (why: string, id = ID) => {
     assert.equal(await documents.read(id), null)
@@ -76,11 +83,11 @@ test('a document gives the name and the return addresses of its app, asked once 
 })
 
 const NOT_PUBLIC = {
-  private: ['10.0.0.5', '172.16.0.1', '172.31.255.255', '192.168.1.1', '100.64.0.1', 'fc00::1', 'fd12:3456::1', 'fec0::1'],
+  private: ['10.0.0.5', '172.16.0.1', '172.31.255.255', '192.0.0.1', '192.168.1.1', '100.64.0.1', 'fc00::1', 'fd12:3456::1', 'fec0::1'],
   loopback: ['127.0.0.1', '127.255.255.254', '0.0.0.0', '::1', '::'],
   'link-local': ['169.254.169.254', '169.254.0.1', 'fe80::1', 'febf::1'],
   'IPv4 inside IPv6': ['::ffff:127.0.0.1', '::ffff:7f00:1', '::ffff:10.0.0.1', '::ffff:a9fe:a9fe', '::ffff:93.184.216.34', '::ffff:0:7f00:1', '::127.0.0.1', '64:ff9b::7f00:1', '64:ff9b:1::7f00:1', '2002:7f00:1::', '2001:0:7f00:1::'],
-  'multicast, reserved or documentation': ['224.0.0.1', '255.255.255.255', '192.0.2.1', '198.18.0.1', '198.51.100.1', '203.0.113.1', 'ff02::1', '100::1', '2001:db8::1', '3fff::1'],
+  'multicast, reserved or documentation': ['192.88.99.1', '224.0.0.1', '255.255.255.255', '192.0.2.1', '198.18.0.1', '198.51.100.1', '203.0.113.1', 'ff02::1', '100::1', '2001:db8::1', '3fff::1'],
 }
 
 for (const [kind, addresses] of Object.entries(NOT_PUBLIC)) {
@@ -183,6 +190,82 @@ test('a name nobody has, a connection that breaks and an answer that stops halfw
   })).refuses('unreachable')
 })
 
+const switching: Page = res => res.socket?.write('HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: other\r\n\r\n')
+
+test('a server that changes the protocol or closes without an answer gives its place back', async t => {
+  const { documents, now, whys } = await setup(t, switching)
+  const many = () => Promise.all(Array.from({ length: 20 }, (_, n) => documents.read(`https://${HOST}/${n}.json`)))
+  const start = performance.now()
+  assert.deepEqual(await many(), Array.from({ length: 20 }, () => null))
+  now.page = res => res.socket?.end()
+  assert.deepEqual(await many(), Array.from({ length: 20 }, () => null))
+  assert.ok(performance.now() - start < 4000)
+  assert.deepEqual([...new Set(whys())], ['unreachable'])
+  now.page = json(DOCUMENT)
+  assert.deepEqual(await documents.read(ID), APP)
+})
+
+const deaf = { on: () => deaf, end: () => deaf }
+
+test('the time limit ends the wait itself, also when a request tells nothing and does not stop', { timeout: 10_000 }, async () => {
+  const net = { resolve: async () => [PUBLIC], request: (() => deaf) as unknown as Net['request'] }
+  assert.equal(await fetchPinned(new URL(ID), { accept: 'application/json', waitMs: 50, maxBytes: 1 }, net), 'late')
+})
+
+test('a refused answer that goes on is left', async t => {
+  const { refuses, server } = await setup(t, res => res.writeHead(404).write('a'))
+  await refuses('status')
+  await waitFor('the connection to close', () => new Promise<boolean>(resolve => server.getConnections((_, open) => resolve(open === 0))))
+})
+
+const openssl = (...args: string[]) => execFileSync('openssl', args, { stdio: 'pipe' })
+
+function authority(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-authority-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const at = (name: string) => join(dir, name)
+  const newKey = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes']
+  openssl('req', '-x509', ...newKey, '-keyout', at('ca.key'), '-out', at('ca.pem'), '-subj', '/CN=Stand-in authority', '-days', '2')
+  const certificate = (host: string, days: number) => {
+    openssl('req', ...newKey, '-keyout', at('site.key'), '-out', at('site.csr'), '-subj', '/CN=Stand-in site')
+    writeFileSync(at('names'), `subjectAltName=DNS:${host}`)
+    openssl('x509', '-req', '-in', at('site.csr'), '-CA', at('ca.pem'), '-CAkey', at('ca.key'), '-extfile', at('names'), '-days', String(days), '-out', at('site.pem'))
+    return { key: readFileSync(at('site.key')), cert: readFileSync(at('site.pem')) }
+  }
+  return { ca: readFileSync(at('ca.pem')), certificate }
+}
+
+const toThisComputer: LookupFunction = (_host, { all }, found) => (all ? found(null, [{ address: '127.0.0.1', family: 4 }]) : found(null, '127.0.0.1', 4))
+
+test('a site is read only with a certificate for its own name, in its time and from an authority that is trusted', async t => {
+  const { ca, certificate } = authority(t)
+  const asked: unknown[] = []
+  const read = async (served: { key: Buffer; cert: Buffer }, trusted: Buffer | undefined) => {
+    const server = createTlsServer(served, (req, res) => {
+      asked.push((req.socket as TLSSocket).servername)
+      res.end('{}')
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const { port } = server.address() as AddressInfo
+    const standIn = (url: URL, options: RequestOptions, answered: (res: IncomingMessage) => void) => {
+      return tlsRequest(url, { ...options, lookup: toThisComputer, port, ...(trusted && { ca: trusted }) }, answered)
+    }
+    try {
+      const answer = await fetchPinned(new URL(ID), { accept: 'application/json', waitMs: 5000, maxBytes: 10 }, { resolve: async () => [PUBLIC], request: standIn as unknown as Net['request'] })
+      return String(answer)
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
+  }
+  assert.equal(await read(certificate(HOST, 2), ca), '{}')
+  assert.equal(await read(certificate('other.example.com', 2), ca), 'unreachable')
+  assert.equal(await read(certificate(HOST, -1), ca), 'unreachable')
+  assert.equal(await read(certificate(HOST, 2), undefined), 'unreachable')
+  assert.deepEqual(asked, [HOST])
+})
+
 test('many who ask for one document at once cause one request, and at most 20 documents are fetched at once', async t => {
   const held: (() => void)[] = []
   const { documents, reached } = await setup(t, (res, id) => held.push(() => own(res, id)))
@@ -240,8 +323,9 @@ test('a document has to name its own address, an app, a way to sign in without a
     'another address': { ...DOCUMENT, client_id: `https://${HOST}/oauth/other.json` },
     'no address': { ...DOCUMENT, client_id: undefined },
     'no name': { ...DOCUMENT, client_name: undefined },
-    'an invisible name': { ...DOCUMENT, client_name: '\u200b\u202e' },
+    'an invisible name': { ...DOCUMENT, client_name: '\u202e\u2066' },
     'a secret': { ...DOCUMENT, client_secret: 'made-up' },
+    'a secret that ends': { ...DOCUMENT, client_secret_expires_at: 0 },
     'a sign-in with a secret': { ...DOCUMENT, token_endpoint_auth_method: 'client_secret_basic' },
     'a sign-in with a key': { ...DOCUMENT, token_endpoint_auth_methods_supported: ['private_key_jwt'] },
     'no code grant': { ...DOCUMENT, grant_types: ['client_credentials'] },
