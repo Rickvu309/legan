@@ -70,6 +70,13 @@ function page(app, who, check) {
   return {
     person, auth, inbox: auth.invitations(person), last: () => last,
     members: (workspace = person) => createMembers(at(workspace), () => assert.fail('signed out')),
+    async rename(workspace, collection, id, title) {
+      const mutation = { collection, id, op: 'patch', data: { title }, mutationId: 'rename-' + id }
+      const result = await at(workspace)('/api/sync/mutations', { method: 'POST', body: JSON.stringify({ mutations: [mutation] }) })
+      assert.equal(result.status, 200)
+      const { results } = await result.json()
+      assert.deepEqual(results.map(item => item.status), ['applied'], collection + ' ' + id)
+    },
     snapshot: async workspace => (await json(at(workspace), '/api/sync/snapshot')).records,
     async open(place, role) {
       const all = placesOf(await json(at(person), '/api/auth/workspaces'))
@@ -118,8 +125,8 @@ test('an invited person joins by name, reads shared work and switches workspaces
   const person = second.accountId
   await membersFor(platform.db, workspace).allowSeveral()
   config.invitesOpenFor = new Set([workspace, library.accountId])
-  for (const [who, place] of [[first, studio], [library, { name: 'Library', slug: 'library' }]]) {
-    assert.equal((await createAuthApi({ fetch: transport(app, who) }).workspace(place)).status, 201)
+  for (const [who, place] of [[first, studio], [library, { name: 'Library', slug: 'library-2' }]]) {
+    assert.equal((await createAuthApi({ fetch: transport(app, who) }).workspace(place, who.accountId)).status, 201)
   }
   await seed(naming({ person: workspace, workspace }, transport(app, first)))
   const check = privacy(naming({ person, workspace }, transport(app, second)))
@@ -176,15 +183,21 @@ test('an invited person joins by name, reads shared work and switches workspaces
       assert.equal(record(records, 'issues', 'QUI-1'), undefined)
     }
   }
+  await member.rename(workspace, 'issues', 'STU-1', 'Send agenda')
+  assert.equal(record(await owner.snapshot(workspace), 'issues', 'STU-1').title, 'Send agenda')
+  await owner.rename(workspace, 'documents', 'agenda', 'Weekly agenda')
+  assert.equal(record(await member.snapshot(workspace), 'documents', 'agenda').title, 'Weekly agenda')
   const asMember = member.members(workspace)
   for (const ask of [() => asMember.invite('new@example.test', 'Member'), () => asMember.pending(), () => asMember.withdraw(id)]) {
     await assert.rejects(ask, { status: 403, code: 'forbidden' })
   }
-  assert.equal((await member.auth.workspace(own)).status, 201)
+  assert.equal((await member.auth.workspace(own, person)).status, 201)
   assert.equal((await member.open({ ...own, id: person }, 'Owner')).invites, undefined)
-  assert.equal(record(await member.snapshot(person), 'issues', 'STU-1'), undefined)
+  const home = await member.snapshot(person)
+  assert.equal(record(home, 'issues', 'STU-1'), undefined)
+  assert.equal(record(home, 'documents', 'agenda'), undefined)
   await member.open(joined, 'Member')
-  assert.equal(record(await member.snapshot(workspace), 'documents', 'agenda').title, 'Agenda')
+  assert.equal(record(await member.snapshot(workspace), 'documents', 'agenda').title, 'Weekly agenda')
 
   const another = async () => {
     assert.deepEqual(await elsewhere.invite(address, 'Admin', 'Library'), sent)
@@ -210,6 +223,7 @@ test('an invited person joins by name, reads shared work and switches workspaces
   assert.deepEqual(await ended(withdrawn, join), absent)
   const expired = await another()
   clock.advance(lifetime)
+  await member.open(joined, 'Member')
   assert.deepEqual(await ended(expired, join), absent)
   assert.deepEqual(await elsewhere.pending(), [])
   const closed = await another()
