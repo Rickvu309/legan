@@ -291,6 +291,14 @@ test('a confirmed name only changes when the Owner is alone with no invitation o
   assert.equal((await list())[0]?.inviter, 'Taylor')
 })
 
+test('an Admin sending an invitation never confirms a profile name', async t => {
+  const { members, id, owner, call, ws } = await setup(t)
+  await members.setRole(id, 'Admin')
+  const response = await call(owner, route, { ...invitation, name: 'Another' })
+  assert.deepEqual(await response.json(), { status: 'sent' })
+  assert.equal(await ws.get(id, 'people', 'mv'), null)
+})
+
 test('two first invitations confirm the sender once', async t => {
   const { ws, id, call, owner } = await setup(t)
   const results = await Promise.all(['Taylor', 'Sam'].map(name => call(owner, route, { ...invitation, address: name + '@example.test', name })))
