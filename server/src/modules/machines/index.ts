@@ -523,7 +523,7 @@ export const machines: Module<MachinesHandle> = {
         })
         app.post('/runner/pair', async c => {
           const body = pairBody.parse(await c.req.json())
-          const client = (c.req.header('x-legan-client-ip') ?? '').trim().slice(0, 64) || 'unknown'
+          const client = accounts.clientAddress(c).slice(0, 64) || 'unknown'
           return c.json(await store.pair(client, body, endHeld))
         })
         app.get('/runner/me', async c => {
