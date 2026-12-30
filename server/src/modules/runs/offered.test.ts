@@ -91,7 +91,7 @@ test('a run whose claim is still being written when the newer poll looks reaches
     began()
     await waitFor('the test to allow the claim to finish', gate)
     return null
-  })
+  }, { path: '/api/tools', names: [] })
   const { older, newer } = await s.hold(1000, [CLAUDE], NOTHING)
   const run = await s.start()
   try {

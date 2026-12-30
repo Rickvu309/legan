@@ -52,6 +52,7 @@ const NAMED: Readonly<Record<string, Limit>> = {
   'POST /api/documents/:id/ask': MESSAGE,
   'POST /api/runs': MESSAGE,
   'POST /api/runs/:id/answer': MESSAGE,
+  'ALL /api/runs/tools': { bytes: 8_000_000, code: 'too_large' },
   'POST /api/factory/work-orders/:id/attempts': MESSAGE,
   'POST /api/factory/work-orders/:id/pins': MESSAGE,
   'POST /api/factory/requirements': RECORD,

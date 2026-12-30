@@ -166,7 +166,7 @@ export const decks: Module<DecksHandle> = {
       engine.close(run.runId)
       engine.warm(run.accountId, run.runId)
       return { path: TOOLS_PATH, token, allow: DECK_TOOLS }
-    })
+    }, { path: TOOLS_PATH, names: DECK_TOOLS })
 
     agentRuns.slidesReady(async (accountId, runId) => {
       await db.query('update decks_drafts set complete_rev = rev where account_id = $1 and run_id = $2 and rev > 0', [accountId, runId])

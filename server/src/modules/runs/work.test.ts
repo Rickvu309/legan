@@ -85,7 +85,7 @@ test('a build and a delivery never ask for a run’s tools, also when their comm
   s.runs.tools(async (_tx, run) => {
     asked.push(run.runId)
     return { path: '/api/tools', token: 'tools-token', allow: ['deck'] }
-  })
+  }, { path: '/api/tools', names: ['deck'] })
   for (const more of [{}, { work: deliver, requestId: 'deliver' }]) {
     const run = await s.start(work(s.laptop.machineId, 1, more))
     assert.equal('tools' in only(await s.claim(s.laptop.token)), false)

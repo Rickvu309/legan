@@ -226,7 +226,7 @@ export function createAgentLane(factory: Factory): Lane {
       [run.runId, run.accountId, run.sessionId, run.projectId, sha256(token), clock.now()],
     )
     return { path: TOOLS_PATH, token, allow: toolNames }
-  })
+  }, { path: TOOLS_PATH, names: toolNames })
 
   runs.namedFiles({
     ask: (accountId, run) => db.tx(tx => suggestions.namedBy(tx, accountId, run)),
