@@ -102,7 +102,7 @@ export const ManyWorkspaces: Story = {
   play: async ({ canvasElement }) => {
     const menu = await openMenu(canvasElement, /Workspace menu/)
     await userEvent.click(menu.getByRole('menuitem', { name: /^Switch workspace/ }))
-    await expect(await screen.findByRole('menuitemradio', { name: 'North Studio /south-studio Admin' })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('menuitemradio', { name: 'North Studio /south-studio Admin' })).toBeVisible())
     await expect(screen.getAllByRole('menuitemradio')).toHaveLength(12)
     await expect(screen.getByRole('menuitemradio', { name: 'North Studio /north-studio Member' })).toHaveTextContent('/north-studio')
   },

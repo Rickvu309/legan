@@ -745,7 +745,8 @@ export const InvitationsNotice: Story = {
   render: () => <OverlayHost><Button onClick={() => void invitationNotice({ invited: true }, { list: async () => openInvitations, answer: reply })}>Show invitation</Button></OverlayHost>,
   play: async ({ canvasElement }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Show invitation' }))
-    await expect(await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'View' })).toBeVisible()
+    const view = await within(canvasElement.ownerDocument.body).findByRole('button', { name: 'View' })
+    await waitFor(() => expect(view).toBeVisible())
   },
 }
 export const LogInJoinRetry: Story = {

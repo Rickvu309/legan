@@ -157,7 +157,7 @@ export function PendingInvitations({ list, retry, id, search = '', role = 'all' 
       : items.map(i => <div key={i.id} className="invitation-row">
         <div>
           <a href={hrefTo('/invitation/' + encodeURIComponent(i.id))}>{i.address}</a>
-          <p>{i.role}{i.inviter && ' · Invited by ' + i.inviter} · Ends <time dateTime={i.ends}>{new Date(i.ends).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time></p>
+          <p>{i.role}{i.inviter && ', invited by ' + i.inviter}. Ends <time dateTime={i.ends}>{new Date(i.ends).toLocaleDateString(undefined, { dateStyle: 'medium' })}</time></p>
         </div>
         <Withdraw id={i.id} detail={detail} />
       </div>)}
