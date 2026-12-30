@@ -1,0 +1,1 @@
+export const UNOWNED_MAIL_BYTES = 200 * 1024 * 1024
