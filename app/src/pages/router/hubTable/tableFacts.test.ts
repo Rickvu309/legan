@@ -118,6 +118,9 @@ test('the steps follow what is there', () => {
   assert.deepEqual(steps(hub([], { accounts: [{ ...key, form: 'responses' }] }))[2]!.slice(0, 2), [false, 'None of the accounts on the hub can do Legan’s work now'])
   assert.equal(readyLine(table(hub([caller('laptop')], { accounts: [key] }))), 'Laptop can use Studio key now.')
   assert.equal(readyLine(table(hub([caller('laptop')]))), null)
+  assert.equal(readyLine(table(hub(['laptop', 'studio', 'mini'].map(id => caller(id)), { accounts: [key] }))), '3 computers can use Studio key now.')
+  const going = tableOf({ hub: hub(), hubs: [hub()], computers: [DESKTOP, LAPTOP], held: [], going: new Set(['laptop']), now: NOW })
+  assert.deepEqual([going.computers[0]!.state, stepsOf(going)[1]!.says], ['joining', 'Laptop joins by itself once both computers are awake'])
 })
 
 test('a long name is cut everywhere it stands in a sentence', () => {

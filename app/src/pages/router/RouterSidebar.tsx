@@ -9,7 +9,7 @@ import { SIDEBARS } from '../../shell/home.ts'
 import { hubView, usedRows } from './hubFacts.ts'
 import { State } from './hubParts.tsx'
 import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
-import { MODELS, ROUTER, computerPath, hubPath, usedHubPath } from './moved.ts'
+import { HUB_SETUP, MODELS, ROUTER, computerPath, hubPath, usedHubPath } from './moved.ts'
 import './sidebar.css'
 
 const TASK = '/workspace'
@@ -44,8 +44,9 @@ export function RouterSidebar() {
           {computers.map(computer => link(computerPath(computer.id), 'computer', String(computer.name), ComputerState && <ComputerState computer={computer} />))}
           <SidebarItem icon="computerAdd" onClick={() => actions.addComputer?.()}>Add computer</SidebarItem>
         </Group>
-        {hubs.length + uses.length > 0 && (
+        {(hubs.length + uses.length > 0 || path === HUB_SETUP) && (
           <Group title="Hub">
+            {!hubs.length && path === HUB_SETUP && link(HUB_SETUP, 'connection', 'Set up a hub')}
             {hubs.map(hub => {
               const { id, name, tone, label } = hubView(hub, computers)
               return link(hubPath(id), 'connection', `Hub on ${name}`, <State tone={tone} label={label} />)
