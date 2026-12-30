@@ -367,6 +367,7 @@ test('a second press leaves one download running and its refusal replaces the pr
   resolve()
   await pending
   const [progress, result] = notices
+  assert.equal(progress?.tone, 'running')
   assert.ok(progress && 'replaceKey' in progress && progress.replaceKey)
   assert.ok(result && 'replaceKey' in result)
   assert.deepEqual([asked, result.replaceKey, said().slice(1)], [[], progress.replaceKey, [UNSAVED]])
