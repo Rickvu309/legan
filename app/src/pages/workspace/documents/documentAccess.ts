@@ -10,7 +10,12 @@ export const withRole = (list: readonly DocAccess[], entry: DocAccess, role: 'Ca
 
 export function shareDocument(id: string, change: (list: DocAccess[]) => DocAccess[], more: Pick<Partial<Doc>, 'visibility'> = {}): boolean {
   if (!getState().documents.some(one => one.id === id)) return false
-  patch('documents', id, current => ({ ...more, access: change(accessOf(current, getState().session.me)), draft: false }))
+  const { workspaceInvites, workspace, session } = getState()
+  patch('documents', id, current => {
+    const owner = current.owner ? current.owner === session.me : workspace.role === 'Owner'
+    if (workspaceInvites !== undefined && !owner) return { access: change(current.access ?? []) }
+    return { ...more, access: change(accessOf(current, session.me)), draft: false }
+  })
   return true
 }
 

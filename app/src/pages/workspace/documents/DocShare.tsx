@@ -2,12 +2,13 @@ import { useState, type ComponentProps } from 'react'
 import type { DocAccess, Person } from '../../../../../shared/index.ts'
 import { Avatar, Button, Dialog, Icon, Input, Popover, WorkspaceAvatar, copyWithToast, openDialog, toast } from '../../../design-system/index.ts'
 import { useStore } from '../../../lib/store.ts'
+import { availableTeam } from '../../../lib/teamState.ts'
 import { available } from '../../../lib/available.ts'
 import { accessOf } from '../../../lib/access/access.ts'
 import { PickButton } from '../kit/pick.tsx'
 import { docUrl, documentPlace, moveItems } from './DocumentActions.tsx'
 import { added, shareDocument, withRole } from './documentAccess.ts'
-import { documentRole, documentTeam } from './documentState.ts'
+import { documentRole } from './documentState.ts'
 import './DocShare.css'
 
 type MenuItem = NonNullable<ComponentProps<typeof PickButton>['items']>[number]
@@ -35,10 +36,17 @@ function ShareBody({ id }: BodyProps) {
   const [active, setActive] = useState(0)
   if (!doc) return null
   const role = documentRole(doc, me)
-  const own = !live || role === 'Owner'
-  const shareable = sharing && (own || role === 'Can edit')
-  const access = accessOf(doc, me)
-  const has = (p: Person) => access.some(a => a.person === p.id)
+  const own = !live || role === 'Owner' || (!doc.owner && workspace.role === 'Owner')
+  const project = projects.find(p => p.id === doc.project)
+  const team = teams.find(t => t.id === (project ? project.team : doc.team))
+  const placed = !doc.draft && doc.visibility && doc.visibility !== 'Only you' && doc.visibility !== 'Restricted' &&
+    (!doc.project || project) && (team ? availableTeam(team) : project?.team === null && project.members?.includes(me))
+  const editor = doc.access?.some(a => a.person === me && a.role === 'Can edit') || placed
+  const shareable = sharing && (own || editor)
+  const access: DocAccess[] = live && !doc.access && !own
+    ? [{ person: doc.owner, role: 'Owner' }, { person: me, role: editor ? 'Can edit' : 'Can view' }]
+    : accessOf(doc, me)
+  const has = (p: Person) => (live && (p.id === me || p.id === doc.owner)) || access.some(a => a.person === p.id)
   const query = shareable ? q.trim().toLowerCase() : ''
   const matches = query ? people.filter(p => !has(p) && (p.name.toLowerCase().includes(query) || p.email?.toLowerCase().includes(query))) : []
   const asEmail = !live && /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
@@ -57,7 +65,6 @@ function ShareBody({ id }: BodyProps) {
     { id: 'rm', label: 'Remove access', onSelect: () => shareDocument(id, list => withRole(list, a, null)) },
   ]
   const general = documentRole(doc, '\u0000') || 'No access'
-  const team = teams.find(t => t.id === documentTeam(doc, projects))
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
   const place = documentPlace(doc, { projects, teams, workspace })
@@ -113,7 +120,7 @@ function ShareBody({ id }: BodyProps) {
         </>
       )}
       <div className="ws-sp-foot">
-        {!doc.sample && <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
+        {own && !doc.sample && <PickButton className="ws-sp-move" items={moveItems(doc)} search placeholder="Move to…" width={264} label={`Move document, currently in ${place.label}`}>
           {place.kind === 'workspace' ? <WorkspaceAvatar size={16} label={workspace.initials} color={workspace.color} /> : <Icon name={place.icon} size={16} className={place.kind === 'project' ? 'ws-pjicon' : ''} />}
           <span>{place.label}</span><Icon name="chevronDown" />
         </PickButton>}
