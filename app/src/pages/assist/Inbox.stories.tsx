@@ -60,6 +60,22 @@ export const InboxUnreadOrder: Story = {
     await waitFor(() => expect(list.querySelector('.in-row')).toHaveAttribute('data-id', 'waiting'))
   },
 }
+export const InboxByAgent: Story = {
+  ...page('/inbox', { setup: prepend(
+    notice('by-agent', { issue: 'ADV-79', who: 'hp', kind: 'assigned', line: 'Assigned to you', agent: { id: 'grant-1', name: 'Claude' } }),
+    notice('by-person', { issue: 'ADV-81', who: 'hp', kind: 'assigned', line: 'Assigned to you' }),
+  ) }),
+  name: 'Inbox, a notification caused by an agent names the agent and the person',
+  play: async ({ canvasElement }) => {
+    const list = await within(canvasElement).findByRole('listbox', { name: 'Notifications' })
+    const row = (id: string) => list.querySelector<HTMLElement>(`[data-id=${id}]`)!
+    const person = getState().people.find(p => p.id === 'hp')!.name
+    await expect(row('by-agent')).toHaveTextContent(`Claude for ${person}: Assigned to you`)
+    await expect(row('by-agent').querySelector('.avatar')).toBeNull()
+    await expect(row('by-person')).not.toHaveTextContent('Claude')
+    await expect(row('by-person').querySelector('.avatar')).toBeVisible()
+  },
+}
 export const InboxProjectFilter: Story = {
   ...page('/inbox', { setup: prepend(notice('archived', { issue: 'ADV-85', archived: true })) }),
   name: 'Inbox, project filters follow the notifications and stay current',

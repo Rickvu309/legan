@@ -6,6 +6,7 @@ import { canListInvitations, canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ComponentProps, KeyboardEvent, ReactNode } from 'react'
 import type { Invite as InviteRecord, InviteRole, Person as PersonRecord, PersonRole } from '../../../../shared/index.ts'
+import { AgentMark, Byline } from '../../lib/byline/byline.tsx'
 import { feedTime } from '../../lib/feed.ts'
 import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs, findsIn } from '../../design-system/index.ts'
@@ -320,7 +321,7 @@ export function Person({ params }: { params: { id: string } }) {
               ? <div style={{ fontSize: 13, color: 'var(--muted)', padding: '24px 6px' }}>No recent activity.</div>
               : feed.map(f => (
                 <a key={f.id} href={hrefTo('/issue/' + f.issueId)} className="oprow skip-offscreen" style={{ paddingLeft: 12 }}>
-                  <Avatar id={f.who ?? undefined} size={18} /><span className="title" style={{ width: 'auto', flex: 1 }}>{f.text}</span><span className="id" style={{ width: 'auto' }}>{f.issueId}</span><span className="dt">{feedTime(f)}</span>
+                  {f.agent ? <AgentMark size={18} /> : <Avatar id={f.who ?? undefined} size={18} />}<span className="title" style={{ width: 'auto', flex: 1 }}>{f.agent && <><Byline person={p.name} agent={f.agent} />: </>}{f.text}</span><span className="id" style={{ width: 'auto' }}>{f.issueId}</span><span className="dt">{feedTime(f)}</span>
                 </a>)))}
           </div>
 
