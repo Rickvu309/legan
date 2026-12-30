@@ -143,7 +143,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
   const judged = new Set<string>()
 
   const require = async (names: readonly Named[]) => {
-    if ((await keep(names, one => one)).length < names.length) throw new ToolRefused(MISSING)
+    if (names.length && (await keep(names, one => one)).length < names.length) throw new ToolRefused(MISSING)
   }
 
   async function projectsOf(orders: readonly string[]): Promise<ReadonlyMap<string, unknown>> {
@@ -185,7 +185,7 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       }
     }
     await require(names)
-    if (!links.every(await linksOpen(links))) throw new ToolRefused(MISSING)
+    if (links.length && !links.every(await linksOpen(links))) throw new ToolRefused(MISSING)
     for (const one of rest) judged.add(markOf(one))
   }
 

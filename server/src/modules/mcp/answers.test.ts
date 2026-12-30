@@ -79,8 +79,7 @@ test('the next page goes on after the last row, also when rows before it came or
   const cursor = first.answer.page?.next
   assert.ok(cursor)
   const expected = all[first.shown.length]?.id
-  for (const given of [all, all.slice(5), [...rows(3).map(row => ({ ...row, id: `new-${row.id}` })), ...all]]) assert.equal((await page(given, cursor)).shown[0]?.id, expected)
-  assert.equal((await page(all.filter(row => row !== first.shown.at(-1)), cursor)).shown[0]?.id, all[first.shown.length + 1]?.id)
+  for (const given of [all, all.slice(5), all.slice(first.shown.length), all.filter(row => row !== first.shown.at(-1)), [...rows(3).map(row => ({ ...row, id: `new-${row.id}` })), ...all]]) assert.equal((await page(given, cursor)).shown[0]?.id, expected)
   assert.deepEqual((await page([], cursor)).answer, { text: '', data: { items: [] }, page: { total: 0, next: null } })
 })
 

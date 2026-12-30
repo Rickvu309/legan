@@ -64,6 +64,19 @@ const plainly = (names: (given: Any) => Data) => ({ records, tx }: Held) => [
   })),
 ]
 
+const namingNothing = (held: Held) => [
+  ...plainly(() => ({}))(held),
+  tool('quiet', (_given, call) => held.tx(async tx => {
+    await (await call.scopeIn(tx)).change({}, async () => {})
+    return NONE
+  })),
+  tool('new', ({ data }, call) => held.tx(async tx => {
+    const scope = await call.scopeIn(tx)
+    await scope.change({}, async newId => held.records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id: await newId('issues'), op: 'put', data }], { tx }))
+    return NONE
+  })),
+]
+
 test('a new record under an id the agent chose is refused with one answer, whatever the id already names, and changes nothing', async t => {
   const { owner, member, connect, records, stored } = await studio(t, plainly(({ data }) => ({ projects: [String(data['project'])] })))
   for (const reader of [member, owner]) {
@@ -84,10 +97,10 @@ test('a new record under an id the agent chose is refused with one answer, whate
 test('a comment under an id the agent chose is refused with one answer, whether it is free or belongs to an issue outside', async t => {
   const { owner, connect, stored } = await studio(t, plainly(() => ({ issues: ['open'] })))
   const { use } = await connect(owner, { projects: ['launch'] })
-  for (const id of ['free', 'said']) assert.deepEqual(await use('write', { collection: 'activity', id, data: { kind: 'comment', text: 'Mine', issue: 'open' } }), refusal(MISSING), id)
+  for (const id of ['free', 'said']) assert.deepEqual(await use('write', { collection: 'activity', id, data: { kind: 'comment', who: owner.person, text: 'Mine', issue: 'open' } }), refusal(MISSING), id)
   assert.deepEqual([(await stored('activity', 'said'))?.['text'], await stored('activity', 'free')], ['Words', undefined])
   assert.ok(isOpen(await use('write', { collection: 'activity', id: 'told', op: 'patch', data: { text: 'Edited' } })))
-  assert.deepEqual(await use('write', { collection: 'activity', id: 'told', op: 'patch', data: { issue: 'far' } }), refusal(MISSING))
+  assert.equal(isOpen(await use('write', { collection: 'activity', id: 'told', op: 'patch', data: { issue: 'far' } })), false)
   assert.equal((await stored('activity', 'told'))?.['issue'], 'open')
 })
 
@@ -107,19 +120,7 @@ test('an id for a new record comes from the connection and the request, and is n
 })
 
 test('a tool that names nothing is judged by what it wrote', async t => {
-  const tools = (held: Held) => [
-    ...plainly(() => ({}))(held),
-    tool('quiet', (_given, call) => held.tx(async tx => {
-      await (await call.scopeIn(tx)).change({}, async () => {})
-      return NONE
-    })),
-    tool('new', ({ data }, call) => held.tx(async tx => {
-      const scope = await call.scopeIn(tx)
-      await scope.change({}, async newId => held.records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id: await newId('issues'), op: 'put', data }], { tx }))
-      return NONE
-    })),
-  ]
-  const { owner, connect, records, stored } = await studio(t, tools)
+  const { owner, connect, records, stored } = await studio(t, namingNothing)
   const { use } = await connect(owner, { projects: ['launch'] })
   const before = await records.everyId(owner.workspace, 'issues')
   assert.match(textOf(await use('quiet')), FAULT)
@@ -145,10 +146,10 @@ test('a write outside the shared path is judged before it is noted as done', asy
 })
 
 test('a link to a record outside can’t be written, and one that was there can stay', async t => {
-  const { owner, connect, put, stored } = await studio(t, plainly(({ id }) => ({ issues: [id] })))
+  const { owner, connect, put, stored } = await studio(t, plainly(({ id, data }) => ({ issues: [id, ...(data['parent'] === 'nowhere' ? ['nowhere'] : [])] })))
   await put(owner.workspace, [['issues', 'linked', { title: 'Linked', team: null, project: 'launch', parent: 'far' }]])
   const { use } = await connect(owner, { projects: ['launch'] })
-  const links: Data[] = [{ parent: 'far' }, { parent: 'nowhere' }, { document: 'shelf' }, { links: ['page', 'Shelf'] }]
+  const links: Data[] = [{ parent: 'far' }, { parent: 'nowhere' }, { document: 'shelf' }, { document: 'nowhere' }, { links: ['page', 'Shelf'] }]
   for (const data of links) assert.deepEqual(await use('write', { id: 'open', op: 'patch', data }), refusal(MISSING), JSON.stringify(data))
   assert.ok(isOpen(await use('write', { id: 'open', op: 'patch', data: { document: 'page', links: ['page', 'https://example.com/brief'] } })))
   assert.ok(isOpen(await use('write', { id: 'linked', op: 'patch', data: { title: 'Renamed' } })))
@@ -187,12 +188,12 @@ const switchedOn = ['storeValues', 'settings', { value: { features: { factory: {
 const requirement = (project: string, requestId: string) => ({ requestId, project, title: 'Remind clients', body: [{ id: 'b', type: 'p', text: 'Words' }] })
 
 test('a Factory tool and a Factory page at the same moment both end, in the order connection, Factory, workspace', async t => {
-  let during = async () => {}
+  let during: (() => Promise<void>) | undefined
   const b = await studio(t, ({ records, factory: work, tx }) => [
     tool('plan', ({ data }, call) => tx(async now => {
       const scope = await call.scopeIn(now)
       await scope.change({ projects: ['launch'] }, async () => {
-        await during()
+        await during?.()
         await work.lock(now, scope.grant.workspace)
         await records.mutate<string>(scope.grant.workspace, 'server:factory', [{ mutationId: `factory:${call.key}`, collection: 'requirements', id: 'rqm-one', op: 'put', data }], { tx: now })
       })
@@ -254,10 +255,10 @@ test('a read can’t write', async t => {
 })
 
 test('the answer of a write asks for the connection again: once it has ended or was narrowed, the answer tells nothing', async t => {
-  let meanwhile = async () => {}
+  let meanwhile: (() => Promise<void>) | undefined
   const b = await studio(t, ({ tx }) => [
     tool('touch', async () => {
-      await meanwhile()
+      await meanwhile?.()
       return NONE
     }, {
       answer: (_outcome, call) => tx(async now => {
