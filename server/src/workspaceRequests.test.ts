@@ -170,6 +170,10 @@ const nameItInTheBody = [
 ]
 
 const requireReader = [
+  'GET /api/grants',
+  'GET /api/grants/connections',
+  'PATCH /api/grants/connections/:id',
+  'DELETE /api/grants/connections/:id',
   'POST /api/needs/page-error',
   'POST /api/documents/:id/web',
   'GET /api/runs/:id',
