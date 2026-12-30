@@ -755,6 +755,12 @@ jobs:
           - os: macos-latest
             part: tests-builds
           - os: macos-latest
+            part: tests-hub-job
+          - os: macos-latest
+            part: tests-proxy
+          - os: macos-latest
+            part: tests-deliver
+          - os: macos-latest
             part: tests-rest
     steps:
       - *checkout-default

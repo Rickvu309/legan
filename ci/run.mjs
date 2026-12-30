@@ -38,7 +38,14 @@ const OWN_PACKAGE = { server: 'server', runner: 'runner', 'server:static': 'serv
 const PARALLEL_LANES = new Set(['comments', 'static', 'server:static'])
 const LIGHT_LANES = new Set(['comments', 'static', 'cli-unit', 'server:static'])
 const STORYBOOK = ['stories', 'a11y', 'parity']
-const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-rest']
+const INSTALL_PARTS = ['service', 'programs', 'build', 'sources', 'rest', 'tests-builds', 'tests-hub-job', 'tests-proxy', 'tests-deliver', 'tests-rest']
+const INSTALL_TESTS = {
+  'tests-builds': ['builds'],
+  'tests-hub-job': ['hub-job'],
+  'tests-proxy': ['proxy'],
+  'tests-deliver': ['deliver'],
+  'tests-rest': ['hub-run', 'keeper', 'real-gh', 'run-machine', 'wiring'],
+}
 
 function usage() {
   console.error(`Usage: node ci/run.mjs ${MODES.join('|')} [--part runner|rest] [--json] [--shard k/n] [--only <story id pattern>|<static part>|<journey or journey group>|<factory group>|<site part>|<docs part>|<ui test name pattern>|<install part>] [--no-build] [--full] [--install] [--fresh] [--since <commit>] | server [<server test file>...]`)
@@ -461,7 +468,7 @@ const STEPS = {
   factory: [atRoot('factory', `node ci/factory.mjs${only ? ' "$LEGAN_ONLY"' : ''}`)],
   install: [
     ...(!only?.startsWith('tests') ? [atRoot('install:check', `node runner/install/check.mjs${only ? ` --part ${only}` : ''}`)] : []),
-    ...(only?.startsWith('tests') || (!only && process.platform === 'darwin') ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${['builds', 'deliver', 'hub-job', 'hub-run', 'keeper', 'proxy', 'real-gh', 'run-machine', 'wiring'].filter(name => !only || (only === 'tests-builds') === (name === 'builds')).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
+    ...(mode === 'install' && (only?.startsWith('tests') || (!only && process.platform === 'darwin')) ? [atRoot('runner:test:builds', `node --test --test-concurrency=3 ${(only ? INSTALL_TESTS[only] : Object.values(INSTALL_TESTS).flat()).map(name => `runner/test/${name}.test.mjs`).join(' ')}`)] : []),
   ],
   windows: [
     atRoot('runner:test', shard ? `node ci/runner-tests.mjs ${shard}` : 'bun run --cwd runner test'),
