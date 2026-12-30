@@ -4,13 +4,12 @@ import { holdOutside } from './carried.ts'
 import type { RunFile } from './context.ts'
 import type { RunState } from './states.ts'
 
-export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
-export type RunStopped = { runId: RunId; accountId: AccountId; sessionId: string }
-
 export type Asker = { person: AccountId; sessionId: string; requestId: string | null; projectId: string | null; message: string; source: string | null; chosen: string[]; works: boolean; byHand: boolean }
 export type NewestRun = { sessionId: string; runId: RunId; state: RunState; goesOn: boolean }
 
 const GOES_ON = "(state in ('queued', 'running', 'stopping', 'waiting_input') or (state = 'lost' and lease_hash is not null and stop_requested_at is null))"
+
+const RECENT_RUNS = 500
 
 export type Chats = {
   asker(q: Queryable, accountId: AccountId, runId: RunId): Promise<Asker | null>
@@ -56,8 +55,11 @@ export const chats: Chats = {
   },
   async limit(q, accountId, source, now) {
     const { rows: [last] } = await q.query<{ reason: string | null; plan_limit: PlanLimit | null }>(
-      "select reason, plan_limit from runs_runs where account_id = $1 and source = $2 and claimed_by is not null and state in ('done', 'failed', 'waiting_input') and ended_at is not null order by ended_at desc limit 1",
-      [accountId, source],
+      `select reason, plan_limit from (
+         select source, reason, plan_limit, ended_at from runs_runs
+         where account_id = $1 and claimed_by is not null and state in ('done', 'failed', 'waiting_input') and ended_at is not null order by ended_at desc limit $3) recent
+       where source = $2 order by ended_at desc limit 1`,
+      [accountId, source, RECENT_RUNS],
     )
     const resetsAt = last?.reason === 'plan_limit' ? last.plan_limit?.resetsAt : undefined
     return resetsAt && new Date(resetsAt) > now ? { ...last?.plan_limit, resetsAt } : null

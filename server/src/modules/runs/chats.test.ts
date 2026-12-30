@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId, type RunId } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
-import { RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { outsideBench } from './testing/grokOutside.ts'
+import { newAccount } from './testing/setup.ts'
 
 const bench = () => outsideBench('claude')
 type Bench = Awaited<ReturnType<typeof bench>>
@@ -78,13 +78,36 @@ test('an account that ended on its plan limit is at its limit until the time it 
   assert.equal(await limit(), null)
 })
 
-test('a stop says so once, together with the stop', async () => {
+test('an account that worked long ago is not looked for among all runs', async () => {
   const s = await bench()
-  const heard: RunStopped[] = []
-  s.platform.outbox.on<RunStopped>(RUN_STOPPED_TOPIC, async ({ payload }) => void heard.push(payload))
-  const run = await s.start(claude({ sessionId: 'talk' }))
-  await s.beat()
-  for (let i = 0; i < 2; i++) await s.runs.stop(s.person.accountId, run.id)
-  await s.platform.outbox.drain()
-  assert.deepEqual(heard, [{ runId: run.id, accountId: s.person.accountId, sessionId: 'talk' }])
+  const resetsAt = new Date(s.platform.clock.now().getTime() + 3_600_000).toISOString()
+  const run = await s.start(claude())
+  const source = (await s.run(run.id)).choice?.source ?? ''
+  const [spec] = await s.beat()
+  await s.end(spec!, { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { resetsAt } })
+  const later = (from: number, to: number) => s.platform.db.query(
+    `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, claimed_by, source, created_at, ended_at)
+     select 'run_' || n, $1, 'other', 'claude', '', '', '[]', '', 'done', 'mach_other', 'another', $2, $2::timestamptz + n * interval '1 second' from generate_series($3::int, $4::int) n`,
+    [s.person.accountId, s.platform.clock.now(), from, to])
+  const limit = async () => (await s.runs.chats.limit(s.platform.db, s.person.accountId, source, s.platform.clock.now()))?.resetsAt ?? null
+  await later(1, 499)
+  assert.equal(await limit(), resetsAt)
+  await later(500, 500)
+  assert.equal(await limit(), null)
+})
+
+test('the files of a chat leave out those of later runs, of runs that no longer count, and of another workspace', async () => {
+  const s = await bench()
+  const names = async (id: RunId, account = s.person.accountId) => (await s.runs.chats.files(s.platform.db, account, id)).map(file => file.path)
+  const [one, two, three] = [await s.file('one.md'), await s.file('two.md'), await s.file('three.md')]
+  const ids: RunId[] = []
+  for (const file of [one, two, three]) {
+    const run = await s.start(claude({ sessionId: 'talk', inputs: [file] }))
+    ids.push(run.id)
+    await s.end((await s.beat())[0]!)
+  }
+  assert.deepEqual(await names(ids[1]!), ['inputs/one.md', 'inputs/two.md'])
+  await s.platform.db.query('update runs_runs set without = array[$2] where id = $1', [ids[1], ids[0]])
+  assert.deepEqual(await names(ids[1]!), ['inputs/two.md'])
+  assert.deepEqual(await names(ids[1]!, newAccount()), [])
 })
