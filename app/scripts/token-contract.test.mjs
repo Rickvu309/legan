@@ -109,7 +109,7 @@ test('a token nothing uses is named, and one used by another token or by a compu
   ])
 })
 
-test('line numbers, carets, step marks and hints are read in both themes, faded or not', () => {
+test('line numbers, carets, step marks, hints and waiting button edges are read in both themes, faded or not', () => {
   const read = path => readFileSync(new URL('../src/' + path, import.meta.url), 'utf8')
   const { roles, shared } = readThemes(read('design-system/tokens/tokens.css'))
   const paper = readThemes(read('design-system/tokens/paper.css')).shared
@@ -131,6 +131,13 @@ test('line numbers, carets, step marks and hints are read in both themes, faded 
       if (mixed) return over(colorOf(mixed[1]), colorOf(mixed[3]), mixed[2] / 100)
       const [, name, fallback] = value.match(/^var\((--[\w-]+)(?:, (.+))?\)$/) ?? []
       return name ? colorOf(tokens.get(name) ?? fallback) : value
+    }
+    const tint = read('design-system/components/feedback/Callout/Callout.css').match(/\.callout\.tone-pending { background: color-mix\(in srgb, var\(--pending\) (\d+)%, transparent\)/)[1]
+    const edge = read('pages/assist/session.css').match(/\.ses-waiting \.ses-callout-actions \.btn { border-color: ([^;]+);/)?.[1]
+    for (const surface of ['--panel', '--raised', '--shell']) {
+      const card = over(colorOf('var(--pending)'), colorOf(tokens.get(surface)), Number(tint) / 100)
+      const ratio = contrastRatio(colorOf(edge ?? 'var(--raised)'), card)
+      if (ratio < 3) faint.push(`${theme} waiting button edge on ${surface} has ${ratio.toFixed(2)}:1, below 3:1`)
     }
     for (const [file, selector, surfaces, least] of marks) {
       const css = read(file)
