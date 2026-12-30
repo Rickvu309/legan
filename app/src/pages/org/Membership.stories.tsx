@@ -225,6 +225,37 @@ export const MixedAnswers: Story = {
   },
 }
 
+export const MixedAnswersRetry: Story = {
+  ...page('/members?invite=1', { setup, beforeEach: standIn }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const members = api().members
+    const invite = members.invite
+    const calls: string[] = []
+    const sent = ['one@example.test', 'two@example.test']
+    const remaining = ['three@example.test', 'four@example.test', 'five@example.test']
+    let limited = true
+    members.invite = async (...args) => {
+      calls.push(args[0])
+      if (limited && args[0] === remaining[0]) return { status: 'wait', retryAfter: 90 }
+      return invite(...args)
+    }
+    const field = await screen.findByLabelText('Email addresses')
+    await userEvent.click(field)
+    await userEvent.paste([...sent, ...remaining].join(', '))
+    await userEvent.click(screen.getByRole('button', { name: 'Send 5 invitations' }))
+    await expect(await screen.findByText('Wait 2 minutes.')).toBeVisible()
+    await expect(calls).toEqual([...sent, remaining[0]])
+    await expect(field).toHaveValue(remaining.join(', '))
+    limited = false
+    await userEvent.click(screen.getByRole('button', { name: 'Send 3 invitations' }))
+    await waitFor(() => expect(screen.getAllByText('Invitation sent')).toHaveLength(5))
+    await expect(calls).toEqual([...sent, remaining[0], ...remaining])
+    await expect(field).toHaveValue('')
+    await expect(screen.queryByText('Wait 2 minutes.')).toBeNull()
+  },
+}
+
 const colleague = {
   id: 'colleague', joined: '2026-01-02', role: 'Member' as const, name: 'Mai', first: 'Mai', initials: 'M', title: '', color: 'var(--external-avatar)',
   teams: [], online: false, lastSeen: '', localTime: '',
