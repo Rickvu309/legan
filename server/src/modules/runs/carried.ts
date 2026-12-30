@@ -1,0 +1,31 @@
+import { HttpError, type AccountId, type Queryable, type RunId } from '../../platform/index.ts'
+
+export type Carried = { outside: boolean; usedWeb: boolean }
+
+const CLEAN = "(r.mode = 'work' and r.web and r.factory is null)"
+
+const NOTHING: Carried = { outside: false, usedWeb: false }
+
+export async function carriedBy(q: Queryable, accountId: AccountId, person: AccountId, runIds: readonly RunId[] = []): Promise<Carried> {
+  if (!runIds.length) return NOTHING
+  const asked = [...new Set(runIds)]
+  const { rows } = await q.query<{ outside: boolean; used_web: boolean }>(
+    `select ${CLEAN} is not true as outside,
+       (r.web and r.ended_at is null) or exists (select 1 from runs_runs e where e.account_id = r.account_id and e.session_id = r.session_id and e.n <= r.n and e.claimed_by is not null and e.used_web) as used_web
+     from runs_runs r where r.account_id = $1 and r.id = any($2) and r.turn is null and coalesce(r.started_by, r.account_id) = $3`,
+    [accountId, asked, person],
+  )
+  if (rows.length !== asked.length) throw new HttpError(404, 'not_found', 'Nothing is here.')
+  return { outside: rows.some(row => row.outside), usedWeb: rows.some(row => row.used_web) }
+}
+
+export async function holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>> {
+  const asked = new Set(sessionIds)
+  if (!asked.size) return asked
+  const { rows } = await q.query<{ id: string }>(
+    `select r.session_id as id from runs_runs r where r.account_id = $1 and r.session_id = any($2) group by r.session_id having bool_and(${CLEAN} is true)`,
+    [accountId, [...asked]],
+  )
+  for (const { id } of rows) asked.delete(id)
+  return asked
+}
