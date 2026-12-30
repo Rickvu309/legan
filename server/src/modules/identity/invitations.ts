@@ -1,6 +1,9 @@
-import { HttpError, newId, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
+import { DatabaseTimeout, HttpError, newId, retryLocks, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import { tryEraseLock } from './eraseLock.ts'
 import { membershipWork, type Effects, type Reader } from './memberships.ts'
+
+const ACCEPT_MS = 5000
+const busy = () => new HttpError(503, 'membership_busy', 'The membership is changing. Try joining again.')
 
 const DAY = 86_400_000
 type Role = 'Admin' | 'Member'
@@ -13,6 +16,19 @@ const manager = (role: Person['role'] | undefined) => role === 'Admin' || role =
 export function invitationService({ db, clock, every, shutdown, log, config }: Pick<Platform, 'db' | 'clock' | 'every' | 'shutdown' | 'log' | 'config'>, normalize: (address: string) => string | undefined, personName: (value: unknown, address?: string) => string | null) {
   const enabled = () => config.invitesOpenFor === 'all' || config.invitesOpenFor.size > 0
   const openFor = (workspace: AccountId) => config.invitesOpenFor === 'all' || config.invitesOpenFor.has(workspace)
+
+  async function accepting<T>(work: (tx: Tx) => Promise<T>) {
+    const endsAt = performance.now() + ACCEPT_MS
+    return retryLocks(3, async () => {
+      if (performance.now() >= endsAt) throw busy()
+      try {
+        return await db.tx(work, { endsAt, work: 'accept invitation' })
+      } catch (error) {
+        if (error instanceof DatabaseTimeout && error.kind !== 'connection') throw busy()
+        throw error
+      }
+    }, busy)
+  }
 
   async function revoke(tx: Tx, { workspace, person }: Reader) {
     await tx.query(
@@ -164,7 +180,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
       return request
     }
 
-    const respond = (person: AccountId, id: string, accept: boolean, value?: unknown) => db.tx(async tx => {
+    const respond = (person: AccountId, id: string, accept: boolean, value?: unknown) => (accept ? accepting : db.tx)(async tx => {
       const [workspace] = (await tx.query<{ id: AccountId; slug: string; name: string }>(
         `select w.account_id as id, w.slug, w.name from identity_invitations i
          join identity_accounts a on a.email = i.email join identity_workspaces w on w.account_id = i.account_id

@@ -44,12 +44,13 @@ async function setup(t: TestContext, connect = true, alone = false, profile?: { 
   const read = t.mock.method(service, 'requireReader', async (c: Parameters<IdentityHandle['requireReader']>[0]) => ({
     workspace: c.req.header('x-legan-workspace') === other.accountId ? other.accountId : workspace, person: await service.requireAccount(c),
   }))
+  const wake = t.mock.fn(async () => {})
   if (connect) service.invitations({
     async lockWorkspace(tx, id) { await tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [id]) },
     membershipWrite(by) { return by.role === 'Owner' || by.role === 'Admin' ? { kind: 'allowed' } : { kind: 'refused', as: 'forbidden' } },
     async joined() {},
     async leaving() {},
-    async wake() {},
+    wake,
   }, async (_tx, who) => profile?.name ?? (who.person === workspace ? 'Taylor' : 'Morgan'), async () => {})
   const send = (to = address, who = owner, role = 'Member', where = workspace) => call(who, 'POST', path, { address: to, role }, where)
   const withdraw = (id: string, who = owner) => call(who, 'DELETE', path + '/' + id, undefined, workspace)
@@ -57,7 +58,7 @@ async function setup(t: TestContext, connect = true, alone = false, profile?: { 
   const answer = (id: string, accept: boolean, who = person, name: unknown = 'Alex') => call(who, 'POST', inbox + '/' + id, { accept, name })
   const list = async () => (await (await received()).json() as { invitations: { id: string }[] }).invitations
   const role = async () => (await db.tx(tx => service.membershipIn(tx, { workspace, person: person.accountId })))?.role
-  return { app, config, members, call, send, withdraw, received, answer, list, role, read, person, other, member, owner, admin, clock, db, mail }
+  return { app, config, wake, members, call, send, withdraw, received, answer, list, role, read, person, other, member, owner, admin, clock, db, mail }
 }
 
 test('invitation addresses stay closed until membership changes and names are connected', async t => {
@@ -333,3 +334,41 @@ for (const [local, name, shown] of invitationNames) {
     assert.equal((await answer(inboxBody.invitations[0]!.id, true, other, name)).status, 200)
   })
 }
+
+test('a busy membership leaves the invitation open for a fresh acceptance', async t => {
+  const { db, owner, send, answer, list, role, members } = await setup(t)
+  await send()
+  const id = (await list())[0]!.id
+  const before = await members.revisions()
+  await db.tx(async tx => {
+    await tx.query('select 1 from identity_members where account_id = $1 for update', [owner.accountId])
+    const response = await answer(id, true)
+    assert.equal(response.status, 503)
+    assert.equal((await response.json() as { error: { code: string } }).error.code, 'membership_busy')
+  })
+  assert.deepEqual(await members.revisions(), before)
+  assert.equal(await role(), undefined)
+  assert.equal((await list())[0]?.id, id)
+  assert.equal((await answer(id, true)).status, 200)
+  assert.equal(await role(), 'Member')
+})
+
+const conflict = async () => { throw Object.assign(new Error('conflict'), { code: '40P01' }) }
+
+test('acceptance retries the whole transaction at most three times on a lock conflict', async t => {
+  const { send, answer, list, role, members, wake } = await setup(t)
+  await send()
+  const id = (await list())[0]!.id
+  const before = await members.revisions()
+  wake.mock.mockImplementation(conflict)
+  assert.equal((await answer(id, true)).status, 503)
+  assert.equal(wake.mock.callCount(), 3)
+  assert.deepEqual(await members.revisions(), before)
+  assert.equal(await role(), undefined)
+  assert.equal((await list())[0]?.id, id)
+  wake.mock.restore()
+  wake.mock.mockImplementationOnce(conflict)
+  assert.equal((await answer(id, true)).status, 200)
+  assert.equal(wake.mock.callCount(), 5)
+  assert.equal(await role(), 'Member')
+})

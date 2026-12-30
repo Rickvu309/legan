@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import pg from 'pg'
 import type { Secret } from './config.ts'
 import type { Log } from './log.ts'
@@ -12,6 +13,19 @@ export type Tx = Queryable & { afterCommit(fn: () => void): void }
 export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
 
 const AGAIN_MS = 30_000
+const LOCKS_AGAIN_MS = 200
+
+export async function retryLocks<T>(attempts: number, work: () => Promise<T>, exhausted: () => Error): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await work()
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && (error.code === '40P01' || error.code === 'RUN_LOCKS_CHANGED'))) throw error
+      if (attempt === attempts) throw exhausted()
+      if (error.code === 'RUN_LOCKS_CHANGED') await sleep(LOCKS_AGAIN_MS)
+    }
+  }
+}
 
 export class DatabaseTimeout extends Error {
   readonly kind: 'query' | 'lock' | 'connection'
