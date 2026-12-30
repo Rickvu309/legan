@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { listed } from '../../platform/agents/agentList.ts'
-import { HttpError, type Db } from '../../platform/index.ts'
+import { HttpError, type AccountId, type Db, type Queryable, type RunId } from '../../platform/index.ts'
 import type { JobTokens, TokenCounts, TokenWeek } from '../../../../shared/index.ts'
 import type { Reader } from '../workspace/index.ts'
 import { AGENT_ACTIONS } from './work.ts'
@@ -96,6 +96,18 @@ export function ownTokens(reported: Reported, { agent, resumed, before }: { agen
 
 export const shownTokens = (stored: StoredTokens | null): JobTokens[] | null =>
   stored?.own ? Object.entries(stored.own).map(([model, one]) => ({ model, ...one })) : null
+
+export async function usedBy(q: Queryable, accountId: AccountId, runIds: readonly RunId[]): Promise<{ all: number; cached: number; notCounted: number }> {
+  const { rows: [sum] } = await q.query<{ all: number; cached: number; notCounted: number }>(
+    `select coalesce(sum(t.fresh + t.cached + t.written + t.output), 0) as all, coalesce(sum(t.cached), 0) as cached, (count(*) filter (where t.cached is null))::int as "notCounted"
+     from runs_runs r left join lateral (
+       select sum((o.counts->>'fresh')::float8) as fresh, sum((o.counts->>'cached')::float8) as cached, sum((o.counts->>'written')::float8) as written, sum((o.counts->>'output')::float8) as output
+       from jsonb_each(case when jsonb_typeof(r.tokens->'own') = 'object' then r.tokens->'own' end) as o(model, counts)) t on true
+     where r.account_id = $1 and r.id = any($2) and r.ended_at is not null and r.claimed_by is not null and (r.agent_session_id is not null or r.tokens is not null)`,
+    [accountId, runIds],
+  )
+  return sum ?? { all: 0, cached: 0, notCounted: 0 }
+}
 
 const ZONE = /^[A-Za-z][\w+/-]{0,63}$/
 
