@@ -134,7 +134,9 @@ export function tabled(lines: readonly Line[], before: Columns): { texts: string
       continue
     }
     const started: Table = { columns: known ?? columnsOf(row.groups), rows: [], top: row.y, bottom: row.y, fits: known ? 1 : 0 }
-    accept(started, index, row, placeOf(row, started.columns).places ?? [])
+    const { places } = placeOf(row, started.columns)
+    if (!places) continue
+    accept(started, index, row, places)
     table = started
   }
   close()
