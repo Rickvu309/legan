@@ -148,6 +148,25 @@ test('a call whose run is stopped while its text is still arriving reaches no mo
   assert.equal(beta.used.length, 1)
 })
 
+test('a key for a run that does not exist or has ended is refused while the call is still arriving, without reading it', async () => {
+  const { s, accountId, run, spec, alpha } = await two()
+  const { token } = joined(spec.tools)
+  const [, mark] = inside(token)
+  await s.runs.stop(accountId, run.id)
+  for (const each of [token, key(['run_00000000000000000000000000', mark, [['/api/alpha/tools', alpha.token]]])]) {
+    let pieces = 0
+    const endless = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        await setImmediate()
+        if (++pieces > 200) return controller.error(new Error('the whole call was read'))
+        controller.enqueue(new Uint8Array(1_000))
+      },
+    })
+    assert.deepEqual(await codeOf(await post(s, each, endless)), [401, 'tools_closed'])
+    assert.ok(pieces < 10, `${pieces} pieces were read`)
+  }
+})
+
 test('a call in pieces meets the limit of its module, and a compressed answer arrives whole', async () => {
   const { s, spec, alpha } = await two()
   const { token } = joined(spec.tools)

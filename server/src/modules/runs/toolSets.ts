@@ -83,6 +83,7 @@ export function createToolSets(db: Pick<Db, 'query'>) {
 
   async function answer(c: Context<Env>): Promise<Response> {
     const { run, mark, sets } = opened(c)
+    await requireRunning(run, mark)
     const body = new Uint8Array(await c.req.arrayBuffer())
     await requireRunning(run, mark)
     if (c.req.method !== 'POST') return c.body(null, 405)
