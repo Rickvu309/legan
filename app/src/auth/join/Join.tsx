@@ -86,8 +86,10 @@ export function Join({ inbox, answer, leave, onCreate, onExpired, email, onChang
         <Input size={size} pill={!!onCreate} ref={input} name="name" autoComplete="name" aria-label="Your name" placeholder="Your name"
           readOnly={!!busy} value={name} onChange={event => { setName(event.target.value); setError('') }} />
       </Field>
-      <Button kind="primary" size={size} type="submit" disabled={!!busy} loading={busy === 'join'}>{busy === 'join' ? 'Joining…' : 'Join'}</Button>
-      <Button size={size} disabled={!!busy} loading={busy === 'decline'} onClick={() => void respond(false)}>{busy === 'decline' ? 'Declining…' : 'Decline'}</Button>
+      <Button kind="primary" size={size} type="submit" disabled={!!busy} loading={busy === 'join'}
+        onClick={event => { if (event.detail > 1) event.preventDefault() }}>{busy === 'join' ? 'Joining…' : 'Join'}</Button>
+      <Button size={size} disabled={!!busy} loading={busy === 'decline'}
+        onClick={event => { if (event.detail <= 1) void respond(false) }}>{busy === 'decline' ? 'Declining…' : 'Decline'}</Button>
       {items.length > 1 && <Button kind="ghost" disabled={!!busy} onClick={() => choose()}>All invitations</Button>}
     </Stack> : items.map(item => <Button key={item.id} className="join-choice" onClick={() => choose(item)}>
       <Stack as="span" gap={1}><bdi>{item.workspace}</bdi><Text tone="muted">{description(item)}</Text></Stack>
