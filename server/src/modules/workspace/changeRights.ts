@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { PersonRole } from '../../../../shared/index.ts'
-import { nfc } from '../../platform/index.ts'
+import { nfc } from '../../platform/whole.ts'
 import type { Reader } from './index.ts'
 import { personIn, placesOf, projectPlace, soleOwner } from './reading.ts'
 import { isSharingWord } from './sharingWords.ts'
