@@ -1,7 +1,7 @@
 import type { Platform, Tx } from '../../../platform/index.ts'
 
 export const UNOWNED_MAIL_BYTES = 200 * 1024 * 1024
-const REFRESH_MS = 60_000
+const REFRESH_MS = 10 * 60_000
 
 type Room = { left: number; refreshAt: number }
 const rooms = new WeakMap<Platform['db'], Room>()
