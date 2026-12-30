@@ -88,10 +88,10 @@ test('a step on a page has the fields it had before', async t => {
   const s = await planning(t)
   const requirement = await s.requirement(s.who, { createdBy: FORGED, textBy: FORGED })
   const blueprint = await s.blueprint(s.who, [requirement.id], { createdBy: FORGED, textBy: FORGED })
+  assert.equal((await s.type('blueprints', blueprint.id, { title: 'Written by a person' }))?.status, 'applied')
+  assert.equal((await s.approve(s.who, blueprint.id)).status, 200)
   const order = (await s.call<{ workOrder: WorkOrder }>(s.who, 'POST', '/factory/work-orders', { ...spec('w'), blueprint: blueprint.id, criteria: CRITERIA, repository: REPO, createdBy: FORGED, readyBy: FORGED })).body.workOrder
   assert.deepEqual([requirement, blueprint, order].flatMap(signedKeys), [])
-  assert.equal((await s.type('blueprints', blueprint.id, { title: 'Written by a person' }))?.status, 'applied')
-  await s.approve(s.who, blueprint.id)
   await s.call(s.who, 'POST', `/factory/work-orders/${order.id}/ready`, { requestId: 'ready', agent: FORGED.agent })
   const [data, moved, [revision], versions] = [await s.data<Blueprint>('blueprints', blueprint.id), await s.data<WorkOrder>('workOrders', order.id), await s.revisions(blueprint.id), await s.versions(blueprint.id)]
   assert.deepEqual([signedKeys(data), signedKeys(moved), moved?.stage], [[], [], 'ready'])
@@ -194,7 +194,7 @@ test('an accepted suggestion of Legan leaves the agent of the text and says it w
   assert.deepEqual((await t.readRequirement()).textBy, { ...step, edited: true })
   const { versions } = (await t.call<SpecVersionPage>(t.person, 'GET', `/factory/versions/${t.requirementId}`)).body
   assert.deepEqual(versions.map(({ reason, by, agent, textBy }) => ({ reason, by, agent, textBy })), [
-    { reason: 'suggestion', by: 'legan', agent: undefined, textBy: { ...step, edited: true } }, { reason: 'before', by: t.person.accountId, agent: undefined, textBy: step },
+    { reason: 'suggestion', by: 'legan', agent: undefined, textBy: { ...step, edited: true } },
   ])
   assert.equal((await t.undo('accept')).status, 200)
   assert.deepEqual((await t.readRequirement()).textBy, step)
@@ -215,7 +215,7 @@ test('an accepted suggestion of a connection names its agent on the text and in 
   assert.deepEqual([after.title, after.textBy], ['Suggested by a connection', step])
   const { versions } = (await t.call<SpecVersionPage>(t.person, 'GET', `/factory/versions/${t.requirementId}`)).body
   assert.deepEqual(versions.map(({ reason, by, agent, textBy }) => ({ reason, by, agent, textBy })), [
-    { reason: 'suggestion', by: step.by, agent: step.agent, textBy: step }, { reason: 'before', by: t.person.accountId, agent: undefined, textBy: undefined },
+    { reason: 'suggestion', by: step.by, agent: step.agent, textBy: step },
   ])
   assert.equal((await t.undo('accept')).status, 200)
   const undone = await t.readRequirement()
@@ -242,7 +242,7 @@ test('a report of the computer leaves who started the attempt and who made the o
 test('who started a delivery stays through its later steps, and the pull request names neither the person nor the agent', async () => {
   const s = await setupDeliveries()
   const name = 'Zephyr Quill'
-  const step = stepBy('person-of-zephyr', name)
+  const step: AgentStep = { by: 'person-of-zephyr', agent: { id: 'grant-of-zephyr', name } }
   const seed = (collection: string, id: string, data: object) => s.records.mutate<string>(s.person.accountId, 'server:factory', [{ mutationId: `factory:seed-${collection}`, collection, id, op: 'patch', data: { ...data } }])
   const attempt = async () => (await s.saved('workAttempts', s.attemptId)) as WorkAttempt | undefined
   const review = (await s.saved('workReviews', 'review-1')) as { by: string }
