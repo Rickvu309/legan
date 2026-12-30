@@ -5,6 +5,7 @@ import { startModules, type AccountId, type RunId } from '../../platform/index.t
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import type { StartInput } from './index.ts'
 import { createSearch } from './search.ts'
+import { rootOf } from './words.ts'
 import { bench, SHARED } from './testing/router.ts'
 import { MODULES, newAccount, setup } from './testing/setup.ts'
 
@@ -78,6 +79,22 @@ test('when no text has every word, the chats with the most and the rarest of the
   }
   assert.deepEqual(await s.chats('decided about prices'), ['ses-exact', 'ses-parts', 'ses-else', 'ses-other'])
   assert.deepEqual(await s.chats('what did we decide about prices'), ['ses-exact', 'ses-parts', 'ses-else', 'ses-other'])
+})
+
+test('forms of one English word are one word, and Vietnamese syllables stay as they are', async () => {
+  for (const forms of ['price prices priced pricing', 'decide decides decided deciding', 'book books booked booking', 'stop stopped stopping', 'use uses used using', 'make makes making', 'note notes noted', 'reply replies replied', 'box boxes', 'size sizes']) {
+    assert.equal(new Set(forms.split(' ').map(rootOf)).size, 1, forms)
+  }
+  for (const word of 'thue nghe khoe hang thanh nhung chung trong quyet dinh gia ban the xe not status need thing speed string'.split(' ')) assert.equal(rootOf(word), word)
+  const s = await desk()
+  for (const [id, message, answer] of [
+    ['ses-price', 'Compare the offers', 'You decided to keep the price at 40 euro.'], ['ses-venue', 'A place for the party', 'You booked the brewery, the cheapest of three venues.'],
+    ['ses-other', 'What did we do about lunch?', 'We ate soup.'], ['ses-gia', 'So sánh giúp mình', 'Bạn đã quyết định giữ giá bán.'],
+  ] as const) {
+    await s.ask(id, message)
+    await s.end({ type: 'done', text: answer })
+  }
+  for (const [text, chat] of [['what did we decide about prices', 'ses-price'], ['booking a venue', 'ses-venue'], ['quyet dinh ve gia ban', 'ses-gia']] as const) assert.ok((await s.chats(text)).slice(0, 2).includes(chat), text)
 })
 
 test('a question is found by its own words and by the text above it', async () => {
@@ -223,6 +240,52 @@ test('a chat that is deleted while its texts are being filled in stays out of th
   assert.deepEqual(await s.rows(), [])
 })
 
+test('long texts are filled in over several steps', async () => {
+  const s = await desk(new Set())
+  for (let n = 1; n <= 5; n++) {
+    await s.ask('ses-1', `Part ${n}`)
+    await s.end({ type: 'done', text: `number${n} ${'lorem '.repeat(15_000)}` })
+  }
+  s.runs.search.openFor('all')
+  const filled = async () => (await s.rows()).filter(row => row.kind === 'answer').length
+  await s.fill()
+  assert.equal(await filled(), 2)
+  await s.fill()
+  await s.fill()
+  assert.equal(await filled(), 5)
+})
+
+test('chats that always fail are tried again after growing pauses and do not stop the others', async () => {
+  const s = await desk(new Set())
+  await s.ask('ses-good', 'Prices')
+  for (let n = 0; n < 20; n++) await s.ask(`ses-bad-${n}`, 'Prices')
+  let tries = 0
+  const search = createSearch(s.platform, { mutate: s.records.mutate, list: async (account, collection, options) => {
+    if (!options?.ids?.some(id => id.startsWith('ses-bad'))) return s.records.list(account, collection, options)
+    tries += 1
+    throw new Error('It cannot be read.')
+  } })
+  search.openFor('all')
+  await search.fill()
+  await search.fill()
+  assert.deepEqual([tries, (await s.rows()).map(row => row.session_id)], [20, ['ses-good', 'ses-good']])
+  for (const [seconds, expected] of [[59, 20], [1, 40], [60, 40], [60, 60], [239, 60], [1, 80]] as const) {
+    s.platform.clock.advance(seconds * 1000)
+    await search.fill()
+    assert.equal(tries, expected)
+  }
+})
+
+test('the words of a chat that was deleted without the search are removed once after a start', async () => {
+  const s = await desk()
+  await s.ask('ses-1', 'Prices')
+  await s.platform.db.query("insert into runs_search select account_id, person_id, 'ses-gone', run_id, kind, at, size, words from runs_search")
+  const search = createSearch(s.platform, s.records)
+  search.openFor('all')
+  await search.fill()
+  assert.deepEqual((await s.rows()).map(row => row.session_id), ['ses-1', 'ses-1'])
+})
+
 test('while the search is off nothing is written, and turning it on fills in what is missing, newest first and in parts', async () => {
   const s = await desk(new Set())
   for (let n = 1; n <= 23; n++) {
@@ -272,6 +335,8 @@ test('the longest message with every word different is stored and found', async 
   const words = Array.from({ length: 33_000 }, (_, i) => String.fromCodePoint(0x4e00 + Math.floor(i / 200), 0x4e00 + (i % 200)))
   await s.ask('ses-1', words.join(' '))
   assert.deepEqual([await s.chats(words[0]!), await s.chats(words.at(-1)!)], [['ses-1'], ['ses-1']])
+})
+  assert.deepEqual(await s.chats(korean.at(-1)!), ['ses-1'])
 })
 
 test('erasing a workspace or a person takes their rows out of the search', async t => {

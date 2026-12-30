@@ -6,8 +6,6 @@ const wholeText = (text: string) => text.toWellFormed().replaceAll('\0', '')
 
 export const nfc = (text: string): string => text.replace(/\p{M}(?<=\p{M}{31})/gu, '').normalize('NFC')
 
-export const folded = (text: string): string => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replaceAll('đ', 'd')
-
 const isPlain = (value: unknown): value is Data => isData(value) && [Object.prototype, null].includes(Object.getPrototypeOf(value))
 
 const signs = new Intl.Segmenter('und', { granularity: 'grapheme' })

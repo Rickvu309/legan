@@ -5,6 +5,7 @@ create table runs_search (
   run_id text not null,
   kind text not null check (kind in ('title', 'message', 'answer')),
   at timestamptz not null,
+  size integer not null,
   words tsvector not null,
   primary key (account_id, session_id, run_id, kind)
 ) with (toast_tuple_target = 128);
