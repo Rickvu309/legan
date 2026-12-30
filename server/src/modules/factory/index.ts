@@ -4,11 +4,12 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
-import { workspace } from '../workspace/index.ts'
+import { workspace, type Policy } from '../workspace/index.ts'
 import { createActions, type FactoryHandle } from './actions/index.ts'
 import type { Actor } from './actor.ts'
 import { createAgentLane } from './agent.ts'
 import { createAgentTests } from './agentTests.ts'
+import { editedSince } from './agentSteps.ts'
 import { createAttemptReader, createAttempts, createStarts } from './attempts.ts'
 import { createBlueprints } from './blueprints.ts'
 import type { Factory, Lane } from './context.ts'
@@ -38,6 +39,8 @@ const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals
 const KEYED = ['testCases', 'feedback', 'feedbackThemes'] as const
 const EDITED = ['factoryPhases', 'factoryComments'] as const
 
+const editedText: NonNullable<Policy['derived']> = (next, before) => editedSince(before, next)
+
 export const factory: Module<FactoryHandle> = {
   name: 'factory',
   migrations: new URL('./migrations/', import.meta.url),
@@ -45,14 +48,14 @@ export const factory: Module<FactoryHandle> = {
     const records = use(workspace)
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)
-    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
-    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
+    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), derived: editedText, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'createdBy', 'textBy'] })
+    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), derived: editedText, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read', 'createdBy', 'textBy'] })
     records.policy('workOrders', {
       owner: 'factory', reads: 'sources',
       serverCreated: true,
       openWhile: factoryOn,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
-      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
+      serverOwnedFields: [...FROZEN, 'createdBy', 'ready', 'readyBy', 'canceledAt', 'canceledBy', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     for (const collection of EDITED) records.policy(collection, { owner: 'factory', reads: 'sources', openWhile: factoryOn })

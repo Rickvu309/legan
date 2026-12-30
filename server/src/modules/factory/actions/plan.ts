@@ -1,6 +1,7 @@
 import type { z } from 'zod'
-import type { Blueprint, Requirement, WorkOrder } from '../../../../../shared/index.ts'
+import type { AgentStep, Blueprint, Requirement, WorkOrder } from '../../../../../shared/index.ts'
 import type { Actor } from '../actor.ts'
+import { stepOf } from '../agentSteps.ts'
 import { approvalInput, approveBlueprintIn, blueprintInput, createBlueprintIn } from '../blueprints.ts'
 import type { Factory } from '../context.ts'
 import { createRequirementIn, requirementInput } from '../requirements.ts'
@@ -16,24 +17,27 @@ export type PlanActions = {
   moveWorkOrder(actor: Actor, id: string, move: OrderMove, input: z.input<typeof moveInput>): Promise<WorkOrder>
 }
 
+const createdBy = (step: AgentStep | undefined) => (step ? { createdBy: step } : {})
+const writtenBy = (step: AgentStep | undefined) => (step ? { createdBy: step, textBy: step } : {})
+
 export function createPlanActions(factory: Factory): PlanActions {
   const { records, store } = factory
   return {
     async createRequirement(actor, input) {
       const { requestId, ...fields } = requirementInput.parse(input)
-      return store.once(actor, `requirement:${records.replayKey(actor, requestId)}`, tx => createRequirementIn(factory, tx, actor.workspace, fields))
+      return store.once(actor, `requirement:${records.replayKey(actor, requestId)}`, tx => createRequirementIn(factory, tx, actor.workspace, fields, writtenBy(stepOf(records, actor))))
     },
     async createBlueprint(actor, input) {
       const { requestId, ...fields } = blueprintInput.parse(input)
-      return store.once(actor, `blueprint:${records.replayKey(actor, requestId)}`, tx => createBlueprintIn(factory, tx, actor.workspace, fields))
+      return store.once(actor, `blueprint:${records.replayKey(actor, requestId)}`, tx => createBlueprintIn(factory, tx, actor.workspace, fields, writtenBy(stepOf(records, actor))))
     },
     async approveBlueprint(actor, id, input) {
       const { requestId, marks } = approvalInput.parse(input)
-      return store.once(actor, `approve:${id}:${records.replayKey(actor, requestId)}`, tx => approveBlueprintIn(factory, tx, actor.workspace, actor.person, id, marks))
+      return store.once(actor, `approve:${id}:${records.replayKey(actor, requestId)}`, tx => approveBlueprintIn(factory, tx, actor, id, marks))
     },
     async createWorkOrder(actor, input) {
       const { requestId, ...fields } = workOrderInput.parse(input)
-      return store.once(actor, `work-order:${records.replayKey(actor, requestId)}`, tx => createWorkOrderIn(factory, tx, actor.workspace, fields))
+      return store.once(actor, `work-order:${records.replayKey(actor, requestId)}`, tx => createWorkOrderIn(factory, tx, actor.workspace, fields, createdBy(stepOf(records, actor))))
     },
     async linkWorkOrder(actor, id, input) {
       const { requestId, ...links } = linksInput.parse(input)
@@ -45,7 +49,7 @@ export function createPlanActions(factory: Factory): PlanActions {
     },
     async moveWorkOrder(actor, id, move, input) {
       const { requestId } = moveInput.parse(input)
-      const order = await store.once(actor, `${move}:${id}:${records.replayKey(actor, requestId)}`, tx => moveOrder(factory, tx, actor.workspace, id, move))
+      const order = await store.once(actor, `${move}:${id}:${records.replayKey(actor, requestId)}`, tx => moveOrder(factory, tx, actor, id, move))
       if (move === 'cancel') await stopWork(factory, actor.workspace, order)
       return order
     },

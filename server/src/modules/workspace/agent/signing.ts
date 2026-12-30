@@ -13,7 +13,7 @@ const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800\s]+/gu
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 const itemsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
 
-const signatureOf = ({ id, name }: Agent): Agent => ({ id, name: cut(name.normalize('NFC').replace(UNSEEN, ' ').trim(), NAME_CHARS) || 'Agent' })
+export const signatureOf = ({ id, name }: Agent): Agent => ({ id, name: cut(name.normalize('NFC').replace(UNSEEN, ' ').trim(), NAME_CHARS) || 'Agent' })
 
 const earlierOf = (item: Data, before: readonly unknown[]): Data | null =>
   before.filter(isData).find(one => (item['id'] === undefined ? isDeepStrictEqual(one, item) : one['id'] === item['id'])) ?? null
