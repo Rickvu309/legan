@@ -130,7 +130,6 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         const back = { redirectUri: ask.redirect_uri, state: ask.state }
         if (!choice) return { ...back, code: null }
         for (const account of new Set([workspace, person])) if ((await identity.workspaceToStore(tx, account)) === 'erased') return null
-        if (!(await identity.membershipIn(tx, { workspace, person }, { forUpload: true }))) return null
         const [grant, code] = [newId('grant', now.getTime()), newSecret()]
         await tx.query(
           `insert into grants_grants (id, account_id, person_id, client_id, agent, resource, level, projects, repositories, created_at)
