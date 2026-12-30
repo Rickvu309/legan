@@ -38,7 +38,7 @@ test('one action is one message, and what goes along with it is not counted', ()
   assert.equal(said(no(LABEL), no({ op: 'patch', collection: 'issues', id: 'A-1', data: { labels: ['tax'] } })), '<n> changes weren’t saved.')
 })
 
-test('a refused audit line is told to nobody, and what was refused with it still says its own sentence', () => {
+test('a refused audit log line shows no message of its own, and a change refused with it still shows its message', () => {
   const line = no(put('auditLog', 'au1', { event: 'Changed status' }), { message: 'Nobody writes here.' })
   assert.deepEqual(refusedTogether([line]), [])
   const [only, ...others] = refusedTogether([line, no(LABEL, { message: 'A label with this name already exists.' })])

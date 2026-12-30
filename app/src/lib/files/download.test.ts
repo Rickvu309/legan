@@ -27,7 +27,7 @@ test('beside others a file is asked for once, and what came is saved', async t =
   assert.deepEqual(did.slice(2), ['let go of blob:here'])
 })
 
-test('beside others a file the server has not is said, and nothing is saved', async t => {
+test('beside others a message says that the server doesn’t have the file, and nothing is saved', async t => {
   assert.deepEqual(await pressed(t, true, refused(404)), ['asked for file_1', 'said missing'])
 })
 
