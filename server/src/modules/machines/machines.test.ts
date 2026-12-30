@@ -138,6 +138,8 @@ test('ten wrong codes from one address lock that address out for ten minutes', a
   const locked = await from('203.0.113.7', code)
   assert.equal(locked.status, 429)
   assert.equal(await errorCode(locked), 'too_many_tries')
+  for (let i = 0; i < 10; i++) assert.equal((await from('2001:db8::1', 'WRONGCD' + i)).status, 400)
+  assert.equal((await from('2001:db8::2', code)).status, 429)
   assert.equal((await from('198.51.100.2', code)).status, 200)
   platform.clock.advance(10 * 60_000)
   const fresh = await handle.createPairingCode(account)

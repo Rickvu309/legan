@@ -7,6 +7,7 @@ import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
 import { createHandover, onward, startCountAgain } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
+import { clientAddress, codeWait, mailVolume } from './codeLimits.ts'
 import { browserName } from './browser.ts'
 import { asToken, newToken, PAGE_FORGET_EVERY_MS, PAGE_REPEATS_MS, sessionKey, sha256 } from './secrets.ts'
 import { clearSession, dropSessionCookie, endExpiredFamilies, endLinkedSessions, endMarkedFamilies, endUncounted, extendFamily, isFamilyOfAnother, lockSessions, openSession, readSessionToken, setSessionCookie } from './session.ts'
@@ -26,6 +27,7 @@ type Reader = { workspace: AccountId; person: AccountId }
 type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean }
 
 export type IdentityHandle = {
+  clientAddress(c: Context<Env>): string
   requireAccount(c: Context<Env>): Promise<AccountId>
   openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
@@ -51,14 +53,6 @@ const MAX_CODE_TRIES = 5
 const MAX_NEXT = 2_000
 const PAGE_ACCOUNT_HEADER = 'x-legan-account'
 const PAGE_ACCOUNT_QUERY = 'account'
-const EMAIL_LIMITS = [
-  { window: MINUTE, max: 1 },
-  { window: HOUR, max: 5 },
-]
-const CLIENT_LIMITS = [
-  { window: MINUTE, max: 10 },
-  { window: HOUR, max: 50 },
-]
 
 const email = z
   .string()
@@ -109,16 +103,6 @@ const tooManyTries = () => new HttpError(400, 'auth_too_many_tries', 'Too many w
 const unauthenticated = () => new HttpError(401, 'unauthenticated', 'Sign in to continue.')
 
 type SignInRow = { id: string; email: string; session_seed: Buffer | null; code_hash: Buffer; tries: number; expires_at: Date; closed_at: Date | null; app: string | null; next: string | null }
-
-function retryAfter(times: Date[], limits: typeof EMAIL_LIMITS, now: number): number {
-  let wait = 0
-  for (const { window, max } of limits) {
-    const inside = times.filter(time => now - time.getTime() < window)
-    const blocking = inside[max - 1]
-    if (blocking) wait = Math.max(wait, blocking.getTime() + window - now)
-  }
-  return Math.ceil(wait / 1000)
-}
 
 const pageSession = (made: SignInMade, hash: Buffer) => sha256('legan page session:' + (made.mark ?? hash.toString('hex'))).toString('base64url')
 const sessionBody = (account: Account) => ({ account: { id: account.id, email: account.email }, workspace: account.workspace })
@@ -188,6 +172,7 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
 function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
   const rules = createSignInRule(platform)
+  const checkVolume = mailVolume(platform)
   type CachedSession = SignInMade & { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
   const sessionCache = new Map<string, CachedSession>()
 
@@ -235,32 +220,27 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const { email: address, app, next } = startBody.parse(await c.req.json())
     const goal = handover.goal(app, next)
     const now = clock.now()
-    const ip = c.req.header('x-legan-client-ip')?.trim()
+    const ip = clientAddress(c)
     const clientHash = ip ? sha256(`client:${ip}`) : null
 
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0')
     const token = newToken()
     const signInId = newId('signin', now.getTime())
 
-    const wait = await db.tx(async tx => {
+    const limited = await db.tx(async tx => {
       await lockEmail(tx, address)
       if (clientHash) await tx.query(`select pg_advisory_xact_lock(hashtextextended($1, 0))`, [`identity:client:${clientHash.toString('hex')}`])
-      const hourAgo = new Date(now.getTime() - HOUR)
-      const byEmail = await tx.query<{ created_at: Date }>(`select created_at from identity_sign_ins where email = $1 and created_at > $2 order by created_at desc`, [address, hourAgo])
-      let seconds = retryAfter(byEmail.rows.map(row => row.created_at), EMAIL_LIMITS, now.getTime())
-      if (clientHash) {
-        const byClient = await tx.query<{ created_at: Date }>(`select created_at from identity_sign_ins where client_hash = $1 and created_at > $2 order by created_at desc`, [clientHash, hourAgo])
-        seconds = Math.max(seconds, retryAfter(byClient.rows.map(row => row.created_at), CLIENT_LIMITS, now.getTime()))
-      }
-      if (seconds > 0) return seconds
+      const delay = await codeWait(tx, address, clientHash, now.getTime())
+      if (delay) return delay
       await tx.query(
         `insert into identity_sign_ins (id, email, client_hash, code_hash, token_hash, created_at, expires_at, closed_at, closed_reason, app, next) values ($1, $2, $3, $4, $5, $6, $7, $6, 'unsent', $8, $9)`,
         [signInId, address, clientHash, codeHash(signInId, code), sha256(token), now, new Date(now.getTime() + SIGN_IN_TTL), goal?.app ?? null, goal?.next ?? null],
       )
-      return 0
+      return null
     })
-    if (wait > 0) {
-      log.info('identity.sign_in_limited', { retryAfter: wait, byClient: Boolean(clientHash) })
+    if (limited) {
+      log.info('identity.sign_in_limited', limited)
+      const wait = limited.retryAfter
       const body: ErrorBody = { error: { code: 'auth_rate_limited', message: `Too many sign-in emails. Try again in ${wait} seconds.` } }
       return c.json(body, 429, { 'retry-after': String(wait) })
     }
@@ -277,6 +257,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       return open()
     })
     log.info('identity.sign_in_sent', { signInId })
+    await checkVolume().catch(() => log.warn('identity.sign_in_volume_unavailable'))
     await cleanUp(now).catch(error => log.error('identity.clean_up_failed', { error }))
     return c.body(null, 204)
   }
@@ -587,6 +568,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       },
       keeps: { identity_switches: 'the times at which sign-in moved to one address' },
     },
+    clientAddress,
     requireAccount,
     async requireReader(c) {
       const person = await requireAccount(c)
