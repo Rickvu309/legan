@@ -412,8 +412,10 @@ export const DialogActions: Story = {
     }
     await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
-    await userEvent.tab()
+    await userEvent.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await expect(options).toHaveFocus()
+    await userEvent.tab()
     await expect(reset).toHaveFocus()
     await userEvent.tab()
     await expect(undo[0]).toHaveFocus()
