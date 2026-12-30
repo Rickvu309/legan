@@ -43,13 +43,13 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
   let n = latest?.n ?? 0
   const at = platform.clock.now()
   const write = async (text: SpecText, mark: string, how: SpecVersion['reason'], from: SpecTextPlace | null, chat: string | null, replace = false): Promise<SpecVersion> => {
-    const { title, body, criteria } = text
+    const { title: heading, body, criteria } = text
     const { rows: [row] } = await tx.query<Row>(
       `insert into factory_versions (account_id, object_id, n, kind, title, body, criteria, mark, bytes, reason, by, session, restored_from, revision, opened_at, at)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15)
        ${replace ? 'on conflict (account_id, object_id, n) do update set title = excluded.title, body = excluded.body, criteria = excluded.criteria, mark = excluded.mark, bytes = excluded.bytes, at = excluded.at' : ''}
        returning ${SUMMARY}`,
-      [accountId, id, replace ? n : ++n, kind, title, JSON.stringify(body), JSON.stringify(criteria), mark,
+      [accountId, id, replace ? n : ++n, kind, heading, JSON.stringify(body), JSON.stringify(criteria), mark,
         Buffer.byteLength(JSON.stringify(text)), how, how === 'saved' ? accountId : by, chat, from, revision, at],
     )
     if (!row) throw new Error('A version was not written.')

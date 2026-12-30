@@ -528,9 +528,11 @@ test('undoing an accept brings back the text, the suggestions and the count, and
   assert.deepEqual(history.versions.map(({ n, reason }) => [n, reason]), [[3, 'undo'], [2, 'suggestion'], [1, 'saved']])
   assert.deepEqual(await versionText(t, 3), { title: original.title, body: original.body, criteria: original.criteria })
   await t.type({ title: 'Typed after' })
+  const typed = await page(t)
+  assert.deepEqual(typed.versions.slice(1), history.versions)
   assert.equal((await t.undo('all')).status, 200)
   assert.equal((await t.readRequirement()).title, 'Typed after')
-  assert.deepEqual(await page(t), history)
+  assert.deepEqual(await page(t), typed)
 })
 
 test('undoing a reject opens exactly what it rejected, and what was decided before stays decided', async () => {
@@ -560,8 +562,10 @@ test('undo is refused, and changes nothing, once the text or a record it made ch
   const kept = await page(t)
   assert.equal(kept.versions.length, 1)
   await t.type({ criteria: [] })
+  const typed = await page(t)
+  assert.deepEqual(typed.versions.slice(1), kept.versions)
   await refused('text')
-  assert.deepEqual(await page(t), kept)
+  assert.deepEqual(await page(t), typed)
   const make = async (title: string) => {
     const said = await t.use(spec, 'suggest_record', { kind: 'requirement', title, text: 'x', why: 'x' })
     const { body } = await t.decide('accept', [{ suggestion: /sug_\w+/.exec(said.text)?.[0] ?? '' }], title)
@@ -849,17 +853,18 @@ test('the tools for suggestions go only to an agent whose version is known, and 
   }
 })
 
-test('a stale or rejected suggestion leaves history empty', async () => {
+test('a stale or rejected suggestion leaves saved history as it was', async () => {
   const t = await setupAgent()
   const spec = await t.start()
   await t.suggest(spec, { title: 'An agent title' })
   const [suggestion] = await t.suggestions()
   assert.ok(suggestion)
   await t.type({ title: 'The latest title' })
+  const history = await page(t)
   const items = [{ suggestion: suggestion.id }]
   assert.deepEqual((await t.decide('accept', items)).body.results.map(item => item.outcome), ['stale'])
   assert.deepEqual((await t.decide('reject', items)).body.results.map(item => item.outcome), ['rejected'])
-  assert.deepEqual(await page(t), { versions: [], before: null })
+  assert.deepEqual(await page(t), history)
 })
 
 test('history keeps untitled text and paragraphs the current checks cannot read', async () => {

@@ -200,7 +200,7 @@ test('a restore waits for the workspace, then keeps an edit that arrived first',
   ])
   const { status, body } = answer as Awaited<ReturnType<typeof restore>>
   assert.deepEqual([status, body.error?.code, (await now()).title], [409, 'spec_changed', 'A newer edit'])
-  assert.deepEqual(await history(t, an, blueprint.id), { versions: [], before: null })
+  assert.deepEqual((await history(t, an, blueprint.id)).versions.map(({ title, reason }) => [title, reason]), [['A newer edit', 'saved']])
 })
 
 test('an unchanged restore keeps the date, an unknown source returns 404, and archived text stays put', async () => {

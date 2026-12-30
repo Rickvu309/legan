@@ -21,7 +21,7 @@ test('browser batches keep the first earlier text and group a person’s writing
   const send = async (...mutations: object[]) => {
     const result = await t.call<{ results: MutationResult[] }>(who, 'POST', '/sync/mutations', { mutations })
     assert.equal(result.status, 200)
-    return result.body.results.map(result => result.status)
+    return result.body.results.map(item => item.status)
   }
 
   const queries: string[] = []
