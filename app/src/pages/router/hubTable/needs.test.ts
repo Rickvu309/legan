@@ -65,3 +65,10 @@ test('an answer that comes late leads nowhere once the person has moved, also wh
   assert.equal(still(), false)
   assert.equal(moves.mark()(), true)
 })
+
+test('a turn off that didn’t work leaves two ways, and the setup says that it stands still', () => {
+  const ask: TopAsk = { state: 'online', turning: null, need: null, problem: 'Desktop didn’t answer.', failed: 'hub_off', text: null, stopped: true }
+  assert.deepEqual(topOf(ask), { text: 'Desktop didn’t answer. You asked to turn this hub off, so the setup doesn’t go on by itself.', alert: true, does: 'again', goOn: true })
+  assert.equal(topOf({ ...ask, problem: null, failed: null })?.does, null)
+  assert.equal(topOf({ ...ask, turning: 'hub_off' }), null)
+})

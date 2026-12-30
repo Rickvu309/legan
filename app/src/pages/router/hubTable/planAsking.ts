@@ -34,6 +34,11 @@ const inPlan = ({ computers }: HubPlan): string[] => computers.map(({ machine })
 
 export const addTo = (plan: HubPlan, machine: string): Promise<unknown> => hubCalls.plan(plan.hub.machine, [...inPlan(plan), machine])
 
+export async function startWith(hub: string, computers: readonly string[]): Promise<void> {
+  const plan = await hubCalls.plan(hub, computers)
+  if (plan?.hub.state === 'off') await hubCalls.planAgain(plan.id, hub)
+}
+
 export async function leaveOut(plan: HubPlan, machine: string): Promise<string | null> {
   try {
     await hubCalls.plan(plan.hub.machine, inPlan(plan).filter(id => id !== machine))

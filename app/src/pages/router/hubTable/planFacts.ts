@@ -148,6 +148,8 @@ export function othersLine({ computers }: HubPlan, known: readonly Known[]): str
   ].filter(Boolean).join(' ')
 }
 
+export const isStopped = (plan: HubPlan | null | undefined, on: boolean): boolean => on && plan?.hub.state === 'off'
+
 export function hubText(plan: HubPlan | undefined, name: string): { problem: string | null; text: string | null; goesOn: boolean } {
   if (plan?.hub.state === 'blocked') {
     const { title, says, act, by } = whyBlocked(plan.hub.reason, name)
