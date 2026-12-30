@@ -1,0 +1,268 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { connect, type AddressInfo } from 'node:net'
+import { test, type TestContext } from 'node:test'
+import { serve } from '@hono/node-server'
+import { modules } from './modules.ts'
+import { testSignIn } from './modules/identity/index.ts'
+import { takesUpTo, type Module } from './platform/index.ts'
+import { NO_MIGRATIONS, testApp, TEST_SITE_ORIGIN, type TestPlatformOptions } from './platform/testing/index.ts'
+import { AGENT_ROUTES, AGENTS_HOST as NAME, standInAgents, type Heard } from './testing/standInAgents.ts'
+
+const EDGE = 'edge-secret-0123456789-abcdefghijkl'
+const RUNNER = 'runner.legan.test'
+const ON = { mode: 'on', host: NAME } as const
+const OPEN = [...AGENT_ROUTES, 'HEAD /mcp']
+const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']
+const FORGED = { 'x-legan-client-ip': '203.0.113.9', 'x-legan-origin': TEST_SITE_ORIGIN, 'x-legan-edge': EDGE, 'x-legan-account': 'acct_1', 'x-forwarded-for': '203.0.113.9', 'x-forwarded-host': 'legan.test', 'x-forwarded-proto': 'https', forwarded: 'for=203.0.113.9', 'cf-connecting-ip': '203.0.113.9', 'true-client-ip': '203.0.113.9' }
+
+type Init = { host?: string; headers?: Record<string, string>; body?: string }
+
+async function setup(t: TestContext, options: TestPlatformOptions = {}, list?: readonly Module[]) {
+  const heard: Heard[] = []
+  const { app, platform } = await testApp(list ?? [standInAgents(heard)], { edgeSecret: EDGE, mcp: ON, ...options })
+  t.after(() => platform.close())
+  const ask = async (route: string, { host = NAME, headers = {}, body = '{}' }: Init = {}) => {
+    const [method = '', path = ''] = route.split(' ')
+    return app.request(path, { method, headers: { host, ...headers }, ...(['GET', 'HEAD'].includes(method) ? {} : { body }) })
+  }
+  return { app, platform, heard, ask }
+}
+
+async function nothing(res: Response, label: string, isHead = false) {
+  assert.deepEqual([res.status, await res.text(), res.headers.getSetCookie(), res.headers.get('location')], [404, isHead ? '' : '{"error":{"code":"not_found","message":"Nothing is here."}}', [], null], label)
+}
+
+const codeOf = async (res: Response) => ((await res.json()) as { error: { code: string } }).error.code
+
+test('at its own name only the addresses an outside agent needs are served, without the secret of the edge', async t => {
+  const { ask, heard } = await setup(t)
+  const paths = [...new Set(OPEN.map(route => route.split(' ')[1]))]
+  for (const path of paths) {
+    for (const method of METHODS) {
+      const route = `${method} ${path}`
+      const res = await ask(route)
+      if (OPEN.includes(route)) assert.equal(res.status, 200, route)
+      else await nothing(res, route, method === 'HEAD')
+    }
+  }
+  assert.deepEqual(heard.map(({ route }) => route).toSorted(), OPEN.toSorted())
+})
+
+test('everything else is 404 there, also what the server serves elsewhere, an odd spelling, or a route nobody listed', async t => {
+  const more = ['GET /oauth/authorize', 'POST /mcp/more', 'GET /api/mcp', 'GET /.well-known/openid-configuration']
+  const { app, platform, ask } = await setup(t, { edgeSecret: '' }, [...modules, standInAgents([], more)])
+  const { cookie } = await testSignIn(app, platform)
+  const odd = ['/', '/api', '/api/health', '/api/auth/session', '/api/sync/snapshot', '/api/runner/me', '/api/bot/tools', '/api/mcp', '/mcp/', '//mcp', '/mcp/more', '/MCP', '/Mcp', '/%6dcp', '/mcp%2F', '/mcp%00', '/mcp;x=1', '/mcp.json', '/mcp/../api/health', '/mcp/%2e%2e/api/health', '/oauth', '/oauth/', '/oauth/authorize', '/oauth/token/', '/oauth//token', '/oauth/%74oken', '/oauth%2Ftoken', '/oauth/Token', '/.well-known/', '/.well-known/openid-configuration', '/.well-known/oauth-protected-resource/', '/.well-known/oauth-protected-resource/oauth', '/.well-known/oauth-authorization-server/mcp']
+  for (const path of odd) {
+    for (const method of METHODS) {
+      for (const headers of [{}, { 'x-legan-edge': EDGE }, { cookie, origin: TEST_SITE_ORIGIN }] as Array<Record<string, string>>) await nothing(await ask(`${method} http://${NAME}${path}`, { headers }), `${method} ${path}`, method === 'HEAD')
+    }
+  }
+})
+
+test('the name is read from the Host header alone and has to be the whole name', async t => {
+  const { ask, heard } = await setup(t)
+  for (const host of [NAME, NAME.toUpperCase(), `${NAME}.`, `${NAME}:443`, `${NAME}.:8787`]) assert.equal((await ask('POST /mcp', { host })).status, 200, host)
+  const served = heard.length
+  for (const host of ['legan.test', 'task.legan.test', RUNNER, `x${NAME}`, `x.${NAME}`, `${NAME}.example`, `${NAME}..`, `${NAME}:443:1`, `${NAME}:`, `${NAME}:x`, `${NAME}, legan.test`, `${NAME}@legan.test`, '']) {
+    for (const route of OPEN) {
+      for (const headers of [{}, { 'x-legan-edge': EDGE }] as Array<Record<string, string>>) await nothing(await ask(route, { host, headers: { ...headers, 'x-forwarded-host': NAME, forwarded: `host=${NAME}` } }), `${route} at ${host}`, route.startsWith('HEAD'))
+    }
+  }
+  assert.equal(heard.length, served)
+})
+
+test('while outside agents are off, or have no name, all of it is 404', async t => {
+  for (const mcp of [{}, { mode: 'off', host: NAME }, { mode: 'on', host: null }, { mode: 'list', host: null }] as const) {
+    for (const edgeSecret of [EDGE, '']) {
+      const { ask, heard } = await setup(t, { mcp, edgeSecret })
+      for (const route of OPEN) await nothing(await ask(route), `${route} ${JSON.stringify(mcp)}`, route.startsWith('HEAD'))
+      assert.equal(heard.length, 0)
+    }
+  }
+  const { ask } = await setup(t, { mcp: { mode: 'list', host: NAME } })
+  assert.equal((await ask('POST /mcp')).status, 200)
+})
+
+test('nothing changes at any other name when the door is there', async t => {
+  const answers = async (mcp: TestPlatformOptions['mcp']) => {
+    const { ask, platform } = await setup(t, { ...(mcp && { mcp }), runnerHost: { name: RUNNER, told: false } }, [...modules, standInAgents()])
+    const seen = []
+    for (const route of [...OPEN, 'GET /', 'GET /api/health', 'GET /api/auth/session', 'POST /api/auth/start', 'POST /api/runner/poll', 'GET /api/runner/me', 'POST /api/sync/mutations', 'GET /oauth/token', 'GET /mcp%00', 'OPTIONS /mcp']) {
+      for (const host of ['legan.test', RUNNER]) {
+        for (const more of [{}, { 'x-legan-edge': EDGE }] as Array<Record<string, string>>) {
+          for (const headers of [{}, FORGED, { origin: TEST_SITE_ORIGIN }, { origin: 'https://elsewhere.example' }, { cookie: 'a=b' }, { authorization: 'Bearer x' }, { 'content-length': '100000' }, { 'content-length': '300000' }, { 'content-length': '2000000' }] as Array<Record<string, string>>) {
+            const res = await ask(route, { host, headers: { ...headers, ...more } })
+            seen.push({ ask: `${route} ${host} ${JSON.stringify({ ...headers, ...more })}`, status: res.status, headers: [...res.headers].filter(([name]) => name !== 'x-request-id'), text: await res.text() })
+          }
+        }
+      }
+    }
+    return { seen, logs: platform.logs.filter(line => line['event'] === 'http.request').map(({ method, path, status }) => ({ method, path, status })) }
+  }
+  const [off, on] = [await answers({ mode: 'off', host: NAME }), await answers(ON)]
+  for (const status of [200, 401, 403, 404, 413]) assert.ok(off.seen.some(one => one.status === status), String(status))
+  assert.deepEqual(on, off)
+})
+
+test('a web page is refused, and a cookie goes with a read only, where no handler sees it', async t => {
+  const { ask, heard } = await setup(t)
+  for (const route of OPEN) {
+    for (const origin of [TEST_SITE_ORIGIN, `https://${NAME}`, 'null', '']) {
+      const res = await ask(route, { headers: { origin } })
+      assert.equal(res.status, 403, `${route} from ${origin}`)
+      if (!route.startsWith('HEAD')) assert.equal(await codeOf(res), 'origin_refused')
+    }
+    const before = heard.length
+    const res = await ask(route, { headers: { cookie: 'legan_session=one' } })
+    const isRead = /^(GET|HEAD) /.test(route)
+    assert.equal(res.status, isRead ? 200 : 403, route)
+    if (!isRead) assert.equal(await codeOf(res), 'cookie_refused')
+    assert.deepEqual(heard.slice(before).map(({ headers }) => headers['cookie']), isRead ? [undefined] : [])
+  }
+  assert.equal(heard.length, OPEN.filter(route => /^(GET|HEAD) /.test(route)).length)
+})
+
+test('a handler gets only the headers an agent needs and the address of the caller', async t => {
+  const { ask, heard } = await setup(t)
+  const kept = { accept: 'application/json, text/event-stream', authorization: 'Bearer a', 'content-type': 'application/json', 'last-event-id': '4', 'mcp-protocol-version': '2026-07-28', 'mcp-session-id': 'one', 'mcp-method': 'tools/call', 'user-agent': 'agent/1', 'x-real-ip': '198.51.100.7' }
+  assert.equal((await ask('POST /mcp', { headers: { ...kept, ...FORGED, 'x-mcp-more': '1', 'accept-language': 'vi' } })).status, 200)
+  assert.deepEqual(heard[0]?.headers, { ...kept, host: NAME })
+})
+
+const pieces = (bytes: number) => {
+  let left = bytes
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (left <= 0) return controller.close()
+      const next = Math.min(left, 16 * 1024)
+      left -= next
+      controller.enqueue(new Uint8Array(next).fill(0x20))
+    },
+  })
+}
+
+test('a request is refused above its size, said or not, and no handler can take more', async t => {
+  const greedy: Module = {
+    name: 'greedy',
+    migrations: NO_MIGRATIONS,
+    start: () => ({
+      direct(app) {
+        for (const path of ['/mcp', '/oauth/token']) app.post(path, takesUpTo(50_000_000), async c => c.json({ size: (await c.req.text()).length }))
+      },
+    }),
+  }
+  const { app } = await setup(t, {}, [greedy])
+  for (const [path, limit] of [['/mcp', 1_000_000], ['/oauth/token', 65_536]] as const) {
+    for (const isSaid of [true, false]) {
+      const send = (bytes: number) => app.request(path, { method: 'POST', headers: { host: NAME, ...(isSaid ? { 'content-length': String(bytes) } : { 'transfer-encoding': 'chunked' }) }, body: pieces(bytes), duplex: 'half' } as RequestInit)
+      const full = await send(limit)
+      assert.deepEqual([full.status, await full.json()], [200, { size: limit }], path)
+      const over = await send(limit + 1)
+      assert.deepEqual([over.status, await codeOf(over)], [413, 'too_large'], path)
+    }
+  }
+})
+
+test('one caller is refused after its share of a minute, all callers together after theirs, and the signing in has shares of its own', async t => {
+  for (const [route, other, each, all] of [['GET /mcp', 'POST /oauth/token', 1200, 12_000], ['POST /oauth/token', 'GET /mcp', 300, 3000]] as const) {
+    const { ask, platform, heard } = await setup(t)
+    const from = (ip: string | undefined, asked: string = route) => ask(asked, { headers: ip === undefined ? {} : { 'x-real-ip': ip, 'x-forwarded-for': `${Math.random()}`, 'x-legan-client-ip': `${Math.random()}` } })
+    for (let n = 0; n < each; n++) assert.equal((await from('198.51.100.1')).status, 200)
+    platform.clock.advance(20_000)
+    const refused = await from('198.51.100.1')
+    assert.deepEqual([refused.status, refused.headers.get('retry-after'), await codeOf(refused)], [429, '40', 'too_many_requests'])
+    assert.equal((await from('198.51.100.1', other)).status, 200)
+    for (let n = each; n < all; n++) assert.equal((await from(n % 7 ? `203.0.113.${n}` : ` 203.0.113.${n} `)).status, 200)
+    assert.equal((await from('192.0.2.1')).status, 429, 'a new caller')
+    assert.equal((await from(undefined)).status, 429, 'a caller without an address')
+    assert.equal((await from('192.0.2.1', other)).status, 200)
+    platform.clock.advance(40_000)
+    assert.equal((await from('198.51.100.1')).status, 200)
+    for (let n = 0; n < each; n++) await from(undefined)
+    assert.equal((await from(undefined)).status, 429, 'callers without an address share one share')
+    assert.equal(heard.length, all + 2 + 1 + each)
+  }
+})
+
+const SECRETS = { access_token: 'held-access', refresh_token: 'held-refresh', code: 'held-code', code_verifier: 'held-verifier', client_secret: 'held-secret', Authorization: 'Bearer held-bearer' }
+
+test('no log line holds a secret of the sign-in, whichever way the request ends', async t => {
+  const says: Module = {
+    name: 'says',
+    migrations: NO_MIGRATIONS,
+    start: () => ({
+      direct(app) {
+        app.post('/oauth/token', async c => {
+          c.get('log').info('grants.asked', { given: Object.fromEntries(new URLSearchParams(await c.req.text())), headers: Object.fromEntries(c.req.raw.headers) })
+          return c.json({ ok: true })
+        })
+        app.post('/oauth/register', async c => c.json((await c.req.json()) as object))
+        app.post('/oauth/revoke', () => { throw new Error('The database is away.') })
+      },
+    }),
+  }
+  const { ask, platform } = await setup(t, {}, [says])
+  const body = new URLSearchParams({ grant_type: 'authorization_code', ...SECRETS }).toString()
+  const statuses = []
+  for (const headers of [{}, { origin: 'https://elsewhere.example' }, { cookie: 'a=held-cookie' }, { 'content-length': '70000' }] as Array<Record<string, string>>) {
+    for (const path of ['/oauth/token', '/oauth/register', '/oauth/revoke', '/mcp', '/oauth/none']) statuses.push((await ask(`POST ${path}?${body}`, { headers: { authorization: SECRETS.Authorization, 'proxy-authorization': 'held-proxy', ...headers }, body })).status)
+  }
+  assert.deepEqual([...new Set(statuses)].toSorted((a, b) => a - b), [200, 400, 403, 404, 413, 500])
+  platform.log.info('named', SECRETS)
+  const told = JSON.stringify(platform.logs)
+  assert.match(told, /grants\.asked/)
+  assert.match(told, /authorization_code/)
+  assert.doesNotMatch(told, /held-/)
+})
+
+test('refusals are counted in one line a minute and write none of their own', async t => {
+  const jobs: Array<{ ms: number; job: () => unknown }> = []
+  const { ask, platform } = await setup(t, { every: (ms, job) => void jobs.push({ ms, job }) })
+  const minute = async () => { for (const { ms, job } of jobs) if (ms === 60_000) await job() }
+  const before = platform.logs.length
+  await ask('GET /api/health')
+  await ask('POST /mcp', { headers: { origin: 'null' } })
+  await ask('POST /mcp', { headers: { cookie: 'a=b' } })
+  assert.equal(platform.logs.length, before)
+  for (let n = 0; n < 302; n++) await ask('POST /oauth/token')
+  await minute()
+  await minute()
+  assert.deepEqual(platform.logs.filter(line => line['event'] === 'http.refused').map(({ host, count, limited }) => ({ host, count, limited })), [{ host: NAME, count: 5, limited: 2 }])
+  assert.equal(platform.logs.filter(line => line['event'] === 'http.request').length, 300)
+})
+
+test('over a real connection the same doors are open and shut, whatever the request line says', async t => {
+  const { app, heard } = await setup(t, {}, [...modules, standInAgents()])
+  const { app: alone, heard: got } = await setup(t)
+  assert.equal(heard.length, 0)
+  const status = async (served: typeof app, first: string, headers: readonly string[], body = '') => {
+    const server = serve({ fetch: served.fetch, port: 0, hostname: '127.0.0.1' })
+    await once(server, 'listening')
+    try {
+      return await new Promise<number>((resolve, reject) => {
+        const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
+        let text = ''
+        socket.on('data', piece => { text += String(piece) }).on('error', reject).on('close', () => resolve(Number(text.split(' ')[1])))
+        socket.write([`${first} HTTP/1.1`, ...headers, 'connection: close', '', body].join('\r\n'))
+      })
+    } finally {
+      server.close()
+    }
+  }
+  const here = `host: ${NAME}`
+  const forged = Object.entries(FORGED).map(one => one.join(': '))
+  for (const extra of [['content-length: 2'], ['transfer-encoding: chunked']]) {
+    const body = extra[0]?.startsWith('content') ? '{}' : '2\r\n{}\r\n0\r\n\r\n'
+    assert.equal(await status(alone, 'POST /mcp', [here, ...forged, 'x-real-ip: 198.51.100.7', ...extra], body), 200)
+    const { headers, body: read } = got.at(-1) ?? {}
+    assert.deepEqual([Object.keys(headers ?? {}).toSorted(), read], [['connection', extra[0]?.split(':')[0], 'host', 'x-real-ip'].toSorted(), '{}'])
+  }
+  assert.equal(await status(alone, 'HEAD /mcp', [here]), 200)
+  for (const path of ['/api/health', '/mcp/../api/health', '//api/health', '/%6dcp', '/mcp/', '//mcp', '/api/health?x=/mcp', 'http://legan.test/api/health']) assert.equal(await status(app, `GET ${path}`, [here]), 404, path)
+  assert.equal(await status(app, `GET http://${NAME}/mcp`, ['host: legan.test']), 404)
+  assert.equal(await status(app, 'POST /mcp', [here, 'cookie: a=b', 'content-length: 2'], '{}'), 403)
+  assert.equal(await status(app, 'POST /mcp', [here, 'origin: null', 'content-length: 2'], '{}'), 403)
+  for (const hosts of [[NAME, 'legan.test'], ['legan.test', NAME]]) assert.notEqual(await status(app, 'GET /mcp', hosts.map(host => `host: ${host}`)), 200)
+})

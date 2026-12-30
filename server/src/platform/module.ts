@@ -21,7 +21,7 @@ export type Platform = {
   every: Every
 }
 
-export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; atRunnerHost?: 'open' | 'refused' } }
+export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; atRunnerHost?: 'open' | 'refused'; atMcpHost?: 'refused' } }
 
 export type Closing = { again: boolean; leftMs: number; untold: Set<string> }
 
