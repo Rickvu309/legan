@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { createGrantsApi } from '../../app/src/lib/remote/grants/grants.ts'
+import { answerRequest, openRequest } from '../../app/src/oauth/request.ts'
+import { grants } from '../../server/src/modules/grants/index.ts'
 import { identity } from '../../server/src/modules/identity/index.ts'
+import { workspace } from '../../server/src/modules/workspace/index.ts'
 import { loadConfig } from '../../server/src/platform/index.ts'
 import { TEST_FACTORY_ORIGIN as FACTORY, TEST_SITE_ORIGIN as HUB, TEST_TASK_ORIGIN as TASK, testApp } from '../../server/src/platform/testing/index.ts'
 import { PRODUCTS } from '../../site/products.js'
@@ -28,8 +32,8 @@ function serverAt(name) {
   return { taskOrigin, apps, ownOrigins }
 }
 
-async function release(t, server, site, value) {
-  const { app, platform } = await testApp([identity], { addresses: serverAt(server), edgeSecret: EDGE, start: START })
+async function release(t, server, site, value, { modules = [identity], mcp } = {}) {
+  const { app, platform } = await testApp(modules, { ...(mcp && { mcp }), addresses: serverAt(server), edgeSecret: EDGE, start: START })
   const main = PRODUCTS.find(product => product.key === 'task')
   const today = { ...main }
   const { fetch } = globalThis
@@ -63,6 +67,7 @@ async function release(t, server, site, value) {
     }
     const post = (origin, path, body, headers = {}) => send(origin + path, { method: 'POST', headers: { origin, 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) })
     return {
+      send,
       timeAt: origin => jar(origin).get('__Host-legan_signed_out'),
       losesSession: origin => jar(origin).delete('__Host-legan_session'),
       holdsTime: (origin, time) => jar(origin).set('__Host-legan_signed_out', time),
@@ -126,7 +131,7 @@ async function release(t, server, site, value) {
       },
     }
   }
-  return { browser, later: (ms = 1000) => platform.clock.advance(ms), move: to => { env.TASK_MOVE = to } }
+  return { app, browser, later: (ms = 1000) => platform.clock.advance(ms), move: to => { env.TASK_MOVE = to } }
 }
 
 const NAMED = Object.keys(NAMES)
@@ -476,3 +481,50 @@ for (const name of NAMED) test(`with the real server, and site at ${name}, a per
   assert.equal((await person.open(HUB + onward)).replace(/#$/, ''), HUB + asked)
   assert.equal((await person.account(HUB))?.email, email)
 })
+
+const AGENTS = { host: 'mcp.legan.test', callback: 'https://agent.example.com/callback' }
+for (const state of ['on', 'back', 'split', undefined]) for (const isIn of [false, true]) {
+  test(`with the real server and TASK_MOVE ${state ?? 'not set'}, a person ${isIn ? 'with an older session' : 'not signed in'} at legan.app is asked to log in at most once for one request to connect`, async t => {
+    const { app, browser, move, later } = await release(t, NAMED[0], NAMED[0], undefined, { modules: [identity, workspace, grants], mcp: { mode: 'on', host: AGENTS.host } })
+    const email = 'ada@example.com'
+    const person = browser()
+    move(undefined)
+    if (isIn) await person.signIn(email)
+    move(state)
+    later()
+
+    const registered = await app.request('/oauth/register', { method: 'POST', headers: { host: AGENTS.host, 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Agent', redirect_uris: [AGENTS.callback] }) })
+    const { client_id: clientId } = await registered.json()
+    const query = new URLSearchParams({ response_type: 'code', client_id: clientId, redirect_uri: AGENTS.callback, code_challenge: 'c'.repeat(43), code_challenge_method: 'S256', state: 'one', scope: 'legan:read', resource: `https://${AGENTS.host}/mcp` })
+    const kept = new Map()
+    let at = `${HUB}/oauth/authorize?${query}`
+    let left = null
+    const env = {
+      ...createGrantsApi((path, init) => person.send(HUB + path, { ...init, headers: { ...init.headers, origin: HUB } })),
+      search: () => new URL(at).search,
+      show: path => { at = HUB + path },
+      leave: address => { left = new URL(address, HUB).href },
+      storage: () => ({ getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value) }),
+    }
+    let logins = 0
+    let shown
+    for (let steps = 0; steps < 6; steps++) {
+      at = await person.open(at)
+      assert.equal(new URL(at).origin + new URL(at).pathname, `${HUB}/oauth/authorize`)
+      left = null
+      shown = await openRequest(env)
+      if (!left) break
+      const login = new URL(await person.open(left))
+      if (login.pathname === '/login') {
+        logins++
+        const onward = await person.signIn(email, undefined, login.origin, login.searchParams.get('next'))
+        at = await person.open(new URL(onward, login).href)
+      } else at = login.href
+    }
+    const isHeard = isIn && state !== 'split'
+    assert.deepEqual([shown.state, logins], state === 'on' && !isIn ? ['signed-out', 1] : ['open', isHeard ? 0 : 1])
+    if (shown.state !== 'open') return
+    assert.deepEqual(await answerRequest(env, shown.ask, { workspace: shown.request.workspace, level: 'read', projects: 'all', repositories: 'all' }), { state: 'left', as: 'allowed' })
+    assert.match(left, /^https:\/\/agent\.example\.com\/callback\?code=[^&]+&state=one&iss=https%3A%2F%2Fmcp\.legan\.test$/)
+  })
+}
