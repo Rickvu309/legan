@@ -320,7 +320,7 @@ export function createSuggestionLane(factory: Factory): Lane {
       const { from } = suggestion
       const isSpec = suggestion.kind === 'requirement' || suggestion.kind === 'blueprint'
       const text = { title: title.parse(value.title), body: body.parse(value.body), ...(suggestion.kind !== 'blueprint' && { criteria: criteria.parse(value.criteria) }) }
-      await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, ...(suggestion.kind === 'blueprint' && suggestion.read && { read: suggestion.read }), ...(isSpec && from && { textBy: from }), updatedAt: now() })
+      await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, ...(suggestion.kind === 'blueprint' && suggestion.read && { read: suggestion.read }), updatedAt: now() })
       const known = done.texts.find(item => item.id === of)
       const after = { ...value, ...text }
       if (known) {
@@ -503,7 +503,7 @@ export function createSuggestionLane(factory: Factory): Lane {
     for (const { kind, id: of, before, after, session, textBefore } of texts) {
       const isSpec = kind === 'requirement' || kind === 'blueprint'
       const textAfter = isSpec ? textByOf((await store.require(accountId, COLLECTION[kind], of, tx)).data) : undefined
-      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), ...(isSpec && { textBy: textBefore }), updatedAt: now() })
+      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), updatedAt: now() })
       if (isSpec) {
         await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: person, textBefore: textAfter, textBy: textBefore, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
       }
