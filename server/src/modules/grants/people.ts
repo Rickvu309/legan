@@ -1,4 +1,5 @@
-import type { ModuleHandle, Platform } from '../../platform/index.ts'
+import type { ModuleHandle, Platform, Tx } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import { endGrant, GRANT, grantOf, listed, type Choice, type Grant, type GrantRow, type Reader } from './store.ts'
 
 const USED_EVERY_MS = 60_000
@@ -46,6 +47,23 @@ export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): Peo
          select id from grants_grants where id = $1 and ended_at is null and (used_at is null or used_at <= $3) for no key update skip locked)`,
       [id, now, new Date(now.getTime() - USED_EVERY_MS)],
     )
+  },
+})
+
+async function lockOpen(tx: Tx, { workspace, person }: Reader): Promise<Grant['id'][]> {
+  const { rows } = await tx.query<{ id: Grant['id'] }>(
+    'select id from grants_grants where account_id = $1 and person_id = $2 and ended_at is null order by id for no key update',
+    [workspace, person],
+  )
+  return rows.map(({ id }) => id)
+}
+
+export const endAtDeparture = ({ clock }: Pick<Platform, 'clock'>): Parameters<IdentityHandle['departures']>[0] => ({
+  async beforeMembers(tx, workspace, person) {
+    await lockOpen(tx, { workspace, person })
+  },
+  async beforeLeaving(tx, workspace, person) {
+    for (const id of await lockOpen(tx, { workspace, person })) await endGrant(tx, id, clock.now())
   },
 })
 

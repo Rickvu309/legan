@@ -279,7 +279,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const departing: Departure[] = []
   const departed: Departure = {
     async beforeMembers(tx, workspace, person) {
-      for (const hooks of departing.toReversed()) await hooks.beforeMembers?.(tx, workspace, person)
+      for (const hooks of departing) await hooks.beforeMembers?.(tx, workspace, person)
     },
     async beforeLeaving(tx, workspace, person, rehearse) {
       const checks: Array<() => Promise<void>> = []
