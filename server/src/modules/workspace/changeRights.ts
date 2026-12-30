@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { PersonRole } from '../../../../shared/index.ts'
+import { nfc } from '../../platform/index.ts'
 import type { Reader } from './index.ts'
 import { personIn, placesOf, projectPlace, soleOwner } from './reading.ts'
 import { isSharingWord } from './sharingWords.ts'
@@ -18,7 +19,7 @@ const PROFILE = ['name', 'first', 'initials', 'title', 'color', 'username']
 const VISIBLE_NAME = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
 function validProfileName(value: unknown): boolean {
   if (typeof value !== 'string' || !value.isWellFormed()) return false
-  const name = value.normalize('NFC').replace(/\s+/g, ' ').trim()
+  const name = nfc(value).replace(/\s+/g, ' ').trim()
   return name.length > 0 && name.length <= 64 && VISIBLE_NAME.test(name) && !/[@\p{Bidi_Control}\p{Cc}]/u.test(name) && name.toLowerCase() !== 'legan'
 }
 const PLAIN = ['name', 'status', 'start', 'target', 'lead', 'health', 'priority', 'summary', 'description', 'descriptionBody', 'color', 'labels', 'milestones', 'initiative']

@@ -525,7 +525,7 @@ export const machines: Module<MachinesHandle> = {
           const page = await pageFor(c, reader)
           const repository = c.req.query('repository')?.slice(0, 200) || null
           const [computers, connected] = await Promise.all([myComputers(reader), records.list(reader.workspace, 'agentAccounts')])
-          const mine = new Set(computers.map(({ id }) => id))
+          const mine = new Set<string>(computers.map(({ id }) => id))
           const hubsOfMine = (await hubPlaces.places(platform.db, reader.workspace, computers)).filter(({ owner }) => owner === reader.person)
           return c.json(await ownSources.targets(platform.db, reader.workspace, computers, workTargets(computers, connected.flatMap(record => accountOf(record) ?? []).filter(({ machine, agent }) => mine.has(machine) && page.knows(agent)), repository, hubsOfMine), page.knows) satisfies WorkTargets)
         })
