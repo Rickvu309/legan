@@ -20,10 +20,9 @@ import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import { whoMay, type HeldText, type WhoMay } from './reach.ts'
 import { readPick } from './choose.ts'
-import { accountsToOrder } from './accountOrder.ts'
+import { accountsToOrder, withCosts } from './accountOrder.ts'
 import { closedChoice } from './closedChoice.ts'
 import { holdsFor } from '../../platform/holders/holders.ts'
-import { withCosts } from './costs.ts'
 import { eachOf, orderChoice } from './orderChoice.ts'
 import { latestRuns, type SessionLatest } from './latest.ts'
 import { withoutEdges } from './outsideText.ts'
@@ -348,8 +347,8 @@ export const runs: Module<RunsHandle> = {
       const all = await computers.list(accountId, q)
       const signIns = await computers.signIns(q, accountId)
       return {
-        places: withCosts([...computers.sources(all, signIns).places, ...await computers.addresses.places(q, accountId, all)], signIns),
-        named: withCosts((await computers.hubs.all(q, accountId, all)).accounts, signIns),
+        places: withCosts(computers, [...computers.sources(all, signIns).places, ...await computers.addresses.places(q, accountId, all)], signIns),
+        named: withCosts(computers, (await computers.hubs.all(q, accountId, all)).accounts, signIns),
       }
     }
     const chosenIn = (settingsOf: Parameters<typeof closedChoice>[1], field: string) => eachOf(closedChoice(accounts, settingsOf), orderChoice(accountsOf, settingsOf, field))

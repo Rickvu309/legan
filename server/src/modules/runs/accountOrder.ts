@@ -1,6 +1,10 @@
 import type { AccountOrder, AgentId, NextAccount, OrderAccount, OrderEntry, SkippedAccount, SourcePlace } from '../../../../shared/index.ts'
+import type { MachinesHandle } from '../machines/index.ts'
 
 export type OrderFacts = { order?: AccountOrder; rests?: ReadonlyMap<string, string>; named?: readonly SourcePlace[] }
+
+export const withCosts = ({ costsMoney }: Pick<MachinesHandle, 'costsMoney'>, places: readonly SourcePlace[], signIns: Parameters<MachinesHandle['costsMoney']>[1]): SourcePlace[] =>
+  places.map(place => ({ ...place, costs: costsMoney(place, signIns) }))
 
 type Accounts = { places: readonly SourcePlace[]; named?: readonly SourcePlace[]; starter: string }
 
