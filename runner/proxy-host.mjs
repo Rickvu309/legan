@@ -90,7 +90,7 @@ export function createProxyHost({
   let closing = null
   let closed = false
 
-  const code = createCodeHost({ home, api, log, times, turned, door: builds, refuse, join: (socket, proof) => join(socket, proof), hangUp, listening: () => !closed && !!server, gitMs })
+  const code = createCodeHost({ home, api, log, times, turned, door: builds, refuse, accept: (socket, proof) => accept(socket, proof), hangUp, listening: () => !closed && !!server, gitMs })
 
   const say = line => {
     if (line !== said) log(line)
@@ -155,7 +155,7 @@ export function createProxyHost({
     return grant
   }
 
-  const join = (socket, proof) => socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${proof}\r\n\r\n`)
+  const accept = (socket, proof) => socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${proof}\r\n\r\n`)
 
   async function welcome(req, socket, head) {
     socket.on('error', () => {})
@@ -197,7 +197,7 @@ export function createProxyHost({
       else full()
       return api.grants.finish({ session }).catch(() => {})
     }
-    join(socket, allowedRun.proof)
+    accept(socket, allowedRun.proof)
     await serve({ session, agent: allowedRun.agent, signIn: here.find(s => s.agent === allowedRun.agent), socket, head })
   }
 

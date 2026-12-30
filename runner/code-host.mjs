@@ -11,7 +11,7 @@ const LONGEST_MS = 10 * 60_000
 
 const missing = () => new ProxyFailure('commit_missing', 'The commit of this build is no longer on the computer that made it.')
 
-export function createCodeHost({ home, api, log, times, turned, door, refuse, join, hangUp, listening, limits = LIMITS, longestMs = LONGEST_MS, gitMs }) {
+export function createCodeHost({ home, api, log, times, turned, door, refuse, accept, hangUp, listening, limits = LIMITS, longestMs = LONGEST_MS, gitMs }) {
   const sending = new Map()
   let joining = 0
 
@@ -35,7 +35,7 @@ export function createCodeHost({ home, api, log, times, turned, door, refuse, jo
     }
     if (!listening() || socket.destroyed || caller.signal.aborted) return socket.destroy()
     if (!turned.on()) return refuse(socket, 403, 'proxy_off', 'The proxy was turned off on the computer with the code.')
-    join(socket, granted.proof)
+    accept(socket, granted.proof)
     const over = new AbortController()
     const done = send(granted, createWire(socket, times), head, over)
     sending.set(over, done)
