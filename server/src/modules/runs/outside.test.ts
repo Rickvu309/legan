@@ -536,7 +536,7 @@ test('a chat turn is refused until a computer’s Legan can hold one, then gets 
     asked.push(name)
     return { path: `/${name}`, token: name, allow: [] }
   }
-  s.runs.tools(tools('decks'))
+  s.runs.tools(tools('decks'), { path: '/decks', tools: [] })
   s.runs.promptRules(async () => ({ instructions: 'Write report.md' }))
   await project([{ file: await file('own.txt'), name: 'own.txt' }])
   await issue('MKT-1', { project: 'p-1' })

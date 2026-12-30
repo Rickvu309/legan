@@ -151,6 +151,7 @@ function answered(app: Hono<Env>, platform: Platform): void {
     const start = performance.now()
     c.set('requestId', requestId)
     c.set('log', log)
+    c.set('within', async request => app.fetch(request, c.env))
     await next()
     c.header('x-request-id', requestId)
     if (c.req.path.startsWith(RUNNER_PATHS)) c.header('x-legan-answer', '1')

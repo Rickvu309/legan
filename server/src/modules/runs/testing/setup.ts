@@ -26,7 +26,7 @@ export const sharedAccounts = (agents: readonly unknown[]): object[] =>
 
 const commandsOf = async (res: Response) => ((await res.json()) as { commands: RunnerCommand[] }).commands
 
-export async function setup(options: TestPlatformOptions = {}) {
+export async function setup(options: TestPlatformOptions = {}, others: readonly Module[] = []) {
   await Promise.all(closers.splice(0).map(close => close()))
   const settled: OutboxMessage[] = []
   const waiting: RunWaiting[] = []
@@ -43,7 +43,7 @@ export async function setup(options: TestPlatformOptions = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([...MODULES, probe], options)
+  const { app, platform } = await testApp([...MODULES, ...others, probe], options)
   closers.push(() => platform.close())
   if (!handles) throw new Error('runs did not start')
   const h = handles

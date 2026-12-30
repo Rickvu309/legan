@@ -226,7 +226,7 @@ const TOOLS: { [N in ToolName]: (args: Args<N>, desk: ToolDesk) => Promise<strin
   },
 }
 
-const offered = <N extends ToolName>(name: N, desk: ToolDesk): Tool =>
-  tool(name, ABOUT[name], { reads: readOnly.has(name), input: SHAPES[name], use: (args: Args<N>) => TOOLS[name](args, desk) })
+const offered = <N extends ToolName>(name: N, desk: () => ToolDesk): Tool =>
+  tool(name, ABOUT[name], { reads: readOnly.has(name), input: SHAPES[name], use: (args: Args<N>) => TOOLS[name](args, desk()) })
 
-export const toolsFor = (desk: ToolDesk): readonly Tool[] => names.map(name => offered(name, desk))
+export const toolsFor = (desk: () => ToolDesk): readonly Tool[] => names.map(name => offered(name, desk))
