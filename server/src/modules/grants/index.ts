@@ -22,10 +22,11 @@ export const grants: Module<GrantsHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const parts = createParts({ platform, identity: use(identity), records: use(workspace) })
-    const { store, apps } = parts
+    const { store, apps, tries } = parts
     platform.every(SWEEP_EVERY_MS, async () => {
       await store.sweep()
       await apps.sweep()
+      await tries.sweep()
     })
     return {
       ...createCheck(parts),

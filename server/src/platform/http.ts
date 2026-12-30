@@ -9,7 +9,7 @@ import { bodySize, takes } from './bodySize.ts'
 import type { Config, Secret } from './config.ts'
 import { DatabaseTimeout } from './db.ts'
 import { newId } from './ids.ts'
-import { mcpHostGuard } from './mcpHost.ts'
+import { callerOf, mcpHostGuard } from './mcpHost.ts'
 import { startModules, type Env, type Module, type ModuleHandle, type Platform } from './module.ts'
 import { hostOf, runnerHostGuard } from './runnerHost.ts'
 
@@ -46,6 +46,7 @@ function browserMutationGuard({ ownOrigins, taskOrigin, edgeSecret }: Config): M
     const spokenFor = named !== undefined && ours.has(named) ? named : null
     const listed = origin !== undefined && ours.has(origin) ? origin : null
     c.set('pageOrigin', spokenFor ?? listed ?? taskOrigin)
+    c.set('caller', callerOf(c.req.header('x-legan-client-ip')?.trim() ?? ''))
     if (!MUTATING.has(c.req.method) || /^Bearer\s+\S/i.test(c.req.header('authorization') ?? '')) return next()
     if (origin === undefined && c.req.header('cookie') === undefined) return next()
     if (c.req.method === 'POST' && MAIL_PAGES.has(c.req.path)) return next()
