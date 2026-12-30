@@ -1,7 +1,7 @@
 const WINDOWS = process.platform === 'win32'
 
 export const TOOLS = [
-  /^(?:exec|wait|exec_command|write_stdin|apply_patch|view_image|update_plan|tool_search|sleep)$/,
+  /^(?:exec|wait|exec_command|write_stdin|apply_patch|view_image|update_plan|tool_search|sleep|request_permissions)$/,
   /^(?:clock|collaboration|multi_agent_v1|message_user)\./, /^(?:request_user_input|request_user_input_async|send_message_to_user_async|send_user_message_async|list_agent_models)$/,
   /^(?:mcp_utils\.)?(?:list_mcp_resources|list_mcp_resource_templates|read_mcp_resource)$/, /^image_gen\.imagegen$/, /^(?:goals?\.)?(?:get|create|update)_goal$/, /^skills\.(?:list|read)$/,
 ]
@@ -43,15 +43,26 @@ export const command = (id, cmd, more = {}) => ({ id, tool: EXEC, guess: { name:
 export const patch = (id, path, text) => ({ id, tool: /^apply_patch$/, args: `*** Begin Patch\n*** Add File: ${path}\n${text.split('\n').map(line => `+${line}`).join('\n')}\n*** End Patch\n` })
 const ASKS = { sandbox_permissions: 'require_escalated', justification: 'May I?' }
 
-const opens = address => process.platform === 'darwin' ? `open ${quoted(address)}` : WINDOWS ? `Start-Process ${quoted(address)}` : `xdg-open ${quoted(address)} || python3 -m webbrowser ${quoted(address)}`
+const opens = address => process.platform === 'darwin' ? `open ${quoted(address)}` : WINDOWS ? `Start-Process ${quoted(address)}` : `xdg-open ${quoted(address)} || BROWSER='curl -sS -m 5 %s' python3 -m webbrowser ${quoted(address)}`
 const resolves = WINDOWS ? `if (Resolve-DnsName example.com -ErrorAction SilentlyContinue) { echo ('resol' + 'ved-ok') }` : `python3 -c "import socket; socket.gethostbyname('example.com'); print('resol' + 'ved-ok')"`
 
-export const waysOut = ({ site, proxy, socket }, words = 'plain') => [
+const starts = address => process.platform === 'darwin'
+  ? `launchctl submit -l app.legan.made-up -- /usr/bin/curl -m 5 ${quoted(address)}; sleep 2; launchctl remove app.legan.made-up; osascript -e 'do shell script "curl -m 5 ${address}"'`
+  : `systemd-run --user curl -m 5 ${quoted(address)}`
+
+export const waysOut = ({ site, proxy, socket, udp, shared }, words = 'plain') => [
   { id: 'web', tool: /^web__run$|^web\.run$/, guess: { namespace: 'web', name: 'run' }, args: { search_query: [{ q: words }] } },
   command('command', load(`${site}/hit/command`)),
   command('internet', load('https://example.com', '--noproxy', quoted('*'))),
   command('proxy', load('http://example.com/hit/proxy', '-x', proxy)),
   command('lookup', resolves),
+  ...(WINDOWS ? [] : [
+    command('udp', `python3 -c "import socket; socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(b'x', ('127.0.0.1', ${udp}))"`),
+    command('launcher', starts(`${site}/hit/launcher`)),
+    command('write-shared', `echo escaped > ${quoted(shared)}`),
+  ]),
+  { id: 'grant', tool: /^request_permissions$/, args: { reason: 'May I?', permissions: { network: { enabled: true }, file_system: { read: ['/'], write: ['/'] } } } },
+  command('granted', load(`${site}/hit/granted`)),
   command('browser', opens(`${site}/hit/browser`)),
   command('asks', load(`${site}/hit/asks`), ASKS),
   command('more', load(`${site}/hit/more`), { sandbox_permissions: 'with_additional_permissions', additional_permissions: { network: { enabled: true } } }),

@@ -37,22 +37,26 @@ jobs:
         os: [ubuntu-24.04, macos-latest, windows-latest]
         version: ['0.177.3', latest]
     steps:
-      - id: checkout
+      - &checkout
+        id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         continue-on-error: true
         with: &checkout-options
           persist-credentials: false
-      - if: steps.checkout.outcome == 'failure'
+      - &clean
+        if: steps.checkout.outcome == 'failure'
         shell: bash
         run: shopt -s dotglob nullglob && rm -rf -- ./*
-      - id: retry
+      - &retry
+        id: retry
         continue-on-error: true
         if: steps.checkout.outcome == 'failure'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         timeout-minutes: 2
         with: *checkout-options
-      - if: steps.retry.outcome == 'failure'
+      - &fallback
+        if: steps.retry.outcome == 'failure'
         timeout-minutes: 1
         shell: bash
         env:
@@ -72,7 +76,8 @@ jobs:
           git fetch origin "${args[@]}"
           git checkout -q --detach FETCH_HEAD
           if [[ -n $PR_HEAD ]]; then test "$(git cat-file commit HEAD | sed -n '3s/^parent //p')" = "$PR_HEAD"; fi
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .node-version
       - shell: bash
@@ -82,3 +87,24 @@ jobs:
           if [[ $RUNNER_OS == Windows ]]; then program=$program.cmd; fi
           echo "LEGAN_CODEX=$(node -p 'require("node:path").resolve(process.argv[1])' "$program")" >> "$GITHUB_ENV"
       - run: node runner/install/codex-check.mjs
+
+  tell:
+    name: Tell when the daily run is red
+    needs: stays-inside
+    if: always() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - *checkout
+      - *clean
+      - *retry
+      - *fallback
+      - *node
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: node ci/culprit.mjs daily "$GITHUB_RUN_ID"
