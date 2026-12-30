@@ -15,7 +15,8 @@ export const EVERYWHERE: Choice = { level: 'act', projects: 'all', repositories:
 export const MODULES: readonly Module[] = [identity, workspace, grants]
 const CALLBACK = 'http://127.0.0.1:8123/callback'
 
-export async function connections(t: TestContext) {
+export async function connections(t: TestContext, later: readonly Module[] = []) {
+  const modules = [...MODULES, ...later]
   const platform = await testPlatform({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
   const running: { release: () => void; done: Promise<unknown> }[] = []
   t.after(async () => {
@@ -24,8 +25,8 @@ export async function connections(t: TestContext) {
     await platform.close()
   })
   const { db } = platform
-  await migrate(db, MODULES)
-  const app = createApp(MODULES, platform)
+  await migrate(db, modules)
+  const app = createApp(modules, platform)
   const start = (mcp: Partial<Config['mcp']> = {}) => {
     const handles = startModules(MODULES, { ...platform, config: { ...platform.config, mcp: { ...platform.config.mcp, ...mcp } } })
     return { handles, grants: handles.at(-1) as GrantsHandle }
@@ -83,10 +84,12 @@ export async function connections(t: TestContext) {
       },
     }
   }
+  const remove = async (by: Reader, { workspace: place, person: who }: Reader) =>
+    (await app.request(`/api/members/${who}`, { method: 'DELETE', headers: { ...signedIn.get(by.person), 'x-legan-workspace': place } })).status
   const leave = (reader: Reader) => membersFor(db, reader.workspace).leave(reader.person)
   const erase = (account: Reader['person'], through: Platform['db'] = db) => eraseAccount({ ...platform, db: through }, own.handles, account, { settleMs: 0, stopMs: 0 })
   const queued = (id: Grant['id'], jobs: ReadonlyArray<() => Promise<unknown>>) =>
     inThisOrder(platform, tx => tx.query('select id from grants_grants where id = $1 for update', [id]), jobs)
   const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]?.n
-  return { platform, clock: platform.clock, db, store, start, grants: own.grants, person, join, asked, allow, connect, hold, write, leave, erase, queued, count }
+  return { platform, clock: platform.clock, db, store, start, grants: own.grants, person, join, asked, allow, connect, hold, write, remove, leave, erase, queued, count }
 }

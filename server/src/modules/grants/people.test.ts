@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
-import type { Platform } from '../../platform/index.ts'
-import { rehearseAccount, untilWaiting, waitFor } from '../../platform/testing/index.ts'
+import type { Module, Platform } from '../../platform/index.ts'
+import { inThisOrder, NO_MIGRATIONS, rehearseAccount, untilWaiting, waitFor } from '../../platform/testing/index.ts'
+import { identity } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { ADDRESS, connections, EVERYWHERE, MODULES } from './testing/connections.ts'
 
 const MINUTE = 60_000
@@ -84,7 +86,7 @@ test('last used is written at most once a minute for each connection, and never 
 test('erasing an account leaves no row of its connections, in its own workspace or another one, and keeps those of other people', async t => {
   const c = await connections(t)
   const [gone, stays] = [await c.person(), await c.person('Workshop')]
-  const elsewhere = { workspace: stays.workspace, person: gone.person }
+  const elsewhere = await c.join(stays, gone)
   for (const reader of [gone, elsewhere, stays]) {
     await c.connect(reader)
     await c.allow(reader)
@@ -123,16 +125,21 @@ test('a rehearsal lets the connections of a person go from the workspace of some
 async function inOneWorkspace(t: TestContext) {
   const c = await connections(t)
   const [owner, guest] = [await c.person(), await c.person('Workshop')]
-  return { c, owner, guest, shared: { workspace: owner.workspace, person: guest.person } }
+  const shared = await c.join(owner, guest)
+  const erase = async (of: 'workspace' | 'person', through?: Platform['db']) => {
+    if (of === 'workspace') await c.leave(shared)
+    return c.erase(shared[of], through)
+  }
+  return { c, owner, guest, shared, erase }
 }
 
 for (const [who, erasedOf] of [['the workspace', 'workspace'], ['the person', 'person']] as const) {
   test(`erasing ${who} of a connection waits for its write, and ends it before anything is deleted`, async t => {
-    const { c, shared } = await inOneWorkspace(t)
+    const { c, shared, erase } = await inOneWorkspace(t)
     const { access, id } = await c.connect(shared)
     const write = await c.write(id)
     let atFirstDelete: unknown
-    const erased = c.erase(shared[erasedOf], whenErasing(c.db, 'delete from grants_codes ', async () => {
+    const erased = erase(erasedOf, whenErasing(c.db, 'delete from grants_codes ', async () => {
       atFirstDelete = (await c.grants.list(shared)).map(one => one.endedAt !== null)
     }))
     await untilWaiting(c.platform, 1)
@@ -145,10 +152,10 @@ for (const [who, erasedOf] of [['the workspace', 'workspace'], ['the person', 'p
   })
 
   test(`a refresh while ${who} of its connection is erased waits for the erase and finds nothing`, async t => {
-    const { c, shared } = await inOneWorkspace(t)
-    const { refresh } = await c.connect(shared)
+    const { c, guest, shared, erase } = await inOneWorkspace(t)
+    const { refresh } = await c.connect(erasedOf === 'workspace' ? shared : guest)
     let late: Promise<unknown> | undefined
-    await c.erase(shared[erasedOf], whenErasing(c.db, 'delete from grants_tokens ', async () => {
+    await erase(erasedOf, whenErasing(c.db, 'delete from grants_tokens ', async () => {
       late = c.store.refresh({ token: refresh, clientId: 'app-one' }, ADDRESS)
       await untilWaiting(c.platform, 1)
     }))
@@ -158,11 +165,13 @@ for (const [who, erasedOf] of [['the workspace', 'workspace'], ['the person', 'p
   })
 
   test(`once the erase of ${who} has locked the connections, nobody can approve a new one for it`, async t => {
-    const { c, shared } = await inOneWorkspace(t)
-    const { ask } = await c.asked(shared)
+    const { c, owner, guest } = await inOneWorkspace(t)
+    const erased = erasedOf === 'workspace' ? owner : guest
+    if (erased === owner) await c.leave({ workspace: owner.workspace, person: guest.person })
+    const { ask } = await c.asked(erased)
     let late: unknown = 'not asked'
-    await c.erase(shared[erasedOf], whenErasing(c.db, 'order by id for update', async () => {
-      late = await c.store.answerAsk(ask, shared, EVERYWHERE)
+    await c.erase(erased.person, whenErasing(c.db, 'order by id for update', async () => {
+      late = await c.store.answerAsk(ask, erased, EVERYWHERE)
     }))
     assert.equal(late, null)
     assert.equal(await c.count('grants_grants'), 0)
@@ -178,6 +187,7 @@ test('a workspace and a person connected in it can be erased at the same time, w
   const first = await c.connect(shared)
   assert.ok(first.id < own.id && own.id < last.id)
   const [inShared, inOwn] = [await c.write(last.id), await c.write(own.id)]
+  await c.leave(shared)
   const workspaceErased = c.erase(owner.workspace)
   await untilWaiting(c.platform, 1)
   const personErased = c.erase(guest.person)
@@ -188,6 +198,76 @@ test('a workspace and a person connected in it can be erased at the same time, w
   await inOwn.end()
   await Promise.all([workspaceErased, personErased])
   assert.deepEqual(await Promise.all(OF_PEOPLE.map(c.count)), [0, 0, 0, 0])
+})
+
+for (const who of ['the owner', 'the person']) {
+  test(`a person taken out by ${who} loses their connections in that workspace, and coming back doesn't open them`, async t => {
+    const { c, owner, guest, shared } = await inOneWorkspace(t)
+    const colleague = await c.join(owner, await c.person('Atelier'))
+    const [ended, unused] = [await c.connect(shared), await c.allow(shared)]
+    const stay = await Promise.all([owner, guest, colleague].map(reader => c.connect(reader)))
+    const opens = async () => Promise.all([ended, ...stay].map(async ({ access }) => (await c.grants.check(access)) !== null))
+    assert.deepEqual(await opens(), [true, true, true, true])
+    assert.equal(await c.remove(who === 'the owner' ? owner : guest, shared), 200)
+    await c.join(owner, guest)
+    assert.deepEqual(await opens(), [false, true, true, true])
+    assert.equal(await c.hold(ended.id), null)
+    assert.equal(await c.store.refresh({ token: ended.refresh, clientId: 'app-one' }, ADDRESS), null)
+    assert.equal(await c.store.exchange(unused, ADDRESS), null)
+    assert.deepEqual((await c.grants.list(shared)).map(one => [one.id, one.endedAt]), [[ended.id, c.clock.now()]])
+    assert.equal((await c.grants.check((await c.connect(shared)).access))?.person, guest.person)
+  })
+}
+
+test('a removal that is refused ends no connection', async t => {
+  const { c, owner, shared } = await inOneWorkspace(t)
+  const colleague = await c.join(owner, await c.person('Atelier'))
+  const { access, id } = await c.connect(shared)
+  assert.equal(await c.remove(colleague, shared), 403)
+  assert.equal((await c.grants.check(access))?.id, id)
+})
+
+test('a departure waits for the write of a connection before it locks the members or what any later module locks', async t => {
+  let later = 0
+  const after: Module = {
+    name: 'after',
+    migrations: NO_MIGRATIONS,
+    start(_platform, use) {
+      use(identity).departures({ beforeMembers: async () => void later++ })
+      return {}
+    },
+  }
+  const c = await connections(t, [after])
+  const [owner, guest] = [await c.person(), await c.person('Workshop')]
+  const shared = await c.join(owner, guest)
+  const { access, id } = await c.connect(shared)
+  const write = await c.write(id)
+  assert.equal(write.grant?.id, id)
+  const removed = c.remove(owner, shared)
+  await untilWaiting(c.platform, 1)
+  assert.equal(later, 0)
+  assert.equal(await membersFor(c.db, owner.workspace).availableForChange(guest.person), true)
+  assert.equal((await c.grants.check(access))?.id, id)
+  await write.end()
+  assert.equal(await removed, 200)
+  assert.equal(later, 1)
+  assert.equal(await c.grants.check(access), null)
+})
+
+test('an approval and a departure at the same moment leave no connection behind, whichever is first', async t => {
+  const { c, owner, guest, shared } = await inOneWorkspace(t)
+  const atOnce = (jobs: ReadonlyArray<() => Promise<unknown>>) =>
+    inThisOrder(c.platform, tx => membersFor(tx, owner.workspace).availableForChange(guest.person), jobs)
+  const first = await c.asked(shared)
+  assert.deepEqual(await atOnce([() => c.remove(owner, shared), () => c.store.answerAsk(first.ask, shared, EVERYWHERE)]), [200, null])
+  await c.join(owner, guest)
+  const second = await c.asked(shared)
+  const [answer, removed] = await atOnce([() => c.store.answerAsk(second.ask, shared, EVERYWHERE), () => c.remove(owner, shared)])
+  const { code, redirectUri } = answer as { code: string; redirectUri: string }
+  assert.ok(code)
+  assert.equal(removed, 200)
+  await c.join(owner, guest)
+  assert.equal(await c.store.exchange({ code, verifier: second.verifier, clientId: 'app-one', redirectUri }, ADDRESS), null)
 })
 
 function whenErasing(db: Platform['db'], part: string, meanwhile: () => Promise<void>): Platform['db'] {
