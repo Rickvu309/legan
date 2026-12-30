@@ -67,20 +67,21 @@ function checkWorkspace(c: Context<Env>, person: AccountId) {
   if (ownOnly.some(pattern => pattern.test(path))) throw noWorkspace()
 }
 
+const isReader = (place: Place | undefined, isOwn: boolean, isOldSession = false): boolean =>
+  !!place && place.role !== 'Guest' && (!!place.role || (isOwn && place.slug === null) || isOldSession)
+
 function readerAt(person: AccountId, { name, conflict }: ReturnType<typeof claimOf>, place: Place | undefined, session = false): Reader {
   if (conflict) throw new HttpError(400, 'invalid_request', 'Name the same workspace in the address and the header.')
   if (place?.elsewhere) throw new HttpError(409, 'workspace_needed', 'Choose a workspace and try again.')
-  const own = name === null || name === person
-  const beforeCreation = own && place?.slug === null
-  const oldSession = session && name === null
-  if (!place || name === '' || place.role === 'Guest' || (!place.role && !beforeCreation && !oldSession)) {
-    throw noWorkspace()
-  }
+  if (name === '' || !isReader(place, name === null || name === person, session && name === null)) throw noWorkspace()
   return { workspace: name ?? person, person }
 }
 
+const placeIn = async (q: Queryable, person: AccountId, workspace: AccountId | '' | null) =>
+  (await q.query<Place>(`select ${PLACE} from identity_accounts a ${JOIN_PLACE} where a.id = $1`, [person, workspace])).rows[0]
+
 async function readerFor(q: Queryable, person: AccountId, claim: ReturnType<typeof claimOf>) {
-  const [place] = (await q.query<Place>(`select ${PLACE} from identity_accounts a ${JOIN_PLACE} where a.id = $1`, [person, claim.name])).rows
+  const place = await placeIn(q, person, claim.name)
   return { reader: readerAt(person, claim, place), role: place?.role }
 }
 
@@ -93,6 +94,7 @@ export type IdentityHandle = {
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
   canBeSeen(text: string): boolean
   requireReader(c: Context<Env>): Promise<Reader>
+  isReaderIn(tx: Tx, reader: Reader, options?: { held: true }): Promise<boolean>
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
@@ -280,7 +282,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const departing: Departure[] = []
   const departed: Departure = {
     async beforeMembers(tx, workspace, person) {
-      for (const hooks of departing.toReversed()) await hooks.beforeMembers?.(tx, workspace, person)
+      for (const hooks of departing) await hooks.beforeMembers?.(tx, workspace, person)
     },
     async beforeLeaving(tx, workspace, person, rehearse) {
       const checks: Array<() => Promise<void>> = []
@@ -782,6 +784,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       return !(await tx.query('select 1 from identity_accounts a left join identity_workspaces w on w.account_id = a.id where a.id = $1 and w.shared_at is null', [accountId])).rowCount
     },
     requireReader,
+    async isReaderIn(tx, { workspace, person }, options) {
+      if (options?.held) await tx.query('select 1 from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])
+      return isReader(await placeIn(tx, person, workspace), workspace === person)
+    },
     async membershipIn(tx, { workspace, person }, options) {
       const { rows } = await tx.query<Membership>(
         `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole

@@ -351,21 +351,26 @@ test('a workspace the person is not in, is a Guest of or was removed from can’
   assert.equal((await c.answer(id, who, ALL)).status, 200)
 })
 
-test('a role that ends while the answer is on its way leaves no connection', async t => {
-  const c = await setup(t)
-  const [who, other] = [await c.person(), await c.person()]
-  const members = membersFor(c.platform.db, other.accountId)
-  await members.allowSeveral()
-  await members.join(who.accountId, 'Member')
-  const id = await c.asked(await c.register())
-  assert.equal((await c.open(id, who, other.accountId)).status, 200)
-  const [said] = await inThisOrder(c.platform, tx => membersFor(tx, other.accountId).leave(who.accountId), [
-    () => c.answer(id, who, { ...ALL, workspace: other.accountId }),
-  ])
-  assert.deepEqual(codeOf(said as Said), [409, 'workspace_gone'])
-  assert.equal(await c.count('grants_grants'), 0)
-  assert.equal((await c.answer(id, who, null)).status, 200)
-})
+for (const [what, end] of [
+  ['leaves', (members, person) => members.leave(person)],
+  ['becomes a Guest', (members, person) => members.setRole(person, 'Guest')],
+] satisfies [string, (members: ReturnType<typeof membersFor>, person: AccountId) => Promise<unknown>][]) {
+  test(`a person who ${what} while the answer is on its way gets no connection`, async t => {
+    const c = await setup(t)
+    const [who, other] = [await c.person(), await c.person()]
+    const members = membersFor(c.platform.db, other.accountId)
+    await members.allowSeveral()
+    await members.join(who.accountId, 'Member')
+    const id = await c.asked(await c.register())
+    assert.equal((await c.open(id, who, other.accountId)).status, 200)
+    const [said] = await inThisOrder(c.platform, tx => end(membersFor(tx, other.accountId), who.accountId), [
+      () => c.answer(id, who, { ...ALL, workspace: other.accountId }),
+    ])
+    assert.deepEqual(codeOf(said as Said), [409, 'workspace_gone'])
+    assert.equal(await c.count('grants_grants'), 0)
+    assert.equal((await c.answer(id, who, null)).status, 200)
+  })
+}
 
 test('a workspace that isn’t open says so beside one that is, and the open one is shown first', async t => {
   const accounts = new Set<string>()

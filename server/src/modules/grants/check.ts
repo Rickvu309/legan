@@ -1,11 +1,8 @@
 import type { Platform, Tx } from '../../platform/index.ts'
-import type { IdentityHandle } from '../identity/index.ts'
 import type { Parts } from './parts.ts'
 import { grantOf, lockGrant, type Grant } from './store.ts'
 
 export const isOpen = ({ mode, accounts }: Platform['config']['mcp'], workspace: Grant['workspace']): boolean => mode === 'on' || (mode === 'list' && accounts.has(workspace))
-
-const isMember = async (tx: Tx, identity: IdentityHandle, { workspace, person }: Grant): Promise<boolean> => (await identity.membershipIn(tx, { workspace, person })) !== null
 
 export type Check = {
   check(token: string): Promise<Grant | null>
@@ -13,7 +10,7 @@ export type Check = {
 }
 
 export function createCheck({ platform: { config, db }, identity, store, address }: Pick<Parts, 'platform' | 'identity' | 'store' | 'address'>): Check {
-  const standing = async (tx: Tx, grant: Grant) => (isOpen(config.mcp, grant.workspace) && (await isMember(tx, identity, grant)) ? grant : null)
+  const standing = async (tx: Tx, grant: Grant) => (isOpen(config.mcp, grant.workspace) && (await identity.isReaderIn(tx, grant)) ? grant : null)
   return {
     async check(token) {
       const grant = address && (await store.byAccess(token, address))
