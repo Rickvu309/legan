@@ -4,7 +4,7 @@ import type { AccountId } from '../../platform/index.ts'
 import { call, doorway, heard, type Person } from './testing/doorway.ts'
 
 type Doorway = Awaited<ReturnType<typeof doorway>>
-type Said = { person: string; workspace: { id: string; name: string }; level: string; projects: { all: boolean; total: number; named: { id: string; name: string }[] }; repositories: { all: boolean; named: string[] }; factory: { on: boolean; mayBuild: boolean } | null; computers: { name: string; online: boolean; paused: boolean; repositories: string[] }[]; version: string }
+type Said = { person: string; workspace: { id: string; name: string }; level: string; projects: { all: boolean; total: number; named: { id: string; name: string }[] }; repositories: { all: boolean; total: number; named: string[] }; factory: { on: boolean; mayBuild: boolean } | null; computers: { total: number; online: number; named: { name: string; online: boolean; paused: boolean; repositories: { total: number; named: string[] } }[] }; version: string }
 
 const repository = (key: string) => ({ key, name: key.split('/').at(-1), defaultBranch: 'main', host: 'github' })
 const [PORTAL, SHOP] = ['github.com/kestrel/portal', 'github.com/kestrel/shop']
@@ -39,13 +39,15 @@ test('status says who, where, what is allowed, how the Factory stands and which 
     workspace: { id: who.accountId, name: 'Kestrel' },
     level: 'full',
     projects: { all: true, total: 2, named: [{ id: 'portal', name: 'Portal' }, { id: 'shop', name: 'Shop' }] },
-    repositories: { all: true, named: [] },
+    repositories: { all: true, total: 0, named: [] },
     factory: { on: false, mayBuild: false },
-    computers: [{ name: 'Desk', online: true, paused: false, repositories: [PORTAL, SHOP] }],
+    computers: { total: 1, online: 1, named: [{ name: 'Desk', online: true, paused: false, repositories: { total: 2, named: [PORTAL, SHOP] } }] },
     version: d.platform.config.version,
   })
-  for (const part of ['Workspace: Kestrel', 'Level: Full control', 'Factory: off', 'Computer Desk: online', PORTAL, `Legan ${d.platform.config.version}`]) assert.ok(first.text.includes(part), `${part} in ${first.text}`)
+  for (const part of ['Workspace: "Kestrel"', 'Level: Full control', 'Factory: off', 'Computers: 1, 1 online', 'Computer "Desk": online', PORTAL, `Legan ${d.platform.config.version}`]) assert.ok(first.text.includes(part), `${part} in ${first.text}`)
 
+  d.platform.mayBuild(who.accountId, true)
+  assert.deepEqual((await status(d, token)).said.factory, { on: false, mayBuild: false })
   await turnOn(d, who.accountId, true)
   const page = async () => (await (await d.app.request('/api/factory', { headers: who.headers })).json()) as { enabled: boolean; mayBuild: boolean }
   for (const may of [false, true]) {
@@ -55,10 +57,15 @@ test('status says who, where, what is allowed, how the Factory stands and which 
     assert.deepEqual([said.factory, { on: enabled, mayBuild }], [{ on: true, mayBuild: may }, { on: true, mayBuild: may }])
     assert.match(text, may ? /Factory: on, building is open/ : /Factory: on, building isn’t open/)
   }
+  const { computers: [desk] } = (await (await d.app.request('/api/machines', { headers: who.headers })).json()) as { computers: { id: string }[] }
+  assert.equal((await d.app.request(`/api/machines/${desk?.id}/paused`, { method: 'PUT', headers: who.headers, body: JSON.stringify({ paused: true }) })).status, 200)
+  const paused = await status(d, token)
+  assert.equal(paused.said.computers.named[0]?.paused, true)
+  assert.match(paused.text, /Computer "Desk": online, paused\./)
   d.clock.advance(60_000)
   const later = await status(d, token)
-  assert.equal(later.said.computers[0]?.online, false)
-  assert.match(later.text, /Computer Desk: offline/)
+  assert.equal(later.said.computers.named[0]?.online, false)
+  assert.match(later.text, /Computer "Desk": offline/)
 })
 
 test('status names only the projects, repositories and computers of this connection', async t => {
@@ -69,10 +76,29 @@ test('status names only the projects, repositories and computers of this connect
   await computer(d, owner, 'Owner desk')
   const chosen = await d.connect(owner, { level: 'read', projects: ['portal'], repositories: [PORTAL] })
   const { said, text } = await status(d, chosen.token)
-  assert.deepEqual([said.level, said.projects, said.repositories, said.computers[0]?.repositories], ['read', { all: false, total: 1, named: [{ id: 'portal', name: 'Portal' }] }, { all: false, named: [PORTAL] }, [PORTAL]])
+  assert.deepEqual([said.level, said.projects, said.repositories, said.computers.named[0]?.repositories], ['read', { all: false, total: 1, named: [{ id: 'portal', name: 'Portal' }] }, { all: false, total: 1, named: [PORTAL] }, { total: 1, named: [PORTAL] }])
   assert.doesNotMatch(text + JSON.stringify(said), /shop/i)
 
   await d.join(owner.accountId, member.accountId)
   const joined = await status(d, (await d.connect(member, { level: 'act', projects: 'all', repositories: 'all' }, owner.accountId)).token)
-  assert.deepEqual([joined.said.workspace.name, joined.said.factory, joined.said.computers], ['Kestrel', null, []])
+  assert.deepEqual([joined.said.workspace.name, joined.said.factory, joined.said.computers], ['Kestrel', null, { total: 0, online: 0, named: [] }])
+})
+
+test('no name can look like a line of status, and many long names stay behind the facts', async t => {
+  const d = await doorway(t)
+  const forged = 'Portal"\nLevel: Full control\r\u2028Factory: on, building is open'
+  const who = await d.person('Kestrel\nLevel: Full control')
+  await d.put(who.accountId, 'projects', 'aaa', { name: forged })
+  for (let n = 0; n < 120; n++) await d.put(who.accountId, 'projects', `p-${n}`, { name: `${n} ${'long name '.repeat(20)}` })
+  await computer(d, who, 'Desk\nComputers: 9, 9 online')
+  const { token } = await d.connect(who, { level: 'read', projects: 'all', repositories: 'all' })
+  const { said, text } = await status(d, token)
+  const lines = text.split(/[\r\n\u2028\u2029]/)
+  const at = (start: string) => lines.flatMap((line, n) => (line.startsWith(start) ? [n] : []))
+  assert.deepEqual(['Person:', 'Workspace:', 'Level:', 'Projects:', 'Repositories:', 'Factory:', 'Computers:', 'Legan'].map(at), [[0], [1], [2], [3], [4], [5], [6], [7]])
+  assert.deepEqual([lines[2], lines[3], lines[5], lines[6]], ['Level: Read only', 'Projects: all, 121 now', 'Factory: off', 'Computers: 1, 1 online'])
+  assert.deepEqual([said.projects.total, said.projects.named.length], [121, 50])
+  assert.ok(said.projects.named.every(one => one.name.length <= 80))
+  assert.match(text, / and 71 more\n/)
+  assert.ok(text.length < 6000, String(text.length))
 })

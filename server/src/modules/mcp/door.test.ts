@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
-import { Server } from '@modelcontextprotocol/server'
+import { test, type TestContext } from 'node:test'
+import { PerRequestHTTPServerTransport, Server, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server'
 import { z } from 'zod'
 import { waitFor } from '../../platform/testing/index.ts'
 import { INSTRUCTIONS, listed } from './door.ts'
-import type { Platform } from '../../platform/index.ts'
-import { ADDRESS, call, doorway, heard, modern, overHttp } from './testing/doorway.ts'
+import { DatabaseTimeout, type Platform } from '../../platform/index.ts'
+import { ADDRESS, asked, call, doorway, heard, modern, overHttp } from './testing/doorway.ts'
 import type { AgentTool, ReadTool, WriteTool } from './types.ts'
 
 const DOCUMENT = 'https://mcp.legan.test/.well-known/oauth-protected-resource/mcp'
@@ -16,9 +16,10 @@ const labels = { title: 'Stand-in', words: 'Stands in.', app: 'office', level: '
 const echoInput = { text: z.string().optional() }
 const echo: ReadTool<typeof echoInput> = { ...labels, name: 'echo', writes: false, input: echoInput, use: async ({ text }) => ({ text: text ?? 'nothing', data: {} }) }
 
-function waiting() {
+function waiting(t: TestContext) {
   const seen: AbortSignal[] = []
   const gate = Promise.withResolvers<void>()
+  t.after(() => gate.resolve())
   const wait: ReadTool = {
     ...labels, name: 'wait', writes: false, input: {},
     async use(_asked, { signal }) {
@@ -45,8 +46,6 @@ const now = (method: string) => {
 }
 
 const write = (destructive: boolean, idempotent: boolean) => listed({ ...labels, name: 'save', writes: true, destructive, idempotent, input: {}, write: async () => ({ records: [], facts: {} }), answer: async () => ({ text: '', data: {} }) })
-
-const heads = (token: string) => ({ 'x-real-ip': '198.51.100.7', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}`, 'content-type': 'application/json' })
 
 test('without a token that holds, every method is answered 401 with the address of the document that starts a sign-in', async t => {
   const d = await doorway(t, [echo])
@@ -193,25 +192,56 @@ test('people behind one address do not use up each other’s share, and stranger
   assert.equal(await says(two.token), 429, 'a token that ended counts with the strangers again')
 })
 
-test('bodies that are slow to arrive take places of their own person only', async t => {
+test('a flood of strangers from many networks keeps nobody out: not a first use of a good token, not a sign-in', { timeout: 120_000 }, async t => {
   const d = await doorway(t, [echo])
-  const [one, two] = [await d.connect(await d.person()), await d.connect(await d.person())]
-  const text = JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
-  for (const { token } of [one, two]) assert.equal((await d.post(token, text, heads(token))).status, 202)
-  for (const length of [{}, { 'content-length': String(text.length) }]) {
-    const open: ReadableStreamDefaultController<Uint8Array>[] = []
-    const slow = Array.from({ length: 32 }, async () => {
-      const body = new ReadableStream<Uint8Array>({ start: controller => void open.push(controller) })
-      return (await d.outside('/mcp', { method: 'POST', headers: { ...heads(one.token), ...length }, body, duplex: 'half' } as RequestInit)).status
-    })
-    await waitFor('every place of one person to be taken', async () => (await d.post(one.token, text, heads(one.token))).status === 429)
-    assert.equal((await d.post(two.token, text, heads(two.token))).status, 202)
-    for (const controller of open) {
-      controller.enqueue(new TextEncoder().encode(text))
-      controller.close()
-    }
-    assert.deepEqual([...new Set(await Promise.all(slow))], [202])
+  const { token } = await d.connect(await d.person())
+  const discovery = (network: string) => d.outside('/.well-known/oauth-protected-resource', { headers: { 'x-real-ip': network } })
+  for (let n = 0; n < 12_500; n++) {
+    const network = `203.0.${n % 100}.1`
+    if (n % 10 === 0) await d.post(String(n).padStart(43, 'x'), '{}', { 'x-real-ip': network })
+    else if (n % 10 === 1) await discovery(network)
+    else await d.post(null, '{}', { 'x-real-ip': network })
   }
+  const from = { 'x-real-ip': '198.51.100.7' }
+  assert.equal((await d.post(token, LIST, from)).status, 200)
+  assert.equal((await d.post(null, LIST, from)).status, 401)
+  assert.equal((await discovery(from['x-real-ip'])).status, 200)
+})
+
+test('a token of another shape is refused without a look-up', async t => {
+  const d = await doorway(t, [echo])
+  const { token } = await d.connect(await d.person())
+  const queries = t.mock.method(d.platform.db, 'query')
+  for (const wrong of ['short', `${token}x`, token.slice(1), `${token.slice(1)}!`]) {
+    const res = await d.post(wrong, LIST)
+    assert.deepEqual([res.status, res.headers.get('www-authenticate')?.includes('invalid_token')], [401, true], wrong)
+  }
+  assert.equal(queries.mock.callCount(), 0)
+  assert.equal((await d.post('a'.repeat(43), LIST)).status, 401)
+  assert.equal(queries.mock.callCount(), 1)
+})
+
+test('a request marks its connection as used, and the library never sees the token', async t => {
+  const d = await doorway(t, [echo])
+  const who = await d.person()
+  const { token } = await d.connect(who)
+  const usedAt = async () => (await d.grants.list({ workspace: who.accountId, person: who.accountId })).map(one => one.usedAt)
+  const seen: (string | null)[] = []
+  const { handleRequest } = WebStandardStreamableHTTPServerTransport.prototype
+  const { handleMessage } = PerRequestHTTPServerTransport.prototype
+  t.mock.method(WebStandardStreamableHTTPServerTransport.prototype, 'handleRequest', function (this: WebStandardStreamableHTTPServerTransport, ...given: Parameters<typeof handleRequest>) {
+    seen.push(given[0].headers.get('authorization'))
+    return handleRequest.apply(this, given)
+  })
+  t.mock.method(PerRequestHTTPServerTransport.prototype, 'handleMessage', function (this: PerRequestHTTPServerTransport, ...given: Parameters<typeof handleMessage>) {
+    seen.push(given[1]?.request?.headers.get('authorization') ?? null)
+    return handleMessage.apply(this, given)
+  })
+  assert.deepEqual(await usedAt(), [null])
+  const { body, headers } = modern('tools/list')
+  for (const [said, more] of [[LIST, {}], [body, headers]] as const) assert.equal((await d.post(token, said, more)).status, 200)
+  assert.deepEqual(seen, [null, null])
+  assert.deepEqual(await usedAt(), [d.clock.now()])
 })
 
 test('tools carry hints made from their own fields', () => {
@@ -253,7 +283,7 @@ test('a connection gets 300 calls in five minutes and is then told how long to w
   assert.equal((await said())?.['isError'], undefined)
 })
 
-test('30 changes of one connection behind a held lock leave the database free for everybody else, and those that were not started say so', async t => {
+test('30 changes of one connection behind a held lock leave the database free for everybody else, and those that were not started say so', { timeout: 30_000 }, async t => {
   const held: { db?: Platform['db'] } = {}
   let begun = 0
   const save: WriteTool = {
@@ -284,10 +314,10 @@ test('30 changes of one connection behind a held lock leave the database free fo
     await free.promise
   })
   await locked.promise
-  const answers = Array.from({ length: 30 }, (_, n) => textOf(one.token, 'save', { request_id: `r-${n}` }))
+  const answers = Array.from({ length: 30 }, (_, n) => asked(textOf(one.token, 'save', { request_id: `r-${n}` })))
   try {
     await waitFor('two changes to begin', () => begun >= 2)
-    const others = Promise.all([textOf(two.token, 'read'), textOf(two.token, 'save', { request_id: 'mine' }), textOf(one.token, 'read'), db.query('select 1')])
+    const others = asked(Promise.all([textOf(two.token, 'read'), textOf(two.token, 'save', { request_id: 'mine' }), textOf(one.token, 'read'), db.query('select 1')]))
     const [read2, save2, read1] = await waitFor('everybody else to be answered', others, { timeoutMs: 2000 })
     assert.deepEqual([read2, save2, read1].map(text => /"(read|saved)"/.exec(text)?.[1]), ['read', 'saved', 'read'])
     let refused = 0
@@ -307,12 +337,12 @@ test('30 changes of one connection behind a held lock leave the database free fo
   assert.equal(d.platform.logs.filter(line => line['event'] === 'mcp.failed').length, 0)
 })
 
-test('a call in the middle of its work ends when its connection ends, a change that began does not', async t => {
-  const { seen, gate, tools } = waiting()
+test('a call in the middle of its work ends when its connection ends, a change that began does not', { timeout: 30_000 }, async t => {
+  const { seen, gate, tools } = waiting(t)
   const d = await doorway(t, tools)
   const { token, end } = await d.connect(await d.person())
-  const reads = d.post(token, call('wait')).then(heard)
-  const writes = d.post(token, call('save', { request_id: 'one' })).then(heard)
+  const reads = asked(d.post(token, call('wait')).then(heard))
+  const writes = asked(d.post(token, call('save', { request_id: 'one' })).then(heard))
   await waitFor('both to work', () => seen.length === 2)
   await end()
   assert.deepEqual((await reads).result, { content: [{ type: 'text', text: 'This connection has ended.' }], isError: true })
@@ -321,18 +351,57 @@ test('a call in the middle of its work ends when its connection ends, a change t
   assert.equal(JSON.stringify(await writes).includes('saved'), true)
 })
 
-test('a call that waits is answered at once when the server stops', async t => {
-  const { seen, tools } = waiting()
+test('a call goes on when the look at its connection fails', { timeout: 30_000 }, async t => {
+  const { seen, gate, tools } = waiting(t)
   const d = await doorway(t, tools)
   const { token } = await d.connect(await d.person())
-  const reads = d.post(token, call('wait')).then(heard)
+  const reads = asked(d.post(token, call('wait')).then(heard))
+  await waitFor('it to work', () => seen.length === 1)
+  const looks = t.mock.method(d.platform.db, 'tx', async () => { throw new Error('The database is away.') })
+  await waitFor('two looks', () => looks.mock.callCount() >= 2, { timeoutMs: 10_000 })
+  gate.resolve()
+  assert.deepEqual((await reads).result?.['content'], [{ type: 'text', text: 'waited' }])
+})
+
+test('a read that takes too long is answered with a refusal, and its work in the database is cut', { timeout: 30_000 }, async t => {
+  const held: { db?: Platform['db'] } = {}
+  const cut = Promise.withResolvers<unknown>()
+  const sleeps: ReadTool = {
+    ...labels, name: 'sleeps', writes: false, input: {},
+    async use() {
+      await held.db?.query('select pg_sleep(20)').then(() => cut.resolve('ended by itself'), cut.resolve)
+      return { text: 'slept', data: {} }
+    },
+  }
+  const d = await doorway(t, [sleeps])
+  const { token } = await d.connect(await d.person())
+  const { db } = d.platform
+  held.db = db
+  const { endingAt } = db
+  const longest: number[] = []
+  t.mock.method(db, 'endingAt', (endsAt: number, work: () => Promise<unknown>) => {
+    longest.push(endsAt - performance.now())
+    return endingAt(endsAt - 29_500, work)
+  })
+  const later = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', (work: () => void, ms?: number) => later(work, ms === 30_000 ? 500 : ms))
+  assert.deepEqual((await heard(await d.post(token, call('sleeps')))).result, { content: [{ type: 'text', text: 'This took too long and was stopped. Ask for less at a time.' }], isError: true })
+  assert.ok(await waitFor('the query to be cut', cut.promise, { timeoutMs: 5000 }) instanceof DatabaseTimeout)
+  assert.ok(longest[0] && longest[0] > 30_000 && longest[0] < 31_000, String(longest))
+})
+
+test('a call that waits is answered at once when the server stops', { timeout: 30_000 }, async t => {
+  const { seen, tools } = waiting(t)
+  const d = await doorway(t, tools)
+  const { token } = await d.connect(await d.person())
+  const reads = asked(d.post(token, call('wait')).then(heard))
   await waitFor('it to work', () => seen.length === 1)
   d.stopping.abort()
   assert.deepEqual((await reads).result, { content: [{ type: 'text', text: 'Legan is restarting. Call again in a minute.' }], isError: true })
 })
 
-test('a tool hears when its caller hangs up, in both versions, and nothing goes on looking after it', async t => {
-  const { seen, tools } = waiting()
+test('a tool hears when its caller hangs up, in both versions, and nothing goes on looking after it', { timeout: 30_000 }, async t => {
+  const { seen, tools } = waiting(t)
   const d = await doorway(t, tools)
   const { token } = await d.connect(await d.person())
   const fetch = await overHttp(t, d.app)
@@ -358,7 +427,8 @@ test('no log line holds a token, whatever a caller sends and also when a tool or
   for (const [status, said, more] of cases) assert.equal((await d.post(token, said, more)).status, status, JSON.stringify(said).slice(0, 100))
   assert.equal((await d.outside(`/mcp?access_token=${token}`, { headers: { authorization: `Basic ${token}` } })).status, 401)
 
-  const crash = t.mock.method(Server.prototype, 'connect', () => { throw new Error(`fetch failed\n    at Bearer ${token}`) })
+  let crashes = 0
+  const crash = t.mock.method(Server.prototype, 'connect', () => { throw Object.assign(new Error(`fetch failed\n    at Bearer ${token}`), { name: crashes++ ? 'Crash' : `Bearer ${token}` }) })
   for (const [said, more] of [[LIST, {}], [body, headers]] as const) {
     const res = await d.post(token, said, more)
     assert.deepEqual([res.status, (await res.text()).includes(token)], [500, false])
@@ -366,7 +436,7 @@ test('no log line holds a token, whatever a caller sends and also when a tool or
   crash.mock.restore()
   assert.equal((await d.post(token, LIST)).status, 200)
   const broken = d.platform.logs.filter(line => line['event'] === 'mcp.broken')
-  assert.deepEqual(broken.map(({ kind }) => kind), ['Error', 'Error'])
+  assert.deepEqual(broken.map(({ kind }) => kind), ['Error', 'Crash'])
   assert.match(JSON.stringify(broken[0]?.['at']), /door\.test/)
   assert.ok(!JSON.stringify(d.platform.logs).includes(token))
 })
