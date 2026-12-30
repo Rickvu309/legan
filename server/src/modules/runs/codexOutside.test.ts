@@ -5,6 +5,7 @@ import type { SourceAnswer } from '../../../../shared/index.ts'
 import { AGENTS } from '../../platform/agents/agentList.ts'
 import { saysGap } from './gaps.ts'
 import { gapAt, holdersBeside, holdsByList } from '../../platform/holders/holders.ts'
+import { whoMay } from './reach.ts'
 import { AGENTS as REPORTED, account, bench, MARK, NOT_HELD, OTHER } from './testing/router.ts'
 
 const FROM = { agent: '0.180.0', legan: '0.2.215', systems: ['Linux', 'macOS'] } as const
@@ -51,6 +52,7 @@ test('where no system has passed, no computer gives the agent such work', t => {
 test('the sentence names every agent that may do such work', () => {
   assert.deepEqual(['claude', 'codex', null].map(agent => holdersBeside(agent, holdsByList)), Array(3).fill('Claude Code or Codex'))
   assert.equal(holdersBeside('claude', agent => agent === 'claude'), 'Claude Code')
+  assert.deepEqual(whoMay('grok', agent => agent === 'claude'), { why: 'Grok Build can’t do this work now, because it includes a file or text from someone else. Send it again with Claude Code.', step: null })
 })
 
 for (const router of [true, false]) {

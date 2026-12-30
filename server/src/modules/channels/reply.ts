@@ -4,7 +4,7 @@ import { AGENT_IDS, nameOf } from '../../platform/agents/agentList.ts'
 import { DatabaseTimeout, HttpError, shortened, type AccountId, type FileId, type OutboxMessage, type Platform } from '../../platform/index.ts'
 import { READ_BACK_FILES, type AgentOutcome, type DocumentsHandle } from '../documents/index.ts'
 import type { FilesHandle } from '../files/index.ts'
-import type { RunSettled, RunsHandle, RunView, WhoMay } from '../runs/index.ts'
+import type { RunSettled, RunsHandle, RunView } from '../runs/index.ts'
 import type { ActivityEntry, WorkspaceHandle } from '../workspace/index.ts'
 import type { Channels, Descriptor, Outgoing, SendResult, Thread } from './channel.ts'
 import { checkList } from './checkList.ts'
@@ -63,6 +63,8 @@ const UNTIL_IT_STARTS: Partial<Record<QueuedCause, (agent: string) => string>> =
   all_paused: () => 'Your online computers are paused, so it starts by itself once you resume one in Router.',
   agent_not_ready: agent => `${agent} is not ready on any online computer, so it starts by itself once it is ready on one.`,
 }
+
+type WhoMay = ReturnType<ReturnType<RunsHandle['outsideFor']>['who']>
 
 export function untilItStarts(run: RunView | null, who?: WhoMay): string | null {
   if (run?.state !== 'queued' || !run.queuedCause) return null
