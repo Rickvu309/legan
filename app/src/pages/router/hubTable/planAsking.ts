@@ -3,6 +3,7 @@ import type { HubPlan, HubPlanBefore } from '../../../../../shared/index.ts'
 import type { ApiError } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { failedText, hubCalls } from '../hubCalls.ts'
+import { hasEndedHere, planAnswered, planEnded, planNow } from '../planNow.ts'
 import { planList } from './planList.ts'
 import { shortName } from './words.ts'
 
@@ -10,8 +11,8 @@ export const isGone = (error: unknown): boolean => (error as Partial<ApiError>).
 
 export function askedText(error: unknown, otherwise: string): string {
   if ((error as Partial<ApiError>).code !== 'hub_turning_on') return failedText(error, otherwise)
-  const { hubPlans, computers } = getState()
-  return `${shortName(computers?.find(({ id }) => id === hubPlans?.[0]?.hub.machine)?.name ?? 'Your computer')} is turning on its hub. Wait a moment, then choose again.`
+  const { computers } = getState()
+  return `${shortName(computers?.find(({ id }) => id === planNow()?.hub.machine)?.name ?? 'Your computer')} is turning on its hub. Wait a moment, then choose again.`
 }
 
 export type Asking = { busy: boolean; failed: string | null; ask: (run: () => Promise<unknown>, otherwise: string) => Promise<boolean> }
@@ -39,22 +40,56 @@ export function useAsking(): Asking {
   }
 }
 
-const list = planList((hub, computers, leftOut) => hubCalls.plan(hub, computers, leftOut))
+async function onPlan<T>(id: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run()
+  } catch (error) {
+    if (isGone(error)) planEnded(id, true)
+    throw error
+  }
+}
 
-export const addTo = (plan: HubPlan, machine: string): Promise<void> => list.change(plan, machine, true)
+class Settled extends Error {}
+
+const list = planList(planNow, async ({ id, hub }, computers, leftOut) => {
+  if (hasEndedHere(id)) throw new Settled()
+  const plan = await onPlan(id, () => hubCalls.plan(hub.machine, computers, leftOut, id))
+  if (plan) planAnswered(plan)
+  else planEnded(id, false)
+})
+
+export async function addTo(plan: HubPlan, machine: string): Promise<'added' | 'settled' | 'gone'> {
+  try {
+    await list.change(plan, machine, true)
+    return 'added'
+  } catch (error) {
+    if (error instanceof Settled) return 'settled'
+    if (isGone(error)) return 'gone'
+    throw error
+  }
+}
 
 export async function leaveOut(plan: HubPlan, machine: string): Promise<string | null> {
   try {
     await list.change(plan, machine, false)
     return null
   } catch (error) {
-    return askedText(error, 'Legan couldn’t leave it out. Try again.')
+    return error instanceof Settled || isGone(error) ? null : askedText(error, 'Legan couldn’t leave it out. Try again.')
   }
+}
+
+export const askAgain = (plan: string, machine: string): Promise<void> => onPlan(plan, () => hubCalls.planAgain(plan, machine))
+
+export async function endPlan(id: string): Promise<void> {
+  await hubCalls.endPlan(id)
+  planEnded(id, false)
 }
 
 export async function startWith(hub: string, { computers, leftOut }: { computers: readonly string[]; leftOut: readonly string[] }): Promise<void> {
   const plan = await hubCalls.plan(hub, computers, leftOut)
-  if (plan?.hub.state === 'off') await hubCalls.planAgain(plan.id, hub)
+  if (!plan) return
+  planAnswered(plan)
+  if (plan.hub.state === 'off') await askAgain(plan.id, hub)
 }
 
 export type BeforeRead = { before: HubPlanBefore | null; failed: string | null; again: () => void }

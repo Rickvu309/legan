@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubPlan, HubPlanBlocked, HubPlanComputer, HubPlanHubState, HubPlanLeftOut } from '../../../../../shared/index.ts'
-import { canLeave, firstStepOf, hubText, joinersLine, joinersOf, listFrom, othersLine, reasonOf, standingIn, wayIn } from './planFacts.ts'
+import { canLeave, firstStepOf, hubText, joinersLine, joinersOf, listFrom, othersLine, reasonOf, standingIn, wayIn, failuresNow, isLeftOut } from './planFacts.ts'
 import { nextOf, readyLine, stepsOf, tableOf, type Failed } from './tableFacts.ts'
 
 const NOW = new Date('2026-12-30T10:00:00.000Z')
@@ -105,6 +105,48 @@ test('a press goes the way that fits what the setup knows about the computer', (
   const setup = plan([entry('laptop', 'needs_approval'), entry('studio', 'left_out', 'removed'), entry('mini', 'left_out', 'other_hub'), entry('travel', 'blocked', 'two_networks')])
   assert.deepEqual(['laptop', 'studio', 'mini', 'travel', 'new'].map(id => wayIn(setup, id)), ['again', 'add', 'use', 'again', 'add'])
   assert.equal(wayIn(undefined, 'laptop'), 'use')
+  assert.deepEqual(['laptop', 'studio', 'mini', 'new'].map(id => wayIn(setup, id, true)), ['again', 'use', 'use', 'use'])
+})
+
+test('a failure ends when the computer is left out or taken in after it', () => {
+  const failed = { laptop: { text: 'Away.', old: false, left: false }, studio: { text: 'Away.', old: true, left: true } }
+  const now = (setup: HubPlan | undefined, leftOut: string[]) => Object.keys(failuresNow(failed, id => isLeftOut({ leftOut }, setup, id)))
+  assert.deepEqual(now(undefined, ['studio']), ['laptop', 'studio'])
+  assert.deepEqual(now(undefined, ['laptop', 'studio']), ['studio'])
+  assert.deepEqual(now(undefined, []), ['laptop'])
+  assert.deepEqual(now(plan([entry('laptop', 'left_out', 'removed'), entry('studio', 'joining')]), ['studio']), [])
+  assert.deepEqual(failuresNow(failed, id => id === 'studio')['studio'], { text: 'Away.', old: true })
+})
+
+test('a paused computer and one with an old Legan wait quietly, with their reason and nothing to press', () => {
+  const of = (reason: HubPlanLeftOut) => { const { state, act } = standingIn(entry('laptop', 'left_out', reason), LAPTOP, { name: 'Desktop', on: true }); return [state, act] }
+  assert.deepEqual([of('paused'), of('too_old'), of('windows'), of('removed')], [['later', null], ['later', null], ['unable', null], ['offers', 'Add']])
+})
+
+test('a computer that was left out here and uses another hub says so, and its button says what it does', () => {
+  const here: Hub = { ...hub(), leftOut: ['laptop', 'studio', 'mini'] }
+  const there: Hub = { ...hub([caller('laptop')]), id: 'x', machine: 'x' }
+  const uses = [{ id: 'u', machine: 'studio', mark: 'm', name: 'An', state: 'answers' as const, forms: [], limited: null }]
+  const shown = tableOf({ hub: here, hubs: [here, there], computers: [...ALL.slice(0, 4), computer('x')], held: [], uses, now: NOW }).computers
+  assert.deepEqual(['laptop', 'studio', 'mini'].map(id => { const { says, act, why } = shown.find(one => one.id === id)!; return [says!.text, act, why] }), [
+    ['Uses another hub', 'Use this hub', 'Uses the hub on X. This hub would replace it.'], ['Uses a teammate’s hub', 'Use this hub', 'Studio uses An’s hub. This hub would replace it.'],
+    ['Left out', 'Add', 'You left Mini out of this hub, so Legan doesn’t add it by itself.'],
+  ])
+})
+
+test('the step gives the reason of the computer that its button names', () => {
+  const setup = plan([entry('laptop', 'joining'), entry('studio', 'blocked', 'not_found')])
+  const shown = tableOf({ hub: hub(), hubs: [hub()], computers: [DESKTOP, { ...LAPTOP, status: 'offline' }, STUDIO], held: [], plan: setup, failed: { laptop: { text: 'Laptop didn’t answer.', old: false } }, now: NOW })
+  const step = stepsOf(shown).find(({ act }) => act?.machine)!
+  assert.deepEqual([step.act!.machine, step.says], ['studio', shown.computers.find(({ id }) => id === 'studio')!.why])
+})
+
+test('a press that waits for Tailscale says that Legan asks again by itself', () => {
+  const setup = plan([entry('laptop', 'needs_approval'), entry('studio', 'joining')])
+  const { computers } = tableOf({ hub: hub(), hubs: [hub()], computers: ALL, held: [], plan: setup, asked: new Set(['laptop', 'studio']), now: NOW })
+  const [laptop, studio] = ['laptop', 'studio'].map(id => computers.find(one => one.id === id))
+  assert.deepEqual([laptop!.says!.text, laptop!.act, laptop!.why], ['Asks again by itself', 'Approve', 'Legan can’t read Tailscale on Laptop now, so it asks again by itself.'])
+  assert.notEqual(studio!.says!.text, 'Asks again by itself')
 })
 
 test('a computer that the person left out stays left out after an old refusal, and a press that failed is said', () => {
