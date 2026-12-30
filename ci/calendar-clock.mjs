@@ -1,5 +1,5 @@
 const Original = Date
-const shift = Original.parse('2027-01-01T09:00:00+07:00') - Original.now()
+const shift = Original.parse('2026-12-31T23:30:00+07:00') - Original.now()
 const now = () => Original.now() + shift
 globalThis.Date = new Proxy(Original, {
   construct: (target, args, next) => Reflect.construct(target, args.length ? args : [now()], next),
