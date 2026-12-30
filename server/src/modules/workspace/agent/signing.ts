@@ -22,7 +22,9 @@ const isSigned = (item: Data): boolean => item['agent'] !== undefined || LISTS.s
 
 const inOneOrder = (_: string, value: unknown): unknown => (isData(value) ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))) : value)
 
-const keyOf = (item: Data): string => JSON.stringify(item['id'] === undefined ? item : [item['id']], inOneOrder)
+const ownPart = (item: Data): Data => Object.fromEntries(Object.entries(item).filter(([field]) => !LISTS.some(list => list === field)))
+
+const keyOf = (item: Data): string => JSON.stringify(item['id'] === undefined ? ownPart(item) : [item['id']], inOneOrder)
 
 export function signed(next: Data, before: Data | null, text: string, agent?: Agent): Record<string, unknown> | null {
   if (!agent && !isSigned(next) && !(before && isSigned(before))) return next
@@ -38,10 +40,14 @@ export function signed(next: Data, before: Data | null, text: string, agent?: Ag
   }
   for (const list of LISTS) {
     if (!Array.isArray(next[list]) || isDeepStrictEqual(next[list], before?.[list])) continue
-    const earlier = new Map(itemsOf(before?.[list]).filter(isData).toReversed().map(item => [keyOf(item), item]))
+    const earlier = Map.groupBy(itemsOf(before?.[list]).filter(isData), keyOf)
+    const earlierOf = (item: Data): Data | null => {
+      const same = earlier.get(keyOf(item)) ?? []
+      return (same.length > 1 ? same.shift() : same[0]) ?? null
+    }
     const items: unknown[] = []
     for (const item of next[list]) {
-      const one = isData(item) ? signed(item, earlier.get(keyOf(item)) ?? null, text, agent) : item
+      const one = isData(item) ? signed(item, earlierOf(item), text, agent) : item
       if (one === null && item !== null) return null
       items.push(one)
     }

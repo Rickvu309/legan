@@ -1,13 +1,21 @@
 import { useState, type ReactNode } from 'react'
+import type { WebAnswer } from '../../../../shared/index.ts'
 import { Button, Icon, confirmDialog, toast } from '../../design-system/index.ts'
+import { webStands, type Carried } from './webRule.ts'
 import './webAccess.css'
 
 export function WebRow({ children }: { children: ReactNode }) {
   return <div className="web-access" role="group" aria-label="Web access"><Icon name="link" />{children}</div>
 }
 
-export function WebAccess({ allowed, says, title, until, reads, onAnswer }: { allowed: boolean; says: string; title: string; until: string; reads: string[]; onAnswer: (allowed: boolean) => Promise<unknown> }) {
+type Answered = { web: WebAnswer | null | undefined; carried: readonly (Carried | null | undefined)[] }
+
+const stands = ({ web, carried }: Answered): boolean => webStands(web, carried.filter(one => !!one))
+
+export function WebAccess({ web, carried, orElse, says, title, until, reads, onAnswer }: Answered & { orElse?: Answered | null; says: string; title: string; until: string; reads: string[]; onAnswer: (allowed: boolean) => Promise<unknown> }) {
   const [busy, setBusy] = useState(false)
+  const allowed = stands({ web, carried })
+  if (orElse && stands(orElse)) return null
   const set = async (next: boolean) => {
     setBusy(true)
     try {

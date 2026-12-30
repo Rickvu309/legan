@@ -39,7 +39,7 @@ async function setup() {
     return [spec.mode, spec.web]
   }
   const told = async (more: Parameters<typeof s.work>[0] = {}) => (await s.work({ documentId, ...more }, {})).spec.prompt.split('\n').filter(line => line.startsWith('You cannot use the web'))
-  const web = { by: s.accountId, at: s.platform.clock.now().toISOString() }
+  const web = { by: s.accountId, at: s.platform.clock.now().toISOString(), covers: [documentId] }
   return { ...s, read, webOf, change, newest, answer, allow, marked, keep, restore, reach, told, web }
 }
 

@@ -162,7 +162,7 @@ export async function gateIn(tx: Tx, reader: Reader, membershipIn: MembershipIn,
         if (shown) visible.push({ ordinal, record: policy === 'projectFiles' && shown.data ? { ...shown, data: projectFiles(shown.data, files) } : shown })
       } else {
         const source = required.get(record)
-        if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record: record.collection === 'documents' && record.data ? { ...record, data: withOwnWeb(reader, record.data) } : record })
+        if (source && (!source.issue || open.has(source.issue)) && source.documents.every(id => readable.has(id))) visible.push({ ordinal, record: (record.collection === 'documents' || record.collection === 'agentSessions') && record.data ? { ...record, data: withOwnWeb(reader, record.data) } : record })
       }
     }
     return whenRead.size ? readNow(tx, reader, visible, whenRead) : visible

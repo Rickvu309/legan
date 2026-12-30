@@ -245,3 +245,14 @@ test('a record that no agent wrote in goes through untouched', () => {
   const next = { text: 'New', replies: [{ id: 'r-1', text: 'Thanks' }] }
   assert.equal(signed(next, { text: 'Old', replies: [] }, 'text'), next)
 })
+
+test('a person replies under a line of an agent that has no id, and under the second of two that are the same', async t => {
+  const s = await setup(t)
+  const { id: _id, ...bare } = s.reply('r-1')
+  await s.write(agent, 'put', 'activity', 'c-1', { value: [bare, bare] })
+  const under = { ...bare, agent, replies: [s.reply('r-2')] }
+  assert.equal(await s.write(null, 'patch', 'activity', 'c-1', { value: [{ ...bare, agent }, under] }), 'applied')
+  assert.deepEqual((await s.data('activity', 'c-1'))?.['value'], [{ ...bare, agent }, under])
+  assert.equal(await s.write(agent, 'patch', 'activity', 'c-1', { value: [{ ...bare, agent }, { ...under, replies: [s.reply('r-2'), s.reply('r-3')] }] }), 'applied')
+  assert.equal(await s.write(null, 'patch', 'activity', 'c-1', { value: [{ ...bare, agent }, { ...under, replies: [s.reply('r-2'), { ...s.reply('r-3'), agent }, s.reply('r-4')] }] }), 'applied')
+})
