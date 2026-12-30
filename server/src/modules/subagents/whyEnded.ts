@@ -52,3 +52,5 @@ export function whyEnded({ reason, resetsAt }: Ended): string {
   if (reason === 'plan_limit') return `ended, because its AI reached its plan limit${resetsAt ? `. It can go on at ${resetsAt.slice(0, 16).replace('T', ' ')} UTC` : ''}`
   return reason !== null && Object.hasOwn(BECAUSE, reason) ? `failed, because ${BECAUSE[reason]}` : 'failed'
 }
+
+export const endLine = (ended: Ended): string => `${whyEnded(ended)}.${ended.reason === 'plan_limit' ? ' You can give the work to another AI.' : ''}`
