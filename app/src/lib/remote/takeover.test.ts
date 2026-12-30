@@ -1109,6 +1109,9 @@ test('text a page reads only when it opens never comes into a running app, where
   const live = { 'factory:new:feedback:p': 'Read live', 'factory-chat:p': 'To the agents' }
   for (const [key, text] of Object.entries({ ...once, ...live })) type(NEW, key, text)
   boxes[OLD]!.setItem(KEY, JSON.stringify({ issueDrafts: { eng: { title: 'B', description: '', links: [], subs: [] } } }))
+  const update = { 'activity:update:project:p': '{"version":2,"by":null,"author":null,"lines":["Half"],"links":[]}' }
+  const comment = { 'activity:comment:project:p': 'Half' }
+  for (const [key, text] of Object.entries({ ...update, ...comment })) type(OLD, key, text)
   for (const origin of [FACTORY, NEW]) {
     const { store, stop } = running(boxes, origin)
     const other = there(origin, 'split')
@@ -1119,10 +1122,10 @@ test('text a page reads only when it opens never comes into a running app, where
     stop()
     assert.deepEqual(store.getState().issueDrafts, {})
   }
-  assert.deepEqual([textsAt(FACTORY), textsAt(NEW)], [live, once])
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), textsAt(OLD)], [live, { ...once, ...comment }, update])
   await start(FACTORY, 'split')
   await start(NEW, 'split')
-  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), issues(boxes[NEW]!)['eng']!.title], [{ ...live, ...once }, {}, 'B'])
+  assert.deepEqual([textsAt(FACTORY), textsAt(NEW), issues(boxes[NEW]!)['eng']!.title], [{ ...live, ...once }, { ...comment, ...update }, 'B'])
 })
 
 test('logging out deletes at another address only what the question could name', async () => {
