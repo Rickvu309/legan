@@ -178,7 +178,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
           log.warn('grants.refresh_used_again', { grant: grant.id })
         }
         if (turn === 'end' || turn === 'refuse') return null
-        if (turn === 'again') return issue(tx, grant, grant.generation, now)
+        if (turn === 'again') return issue(tx, grant, grant.generation - 1, now)
         await tx.query('update grants_tokens set replaced_at = $3 where grant_id = $1 and generation = $2', [grant.id, grant.generation, now])
         await tx.query('update grants_grants set generation = $2, rotated_at = $3 where id = $1', [grant.id, grant.generation + 1, now])
         return issue(tx, grant, grant.generation + 1, now)
