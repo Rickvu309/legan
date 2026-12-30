@@ -27,7 +27,7 @@ function parsed(bytes: Buffer): unknown {
 
 function appIn(bytes: Buffer, id: string, canBeSeen: CanBeSeen): App | null {
   const document = parsed(bytes)
-  if (!isRecord(document) || document['client_id'] !== id || 'client_secret' in document || 'client_secret_expires_at' in document) return null
+  if (!isRecord(document) || document['client_id'] !== id || 'client_secret' in document) return null
   const methods = document['token_endpoint_auth_methods_supported'] ?? [document['token_endpoint_auth_method'] ?? 'none']
   if (!allows(methods, 'none') || !allows(document['grant_types'], 'authorization_code') || !allows(document['response_types'], 'code')) return null
   const app = appOf(document, canBeSeen)

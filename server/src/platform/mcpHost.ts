@@ -39,7 +39,7 @@ function callerOf(said: string): string | null {
   const groups = [...head, ...Array<string>(8 - head.length - tail.length).fill('0'), ...tail]
   const ipv4 = (at: number) => groups.slice(at, at + 2).flatMap(group => [Number.parseInt(group, 16) >> 8, Number.parseInt(group, 16) & 255]).join('.')
   if (HOLDS_IPV4.has(groups.slice(0, 6).join(':'))) return ipv4(6)
-  return groups[0] === '2002' ? ipv4(1) : `${groups.slice(0, 4).join(':')}::`
+  return groups[0] === '2002' ? ipv4(1) : said
 }
 
 function createLimit({ each, all }: Share, now: () => number) {

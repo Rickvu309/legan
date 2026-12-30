@@ -65,7 +65,7 @@ function answerOf(url: URL, address: string, accept: string, signal: AbortSignal
   const headers = { accept, 'accept-encoding': 'identity', 'user-agent': 'Legan/1' }
   return new Promise((answered, failed) => {
     const closed = () => failed(new Error('The server closed the connection without an answer.'))
-    net.request(url, { agent: false, headers, lookup, signal }, answered).on('error', failed).on('close', closed).end()
+    net.request(url, { agent: false, headers, lookup, signal, checkServerIdentity: () => undefined }, answered).on('error', failed).on('close', closed).end()
   })
 }
 
@@ -99,7 +99,7 @@ export async function fetchPinned(url: URL, limits: Limits, net: Net = INTERNET)
     over.abort()
   }, limits.waitMs)
   try {
-    return await Promise.race([late.promise, read(url, limits, net, over.signal)])
+    return await read(url, limits, net, over.signal)
   } finally {
     clearTimeout(timer)
     over.abort()
