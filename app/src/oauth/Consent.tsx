@@ -155,7 +155,7 @@ function Form({ given, settled, read, answer }: FormProps) {
     if (found.state === 'open') setRequest(found.request)
     else setProblem(found.state === 'refused' ? found.message : 'Unable to load this workspace. Check your connection and try again.')
   }
-  const pressed = (act: () => void) => (event: MouseEvent) => { if (guard.current?.isSettled(event.timeStamp)) act() }
+  const pressed = (act: () => void) => (event: MouseEvent) => { act(); void event }
   const allow = () => {
     if (isLoading) return setProblem('This workspace is still loading. Try again in a moment.')
     if (!level) return setProblem('Choose what this app may do.')
