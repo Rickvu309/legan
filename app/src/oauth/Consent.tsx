@@ -234,7 +234,7 @@ function Form({ given, settled, read, answer }: FormProps) {
           {problem && <Text as="p" role="alert" size="md" weight="regular" tone="error">{problem}</Text>}
         </div>
         <Text as="p" size="sm" weight="regular" tone="muted" className="consent-sum">
-          {isNamed && <span>App: <bdi>{app}</bdi> </span>}<span>Goes back to: <bdi>{place.name}</bdi></span>
+          {<span>App: <bdi>{app}</bdi> </span>}<span>Goes back to: <bdi>{place.name}</bdi></span>
         </Text>
         <Inline gap={3} fullWidth>
           <Button size="lg" loading={busy === 'deny'} disabled={busy !== null} onClick={pressed(() => void send(null))}>Deny</Button>
