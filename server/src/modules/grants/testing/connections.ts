@@ -31,7 +31,8 @@ export async function connections(t: TestContext) {
     return { handles, grants: handles.at(-1) as GrantsHandle }
   }
   const own = start()
-  const store = createStore(platform, own.handles[0] as IdentityHandle)
+  const storeOn = (through: Platform['db']) => createStore({ ...platform, db: through }, own.handles[0] as IdentityHandle)
+  const store = storeOn(db)
 
   const person = async (name = 'Studio'): Promise<Reader> => {
     const { accountId, headers } = await testSignIn(app, platform)
@@ -78,5 +79,5 @@ export async function connections(t: TestContext) {
   const queued = (id: Grant['id'], jobs: ReadonlyArray<() => Promise<unknown>>) =>
     inThisOrder(platform, tx => tx.query('select id from grants_grants where id = $1 for update', [id]), jobs)
   const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]?.n
-  return { platform, clock: platform.clock, db, store, start, grants: own.grants, person, asked, allow, connect, hold, write, leave, erase, queued, count }
+  return { platform, clock: platform.clock, db, store, storeOn, start, grants: own.grants, person, asked, allow, connect, hold, write, leave, erase, queued, count }
 }
