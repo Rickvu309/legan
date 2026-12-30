@@ -12,7 +12,7 @@ const LEVELS: readonly { id: Level; label: string; note: string }[] = [
   { id: 'full', label: 'Full control', note: 'Everything in Act. Also approves blueprints, reviews work, delivers pull requests and deletes things you can restore.' },
 ]
 
-const MOST = 150
+const MOST = 200
 
 const LEFT = {
   allowed: 'You allowed this app',
@@ -188,7 +188,7 @@ function Form({ given, settled, read, answer }: FormProps) {
     setHint(isTaken ? '' : 'Press again to confirm.')
     if (isTaken) act()
   }
-  const unlessHeld = (event: KeyboardEvent) => { if (event.repeat) event.preventDefault() }
+  const unlessHeld = (event: KeyboardEvent) => { if (event.repeat) event.persist() }
   const allow = () => {
     if (isLoading) return setProblem('This workspace is still loading. Try again in a moment.')
     if (!level) return setProblem('Choose what this app may do.')
@@ -235,7 +235,7 @@ function Form({ given, settled, read, answer }: FormProps) {
           {problem && <Text as="p" role="alert" size="md" weight="regular" tone="error">{problem}</Text>}
         </div>
         <Text as="p" size="sm" weight="regular" tone="muted" className="consent-sum">
-          <span>Goes back to: <bdi>{place.name}</bdi> </span>{isNamed && <span>App: <bdi>{app}</bdi></span>}
+          {isNamed && <span>App: <bdi>{app}</bdi> </span>}<span>Goes back to: <bdi>{place.name}</bdi></span>
         </Text>
         <Inline gap={3} fullWidth>
           <Button size="lg" loading={busy === 'deny'} disabled={busy !== null} onKeyDown={unlessHeld} onClick={pressed(() => void send(null))}>Deny</Button>

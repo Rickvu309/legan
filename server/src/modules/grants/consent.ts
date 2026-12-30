@@ -7,9 +7,9 @@ import { LEVELS, type Choice, type Grant, type Level, type Reader } from './stor
 import { isOwn } from './tokens.ts'
 
 const MAX_QUERY = 16_384
-const MAX_CHOSEN = 150
+const MAX_CHOSEN = 200
 const MAX_PROJECT = 200
-const MAX_REPOSITORY = 300
+const MAX_REPOSITORY = 200
 const STATE = /^[\x20-\x7e]{0,4096}$/
 const ONCE = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource']
 
