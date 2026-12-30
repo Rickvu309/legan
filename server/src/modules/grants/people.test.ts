@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { Platform } from '../../platform/index.ts'
 import { untilWaiting, waitFor } from '../../platform/testing/index.ts'
-import { ADDRESS, connections, EVERYWHERE } from './testing/connections.ts'
+import { ADDRESS, CALLBACK, connections, EVERYWHERE } from './testing/connections.ts'
 
 const MINUTE = 60_000
 const OF_PEOPLE = ['grants_asks', 'grants_codes', 'grants_grants', 'grants_tokens']
@@ -23,8 +23,8 @@ test('the list names each connection of the person with its app, level, places a
   const now = c.clock.now()
   const list = await c.grants.list(reader)
   assert.deepEqual(list, [
-    { id: second.id, ...reader, agent: 'Stand-in', ...EVERYWHERE, connectedAt: now, usedAt: null, endedAt: null },
-    { id: first.id, ...reader, agent: 'Stand-in', level: 'read', projects: ['portal'], repositories: [], connectedAt, usedAt, endedAt: now },
+    { id: second.id, ...reader, agent: 'Stand-in', redirectUri: CALLBACK, ...EVERYWHERE, connectedAt: now, usedAt: null, endedAt: null },
+    { id: first.id, ...reader, agent: 'Stand-in', redirectUri: CALLBACK, level: 'read', projects: ['portal'], repositories: [], connectedAt, usedAt, endedAt: now },
   ])
   const said = JSON.stringify(list)
   for (const secret of [first.access, first.refresh, second.access, second.refresh]) {

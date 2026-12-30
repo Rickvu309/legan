@@ -6,7 +6,7 @@ const USED_EVERY_MS = 60_000
 const OF_READER = 'g.account_id = $1 and g.person_id = $2 and g.connected_at is not null'
 const ERASED = '(select id from erasing)'
 
-type Connected = Grant & { connectedAt: Date; usedAt: Date | null; endedAt: Date | null }
+type Connected = Grant & { redirectUri: string | null; connectedAt: Date; usedAt: Date | null; endedAt: Date | null }
 
 export type People = {
   list(reader: Reader): Promise<Connected[]>
@@ -17,11 +17,11 @@ export type People = {
 
 export const createPeople = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): People => ({
   async list({ workspace, person }) {
-    const { rows } = await db.query<GrantRow & { connected_at: Date; used_at: Date | null }>(
-      `select ${GRANT}, g.connected_at, g.used_at from grants_grants g where ${OF_READER} order by g.connected_at desc, g.id desc`,
+    const { rows } = await db.query<GrantRow & { redirect_uri: string | null; connected_at: Date; used_at: Date | null }>(
+      `select ${GRANT}, c.redirect_uri, g.connected_at, g.used_at from grants_grants g left join grants_codes c on c.grant_id = g.id where ${OF_READER} order by g.connected_at desc, g.id desc`,
       [workspace, person],
     )
-    return rows.map(row => ({ ...grantOf(row), connectedAt: row.connected_at, usedAt: row.used_at, endedAt: row.ended_at }))
+    return rows.map(row => ({ ...grantOf(row), redirectUri: row.redirect_uri, connectedAt: row.connected_at, usedAt: row.used_at, endedAt: row.ended_at }))
   },
 
   change({ workspace, person }, id, choice, { seen, places }) {
