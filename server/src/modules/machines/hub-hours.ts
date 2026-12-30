@@ -54,11 +54,15 @@ export function createHubHours({ platform, requireReader }: PartContext, { open 
     if (!hubId) throw notFound()
     const { yesterday, today, tomorrow } = await spanOf(zone)
     const { rows: signIns } = await db.query<{ id: string }>('select id from machines_accounts where machine_id = $1 and account_id = $2', [hubId, accountId])
-    const [{ rows: through }, ended] = await Promise.all([
+    const [{ rows: through }, { rows: [reports] }, ended] = await Promise.all([
       db.query<{ at: Date; tokens: number; requests: number }>(
         `select date_trunc('hour', at, $4) as at, sum(tokens)::float8 as tokens, sum(requests)::float8 as requests
          from machines_hub_hours where hub_id = $1 and at >= $2 and at < $3 group by 1`,
         [hubId, yesterday, tomorrow, zone],
+      ),
+      db.query<{ known: boolean }>(
+        `select exists (select 1 from machines_hub_hours where hub_id = $1) or not exists (select 1 from machines_hub_usage where hub_id = $1 and day >= ($2::timestamptz at time zone 'UTC')::date) as known`,
+        [hubId, yesterday],
       ),
       jobHours(accountId, { signIns: signIns.map(({ id }) => id), from: yesterday, to: tomorrow, zone }),
     ])
@@ -76,7 +80,7 @@ export function createHubHours({ platform, requireReader }: PartContext, { open 
     for (const one of jobs) if (one.jobs) add(one)
     const sorted = [...hours].toSorted(([a], [b]) => a - b)
     const between = (from: Date, to: Date) => sorted.flatMap(([at, one]) => (at >= from.getTime() && at < to.getTime() ? [one] : []))
-    return { today: between(today, tomorrow), yesterday: between(yesterday, today), notCounted: jobs.reduce((sum, { at, notCounted }) => sum + (at >= today ? notCounted : 0), 0) }
+    return { today: between(today, tomorrow), yesterday: between(yesterday, today), notCounted: jobs.reduce((sum, { at, notCounted }) => sum + (at >= today ? notCounted : 0), 0), known: !!reports?.known }
   }
 
   return {
