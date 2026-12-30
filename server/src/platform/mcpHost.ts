@@ -11,7 +11,7 @@ type Share = { each: number; all: number }
 type Kind = { asks: Share; bodies: Share }
 
 const CALLS: Kind = { asks: { each: 1200, all: 12_000 }, bodies: { each: 32, all: 128 } }
-const SIGN_INS: Kind = { asks: { each: 300, all: 3000 }, bodies: { each: 32, all: 256 } }
+const SIGN_INS: Kind = { asks: { each: 300, all: 3000 }, bodies: { each: 32, all: 1024 } }
 const REGISTRATIONS: Kind = { asks: { each: 10, all: 60 }, bodies: { each: 4, all: 32 } }
 
 const OPEN: Readonly<Record<string, Kind>> = {

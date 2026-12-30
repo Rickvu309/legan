@@ -289,6 +289,49 @@ test('a body that does not arrive in ten seconds is refused, and only so many ar
   assert.equal(platform.logs.filter(line => line['event'] === 'http.error').length, 0)
 })
 
+test('a body that has arrived gives its place back while its handler still works', async t => {
+  const gate = Promise.withResolvers<void>()
+  t.after(() => gate.resolve())
+  let read = 0
+  const works: Module = {
+    name: 'works',
+    migrations: NO_MIGRATIONS,
+    start: () => ({
+      direct: app => void app.post('/mcp', async c => {
+        await c.req.text()
+        read++
+        await gate.promise
+        return c.body(null, 204)
+      }),
+    }),
+  }
+  const { ask } = await setup(t, {}, [works])
+  const send = async () => (await ask('POST /mcp', { headers: { 'x-real-ip': '198.51.100.1' } })).status
+  const answers = Array.from({ length: 32 }, send)
+  await waitFor('every body to be read', () => read === 32)
+  const next = send()
+  assert.equal(await Promise.race([next, waitFor('one more body to be read', () => read === 33)]), undefined)
+  answers.push(next)
+  gate.resolve()
+  assert.deepEqual([...new Set(await Promise.all(answers))], [204])
+})
+
+test('open bodies of callers without an address count toward the total and toward no share', async t => {
+  for (const [route, all] of [['/oauth/register', 32], ['/mcp', 128], ['/oauth/token', 1024]] as const) {
+    const { app, ask, heard } = await setup(t)
+    const open: ReadableStreamDefaultController<Uint8Array>[] = []
+    const answers = Array.from({ length: all }, async () => {
+      const body = new ReadableStream<Uint8Array>({ start: controller => void open.push(controller) })
+      return (await app.request(route, { method: 'POST', headers: { host: NAME }, body, duplex: 'half' } as RequestInit)).status
+    })
+    for (const headers of [{}, { 'x-real-ip': '198.51.100.1' }] as Array<Record<string, string>>) assert.equal((await ask(`POST ${route}`, { headers })).status, 429, `${route} ${JSON.stringify(headers)}`)
+    assert.equal(heard.length, 0)
+    for (const controller of open) controller.close()
+    assert.deepEqual([...new Set(await Promise.all(answers))], [200], route)
+    assert.equal((await ask(`POST ${route}`, { headers: { 'x-real-ip': '198.51.100.1' } })).status, 200, `${route} afterwards`)
+  }
+})
+
 test('uploads broken off are counted in the line of the minute and give their places back', async t => {
   const jobs: Array<{ ms: number; job: () => unknown }> = []
   const { app, platform, ask } = await setup(t, { every: (ms, job) => void jobs.push({ ms, job }) })
