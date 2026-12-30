@@ -17,16 +17,21 @@ async function page(role: Role, refuses: string | null = null) {
     ['agentSessions/c1', { data: { id: 'c1', title: 'A chat', project: 'p1', mine: true, activities: [], runs: [] }, rev: 1 }],
   ])
   const sent: string[] = []
-  const bodies: (Data | undefined)[] = []
+  const patches: Omit<Sent, 'mutationId'>[] = []
   let seq = 0
   const answer = (body: unknown) => ({ status: 200, ok: true, json: async () => body })
-  const write = ({ mutationId, op, collection, id, data }: Sent) => {
+  const write = ({ mutationId, ...patch }: Sent) => {
+    patches.push(patch)
+    const { op, collection, id, data } = patch
     sent.push(`${op} ${collection}/${id}`)
-    bodies.push(data)
     if (collection === 'storeOrder' && id !== 'inbox' && role !== 'Owner') return { mutationId, status: 'refused', reason: 'not_found' }
     if (collection === 'agentSessions' && refuses) return { mutationId, status: 'refused', reason: refuses }
     const was = rows.get(`${collection}/${id}`)
     const next = { data: op === 'delete' ? null : op === 'patch' ? { ...was?.data, ...data } : data ?? null, rev: (was?.rev ?? 0) + 1 }
+    if (collection === 'teams' && data?.['joined'] === true) {
+      if (refuses) return { mutationId, status: 'refused', reason: refuses }
+      next.data = { ...next.data, members: ['a', 'mv'], lead: 'a' }
+    }
     rows.set(`${collection}/${id}`, next)
     return { mutationId, status: 'applied', seq: ++seq, record: { collection, id, ...next, deleted: op === 'delete' } }
   }
@@ -53,7 +58,7 @@ async function page(role: Role, refuses: string | null = null) {
     for (let i = 0; i < 5; i++) { await client.idle(); await setImmediate() }
     return { sent: [...sent], refused: refused.splice(0) }
   }
-  return { act, bodies, state: () => state, stored: (k: string) => rows.get(k)?.data }
+  return { act, patches, state: () => state, stored: (k: string) => rows.get(k)?.data }
 }
 
 const ACTIONS = {
@@ -106,9 +111,27 @@ test('a move the server refuses puts the chat back into its project and is told 
   }
 })
 
+const join = (s: Record<string, Data[]>) => ({ teams: s['teams']!.map(one => ({ ...one, joined: true })) })
+
 test('joining a team that came without its members sends the one field and no list', async () => {
-  const { act, bodies } = await page('Owner')
-  const join = (s: Record<string, Data[]>) => ({ teams: s['teams']!.map(one => ({ ...one, joined: true })) })
+  const { act, patches } = await page('Owner')
   assert.deepEqual(await act(join), { sent: ['patch teams/ops'], refused: [] })
-  assert.deepEqual(bodies, [{ joined: true }])
+  assert.deepEqual(patches, [{ op: 'patch', collection: 'teams', id: 'ops', data: { joined: true } }])
+})
+
+test('the Owner sees the full team after joining and a second press sends nothing', async () => {
+  const { act, state } = await page('Owner')
+  await act(join)
+  assert.deepEqual(state()['teams']![0]!['members'], ['a', 'mv'])
+  assert.equal(state()['teams']![0]!['lead'], 'a')
+  assert.deepEqual(await act(join), { sent: [], refused: [] })
+})
+
+test('a refused join leaves the private team outside and can be tried again', async () => {
+  const { act, state } = await page('Owner', 'forbidden')
+  for (let press = 0; press < 2; press++) {
+    assert.deepEqual(await act(join), { sent: ['patch teams/ops'], refused: ['teams/ops'] })
+    assert.equal(state()['teams']![0]!['joined'], undefined)
+    assert.equal(state()['teams']![0]!['members'], undefined)
+  }
 })
