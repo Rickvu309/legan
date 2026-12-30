@@ -43,8 +43,8 @@ export const breaks: Break[] = [
   ['equal keys', ANSWERS, 'if (ordered.some(({ place }, at) => at && !compare(place, ordered[at - 1]!.place))) throw', 'if (false) throw'],
   ['room for the cursor', ANSWERS, 'size + seal(place, about).length > MOST', 'size > MOST'],
   ['refusal length', ANSWERS, "refused(fitted(text, MOST - lengthOf(refused(''))))", 'refused(text)'],
-  ['erase tokens', PEOPLE, '      grants_' + 'tokens: ofGrant,\n', '', people],
-  ['erase codes', PEOPLE, '      grants_' + 'codes: ofGrant,\n', '', people],
+  ['erase tokens', PEOPLE, '_tokens: ofGrant,', "_asks: { person: 'person_id' },", people],
+  ['erase codes', PEOPLE, '_codes: ofGrant,', "_asks: { person: 'person_id' },", people],
 ]
 
 type Result = { code: unknown; pass: string | undefined; fail: string | undefined; red: string[] }
