@@ -1245,6 +1245,31 @@ export const HiddenCountWithHiddenColumn: Story = {
   },
 }
 
+export const FinishedInPastWeekStill: Story = {
+  ...page('/team/mkt/issues', { now: atClock('2027-01-15T10:30:00+07:00'), setup: () => {
+    const issue: IssueRecord = { id: 'ADV-501', team: 'mkt', title: 'Book the meeting room', status: 'todo', priority: 'none', assignee: 'mv', creator: 'mv', labels: [] }
+    update({ issues: [
+      issue,
+      { ...issue, id: 'ADV-502', title: 'Send the lease to the landlord', status: 'done', due: 'Jan 4', dueSort: 4, dueDate: '2027-01-04', finishedAt: '2027-01-14T09:00:00+07:00' },
+      { ...issue, id: 'ADV-503', title: 'Order the desks', status: 'done', due: 'Jan 15', dueSort: 15, dueDate: '2027-01-15', finishedAt: '2026-12-05T09:00:00+07:00' },
+      { ...issue, id: 'ADV-504', title: 'Choose the paint', status: 'done' },
+    ] })
+    setPrefs('team:mkt', { completed: 'week' })
+  } }),
+  name: 'Team issues, the issues finished in the past week',
+}
+
+export const FinishedInPastWeek: Story = {
+  ...FinishedInPastWeekStill,
+  name: 'Team issues, Past week goes by the day an issue was finished',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Send the lease to the landlord'), 'finished yesterday, due earlier').toBeVisible()
+    await expect(c.getByText('Choose the paint'), 'finished, and nobody knows when').toBeVisible()
+    await expect(c.queryByText('Order the desks'), 'finished in December, due today').toBeNull()
+  },
+}
+
 const LONG = 'Đối chiếu công nợ quý một với toàn bộ khách hàng doanh nghiệp miền Trung và Tây Nguyên trước ngày nộp tờ khai'
 const LONG_LABEL = LONG + ', nhãn'
 const LONG_PROJECT = LONG + ', dự án'

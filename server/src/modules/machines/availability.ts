@@ -1,5 +1,6 @@
 import type { AgentAccount, AgentId, SourcePlace, TargetAnswer, TargetAsk, TargetComputer, WorkAvailability, WorkBlock, WorkFailure, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { can, listed, nameOf } from '../../platform/agents/agentList.ts'
+import { howItUpdates, needsCommand } from '../../platform/updates/updates.ts'
 import { API_KEY, usesPlanOnly, type SignInNow } from './accounts.ts'
 import { CHECKS_BUILDS_FROM, COMPARES_FROM, isBehind, LENDS_FROM, TESTS_FROM, TRIES_CHECKS_FROM } from './install.ts'
 import { OWN_PROVIDER } from './sources.ts'
@@ -27,7 +28,7 @@ export function computerBlock(computer: Computer, about: WorkBlock['about']): Wo
 }
 
 export function repositoryBlock(computer: Computer, repository: string | null): WorkBlock | null {
-  if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. It updates by itself when no Legan work runs on it. Its page says if you can update it now.`)
+  if (!computer.repos) return onComputer('runner_outdated', `${computer.name} has an older Legan that can’t build yet. ${howItUpdates('no_work', needsCommand(computer))}`)
   if (!repository) return null
   const found = computer.repos.find(repo => repo.key === repository)
   if (!found) return onComputer('repo_missing', `${computer.name} doesn’t have ${repository} added. Run ${LEGAN} repo add . in its folder there.`)
@@ -70,7 +71,7 @@ export function tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Comp
 }
 
 export const buildBlock = (computer: Computer, repository: string | null): WorkBlock | null => repositoryBlock(computer, repository)
-  ?? (holdsBuild(computer, repository) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to build a repository with an online check. It updates itself when it is idle, or you can update it there.`) : null)
+  ?? (holdsBuild(computer, repository) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to build a repository with an online check. ${howItUpdates('idle_or_there', needsCommand(computer))}`) : null)
 
 function accountStateBlock({ agent, state, method, whose }: AgentAccount, computer: Computer): WorkBlock | null {
   const label = nameOf(agent)
@@ -99,7 +100,7 @@ export function agentBlock(id: AgentId, computer: Computer): WorkBlock | null {
   const oldest = listed(id)?.oldestBuilder ?? null
   const tooOld = oldest !== null && !agent.problem && isBehind(agent.version, oldest)
   if (agent.problem === 'outdated' || tooOld) return onAccount('agent_outdated', `${label} on ${computer.name} is too old to build. Update it there.`)
-  if (holdsBuildWith(id, computer.runnerVersion)) return onAccount('runner_outdated_for_agent', `Legan on ${computer.name} is too old to build with ${label}. It updates itself when it is idle, or you can update it there.`)
+  if (holdsBuildWith(id, computer.runnerVersion)) return onAccount('runner_outdated_for_agent', `Legan on ${computer.name} is too old to build with ${label}. ${howItUpdates('idle_or_there', needsCommand(computer))}`)
   if (agent.problem === 'signed_out') return onAccount('account_signed_out', `${label} is signed out on ${computer.name}. Run ${LEGAN} account login ${id} there.`)
   if (agent.problem === 'own_folder') return onAccount('account_folder', `${label} on ${computer.name} keeps its settings in a folder that also holds other files, so Legan doesn’t use it there. Settings, Computers says which folder to change.`)
   if (agent.problem === 'codex_folder') return onAccount('computer_folder', `Legan’s own folder on ${computer.name} is in a system folder that Codex can always read, so Legan starts no work with Codex there. Use Claude Code, or give Legan another folder. Settings, Computers says how.`)
@@ -128,7 +129,7 @@ export function workAvailability({ computer, repository, account, accountCompute
   if (elsewhere && neverLends(account.agent) && can(account.agent, 'builds')) return blocked(onAccount('account_not_lent', `Legan can’t lend a ${nameOf(account.agent)} account yet, so only builds on ${accountComputer.name} can use this account. Build there, or choose another account.`))
   const there = notForBuilds(account.agent) ?? (elsewhere ? computerBlock(accountComputer, 'account') : null) ?? accountStateBlock(account, accountComputer) ?? agentBlock(account.agent, accountComputer)
   if (there) return blocked(there)
-  if (elsewhere && holdsLoan(account.agent, accountComputer)) return blocked(onAccount('runner_outdated', `Legan on ${accountComputer.name} is too old to lend its ${nameOf(account.agent)} account to a build. It updates itself when it is idle, or you can update it there.`))
+  if (elsewhere && holdsLoan(account.agent, accountComputer)) return blocked(onAccount('runner_outdated', `Legan on ${accountComputer.name} is too old to lend its ${nameOf(account.agent)} account to a build. ${howItUpdates('idle_or_there', needsCommand(accountComputer))}`))
   if (elsewhere && !accountComputer.proxy) return blocked(onAccount('proxy_off', `The proxy on ${accountComputer.name} is off, so only builds on ${accountComputer.name} can use this account. Run ${LEGAN} proxy on there.`))
   if (elsewhere && account.agent === 'claude' && computer.commands !== false) {
     const edits = `With the account on ${accountComputer.name}, Claude Code can edit files but can’t run commands.`
@@ -144,7 +145,7 @@ export function checksBlock(computer: Computer | null, repository: string, built
   const block = computerBlock(computer, 'computer') ?? repositoryBlock(computer, repository)
   if (block) return block
   if (built && computer.commands === false) return onComputer('sandbox_unavailable', `${computer.name} can’t run commands, so it can’t run your checks.`)
-  return isBehind(computer.runnerVersion ?? '0.0.0', built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to ${built ? 'run these' : 'try the'} checks. It updates itself when it is idle, so try again later.`) : null
+  return isBehind(computer.runnerVersion ?? '0.0.0', built ? CHECKS_BUILDS_FROM : TRIES_CHECKS_FROM) ? onComputer('runner_outdated', `Legan on ${computer.name} is too old to ${built ? 'run these' : 'try the'} checks. ${howItUpdates('idle_retry', needsCommand(computer))}`) : null
 }
 
 export function targetFor(ask: TargetAsk, computers: readonly Computer[], account: AgentAccount | null): TargetAnswer {
@@ -177,7 +178,7 @@ function hubBlock(computer: Computer, place: SourcePlace | null, joined: Joined 
   if (!place?.hub) return onAccount('hub_left', `${computer.name} doesn’t use this hub now. Connect it to the hub in Settings, Computers, or choose another account.`)
   const program = agentBlock(place.agent, needingNoSignIn(computer))
   if (program) return program
-  if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. It updates itself when it is idle.`)
+  if (place.state === 'runner_outdated') return onComputer('runner_outdated', `Legan on ${computer.name} is too old to use a hub. ${howItUpdates('idle', needsCommand(computer))}`)
   if (place.state === 'hub_limit') return onAccount('hub_limit', `Your limit on ${place.hub}’s hub is reached. Wait until it starts again, or ask its owner for a higher one.`)
   return place.state === 'hub_off' ? onAccount('hub_off', `${hubNamed({ name: place.hub, guest: place.guest })} doesn’t answer. ${place.guest ? 'Ask its owner to check' : 'Check'} that its computer is awake and the hub is on, then try again.`) : null
 }

@@ -539,3 +539,28 @@ test('a removed computer leaves its open question behind when it connects again'
   assert.equal(await s.answer(back, old, true), 404)
   assert.ok(await s.shown(old))
 })
+
+test('a name with accents is the same name however the computer writes its letters', async t => {
+  const name = 'Máy của Ánh'
+  for (const [before, after] of [['NFC', 'NFD'], ['NFD', 'NFC']] as const) {
+    const s = await setup(t)
+    const old = await s.pair(name.normalize(before))
+    await s.report(old)
+    await s.quiet()
+    const now = await s.pair(name.normalize(after))
+    await s.report(now)
+    assert.equal(await s.asked(now), old.machineId, `${before} then ${after}`)
+    assert.equal((await s.shown(now))?.name, name.normalize(after))
+  }
+})
+
+test('a name without its accents is another name', async t => {
+  const s = await setup(t)
+  await s.report(await s.pair('Máy của Ánh'))
+  await s.quiet()
+  for (const name of ['May cua Anh', 'Máy của Anh']) {
+    const now = await s.pair(name)
+    await s.report(now)
+    assert.equal(await s.asked(now), null, name)
+  }
+})

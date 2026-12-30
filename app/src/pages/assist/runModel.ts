@@ -122,9 +122,15 @@ export function pickWorkModel(agent: AgentId, model: string, machine?: string | 
 
 const keepsAgent = (saved: WorkRunWith | undefined) => saved?.agent && (!saved.machine || saved.pickedAgent || !knowsAgent(saved.agent))
 
-export function workPick(saved: WorkRunWith | undefined, usual: AgentId, there: readonly AgentId[], usualModel: string | null = null): Touched | null {
+type Listed = readonly { id: string }[] | undefined
+
+export const onListed = <Pick extends { machine?: string | null | undefined }>(pick: Pick, computers: Listed): Pick =>
+  pick.machine && computers && !computers.some(one => one.id === pick.machine) ? { ...pick, machine: null } : pick
+
+export function workPick(saved: WorkRunWith | undefined, usual: AgentId, there: readonly AgentId[], usualModel: string | null = null, computers?: Listed): Touched | null {
   if (!saved) return null
-  const { agent, model, machine } = saved
+  const { agent, model } = saved
+  const { machine } = onListed(saved, computers)
   if (keepsAgent(saved)) {
     const choice = { agent: agent as AgentId, model }
     return machine ? { ...choice, machine } : choice

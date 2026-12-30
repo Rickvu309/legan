@@ -140,9 +140,19 @@ test('with no account at all, the computer says what to do next', () => {
   assert.deepEqual(none({ agents: [] }), ['Get Claude Code or Codex working on Studio Mac, then sign in there.', 'fix_agent', 'fix_agent'])
   assert.match(String(none({ status: 'offline' })[0]), /is offline\. Wake it/)
   assert.match(String(none({ status: 'offline', lastSeenAt: null, agents: [] })[0]), /hasn’t connected to Legan yet/)
-  assert.match(String(none({ updateAvailable: true })[0]), /out of date\. It updates by itself/)
+  assert.equal(none({ updateAvailable: true })[0], 'Legan on Studio Mac is out of date. It updates by itself when it isn’t working, then its accounts show here.')
   assert.match(String(none({ updateAvailable: true, notTaken: { version: '0.2.2', why: 'not_started' } })[0]), /out of date\. It updates by itself/)
-  assert.equal(none({ updateAvailable: true, notTaken: { version: '0.2.2', why: 'needs_command' } })[0], 'Legan on Studio Mac is out of date, and this update needs a command. The computer’s page has it. After you run it, the accounts show here.')
+  assert.equal(none({ updateAvailable: true, notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' })[0], 'Legan on Studio Mac is out of date. The computer’s page shows the command for the update. Run it on that computer, then its accounts show here.')
+})
+
+test('on the page of a computer whose update needs a command, nobody is sent to that page', () => {
+  const old: Computer = { ...computer, updateAvailable: true }
+  const needs: Computer = { ...old, notTaken: { version: '0.2.2', why: 'needs_command' }, updateCommand: 'update' }
+  const said = (on: Computer & { onItsPage?: true }) => [noAccountView(on, BOTH).line, ...accountView(on, 'claude', null).lines]
+  const twice = (text: string) => [text, text]
+  assert.deepEqual(said({ ...needs, onItsPage: true }), twice('Legan on Studio Mac is out of date. Run the command for the update on that computer, then its accounts show here.'))
+  assert.deepEqual(said(needs), twice('Legan on Studio Mac is out of date. The computer’s page shows the command for the update. Run it on that computer, then its accounts show here.'))
+  assert.deepEqual(said({ ...old, onItsPage: true }), said(old))
 })
 
 test('a refusal says what happened, where, and what to do, never a code', () => {
@@ -310,6 +320,17 @@ test('a Mac names two agents even when an older report lists Grok Build as missi
   const line = (agents: Computer['agents']) => noAccountView({ ...computer, agents }, BOTH).line
   assert.equal(line([]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
   assert.equal(line([{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
+})
+
+test('where no agent works, every agent the sentence names has its way to install it', () => {
+  const missing = { id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }
+  const shown = (on: Partial<Computer>, ids = BOTH) => noAccountView({ ...computer, os: 'Ubuntu 24.04', ...on }, ids).agents.map(({ id, help }) => `${id} ${help}`)
+  assert.deepEqual(shown({ agents: [missing] }), ['claude fix_agent', 'codex fix_agent', 'grok fix_agent'])
+  assert.deepEqual(shown({ agents: [] }), ['claude fix_agent', 'codex fix_agent'], 'a computer that says nothing about Grok Build')
+  for (const os of ['macOS 16.2', 'Darwin 24', 'Windows 11']) assert.deepEqual(shown({ os, agents: [missing] }), ['claude fix_agent', 'codex fix_agent'], os)
+  assert.deepEqual(shown({ agents: [computer.agents[0]!, missing] }), ['claude sign_in', 'codex fix_agent'], 'an agent works already')
+  assert.deepEqual(shown({ agents: [{ ...missing, problem: 'sandbox' }] }, [...BOTH, 'grok']), ['claude fix_agent', 'codex fix_agent', 'grok fix_agent'])
+  withComputers((_, documents) => assert.equal(shown({ agents: [missing] }).includes('grok fix_agent'), documents))
 })
 
 test('a sign-in that doesn’t say which account it is can’t be used, and an API key says why', () => {

@@ -111,7 +111,7 @@ export function agentIssue(c: Partial<Pick<ThisComputer, 'agents' | 'os'>>, id: 
     steps: [{ title: `Update ${a.label}`, text: 'Run this in Terminal.', command: a.update }, check],
   }
   if (st.state === 'sandbox') return {
-    title: a.sandboxTitle,
+    title: `${a.sandboxTitle} on this computer`,
     text: sandboxText(c.os, a.label),
     there: sandboxStopped(id, c.os),
     steps: [...agentSandboxSteps(c.os, id), check],

@@ -22,7 +22,7 @@ beforeEach(() => {
   const issue = (id: string, more: Partial<Issue>): Issue => ({ id, team, title: 'Đặt hàng: bàn ghế', status: 'todo', priority: 'none', assignee: null, creator: null, labels: [], project: 'p', ...more })
   update({ issues: [
     issue('OPEN-1', { dueSort: today + 1 }), issue('OPEN-2', { dueSort: today + 2 }),
-    issue('OLD', { status: 'done', dueSort: today - 40, completedSort: today - 40 }), issue('NEW', { status: 'done', dueSort: today + 3, completedSort: today }),
+    issue('OLD', { status: 'done', dueSort: today - 40, finishedAt: new Date(Date.now() - 40 * 86_400_000).toISOString() }), issue('NEW', { status: 'done', dueSort: today + 3, finishedAt: new Date().toISOString() }),
   ] })
 })
 

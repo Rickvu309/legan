@@ -49,7 +49,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const [text, setText] = useState(q)
-  const [active, setActive] = useState(-1)
+  const [chosen, setChosen] = useState<string | null>(null)
   const filterMenu = usePopover<HTMLButtonElement>()
   const displayMenu = usePopover<HTMLButtonElement>()
 
@@ -75,6 +75,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
   useEffect(() => { if (settled || hits.length) setHeld(hits) }, [hits, settled])
   const live = typed ? (settled ? hits : held) : []
   const rows: Row[] = typed ? live : recentRows
+  const active = chosen === null ? -1 : rows.findIndex(row => rowKey(row) === chosen)
   const expanded = rows.length > 0
   const none = type === 'all' ? `No results for “${term}”` : `No ${typesById.get(type)!.noun} match “${term}”`
   const said = !typed || !settled ? '' : hits.length ? `${hits.length} ${hits.length === 1 ? 'result' : 'results'}` : none
@@ -92,7 +93,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
   }, [answered, hits.length, type, state.issues, state.reviews, state.session.me, state.projects, state.initiatives, state.documents, state.people, state.teams, state.runs, state.agentSessions, state.agent, term, found, view.done, filters])
 
   useEffect(() => { setText(q); showTerm(q) }, [q, showTerm])
-  useEffect(() => { setActive(-1) }, [term, typed === '', type, view])
+  useEffect(() => { setChosen(null) }, [term, typed === '', type, view])
   useEffect(() => { input.current?.focus() }, [])
   useEffect(() => { list.current?.querySelector('.as-s-row.active, .as-s-recent.active')?.scrollIntoView({ block: 'nearest' }) }, [active])
 
@@ -117,9 +118,9 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
 
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.nativeEvent.isComposing) return
-    if (expanded && e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.min(rows.length - 1, a + 1)) }
-    else if (expanded && e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
-    else if (e.key === 'Enter') { e.preventDefault(); active >= 0 && rows[active] ? open(rows[active]) : commit(text) }
+    if (expanded && e.key === 'ArrowDown') { e.preventDefault(); setChosen(rowKey(rows[Math.min(rows.length - 1, active + 1)]!)) }
+    else if (expanded && e.key === 'ArrowUp') { e.preventDefault(); setChosen(rowKey(rows[active < 0 && chosen !== null ? rows.length - 1 : Math.max(0, active - 1)]!)) }
+    else if (e.key === 'Enter') { e.preventDefault(); if (chosen === null) commit(text); else open(rows[active]) }
     else if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.blur() }
   }
   useHotkey('escape', () => navigate('/issues'))
@@ -200,7 +201,7 @@ export function Search({ query }: { query: { q?: string; type?: string } }) {
         {expanded && !typed && <h3 className="as-s-head" aria-hidden="true">Recent searches</h3>}
         {expanded && <VirtualList key={term} items={rows} itemKey={rowKey} activeKey={rows[active] && rowKey(rows[active])} uneven itemHeight={40} renderItem={(item, i, position) => {
           const sel = i === active
-          const pick = { ...position, id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setActive(i), onClick: () => open(item) }
+          const pick = { ...position, id: resultsId + '-' + i, role: 'option', 'aria-selected': sel, onMouseMove: () => active !== i && setChosen(rowKey(item)), onClick: () => open(item) }
           if (!typed) {
             return (
               <div key={rowKey(item)} {...pick} className={'as-s-recent' + (item.type === 'clear' ? ' clear' : '') + (sel ? ' active' : '')}>

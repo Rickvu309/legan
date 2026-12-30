@@ -832,7 +832,7 @@ const sandboxFailure = (agent: 'grok' | 'codex'): Story => {
     name: `${label} can’t start its sandbox`,
     play: async ({ canvasElement }) => {
       const t = await waitFor(() => within(thread(canvasElement)))
-      await expect(await t.findByText(agent === 'grok' ? 'Grok Build can’t start on this computer' : 'Codex can’t write files on this computer')).toBeVisible()
+      await expect(await t.findByText(agent === 'grok' ? 'Grok Build can’t start' : 'Codex can’t write files')).toBeVisible()
       const repair = t.queryByRole('button', { name: 'Fix in Router' })
       if (agent === 'codex') await expect(repair).toBeVisible()
       else {
@@ -1608,6 +1608,33 @@ export const SessionSaysWhy: Story = {
     await waitFor(() => expect(t.getByText('Claude Code, t•••@k•••.com on Bàn làm việc. It continued earlier work, so it kept Claude Code. The computer had the conversation.')).toBeVisible())
     await expect(canvasElement.querySelectorAll('.ses-why')).toHaveLength(1)
   },
+}
+
+const NOT_READ = 'Answered without the code. Legan on the computer of this chat was too old to read kestrel/client-portal.'
+const notRead = (computers: Computer[], sentence: string): Story => ({
+  ...page('/workbench', {
+    setup: () => {
+      const to = codeSession({ runs: 2 })
+      update(s => ({
+        computers, agentRuns: [chosenRun('run-story-2', 'done', undefined)],
+        agentSessions: s.agentSessions.map((x): Session => x.id === 'story-theme' ? { ...x, runs: x.runs.map((r): Run => (r.id === 'run-story-2' ? { ...r, read: { repository: 'github.com/kestrel/client-portal', reason: 'old_runner' } } : r)) } : x),
+      }))
+      return to
+    },
+  }),
+  play: async ({ canvasElement }) => {
+    await waitFor(() => expect(within(thread(canvasElement)).getByText(`${NOT_READ} ${sentence}`)).toBeVisible())
+  },
+})
+
+export const SessionNotReadOnAnOlderLegan: Story = {
+  ...notRead([{ ...DESK_MAC, notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' }], 'The computer’s page shows the command for the update. Run it on that computer, then ask again.'),
+  name: 'Session without the code, the update of Legan needs a command',
+}
+
+export const SessionNotReadOnAnotherComputer: Story = {
+  ...notRead([], 'A new question can read it once Legan there is updated.'),
+  name: 'Session without the code, its computer isn’t in the list',
 }
 
 const THROUGH_HUB: AgentRun['choice'] = { kind: 'chat', source: 'claude/hub/m-hub', label: 'the hub on Desktop', reason: 'your_setting', computer: 'same_source' }

@@ -5,8 +5,8 @@ import { newId, type AccountId, type MachineId, type Module } from '../../platfo
 import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
-import { checksBlock, tooOldFor, workAvailability, workTargets, type WorkAsk } from './availability.ts'
-import { machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
+import { checksBlock, hubTargetFor, tooOldFor, workAvailability, workTargets, type WorkAsk } from './availability.ts'
+import { LATEST_RUNNER_VERSION, machines, setPollHold, type Computer, type MachinesHandle } from './index.ts'
 import { CHECKS_BUILDS_FROM, LENDS_CODEX_FROM, oneBefore } from './testing/install.ts'
 
 const closers: Array<() => Promise<void>> = []
@@ -259,4 +259,30 @@ test('a target is read live under a lock: it follows pause, disconnect and remov
     const paused = computers.setPaused(owner.accountId, other, true)
     assert.equal(await Promise.race([paused.then(() => 'paused'), new Promise(resolve => setTimeout(() => resolve('waiting'), 100))]), 'waiting')
   })
+})
+
+const COMMAND = 'The computer’s page in Legan shows the command for the update.'
+const waiting: Partial<Computer> = { runnerVersion: '0.2.16', updateAvailable: true, notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' }, updateCommand: 'curl -fsSL https://legan.app/install.sh | bash' }
+
+test('a computer whose update needs a command says so wherever its Legan is too old, and any other says what it said', () => {
+  const online = [{ ...REPO, checks: [{ name: 'Links', command: 'npm run links', online: true }] }]
+  const other = computer({ name: 'Desk', runnerVersion: LENDS_CODEX_FROM })
+  const places = [{ source: 'claude/hub/one', machine: 'studio', state: 'runner_outdated', agent: 'claude', hub: 'Desk' }] as unknown as Parameters<typeof hubTargetFor>[2]
+  const rows: [string, (changes: Partial<Computer>) => string | undefined, string, string][] = [
+    ['no builds', changes => workAvailability(here({ ...changes, repos: null })).block?.text, 'Studio has an older Legan that can’t build yet.', 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.'],
+    ['an online check', changes => workAvailability(here({ ...changes, repos: online })).block?.text, 'Legan on Studio is too old to build a repository with an online check.', 'It updates itself when it is idle, or you can update it there.'],
+    ['a lent account', changes => workAvailability({ computer: other, repository: REPO.key, account: account('studio', { agent: 'codex' }), accountComputer: computer({ ...changes, proxy: PROXY }) }).block?.text, 'Legan on Studio is too old to lend its Codex account to a build.', 'It updates itself when it is idle, or you can update it there.'],
+    ['its checks', changes => checksBlock(computer(changes), REPO.key, true)?.text, 'Legan on Studio is too old to run these checks.', 'It updates itself when it is idle, so try again later.'],
+    ['trying the checks', changes => checksBlock(computer(changes), REPO.key)?.text, 'Legan on Studio is too old to try the checks.', 'It updates itself when it is idle, so try again later.'],
+    ['a hub', changes => {
+      const answer = hubTargetFor({ machine: 'studio', account: 'claude/hub/one', repository: REPO.key, model: null }, [computer({ ...changes, id: 'studio' as Computer['id'] })], places, null)
+      return 'block' in answer ? answer.block.text : undefined
+    }, 'Legan on Studio is too old to use a hub.', 'It updates itself when it is idle.'],
+  ]
+  for (const [name, says, first, today] of rows) {
+    assert.equal(says(waiting), `${first} ${COMMAND}${today.endsWith('try again later.') ? ' Run it on that computer, then try again.' : ''}`, name)
+    for (const changes of [{}, { ...waiting, notTaken: undefined }, { ...waiting, updateCommand: undefined }, { ...waiting, notTaken: { version: LATEST_RUNNER_VERSION, why: 'went_back' as const } }]) {
+      assert.equal(says({ runnerVersion: '0.2.16', ...changes }), `${first} ${today}`, name)
+    }
+  }
 })

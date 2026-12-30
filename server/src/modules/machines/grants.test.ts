@@ -468,7 +468,7 @@ test('asking about a grant before the sign-in is read uses nothing up', async t 
 test('the Legan that lends its Codex is looked at when a grant is given, opened and redeemed, and a run that has started goes on', async t => {
   const { poll, mac, build, connect, awake, issue, granted, open, redeem, beat, live } = await setup(t)
   const codex: DetectedAccount = { ...claude(), agent: 'codex', method: 'chatgpt', plan: 'plus' }
-  const lending = (version?: string) => poll(mac, { version, accounts: [claude(), codex], proxy: { address: HOLDER, name: null } })
+  const lending = (version?: string, notTaken?: object) => poll(mac, { version, ...(notTaken && { notTaken }), accounts: [claude(), codex], proxy: { address: HOLDER, name: null } })
   await lending(LENDS_CODEX_FROM)
   const account = await connect(mac, codex)
   const signedInThere = { signedIn: [{ agent: 'codex', method: 'chatgpt', fingerprint: A, expiresAt: null }] }
@@ -485,6 +485,11 @@ test('the Legan that lends its Codex is looked at when a grant is given, opened 
     denied(await redeem(opened.grant, { signedIn: undefined }), 'runner_outdated', why)
     assert.equal((await beat(session)).status, 200)
     await live()
+  }
+  const command = 'The computer’s page in Legan shows the command for the update. Run it on that computer, then run the work order again.'
+  for (const [reason, says] of [['needs_command', command], ['went_back', 'Update it there, or wait until it has updated itself, then run the work order again.']]) {
+    await lending(oneBefore(LENDS_CODEX_FROM), { version: install.LATEST_RUNNER_VERSION, why: reason })
+    failed(await issue({ account }), 'runner_outdated', new RegExp(`^Legan on Mac mini is too old to lend its Codex account to a build\\. ${says}$`))
   }
   await lending(LENDS_CODEX_FROM)
   assert.equal((await open(unopened.grant)).status, 200)

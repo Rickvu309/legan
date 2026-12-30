@@ -4484,7 +4484,7 @@ const FIELDS: Record<keyof Issue, 'kept' | { not: string }> = {
   build: { not: 'the agent and model for one run, chosen again when it starts' }, subscribed: { not: 'a small choice of one person, one click to make again' }, reviewers: { not: 'changed in a review and not on the issue' },
   declined: { not: 'the reason typed when a request is declined; the status beside it is kept' }, drafts: { not: NOT_PEOPLE },
   id: { not: MADE }, team: { not: MADE }, creator: { not: MADE }, created: { not: MADE }, createdAt: { not: MADE }, source: { not: MADE },
-  updated: { not: NOT_PEOPLE }, completedSort: { not: NOT_PEOPLE }, draft: { not: NOT_PEOPLE }, outside: { not: NOT_PEOPLE }, web: { not: NOT_PEOPLE }, document: { not: NOT_PEOPLE },
+  changedAt: { not: NOT_PEOPLE }, finishedAt: { not: NOT_PEOPLE }, draft: { not: NOT_PEOPLE }, outside: { not: NOT_PEOPLE }, web: { not: NOT_PEOPLE }, document: { not: NOT_PEOPLE },
 }
 test('every field of an issue is named as kept when the page closes, or as not kept with the reason', async () => {
   const kept = Object.entries(FIELDS).flatMap(([field, how]) => (how === 'kept' ? [field] : []))
@@ -4493,4 +4493,30 @@ test('every field of an issue is named as kept when the page closes, or as not k
     const { issue } = await changedAway({ [field]: 'changed' })
     assert.equal(issue()?.[field] === 'changed', kept.includes(field), field)
   }
+})
+
+test('an issue reopened without a connection, finished again meanwhile by somebody else, opens without a question', async () => {
+  const { next, issue } = await changedAway({ status: 'todo', finishedAt: null }, server => server.theirs('issues', 'ISS-1', { finishedAt: '2026-12-11T09:00:00.000Z' }), { status: 'done', finishedAt: '2026-12-07T09:00:00.000Z' })
+  assert.deepEqual([issue()?.['status'], next.questions(), next.client.pendingCount()], ['todo', [], 0])
+})
+
+test('an issue reopened without a connection and canceled meanwhile asks about the status and not about the time it was finished', async () => {
+  const { next, issue } = await changedAway({ status: 'todo', finishedAt: null }, server => server.theirs('issues', 'ISS-1', { status: 'canceled', finishedAt: '2026-12-11T09:00:00.000Z' }), { status: 'done', finishedAt: '2026-12-07T09:00:00.000Z' })
+  assert.deepEqual([issue()?.['status'], next.questions().map(q => [q.kind, q.mine])], ['canceled', [['changed', { status: 'todo', finishedAt: null }]]])
+})
+
+const FINISHED = '2026-12-07T09:00:00.000Z'
+
+test('an issue finished again by Undo without a connection arrives with the time it was finished first', async () => {
+  const { next, issue } = await changedAway({ status: 'done', finishedAt: FINISHED }, () => {}, { status: 'todo' })
+  assert.deepEqual([issue()?.['status'], issue()?.['finishedAt'], next.questions(), next.client.pendingCount()], ['done', FINISHED, [], 0])
+})
+
+test('an issue finished again by Undo and moved meanwhile by somebody else keeps the time it was finished first when the own status is chosen', async () => {
+  const { next, issue } = await changedAway({ status: 'done', finishedAt: FINISHED }, server => server.theirs('issues', 'ISS-1', { status: 'in-progress' }), { status: 'todo' })
+  const [question] = next.questions()
+  assert.deepEqual([issue()?.['status'], question?.mine], ['in-progress', { status: 'done', finishedAt: FINISHED }])
+  next.answer(question!.id, true)
+  await turn(30)
+  assert.deepEqual([issue()?.['status'], issue()?.['finishedAt'], next.questions()], ['done', FINISHED, []])
 })

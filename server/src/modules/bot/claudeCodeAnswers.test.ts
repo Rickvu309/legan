@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { hashOf } from './pages.ts'
 import { answersWhen, readiness } from './computers.ts'
 
 const CLAUDE = { id: 'claude', name: 'Claude Code', version: '2.1.347' }
@@ -39,4 +40,13 @@ test('a computer with Claude Code is ready, off or paused, whatever else is on i
   }
   assert.equal(is(on([CLAUDE], { status: 'offline', name: 'Home' }), on([CODEX])), 'Home is on')
   assert.equal(is(on([CLAUDE], { os: 'Windows 11' })), 'Claude Code is ready on a Mac or a Linux computer. Legan can’t yet keep work inside its own folder on Windows')
+})
+
+const wait = (state: string, needsCommand?: true) => answersWhen({ state, computer: 'Desk', ...(needsCommand && { needsCommand }) }, [], false)
+
+test('the wait for an update that needs a command is another one, and every other wait keeps the key it had', () => {
+  const key = `waits:runner_outdated:${hashOf('Desk')}`
+  assert.equal(wait('runner_outdated')?.about, key)
+  assert.deepEqual([wait('runner_outdated', true)?.about, wait('runner_outdated', true)?.until], [`${key}:command`, 'Legan on Desk is updated. The computer’s page in Legan shows the command for it'])
+  assert.equal(wait('offline', true)?.about, `waits:offline:${hashOf('Desk')}`)
 })

@@ -6,7 +6,7 @@ import { factoryOn } from '../../lib/available.ts'
 import { navigate } from '../../lib/router.ts'
 import { recentText } from '../../lib/when.ts'
 import { api, remote } from '../../lib/remote/index.ts'
-import { AGENTS, can, chosenComputer, setComputer } from '../../lib/agent/computer.ts'
+import { AGENTS, can, setComputer } from '../../lib/agent/computer.ts'
 import { addRepository, leganCommand, sandboxRepair, sandboxSteps } from '../../lib/agent/fixes.ts'
 import { Badge, Button, CodeBlock, EmptyState, Icon, ModelLogo, Select, SettingsCard, SettingsRow, SettingsSection, Toggle, toast } from '../../design-system/index.ts'
 import { Page, confirmDialog } from './kit.tsx'
@@ -15,8 +15,9 @@ import { DetailSection, State, readiness, type DetailProps } from './computerLis
 import { namesApart, readyWithoutSignIn, useAccounts } from '../../lib/accounts/accounts.ts'
 import { installedView } from '../../lib/accounts/accountStates.ts'
 import { ComputerAccounts } from './accounts.tsx'
-import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, isWindows, notHereYet, problemOf, problemState, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
+import { ComputersPlace, NOT_WINDOWS, ON_WINDOWS, checkWords, givenName, connectedAgain, isWindows, notHereYet, problemOf, problemState, problemsFirst, repositoryName, updateWords } from './computerFacts.ts'
 import { detailAgents } from './givenAgents.ts'
+import { savedComputer } from './workRoutes.ts'
 import { SameComputer } from './sameComputer.tsx'
 import { HubReach, OtherComputers } from './otherComputers.tsx'
 import { Readable } from './readable.tsx'
@@ -75,7 +76,7 @@ function AtOnce({ computer, atOnce }: { computer: Computer; atOnce: number }) {
 
 function DefaultComputer({ computer }: { computer: Computer }) {
   const list = useStore(s => s.computers) ?? NONE
-  const chosen = chosenComputer(useStore(s => s.computer), list)?.id === computer.id
+  const chosen = savedComputer(useStore(s => s.computer), list)?.id === computer.id
   if (list.length < 2 || (isWindows(computer) && !chosen)) return null
   const makeDefault = () => { setComputer({ machine: computer.id }); toast(`New work runs on “${computer.name}”`) }
   return (
@@ -167,7 +168,7 @@ function Commands({ computer }: { computer: Computer }) {
   if (computer.commands === false) return (
     <>
       <SettingsRow className="pc-detail" data-part="commands" icon={icon} label="Run commands"
-        description="This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.">
+        description={`${computer.name} can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build there.`}>
         <State tone={online ? 'pending' : 'neutral'}>Can’t run commands</State>
       </SettingsRow>
       <SandboxFix computer={computer} />
@@ -338,16 +339,20 @@ export function ComputerPage({ id, builds }: { id: string; builds: boolean }) {
   const computers = useStore(s => s.computers) ?? NONE
   const computer = computers.find(c => c.id === id)
   const name = computer && (namesApart(computers).get(id) ?? computer.name)
-  const { list, sub, ready, jobs, leaves } = use(ComputersPlace)
+  const { list, one, sub, ready, jobs, leaves } = use(ComputersPlace)
   const crumbs = { to: list, label: jobs ? 'My computers' : 'Computers' }
-  const known = useRef<string | null>(null)
+  const own = computer?.name
+  const known = useRef<{ shown: string; name: string; ids: ReadonlySet<string>; next: string | null } | null>(null)
   const leaving = useRef(false)
   useEffect(() => {
-    if (name !== undefined) { known.current = name; return }
-    if (known.current === null || leaving.current) return
-    navigate(list, { replace: true })
-    toast(`“${known.current}” was removed`)
-  }, [name, list])
+    if (name !== undefined && own !== undefined) { known.current = { shown: name, name: own, ids: new Set(computers.map(c => c.id)), next: computers.find(c => c.sameAs?.id === id)?.id ?? null }; return }
+    const before = known.current
+    if (before === null || leaving.current) return
+    known.current = null
+    const again = connectedAgain(before, computers)
+    navigate(again ? one(again.id) : list, { replace: true })
+    toast(again ? `“${again.name}” was connected again` : `“${before.shown}” was removed`)
+  }, [id, name, own, computers, list, one])
   if (!computer) return (
     <Page crumbs={crumbs}>
       <EmptyState title="Computer not found" text="It may have been removed from Legan." />

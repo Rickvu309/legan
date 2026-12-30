@@ -32,11 +32,11 @@ function ShareBody({ id }: BodyProps) {
   const projects = useStore(s => s.projects)
   const teams = useStore(s => s.teams)
   const [q, setQ] = useState('')
-  const [active, setActive] = useState(0)
+  const [chosen, setChosen] = useState<string | null>(null)
   const listId = useId()
   const highlighted = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
-  useLayoutEffect(() => { highlighted.current?.scrollIntoView({ block: 'nearest' }) }, [active, q])
+  useLayoutEffect(() => { highlighted.current?.scrollIntoView({ block: 'nearest' }) }, [chosen, q])
   if (!doc) return null
   const access = accessOf(doc, me)
   const has = (p: Person) => access.some(a => a.person === p.id)
@@ -45,12 +45,14 @@ function ShareBody({ id }: BodyProps) {
   const matches = people.filter(p => !has(p) && (finds(p.name) || finds(p.email ?? '')))
   const asEmail = /^[^\s@]+@[^\s@][^\s@.]*\.[^\s@]+$/.test(query) && !people.some(p => p.email?.toLowerCase() === query) && !access.some(a => a.email?.toLowerCase() === query)
   const options: Option[] = [...matches.map(p => ({ person: p })), ...(asEmail ? [{ email: q.trim() }] : [])]
+  const keys = options.map(o => (o.person?.id || o.email)!)
+  const active = chosen === null ? 0 : keys.indexOf(chosen)
   const add = (o: Option | undefined) => {
     if (!o) return
     if (!shareDocument(id, list => added(list, o.person ? { person: o.person.id, role: 'Can edit' } : { email: o.email, role: 'Can view' }))) return
     toast(`Shared with ${o.person ? o.person.name : o.email}`)
     setQ('')
-    setActive(0)
+    setChosen(null)
   }
   const roleItems = (a: DocAccess): MenuItem[] => [
     { id: 'edit', label: 'Can edit', checked: a.role === 'Can edit', onSelect: () => shareDocument(id, list => withRole(list, a, 'Can edit')) },
@@ -72,10 +74,10 @@ function ShareBody({ id }: BodyProps) {
         <Input bare ref={field} className="ws-sp-input" autoFocus placeholder="Add people…" value={q} aria-label="Add people"
           role="combobox" aria-autocomplete="list" aria-expanded={!!options.length} aria-controls={options.length ? listId : undefined}
           aria-activedescendant={options[active] && `${listId}-${active}`}
-          onChange={e => { setQ(e.target.value); setActive(0) }}
+          onChange={e => { setQ(e.target.value); setChosen(null) }}
           onKeyDown={e => {
-            if (e.key === 'ArrowDown') { e.preventDefault(); setActive(a => Math.max(0, Math.min(options.length - 1, a + 1))) }
-            else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(a => Math.max(0, a - 1)) }
+            if (e.key === 'ArrowDown') { e.preventDefault(); setChosen(keys[Math.min(options.length - 1, active + 1)] ?? null) }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); setChosen(keys[active < 0 ? options.length - 1 : Math.max(0, active - 1)] ?? null) }
             else if (e.key === 'Enter') { e.preventDefault(); add(options[active]) }
             else if (e.key === 'Escape' && q) { e.preventDefault(); e.stopPropagation(); setQ('') }
           }} />
@@ -85,7 +87,7 @@ function ShareBody({ id }: BodyProps) {
         <div className="ws-sp-options" id={listId} role="listbox" aria-label="Share with">
           {options.map((o, i) => (
             <div key={o.person?.id || o.email} id={`${listId}-${i}`} ref={i === active ? highlighted : undefined} role="option" aria-selected={i === active} className={'ws-sp-row ws-sp-opt' + (i === active ? ' active' : '')}
-              onMouseMove={e => { if (i !== active && (e.movementX || e.movementY)) setActive(i) }} onMouseDown={e => { e.preventDefault(); add(o) }}>
+              onMouseMove={e => { if ((chosen === null || i !== active) && (e.movementX || e.movementY)) setChosen(keys[i]!) }} onMouseDown={e => { e.preventDefault(); add(o) }}>
               <Avatar person={o.person || { name: o.email, initials: '@' }} size={16} />
               <span className="wx-n">{o.person ? o.person.name : `Invite ${o.email}`}</span>
               {o.person && <small title={o.person.email}>{o.person.email}</small>}

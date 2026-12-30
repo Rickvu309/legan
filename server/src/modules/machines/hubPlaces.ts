@@ -4,7 +4,7 @@ import { parseId, type AccountId, type Clock, type MachineId, type Queryable, ty
 import { usesOf, type UseRow } from './hub-uses.ts'
 import { HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { HUB_KEY, hubIn } from './names.ts'
-import { placeState, uncheckedAt } from './sources.ts'
+import { commandAt, placeState, uncheckedAt } from './sources.ts'
 import { sameOwner, type Computer } from './store.ts'
 
 export { hubIn }
@@ -57,7 +57,7 @@ export function placesOf(joins: readonly JoinedHub[], computers: readonly Comput
       const source = hubKey(agent, hub)
       const state = hubState(computer, agent, reach)
       const old = state === 'agent_outdated' && { version: computer.agents.find(a => a.id === agent)?.version ?? null }
-      return { source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, ...uncheckedAt(computer, agent), shares: false, hub: name, ...(guest && { guest }) }
+      return { source, own: source, agent, label, machine: computer.id, machineName: computer.name, owner: computer.owner, state, on: true, ...old, ...uncheckedAt(computer, agent), ...commandAt(computer), shares: false, hub: name, ...(guest && { guest }) }
     })))
 }
 

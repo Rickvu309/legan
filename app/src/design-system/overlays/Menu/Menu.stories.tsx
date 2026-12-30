@@ -82,6 +82,45 @@ type Story = StoryObj<typeof meta>
 export const Playground: Story = {}
 export const WithSearch: Story = { name: 'With search' }
 export const Plain: Story = { args: { search: false } }
+export const KeyboardEdge: Story = {
+  play: async ({ canvasElement }) => {
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Change status' }))
+    const field = await screen.findByPlaceholderText('Change status…')
+    const todo = screen.getByRole('menuitemradio', { name: /^Todo/ })
+    const backlog = screen.getByRole('menuitemradio', { name: /^Backlog/ })
+    await expect(field).toHaveAttribute('aria-activedescendant', todo.id)
+    await expect(getComputedStyle(todo).outlineStyle).toBe('none')
+    await userEvent.hover(backlog)
+    await expect(field).toHaveAttribute('aria-activedescendant', backlog.id)
+    await expect(getComputedStyle(backlog).outlineStyle).toBe('none')
+    await userEvent.keyboard('{ArrowDown}')
+    await expect(field).toHaveAttribute('aria-activedescendant', todo.id)
+    const edge = getComputedStyle(todo)
+    await expect(edge.outlineStyle).toBe('solid')
+    await expect(edge.outlineWidth).toBe('1px')
+    await expect(edge.outlineOffset).toBe('-1px')
+    await expect(getComputedStyle(backlog).outlineStyle).toBe('none')
+  },
+}
+
+export const KeyboardEdgeWithoutSearch: Story = {
+  name: 'Without a search field the outline is on the menu until a row is chosen, then on the row alone',
+  args: { search: false },
+  play: async ({ canvasElement }) => {
+    within(canvasElement).getByRole('button', { name: 'Change status' }).focus()
+    await userEvent.keyboard('{Enter}')
+    const menu = await screen.findByRole('menu', { name: 'Change status' })
+    await expect(menu).toHaveFocus()
+    await expect(menu).not.toHaveAttribute('aria-activedescendant')
+    await expect(getComputedStyle(menu).outlineStyle, 'no row is chosen, so the menu has the outline').toBe('solid')
+    await userEvent.keyboard('{ArrowDown}')
+    const row = screen.getByRole('menuitemradio', { name: /^Triage/ })
+    await expect(menu).toHaveAttribute('aria-activedescendant', row.id)
+    await expect(getComputedStyle(row).outlineStyle, 'the chosen row has the outline').toBe('solid')
+    await expect(getComputedStyle(menu).outlineStyle, 'the menu around it has none').toBe('none')
+  },
+}
+
 export const FilterAndChoose: Story = {
   play: async ({ canvasElement, args }) => {
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Change status' }))

@@ -1,4 +1,5 @@
 import type { AiKind, Computer, Hub, HubAccount, HubCaller, HubLimit, HubRefusal, HubServes, HubUse, SourceRoutes } from '../../../../shared/index.ts'
+import { howItUpdates } from '../../lib/updates/updates.ts'
 import { AGENTS, isWindows } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { capital, hubPlaces } from '../../lib/hubs/hubs.ts'
@@ -8,7 +9,7 @@ import { isReached, isUncounted, limitLines } from './hubLimits.ts'
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
-type Known = Pick<Computer, 'id' | 'name' | 'status' | 'lastSeenAt'> & { os?: string }
+type Known = Pick<Computer, 'id' | 'name' | 'status' | 'lastSeenAt'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
 
 export type CallerAction = 'use' | 'again' | 'cancel' | 'stop'
 
@@ -20,7 +21,7 @@ export type GuestRow = { id: string; name: string; mark: Mark | null; lines: str
 
 export type UsedView = { title: string; owner: string; computer: string; state: HubUse['state'] | 'limited' | 'unknown'; tone: Tone; label: string; line: string }
 
-export type HubView = { id: string; name: string; state: 'online' | 'off' | 'offline'; tone: Tone; label: string; line: string }
+export type HubView = { id: string; name: string; state: 'online' | 'off' | 'offline'; tone: Tone; label: string; line: string; next: string }
 
 const HALF_HOUR = 30 * 60_000
 const LONG_NAME = 24
@@ -55,7 +56,7 @@ export function refusalText({ by, reason }: HubRefusal, caller: string, hub: str
 export function hubView(hub: Hub, computers: readonly Known[], now = new Date()): HubView {
   const holder = computers.find(computer => computer.id === hub.machine)
   const name = holder?.name ?? 'a computer'
-  const shown = { id: hub.machine, name }
+  const shown = { id: hub.machine, name, next: howItUpdates('next_version', holder) }
   if (!hub.on) return { ...shown, state: 'off', tone: 'neutral', label: 'Off', line: 'No computer can use its accounts until it’s on again.' }
   if (holder?.status !== 'online') return { ...shown, state: 'offline', tone: 'neutral', label: 'Offline', line: holder?.lastSeenAt ? `Last seen ${agoText(holder.lastSeenAt, now)}.` : 'Not connected yet.' }
   return {

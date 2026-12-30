@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type KeyboardEventHandler, type ReactNode } from 'react'
 import type { Review, ReviewLogEntry } from '../../../../shared/index.ts'
-import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey } from '../../design-system/index.ts'
+import { Tabs, DataTable, Textarea, Input, Avatar, Button, Icon, Dialog, openDialog, toast, useHotkey, sendsMessage } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { canAssign } from '../assist/access.ts'
 import { useStore } from '../../lib/store.ts'
@@ -98,7 +98,7 @@ function AskDialog({ close, r }: { close: () => void; r: Review }) {
       <div style={{ padding: '22px 24px 32px' }}>
         <div className="rv-sub" style={{ margin: 0 }}>{r.name ?? r.title}, revision {r.rev}</div>
         <Textarea bordered ref={ref} className="rv-text" rows={3} value={text} placeholder="What should change?" onChange={e => setText(e.target.value)}
-          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() } }}
+          onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); send() } }}
           style={{ marginTop: 24, height: 98, borderRadius: 12, padding: '14px 14px', borderColor: 'var(--accent)', borderWidth: .7 }} />
         <div style={{ display: 'flex', gap: 8, marginTop: 16 }}>
           {['Shorten', 'Use my voice', 'Make it warmer'].map(c => <button key={c} className="rv-chip" onClick={() => add(c === 'Shorten' ? 'Shorten the message.' : c === 'Use my voice' ? 'Use my voice.' : 'Make it warmer.')}>{c}</button>)}

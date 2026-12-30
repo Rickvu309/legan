@@ -470,6 +470,31 @@ export const FailedAndStillBlocked: Story = {
 }
 export const FailedOnTheAccountOnAPhone: Story = phone('failed-on-the-account')
 
+const outdated = () => attempt(1, 'failed', { reason: 'runner_outdated' })
+export const FailedOnAnOlderLegan: Story = {
+  ...scene({ stage: 'failed', attempts: [outdated()], computers: { notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' } }),
+  name: 'A build failed on an older Legan whose update needs a command',
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Studio Mac has an older Legan that can’t build yet')).toBeVisible()
+    await expect(one.getByText('The computer’s page shows the command for the update.')).toBeVisible()
+    await expect(one.getByRole('button', { name: 'Open computer' })).toBeVisible()
+  },
+}
+export const FailedOnATeammatesOlderLegan: Story = {
+  ...page('/work-order/WO-1', { setup: () => {
+    show({ stage: 'failed', attempts: [outdated()] })
+    update(s => ({ computers: s.computers!.filter(one => one.id !== 'studio') }))
+  } }),
+  name: 'A build failed on an older Legan on a teammate’s computer',
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText('Studio Mac has an older Legan that can’t build yet')).toBeVisible()
+    await expect(one.getByText('It works there once Legan on that computer is updated.')).toBeVisible()
+    await expect(one.queryByRole('button', { name: 'Open computer' })).toBeNull()
+  },
+}
+
 export const FailedWithAnAccountNobodyCouldCheck: Story = {
   ...failed('account_unasked', 'Legan couldn’t check which account Claude Code on Workstation uses.', { target: THERE }),
   play: async ({ canvasElement }) => {

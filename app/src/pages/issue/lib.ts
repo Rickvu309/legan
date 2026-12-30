@@ -46,9 +46,10 @@ function changeAll(ids: readonly string[], change: (issue: Issue, undo: Undo) =>
   if (undo.size > 1) toast(`${undo.size} issues changed`, { action: 'Undo', replaceKey: 'issues-changed', onAction: () => undo.forEach((back, id) => each([id], back)) })
 }
 
-function writeStatus(i: Issue, status: string): void {
+function writeStatus(i: Issue, status: string, finishedAt?: string | null): void {
   const label = STATUSES.find(s => s.id === status)?.label ?? status
-  patch('issues', i.id, { status })
+  const reopened = i.finishedAt && status !== 'done' && status !== 'canceled'
+  patch('issues', i.id, { status, ...(reopened ? { finishedAt: null } : finishedAt && { finishedAt }) })
   logAudit(me(), 'Changed status to ' + label, i.id)
   logActivity(i.id, status === 'done' ? `marked ${i.id} as Done` : `changed status to ${label}`,
     status === 'done' ? { link: { label: 'View audit log', to: '/settings/audit?q=' + encodeURIComponent(i.id) } } : {})
@@ -57,7 +58,7 @@ function writeStatus(i: Issue, status: string): void {
 function changeStatus(i: Issue, status: string, undo: Undo): void {
   if (i.status === status) return
   writeStatus(i, status)
-  undo.set(i.id, now => { if (now.status === status) writeStatus(now, i.status) })
+  undo.set(i.id, now => { if (now.status === status) writeStatus(now, i.status, i.finishedAt) })
   if (status === 'done') getState().issues.filter(c => c.parent === i.id && c.status !== 'canceled').forEach(c => changeStatus(c, 'done', undo))
 }
 

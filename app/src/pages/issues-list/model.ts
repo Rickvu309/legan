@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { ActivityItem, Issue, IssueFilter, IssueListPrefs, Team } from '../../../../shared/index.ts'
-import { reviewIndex, todayDay } from '../../lib/issueFields.ts'
+import { reviewIndex } from '../../lib/issueFields.ts'
 import { applyFilters, byDueDate, dueBounds, dueBucket, isClosed, type ReviewIndex } from './issueFilters.ts'
 import { STATUSES, PRIORITIES, formatDate } from '../../design-system/index.ts'
 import { update, useStore, type AppState } from '../../lib/store.ts'
@@ -149,13 +149,13 @@ export function completedWindow(value: string | boolean | undefined, team: unkno
   if (known) return known.id
   return value === true || team ? 'all' : 'none'
 }
-export const completedDay = (i: Pick<Issue, 'completedSort' | 'dueSort'>, day: number = todayDay()): number => i.completedSort ?? Math.min(i.dueSort ?? day, day)
+const dayOf = (at: Date): number => Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / 86_400_000
 function keepClosed(window: string): (i: Issue) => boolean {
   if (window === 'all') return () => true
   const days = COMPLETED_WINDOWS.find(w => w.id === window)?.days
   if (days == null) return () => false
-  const day = todayDay()
-  return (i: Issue) => day - completedDay(i, day) <= days
+  const day = dayOf(new Date())
+  return (i: Issue) => !i.finishedAt || day - dayOf(new Date(i.finishedAt)) <= days
 }
 
 export function useReviewIndex() {
@@ -350,8 +350,7 @@ export function visibleIssues(base: Issue[], { filters, prefs, team, index }: { 
   list = list.filter(i => !isClosed(i) || keep(i))
   let sorted = prefs.orderDirection === 'desc' ? sortIssues([...list].reverse(), prefs.ordering).reverse() : sortIssues(list, prefs.ordering)
   if (prefs.completedByRecency) {
-    const day = todayDay()
-    const recent = sorted.filter(isClosed).sort((a, b) => completedDay(b, day) - completedDay(a, day))
+    const recent = sorted.filter(isClosed).sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''))
     let next = 0
     sorted = sorted.map(i => isClosed(i) ? recent[next++]! : i)
   }

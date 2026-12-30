@@ -131,7 +131,7 @@ export function useWorkPick(kind: PickKind) {
   const uses = useStore(s => s.hubUses)
   const places = isHubSource(computer.routes?.[kind]?.source, 'guest') ? hubPlaces(hubs, uses, listed) : []
   const usual = usualFor(kind, computer, places)
-  return workPick(saved, usual.agent, thereFor(computer, listed, saved?.machine, usual.agent), usual.model)
+  return workPick(saved, usual.agent, thereFor(computer, listed, saved?.machine, usual.agent), usual.model, listed)
 }
 
 export function useWorkTarget(ask: RunsAsk) {
@@ -154,7 +154,7 @@ export function useWorkTarget(ask: RunsAsk) {
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const starts = agent ?? chosen?.agent ?? null
   const away = known && (waiting || refused) && starts && knowsAgent(starts) && !found.ready.includes(starts) && !settles(found, starts) ? starts : null
-  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, uses, chooses: known && !!(chosen || waiting || refused) }
+  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, uses, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {

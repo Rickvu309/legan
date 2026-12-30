@@ -251,6 +251,84 @@ export const InboxNothingYetAt390: Story = {
 export const InboxAt320 = atPhone(320)
 export const InboxAt390 = atPhone(390)
 
+const chatMenu = async (doc: Document) => {
+  const options = await waitFor(() => {
+    const found = doc.querySelector<HTMLElement>('.as-sess button[aria-label="Chat options"]')
+    expect(shown(found), 'the chat is open').toBe(true)
+    return found!
+  })
+  options.click()
+  const item = (label: RegExp) => [...doc.querySelectorAll<HTMLElement>('[role=menuitem]')].find(el => label.test(el.textContent.trim()) && shown(el))
+  await waitFor(() => expect(item(/^Rename/), 'the menu of the chat is open').toBeTruthy())
+  return item
+}
+const chatAtPhone = (width: number): Story => ({
+  ...inFrame('pages--inbox-phone', width, `A chat notification at ${width}px`),
+  name: `Inbox at ${width}px: the menu of a chat puts its notification away`,
+  play: async ({ canvasElement }) => {
+    const { doc } = await frameReady(canvasElement, 'pages--inbox-phone', (found: Document) => !!rowOf(found, 'Draft the client tax alert'))
+    rowOf(doc, 'Draft the client tax alert')!.click()
+    const item = await chatMenu(doc)
+    await expect(!!item(/^Mark as done/), 'Mark as done').toBe(true)
+    await expect(!!item(/^Snooze/), 'Snooze').toBe(true)
+    await expect(doc.querySelector('.menu-label')?.textContent, 'what the two act on').toBe('Notification')
+    for (const label of [/^Mark as done/, /^Snooze/]) {
+      const { left, right } = item(label)!.getBoundingClientRect()
+      await expect(left >= 0 && right <= width, `${label} is on the screen`).toBe(true)
+    }
+  },
+})
+export const InboxChatToolsAt390 = chatAtPhone(390)
+export const InboxChatToolsAt360 = chatAtPhone(360)
+
+export const InboxChatPutAway: Story = {
+  ...page('/inbox/n-chat', { setup: () => update({ inbox: [
+    notice('n-chat', { issue: null, session: 'email', line: 'Legan finished working on this' }),
+    notice('n-next', { line: 'The next one' }),
+  ] }) }),
+  name: 'Mark as done and Snooze in the menu of a chat act on its notification, as E and H do',
+  play: async ({ canvasElement }) => {
+    const doc = canvasElement.ownerDocument
+    const chat = () => getState().inbox.find(n => n.id === 'n-chat')!
+    const opened = (id: string) => waitFor(() => expect(doc.querySelector('.in-row[aria-selected=true]')?.getAttribute('data-id')).toBe(id))
+    const undo = async (says: RegExp) => {
+      const said = await waitFor(() => {
+        const found = [...doc.querySelectorAll<HTMLElement>('.toast')].find(el => says.test(el.textContent))
+        expect(found, String(says)).toBeTruthy()
+        return found!
+      })
+      await userEvent.click(within(said).getByRole('button', { name: 'Undo' }))
+    }
+    const before = JSON.stringify(getState().agentSessions.find(x => x.id === 'email'))
+    const item = await chatMenu(doc)
+    item(/^Mark as done/)!.click()
+    await waitFor(() => expect(chat().archived, 'the notification is put away').toBe(true))
+    await opened('n-next')
+    await undo(/^Archived/)
+    await waitFor(() => expect(chat().archived).toBe(false))
+    await opened('n-chat')
+    await userEvent.keyboard('h')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Tomorrow' }))
+    await waitFor(() => expect(chat().snoozed, 'the notification is snoozed').toBeTruthy())
+    await opened('n-next')
+    await undo(/^Snoozed/)
+    await waitFor(() => expect(chat().snoozed).toBeNull())
+    const { archivedAt, doneAt, snooze } = getState().agentSessions.find(x => x.id === 'email')!
+    const was = JSON.parse(before)
+    await expect([archivedAt ?? null, doneAt ?? null, snooze ?? null], 'the chat itself is as it was').toEqual([was.archivedAt ?? null, was.doneAt ?? null, was.snooze ?? null])
+  },
+}
+
+export const ChatToolsFromWork: Story = {
+  ...page('/workbench/email'),
+  name: 'The menu of a chat opened from Work has no Mark as done and no Snooze',
+  play: async ({ canvasElement }) => {
+    const item = await chatMenu(canvasElement.ownerDocument)
+    await expect([item(/^Mark as done/), item(/^Snooze/)]).toEqual([undefined, undefined])
+    await expect(canvasElement.ownerDocument.querySelector('.menu-label')).toBeNull()
+  },
+}
+
 const OUTCOMES: Outcome[] = [
   ['waiting_input', 'om-asked', 'Pick the briefing list', 'Legan needs your input', (run, ask) => ({ runs: [run], activities: [ask, { id: 'om-asked-q', runId: run.id, at: run.endedAt!, type: 'elicitation', body: 'Which list should get the invite?' }] })],
   ['done', 'om-done', 'Draft the bakery newsletter', 'Legan finished working on this', (run, ask) => ({ runs: [run], doneAt: run.endedAt, activities: [ask, { id: 'om-done-r', runId: run.id, at: run.endedAt!, type: 'response', body: 'The draft is ready.' }] })],

@@ -1,5 +1,5 @@
 import type { AgentId, AiKind, Computer, SourceRoutes, SourceSetting, ThisComputer } from '../../../../shared/index.ts'
-import { AGENTS, AGENT_IDS, NEEDS, can, chosenComputer, firstAble, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, NEEDS, can, firstAble, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
 import { WORK_NAMES } from '../../lib/why/why.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { isHubSource } from '../../lib/hubs/hubs.ts'
@@ -26,10 +26,17 @@ export const defaultAgents = (saved: AgentId): Option[] => [
   ...(AGENT_IDS.includes(saved) ? [] : [{ value: saved, label: AGENTS[saved].label, disabled: true }]),
 ]
 
-export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: readonly Computer[]): { chosen: string; computers: Computer[] } | null {
-  const chosen = chosenComputer(computer, list)?.id
+export const savedComputer = (computer: Pick<ThisComputer, 'machine'> | undefined, list: readonly Computer[]): Computer | null => list.find(one => one.id === computer?.machine) ?? null
+
+export function takesDefault(computer: Pick<ThisComputer, 'machine'> | undefined, list: readonly Computer[]): boolean {
+  const saved = savedComputer(computer, list)
+  return !saved || isWindows(saved)
+}
+
+export function defaultChoices(computer: Pick<ThisComputer, 'machine'>, list: readonly Computer[]): { chosen: string | null; computers: Computer[] } | null {
+  const chosen = savedComputer(computer, list)?.id ?? null
   const computers = list.filter(one => !isWindows(one) || one.id === chosen)
-  return chosen && computers.length > 1 ? { chosen, computers } : null
+  return computers.length > 1 ? { chosen, computers } : null
 }
 
 export function routeOf(row: WorkRow, routes: SourceRoutes | undefined): SourceSetting | null {

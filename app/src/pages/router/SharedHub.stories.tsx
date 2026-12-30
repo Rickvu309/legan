@@ -310,6 +310,14 @@ export const LimitWaits: Story = {
   },
 }
 
+export const TeammatesNotKnownWithACommand: Story = {
+  ...owns({}, { computers: [{ ...DESKTOP, notTaken: { version: '0.3.1', why: 'needs_command' }, updateCommand: '~/.legan/bin/legan update' }, LAPTOP] }),
+  name: 'A hub that may need its next version, which needs a command',
+  play: async ({ canvasElement }) => {
+    await expect(await rows(canvasElement, 'Teammates')).toEqual(['Not known yetLegan on Desktop hasn’t said who joined with a code. It may need its next version. The computer’s page shows the command for it.'])
+  },
+}
+
 export const LimitByCommand: Story = {
   ...owns({ guests: [guest('an', { by: 'command' })] }),
   name: 'A person who was let in with a command has a limit, and no Remove',

@@ -108,6 +108,25 @@ export const SendWaitingElsewhere: Story = {
   play: async ({ canvasElement }) => { await open(canvasElement) },
 }
 
+const onBoth = () => {
+  const path = session('queued')
+  update(s => ({ aiSources: [], agentRuns: s.agentRuns!.map(run => ({ ...run, requestedMachine: STUDIO.id })), agentAccounts: [account('one', STUDIO.id, 'm…v@kestrel.example'), account('two', OFFICE.id, 'm…v@kestrel.example', { source: 'claude/mark/one' })] }))
+  return path
+}
+
+export const SendWaitingToOtherComputer: Story = {
+  ...page('/workbench', { setup: onBoth, beforeEach: taking(never) }),
+  decorators: ruled(),
+  name: 'A job that waits for an offline computer can go to the other one with the same account',
+  play: async ({ canvasElement }) => {
+    const t = await threadOf(canvasElement)
+    await expect(await t.findByRole('button', { name: 'Open Router' })).toBeVisible()
+    await userEvent.click(await t.findByRole('button', { name: 'Send to another computer' }))
+    await userEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: /Office desktop/ }))
+    await waitFor(() => expect(sent).toEqual([{ id: RUN, pick: expect.objectContaining({ machine: OFFICE.id }), ifWaiting: true }]))
+  },
+}
+
 export const SendStoppedElsewhere: Story = {
   ...page('/workbench', { setup: () => session('failed'), beforeEach: taking(never) }),
   decorators: ruled(),

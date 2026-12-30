@@ -427,3 +427,13 @@ test('a hub of another person is never the usual account, and its pick counts on
   const ended = (state: 'answers' | 'silent' | 'refused', account: string | null) => endedPick(choose('studio', account), twice('Mira', state).hubs!)
   assert.deepEqual([ended('answers', ON_STUDIO), ended('silent', ON_STUDIO), ended('refused', ON_STUDIO), ended('answers', 'claude/hub/guest_9'), ended('answers', HUB), ended('answers', 'a-studio'), ended('answers', null)], [false, false, true, true, false, false, false])
 })
+
+test('a computer whose update needs a command is never said to update by itself', () => {
+  const needs = { notTaken: { version: '9.0.0', why: 'needs_command' as const }, updateCommand: 'update' }
+  const fix = (about: 'computer' | 'account', names: object) => explainBlock(block('runner_outdated', about).block, names).fix
+  for (const [about, name] of [['computer', 'update'], ['account', 'accountUpdate']] as const) {
+    assert.equal(fix(about, { [name]: needs }).text, 'The computer’s page shows the command for the update.', about)
+    assert.deepEqual(fix(about, { [name]: needs }).action, fix(about, {}).action)
+    for (const other of [undefined, {}, { notTaken: needs.notTaken }]) assert.equal(fix(about, { [name]: other }).text, 'It updates by itself when no Legan work runs on it. Its page says if you can update it now.', about)
+  }
+})

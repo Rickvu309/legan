@@ -125,6 +125,22 @@ export const ComputerMakeDefault: Story = {
   },
 }
 
+function NoDefaultYet() {
+  useState(() => update(s => ({ computers: [STUDIO, LINUX], computer: { ...s.computer, machine: 'mach_removed' } })))
+  return <ComputerPage id={ID} builds={false} />
+}
+
+export const ComputerNoDefaultYet: Story = {
+  render: () => <NoDefaultYet />,
+  name: 'One computer outside Router, no default computer is saved and one press saves it',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Make default' }))
+    await waitFor(() => expect(getState().computer.machine).toBe(ID))
+    await waitFor(() => expect(c.getByText('Default')).toBeVisible())
+  },
+}
+
 export const ComputerPause: Story = {
   ...shows({}),
   name: 'One computer, pausing it',
@@ -267,7 +283,7 @@ export const ComputerNoCommands: Story = {
   name: 'One computer, it can’t run commands',
   play: async ({ canvasElement }) => {
     const run = await region(canvasElement, 'What it can run')
-    await expect(run.getByText('This computer can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build here.')).toBeVisible()
+    await expect(run.getByText('Build box can edit files but can’t run commands. Checks are reported as not run, and Codex can’t build there.')).toBeVisible()
     await expect(run.getByText('sudo apt install bubblewrap socat')).toBeVisible()
     await expect(run.getByText('Allow bubblewrap in AppArmor')).toBeVisible()
     await expect(run.queryByText('Check again')).toBeNull()
@@ -415,6 +431,19 @@ export const ComputerConnectedAgain: Story = {
         await expect(element.scrollHeight).toBeLessThanOrEqual(element.clientHeight)
       }
     })
+  },
+}
+
+export const ComputerReplacedWhileOpen: Story = {
+  ...shows({}, [LINUX]),
+  name: 'One computer, connected again while its page is open',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('heading', { level: 1, name: 'Studio Mac' })
+    update({ computers: [{ ...STUDIO, id: 'mach_studio_again' }, LINUX] })
+    await waitFor(() => expect(getRoute().path).toBe('/router/computer/mach_studio_again'))
+    await waitFor(() => expect(screen.getByText('“Studio Mac” was connected again')).toBeVisible())
+    await expect(within(canvasElement).getByRole('heading', { level: 1, name: 'Studio Mac' })).toBeVisible()
+    await expect(screen.queryByText('“Studio Mac” was removed')).toBeNull()
   },
 }
 
@@ -577,7 +606,7 @@ const needsCommand = (os: string, updateCommand: string, name: string): Story =>
     await expect(await c.findByText('This update needs a command')).toBeVisible()
     await expect(c.getByText('Runner 0.2.171 comes with a newer Node.js, which this computer can’t install by itself. To update, run this command on it while no Legan work runs there. Until then it goes on with 0.2.170.')).toBeVisible()
     await expect(canvasElement.querySelector('.pc-terminal .cblock')).toHaveTextContent(updateCommand)
-    await expect(c.getByText(`Legan on ${LONG_VIETNAMESE} is out of date, and this update needs a command. The computer’s page has it. After you run it, the accounts show here.`)).toBeVisible()
+    await expect(c.getByText(`Legan on ${LONG_VIETNAMESE} is out of date. Run the command for the update on that computer, then its accounts show here.`)).toBeVisible()
     await expect(canvasElement.textContent).not.toMatch(/Update available|by itself when/)
   },
 })

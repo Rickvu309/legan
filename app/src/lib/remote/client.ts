@@ -104,7 +104,7 @@ type Timer = { promise: Promise<unknown>; cancel: () => void }
 
 type DerivedInput = Parameters<Derived['value']>[0]
 
-type RowEdit = { key: SyncedKey; before: Data; after: Data }
+type RowEdit = { key: SyncedKey; before: Data; after: Data; own?: boolean }
 
 type Ended = MutationAnswer | typeof STOPPED | typeof SIGNED_OUT
 
@@ -231,6 +231,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
   let dirty = new Set<SyncedKey>()
   let rebuildQueued = false
   const currentRows = new Set<string>()
+  const editedRows = new Set<string>()
   let rowEdit: RowEdit | undefined
   let prefetched = snapshot
   const outlives = new Set<string>()
@@ -326,6 +327,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
 
   function invalidateRows(key: SyncedKey) {
     currentRows.delete(key)
+    editedRows.delete(key)
     if (rowEdit?.key === key) rowEdit = undefined
   }
 
@@ -448,8 +450,10 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     return assemble(key, entries, store.getState()[key])
   }
 
+  const waitsIn = (key: SyncedKey): boolean => pending.some(entry => entry.key === key) || [...held.keys()].some(k => k.startsWith(rk(key, '')))
+
   function updatedRows(key: SyncedKey, current: unknown) {
-    if (rowEdit?.key !== key || pending.length || held.size || current !== shadow[key] || !Array.isArray(current)) return null
+    if (rowEdit?.key !== key || waitsIn(key) || current !== shadow[key] || !Array.isArray(current)) return null
     const { before, after } = rowEdit
     const rows = current as Data[]
     const at = rows.indexOf(before)
@@ -466,10 +470,12 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     let any = false
     for (const key of keys) {
       const current = state[key]
-      const value = updatedRows(key, current) ?? valueOf(key)
+      const updated = updatedRows(key, current)
+      const value = updated ?? valueOf(key)
       if (key === 'issues' || key === 'documents') {
+        const rows = updated && rowEdit?.own ? editedRows : currentRows
         invalidateRows(key)
-        if (!pending.length && !held.size) currentRows.add(key)
+        if (!waitsIn(key)) rows.add(key)
       }
       const unchanged = SYNCED[key] === 'records'
         ? Array.isArray(current) && current.length === (value as unknown[]).length && current.every((x, i) => x === (value as unknown[])[i])
@@ -863,13 +869,17 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     let queued = false
     for (const key of syncedKeys()) {
       if (state[key] === shadow[key]) continue
+      const othersCurrent = currentRows.has(key) || editedRows.has(key)
       invalidateRows(key)
+      if (othersCurrent) editedRows.add(key)
       if (!(key in state) && !(key in shadow)) continue
       let previous: ReturnType<typeof project> | null = null
       const seen = shadow[key]
       shadow[key] = state[key]
       try {
-        for (const raw of changes(key, seen, state[key])) {
+        const made = changes(key, seen, state[key])
+        const inTurn = key === 'issues' ? [...made.filter(change => change.op !== 'patch'), ...made.filter(change => change.op === 'patch')] : made
+        for (const raw of inTurn) {
           const { change, fields, base } = hold(key, raw)
           if (fields) {
             const k = rk(raw.collection, raw.id)
@@ -1057,6 +1067,24 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     entry.sent = false
   }
 
+  function takeAnswer(entry: PendingEntry, record: ServerRecord) {
+    const { key, m } = entry
+    const copy = server.get(entry.rk)
+    const othersCurrent = editedRows.has(key) && !waitsIn(key)
+    setServer(record)
+    if (othersCurrent) editedRows.add(key)
+    if (entry.rebuild || record.rev !== (copy?.rev ?? 0) + 1) return markDirty(key)
+    if (m.op === 'delete' || (m.op === 'put' && same(record.data, m.data))) return
+    if (m.op === 'patch') {
+      const saved = record.data ?? {}
+      const shown: Data = { ...copy?.data, ...m.data }
+      if (Object.keys({ ...shown, ...saved }).every(f => same(saved[f] ?? null, shown[f] ?? null))) return
+    }
+    const rows = othersCurrent && record.data?.['id'] === record.id ? store.getState()[key] : null
+    const before = Array.isArray(rows) ? (rows as Data[]).find(row => row['id'] === record.id) : null
+    markDirty(key, before && record.data ? { key, before, after: record.data, own: true } : undefined)
+  }
+
   function settle(entry: PendingEntry, result: MutationResult) {
     const outcome = result.status === 'duplicate' ? result.first : result
     if (outcome.status === 'refused') keeper?.withoutIt(entry)
@@ -1090,12 +1118,8 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
     dropPending(entry, outcome.status === 'applied' || (entry.m.op === 'delete' && outcome.status === 'refused' && GONE.includes(outcome.reason ?? '')))
     if (outcome.status === 'applied') {
       if (entry.m.op === 'delete') deletedHere.set(entry.rk, entry.cut?.data ?? null)
-      const known = revOf(outcome.record.collection, outcome.record.id)
-      setServer(outcome.record)
+      takeAnswer(entry, outcome.record)
       if (undone.get(entry.rk)?.asked === entry) caughtUp(entry.rk)
-      if (entry.rebuild || outcome.record.rev !== known + 1
-        || (entry.m.op === 'put' && !same(outcome.record.data, entry.m.data))
-        || (entry.m.op === 'patch' && Object.entries(entry.m.data).some(([field, value]) => !same(outcome.record.data?.[field] ?? null, value ?? null)))) markDirty(entry.key)
       saveCache()
       wake()
       return
@@ -1407,6 +1431,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
         return
       }
       const known = server.get(k)?.rev ?? 0
+      if (record.rev === known) return saveCache()
       if (!setServer(record)) return
       saveCache()
       const key = keyOf(change.collection, change.id)

@@ -6,7 +6,7 @@ import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/i
 import { accountsOf } from '../../lib/accounts/accounts.ts'
 import { sourcesOf } from '../../lib/accounts/accountStates.ts'
 import { chosenComputer } from '../../lib/agent/computer.ts'
-import { agentsShown, computerLine, firstShowing, folderWords, unusedSignIn, checkWords, computerMark, givenName, problemsFirst, notTakenWords, problemState, repositoryName, seenLine, unreadyState, updateWords } from './computerFacts.ts'
+import { agentsShown, computerLine, firstShowing, folderWords, unusedSignIn, checkWords, computerMark, connectedAgain, givenName, problemsFirst, notTakenWords, problemState, repositoryName, seenLine, unreadyState, updateWords } from './computerFacts.ts'
 import { givenAgents } from './givenAgents.ts'
 import { sandboxSteps } from '../../lib/agent/fixes.ts'
 import { recentText } from '../../lib/when.ts'
@@ -371,4 +371,25 @@ test('an account asks for a sign-in while its agent is still being checked only 
   for (const state of ['ready', 'disconnected', 'changed', 'unknown']) assert.deepEqual([asks(state), asks(state, 'unchecked')], [false, false], state)
   assert.deepEqual([asks('expired', undefined, 'api_key'), asks('expired', 'unchecked', 'api_key')], [false, false])
   assert.equal(facts.asksSignIn([]), true)
+})
+
+test('a computer that left the list was connected again only when one new entry has its name', () => {
+  const entry = (id: string, name = 'Máy của Ánh') => ({ id, name }) as Computer
+  const before = { name: 'Máy của Ánh', ids: new Set(['old', 'other']) }
+  const again = (...list: Computer[]) => connectedAgain(before, list)?.id ?? null
+  assert.equal(again(entry('other', 'Laptop'), entry('new')), 'new')
+  assert.equal(again(entry('other', 'Laptop')), null)
+  assert.equal(again(entry('other')), null)
+  assert.equal(again(entry('new', 'Laptop')), null)
+  assert.equal(again(entry('new'), entry('newer')), null)
+  for (const form of ['NFC', 'NFD']) assert.equal(again(entry('new', 'Máy của Ánh'.normalize(form))), 'new', form)
+})
+
+test('a computer named as the same one while both were listed is the one that goes on', () => {
+  const entry = (id: string, name = 'Studio') => ({ id, name }) as Computer
+  const again = (next: string | null, ...list: Computer[]) => connectedAgain({ name: 'Studio', ids: new Set(['old', 'new']), next }, list)?.id ?? null
+  assert.equal(again('new', entry('new')), 'new')
+  assert.equal(again('new', entry('new'), entry('newer')), 'new')
+  assert.equal(again('new', entry('newer')), 'newer')
+  assert.equal(again(null, entry('new')), null)
 })

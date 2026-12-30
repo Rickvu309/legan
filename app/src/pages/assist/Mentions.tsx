@@ -17,15 +17,16 @@ export function mentionAt(text: string, caret: number): Open | null {
 
 export function useMentions(field: RefObject<HTMLTextAreaElement | null>, value: string, onChange: (value: string) => void, find: FindMentions | null) {
   const [open, setOpen] = useState<Open | null>(null)
-  const [at, setAt] = useState(0)
+  const [picked, setPicked] = useState<string | null>(null)
   const id = useId()
   const found = open && find ? find(open.words).slice(0, MOST) : []
-  const chosen = found[Math.min(at, found.length - 1)]
+  const at = picked === null ? 0 : found.findIndex(one => one.key === picked)
+  const chosen = found[at]
   const look = () => {
     const node = field.current
     if (!find || !node) return
     const next = node.selectionStart === node.selectionEnd ? mentionAt(node.value, node.selectionStart) : null
-    if (next?.words !== open?.words) setAt(0)
+    if (next?.words !== open?.words) setPicked(null)
     if (next?.from !== open?.from || next?.words !== open?.words) setOpen(next)
   }
   const take = (mention: Mention) => {
@@ -39,9 +40,9 @@ export function useMentions(field: RefObject<HTMLTextAreaElement | null>, value:
     })
   }
   const key = (e: KeyboardEvent): boolean => {
-    if (!chosen || e.nativeEvent.isComposing) return false
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') setAt((Math.min(at, found.length - 1) + (e.key === 'ArrowDown' ? 1 : found.length - 1)) % found.length)
-    else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') take(chosen)
+    if (!found.length || e.nativeEvent.isComposing) return false
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') setPicked(found[e.key === 'ArrowDown' ? (at + 1) % found.length : at > 0 ? at - 1 : found.length - 1]!.key)
+    else if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') { if (chosen) take(chosen) }
     else if (e.key === 'Escape') setOpen(null)
     else return false
     e.preventDefault()
@@ -53,11 +54,11 @@ export function useMentions(field: RefObject<HTMLTextAreaElement | null>, value:
     look,
     key,
     close: () => setOpen(null),
-    field: find ? { 'aria-autocomplete': 'list' as const, ...(chosen && { 'aria-controls': id, 'aria-activedescendant': option(chosen) }) } : {},
-    list: chosen ? (
+    field: find ? { 'aria-autocomplete': 'list' as const, ...(found.length && { 'aria-controls': id }), ...(chosen && { 'aria-activedescendant': option(chosen) }) } : {},
+    list: found.length ? (
       <ul id={id} className="as-mentions" role="listbox" aria-label="Records">
         {found.map(mention => (
-          <li key={mention.key} id={option(mention)} role="option" aria-selected={mention === chosen} onMouseDown={e => e.preventDefault()} onMouseMove={() => setAt(found.indexOf(mention))} onClick={() => take(mention)}>
+          <li key={mention.key} id={option(mention)} role="option" aria-selected={mention === chosen} onMouseDown={e => e.preventDefault()} onMouseMove={() => setPicked(mention.key)} onClick={() => take(mention)}>
             <Icon name={mention.icon} size={16} /><span className="as-mention-title">{mention.title}</span><span className="as-mention-key">{mention.key}</span>
           </li>
         ))}

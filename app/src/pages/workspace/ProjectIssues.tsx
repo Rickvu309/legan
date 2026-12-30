@@ -5,6 +5,7 @@ import { useDisplayPeople } from '../../lib/presentation.ts'
 import { navigate } from '../../lib/router.ts'
 import { update, useStore } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
+import { nextPick } from '../../lib/triage.ts'
 import { actions } from '../../shell/actions.ts'
 import { PROP_MENUS } from '../issue/menus.tsx'
 import { DisplayMenu } from '../issues-list/DisplayMenu.tsx'
@@ -106,6 +107,7 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
 
   const [sel, setSel] = useState(() => new Set<string>())
   const [focusId, setFocusId] = useState<string | null>(null)
+  const [place, setPlace] = useState<{ id: string; ids: readonly string[] } | null>(null)
   const [menu, setMenu] = useState<IssueMenu | null>(null)
   const [pop, setPop] = useState<'filter' | 'display' | null>(null)
   const filterBtn = useRef<HTMLButtonElement>(null), displayBtn = useRef<HTMLButtonElement>(null), hoverRef = useRef<string | null>(null), rowEls = useRef<Record<string, HTMLElement>>({})
@@ -126,6 +128,11 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   })
   const flatIds = board ? groups.filter(g => columnShown(grouping, g, cols)).flatMap(g => g.items.map(i => i.id)) : sections.filter(s => !s.closed).flatMap(s => s.rows.map(r => r.issue.id))
   const selIds = flatIds.filter(id => sel.has(id))
+  useEffect(() => {
+    if (!focusId) return
+    if (flatIds.includes(focusId)) setPlace({ id: focusId, ids: flatIds })
+    else setFocusId(null)
+  }, [flatIds.join(), focusId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggleSel = (id: string) => setSel(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const targets = (id: string) => (sel.has(id) && sel.size > 1 ? selIds : [id])
@@ -135,9 +142,8 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
     open(issue.id)
   }
   const move = (dir: number) => {
-    if (!flatIds.length) return
-    const at = flatIds.indexOf(focusId ?? hoverRef.current ?? '')
-    const next = flatIds[Math.min(flatIds.length - 1, Math.max(0, at < 0 ? (dir > 0 ? 0 : flatIds.length - 1) : at + dir))]!
+    const next = nextPick(place?.ids ?? [], flatIds, focusId ?? place?.id ?? hoverRef.current, dir)
+    if (!next) return
     setFocusId(next)
     rowEls.current[next]?.scrollIntoView({ block: 'nearest' })
   }
@@ -161,7 +167,8 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
   useHotkey('l', keyMenu('labels'), { enabled: live })
   useHotkey('f', () => setPop('filter'), { enabled: active })
   useHotkey('alt+f', () => { const id = focusId ?? hoverRef.current; if (id) toggleFav(selIds.length ? selIds : [id]) }, { enabled: live })
-  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else setFocusId(null) }, { enabled: live && (sel.size > 0 || !!focusId) })
+  useHotkey('escape', () => { if (sel.size) setSel(new Set()); else { setFocusId(null); setPlace(null) } }, { enabled: live && (sel.size > 0 || !!focusId || !!place) })
+  const onPointer = (e: MouseEvent) => { if (!focusId && hoverRef.current && (e.movementX || e.movementY)) setPlace(null) }
 
   const toggleFilter = (field: string, value: string) => setFilters(scope, (cur: ListFilter[]) => {
     const f = cur.find(x => x.field === field)
@@ -218,16 +225,18 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
     <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
       action={<Button onClick={() => { setFilters(scope, []); setPrefs(scope, { completed: 'all' }) }}>Clear filters</Button>} />
   ) : board ? (
-    <IssueBoard groups={groups} grouping={grouping} props={{ ...prefs.props, project: false }}
-      cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
-      hiddenCount={0} onShowOptions={() => setPop('display')} onOpen={(id, e) => e ? onRowClick(e, { id }) : open(id)}
-      onContext={(e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(issue.id) }) }}
-      onProp={(kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targets(issue.id) : selIds })}
-      onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(targets(id), grouping, g.key)}
-      focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
-      cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+    <div style={{ display: 'contents' }} onMouseMove={onPointer}>
+      <IssueBoard groups={groups} grouping={grouping} props={{ ...prefs.props, project: false }}
+        cols={cols} onCols={cols => setPrefs(scope, { boardShow: cols.show, boardHide: cols.hide })}
+        hiddenCount={0} onShowOptions={() => setPop('display')} onOpen={(id, e) => e ? onRowClick(e, { id }) : open(id)}
+        onContext={(e, issue) => { e.preventDefault(); setMenu({ kind: 'row', anchor: noAnchor(e.clientX, e.clientY), ids: targets(issue.id) }) }}
+        onProp={(kind, anchor, issue) => setMenu({ kind, anchor, issueId: issue?.id, ids: issue ? targets(issue.id) : selIds })}
+        onAdd={g => newIssue(groupDefaults(grouping, g))} onMove={(id, g) => moveToGroup(targets(id), grouping, g.key)}
+        focusId={focusId} sel={sel} onHover={id => { hoverRef.current = id }}
+        cardRef={(id, el) => { if (el) rowEls.current[id] = el; else delete rowEls.current[id] }} />
+    </div>
   ) : (
-    <div className="il-list ws-pissues" style={keyWidth} onMouseLeave={() => { hoverRef.current = null }}>
+    <div className="il-list ws-pissues" style={keyWidth} onMouseMove={onPointer} onMouseLeave={() => { hoverRef.current = null }}>
       {sections.map(({ g, key, closed, rows }) => {
         const content = (
           <div role="list" aria-label={g.label || 'Issues'}>
@@ -266,5 +275,5 @@ export function useProjectIssues(p: Pick<Project, 'id' | 'name' | 'team'>, { act
         : (() => { const M = PROP_MENU[menu.kind]; return M ? <M key={menu.kind} anchor={menu.anchor} ids={menu.ids} onClose={() => setMenu(null)} /> : null })())}
     </>
   )
-  return { tools, strip, body, overlays, issues: shown, all: base, ctx, board, busy: active && (sel.size > 0 || !!focusId) }
+  return { tools, strip, body, overlays, issues: shown, all: base, ctx, board, busy: active && (sel.size > 0 || !!focusId || !!place) }
 }

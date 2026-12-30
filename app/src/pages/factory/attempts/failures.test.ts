@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { WorkAttempt } from '../../../../../shared/index.ts'
+import type { Computer, WorkAttempt } from '../../../../../shared/index.ts'
 import { failureOf, reasonOf, stoppedLine } from './failures.ts'
 
 const target = { machine: 'm1', machineName: 'Studio Mac', accountMachine: 'm2', accountMachineName: 'Workstation', agent: 'claude' } as WorkAttempt['target']
@@ -187,4 +187,23 @@ test('a build whose install failed says first what to do, and keeps the output a
   assert.match(failed(ended(127)).text, /Set another install command in the repository’s folder there/)
   const noSandbox = failed('The install command could not start, so no agent started. The command: npm ci\n\nThe sandbox can’t start.')
   assert.deepEqual([noSandbox.text, noSandbox.command], ['No agent started. Fix the reason below on Studio Mac, then build again.', undefined])
+})
+
+test('a build that failed on an older Legan tells the owner how that computer gets its update, with a way to its page', () => {
+  const own = (id: string, more: object = {}) => ({ id, ...more }) as Computer
+  const needs = { notTaken: { version: '9.0.0', why: 'needs_command' }, updateCommand: 'update' }
+  for (const [reason, id] of [['runner_outdated', 'm1'], ['runner_outdated_for_agent', 'm2']] as const) {
+    const says = (computers?: Computer[]) => { const failure = failureOf(attempt('failed', reason, 'Too old.'), computers); return [failure?.text, failure?.action?.label] }
+    const today = ['It updates by itself when no Legan work runs on it. Its page says if you can update it now.', 'Open computer']
+    assert.deepEqual(says([own(id)]), today, reason)
+    assert.deepEqual(says(), today, 'before the computers are here')
+    assert.deepEqual(says([own(id, needs)]), ['The computer’s page shows the command for the update.', 'Open computer'], reason)
+  }
+})
+
+test('a build that failed on an older Legan sends nobody to the page of a computer that isn’t theirs', () => {
+  for (const [reason, other] of [['runner_outdated', 'm2'], ['runner_outdated_for_agent', 'm1']] as const) {
+    const failure = failureOf(attempt('failed', reason, 'Too old.'), [{ id: other } as Computer])
+    assert.deepEqual([failure?.text, failure?.action], ['It works there once Legan on that computer is updated.', undefined], reason)
+  }
 })
