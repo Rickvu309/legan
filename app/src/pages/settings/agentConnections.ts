@@ -61,8 +61,7 @@ export function useAgentAddress(path: string) {
     const mine = ++turn.now
     void agentCalls.address().then(next => { if (mine === turn.now) learn(next) }, () => { if (mine === turn.now) setAddress(now => now ?? 'failed') })
   }, [learn, turn])
-  useEffect(ask, [ask, path])
-  useReturn(ask)
+  useEffect(() => { if (path) ask() }, [ask])
   return { address, ask, close: useCallback(() => learn(null), [learn]) }
 }
 
@@ -71,7 +70,7 @@ export type Row = Connection & { isEnded?: true }
 export function follow(shown: readonly Row[], next: readonly Connection[]): Row[] {
   const live = new Set(next.map(({ id }) => id))
   const ended = shown.filter(({ id }) => !live.has(id)).map((row): Row => ({ ...row, isEnded: true }))
-  return [...next, ...ended].toSorted((a, b) => (Date.parse(b.connectedAt) || 0) - (Date.parse(a.connectedAt) || 0))
+  return [...next, ...ended].toSorted((a, b) => Date.parse(b.connectedAt) - Date.parse(a.connectedAt))
 }
 
 const FEW = 3

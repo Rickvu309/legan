@@ -8,7 +8,7 @@ export const LEVELS: readonly { id: Level; label: string; note: string }[] = [
   { id: 'full', label: 'Full control', note: 'Everything in Act. Also approves blueprints, reviews work, delivers pull requests and deletes things you can restore.' },
 ]
 
-const MOST = 200
+const MOST = 5000
 
 export function problemWith(places: { projects: Chosen; repositories: Chosen }): string | null {
   if (places.projects.length === 0) return 'Choose at least one project.'

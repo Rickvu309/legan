@@ -44,7 +44,6 @@
 .s-agent-list .setlist-note > .s-agent-facts { display: flex; flex-wrap: wrap; column-gap: var(--space-4); }
 .s-agent-facts > span { min-width: 0; }
 @container settings-card (max-width: 400px) {
-  .s-agent-list .setlist-row { flex-direction: column; align-items: stretch; gap: var(--space-3); }
   .s-agent-list .setlist-control { justify-content: flex-start; }
 }
 .s-agent-commands .setlist-text { flex: 1; }

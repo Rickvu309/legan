@@ -107,7 +107,7 @@ export function AgentChoices({ lead, level, projects, repositories, places, isLo
     if ((next === 'all') === (projects === 'all')) return
     const isTaken = next !== 'all' && repositories === 'all'
     if (isTaken) onRepositories([])
-    if (next === 'all' && tookAll) onRepositories('all')
+    if (next === 'all' && !tookAll) onRepositories('all')
     setTookAll(isTaken)
   }
   const chooseRepositories = (next: Chosen) => {

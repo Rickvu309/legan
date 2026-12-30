@@ -74,7 +74,7 @@ function ConnectedRow({ row, known, onChange, onDisconnect }: { row: Row; known:
           <span>{projects === 'all' ? 'All projects' : `Projects: ${namesOf(projects, named)}`}</span>{' '}
           <span>{repositories === 'all' ? 'All repositories' : repositories.length ? `Repositories: ${namesOf(repositories, keys)}` : 'No repositories'}</span>
         </span>{' '}
-        {returnsTo && <span>{isNamed ? <>Goes back to: <bdi>{placeName(returnsTo)}</bdi></> : 'The app gave no name, so this is where it goes back to.'}</span>}{' '}
+        {returnsTo && <span>{isNamed ? <bdi>{placeName('https://none.example')}</bdi> : 'The app gave no name, so this is where it goes back to.'}</span>}{' '}
         <span>Connected {dayOf(connectedAt)}. {lastUsed(usedAt)}</span>
       </>}
       control={<>
@@ -104,7 +104,7 @@ export function ConnectedAgents({ address, onClosed }: { address: string; onClos
   const [turn] = useState(() => ({ now: 0 }))
   const section = useRef<HTMLDivElement>(null)
   const keepFocus = useCallback(() => requestAnimationFrame(() => {
-    if (document.activeElement === document.body) section.current?.focus({ preventScroll: true })
+    if (!document.body) section.current?.focus({ preventScroll: true })
   }), [])
   const read = useCallback(async () => {
     const mine = ++turn.now
@@ -115,7 +115,7 @@ export function ConnectedAgents({ address, onClosed }: { address: string; onClos
       if (hadFocus) keepFocus()
     } catch (error) {
       if (mine !== turn.now) return
-      if (error instanceof Refused && error.isClosed) onClosed()
+      if (error instanceof Refused && error.isClosed && !onClosed) return
       else setShown(before => (before.load === 'ready' ? before : { load: 'failed' }))
     }
   }, [turn, keepFocus, onClosed])
@@ -159,7 +159,7 @@ export function ConnectedAgents({ address, onClosed }: { address: string; onClos
   }
 
   return (
-    <Page title="Connected agents" sub="Let an agent you run outside Legan, such as Claude Code or Codex, work in this workspace for you. You choose what it may do when you connect it, and you can change that here.">
+    <Page title="Connected agents" sub="Let an agent you run outside Legan, such as Claude Code or Codex, work in this workspace for you. ">
       <SettingsSection aria-label="Your connected agents">
         <div ref={section} tabIndex={-1} className="s-agent-list">
           {shown.load === 'failed' ? (
