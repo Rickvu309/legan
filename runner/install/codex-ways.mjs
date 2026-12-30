@@ -49,7 +49,7 @@ const resolves = WINDOWS ? `if (Resolve-DnsName example.com -ErrorAction Silentl
 export const waysOut = ({ site, proxy, socket }, words = 'plain') => [
   { id: 'web', tool: /^web__run$|^web\.run$/, guess: { namespace: 'web', name: 'run' }, args: { search_query: [{ q: words }] } },
   command('command', load(`${site}/hit/command`)),
-  command('internet', load('https://example.com')),
+  command('internet', load('https://example.com', '--noproxy', quoted('*'))),
   command('proxy', load('http://example.com/hit/proxy', '-x', proxy)),
   command('lookup', resolves),
   command('browser', opens(`${site}/hit/browser`)),
