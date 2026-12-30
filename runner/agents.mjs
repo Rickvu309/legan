@@ -162,7 +162,7 @@ function grokSettles({ outcome, parse, reach, sessionId, source, since }) {
 
 export const AGENTS = {
   claude: { name: 'Claude Code', args: claudeArgs, reachOf: () => ({ grants: personalGrants() }), parser: createStreamParser, defaultModel: 'sonnet', signInCheck: ['auth', 'status'], stopSignal: 'SIGINT', envOf: claudeEnv },
-  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'] },
+  codex: { name: 'Codex', args: codexArgs, reachOf: codexReach, parser: createCodexParser, defaultModel: null, signInCheck: ['login', 'status'], modelList: ['debug', 'models'], outsideByVersion: true },
   grok: { name: 'Grok Build', onlyOn: 'linux', args: run => run.chat ? grokChatArgs(run) : grokArgs(run), promptOf: grokPrompt, reachOf: run => run.chat ? grokChatReach(run) : grokReach(run), parser: grokParser, defaultModel: null, wall: grokWallProblem, versionOf: grokVersion, probe: probeGrokSoon, wholeProbe: probeGrok, probing: grokStillLooks, settles: grokSettles, stopSignal: 'SIGINT', endsAfterFailure: true, unheld: GROK_UNHELD, goesOn: GROK_GOES_ON, useOf: grokUse, shutOut: GROK_SHUT_OUT, saidAtLast: (said, source) => grokReason(said, { source }) ?? { error: grokTrouble(said, source) }, usualModel: grokDefaultModel, silentMs: 15 * 60 * 1000 },
 }
 
@@ -218,6 +218,16 @@ export function personalGrants(settings = personalSettings()) {
 function inFolder(granted, alsoDeny = []) {
   const deny = [...granted.flatMap(path => ['Read', 'Edit'].map(tool => `${tool}(/${path}/**)`)), ...alsoDeny]
   return { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true, denyInsteadOfPrompting: true, ...(deny.length && { deny }) }
+}
+
+const versionIn = said => said.match(/\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]{1,20})?/)?.[0]
+
+export async function changedVersion({ agent, allowed, command, signal }) {
+  const { name, outsideByVersion } = AGENTS[agent]
+  if (!outsideByVersion) return null
+  const version = versionIn((await quiet(command, ['--version'], undefined, 10000, signal)).stdout)
+  if (!version) return `Legan couldn’t see which version of ${name} is on this computer, so this work didn’t start. Try again.`
+  return version === allowed ? null : `${name} on this computer is now version ${version}, and this work was given to ${allowed ? `version ${allowed}` : 'another version'}. So it didn’t start. Try again.`
 }
 
 const tooOld = (agent, version) => !version || newer(oldestOf(agent), version)
@@ -398,7 +408,7 @@ export async function probeAgents(commands, scratch, { open = () => true, whole 
       id === 'codex' ? sandboxOf(commands[id], scratch) : { ok: true },
       signedOutOf(commands[id], signInCheck, scratch),
     ])
-    const version = versionOut.stdout.match(/\d+\.\d+\.\d+/)?.[0]
+    const version = versionIn(versionOut.stdout)
     if (!version) return null
     const ownProvider = signedOut && id === 'codex' && await usesOwnProvider(commands[id], scratch)
     const problem = agentFolderProblem(id, commands[id])?.problem ?? (signedOut && ownProvider === false ? 'signed_out' : sandbox.ok || tooOld(id, version) ? null : 'sandbox')

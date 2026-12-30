@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { buildSignInProblem, grokChanged, grokHeld, grokUnnamed, keyCheck, limitNow, signInRefused, signedInNow, unasked, watchAccounts } from './accounts.mjs'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
+import { AGENTS, agentFolderProblem, buildProblem, changedVersion, invalidRun, localAgent, probeAgents, questionOf, quiet, rightsOf, runProblem, toolsOf, withModels } from './agents.mjs'
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
@@ -392,7 +392,7 @@ export function createRunner({
     }
   }
 
-  function claim(command) {
+  function claim(command, told) {
     const spec = command.run ?? {}
     if (typeof spec.id !== 'string' || typeof spec.leaseToken !== 'string') return log('The server sent a run without an id or lease. Ignored.')
     const held = runs.get(spec.id)
@@ -403,7 +403,7 @@ export function createRunner({
     }
     const run = {
       id: spec.id, leaseToken: spec.leaseToken, folder: spec.folder, agent: spec.agent, model: spec.model ?? null,
-      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec),
+      prompt: spec.prompt, resumeSessionId: spec.resumeSessionId ?? null, inputs: Array.isArray(spec.inputs) ? spec.inputs : [], streams: Array.isArray(spec.streams) ? spec.streams : [], tools: spec.tools ?? null, source: spec.source ?? null, hub: spec.hub ?? null, closed: spec.closed === true, read: spec.closed === true && typeof spec.read?.repository === 'string' ? spec.read.repository : null, signIn: spec.source || spec.hub ? null : spec.signIn ?? null, ...rightsOf(spec), ...(spec.mode === 'outside' && { outside: true, allowed: told?.find(({ id }) => id === spec.agent)?.version ?? null }),
       job: spec.work ?? null, state: 'claimed', seq: 0, pending: [], sent: {}, work: new AbortController(), after: held && Promise.all([held.after, held.working, exited(held.child)]),
       savedSeq: 0, acked: 0, savedAck: 0, compactAt: compactBytes, confirmed: false, heard: Promise.withResolvers(),
     }
@@ -785,7 +785,13 @@ export function createRunner({
       void drop()
       return going() && dispatch(run, { type: 'fail', error: error.message, reason: error.reason })
     }
+    const changed = run.outside && await changedVersion({ agent: run.agent, allowed: run.allowed, command: commands[run.agent], signal: run.work.signal })
     if (!going()) return drop()
+    if (changed) {
+      void drop()
+      void lookNow()
+      return dispatch(run, { type: 'fail', error: changed })
+    }
     const model = modelOf(run) ?? usual ?? defaultModel
     let launched
     const began = Promise.withResolvers()
@@ -1448,8 +1454,8 @@ export function createRunner({
     return gap ? step * (0.5 + Math.random() / 2) : step
   }
 
-  function obey(command) {
-    if (command?.type === 'run') claim(command)
+  function obey(command, told) {
+    if (command?.type === 'run') claim(command, told)
     else if (command?.type === 'look') void lookNow({ answer: true })
     else if (command?.type === 'check') around.check(command).catch(error => log(`Couldn't tell Legan about the check of an address: ${error.message}`))
     else if (command?.type === 'connect') connections.check(command).catch(error => log(`Couldn't check a connection: ${error.message}`))
@@ -1484,6 +1490,7 @@ export function createRunner({
       const cut = new AbortController()
       let asked = null
       let named = null
+      let told = null
       try {
         const working = [...runs.values()].filter(r => UNSETTLED.has(r.state))
         const [running, stopping] = [working, working.filter(r => r.told)].map(list => list.map(r => r.id))
@@ -1494,6 +1501,7 @@ export function createRunner({
         const checking = [...(near.checking ?? []), ...connections.checking()]
         const report = facts({ left, ...(lookedAt !== null && { looked: { mark: lookedAt, agoMs: Math.max(0, clock() - lookedAt) } }), ...near, running, stopping, ...(seeing && answering && { looking: true }), version, ...(checking.length && { checking }), ...(passed && { notTaken: passed }) })
         asked = hub.asking(report)
+        told = report.agents
         named = { held: !!report.agentsHeld, later: !!report.agentsHeld || !!report.agents?.some(({ id }) => !KNOWN_EVERYWHERE.includes(id)) }
         answer = await api.poll(report, AbortSignal.any([lifetime.signal, cut.signal, woke.signal]))
       } catch (error) {
@@ -1516,7 +1524,7 @@ export function createRunner({
       attempt = 0
       for (const command of Array.isArray(answer?.commands) ? answer.commands : []) {
         try {
-          obey(command)
+          obey(command, told)
         } catch (error) {
           log(`Couldn't follow a command from the server: ${errorLine(error, { secrets, home: home.home })}`)
           if (command.type === 'run') giveUp(command.run)
