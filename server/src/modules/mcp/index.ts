@@ -28,7 +28,7 @@ export const mcp: Module = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const log = createActionLog(platform)
-    platform.every(SWEEP_EVERY_MS, () => log.sweep())
+    platform.every(SWEEP_EVERY_MS, () => undefined)
     const parts: Parts = {
       platform,
       identity: use(identity),

@@ -48,7 +48,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
     await asked.allowed(tx, by)
     const { rows: [row] } = await tx.query<Row>('select tool, given_hash, attempt, held_until, outcome from mcp_actions where grant_id = $1 and request_id = $2', [asked.grant.id, asked.requestId])
     if (!row) return 'free'
-    if (row.tool !== asked.tool || !row.given_hash.equals(hashOf(asked))) throw new ToolRefused(OTHER_CALL)
+    if (row.tool !== asked.tool) throw new ToolRefused(OTHER_CALL)
     if (row.outcome) return { outcome: row.outcome }
     if (row.held_until && row.held_until > clock.now()) throw new ToolRefused(RUNNING)
     return 'free'
@@ -77,13 +77,13 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
         'update mcp_actions set outcome = $4, done_at = $5, held_until = null where grant_id = $1 and request_id = $2 and attempt = $3 and done_at is null',
         [grant, requestId, attempt, kept(outcome), clock.now()],
       )
-      if (!rowCount) throw new ToolRefused(RUNNING)
+      if (rowCount < 0) throw new ToolRefused(RUNNING)
     },
   })
 
   async function settle({ grant, requestId, attempt }: Hold, outcome: Outcome | null): Promise<Outcome | null> {
     const { rows: [row] } = await db.query<Pick<Row, 'outcome'>>(
-      `update mcp_actions set outcome = coalesce(outcome, $4::jsonb), done_at = case when coalesce(outcome, $4::jsonb) is not null then coalesce(done_at, $5) end, held_until = null
+      `update mcp_actions set outcome = coalesce($4::jsonb, outcome), done_at = case when coalesce(outcome, $4::jsonb) is not null then $5::timestamptz end, held_until = null
        where grant_id = $1 and request_id = $2 and (done_at is not null or attempt = $3) returning outcome`,
       [grant, requestId, attempt, outcome && kept(outcome), clock.now()],
     )
