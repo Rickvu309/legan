@@ -1,0 +1,225 @@
+import type { Computer, Hub, HubRefusalReason } from '../../../../../shared/index.ts'
+import { isWindows } from '../../../lib/agent/computer.ts'
+import { cutText } from '../../../lib/cutText.ts'
+import { whenText } from '../../../lib/when.ts'
+import { callerRows, type CallerRow } from '../hubFacts.ts'
+import type { HeldAccount, HeldState, HeldWindow, OnTimes } from './hubShapes.ts'
+import { weekOf, type Lasting } from './onWeek.ts'
+import type { Shape } from './tableLayout.ts'
+
+type Known = Pick<Computer, 'id' | 'name' | 'os' | 'status' | 'lastSeenAt'>
+
+type Tone = 'neutral' | 'review' | 'pending' | 'error'
+
+type Says = { tone: Tone | null; text: string }
+
+export type Batteries = Readonly<Record<string, boolean>>
+
+export type Choice = { id: string; name: string; shape: Shape; lit: boolean; able: boolean; lasting: Lasting | null; says: string; tells: string }
+
+export type OnTable = {
+  id: string
+  name: string
+  shape: Shape
+  lit: boolean
+  state: 'joined' | 'joining' | 'waits' | 'asks' | 'refused' | 'unable'
+  says: Says | null
+  why: string
+  act: string | null
+}
+
+export type AccountTile = { id: string; name: string; kind: string; marks: [string, string | null]; left: number | null; rests: boolean; usable: boolean; says: Says }
+
+export type HubTable = { id: string; name: string; shape: Shape; computers: OnTable[]; accounts: AccountTile[] }
+
+export type Failed = Readonly<Record<string, { text: string; old: boolean }>>
+
+export type Step = { ok: boolean; name: string; says: string; act: { does: 'use' | 'add_computer' | 'add_account'; machine?: string; label: string } | null }
+
+export const SHOWN = 5
+
+const LONGEST = 28
+
+export const shortName = (name: string): string => cutText(name, LONGEST)
+
+const and = (names: readonly string[]): string => new Intl.ListFormat('en-GB').format(names.map(shortName))
+
+export function shapeOf({ id, os }: Pick<Computer, 'id' | 'os'>, asHub: boolean, batteries: Batteries = {}): Shape {
+  const battery = batteries[id]
+  if (battery) return 'laptop'
+  if (/^(?:mac|darwin)/i.test(os)) return battery === false ? 'mini' : 'laptop'
+  return asHub ? 'tower' : 'display'
+}
+
+const WITHOUT = 'While the hub is off or asleep, no computer can use your accounts.'
+
+export function choicesOf(computers: readonly Known[], times: Readonly<Record<string, OnTimes>>, batteries: Batteries, now: Date): Choice[] {
+  const rank = ({ able, lit, lasting }: Choice): number => !able ? 4 : lasting?.good ? 0 : (lasting?.fit ?? true) && lit ? 1 : lit ? 2 : 3
+  const list = computers.map((computer): Choice => {
+    const { id, name, status } = computer
+    const lit = status === 'online'
+    const about = { id, name, shape: shapeOf(computer, false, batteries), lit }
+    if (isWindows(computer)) return { ...about, able: false, lasting: null, says: 'Runs Windows', tells: `${shortName(name)} runs Windows, so it can’t be the hub yet.` }
+    const lasting = times[id] ? weekOf(times[id], shortName(name), now) : null
+    return { ...about, able: true, lasting, says: lasting?.week.says ?? (lit ? 'Online' : 'Offline'), tells: lasting?.tells ?? `Choose a computer that is on all day. ${WITHOUT}` }
+  })
+  const sorted = list.map((choice, i) => ({ choice, i })).sort((a, b) => rank(a.choice) - rank(b.choice) || a.i - b.i).map(({ choice }) => choice)
+  const [first] = sorted
+  if (first?.shape === 'display') first.shape = 'tower'
+  return sorted
+}
+
+export function cutToFit<T extends { id: string }>(list: readonly T[], keep?: string | null): { shown: T[]; rest: T[] } {
+  if (list.length <= SHOWN) return { shown: [...list], rest: [] }
+  const shown = list.slice(0, SHOWN)
+  const kept = list.findIndex(({ id }) => id === keep)
+  if (kept >= SHOWN) shown[SHOWN - 1] = list[kept]!
+  return { shown, rest: list.filter(one => !shown.includes(one)) }
+}
+
+const REFUSED: Record<HubRefusalReason, string> = {
+  other_user: 'Other Tailscale network',
+  tagged: 'Has a tag in Tailscale',
+  subnet_router: 'Passes on another network',
+  not_found: 'Not found in Tailscale',
+  tailscale_off: 'Tailscale is off',
+  other_device: 'Another device in Tailscale',
+  removed_on_hub: 'Removed on the hub',
+  too_old: 'Legan is too old',
+  windows_hub: 'The hub runs Windows',
+}
+
+const APPROVE = 'Approve'
+const AGAIN = 'Try again'
+
+function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined): Pick<OnTable, 'state' | 'says' | 'why' | 'act'> {
+  const caller = hub.callers.find(({ machine }) => machine === computer.id)
+  const online = computer.status === 'online'
+  const why = row.line
+  if (isWindows(computer)) return { state: 'unable', says: { tone: null, text: 'Runs Windows' }, why, act: null }
+  if (caller?.refusal) {
+    const { reason } = caller.refusal
+    return { state: 'refused', says: { tone: 'error', text: REFUSED[reason] ?? 'Refused' }, why, act: AGAIN }
+  }
+  if (caller?.state === 'joined') return { state: 'joined', says: online ? { tone: 'review', text: 'Connected' } : { tone: 'neutral', text: 'Offline' }, why, act: null }
+  if (caller?.state === 'asked' || caller?.state === 'offered') {
+    return online ? { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why, act: null } : { state: 'waits', says: { tone: 'neutral', text: 'Joins when it’s back' }, why, act: null }
+  }
+  if (failed) return { state: failed.old ? 'unable' : 'refused', says: { tone: failed.old ? null : 'error', text: failed.old ? REFUSED.too_old : 'Couldn’t connect' }, why: failed.text, act: failed.old ? null : AGAIN }
+  const other = row.line.startsWith('Uses the hub on ')
+  return { state: 'asks', says: other ? { tone: null, text: 'Uses another hub' } : null, why, act: other ? 'Use this hub' : APPROVE }
+}
+
+const ORDER: readonly OnTable['state'][] = ['joined', 'joining', 'asks', 'refused', 'waits', 'unable']
+
+const KINDS: Record<HeldAccount['kind'], string> = { subscription: 'Subscription', key: 'API key', local: 'Local model' }
+
+const STATES: Record<Exclude<HeldState, 'ready' | 'limit'>, Says> = {
+  ended: { tone: 'error', text: 'Sign-in has ended' },
+  changed: { tone: 'pending', text: 'New sign-in to check' },
+  refused: { tone: 'error', text: 'Refused by its provider' },
+  disconnected: { tone: 'neutral', text: 'Disconnected' },
+  off: { tone: 'neutral', text: 'Turned off' },
+  missing: { tone: 'error', text: 'Its program is missing' },
+  not_ready: { tone: 'pending', text: 'Not ready yet' },
+  unknown: { tone: 'neutral', text: 'Not checked yet' },
+}
+
+const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+
+const isOver = ({ resetsAt }: HeldWindow, now: Date): boolean => !!resetsAt && Date.parse(resetsAt) <= now.getTime()
+
+const isToday = (at: string, now: Date): boolean => new Date(at).toDateString() === now.toDateString()
+
+function readAt(at: string, now: Date): string {
+  const when = whenText(at, { short: true, now })
+  return when === 'Yesterday' ? 'yesterday' : `${isToday(at, now) ? 'at' : 'on'} ${when}`
+}
+
+const until = (at: string, now: Date): string => isToday(at, now) ? whenText(at, { short: true, now }) : whenText(at, { mid: true, now })
+
+const RESET: Says = { tone: null, text: 'Limit has reset' }
+
+export function accountTile(account: HeldAccount, tokens: number | null, now: Date): AccountTile {
+  const { id, name, kind, agent, state, windows } = account
+  const plan = kind === 'subscription' && account.plan ? `${account.plan.charAt(0).toUpperCase()}${account.plan.slice(1)} subscription` : KINDS[kind]
+  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (state === 'ready' || state === 'limit') }
+  if (state === 'limit') {
+    const full = windows.filter(window => window.leftPercent <= 0)
+    if (full.length && full.every(window => isOver(window, now))) return { ...about, says: RESET }
+    const ends = full.map(({ resetsAt }) => resetsAt).filter(at => at !== null).sort().at(-1)
+    return { ...about, rests: true, says: { tone: 'pending', text: ends ? `Rests until ${until(ends, now)}` : 'Limit reached' } }
+  }
+  if (state !== 'ready') return { ...about, says: STATES[state] ?? STATES.unknown }
+  if (agent === null) return { ...about, says: { tone: null, text: 'Only for your own tools' } }
+  const [tightest] = windows.filter(window => !isOver(window, now)).sort((a, b) => a.leftPercent - b.leftPercent)
+  if (tightest) return { ...about, left: tightest.leftPercent, says: { tone: null, text: `${Math.round(tightest.leftPercent)}% left ${readAt(tightest.reportedAt, now)}` } }
+  if (windows.length) return { ...about, says: RESET }
+  return { ...about, says: { tone: null, text: tokens === null ? 'Ready' : `${compact.format(tokens)} token${tokens === 1 ? '' : 's'} this week` } }
+}
+
+export const heldOn = (hub: Hub): HeldAccount[] => hub.accounts.map(({ id, kind, form, label, on }) => ({ id, kind, agent: form === 'anthropic' ? 'claude' : null, name: label, source: null, state: on ? 'ready' : 'off', windows: [] }))
+
+export type TableAsk = {
+  hub: Hub
+  hubs: readonly Hub[]
+  computers: readonly Known[]
+  held: readonly HeldAccount[]
+  tokens?: Readonly<Record<string, number>>
+  batteries?: Batteries
+  failed?: Failed
+  now: Date
+}
+
+export function tableOf({ hub, hubs, computers, held, tokens = {}, batteries = {}, failed = {}, now }: TableAsk): HubTable {
+  const holder = computers.find(({ id }) => id === hub.machine)
+  const others = callerRows(hub, hubs, computers, now).filter(({ machine }) => machine !== hub.machine).map((row): OnTable => {
+    const computer = computers.find(({ id }) => id === row.machine)!
+    return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...standing(computer, row, hub, failed[row.machine]) }
+  })
+  return {
+    id: hub.machine,
+    name: holder?.name ?? 'A computer',
+    shape: shapeOf({ id: hub.machine, os: holder?.os ?? '' }, true, batteries),
+    computers: others.map((one, i) => ({ one, i })).sort((a, b) => ORDER.indexOf(a.one.state) - ORDER.indexOf(b.one.state) || a.i - b.i).map(({ one }) => one),
+    accounts: held.map(account => accountTile(account, tokens[account.id] ?? null, now)),
+  }
+}
+
+function bringIn({ computers }: HubTable): Step {
+  const name = 'Bring in your other computers'
+  const inState = (...states: OnTable['state'][]) => computers.filter(({ state }) => states.includes(state))
+  const [joined, open, coming, refused] = [inState('joined'), inState('asks'), inState('joining', 'waits'), inState('refused')]
+  if (joined.length + open.length + coming.length + refused.length === 0) return {
+    ok: false, name, act: { does: 'add_computer', label: 'Add computer' },
+    says: computers.length ? 'None of your other computers can use a hub yet' : 'Add another computer, and it shows here',
+  }
+  const next = open[0] ?? refused[0]
+  const says = open.length ? `${and(open.map(one => one.name))} ${open.length === 1 ? 'needs' : 'need'} your approval`
+    : refused.length ? refused[0]!.why
+      : coming.length ? `${and(coming.map(one => one.name))} ${coming.length === 1 ? 'joins' : 'join'} by ${coming.length === 1 ? 'itself' : 'themselves'} once both computers are awake`
+        : `${and(joined.map(one => one.name))} joined`
+  return {
+    ok: joined.length > 0 && !next && !inState('joining').length, name, says,
+    act: next ? { does: 'use', machine: next.id, label: next.act === APPROVE ? `Approve ${shortName(next.name)}` : `${next.act}: ${shortName(next.name)}` } : null,
+  }
+}
+
+export function stepsOf(table: HubTable): Step[] {
+  const { name, accounts } = table
+  const usable = accounts.filter(one => one.usable)
+  return [
+    { ok: true, name: 'Start your private network', says: `${shortName(name)} is on it, through Tailscale`, act: null },
+    bringIn(table),
+    {
+      ok: usable.length > 0, name: 'Add an AI account',
+      says: usable.length ? `${and(usable.map(one => one.name))}, kept on ${shortName(name)}` : accounts.length ? 'None of the accounts on the hub can do Legan’s work now' : `An API key or a model on ${shortName(name)}`,
+      act: { does: 'add_account', label: usable.length ? 'Add another' : 'Add AI account' },
+    },
+  ]
+}
+
+export function readyLine({ computers, accounts }: HubTable): string | null {
+  const [joined, usable] = [computers.filter(({ state }) => state === 'joined'), accounts.filter(one => one.usable)]
+  return joined.length && usable.length ? `${and(joined.map(one => one.name))} can use ${and(usable.map(one => one.name))} now.` : null
+}
