@@ -1,29 +1,19 @@
 import assert from 'node:assert/strict'
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
-import { once } from 'node:events'
-import { createServer } from 'node:net'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { Client } from 'pg'
-import { startEmbeddedPostgres } from './postgres.ts'
+import { startPostgres } from '../acceptance/local.mjs'
 
-async function freePort() {
-  const probe = createServer().listen(0, '127.0.0.1')
-  await once(probe, 'listening')
-  const address = probe.address()
-  probe.close()
-  await once(probe, 'close')
-  assert.ok(address && typeof address !== 'string')
-  return address.port
-}
+const { Client } = createRequire(new URL('../../server/package.json', import.meta.url))('pg')
 
 for (const persistent of [false, true]) {
   const expected = persistent ? 'on' : 'off'
   test(`${persistent ? 'persistent' : 'temporary'} Postgres keeps crash durability ${expected}`, async t => {
     const work = mkdtempSync(join(tmpdir(), 'legan-stack-'))
     t.after(() => rmSync(work, { recursive: true, force: true }))
-    const pg = await startEmbeddedPostgres(work, await freePort(), { persistent })
+    const pg = await startPostgres(work, persistent ? { persistent } : undefined)
     const client = new Client({ connectionString: pg.url })
     try {
       await client.connect()

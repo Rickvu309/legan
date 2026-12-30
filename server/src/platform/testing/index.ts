@@ -19,7 +19,6 @@ import { migrate } from '../migrate.ts'
 import type { Env, Module, Platform } from '../module.ts'
 import { createOutbox } from '../outbox.ts'
 import { recordLocks, type LockKind, type LocksTaken } from './locks.ts'
-import { temporaryPostgresFlags } from './postgres.ts'
 import { assertOneAtATime, watchTransactions } from './sideBySide.ts'
 
 export type { LockKind, LocksTaken } from './locks.ts'
@@ -156,7 +155,9 @@ async function boot(): Promise<Server> {
     postgresFlags: [
       '-c', 'listen_addresses=',
       '-c', `unix_socket_directories=${dir}`,
-      ...temporaryPostgresFlags,
+      '-c', 'fsync=off',
+      '-c', 'synchronous_commit=off',
+      '-c', 'full_page_writes=off',
     ],
     onLog: () => {},
   })
