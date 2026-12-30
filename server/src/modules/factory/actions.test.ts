@@ -143,7 +143,7 @@ test('a call from code is let in exactly when the page would be, and anyone else
   const pageStatus = async (who: TestSignIn, requestId: string) =>
     (await s.request('/api/factory/requirements', { method: 'POST', headers: { ...who.headers, 'x-legan-workspace': home }, body: JSON.stringify(spec(requestId)) })).status
   for (const role of ['Owner', 'Admin', 'Member', 'Guest', null] as const) {
-    const other = await s.person(`${role ?? 'stranger'}@example.test`)
+    const other = await s.person(`other-${role ?? 'stranger'}@example.test`)
     if (role) await members.join(other.accountId, role)
     assert.equal(await pageStatus(other, `page-${role}`), 404, String(role))
     const agent = s.agentOf('one', 'Claude Code', other.accountId)
@@ -231,10 +231,11 @@ test('each planning step tells its caller from code which records it changed, al
   const order = await twice(() => plan.createWorkOrder(caller, { ...spec('w'), blueprint: blueprint.id, criteria: CRITERIA, repository: REPO }))
   assert.deepEqual(last, [{ kind: 'work_order', id: order.id, before: null, after: 1 }])
   const other = await twice(() => plan.createWorkOrder(caller, spec('o')))
+  await twice(() => plan.pinWorkOrder(caller, other.id, { requestId: 'p', blueprint: blueprint.id, revision: 1 }))
+  assert.deepEqual(last, [{ kind: 'work_order', id: other.id, before: 1, after: 2 }])
   let rev = 1
   for (const step of [
     () => plan.linkWorkOrder(caller, order.id, { requestId: 'l', blockedBy: [other.id] }),
-    () => plan.pinWorkOrder(caller, order.id, { requestId: 'p', revision: 1, criteria: [] }),
     ...(['ready', 'draft', 'cancel', 'reopen'] as const).map(move => () => plan.moveWorkOrder(caller, order.id, move, { requestId: move })),
   ]) {
     await twice(step)
