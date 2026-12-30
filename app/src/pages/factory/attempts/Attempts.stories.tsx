@@ -314,6 +314,24 @@ export const Running: Story = {
 }
 export const RunningOnAPhone: Story = phone('running')
 
+export const GettingTheCode: Story = {
+  ...scene({ stage: 'running', attempts: [first(), second('running', { target: THERE, builtOn: { attempt: 1, how: 'commit', computer: 'Workstation', coming: true } })], reviews: [review(1, 'changes_requested')], steps: { 'run-2': { steps: ['Getting the code of attempt 1'], detail: '9.0 MB so far' } } }),
+  play: async ({ canvasElement }) => {
+    const two = await card(canvasElement, 2)
+    await waitFor(() => expect(two.getByText(/Getting the code of attempt 1/)).toBeVisible())
+    await expect(two.getByText(/9\.0 MB so far/)).toBeVisible()
+    await expect(two.queryByText(/Built on what attempt 1 changed/)).toBeNull()
+  },
+}
+
+export const StartedFromTheReport: Story = {
+  ...scene({ stage: 'review', attempts: [first(), second('done', { summary, builtOn: { attempt: 1, how: 'summary', computer: 'Workstation', why: 'proxy_off' } })], reviews: [review(1, 'changes_requested')], steps: { 'run-2': { end: summary } } }),
+  play: async ({ canvasElement }) => {
+    const two = await card(canvasElement, 2)
+    await expect(two.getByText('Started again from the default branch, with attempt 1’s report, because the proxy was off on Workstation.')).toBeVisible()
+  },
+}
+
 export const Question: Story = {
   ...scene({ stage: 'needs_input', attempts: [attempt(1, 'waiting_input')], steps: { 'run-1': { end: asked } } }),
   play: async ({ canvasElement }) => {
@@ -717,7 +735,7 @@ export const WorstCase: Story = {
     attempts: [
       attempt(1, 'done', { review: 'rvw-1', target: long, title: TITLE }),
       attempt(2, 'done', {
-        target: long, title: TITLE, builtOn: { attempt: 1, how: 'summary' }, feedback: [{ attempt: 1, note: `Hóa đơn đã trả sáng nay vẫn nhận email.\n\nXem lại ${UNBROKEN} và thêm kiểm thử cho hóa đơn đã trả và hóa đơn đã hủy.`, unmet: [TITLE, UNBROKEN] }],
+        target: long, title: TITLE, builtOn: { attempt: 1, how: 'summary', computer: long.machineName, why: 'proxy_unreachable' }, feedback: [{ attempt: 1, note: `Hóa đơn đã trả sáng nay vẫn nhận email.\n\nXem lại ${UNBROKEN} và thêm kiểm thử cho hóa đơn đã trả và hóa đơn đã hủy.`, unmet: [TITLE, UNBROKEN] }],
         evidence: evidence({
           files: Array.from({ length: 130 }, (_, i) => ({ path: `${i}/${UNBROKEN}`, change: 'modified' as const, added: 97, removed: 41 })),
           checks: Array.from({ length: 10 }, (_, i) => check(i % 3 ? `Kiểm thử tích hợp cho dịch vụ nhắc thanh toán ${i}` : `${UNBROKEN}-${i}`, STATUSES[i % 4]!, { log: `${UNBROKEN} `.repeat(30), ...(i % 4 === 3 && { reason: `${LONG} không khởi động được môi trường cách ly.` }) })),
