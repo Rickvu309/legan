@@ -2,7 +2,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import type { AgentId, DetectedAccount, PlansLeft } from '../../../../shared/index.ts'
 import { AGENT_IDS, can } from '../../platform/agents/agentList.ts'
-import type { AccountId, Env } from '../../platform/index.ts'
+import type { AccountId, Env, Platform } from '../../platform/index.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import type { Part, PartContext } from './parts.ts'
 import { reportedTime } from './reported-time.ts'
@@ -38,20 +38,18 @@ type Row = SignIn & { source: string; window_name: string; used: number; resets_
 
 const keyOf = ({ facts, ...signIn }: SignIn) => sourceKey({ ...signIn, mark: facts.mark })
 
-export function createLeft({ platform, requireAccount }: PartContext, pageFor: (c: Context<Env>, accountId: AccountId) => Promise<PageAgents>): Part {
-  const { db, clock } = platform
-
-  async function list(accountId: AccountId, page: PageAgents): Promise<PlansLeft> {
+export const createPlansLeft = ({ db, clock }: Pick<Platform, 'db' | 'clock'>) =>
+  async function list(accountId: AccountId, person: AccountId, knows: PageAgents['knows'] = () => true): Promise<PlansLeft> {
     const { rows } = await db.query<Row>(
       `select a.id, a.version, a.agent, coalesce(a.detected, a.connected) as facts, w.source, w.window_name, w.used, w.resets_at, w.reported_at
        from machines_plan_windows w join machines_accounts a on a.id = w.sign_in_id join machines_computers c on c.id = a.machine_id
-       where w.account_id = $1 and coalesce(c.owner_id, c.account_id) = $1 and c.revoked_at is null and a.choice <> 'off' and w.reported_at > $2
+       where w.account_id = $1 and coalesce(c.owner_id, c.account_id) = $3 and c.revoked_at is null and a.choice <> 'off' and w.reported_at > $2
        order by w.reported_at desc, a.id`,
-      [accountId, new Date(clock.now().getTime() - LISTED_MS)],
+      [accountId, new Date(clock.now().getTime() - LISTED_MS), person],
     )
     const plans = new Map<string, PlansLeft['plans'][number]>()
     for (const row of rows) {
-      if (row.source !== keyOf(row) || !page.knows(row.agent)) continue
+      if (row.source !== keyOf(row) || !knows(row.agent)) continue
       const plan = plans.get(row.source) ?? { source: row.source, windows: [] }
       plans.set(row.source, plan)
       if (plan.windows.some(({ window }) => window === row.window_name)) continue
@@ -59,6 +57,9 @@ export function createLeft({ platform, requireAccount }: PartContext, pageFor: (
     }
     return { plans: [...plans.values()] }
   }
+
+export function createLeft({ platform, requireAccount }: PartContext, list: ReturnType<typeof createPlansLeft>, pageFor: (c: Context<Env>, accountId: AccountId) => Promise<PageAgents>): Part {
+  const { clock } = platform
 
   return {
     async reported(tx, { machineId, accountId }, { left }) {
@@ -84,7 +85,7 @@ export function createLeft({ platform, requireAccount }: PartContext, pageFor: (
     routes(app) {
       app.get('/machines/left', async c => {
         const accountId = await requireAccount(c)
-        return c.json(await list(accountId, await pageFor(c, accountId)))
+        return c.json(await list(accountId, accountId, (await pageFor(c, accountId)).knows))
       })
     },
   }

@@ -91,3 +91,7 @@ test('a program unavailable on the laptop is named only when another computer su
   opened([mac, { ...LAPTOP, os: 'Debian', id: 'desk', agents: [grok] }])
   assert.equal(anyAgent(), 'Claude Code, Codex or Grok Build')
 })
+
+test('the names a page offers for an agent that takes any model are the names the list gives', () => {
+  for (const id of AGENT_IDS) if (LIST[id].models === 'any') assert.deepEqual(AGENTS[id].models.map(({ value }) => value), LIST[id].usualModels)
+})
