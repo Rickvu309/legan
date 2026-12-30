@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Blueprint, Requirement, SpecVersion } from '../../../../../shared/index.ts'
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
@@ -14,27 +14,29 @@ export const specCollection = (record: Spec) => 'approved' in record ? 'blueprin
 
 export const specText = (record: Spec) => ({ title: record.title, body: record.body, criteria: 'criteria' in record ? record.criteria : [] })
 
-type Listing = { pages: SpecVersion[]; before: number | null; failed: boolean; busy: boolean }
+type Listing = { id: string; pages: SpecVersion[]; before: number | null; failed: boolean; busy: boolean }
 
 export function useSpecVersions(record: Spec, initial?: number) {
   const collection = specCollection(record)
   const saved = useStore(s => s[collection]?.find(one => one.id === record.id))
   const mark = markOf(specText(saved ?? record))
-  const [listing, setListing] = useState<Listing>({ pages: EMPTY, before: null, failed: false, busy: true })
+  const [listing, setListing] = useState<Listing>({ id: record.id, pages: EMPTY, before: null, failed: false, busy: true })
   const { id } = record
   const key = JSON.stringify([id, mark, (saved ?? record).revision])
   const [ask, setAsk] = useState<{ key: string; before?: number; refresh?: number }>({ key })
+  const searched = useRef<string | null>(null)
   if (ask.key !== key) setAsk({ key })
   useEffect(() => {
     if (ask.key !== key) return
     const controller = new AbortController()
-    setListing(old => ({ ...old, busy: true, failed: false }))
+    setListing(old => ({ id, pages: old.id === id ? old.pages : EMPTY, before: old.id === id ? old.before : null, busy: true, failed: false }))
+    const wanted = searched.current === id ? undefined : initial
     async function read() {
       const api = factoryApi()
       const signal = controller.signal
       let page = await api.versions(id, { before: ask.before, signal })
       const versions = [...page.versions]
-      while (initial !== undefined && ask.before === undefined && page.before !== null && !signal.aborted && (versions.at(-1)?.n ?? Infinity) > initial) {
+      while (wanted !== undefined && ask.before === undefined && page.before !== null && !signal.aborted && (versions.at(-1)?.n ?? Infinity) > wanted) {
         page = await api.versions(id, { before: page.before, signal })
         versions.push(...page.versions)
       }
@@ -45,12 +47,14 @@ export function useSpecVersions(record: Spec, initial?: number) {
     }
     read().then(
       ({ versions, before, fresh }) => {
-        if (!controller.signal.aborted) setListing(old => {
+        if (controller.signal.aborted) return
+        searched.current = id
+        setListing(old => {
           const earliest = versions.at(-1)?.n
           const older = before !== null && earliest !== undefined ? old.pages.filter(v => v.n < earliest).map(v => fresh?.n === v.n ? fresh : v) : []
           const earlier = ask.before === undefined ? [] : old.pages.filter(v => v.n >= ask.before!)
           return {
-            pages: [...earlier, ...versions, ...older],
+            id, pages: [...earlier, ...versions, ...older],
             before: older.length ? old.before : before, busy: false, failed: false,
           }
         })
@@ -62,7 +66,7 @@ export function useSpecVersions(record: Spec, initial?: number) {
     return () => controller.abort()
   }, [id, key, ask, initial])
   return {
-    versions: listing.pages,
+    versions: listing.id === id ? listing.pages : EMPTY,
     failed: listing.failed,
     busy: listing.busy,
     more: listing.before !== null,
