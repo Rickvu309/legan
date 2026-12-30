@@ -1,9 +1,12 @@
 import type { Blueprint, Requirement, SpecRevision } from '../../../../../shared/index.ts'
-import { ActivityItem, ActivityTimeline, Button, Icon, PaneSection, Row } from '../../../design-system/index.ts'
+import { ActivityTimeline, Button, Icon, PaneSection, Row } from '../../../design-system/index.ts'
+import { AGENT_ICON } from '../../../lib/byline/byline.tsx'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { entriesOf, openRevisions } from '../blueprints/Revisions.tsx'
 import { blueprintState } from '../blueprints/state.ts'
+import { StepItem } from '../kit/Step.tsx'
+import type { StepEvent } from '../kit/steps.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { specState } from '../kit/spec.ts'
 import { useShortList } from '../kit/ShortList.tsx'
@@ -16,7 +19,7 @@ const NONE: never[] = []
 
 const FIRST = 20
 
-type HistoryProps = { record: Requirement | Blueprint; events: readonly { id: string; text: string; at: string }[] }
+type HistoryProps = { record: Requirement | Blueprint; events: readonly StepEvent[] }
 
 function nowOf(record: Requirement | Blueprint, requirements: readonly Requirement[], revisions: readonly SpecRevision[]): string | null {
   if ('approved' in record) {
@@ -29,8 +32,7 @@ function nowOf(record: Requirement | Blueprint, requirements: readonly Requireme
 
 export function History({ record, events }: HistoryProps) {
   const time = useTime()
-  const { me, nameOf, person } = useHistoryPeople()
-  const name = nameOf(me) ?? 'You'
+  const { person } = useHistoryPeople()
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const orders = useStore(s => s.workOrders) ?? NONE
   const kept = revisions.filter(one => one.of === record.id)
@@ -56,7 +58,7 @@ export function History({ record, events }: HistoryProps) {
         {now && <Row title={<>Now<small>{now}</small></>} leading={<SpecMark state="edited" />} onOpen={() => openRevisions(record)} />}
         {shown.map(entry => entry.kind === 'version'
           ? <Row key={`v${entry.n}`} title={<>{entry.name}<small>{entry.note}</small></>}
-              leading={<Icon name="clock" />} onOpen={() => openRevisions(record, { initial: `v${entry.n}` })} />
+              leading={<Icon name={entry.agent || (entry.reason === 'before' && entry.textBy) ? AGENT_ICON : 'clock'} />} onOpen={() => openRevisions(record, { initial: `v${entry.n}` })} />
           : <Row key={entry.n} title={<>Revision {entry.n}<small>{whatChanged(kept.find(one => one.n === entry.n - 1), kept.find(one => one.n === entry.n)!)}</small><small>{entry.note}, {time(whenText(entry.at))}</small></>}
               leading={<SpecMark state={entry.n === approved ? 'approved' : 'frozen'} frozen={<Icon name="docRow" />} />} onOpen={() => openRevisions(record, { initial: entry.n })} />)}
         {listing.failed && <div className="doc-pane-more" role="status">Couldn’t load saved versions. <Button kind="secondary" size="sm" onClick={listing.retry}>Try again</Button></div>}
@@ -65,7 +67,7 @@ export function History({ record, events }: HistoryProps) {
       <PaneSection label="Activity" count={events.length}>
         {activity.more && <div className="doc-pane-more">{activity.more}</div>}
         <ActivityTimeline className="doc-activity">
-          {activity.shown.map(e => <ActivityItem key={e.id} actor={me} actorName={name} action={e.text} time={time(whenText(e.at))} />)}
+          {activity.shown.map(e => <StepItem key={e.id} event={e} />)}
         </ActivityTimeline>
       </PaneSection>
     </>

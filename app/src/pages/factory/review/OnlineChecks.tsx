@@ -7,6 +7,7 @@ import { stopBuild } from '../attempts/runApi.ts'
 import { useSend } from '../attempts/useSend.ts'
 import { computersPath } from '../frame/paths.ts'
 import { whenText } from '../kit/clock.ts'
+import { StepLine } from '../kit/Step.tsx'
 import { ReasonButton } from '../kit/ReasonButton.tsx'
 import { useShortList } from '../kit/ShortList.tsx'
 import { useMayBuild } from '../target/mayBuild.ts'
@@ -71,6 +72,7 @@ export function OnlineChecks({ attempt }: { attempt: WorkAttempt }) {
         {says?.why && <p className="fac-rv-pre"><VisibleText text={says.why} lines /></p>}
         {evidence?.again && <p>The results are from {whenText(evidence.again.at, { mid: true })}.</p>}
       </div>
+      {press?.startedBy && <StepLine does="Started by" step={press.startedBy} />}
       <p>{!computer ? `This build ran on ${machine}. These checks use the internet:` : offers ? `${commands.length === 1 ? 'This command runs' : 'These commands run'} with the internet, on the files this build changed, on ${machine}:` : `Installing runs this command with the internet, on the files this build changed, on ${machine}:`}</p>
       <ul className="fac-rv-online-commands">{offers ? commands.map(code) : install && code(install, 0)}</ul>
       {offers && install && <p>Installing again also runs <code><VisibleText text={install} /></code> with the internet, and then every check.</p>}
