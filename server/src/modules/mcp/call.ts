@@ -1,42 +1,87 @@
 import { z } from 'zod'
-import { ToolRefused, whole, type Tx } from '../../platform/index.ts'
+import { HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
-import type { Answer } from './answers.ts'
-import { scopeOf } from './scope.ts'
-import type { AgentTool, Call, Parts } from './types.ts'
+import { WorkspaceError } from '../workspace/index.ts'
+import { createPages, refusal, sentOf, type Sent } from './answers.ts'
+import { isOffered, MISSING, readScope, writeScope } from './scope.ts'
+import type { AgentTool, Call, Parts, WriteCall } from './types.ts'
 
-export type Calls = { use(grant: Grant, name: string, given: unknown, signal: AbortSignal): Promise<Answer> }
+export type Calls = {
+  list(grant: Grant): AgentTool[]
+  use(grant: Grant, name: string, given: unknown, signal: AbortSignal): Promise<Sent>
+}
 
+type CallParts = Pick<Parts, 'platform' | 'records' | 'runs' | 'log'> & { grants: Pick<Parts['grants'], 'look' | 'hold'> }
+
+const NO_TOOL = 'There is no such tool.'
 const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
 
-export function createCalls({ grants, log }: { grants: Pick<Parts['grants'], 'hold'>; log: Parts['log'] }, tools: readonly AgentTool[]): Calls {
+function known(error: unknown): string | null {
+  if (error instanceof HttpError && error.status === 404) return MISSING
+  return error instanceof WorkspaceError ? error.message : ToolRefused.wordsFor(error)
+}
+
+function stillOffered(tool: AgentTool, now: Grant | null, ended: string): Grant {
+  if (!now) throw new ToolRefused(ended)
+  if (!isOffered(tool, now)) throw new ToolRefused(NO_TOOL)
+  return now
+}
+
+export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {
+  const { platform: { config, log: notes }, grants, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
+  const pages = createPages(config.edgeSecret?.reveal())
+  const list: Calls['list'] = grant => tools.filter(tool => isOffered(tool, grant))
+
+  async function answered(grant: Grant, tool: AgentTool, given: unknown, signal: AbortSignal): Promise<Sent> {
+    const actor = { workspace: grant.workspace, person: grant.person, agent: { id: grant.id, name: grant.agent } }
+    const args = whole(given ?? {})
+    const callFor = (asked: Readonly<Record<string, unknown>>): Call => ({
+      actor,
+      signal,
+      page: pages(grant.id, tool.name, asked),
+      async scopeIn(tx) {
+        await tx.query('set transaction isolation level repeatable read, read only')
+        return readScope(parts, tx, stillOffered(tool, await grants.look(tx, grant.id), 'This connection has ended.'))
+      },
+    })
+    if (!tool.writes) {
+      const asked = z.strictObject(tool.input).parse(args)
+      const { served, ...answer } = await tool.use(asked, callFor(asked))
+      const { sent, isWhole } = sentOf(answer)
+      if (isWhole) await served?.()
+      return sent
+    }
+    const { request_id, ...asked } = z.strictObject({ ...tool.input, request_id: requestId }).parse(args)
+    const scopeIn = async (tx: Tx) => writeScope(parts, tx, stillOffered(tool, await grants.hold(tx, grant.id), 'This connection has ended, so nothing was changed.'))
+    const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, done => {
+      const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${grant.id}:${request_id}`, done }
+      return tool.write(asked, call)
+    })
+    try {
+      return sentOf(await tool.answer(outcome, callFor(asked))).sent
+    } catch (error) {
+      return sentOf({ text: `The change was made, but there is no more to tell about it. The number of this request is ${noted(grant, tool, error)}.`, data: {} }).sent
+    }
+  }
+
+  function noted(grant: Grant, tool: AgentTool, error: unknown): string {
+    const request = newId('req')
+    notes.error('mcp.failed', { requestId: request, connection: grant.id, tool: tool.name, error })
+    return request
+  }
+
   return {
+    list,
     async use(grant, name, given, signal) {
-      const tool = tools.find(one => one.name === name)
-      if (!tool) throw new ToolRefused('There is no such tool.')
-      const scopeIn = async (tx: Tx) => {
-        const now = await grants.hold(tx, grant.id)
-        if (!now) throw new ToolRefused(tool.writes ? 'This connection has ended, so nothing was changed.' : 'This connection has ended.')
-        return scopeOf(now)
+      const tool = list(grant).find(one => one.name === name)
+      if (!tool) return refusal(NO_TOOL)
+      try {
+        return await answered(grant, tool, given, signal)
+      } catch (error) {
+        return refusal(known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`)
       }
-      const call: Call = {
-        actor: { workspace: grant.workspace, person: grant.person, agent: { id: grant.id, name: grant.agent }, still: async tx => void (await scopeIn(tx)) },
-        scope: scopeOf(grant),
-        signal,
-        scopeIn,
-      }
-      const args = whole(given ?? {})
-      if (!tool.writes) {
-        const { served, ...answer } = await tool.use(z.strictObject(tool.input).parse(args), call)
-        await served?.()
-        return answer
-      }
-      const { request_id, ...asked } = z.strictObject({ ...tool.input, request_id: requestId }).parse(args)
-      const outcome = await log.once({ grant, tool: name, requestId: request_id, given: asked }, done =>
-        tool.write(asked, { ...call, key: `mcp:${grant.id}:${request_id}`, done }))
-      return tool.answer(outcome, call)
     },
   }
 }

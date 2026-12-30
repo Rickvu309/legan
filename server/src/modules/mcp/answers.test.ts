@@ -1,0 +1,134 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { createPages, refusal, sentOf, type Answer, type Sent } from './answers.ts'
+import { bench } from './testing/bench.ts'
+
+const MOST = 40_000
+const lengthOf = (sent: Sent) => JSON.stringify(sent).length
+const textOf = (sent: Sent) => sent.content[0].text
+const small = (text: string) => lengthOf(sentOf({ text, data: {} }).sent)
+
+test('an answer of exactly 40,000 characters goes out whole, and one more is cut', () => {
+  const room = MOST - small('')
+  const whole = sentOf({ text: 'x'.repeat(room), data: {} })
+  assert.deepEqual([whole.isWhole, lengthOf(whole.sent)], [true, MOST])
+  const over = sentOf({ text: 'x'.repeat(room + 1), data: {} })
+  assert.equal(over.isWhole, false)
+  assert.ok(lengthOf(over.sent) <= MOST && lengthOf(over.sent) > MOST - 10)
+  assert.match(textOf(over.sent), /was cut here\. Ask for less at a time\.$/)
+})
+
+test('text and structured content count together, as they are sent', () => {
+  const half = 'x'.repeat(MOST / 2)
+  const page = { total: 7, next: 'later' }
+  const both = sentOf({ text: half, data: { body: half }, page })
+  assert.equal(both.isWhole, false)
+  assert.ok(lengthOf(both.sent) <= MOST)
+  assert.deepEqual(both.sent.structuredContent, { body: half, ...page, cut: true })
+  const large = sentOf({ text: 'Short', data: { body: 'x'.repeat(MOST) }, page })
+  assert.deepEqual([large.isWhole, large.sent.structuredContent], [false, { ...page, cut: true }])
+  assert.ok(textOf(large.sent).startsWith('Short'))
+  const quoted = sentOf({ text: '"\n'.repeat(MOST / 3), data: {} })
+  assert.equal(quoted.isWhole, false)
+  assert.ok(lengthOf(quoted.sent) <= MOST && lengthOf(quoted.sent) > MOST - 10)
+  assert.ok(lengthOf(refusal('"'.repeat(MOST))) <= MOST)
+})
+
+test('a cut never leaves half of a sign', () => {
+  for (const sign of ['😀', '👩‍👩‍👧', '𝒳']) {
+    for (let before = 0; before < sign.length; before++) {
+      const text = textOf(sentOf({ text: 'x'.repeat(before) + sign.repeat(MOST), data: {} }).sent)
+      const kept = text.slice(before, text.indexOf('\n\nThis answer'))
+      assert.ok(text.isWellFormed())
+      assert.equal(kept.length % sign.length, 0)
+      assert.ok(kept.length > MOST - 1_000)
+    }
+  }
+})
+
+type Row = { id: string; words: string }
+const rows = (n: number, words = 'word '.repeat(200)): Row[] => Array.from({ length: n }, (_, at) => ({ id: `row-${at}`, words }))
+const show = ({ id, words }: Row) => ({ text: words, data: { id } })
+const idsOf = (answer: Answer) => (answer.data['items'] as { id: string }[]).map(({ id }) => id)
+
+test('the pages of a long list hold every row once, each with the total, and fit', async () => {
+  const pages = createPages(undefined)
+  const all = rows(130)
+  const seen: string[] = []
+  let cursor: string | null | undefined
+  let count = 0
+  while (cursor !== null) {
+    const { answer, shown } = await pages('grant', 'find', cursor ? { words: 'a', cursor } : { words: 'a' })(all, ({ id }) => id, show)
+    assert.equal(sentOf(answer).isWhole, true)
+    assert.equal(answer.page?.total, all.length)
+    assert.deepEqual(shown.map(({ id }) => id), idsOf(answer))
+    seen.push(...idsOf(answer))
+    cursor = answer.page?.next
+    count++
+  }
+  assert.ok(count > 2)
+  assert.deepEqual(seen, all.map(({ id }) => id))
+})
+
+test('the next page goes on after the last row, also when rows before it came or went', async () => {
+  const pages = createPages('one secret')
+  const all = rows(100)
+  const page = (given: Row[], cursor?: string) => pages('grant', 'find', cursor ? { cursor } : {})(given, ({ id }) => id, show)
+  const first = await page(all)
+  const cursor = first.answer.page?.next
+  assert.ok(cursor)
+  const expected = all[first.shown.length]?.id
+  for (const given of [all, all.slice(5), [...rows(3).map(row => ({ ...row, id: `new-${row.id}` })), ...all]]) assert.equal((await page(given, cursor)).shown[0]?.id, expected)
+  assert.equal((await page(all.filter(row => row !== first.shown.at(-1)), cursor)).shown[0]?.id, all[first.shown.length + 1]?.id)
+  assert.deepEqual((await page([], cursor)).answer, { text: '', data: { items: [] }, page: { total: 0, next: null } })
+})
+
+test('a cursor works only for its connection, its tool and its question, and says nothing about its place', async () => {
+  const all = rows(100)
+  const ask = (connection: string, tool: string, asked: Record<string, unknown>, secret = 'one secret') => createPages(secret)(connection, tool, asked)(all, ({ id }) => id, show)
+  const cursor = (await ask('grant', 'find', { words: 'a' })).answer.page?.next
+  assert.ok(cursor)
+  assert.equal(Buffer.from(cursor, 'base64url').includes('row-'), false)
+  assert.ok((await ask('grant', 'find', { cursor, words: 'a' })).shown.length)
+  const refused = { message: 'This cursor belongs to another question. Ask again without a cursor.' }
+  await assert.rejects(ask('other', 'find', { words: 'a', cursor }), refused)
+  await assert.rejects(ask('grant', 'wait', { words: 'a', cursor }), refused)
+  await assert.rejects(ask('grant', 'find', { words: 'b', cursor }), refused)
+  await assert.rejects(ask('grant', 'find', { words: 'a', cursor }, 'another secret'), refused)
+  for (const broken of ['', 'x', cursor.slice(1), cursor + 'AAAA', 'x'.repeat(5_000)]) await assert.rejects(ask('grant', 'find', { words: 'a', cursor: broken }), refused)
+})
+
+test('a row larger than an answer comes alone and is cut when it is sent, and the next page goes on', async () => {
+  const pages = createPages(undefined)
+  const all = [{ id: 'large', words: 'x'.repeat(MOST * 2) }, { id: 'small', words: 'x' }]
+  const first = await pages('grant', 'find', {})(all, ({ id }) => id, show)
+  assert.deepEqual(first.shown.map(({ id }) => id), ['large'])
+  const { sent, isWhole } = sentOf(first.answer)
+  assert.equal(isWhole, false)
+  assert.ok(lengthOf(sent) <= MOST)
+  assert.equal(sent.structuredContent?.['total'], 2)
+  const second = await pages('grant', 'find', { cursor: sent.structuredContent?.['next'] })(all, ({ id }) => id, show)
+  assert.deepEqual([second.shown.map(({ id }) => id), second.answer.page], [['small'], { total: 2, next: null }])
+})
+
+test('a tool’s list comes in pages with a cursor that another connection of the same person can’t use', async t => {
+  const b = await bench(t)
+  const owner = await b.c.person()
+  const names = Array.from({ length: 300 }, (_, at) => `${at} ${'word '.repeat(35)}`.trim())
+  const issues = names.map((title, at) => ['issues', `one-${at}`, { title, team: null, project: null }] as const)
+  for (let from = 0; from < issues.length; from += 100) await b.put(owner.workspace, issues.slice(from, from + 100))
+  const [mine, other] = [await b.connect(owner), await b.connect(owner)]
+  const first = await mine.use('all', { collection: 'issues' })
+  const cursor = first.structuredContent?.['next']
+  assert.deepEqual([first.structuredContent?.['total'], typeof cursor], [names.length, 'string'])
+  const refused = refusal('This cursor belongs to another question. Ask again without a cursor.')
+  assert.deepEqual(await other.use('all', { collection: 'issues', cursor }), refused)
+  assert.deepEqual(await mine.use('all', { collection: 'documents', cursor }), refused)
+  const seen = textOf(first).split('\n')
+  for (let next = cursor; next;) {
+    const sent = await mine.use('all', { collection: 'issues', cursor: next })
+    seen.push(...textOf(sent).split('\n'))
+    next = sent.structuredContent?.['next']
+  }
+  assert.deepEqual(seen.toSorted(), names.toSorted())
+})

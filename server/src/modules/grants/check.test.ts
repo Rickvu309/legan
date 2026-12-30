@@ -69,6 +69,26 @@ test('a disconnect waits for a write that holds the connection, and every write 
   assert.deepEqual([await c.grants.check(access), await c.hold(id)], [null, null])
 })
 
+test('a look says what a hold says, in a transaction that only reads and without waiting for a write', async t => {
+  const c = await connections(t)
+  const [reader, leaving] = [await c.person(), await c.person('Workshop')]
+  const look = (id: Parameters<typeof c.hold>[0]) => c.db.tx(async tx => {
+    await tx.query('set transaction read only')
+    return c.grants.look(tx, id)
+  })
+  const [kept, ended, left] = [await c.connect(reader), await c.connect(reader), await c.connect(leaving)]
+  assert.deepEqual(await look(kept.id), await c.hold(kept.id))
+  assert.equal((await look(left.id))?.id, left.id)
+  await c.grants.disconnect(reader, ended.id)
+  await c.leave(leaving)
+  assert.deepEqual([await look(ended.id), await look(left.id), await look(newId('grant'))], [null, null, null])
+  const write = await c.write(kept.id)
+  assert.equal((await look(kept.id))?.id, kept.id)
+  await write.end()
+  const { grants } = c.start({ mode: 'off' })
+  assert.equal(await c.db.tx(tx => grants.look(tx, kept.id)), null)
+})
+
 test('a write that waits for a disconnect is refused, and one just before it is not', async t => {
   const c = await connections(t)
   const reader = await c.person()
