@@ -6,7 +6,7 @@ import { pageLink } from '../../lib/pageLink.ts'
 import { copyWithToast, DataTable, Chip, EmptyState, Input, Button, IconButton, Icon, Avatar, LeganLogo, Tabs, Checkbox, StatusIcon, statusLabel, Badge, GroupHead, IssueRow, Collapse, PrefixInput, Select, Menu, Dialog, openDialog, toast, usePopover, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { canInvite, availableTeam } from '../../lib/teamState.ts'
-import { available } from '../../lib/available.ts'
+import { available, canSeeInvitations } from '../../lib/available.ts'
 import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
@@ -73,7 +73,7 @@ const personPath = (item: MemberRow) => item.pending ? '/invitation/' + item.id 
 
 export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTable, tableProps = {} }: MemberTableOptions = {}) {
   const allowInvites = useStore(canInvite)
-  const showPending = useStore(s => available('invites', s) && s.workspaceInvites === undefined)
+  const showPending = useStore(canSeeInvitations)
   const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const people = useStore(s => s.people)
   const agent = useStore(s => s.agent)
@@ -460,7 +460,14 @@ function InviteMenu({ inv }: { inv: InviteRecord }) {
 }
 
 export function Invitation({ params }: { params: { id: string } }) {
-  const inv = useStore(s => s.invites.find(i => i.id === params.id))
+  const shown = useStore(canSeeInvitations)
+  useEffect(() => { if (!shown) navigate('/', { replace: true }) }, [shown])
+  if (!shown) return null
+  return <DemoInvitation id={params.id} />
+}
+
+function DemoInvitation({ id }: { id: string }) {
+  const inv = useStore(s => s.invites.find(i => i.id === id))
   const teams = useStore(s => s.teams)
   const workspace = useStore(s => s.workspace)
   const crumbs = <Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Invitations' }]} />

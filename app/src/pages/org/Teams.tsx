@@ -196,7 +196,7 @@ function NewTeam({ close }: { close: () => void }) {
           </button>
         ))}
       </div>}
-      {available('privateTeams') && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
+      {available('sharing') && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
         <Select variant="field" style={{ width: 240 }} width={240} value={leadId} onChange={setLeadId}
           options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
       </Field>}

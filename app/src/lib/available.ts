@@ -8,6 +8,7 @@ const NO_SERVER = {
   invites: [],
   roles: [],
   privateTeams: [],
+  sharing: [],
   guests: [],
   following: [],
   security: ['/settings/security', '/settings/audit'],
@@ -37,14 +38,19 @@ const liveFeatures = (): boolean => import.meta.env?.['VITE_LEGAN_LIVE_FEATURES'
 
 const hidden = (feature: Feature): boolean => remoteMode() || (liveFeatures() && !DATA_PATHS.has(feature))
 
-type Membership = { workspaceInvites?: boolean; people: readonly unknown[] }
+type Membership = { workspaceInvites?: boolean; people: readonly unknown[]; workspace: { isShared?: boolean; role?: string } }
 
 export function available(feature: string, state?: Membership): boolean {
   if (remoteMode() || state?.workspaceInvites !== undefined) {
     if (feature === 'invites') return state?.workspaceInvites === true
-    if (feature === 'roles') return (state?.people.length ?? 0) > 1
+    if (feature === 'roles') return !!state?.workspace.isShared || (state?.people.length ?? 0) > 1
   }
   return NEEDS_SERVER.has(feature) ? remoteMode() : !(feature in NO_SERVER) || !hidden(feature as Feature)
+}
+
+export function canSeeInvitations(state: Membership): boolean {
+  if (state.workspaceInvites === undefined) return available('invites')
+  return (state.workspace.role === 'Owner' || state.workspace.role === 'Admin') && (available('invites', state) || available('roles', state))
 }
 
 export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) as [Feature, readonly string[]][])
