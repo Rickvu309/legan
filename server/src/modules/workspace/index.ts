@@ -13,7 +13,7 @@ import { ownId, plainId } from './own.ts'
 import { PERSON_KEYS, replayKey } from './replay.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { applyInParts } from './parts.ts'
-import { countVersions, idsFor, isTransaction, pastFor, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
+import { countVersions, idsFor, isTransaction, pastFor, readAtTake, readChangedAt, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readFor, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
 import { placeRolesIn, readingIn, soleOwner, storedPerson } from './reading.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
@@ -149,7 +149,8 @@ export type WorkspaceHandle = {
   closedRefs<R extends Ref>(accountId: AccountId, refs: readonly R[], options?: Reading & RefOptions): Promise<(R & { gone: boolean; again: boolean })[]>
   readonly unknownOrigin: string
   withOrigins(accountId: AccountId, ids: readonly string[], options?: Reading): Promise<string[]>
-  oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[]): Promise<ReadonlySet<L>>
+  oldLinks<L extends Link>(accountId: AccountId, collection: 'activity' | 'documents', links: readonly L[], options?: Reading): Promise<ReadonlySet<L>>
+  changedAt(tx: Tx, accountId: AccountId, collection: 'issues' | 'documents' | 'projects', ids: readonly string[]): Promise<ReadonlyMap<string, Date>>
   madeAgainAt(accountId: AccountId, issueIds: readonly string[], options?: Reading): Promise<ReadonlyMap<string, Date>>
   known(reader: AccountId | Reader, ids: readonly string[], options?: { tx?: Queryable }): Promise<string[]>
   past(reader: AccountId | Reader, collection: string, id: string, fields: readonly string[], options?: Options & { upTo?: number | null; lastOnly?: boolean }): Promise<Readonly<Record<string, unknown>>[]>
@@ -346,7 +347,8 @@ export const workspace: Module<WorkspaceHandle> = {
       closedRefs: (accountId, refs, options = {}) => readClosedRefs(options.tx ?? platform.db, accountId, refs, options),
       unknownOrigin: UNKNOWN_ORIGIN,
       withOrigins: (accountId, ids, options = {}) => readOrigins(options.tx ?? platform.db, accountId, ids),
-      oldLinks: (accountId, collection, links) => readOldLinks(platform.db, accountId, collection, links),
+      oldLinks: (accountId, collection, links, options = {}) => readOldLinks(options.tx ?? platform.db, accountId, collection, links),
+      changedAt: (tx, accountId, collection, ids) => readChangedAt(tx, accountId, collection, ids),
       madeAgainAt: async (accountId, issueIds, { tx } = {}) => new Map((await readMadeAgain(tx ?? platform.db, accountId, issueIds)).toSorted((a, b) => a.seq - b.seq).map(({ id, at }) => [id, at])),
       known: (reader, ids, options = {}) => typeof reader === 'string'
         ? readKnown(options.tx ?? platform.db, reader, ids)
