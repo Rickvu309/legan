@@ -1,3 +1,4 @@
+import { ACCEPT_SHARING, checkSharing, stillOneMember } from './release/sharing.mjs'
 import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,7 +14,7 @@ import { SETTLE, settleSite } from './release/settle.mjs'
 import { backendAnswers, backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put origin/main live: the site, the backend or both, in the safe order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>] [--settle-answers <n>] [--settle-gap <seconds>] [--settle-files <n>] [--past-budget]\n' + STORE_HELP
+const USAGE = `Usage: node ci/ops.mjs deploy [--commit <sha>] [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>] [--settle-answers <n>] [--settle-gap <seconds>] [--settle-files <n>] [--past-budget] [--${ACCEPT_SHARING}]\n` + STORE_HELP
 const SHOWN = 8
 function judgedLines(judged) {
   if (!judged) return []
@@ -32,7 +33,7 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     ({ values } = parseArgs({
       args: argv,
       options: {
-        commit: { type: 'string' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'past-budget': { type: 'boolean' },
+        commit: { type: 'string' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'past-budget': { type: 'boolean' }, [ACCEPT_SHARING]: { type: 'boolean' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
         'settle-answers': { type: 'string', default: String(SETTLE.answers) }, 'settle-gap': { type: 'string', default: String(SETTLE.gapSeconds) }, 'settle-files': { type: 'string', default: String(SETTLE.files) },
       },
@@ -94,13 +95,19 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
 
   const asked = values.site || values.backend ? ['site', 'backend'].filter(part => values[part]) : ['site', 'backend']
   const rollbacks = values.site || values.backend ? asked.filter(part => state[part].newer) : []
-  for (const part of rollbacks) io.out(`refuse  the ${part} already runs ${state[part].commit.slice(0, 7)}, newer than ${sha.slice(0, 7)}: deploy never rolls back. Roll back with node ci/ops.mjs rollback --to ${sha} --${part}`)
-  if (rollbacks.length) {
-    io.out(`Not deployed: ${rollbacks.length} check${rollbacks.length === 1 ? '' : 's'} refused.`)
-    return 1
-  }
   const forced = part => values[part] === true && state[part].commit !== sha && !state[part].newer
   const parts = asked.filter(part => state[part].needs || forced(part))
+  const refusals = rollbacks.map(part => `the ${part} already runs ${state[part].commit.slice(0, 7)}, newer than ${sha.slice(0, 7)}: deploy never rolls back. Roll back with node ci/ops.mjs rollback --to ${sha} --${part}`)
+  const selected = [...parts, ...rollbacks]
+  const isUncertain = [state.site, state.backend].some(part => part.behind === null || part.rolledBackFrom)
+  if (selected.length && isUncertain && !stillOneMember(root, git, state.live)) {
+    await checkSharing({ targets: selected.map(name => ({ name, target: sha })), option: '--commit', io, git, values, refusals })
+  }
+  if (refusals.length) {
+    for (const line of refusals) io.out(`refuse  ${line}`)
+    io.out(`Not deployed: ${refusals.length} check${refusals.length === 1 ? '' : 's'} refused.`)
+    return 1
+  }
   for (const part of parts.filter(part => !state[part].needs)) io.out(`note    --${part} deploys the ${part} although nothing it runs changed`)
   if (!parts.length) {
     const behind = asked.filter(part => state[part].behind)
@@ -120,7 +127,6 @@ async function deployAll(argv, io, { now = Date.now, settleClock = () => ({}), c
     const past = from === sha ? ', the commit it was rolled back from' : contains(sha, from) ? ', which includes that commit again' : ', which does not include that commit yet'
     io.out(`note    the ${part} was rolled back from ${from.slice(0, 7)}; this deploy moves it forward to ${sha.slice(0, 7)}${past}`)
   }
-  const refusals = []
   const setup = []
   if (git('status', '--porcelain')) refusals.push('the checkout has uncommitted or untracked files')
   if (git('rev-parse', 'HEAD') !== sha) refusals.push(values.commit ? `HEAD is not ${sha.slice(0, 7)}: run git switch --detach ${sha}` : `HEAD is not origin/main ${sha.slice(0, 7)}: run git switch main && git pull --ff-only`)
