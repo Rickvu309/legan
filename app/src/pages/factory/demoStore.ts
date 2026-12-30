@@ -1,4 +1,4 @@
-import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent } from '../../../../shared/index.ts'
+import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, SpecRestored, SpecTextPlace, SpecVersionContent, SpecVersionPage, SpecVersionReason } from '../../../../shared/index.ts'
 import { ApiError } from '../../lib/remote/index.ts'
 import { getState, insert, patch } from '../../lib/store.ts'
 import { markOf } from './kit/spec.ts'
@@ -22,4 +22,47 @@ export function freeze(kind: SpecRevision['kind'], record: Requirement | Bluepri
   insert('factoryRevisions', revision)
   patch(kind === 'requirement' ? 'requirements' : 'blueprints', record.id, { revision: n, revisionMark: mark })
   return n
+}
+
+type Spec = Requirement | Blueprint
+
+export const savedSpecs = new Map<string, SpecVersionContent[]>()
+
+function textOf(record: Spec) {
+  return { title: record.title, body: record.body, criteria: 'criteria' in record ? record.criteria : [] }
+}
+
+export function keepSpec(record: Spec, reason: SpecVersionReason, restoredFrom: SpecTextPlace | null = null): SpecVersionContent {
+  const at = nowISO()
+  const versions = savedSpecs.get(record.id) ?? []
+  const text = textOf(record)
+  const version = { ...text, n: (versions[0]?.n ?? 0) + 1, reason, by: getState().session.me, session: null, restoredFrom, revision: record.revision, openedAt: at, at, mark: markOf(text) }
+  savedSpecs.set(record.id, [version, ...versions])
+  return version
+}
+
+export function specVersions(id: string, before = Infinity): SpecVersionPage {
+  const revisions = getState().factoryRevisions ?? []
+  const marks = new Set(revisions.filter(r => r.of === id && 'body' in r).map(r => markOf({ title: r.title, body: (r as SpecRevisionContent).body, criteria: r.criteria })))
+  const rows = (savedSpecs.get(id) ?? []).filter(v => v.n < before && (v.reason !== 'saved' || !marks.has(v.mark)))
+  const page = rows.slice(0, 50)
+  const versions = page.map(({ body: _body, criteria: _criteria, ...row }) => row)
+  return { versions, before: rows.length > 50 ? page[49]!.n : null }
+}
+
+export function restoreSpec(id: string, mark: string, place: SpecTextPlace): SpecRestored {
+  const state = getState()
+  const blueprint = state.blueprints?.find(one => one.id === id)
+  const record = blueprint ?? state.requirements?.find(one => one.id === id)
+  if (!record) throw missing()
+  if (record.archivedAt) throw refusal(409, 'archived', 'Restore it first.')
+  if (markOf(record) !== mark) throw refusal(409, 'spec_changed', 'The text changed just now. Read it again, then restore.')
+  const kept = 'version' in place ? savedSpecs.get(id)?.find(v => v.n === place.version)
+    : state.factoryRevisions?.find(v => v.of === id && v.n === place.revision) as SpecRevisionContent | undefined
+  if (!kept) throw missing()
+  const text = { title: kept.title.trim() ? kept.title : record.title, body: kept.body ?? [], criteria: kept.criteria }
+  if (markOf(text) === markOf(textOf(record))) return { status: 'unchanged', version: null }
+  const { body: _body, criteria: _criteria, ...version } = keepSpec(record, 'restore', place)
+  patch(blueprint ? 'blueprints' : 'requirements', id, { ...text, updatedAt: nowISO() })
+  return { status: 'restored', version }
 }

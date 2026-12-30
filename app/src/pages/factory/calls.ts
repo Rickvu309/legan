@@ -1,5 +1,5 @@
 import type {
-  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecTextPlace, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { Choice } from './target/target.ts'
 import type { api } from '../../lib/remote/index.ts'
@@ -11,6 +11,8 @@ type WithRequestId = { requestId: string; [field: string]: unknown }
 export type FeedbackWork = WithRequestId & { project: string; from: { kind: 'feedback' | 'theme'; id: string }; make: 'requirement' | 'workOrder'; title: string }
 
 type ReadOptions = { signal?: AbortSignal | undefined }
+
+export type RestoreInput = { requestId: string; mark: string } & SpecTextPlace
 
 export type ReviewRequest = WithRequestId & {
   after: string | null
@@ -45,6 +47,10 @@ export const createCalls = (request: Request) => ({
   createBlueprint: async (input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', '/factory/blueprints', { json: kept(input) })).blueprint,
   approveBlueprint: async (id: string, input: WithRequestId) => (await request<{ blueprint: Blueprint }>('POST', `/factory/blueprints/${at(id)}/approve`, { json: kept(input) })).blueprint,
   revision: async (id: string, n: number, options?: ReadOptions) => (await request<{ revision: SpecRevisionContent }>('GET', `/factory/revisions/${at(id)}/${at(n)}`, options)).revision,
+  versions: (id: string, { before, signal }: ReadOptions & { before?: number | undefined } = {}) =>
+    request<SpecVersionPage>('GET', `/factory/versions/${at(id)}${before === undefined ? '' : `?before=${at(before)}`}`, { signal }),
+  version: async (id: string, n: number, options?: ReadOptions) => (await request<{ version: SpecVersionContent }>('GET', `/factory/versions/${at(id)}/${at(n)}`, options)).version,
+  restoreSpec: async (id: string, input: RestoreInput) => (await request<{ restored: SpecRestored }>('POST', `/factory/specs/${at(id)}/restore`, { json: kept(input) })).restored,
   createWorkOrder: async (input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', '/factory/work-orders', { json: kept(input) })).workOrder,
   changeWorkOrder: async (id: string, change: 'ready' | 'draft' | 'cancel' | 'reopen', input: WithRequestId) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/${change}`, { json: kept(input) })).workOrder,
   moveWorkOrder: async (id: string, input: WithRequestId & { revision: number, blueprint?: string, criteria?: Criterion[] }) => (await request<{ workOrder: WorkOrder }>('POST', `/factory/work-orders/${at(id)}/pins`, { json: kept(input) })).workOrder,
