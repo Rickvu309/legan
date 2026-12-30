@@ -247,6 +247,17 @@ test('fresh verification follows the last joined choice and only asks for the li
       assert.deepEqual(result.data, { account, workspace: last === joined.id ? joined : home })
       assert.deepEqual(calls.map(c => c.url), last === joined.id ? ['/api/auth/verify', '/api/auth/workspaces', '/api/auth/session'] : ['/api/auth/verify'])
     }
+    const other = 'legan.workspace.last.acct_10'
+    saved.set(key, joined.id)
+    saved.set(other, joined.id)
+    const { fetch } = recorder(() => reply(200, { account, workspace: home }))
+    const direct = createAuthApi({ fetch, slug: () => home.slug })
+    assert.ok((await direct.session()).ok)
+    assert.equal(saved.get(key), home.id)
+    assert.equal(saved.get(other), joined.id)
+    saved.delete(key)
+    assert.ok((await direct.session()).ok)
+    assert.equal(saved.has(key), false)
   } finally {
     if (before) Object.defineProperty(globalThis, 'localStorage', before)
     else Reflect.deleteProperty(globalThis, 'localStorage')
