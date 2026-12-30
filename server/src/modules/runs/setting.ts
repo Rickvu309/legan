@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { AgentId, AiKind, SourceRoutes, SourceSetting, WorkKind } from '../../../../shared/index.ts'
 import { can, firstAble, isAgent } from '../../platform/agents/agentList.ts'
 import { modelName } from '../machines/index.ts'
+import type { Holds } from '../../platform/holders/holders.ts'
 import { NEEDS } from './rule.ts'
 
 const agent = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).transform(id => id as AgentId)
@@ -28,12 +29,12 @@ export function agentFor(kind: WorkKind, settings: unknown): AgentId | undefined
   return needs && (FOLLOWS_DEFAULT.has(kind) && isAgent(usual) && can(usual, needs) ? usual : firstAble(needs))
 }
 
-export function settingFor(kind: WorkKind, settings: unknown, outside = false, ended: (source: string | null) => boolean = () => false): SourceSetting {
+export function settingFor(kind: WorkKind, settings: unknown, outside: Holds | null = null, ended: (source: string | null) => boolean = () => false): SourceSetting {
   const set = savedFor(kind, settings)
   const needs = NEEDS[kind]
   const only = agentFor(kind, settings)
   const found = set && (!needs || can(set.agent, needs)) && !ended(set.source) ? set : { ...defaultAgent(settings, only), source: null }
-  return outside && found.source === null && isAgent(found.agent) && !can(found.agent, 'outsideText') ? { ...defaultAgent(settings, firstAble('outsideText')), source: null } : found
+  return outside && found.source === null && isAgent(found.agent) && !outside(found.agent) ? { ...defaultAgent(settings, firstAble('outsideText')), source: null } : found
 }
 
 export function movedRoutes(settings: unknown, from: string, to: string, name = (agentOf: unknown, at: string) => `${agentOf}/hub/${at}`): SourceRoutes | null {

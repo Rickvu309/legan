@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { AGENTS as LIST } from '../../platform/agents/agentList.ts'
-import { NOT_HELD } from './reach.ts'
-import { account, AGENTS, bench } from './testing/router.ts'
+import { account, AGENTS, bench, NOT_HELD } from './testing/router.ts'
 
 const GROK_BUILD = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
 const signIn = account('grok', null, { method: 'grok.com', fingerprint: 'b'.repeat(64) })

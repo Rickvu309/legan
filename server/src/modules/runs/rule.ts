@@ -1,10 +1,13 @@
 import type { AgentAbility, AgentId, ComputerReason, HubBecause, SourceComputer, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { can, isAgent } from '../../platform/agents/agentList.ts'
 import { isHubKey } from '../machines/index.ts'
+import type { Gap } from '../../platform/holders/holders.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; hubBecause?: HubBecause }
 
-export type RuleFacts = { places: readonly SourcePlace[]; computers: readonly SourceComputer[]; home: string | null; starter: string }
+export type RulePlace = SourcePlace & { gap?: Gap }
+
+export type RuleFacts = { places: readonly RulePlace[]; computers: readonly SourceComputer[]; home: string | null; starter: string }
 
 export type RuleAsk = {
   kind: WorkKind
@@ -16,7 +19,7 @@ export type RuleAsk = {
   byHand?: boolean
 }
 
-export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean }
+export type WaitsFor = { state: SourceState | 'choose' | 'only_by_choice' | 'no_place' | 'no_repository' | 'not_shared'; computer: string | null; version?: string | null; unchecked?: true; needsCommand?: true; unnamed?: SourcePlace['unnamed']; hub?: string; guest?: true; name?: string; costs?: boolean; gap?: Gap }
 
 export type Bound = { agent: AgentId; source: string | null; only: string | null; prefer: string | null; repository: string | null; lent: boolean; hubBecause?: HubBecause }
 
@@ -68,7 +71,7 @@ function sourceFor({ agent, prefer, only, repository }: Bound, { places, home }:
   return { source: usual?.source ?? null, choose: several && !usual }
 }
 
-export const waitAt = ({ state, machineName, version, unchecked, needsCommand, unnamed, hub, guest, custom, label }: SourcePlace): WaitsFor => ({ state, computer: machineName, ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(needsCommand && state === 'runner_outdated' && { needsCommand }), ...(unnamed && state === 'agent_not_ready' && { unnamed }), ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
+export const waitAt = ({ state, machineName, version, unchecked, needsCommand, unnamed, hub, guest, custom, label, gap }: RulePlace): WaitsFor => ({ state, computer: machineName, ...(gap && { gap }), ...(unchecked && state === 'agent_not_ready' && { unchecked }), ...(needsCommand && state === 'runner_outdated' && { needsCommand }), ...(unnamed && state === 'agent_not_ready' && { unnamed }), ...(version && { version }), ...(custom && { name: label }), ...((state === 'hub_off' || state === 'hub_limit') && hub && { hub, ...(guest && { guest }) }) })
 
 const first = <T extends { machine: string }>(list: readonly T[], order: readonly (string | null)[]): T[] => {
   const rank = ({ machine }: T) => { const at = order.indexOf(machine); return at < 0 ? order.length : at }

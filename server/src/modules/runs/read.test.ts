@@ -20,7 +20,7 @@ const WITH = [{ key: REPO, name: 'app', defaultBranch: 'main', host: 'github' }]
 const noHubs = { left: new Map<string, string>(), guests: () => false, ended: () => false }
 
 const known = (desk: SourcePlace['state'], laptop: SourcePlace['state']): Known => ({
-  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), limits: new Map(), builders: new Set(), ...noHubs, forComputers: () => noHubs, held: () => null,
+  places: [place('Desk', desk), place('Laptop', laptop)], settings: { agent: 'claude', machine: 'Desk' }, blocked: new Map(), knowModes: new Set(), holds: () => false, gaps: new Map(), limits: new Map(), builders: new Set(), ...noHubs, forComputers: () => noHubs, held: () => null,
   computers: [{ id: 'Desk', name: 'Desk', owner: 'me', state: desk === 'offline' ? 'offline' : 'ready', repositories: [] }, { id: 'Laptop', name: 'Laptop', owner: 'me', state: 'ready', repositories: [REPO] }],
 })
 

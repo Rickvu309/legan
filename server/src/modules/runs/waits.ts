@@ -4,6 +4,7 @@ import { parseId } from '../../platform/index.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { isHubKey } from '../machines/index.ts'
 import { updateStep } from './fold.ts'
+import { saysGap } from './gaps.ts'
 import { NEEDS, type Placed, type WaitsFor } from './rule.ts'
 
 export type ToChoose = { agent: AgentId; computer: string }
@@ -94,9 +95,10 @@ export function saysLine({ ahead }: { ahead: number }, computer: string | null):
 
 export const waitsOnWindows = (computer: string, next: string): Said => ({ cause: 'chosen_not_ready', text: `${computer} runs Windows, and Legan can’t yet keep work inside its own folder there. ${next}.` })
 
-export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false }: Asked): Said {
+export function saysWaiting({ state, computer, version = null, unchecked, needsCommand, unnamed, hub, guest, name, costs, gap }: WaitsFor, { kind, agent, source, computers, left, byItself = false, picked = false, toChoose, unsent = false }: Asked): Said {
   const page = computersPage(kind)
   const builds = buildsAgain(kind)
+  if (gap) return { cause: 'chosen_not_ready', text: saysGap(gap, agent, computer ? `“${computer}”` : 'your computer', !!needsCommand) }
   if (state === 'choose') return {
     cause: 'sign_in',
     text: `You have more than one ${nameOf(agent)} account. ${builds ? 'Choose the one for this build on the work order, then build again.' : `Choose your default computer in ${page}, and the work begins.`}`,
