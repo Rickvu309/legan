@@ -143,7 +143,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
     return { outcome: { status: 'conflict', record: record() } }
   }
   if (browser && !live) for (const field of rules?.stampedFields ?? []) next[field] = now.toISOString()
-  if (browser && rules?.derived) for (const [field, value] of Object.entries(rules.derived(next))) {
+  if (browser && rules?.derived) for (const [field, value] of Object.entries(rules.derived(next, remembered))) {
     if (!serverOwned.includes(field)) throw new Error(`The policy of ${m.collection} derives ${field}, which the server does not own.`)
     next[field] = value
   }
