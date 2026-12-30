@@ -53,6 +53,21 @@ async function setup(t: TestContext) {
   return { app, platform, clock, ws, owner, colleague, person, reader, id, members, send, accept, profile, change, role, create, list, call }
 }
 
+test('a workspace limited to one member refuses an invitee without a workspace of their own', async t => {
+  const { send, members, accept, list, profile, role } = await setup(t)
+  const invite = await send()
+  const before = await members.revisions()
+  const refused = await accept(invite)
+  const unknown = await accept('unknown')
+  assert.equal(refused.status, 404)
+  assert.equal(refused.status, unknown.status)
+  assert.deepEqual(await refused.json(), await unknown.json())
+  assert.equal(await role(), undefined)
+  assert.equal(await profile(), null)
+  assert.deepEqual(await members.revisions(), before)
+  assert.equal((await list())[0]?.id, invite)
+})
+
 test('the single membership constraint keeps an invitation open and the workspace unchanged', async t => {
   const { create, colleague, send, members, accept, list, profile, role } = await setup(t)
   assert.equal((await create(colleague, 'Other')).status, 201)
