@@ -118,7 +118,7 @@ export function createVersions(factory: Factory): Lane {
     if (!checked.success) throw new HttpError(422, 'invalid_spec_text', `This earlier text no longer fits today’s rules. ${checked.error.issues[0]?.message ?? ''}`.trim())
     await store.patch(tx, accountId, collection, id, { title: after.title, body: after.body, ...(requirement && { criteria: after.criteria }), updatedAt: platform.clock.now().toISOString() })
     const version = await writeVersions(factory, tx, accountId, {
-      id, kind: requirement ? 'requirement' : 'blueprint', before, after, reason: 'restore', by: accountId, session: null, restoredFrom: 'version' in from ? { version: from.version } : from, revision: spec.data.revision ?? null,
+      id, kind: requirement ? 'requirement' : 'blueprint', before, after, reason: 'restore', by: accountId, session: null, restoredFrom: 'version' in from ? { version: from.version } : { revision: from.revision }, revision: spec.data.revision ?? null,
     })
     return { status: 'restored', version }
   }

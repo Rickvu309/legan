@@ -46,7 +46,7 @@ export function History({ record, events }: HistoryProps) {
   const requirements = useEvery('requirements', record.project)
   const now = nowOf(record, requirements, revisions)
   const approved = 'approved' in record ? record.approved?.revision : null
-  const { shown, more } = useShortList(entries, { first: FIRST })
+  const shown = entries.slice(0, FIRST)
   const latest = new Set(events.slice(-FIRST))
   const activity = useShortList(events, { first: 0, keep: one => latest.has(one) })
   return (
@@ -60,8 +60,7 @@ export function History({ record, events }: HistoryProps) {
           : <Row key={entry.n} title={<>Revision {entry.n}<small>{whatChanged(kept.find(one => one.n === entry.n - 1), kept.find(one => one.n === entry.n)!)}</small><small>{entry.note}, {time(whenText(entry.at))}</small></>}
               leading={<SpecMark state={entry.n === approved ? 'approved' : 'frozen'} frozen={<Icon name="docRow" />} />} onOpen={() => openRevisions(record, { initial: entry.n })} />)}
         {listing.failed && <div className="doc-pane-more" role="status">Couldn’t load saved versions. <Button kind="secondary" size="sm" onClick={listing.retry}>Try again</Button></div>}
-        {more && <div className="doc-pane-more">{more}</div>}
-        {listing.more && !listing.failed && <div className="doc-pane-more"><Button kind="ghost" size="sm" onClick={() => openRevisions(record)}>See all versions</Button></div>}
+        {(listing.more || entries.length > FIRST) && !listing.failed && <div className="doc-pane-more"><Button kind="ghost" size="sm" onClick={() => openRevisions(record)}>See all versions</Button></div>}
       </PaneSection>
       <PaneSection label="Activity" count={events.length}>
         {activity.more && <div className="doc-pane-more">{activity.more}</div>}
