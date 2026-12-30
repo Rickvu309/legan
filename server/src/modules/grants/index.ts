@@ -33,7 +33,10 @@ export const grants: Module<GrantsHandle> = {
       direct(app) {
         for (const lane of [discovery, clients, tokens]) lane(app, parts)
       },
-      erase: { keeps: { grants_clients: 'the apps that registered themselves, which name no account' } },
+      erase: {
+        lockFirst: ['select 1 from grants_grants where account_id = (select id from erasing) order by id for update'],
+        keeps: { grants_clients: 'the apps that registered themselves, which name no account' },
+      },
     }
   },
 }

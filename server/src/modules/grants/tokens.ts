@@ -8,11 +8,15 @@ type Answer = { status: 200 | 400 | 500 | 503; body: Record<string, string | num
 
 const refused = (error: string): Answer => ({ status: 400, body: { error } })
 
-async function formOf(c: Context<Env>): Promise<Form | null> {
+const TOKEN_FIELDS = ['grant_type', 'client_id', 'code', 'code_verifier', 'redirect_uri', 'refresh_token', 'resource']
+const REVOKE_FIELDS = ['token']
+
+async function formOf(c: Context<Env>, fields: readonly string[]): Promise<Form | null> {
   if (c.req.header('content-type')?.split(';')[0]?.trim().toLowerCase() !== 'application/x-www-form-urlencoded') return null
-  const pairs = [...new URLSearchParams(await c.req.text())]
-  const form = new Map(pairs)
-  return form.size === pairs.length ? form : null
+  const sent = await c.req.text().catch(() => null)
+  if (sent === null) return null
+  const pairs = [...new URLSearchParams(sent)].filter(([name]) => fields.includes(name))
+  return new Set(pairs.map(([name]) => name)).size === pairs.length ? new Map(pairs.filter(([, value]) => value)) : null
 }
 
 const isOwn = (given: string | undefined, own: string): boolean => given === undefined || URL.parse(given)?.href === own
@@ -32,12 +36,12 @@ async function tokenAnswer({ store }: Parts, own: string, form: Form | null): Pr
     if (!token) return refused('invalid_request')
     return isOwn(form.get('resource'), own) ? answerOf(await store.refresh({ token, clientId }, own)) : refused('invalid_target')
   }
-  if (!code || !verifier || !redirectUri) return refused('invalid_request')
+  if (!code || !verifier) return refused('invalid_request')
   return isOwn(form.get('resource'), own) ? answerOf(await store.exchange({ code, verifier, clientId, redirectUri }, own)) : refused('invalid_target')
 }
 
-const serve = (answer: (form: Form | null) => Promise<Answer>) => async (c: Context<Env>) => {
-  const form = await formOf(c)
+const serve = (fields: readonly string[], answer: (form: Form | null) => Promise<Answer>) => async (c: Context<Env>) => {
+  const form = await formOf(c, fields)
   c.header('cache-control', 'no-store')
   const { status, body } = await answer(form).catch((error: unknown): Answer => {
     const isBusy = error instanceof DatabaseTimeout
@@ -50,10 +54,11 @@ const serve = (answer: (form: Form | null) => Promise<Answer>) => async (c: Cont
 export const tokens: Lane = (app, parts) => {
   const { address } = parts
   if (!address) return
-  app.post('/oauth/token', serve(form => tokenAnswer(parts, address, form)))
-  app.post('/oauth/revoke', serve(async form => {
+  app.post('/oauth/token', serve(TOKEN_FIELDS, form => tokenAnswer(parts, address, form)))
+  app.post('/oauth/revoke', serve(REVOKE_FIELDS, async form => {
     const token = form?.get('token')
-    if (token) await parts.store.revoke(token)
+    if (!token) return refused('invalid_request')
+    await parts.store.revoke(token)
     return { status: 200, body: {} }
   }))
 }
