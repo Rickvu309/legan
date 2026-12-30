@@ -1006,7 +1006,7 @@ export function createAgentWork(platform: Platform, store: Store, records: Works
     const name = FILE_FOR[doc.kind]
     const turn = startTurn(accountId)
     const retained = run.retained?.inputs.find(input => input.document === doc.id && input.path === name)
-    const file = run.retained ? retained && { id: retained.fileId } : 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await ownText(accountId, doc, turn)), source: 'export', outside: doc.outside, idempotencyKey: `documents:run:${run.requestId ?? run.runId}` })
+    const file = run.retained ? retained && { id: retained.fileId } : 'design' in doc.content ? null : await stored.put(accountId, { name, body: new TextEncoder().encode(await ownText(accountId, doc, turn)), source: 'export', outside: doc.outside, idempotencyKey: content => `documents:run:${run.requestId ?? run.runId}:${content}` })
     const read = await references(accountId, run, others.filter(other => !came.ids.has(other.id)), turn)
     if (!run.retained) await db.query(
       `insert into documents_runs (account_id, run_id, session_id, document_id, kind, base_rev, base_sha256, file_id, creates, created_at)
