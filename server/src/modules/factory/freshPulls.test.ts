@@ -36,9 +36,9 @@ async function pulls({ delivered = true } = {}) {
     assert.ok(run)
     assert.equal(await t.desk.report(run, [{ seq: 1, type: 'done', text: '', pullRequest: pullRequest({ seenAt: clock.now().toISOString(), ...extra }) }]), 200)
   }
-  const fail = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, reason: string) => {
+  const fail = async (run: Awaited<ReturnType<typeof beat>>[number] | undefined, reason: string, error = `It said ${reason}.`) => {
     assert.ok(run)
-    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'failed', error: `It said ${reason}.`, reason }]), 200)
+    assert.equal(await t.desk.report(run, [{ seq: 1, type: 'failed', error, reason }]), 200)
   }
   const waiting = async (requestId = 'waits', blockedBy = [t.id]) => {
     const made = await t.call<{ workOrder: WorkOrder }>(t.person, 'POST', '/factory/work-orders', { requestId, project: 'portal', title: 'Next', body: BODY, criteria: CRITERIA, repository: REPO, blockedBy })
@@ -477,4 +477,48 @@ test('after 14 days Check GitHub starts the next work order when the pull reques
   assert.equal(await s.stage(next), 'ready')
   await s.see(delivery, 'merged')
   assert.deepEqual([await s.stage(next), (await s.desk.claim()).map(orderIn)], ['queued', [next]])
+})
+
+const LIMITED = "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+const LIMIT_SAVED = 'GitHub’s hourly limit was used up at the last check.'
+const CANT_SEE = "The account signed in to gh on this computer can't see kestrel/client-portal. Sign in with one that can, then try again."
+
+test('a saved check names the hourly limit without a wait that can expire', async () => {
+  const t = await counted()
+  for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', LIMITED)
+  assert.equal((await t.delivery())?.unseen?.error, LIMIT_SAVED)
+})
+
+for (const [name, first, last, saved] of [
+  ['another refusal replaces a saved hourly limit', LIMITED, CANT_SEE, CANT_SEE],
+  ['the hourly limit replaces another saved refusal', CANT_SEE, LIMITED, LIMIT_SAVED],
+] as const) {
+  test(name, async () => {
+    const t = await counted()
+    for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', first)
+    const before = (await t.delivery())?.unseen
+    await t.fail(await t.next(), 'pull_request_refused', last)
+    const after = (await t.delivery())?.unseen
+    assert.deepEqual([after?.reason, after?.error], ['pull_request_refused', saved])
+    assert.ok(before && after && after.at > before.at)
+  })
+}
+
+test('the same kind of refusal at the next check writes nothing again', async () => {
+  for (const [first, last] of [[LIMITED, LIMITED.replace('23 minutes', 'an hour')], [CANT_SEE, 'GitHub refused the pull request.']] as const) {
+    const t = await counted()
+    for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', first)
+    const [before, written] = [(await t.delivery())?.unseen, await t.writes()]
+    assert.ok(before)
+    await t.fail(await t.next(), 'pull_request_refused', last)
+    assert.deepEqual([(await t.delivery())?.unseen, await t.writes()], [before, written])
+  }
+})
+
+test('the hourly limit in GitHub’s own words is named, and gives way, like the computer’s sentence for it', async () => {
+  const t = await counted()
+  for (let i = 0; i < 3; i++) await t.fail(await t.next(), 'pull_request_refused', "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 1.")
+  assert.equal((await t.delivery())?.unseen?.error, LIMIT_SAVED)
+  await t.fail(await t.next(), 'pull_request_refused', CANT_SEE)
+  assert.equal((await t.delivery())?.unseen?.error, CANT_SEE)
 })

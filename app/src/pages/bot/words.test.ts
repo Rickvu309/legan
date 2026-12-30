@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { settingNotSaved, whyOf } from './words.ts'
+import type { Need } from '../../../../shared/index.ts'
+import { recapOf, settingNotSaved, whyOf } from './words.ts'
 
 const refused = (status: number, code: string, message: string) => Object.assign(new Error(message), { status, code })
 
@@ -19,4 +20,14 @@ test('a setting that is not saved says why, and where else notices can go', () =
   assert.equal(settingNotSaved(refused(409, 'cannot_carry', 'Email can’t send notices yet.')), 'Couldn’t save this setting. Email can’t send notices yet. Choose another place.')
   assert.equal(settingNotSaved(refused(500, 'internal', 'Something went wrong on our side. Try again.')), 'Couldn’t save this setting. Something went wrong on our side. Try again.')
   assert.equal(settingNotSaved(new TypeError('offline')), 'Couldn’t save this setting')
+})
+
+test('the recap counts an unknown reason with work waiting for you', () => {
+  const now = new Date(2026, 5, 10, 12)
+  const since = now.toISOString()
+  const last = new Date(2026, 5, 9, 12).toISOString()
+  const need = (reason: Need['reason']) => ({ reason, since })
+  const known = [need('waiting'), need('working'), need('due'), need('failed'), need('finished')]
+  assert.equal(recapOf(last, known, now), 'Since yesterday: 1 finished, 1 needs you.')
+  assert.equal(recapOf(last, [...known, need('newer_reason' as never)], now), 'Since yesterday: 1 finished, 2 need you.')
 })

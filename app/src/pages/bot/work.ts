@@ -16,13 +16,15 @@ const ORDER = GROUPS.flatMap(group => group.states)
 
 const NEED_STATE: Record<Need['reason'], WorkState> = { waiting: 'Needs you', due: 'Due', failed: 'Failed', working: 'Working', finished: 'Finished' }
 
+export const needState = (reason: Need['reason']): WorkState => Object.hasOwn(NEED_STATE, reason) ? NEED_STATE[reason] : 'Needs you'
+
 const SESSION_STATE: Record<ReturnType<typeof sessionState>, WorkState> = {
   pending: 'Queued', active: 'Working', stopping: 'Working', awaitingInput: 'Needs you', complete: 'Finished', stopped: 'Stopped',
   error: 'Failed', stale: 'Failed', lost: 'Failed', interrupted: 'Failed',
 }
 
 export const nowRows = (needs: readonly Need[]): Work[] => needs
-  .map(({ id, title, reason, step, path }): Work => ({ id, title, state: reason === 'working' && step === 'Starting' ? 'Queued' : NEED_STATE[reason] ?? 'Needs you', to: path }))
+  .map(({ id, title, reason, step, path }): Work => ({ id, title, state: reason === 'working' && step === 'Starting' ? 'Queued' : needState(reason), to: path }))
   .sort((a, b) => ORDER.indexOf(a.state!) - ORDER.indexOf(b.state!))
 
 type CardIssue = Pick<Issue, 'id' | 'title' | 'status'>

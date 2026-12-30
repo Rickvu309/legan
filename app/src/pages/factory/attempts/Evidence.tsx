@@ -4,7 +4,7 @@ import { Button, Collapse, Icon } from '../../../design-system/index.ts'
 import { hrefTo } from '../../../lib/router.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { CheckLog } from '../review/CheckLog.tsx'
-import { CHECK } from '../review/words.ts'
+import { checkLook } from '../review/words.ts'
 import { checkRows, filesOf, linesOf, originLines, untested, type CheckRow } from './checks.ts'
 
 export function Evidence({ attempt, orderKey, accepted }: { attempt: WorkAttempt; orderKey: string; accepted: boolean }) {
@@ -37,7 +37,7 @@ function Check({ row }: { row: CheckRow }) {
   return (
     <li className="fac-at-check" data-status={status}>
       <div className="fac-at-check-row">
-        <span className="fac-mark"><Icon name={CHECK[status].icon} /></span>
+        <span className="fac-mark"><Icon name={checkLook(status).icon} /></span>
         <span className="fac-at-check-name" title={command}>{name}</span>
         <span className="fac-at-check-words">{words}</span>
         {log && status !== 'passed' && <Button size="sm" kind="ghost" aria-expanded={open} aria-controls={id} aria-label={`${open ? 'Hide' : 'Show'} log of ${name}`} onClick={() => setOpen(!open)}>{open ? 'Hide log' : 'Show log'}</Button>}

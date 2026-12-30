@@ -169,3 +169,11 @@ test('changes that are whole are no gap when only the list of files was cut', ()
 test('a review says which agent built the change, also one the page doesn’t know', () => {
   assert.deepEqual((['claude', 'codex', 'quill', 'constructor'] as AgentId[]).map(builtBy), ['Built by Claude Code', 'Built by Codex', 'Built by an agent', 'Built by an agent'])
 })
+
+test('a review lists an unknown check state before a pass and includes it in the summary', () => {
+  const check = { name: 'Lint', command: 'l', exitCode: 0, durationMs: null, log: null }
+  assert.deepEqual(ranked([{ ...check, status: 'passed' }, { ...check, status: 'newer_state' as never }]).map(resultOf), ['Unknown state', 'Passed'])
+  const gap = { kind: 'check', name: 'Lint', status: 'newer_state' as never } as const
+  assert.equal(gapWords(gap, []), 'Lint has an unknown state.')
+  assert.equal(evidenceShort([gap]), 'Checks: 1 unknown state')
+})
