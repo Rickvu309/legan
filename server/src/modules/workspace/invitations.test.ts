@@ -251,10 +251,13 @@ test('the Owner confirms only their three name fields again after a decline', as
   const [one] = await list()
   assert.equal(one?.inviter, 'Sam Lee')
   assert.equal((await call(colleague, '/auth/invitations/' + one!.id, { accept: false })).status, 200)
-  const refused = await call(owner, route, invitation)
-  assert.equal(refused.status, 400)
-  assert.equal((await refused.json() as { error: { code: string } }).error.code, 'invalid_name')
-  assert.deepEqual(await ws.get(id, 'people', 'mv'), confirmed)
+  for (const body of [invitation, { ...invitation, name: 'bad@example.test' }]) {
+    const refused = await call(owner, route, body)
+    assert.equal(refused.status, 400)
+    assert.equal((await refused.json() as { error: { code: string } }).error.code, 'invalid_name')
+    assert.deepEqual(await ws.get(id, 'people', 'mv'), confirmed)
+    assert.deepEqual(await list(), [])
+  }
   assert.deepEqual(await (await call(owner, route, { ...invitation, name: 'Jo Fox' })).json(), { status: 'sent' })
   assert.deepEqual((await ws.get(id, 'people', 'mv'))?.data, { ...confirmed?.data, name: 'Jo Fox', first: 'Jo', initials: 'JF' })
   assert.deepEqual(await ws.get(id, 'people', person), other)
@@ -265,13 +268,27 @@ test('confirmation follows the open invitation deadline before cleanup', async t
   await send()
   clock.advance(14 * 86_400_000 - 1)
   assert.deepEqual(await (await call(owner, route, invitation)).json(), { status: 'sent' })
-  clock.advance(2)
+  clock.advance(1)
   const refused = await call(owner, route, invitation)
   assert.equal(refused.status, 400)
   assert.equal((await refused.json() as { error: { code: string } }).error.code, 'invalid_name')
   assert.deepEqual(await list(), [])
   assert.deepEqual(await (await call(owner, route, { ...invitation, name: 'Jo Fox' })).json(), { status: 'sent' })
   assert.equal((await ws.get(id, 'people', 'mv'))?.data?.name, 'Jo Fox')
+})
+
+test('a confirmed name only changes when the Owner is alone with no invitation open', async t => {
+  const { members, send, accept, change, call, owner, ws, id, list } = await setup(t)
+  await members.allowSeveral()
+  assert.equal((await accept(await send())).status, 200)
+  const profile = await ws.get(id, 'people', 'mv')
+  const next = { ...invitation, address: 'next@example.test', name: 'Another' }
+  assert.deepEqual(await (await call(owner, route, next)).json(), { status: 'sent' })
+  assert.deepEqual(await ws.get(id, 'people', 'mv'), profile)
+  assert.equal((await change(null)).kind, 'allowed')
+  assert.deepEqual(await (await call(owner, route, { ...invitation, name: 'Another' })).json(), { status: 'sent' })
+  assert.deepEqual(await ws.get(id, 'people', 'mv'), profile)
+  assert.equal((await list())[0]?.inviter, 'Taylor')
 })
 
 test('two first invitations confirm the sender once', async t => {

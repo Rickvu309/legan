@@ -30,10 +30,11 @@ test('only a chosen name is offered for the first invitation', () => {
 })
 
 test('the Owner confirms their name alone before the first invitation', () => {
-  assert.equal(needsName('Owner', true, 0), true)
-  assert.equal(needsName('Owner', true, 1), false)
-  assert.equal(needsName('Owner', false, 0), false)
-  assert.equal(needsName('Admin', true, 0), false)
+  assert.equal(needsName(true, 0), true)
+  assert.equal(needsName(true, 1), false)
+  assert.equal(needsName(false, 0), false)
+  assert.equal(needsName(true, null), false)
+  assert.equal(needsName(true, -1), false)
 })
 
 test('an Owner alone again confirms their name in a previously shared workspace', () => {

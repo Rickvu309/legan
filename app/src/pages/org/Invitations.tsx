@@ -26,8 +26,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const workspace = useStore(s => s.workspace)
   const email = useStore(s => s.session.email)
   const owner = people.find(person => person.id === me)
-  const alone = ownerAlone(workspace, { people, me })
-  const checkName = allowed && alone
+  const checkName = allowed && ownerAlone(workspace, { people, me })
   const [pending, setPending] = useState<number | null>(null)
   const [name, setName] = useState<string>()
   const [nameError, setNameError] = useState('')
@@ -44,7 +43,7 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const [busy, setBusy] = useState(false)
   const list = addresses(text)
   const sent = results.some(r => r.sent)
-  const askName = !!nameError || (!sent && pending !== null && needsName(workspace.role, alone, pending))
+  const askName = !!nameError || (!sent && needsName(checkName, pending))
   const disabled = !list.length || busy || !allowed || (checkName && pending === null) || (askName && !proposed.trim())
   const send = async () => {
     if (disabled) return
