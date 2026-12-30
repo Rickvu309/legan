@@ -32,7 +32,7 @@ export function threadSessions(feed: ActivityItem[], sessions: Pick<AgentSession
     }
     if (item.kind !== 'session' || !item.session || started.has(item.session)) continue
     const session = byId.get(item.session)
-    const prompt = session?.activities.find(a => a.type === 'prompt')?.body ?? pendingMessage(pending[item.session]?.input)
+    const prompt = session?.activities.find(a => a.type === 'prompt' && !a.by)?.body ?? pendingMessage(pending[item.session]?.input)
     if (!prompt) continue
     const available = ({ comment }: Question) => !of[comment.id] && (!session?.creator || !comment.who || comment.who === session.creator)
     const match = questions.findLast(q => available(q) && q.text === prompt)

@@ -25,7 +25,7 @@ type Choice = 'on' | 'off' | 'asks'
 
 export type Unnamed = NonNullable<SignInFacts['unnamed']>
 export type AccountNow = { machine: MachineId; owner: AccountId; agent: Detected['agent']; state: AgentAccountState; refusal: WorkFailure | null; unnamed?: Unnamed; lostName?: true; expiresAt: string | null } & Pick<SignIn, 'method' | 'fingerprint'>
-export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn'] }
+export type SignInNow = SignInFacts & { machine: MachineId; agent: Detected['agent']; expects: RunSpec['signIn']; elsewhere: string | null }
 
 export const UNREAD = 'unread'
 export const API_KEY = 'api_key'
@@ -117,6 +117,9 @@ const expectsOf = (facts: SignIn): RunSpec['signIn'] => {
   const { method, fingerprint, mark = null, address } = facts
   return { method, fingerprint, mark, ...(address !== undefined && { address: customHost(facts) }) }
 }
+
+const elsewhereOf = ({ detected, connected }: Pick<Row, 'detected' | 'connected'>): string | null =>
+  (detected?.address === undefined ? connected : detected)?.address?.host ?? null
 
 const addressTells = ({ agent, fingerprint }: SignIn) => !fingerprint && listed(agent)?.addressTells === true
 const saysLess = (now: SignIn, before: SignIn) =>
@@ -425,7 +428,7 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
       const { rows } = await q.query<Row>(`select ${FIELDS} where a.account_id = $1 and ($2::text is null or a.machine_id = $2) order by a.id`, [owner, machineId])
       return rows.flatMap(row => {
         const facts = row.connected ?? row.detected
-        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), unnamed: unclear(row), ...(lostName(row) && { lostName: true as const }), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
+        return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), elsewhere: elsewhereOf(row), refusal: refusalOf(row), unnamed: unclear(row), ...(lostName(row) && { lostName: true as const }), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
       })
     },
     async now(tx: Tx, owner: AccountId, id: string, source?: string | null): Promise<AccountNow | null> {

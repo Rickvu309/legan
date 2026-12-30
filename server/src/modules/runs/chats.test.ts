@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { newId, type RunId } from '../../platform/index.ts'
 import type { StartInput } from './index.ts'
+import { RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { outsideBench } from './testing/grokOutside.ts'
 import { newAccount } from './testing/setup.ts'
 
@@ -60,6 +61,31 @@ test('the files of a chat are those it was given and those it made, also in the 
   assert.deepEqual((await s.runs.chats.files(s.platform.db, s.person.accountId, run.id)).map(file => [file.fileId, file.path]), [[given.fileId, given.path], [fileId, 'result.md']])
 })
 
+test('the file of a document and the text copy of that file both name the document', async () => {
+  const s = await bench()
+  const [own, copy, other] = [await s.file('lease.docx'), await s.file('lease.docx.txt'), await s.file('plan.txt')]
+  const run = await s.start(claude({ sessionId: 'talk', inputs: [{ ...own, document: 'DOC' }, copy, other] }))
+  assert.deepEqual((await s.runs.chats.files(s.platform.db, s.person.accountId, run.id)).map(file => [file.path, file.document]), [['inputs/lease.docx', 'DOC'], ['inputs/lease.docx.txt', 'DOC'], ['inputs/plan.txt', undefined]])
+})
+
+test('work that was stopped or that no computer took doesn’t end the plan limit of its account', async () => {
+  const s = await bench()
+  const resetsAt = new Date(s.platform.clock.now().getTime() + 3_600_000).toISOString()
+  const run = await s.start(claude())
+  const source = (await s.run(run.id)).choice?.source ?? ''
+  await s.end((await s.beat())[0]!, { type: 'failed', error: 'Usage limit reached.', reason: 'plan_limit', limit: { resetsAt } })
+  const ended = (id: string, state: string, by: string | null) => s.platform.db.query(
+    `insert into runs_runs (id, account_id, session_id, agent, message, prompt, inputs, folder, state, claimed_by, source, created_at, ended_at)
+     values ($1, $2, 'other', 'claude', '', '', '[]', '', $3, $4, $5, $6, $6::timestamptz + interval '1 minute')`, [id, s.person.accountId, state, by, source, s.platform.clock.now()])
+  const limit = async () => (await s.runs.chats.limit(s.platform.db, s.person.accountId, source, s.platform.clock.now()))?.resetsAt ?? null
+  await ended('run_stopped', 'stopped', 'mach_other')
+  assert.equal(await limit(), resetsAt)
+  await ended('run_nowhere', 'failed', null)
+  assert.equal(await limit(), resetsAt)
+  await ended('run_worked', 'done', 'mach_other')
+  assert.equal(await limit(), null)
+})
+
 test('an account that ended on its plan limit is at its limit until the time it said, or until it worked again', async () => {
   const s = await bench()
   const resetsAt = new Date(s.platform.clock.now().getTime() + 3_600_000)
@@ -111,4 +137,15 @@ test('the files of a chat leave out those of later runs, of runs that no longer 
   assert.deepEqual(await names(ids[1]!), ['inputs/two.md'])
   await s.platform.db.query("insert into runs_artifacts values ($1, 'made.md', 'x', $2, now())", [ids[1], one.fileId])
   assert.deepEqual([await names(ids[1]!), await names(ids[1]!, newAccount())], [['inputs/two.md', 'made.md'], []])
+})
+
+test('a stop says so once, together with the stop', async () => {
+  const s = await bench()
+  const heard: RunStopped[] = []
+  s.platform.outbox.on<RunStopped>(RUN_STOPPED_TOPIC, async ({ payload }) => void heard.push(payload))
+  const run = await s.start(claude({ sessionId: 'talk' }))
+  await s.beat()
+  for (let i = 0; i < 2; i++) await s.runs.stop(s.person.accountId, run.id)
+  await s.platform.outbox.drain()
+  assert.deepEqual(heard, [{ runId: run.id, accountId: s.person.accountId, sessionId: 'talk' }])
 })

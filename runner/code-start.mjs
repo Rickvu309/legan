@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { LeaseLost, Refused, Revoked, Unreachable } from './api.mjs'
-import { builtHere } from './git.mjs'
+import { builtHere, isWhole } from './git.mjs'
 import { unfinishedHere } from './unfinished.mjs'
 import { ProxyFailure } from './proxy-wire.mjs'
 import { redact } from './redact.mjs'
@@ -60,7 +60,8 @@ export async function findCode(code, { repo, dir, tip, context, step, keep, agai
     emit({ type: 'code', ...start })
     return start.how === 'commit' ? code.commit : null
   }
-  if (await builtHere(repo.path, code.commit) || (code.unfinished && await unfinishedHere(repo.path, code.commit))) return says({ how: 'commit', from: 'here' })
+  const here = await builtHere(repo.path, code.commit) || (code.unfinished && await unfinishedHere(repo.path, code.commit))
+  if (here && await isWhole(repo.path, code.commit)) return says({ how: 'commit', from: 'here' })
   const shown = { id: 'legan-code', tool: 'Legan', label: `Getting the code of attempt ${code.attempt}` }
   try {
     const size = counted(detail => emit({ type: 'step', ...shown, detail }), showMs)

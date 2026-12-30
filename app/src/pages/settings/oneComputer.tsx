@@ -270,7 +270,7 @@ function Sharing({ computer }: DetailProps) {
   return (
     <DetailSection computer={computer} title={SHARING} description="Your other computers send the work here over Tailscale. Only yours can, and Legan checks every build first.">
       <SettingsCard flush>
-        <SettingsRow label={on ? 'On' : 'Off'} description={!mayBuild ? 'Building isn’t open for your account yet, so nothing uses it.' : on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards.' : 'The accounts on this computer work only for builds here.'}>
+        <SettingsRow label={on ? 'On' : 'Off'} description={!mayBuild ? 'Building isn’t open for your account yet, so nothing uses it.' : on ? 'A build on another computer can use the accounts on this one. The files it needs are copied here and deleted afterwards. Your other computers can also get the code of finished builds from this one.' : 'The accounts on this computer work only for builds here, and your other computers can’t get the code of its builds.'}>
           <State tone={mayBuild && on && online ? 'review' : 'neutral'}>{!mayBuild ? 'Not open yet' : !on ? 'Not shared' : online ? 'Shared' : 'Was shared'}</State>
         </SettingsRow>
         <Terminal code={leganCommand(on ? 'proxy off' : 'proxy on')}>{on ? 'Turn it off' : 'Turn it on'}, on {computer.name}:</Terminal>

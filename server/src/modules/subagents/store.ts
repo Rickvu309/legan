@@ -1,5 +1,83 @@
-import type { AccountId, Platform } from '../../platform/index.ts'
+import { createHash } from 'node:crypto'
+import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/index.ts'
 
-export type Store = { on(accountId: AccountId): boolean }
+export type StartRow = { session: string; run: RunId; title: string; mainRun: RunId; startedBy: AccountId }
+export type StoppedBy = 'person' | 'main_agent' | 'with_main'
+export type NewStart = StartRow & { mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
+export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
-export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({ on: accountId => config.subagents.on(accountId) })
+export type Store = {
+  on(accountId: AccountId): boolean
+  hold(tx: Tx, accountId: AccountId, mainSession: string): Promise<void>
+  byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
+  latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<StartRow[]>
+  ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean): Promise<number>
+  isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
+  stopped(tx: Tx, accountId: AccountId, runs: readonly RunId[], by: StoppedBy): Promise<void>
+  add(tx: Tx, accountId: AccountId, start: NewStart): Promise<void>
+  mainOf(q: Queryable, accountId: AccountId, session: string): Promise<string | null>
+  forget(tx: Tx, accountId: AccountId, mainSession: string, session?: string): Promise<void>
+}
+
+const FIELDS = 'session_id as session, run_id as run, title, main_run as "mainRun", started_by as "startedBy"'
+
+export const SESSION = 'sub-'
+export const START = 'subagents:start:'
+const WAKE = 'subagents:wake:'
+
+export const startIds = (mainSession: string, key: string): { session: string; request: string } => {
+  const hash = createHash('sha256').update(JSON.stringify([mainSession, key])).digest('hex').slice(0, 40)
+  return { session: `${SESSION}${hash}`, request: `${START}${hash}` }
+}
+
+export const wakeId = (requestRun: string, name: string): string => `${WAKE}${requestRun}:${name}`
+
+export const requestOf = ({ runId, requestId }: { runId: RunId; requestId: string | null }): RunId =>
+  (requestId?.startsWith(WAKE) ? requestId.slice(WAKE.length).split(':')[0] : runId) as RunId
+
+export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
+  on: accountId => config.router && config.subagents.on(accountId),
+  async hold(tx, accountId, mainSession) {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended('subagents:' || $1 || ':' || $2, 0))", [accountId, mainSession])
+  },
+  async byKey(q, accountId, mainSession, key) {
+    const { rows } = await q.query<KeptStart>(`select ${FIELDS}, is_next as "isNext", asked from subagents_starts where account_id = $1 and main_session = $2 and request_key = $3`, [accountId, mainSession, key])
+    return rows[0] ?? null
+  },
+  async latest(q, accountId, mainSession) {
+    const { rows } = await q.query<StartRow>(
+      `select l.session_id as session, l.run_id as run, f.title, l.main_run as "mainRun", l.started_by as "startedBy"
+       from (select distinct on (session_id) * from subagents_starts where account_id = $1 and main_session = $2 order by session_id, n) f
+       join (select distinct on (session_id) * from subagents_starts where account_id = $1 and main_session = $2 order by session_id, n desc) l using (session_id)
+       order by f.n`,
+      [accountId, mainSession],
+    )
+    return rows
+  },
+  async ofRequest(q, accountId, requestRun, isNext) {
+    const { rows } = await q.query<{ n: number }>('select count(*)::int as n from subagents_starts where account_id = $1 and request_run = $2 and is_next = $3', [accountId, requestRun, isNext])
+    return rows[0]?.n ?? 0
+  },
+  async isSubagent(q, accountId, session) {
+    if (session.startsWith(SESSION)) return true
+    const { rows } = await q.query('select 1 from subagents_starts where account_id = $1 and session_id = $2 limit 1', [accountId, session])
+    return rows.length > 0
+  },
+  async mainOf(q, accountId, session) {
+    const { rows } = await q.query<{ main: string }>('select main_session as main from subagents_starts where account_id = $1 and session_id = $2 limit 1', [accountId, session])
+    return rows[0]?.main ?? null
+  },
+  async forget(tx, accountId, mainSession, session) {
+    await tx.query('delete from subagents_starts where account_id = $1 and main_session = $2 and ($3::text is null or session_id = $3)', [accountId, mainSession, session ?? null])
+  },
+  async stopped(tx, accountId, runs, by) {
+    await tx.query('update subagents_starts set stopped_by = $3 where account_id = $1 and run_id = any($2)', [accountId, runs, by])
+  },
+  async add(tx, accountId, { session, run, title, mainRun, startedBy, mainSession, key, requestRun, isNext, asked, at }) {
+    await tx.query(
+      `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, asked, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [accountId, mainSession, key, startedBy, mainRun, requestRun, session, run, title, isNext, asked, at],
+    )
+  },
+})

@@ -319,6 +319,40 @@ test('the words of a chat that was deleted without the search are removed once a
   assert.deepEqual((await s.rows()).map(row => row.session_id), ['ses-1', 'ses-1'])
 })
 
+test('a chat that got a new title without the search is found by the new one after a start, and other words stay as they are', async () => {
+  const s = await desk()
+  for (const [id, title] of [['ses-1', 'Lunch'], ['ses-2', 'Dinner']] as const) {
+    await s.ask(id, 'Prices', { title })
+    await s.end({ type: 'done', text: 'Done.' })
+  }
+  const stored = () => s.platform.db.query<{ session_id: string; words: string }>("select session_id, words::text as words from runs_search where kind = 'title' order by session_id").then(({ rows }) => rows)
+  const [old] = await stored()
+  await s.change('patch', 'ses-1', { title: 'Zebra' })
+  const expected = await stored()
+  await s.platform.db.query("update runs_search set words = $1::tsvector where session_id = 'ses-1' and kind = 'title'", [old!.words])
+  assert.deepEqual([await s.chats('zebra'), await s.chats('lunch')], [[], ['ses-1']])
+  const search = createSearch(s.platform, s.records)
+  search.openFor('all')
+  await search.fill()
+  assert.deepEqual([await s.chats('zebra'), await s.chats('lunch'), await s.chats('dinner'), await s.chats('prices')], [['ses-1'], [], ['ses-2'], ['ses-2', 'ses-1']])
+  assert.deepEqual(await stored(), expected)
+})
+
+test('the table is measured once after a start, when nothing is left to fill in', async () => {
+  const s = await desk()
+  const measured = async () => (await s.platform.db.query<{ texts: number }>("select reltuples::int as texts from pg_class where oid = 'runs_search'::regclass")).rows[0]?.texts
+  for (let chat = 1; chat <= 21; chat++) await s.ask(`ses-${chat}`, 'Prices')
+  await s.platform.db.query('delete from runs_search')
+  assert.equal(await measured(), -1)
+  await s.fill()
+  assert.equal(await measured(), -1)
+  await s.fill()
+  assert.equal(await measured(), 42)
+  await s.ask('ses-22', 'Prices')
+  await s.fill()
+  assert.equal(await measured(), 42)
+})
+
 test('while the search is off nothing is written, and turning it on fills in what is missing, newest first and in parts', async () => {
   const s = await desk(new Set())
   for (let n = 1; n <= 23; n++) {

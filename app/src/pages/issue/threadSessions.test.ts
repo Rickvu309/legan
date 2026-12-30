@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { ActivityItem, SessionActivity } from '../../../../shared/index.ts'
+import type { ActivityItem, MessageWriter, SessionActivity } from '../../../../shared/index.ts'
 import { threadSessions } from './threadSessions.ts'
 
 const ask = (id: string, text: string): ActivityItem => ({ id, kind: 'comment', who: 'me', text })
@@ -85,3 +85,11 @@ for (const [how, message, skip] of [
     assert.deepEqual([...threads.started], ['one'])
   })
 }
+
+test('a message that Legan or an agent wrote is no question of a comment', () => {
+  const written = (by: MessageWriter) => ({ ...chat('one', 'Draft it', 'Review it'), activities: chat('one', 'Draft it', 'Review it').activities.map((a, i) => (i ? a : { ...a, by })) })
+  for (const by of [{ by: 'legan' }, { by: 'agent', chat: 'main' }] satisfies MessageWriter[]) {
+    const threads = threadSessions([ask('a', 'Draft @legan it'), ask('b', '@legan Review it'), entry('one')], [written(by)])
+    assert.deepEqual(Object.keys(threads.of), ['b'])
+  }
+})

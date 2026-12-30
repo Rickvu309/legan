@@ -1,6 +1,6 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -85,7 +85,7 @@ test('a stopped run, a lost lease and a removed computer end the step, and nothi
   await assert.rejects(start({ signal: stop.signal, getCode: async () => { stop.abort(new Error('stopped by the person')); throw new ProxyFailure('proxy_cut', 'x') } }), /stopped by the person/)
 })
 
-test('a commit that a build made here is used at once, and one that only lies here is fetched again', async () => {
+test('a commit that a build made here is used at once, and one that only lies here or isn’t whole is got again', async () => {
   const head = commit(folder, { 'a.txt': 'a\n' }, 'Fix')
   const loose = await start({ code: { ...CODE, commit: head } })
   assert.deepEqual([loose.got.length, loose.said[0].from], [1, 'computer'])
@@ -93,6 +93,15 @@ test('a commit that a build made here is used at once, and one that only lies he
   run(folder, 'update-ref', `refs/${CODE.branch}`, head)
   const named = await start({ code: { ...CODE, commit: head } })
   assert.deepEqual([named.from, named.got.length, named.said, named.events.length], [head, 0, [{ type: 'code', how: 'commit', from: 'here' }], 1])
+  for (const lost of ['^{tree}', ':a.txt']) {
+    const id = run(folder, 'rev-parse', `${head}${lost}`)
+    const file = join(folder, '.git/objects', id.slice(0, 2), id.slice(2))
+    const bytes = readFileSync(file)
+    rmSync(file, { force: true })
+    const broken = await start({ code: { ...CODE, commit: head } })
+    assert.deepEqual([broken.got.length, broken.said[0].from], [1, 'computer'], lost)
+    writeFileSync(file, bytes)
+  }
 })
 
 test('a saved key is in no line about a start that failed', async () => {
