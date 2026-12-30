@@ -72,6 +72,13 @@ test('a story that moves the date ahead a day gives an animation the same time t
   assert.equal(await settleVisuals(200), normal)
 })
 
+test('a story with a fixed date still reaches the animation limit', async t => {
+  t.mock.method(Date, 'now', () => 0)
+  animate({ ms: 300 })
+  assert.match(await settleVisuals(200), /^Still animating after 200ms: fade on div.row/)
+  assert.equal(performance.now(), 200)
+})
+
 test('an entrance chained off another is waited for', async () => {
   let second
   animate({ ms: 60 }).finished.then(() => setTimeout(() => { second = animate({ ms: 80 }) }, 20))
@@ -229,6 +236,15 @@ test('an icon that never arrives is waited for up to the limit, and stays for th
   const start = Date.now()
   await iconsDrawn(300)
   assert.ok(Date.now() - start >= 300 && Date.now() - start < 400)
+})
+
+test('a story with a fixed date waits only to the frame at the icon limit', async t => {
+  t.mock.method(Date, 'now', () => 0)
+  const late = icon('')
+  document.querySelectorAll = () => [late]
+  setTimeout(() => { late.innerHTML = '<svg/>' }, 400)
+  await iconsDrawn(300)
+  assert.equal(performance.now(), 304)
 })
 
 test('an empty icon that nobody sees is not waited for', async () => {
