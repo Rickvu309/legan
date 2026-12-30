@@ -9,7 +9,7 @@ import { AGENTS, agentFolderProblem, buildProblem, invalidRun, localAgent, probe
 import { compareResults } from './compare.mjs'
 import { deliver, gitHubSignIn } from './deliver.mjs'
 import { COPY_FOLDER, copyNote, copyRepository, dropCopy, lookUp, withMarksThatFit } from './copy.mjs'
-import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, readResult, validFolder, writeInput } from './files.mjs'
+import { CHECK_FILE, DECK_CHECK_FILE, REPORT_FILE, changedFiles, checkReply, forgetCheck, holds, inOrder, inside, promised, readDraft, validFolder, withResult, writeInput } from './files.mjs'
 import { endLeft } from './family.mjs'
 import { alive, fromHome } from './home.mjs'
 import { clearLeft, clearOwnRuns, removeUnused } from './grok-home.mjs'
@@ -1086,14 +1086,16 @@ export function createRunner({
     return dispatch(run, { type: 'ended', event: { type: 'done', text: run.checkReply || checkWords(run).unchecked, files: [run.draft.fileId], unchecked: true, ...run.spent } })
   }
 
-  const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.bytes ?? file.full, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
+  const sendFile = (run, file, draft) => api.artifact(run.id, run.leaseToken, file.path, file.bytes ?? file.full ?? file, file.sha, AbortSignal.any([run.work.signal, lifetime.signal]), draft)
+
+  const sendResult = (run, { path, sha }) => withResult(run.cwd, path, file => sendFile(run, { ...file, path, sha }))
 
   async function uploadEarly(run) {
     const sent = new Map()
     try {
       const { changed } = await changedFiles(run.cwd, known(run.folder), hashes(run.folder), run.closed ? COPY_FOLDER : null)
       await inOrder(changed, transfers, async file => {
-        const { fileId, sha256 } = await sendFile(run, readResult(run.cwd, file.path))
+        const { fileId, sha256 } = await sendResult(run, file)
         sent.set(file.path, { sha: sha256 ?? file.sha, fileId })
       }, run.work.signal)
     } catch (error) {
@@ -1133,7 +1135,7 @@ export function createRunner({
           run.sent[file.path] = file.sha
           return first.fileId
         }
-        const sent = await retrying(run, async () => sendFile(run, readResult(run.cwd, file.path)))
+        const sent = await retrying(run, () => sendResult(run, file))
         if (run.state === 'uploading') run.sent[file.path] = sent.sha256 ?? file.sha
         return sent.fileId
       }, run.work.signal)

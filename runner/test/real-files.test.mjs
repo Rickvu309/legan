@@ -1,12 +1,17 @@
 import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import files from 'node:fs/promises'
+import { createServer } from 'node:http'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import test from 'node:test'
-import { changedFiles, checkReply, holds, readDraft, readResult, sha256, writeInput } from '../files.mjs'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { createApi, Unreachable } from '../api.mjs'
+import { changedFiles, checkReply, holds, readDraft, sha256, withResult, writeInput } from '../files.mjs'
 import { keptLastAsked } from '../grok-session.mjs'
 import { readReal, removeReal } from '../real-files.mjs'
 import { fakeAgent } from './fake-agents.mjs'
@@ -38,7 +43,7 @@ for (const [way, make] of Object.entries(WAYS)) {
     for (const name of ['report.md', '.legan-check-deck.md', '.legan-check.md', 'other.md', 'inputs/notes.md']) make(p.own, p.at(name))
     assert.throws(() => readDraft(p.task, true), NOT_REAL)
     assert.throws(() => readDraft(p.task, false), NOT_REAL)
-    assert.throws(() => readResult(p.task, 'other.md'), NOT_REAL)
+    await assert.rejects(withResult(p.task, 'other.md', () => assert.fail('it was sent')), NOT_REAL)
     assert.equal(await checkReply(p.task), '')
     writeFileSync(p.at('answer.md'), 'mine')
     assert.deepEqual((await changedFiles(p.task)).changed.map(({ path }) => path), ['answer.md'])
@@ -148,6 +153,93 @@ test('removing a folder removes its links and nothing behind them, also when fol
   p.asItWas()
   await removeReal(p.task)
   await removeReal(join(p.dir, 'not/there'))
+})
+
+test('a removal that fails ends only after everything it began, all of it in the folder it was asked to remove', UNIX, async t => {
+  const p = place(t)
+  for (let i = 0; i < 40; i++) writeFileSync(p.at(`inputs/${i}.md`), 'mine')
+  const { ino } = statSync(p.at('inputs'))
+  const { unlink } = files
+  const seen = []
+  let first = true
+  let going = 0
+  files.unlink = async path => {
+    if (first) {
+      first = false
+      throw Object.assign(new Error('made up'), { code: 'EIO' })
+    }
+    going++
+    await sleep(50)
+    seen.push(statSync(dirname(path), { throwIfNoEntry: false })?.ino)
+    going--
+  }
+  syncBuiltinESMExports()
+  t.after(() => { files.unlink = unlink; syncBuiltinESMExports() })
+  await assert.rejects(removeReal(p.task), { code: 'EIO' })
+  assert.equal(going, 0)
+  assert.ok(seen.length > 0 && seen.length < 40, String(seen.length))
+  assert.deepEqual([...new Set(seen)], [ino])
+})
+
+test('an input that breaks off before its first part leaves nothing behind in any folder', UNIX, async t => {
+  const p = place(t)
+  for (let i = 0; i < 12; i++) {
+    await assert.rejects(writeInput(new Readable({ read() { this.destroy(new Error('cut')) } }), p.task, 'inputs/notes.md', null), /cut/)
+    const open = Array.from({ length: 12 }, () => openSync(p.apart, 'r'))
+    await sleep(50)
+    open.forEach(closeSync)
+  }
+  assert.deepEqual(readdirSync(p.at('inputs')), [])
+  p.asItWas()
+})
+
+test('a result can’t be read any more once its sending has ended', async t => {
+  const p = place(t)
+  writeFileSync(p.at('answer.md'), Buffer.alloc(3_000_000, 'a'))
+  let chunks
+  await assert.rejects(withResult(p.task, 'answer.md', async file => {
+    chunks = file.chunks()
+    await chunks.next()
+    void chunks.next()
+    throw new Error('stopped')
+  }), /stopped/)
+  await assert.rejects(async () => { for (let i = 0; i < 3; i++) await chunks.next() }, /already closed/)
+})
+
+test('a result goes out in pieces, with its own name and every byte, and one that becomes shorter is not taken', async t => {
+  const p = place(t)
+  const got = []
+  const server = createServer(async (request, response) => {
+    try {
+      const form = await new Response(Readable.toWeb(request), { headers: { 'content-type': request.headers['content-type'] } }).formData()
+      const file = form.get('file')
+      got.push([form.get('path'), form.get('sha256'), form.get('draft'), file.name, sha256(Buffer.from(await file.arrayBuffer()))])
+      response.setHeader('x-legan-answer', '1')
+      response.end(JSON.stringify({ fileId: 'file_1' }))
+    } catch {
+      response.destroy()
+    }
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const api = createApi({ server: `http://127.0.0.1:${server.address().port}`, token: 'made-up' })
+  const names = { 'inputs/đ "one" #1?.bin': Buffer.alloc(3_000_000, 'abc\r\n--'), 'empty.md': Buffer.alloc(0) }
+  for (const [path, bytes] of Object.entries(names)) {
+    if (WINDOWS && path.includes('"')) continue
+    writeFileSync(p.at(path), bytes)
+    const send = file => api.artifact('run_1', 'made-up', path, file, sha256(bytes), AbortSignal.timeout(30_000))
+    await withResult(p.task, path, send)
+    await send(new Blob([bytes]))
+    const [pieces, whole] = got.splice(0)
+    assert.deepEqual(pieces, [path, sha256(bytes), null, path.split('/').at(-1), sha256(bytes)])
+    assert.deepEqual(pieces, whole)
+  }
+  writeFileSync(p.at('short.md'), Buffer.alloc(3_000_000))
+  await assert.rejects(withResult(p.task, 'short.md', file => {
+    truncateSync(p.at('short.md'), 1000)
+    return api.artifact('run_1', 'made-up', 'short.md', file, null, AbortSignal.timeout(30_000))
+  }), Unreachable)
+  assert.deepEqual(got, [])
 })
 
 test('the record of a Grok conversation is read only from a plain file of its own', UNIX, t => {

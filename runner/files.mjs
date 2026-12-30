@@ -39,7 +39,7 @@ export async function holds(dir, path, { sha, size }) {
   } catch {
     return false
   } finally {
-    file.close()
+    await file.close()
   }
 }
 
@@ -117,7 +117,7 @@ export async function changedFiles(dir, known = {}, cache = {}, skip = null) {
       next[path] = cache[path]
       if (known[path] !== sha) changed.push({ path, size, sha })
     } finally {
-      file.close()
+      await file.close()
     }
   }
   return { changed, skipped, notReal, cache: next }
@@ -130,9 +130,20 @@ export const REPORT_FILE = 'report.md'
 
 export const forgetCheck = dir => Promise.all([CHECK_FILE, DECK_CHECK_FILE, DRAFT_FILE].map(name => rm(join(dir, name), { force: true })))
 
-export function readResult(dir, path, as = path) {
+function readResult(dir, path, as = path) {
   const bytes = readReal(dir, path, MAX_FILE)
   return { path: as, bytes: new Blob([bytes]), sha: sha256(bytes) }
+}
+
+export async function withResult(dir, path, send) {
+  const file = openReal(dir, path)
+  try {
+    const { size } = file.stat
+    if (size > MAX_FILE) throw new Error(`${path} is too large.`)
+    return await send({ size, chunks: () => chunksOf(file) })
+  } finally {
+    await file.close()
+  }
 }
 
 export const readDraft = (dir, report) => report ? readResult(dir, REPORT_FILE) : readResult(dir, DECK_CHECK_FILE, DECK_CHECK_FILE.slice(1))

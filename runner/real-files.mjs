@@ -1,8 +1,8 @@
-import { chmodSync, closeSync, constants, createReadStream, createWriteStream, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs'
-import { readdir, rm, rmdir, unlink } from 'node:fs/promises'
+import { chmodSync, closeSync, constants, fchmodSync, fstatSync, lstatSync, mkdirSync, openSync, read, readSync, renameSync, rmSync, statSync, unlinkSync } from 'node:fs'
+import { open, readdir, rm, rmdir, unlink } from 'node:fs/promises'
 import { randomBytes } from 'node:crypto'
 import { basename, dirname, join } from 'node:path'
-import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
 
 const { O_RDONLY, O_NOFOLLOW = 0, O_DIRECTORY = 0, O_NONBLOCK = 0 } = constants
 const O_PATH = 0x200000
@@ -12,6 +12,8 @@ const WINDOWS = process.platform === 'win32'
 const NOT_REAL = new Set(['ELOOP', 'EMLINK', 'ENOTDIR', 'ENXIO', 'ENODEV', 'EOPNOTSUPP', 'ENOTSUP'])
 const MOST_TRIES = 3
 const AT_ONCE = 16
+const PIECE = 256 * 1024
+const readPiece = promisify(read)
 
 export class NotReal extends Error {
   constructor(path) {
@@ -41,25 +43,61 @@ function orNotReal(path, work) {
   }
 }
 
+function untilClosed(found, shut = () => {}) {
+  const going = new Set()
+  let closed = false
+  const now = () => {
+    if (closed) throw new Error('This file or folder is already closed.')
+    return found
+  }
+  return {
+    get at() { return now().at },
+    get fd() { return now().fd },
+    use(work) {
+      const doing = work(now())
+      going.add(doing)
+      return doing.finally(() => going.delete(doing))
+    },
+    close() {
+      if (closed) return
+      closed = true
+      if (!going.size) return shut()
+      return Promise.allSettled(going).then(shut)
+    },
+  }
+}
+
+function folderAt(fd, path, facts) {
+  const { at, held } = fd === null ? { at: path, held: false } : heldAt(fd, path)
+  return Object.assign(untilClosed({ at, fd }, () => { if (fd !== null) closeSync(fd) }), { held, ...facts })
+}
+
 function openFolder(dir) {
-  if (WINDOWS) return { dir, at: dir, held: false, name: '', id: idOf(statSync(dir, exact)), same: () => idOf(statSync(dir, exact)), close() {} }
+  const same = () => idOf(statSync(dir, exact))
+  if (WINDOWS) return folderAt(null, dir, { dir, name: '', id: same(), same })
   const fd = openSync(dir, O_RDONLY | O_DIRECTORY)
-  return { dir, ...heldAt(fd, dir), name: '', id: idOf(fstatSync(fd, exact)), same: () => idOf(statSync(dir, exact)), close: () => closeSync(fd) }
+  return folderAt(fd, dir, { dir, name: '', id: idOf(fstatSync(fd, exact)), same })
 }
 
 function openInside(parent, part) {
   const name = join(parent.name, part)
   const path = join(parent.at, part)
-  const same = () => { const found = lookAt(path); return found?.isDirectory() ? idOf(found) : null }
-  const inside = { name, parent, same }
+  const same = () => { const found = lookAt(join(parent.at, part)); return found?.isDirectory() ? idOf(found) : null }
   if (WINDOWS) {
     const found = lookAt(path)
     if (!found) throw Object.assign(new Error(`There is no ${name}.`), { code: 'ENOENT' })
     if (!found.isDirectory()) throw new NotReal(name)
-    return { ...inside, at: path, held: false, id: idOf(found), close: () => parent.close() }
+    return folderAt(null, path, { name, parent, same, id: idOf(found) })
   }
   const fd = orNotReal(name, () => openSync(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW))
-  return { ...inside, fd, ...heldAt(fd, path), id: idOf(fstatSync(fd, exact)), close() { closeSync(fd); parent.close() } }
+  return folderAt(fd, path, { name, parent, same, id: idOf(fstatSync(fd, exact)) })
+}
+
+async function closeAll(folder) {
+  for (let at = folder; at; at = at.parent) {
+    const left = at.close()
+    if (left) await left
+  }
 }
 
 function sure(folder) {
@@ -84,7 +122,7 @@ function folderOf(dir, parts, step = openInside) {
     sure(folder)
     return folder
   } catch (error) {
-    folder.close()
+    void closeAll(folder)
     throw error
   }
 }
@@ -110,64 +148,75 @@ export function openReal(dir, path) {
       const there = lookAt(full)
       if (!there?.isFile() || idOf(there) !== idOf(found)) throw new NotReal(path)
     }
-    return { fd, stat: fstatSync(fd), close: () => closeSync(fd) }
+    const stat = fstatSync(fd)
+    return Object.assign(untilClosed({ fd }, () => closeSync(fd)), { stat })
   } catch (error) {
     if (fd !== null) closeSync(fd)
     throw error
   } finally {
-    folder.close()
+    void closeAll(folder)
   }
 }
 
 export function readReal(dir, path, most = Infinity) {
-  const { fd, stat, close } = openReal(dir, path)
+  const file = openReal(dir, path)
   try {
-    if (stat.size > most) throw new Error(`${path} is too large.`)
-    const bytes = Buffer.alloc(stat.size)
+    const { size } = file.stat
+    if (size > most) throw new Error(`${path} is too large.`)
+    const bytes = Buffer.alloc(size)
     let got = 0
-    for (let read = 1; read && got < bytes.length; got += read) read = readSync(fd, bytes, got, bytes.length - got, got)
+    for (let more = 1; more && got < size; got += more) more = readSync(file.fd, bytes, got, size - got, got)
     return bytes.subarray(0, got)
   } finally {
-    close()
+    file.close()
   }
 }
 
-export async function* chunksOf({ fd, stat }) {
-  if (stat.size) yield* createReadStream('', { fd, autoClose: false, start: 0, end: stat.size - 1 })
+export async function* chunksOf(file) {
+  const { size } = file.stat
+  for (let at = 0; at < size;) {
+    const { bytesRead, buffer } = await file.use(({ fd }) => readPiece(fd, Buffer.allocUnsafeSlow(Math.min(PIECE, size - at)), 0, Math.min(PIECE, size - at), at))
+    if (!bytesRead) return
+    at += bytesRead
+    yield buffer.subarray(0, bytesRead)
+  }
 }
 
 export async function writeReal(dir, path, chunks, check) {
   const [folders, name] = split(path)
   const folder = folderOf(dir, folders, madeInside)
-  const part = join(folder.at, `.legan-${randomBytes(6).toString('hex')}`)
+  const part = `.legan-${randomBytes(6).toString('hex')}`
   try {
-    await pipeline(chunks, createWriteStream(part, { flags: 'wx' }))
-    check()
-    sure(folder)
-    renameSync(part, join(folder.at, name))
-  } catch (error) {
-    rmSync(part, { force: true })
-    throw error
+    const file = await folder.use(({ at }) => open(join(at, part), 'wx'))
+    try {
+      try { await file.writeFile(chunks()) } finally { await file.close() }
+      check()
+      sure(folder)
+      renameSync(join(folder.at, part), join(folder.at, name))
+    } catch (error) {
+      rmSync(join(folder.at, part), { force: true })
+      throw error
+    }
   } finally {
-    folder.close()
+    await closeAll(folder)
   }
 }
 
 export async function listReal(dir, visit) {
   async function walk(folder, depth) {
-    const entries = await readdir(folder.at, { withFileTypes: true }).catch(() => [])
+    const entries = await folder.use(({ at }) => readdir(at, { withFileTypes: true })).catch(() => [])
     try { sure(folder) } catch { return }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const name = join(folder.name, entry.name)
       if (!visit(entry, name, depth) || !entry.isDirectory()) continue
       let inside = null
-      try { inside = openInside({ ...folder, close() {} }, entry.name) } catch { continue }
-      try { await walk(inside, depth + 1) } finally { inside.close() }
+      try { inside = openInside(folder, entry.name) } catch { continue }
+      try { await walk(inside, depth + 1) } finally { await inside.close() }
     }
   }
   let top
   try { top = openFolder(dir) } catch { return }
-  try { await walk(top, 0) } finally { top.close() }
+  try { await walk(top, 0) } finally { await top.close() }
 }
 
 function letIn(path) {
@@ -183,33 +232,31 @@ function letIn(path) {
 const unlessGone = error => { if (error.code !== 'ENOENT') throw error }
 
 async function empty(parent, part) {
-  const path = join(parent.at, part)
-  const shared = { ...parent, close() {} }
   let folder
   try {
-    folder = openInside(shared, part)
+    folder = openInside(parent, part)
   } catch (error) {
     if (error.code === 'ENOENT') return
-    if (error.code === 'NOT_REAL') return unlink(path).catch(unlessGone)
+    if (error.code === 'NOT_REAL') return parent.use(({ at }) => unlink(join(at, part))).catch(unlessGone)
     if (error.code !== 'EACCES') throw error
-    letIn(path)
-    folder = openInside(shared, part)
+    letIn(join(parent.at, part))
+    folder = openInside(parent, part)
   }
   try {
     sure(folder)
     if ((fstatSync(folder.fd).mode & 0o700) !== 0o700) fchmodSync(folder.fd, 0o700)
     const files = []
-    for (const entry of await readdir(folder.at, { withFileTypes: true })) {
+    for (const entry of await folder.use(({ at }) => readdir(at, { withFileTypes: true }))) {
       if (entry.isDirectory()) await empty(folder, entry.name)
       else files.push(entry.name)
     }
     await Promise.all(Array.from({ length: Math.min(AT_ONCE, files.length) }, async () => {
-      for (let name = files.pop(); name !== undefined; name = files.pop()) await unlink(join(folder.at, name)).catch(unlessGone)
+      for (let name = files.pop(); name !== undefined; name = files.pop()) await folder.use(({ at }) => unlink(join(at, name))).catch(unlessGone)
     }))
   } finally {
-    folder.close()
+    await folder.close()
   }
-  await rmdir(path).catch(unlessGone)
+  await parent.use(({ at }) => rmdir(join(at, part))).catch(unlessGone)
 }
 
 export async function removeReal(path) {
@@ -223,6 +270,6 @@ export async function removeReal(path) {
       if (!['ENOTEMPTY', 'EEXIST', 'ENOTDIR', 'EISDIR', 'EPERM'].includes(error.code) || tries === MOST_TRIES) throw error
     }
   } finally {
-    parent.close()
+    await parent.close()
   }
 }
