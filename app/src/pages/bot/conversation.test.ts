@@ -258,3 +258,23 @@ test('Latest reaches the newest message while a later page is loading', async ()
   assert.equal(store.get().found, null)
   close()
 })
+
+test('the newest successful computer check sets when Legan can answer', async () => {
+  const source = scripted()
+  const ready = await source.state()
+  const offline = { ...ready, until: 'your computer is on' }
+  const { store } = opened({ ...source, state: () => source.state() })
+  const close = store.start()
+  await settle()
+  for (const fails of [true, false]) {
+    const older = Promise.withResolvers<typeof ready>()
+    source.state = () => older.promise
+    const checking = store.readState()
+    source.state = () => fails ? Promise.reject(new TypeError('offline')) : Promise.resolve(ready)
+    await store.readState()
+    older.resolve(offline)
+    await checking
+    assert.equal(store.get().state?.until, fails ? offline.until : null)
+  }
+  close()
+})

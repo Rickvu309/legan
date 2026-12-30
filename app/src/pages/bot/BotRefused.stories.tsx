@@ -126,3 +126,35 @@ export const LatestWhileLoading: Story = {
     await expect(await within(pane).findByText('The booking is confirmed.')).toBeVisible()
   },
 }
+
+let finishCheck = () => {}
+let checking = false
+
+function checkingComputer(): Partial<Source> {
+  const source = scripted()
+  checking = false
+  let checks = 0
+  return { state: async () => {
+    const check = checking ? ++checks : 0
+    if (check === 1) await new Promise<void>(resolve => { finishCheck = resolve })
+    return { ...await source.state(), until: check === 2 ? 'your computer is on' : null }
+  } }
+}
+
+export const ComputerStatus: Story = {
+  render: () => <Shown given={checkingComputer()} />,
+  name: 'When the computer goes offline',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement)
+    checking = true
+    const check = () => update(s => ({ computers: [...(s.computers ?? [])] }))
+    check()
+    check()
+    const canvas = within(canvasElement)
+    const message = 'I’ll answer when your computer is on.'
+    await canvas.findByText(message)
+    finishCheck()
+    await userEvent.click(canvas.getByRole('textbox', { name: 'Message Legan' }))
+    await expect(canvas.getByText(message)).toBeVisible()
+  },
+}
