@@ -103,6 +103,8 @@ test('a hub is being set up until it has an account and somebody to use it', () 
   assert.equal(isSettingUp(table([CLAUDE], alone), true), false)
   assert.equal(isSettingUp(table([CLAUDE]), false), false)
   assert.equal(isSettingUp(tableOf({ hub: alone, hubs: [alone], computers: [COMPUTERS[0]!], held: [CLAUDE], now: NOW }), false), false)
+  const out = { ...alone, leftOut: ['laptop', 'studio', 'mini'] }
+  assert.equal(isSettingUp(tableOf({ hub: out, hubs: [out], computers: COMPUTERS, held: [CLAUDE], now: NOW }), false), false)
   assert.equal(isUsed(hub(), work([])), false)
   assert.equal(isUsed(hub({ callers: [joined('laptop', ago(9))] }), work([])), true)
   assert.equal(isUsed(alone, work([run('key', HUB)])), true)

@@ -3,7 +3,8 @@ import type { Computer, HubPlan } from '../../../../../shared/index.ts'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
 import { hubCalls } from '../hubCalls.ts'
-import { useMyComputers } from '../mine.ts'
+import { useMyComputers, useMyHubs } from '../mine.ts'
+import { hubPath } from '../moved.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
 import { failureText } from './needs.ts'
 import { useTailscale, useTailscaleBook } from '../tailscaleAsking.ts'
@@ -12,6 +13,7 @@ import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import type { TableDoes } from './HubTable.tsx'
 import { px } from './HubThings.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
+import type { Next } from './nextStep.ts'
 import { useAsking, type Asking } from './planAsking.ts'
 import { firstStepOf, othersLine, reasonOf } from './planFacts.ts'
 import { shapeOf, shortName, stepsOf, type Choice, type HubTable, type Step } from './tableFacts.ts'
@@ -28,28 +30,28 @@ export function Intro({ title, follows, wide, width, children }: { title: string
   )
 }
 
-function StepRow({ step: { ok, name, says, act }, does, bringIn }: { step: Step; does: TableDoes; bringIn: (machine: string) => void }) {
+function StepRow({ step: { ok, name, says, act }, main, does, bringIn }: { step: Step; main: boolean; does: TableDoes; bringIn: (machine: string) => void }) {
   const keeps = useKeepsFocus<HTMLLIElement>()
   return (
     <li data-ok={ok || undefined} {...keeps}>
       <Icon name={ok ? 'checkCircle' : 'statusTodo'} size={16} />
       <span><b>{name}<span className="sr-only">{ok ? ', done' : ', not done'}</span></b><span>{says}</span></span>
-      {act?.does === 'add_account' && <Button size="sm" onClick={does.add}>{act.label}</Button>}
+      {act?.does === 'add_account' && <Button size="sm" kind={main ? 'primary' : 'secondary'} onClick={does.add}>{act.label}</Button>}
       {act?.does === 'add_computer' && <Button size="sm" onClick={() => actions.addComputer?.()}>{act.label}</Button>}
-      {act?.does === 'see' && <Button size="sm" aria-label={`${act.label}: ${name}`} onClick={() => does.see(act.machine!)}>{act.label}</Button>}
-      {act?.does === 'use' && <Button size="sm" kind="primary" disabledReason={does.blocked} onClick={() => bringIn(act.machine!)}>{act.label}</Button>}
+      {act?.does === 'see' && <Button size="sm" kind={main ? 'primary' : 'secondary'} aria-label={`${act.label}: ${name}`} onClick={() => does.see(act.machine!)}>{act.label}</Button>}
+      {act?.does === 'use' && <Button size="sm" disabledReason={does.blocked} onClick={() => bringIn(act.machine!)}>{act.label}</Button>}
     </li>
   )
 }
 
-export function SetupParts({ table, does, bringIn }: { table: HubTable; does: TableDoes; bringIn: (machine: string) => void }) {
+export function SetupParts({ table, main, does, bringIn }: { table: HubTable; main: Next | null; does: TableDoes; bringIn: (machine: string) => void }) {
   const steps = stepsOf(table)
   const name = shortName(table.name)
   return (
     <div className="hubt-parts" data-setup>
       <section aria-labelledby="hubt-steps">
         <header><h2 id="hubt-steps">Finish setting up</h2><span>{steps.filter(({ ok }) => ok).length} of {steps.length} done</span></header>
-        <ul className="hubt-checks">{steps.map(step => <StepRow key={step.name} step={step} does={does} bringIn={bringIn} />)}</ul>
+        <ul className="hubt-checks">{steps.map(step => <StepRow key={step.name} step={step} main={!!main && step.act?.does === main.does && (step.act.machine ?? null) === main.machine} does={does} bringIn={bringIn} />)}</ul>
       </section>
       <section aria-labelledby="hubt-know">
         <header><h2 id="hubt-know">Good to know</h2><Button size="sm" kind="ghost" onClick={() => does.open({ is: 'hub', id: null })}>Details</Button></header>
@@ -63,19 +65,21 @@ export function SetupParts({ table, does, bringIn }: { table: HubTable; does: Ta
   )
 }
 
-export function Choosing({ choices, room, first }: { choices: readonly Choice[]; room: Room; first?: string | undefined }) {
+export function Choosing({ choices, room, first, onMade }: { choices: readonly Choice[]; room: Room; first?: string | undefined; onMade: () => void }) {
+  const computers = useMyComputers()
+  const has = useMyHubs()[0]
   if (!choices.length) return (
     <EmptyState title="Add a computer first" text="A hub is one of your own computers. Connect the one that stays on, then choose it here." action={<Button kind="primary" onClick={() => actions.addComputer?.()}>Add computer</Button>} />
   )
   return (
     <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>
-      <Intro title={LEAD.title} wide><p>{LEAD.text}</p></Intro>
-      <HubChoose choices={choices} room={room} first={first} />
+      <Intro title={LEAD.title} wide><p>{LEAD.text}</p>{has && <div className="hubt-news" role="status"><p>You have a hub on {shortName(computers.find(({ id }) => id === has.machine)?.name ?? 'another computer')}.</p><Button to={hubPath(has.machine)}>Open it</Button></div>}</Intro>
+      <HubChoose choices={choices} room={room} first={first} onMade={onMade} />
     </div>
   )
 }
 
-function useWay(computer: Computer, plan: HubPlan, { busy, failed, ask }: Asking): SignInWay | null {
+function useWay(computer: Computer, plan: HubPlan, { busy, ask }: Asking): SignInWay | null {
   const { id, name, status } = computer
   const book = useTailscaleBook(undefined, useMemo(() => [computer], [computer]))
   const on = useTailscale(book, { computer, machine: id, name })
@@ -87,10 +91,10 @@ function useWay(computer: Computer, plan: HubPlan, { busy, failed, ask }: Asking
   if (view && ((byTailscale || asked.problem) && blocksJoining(state, name) || byTailscale && state?.tailscale === 'unreadable')) return { by: 'link', on, computer }
   const step = byTailscale && state?.tailscale === 'running' ? firstStepOf({ ...plan.hub, state: 'turning_on', reason: null }, short, status === 'online')
     : { ...asked, says: asked.problem ? failureText(asked.says, reasonOf(plan.hub), state, short)! : asked.says }
-  return { by: 'step', step, computer, busy, failed, press: () => { void ask(() => hubCalls.planAgain(plan.id, id), 'Legan couldn’t ask for this. Try again.') } }
+  return { by: 'step', step, computer, busy, press: () => { void ask(() => hubCalls.planAgain(plan.id, id), 'Legan couldn’t ask for this. Try again.') } }
 }
 
-export function SigningIn({ computer, plan, room }: { computer: Computer; plan: HubPlan; room: Room }) {
+export function SigningIn({ computer, plan, room, onBack }: { computer: Computer; plan: HubPlan; room: Room; onBack: (back: () => Promise<boolean>) => void }) {
   const { id, name, os } = computer
   const asking = useAsking()
   const computers = useMyComputers()
@@ -100,7 +104,7 @@ export function SigningIn({ computer, plan, room }: { computer: Computer; plan: 
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
       <Intro title={title} wide><p>{text}</p></Intro>
-      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} others={othersLine(plan, computers)} onBack={() => { void asking.ask(() => hubCalls.endPlan(plan.id), 'Legan couldn’t go back. Try again.') }} />
+      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} failed={asking.failed} others={othersLine(plan, computers)} onBack={() => onBack(() => asking.ask(() => hubCalls.endPlan(plan.id), 'Legan couldn’t go back. Try again.'))} />
     </div>
   )
 }

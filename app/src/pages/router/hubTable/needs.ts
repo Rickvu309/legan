@@ -28,16 +28,17 @@ export const failureText = (problem: string | null, reason: HubReason | null | u
 
 const STOPPED = 'You asked to turn this hub off, so the setup doesn’t go on by itself.'
 
-export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null; goOn?: boolean }
+export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null; goOn?: boolean; main: boolean }
 
 export type TopAsk = { state: HubView['state']; turning: HubAction | null; need: Need | null; problem: string | null; failed: Power['failed']; text: string | null; goesOn?: boolean; stopped?: boolean }
 
 export function topOf({ state, turning, need, problem, failed, text, goesOn = false, stopped = false }: TopAsk): Top | null {
   const off = state === 'off'
-  if (need && !turning && state !== 'offline') return { text: needText(need), alert: true, does: 'see' }
-  if (stopped && !turning && state !== 'offline') return { text: [problem, STOPPED].filter(Boolean).join(' '), alert: !!problem, does: failed ? 'again' : null, goOn: true }
-  if (problem && !turning && state !== 'offline') return { text: problem, alert: true, does: goesOn ? null : failed ? 'again' : off ? 'turn_on' : null }
-  return text ? { text, alert: false, does: off ? 'turn_on' : null } : null
+  if (need && !turning && state !== 'offline') return { text: needText(need), alert: true, does: 'see', main: true }
+  if (stopped && !turning && state !== 'offline') return { text: [problem, STOPPED].filter(Boolean).join(' '), alert: !!problem, does: failed ? 'again' : null, goOn: true, main: true }
+  const turnsOn = off && !goesOn ? 'turn_on' : null
+  if (problem && !turning && state !== 'offline') return { text: problem, alert: true, does: goesOn ? null : failed ? 'again' : turnsOn, main: off && !goesOn }
+  return text ? { text, alert: false, does: turnsOn, main: turnsOn !== null } : null
 }
 
 export function leadOf(state: Asked, name: string): { title: string; text: string } {

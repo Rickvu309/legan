@@ -19,16 +19,16 @@ import { signInLayout, type Room, type Shape } from './tableLayout.ts'
 
 export type SignInWay =
   | { by: 'link'; on: OnTailscale; computer: Computer }
-  | { by: 'step'; step: FirstStep; computer: Computer; press: () => void; busy: boolean; failed: string | null }
+  | { by: 'step'; step: FirstStep; computer: Computer; press: () => void; busy: boolean }
 
 export const signInLead = (name: string, way: SignInWay): { title: string; text: string } => {
   if (way.by === 'link') return leadOf(way.on.state, shortName(name))
   return { title: `Turn on the hub on ${shortName(name)}`, text: 'Your computers meet on your own Tailscale network. It belongs to you, not to Legan.' }
 }
 
-type PartProps = { on: OnTailscale; computer: Pick<Computer, 'id' | 'name' | 'os'>; children?: ReactNode }
+type PartProps = { on: OnTailscale; computer: Pick<Computer, 'id' | 'name' | 'os'>; quiet?: boolean; children?: ReactNode }
 
-export function SignInPart({ on: { state, view, trouble, press, read }, computer: { id, name, os }, children }: PartProps) {
+export function SignInPart({ on: { state, view, trouble, press, read }, computer: { id, name, os }, quiet = false, children }: PartProps) {
   const act = view?.act
   const label = view?.label
   const opens = act?.does === 'open'
@@ -64,7 +64,7 @@ export function SignInPart({ on: { state, view, trouble, press, read }, computer
       {command && <CodeBlock filename="Terminal" code={command} showCopy />}
       {view.command && <span>{view.command.after} <code>{view.command.back}</code></span>}
       {(act || view.mark || children) && <div className="hubt-acts">
-        {act && <Button kind={install ? 'secondary' : 'primary'} icon={leaves ? 'openOut' : undefined} disabledReason={wait} aria-label={install ? undefined : again ? `Try again: ${act.label}` : act.label} onClick={act.confirm ? confirming.ask : does[act.does]}>{install ? 'Download page' : again ? 'Try again' : act.words}</Button>}
+        {act && <Button kind={install || quiet ? 'secondary' : 'primary'} icon={leaves ? 'openOut' : undefined} disabledReason={wait} aria-label={install ? undefined : again ? `Try again: ${act.label}` : act.label} onClick={act.confirm ? confirming.ask : does[act.does]}>{install ? 'Download page' : again ? 'Try again' : act.words}</Button>}
         {view.mark && <Dot tone={view.mark.tone}>{view.mark.label}</Dot>}
         {children}
       </div>}
@@ -73,7 +73,7 @@ export function SignInPart({ on: { state, view, trouble, press, read }, computer
   )
 }
 
-function StepPart({ way: { step: { by, title, says, act, problem }, computer, press, busy, failed }, children }: { way: Extract<SignInWay, { by: 'step' }>; children: ReactNode }) {
+function StepPart({ way: { step: { by, title, says, act, problem }, computer, press, busy }, children }: { way: Extract<SignInWay, { by: 'step' }>; children: ReactNode }) {
   const command = by === 'command'
   return (
     <>
@@ -82,7 +82,6 @@ function StepPart({ way: { step: { by, title, says, act, problem }, computer, pr
       {command && <span>{howItUpdates('hub_buttons', computer)}</span>}
       {command && <CodeBlock filename="Terminal" code={leganCommand('hub on')} showCopy />}
       {command && <StillWaiting name={shortName(computer.name)} computer={computer} />}
-      {failed && <span className="hubt-failed" role="alert">{failed}</span>}
       <div className="hubt-acts">
         {act && (by === 'open_computer' ? <Button kind="primary" to={computerPath(computer.id)}>{act}</Button> : <Button kind="primary" disabledReason={busy ? 'One moment…' : undefined} onClick={press}>{act}</Button>)}
         {children}
@@ -91,16 +90,17 @@ function StepPart({ way: { step: { by, title, says, act, problem }, computer, pr
   )
 }
 
-function FirstRow({ way, children }: { way: SignInWay; children: ReactNode }) {
+function FirstRow({ way, failed, children }: { way: SignInWay; failed: string | null; children: ReactNode }) {
   const keeps = useKeepsFocus<HTMLLIElement>('b[tabindex]')
   return (
     <li data-now data-part={`tailscale:${way.computer.id}`} {...keeps}>
       {way.by === 'link' ? <SignInPart on={way.on} computer={way.computer}>{children}</SignInPart> : <StepPart way={way}>{children}</StepPart>}
+      {failed && <span className="hubt-failed" role="alert">{failed}</span>}
     </li>
   )
 }
 
-export function HubSignIn({ name, shape, room, way, others, onBack }: { name: string; shape: Shape; room: Room; way: SignInWay; others: string; onBack: () => void }) {
+export function HubSignIn({ name, shape, room, way, failed, others, onBack }: { name: string; shape: Shape; room: Room; way: SignInWay; failed: string | null; others: string; onBack: () => void }) {
   const { small, height, hub, drop, slab, caption } = signInLayout(room, shape)
   const short = shortName(name)
   return (
@@ -114,7 +114,7 @@ export function HubSignIn({ name, shape, room, way, others, onBack }: { name: st
         </div>
       </div>
       <ol className="hubt-steps">
-        <FirstRow way={way}><Button kind="ghost" onClick={onBack}>Choose another computer</Button></FirstRow>
+        <FirstRow way={way} failed={failed}><Button kind="ghost" onClick={onBack}>Choose another computer</Button></FirstRow>
         <li><b>Your other computers</b><span>{others}</span></li>
         <li><b>Add your AI accounts</b><span>You enter keys on {short}, never in Legan. Whoever controls {short} can read every prompt sent through it.</span></li>
       </ol>
