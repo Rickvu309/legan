@@ -61,3 +61,21 @@ test('a request for the Owner’s name keeps the addresses and the server’s wo
   assert.equal(reply.remaining, 'a, b')
   assert.deepEqual(reply.results, [])
 })
+
+test('cancelling a batch lets the current invitation finish and leaves the rest unsent', async () => {
+  const controller = new AbortController()
+  const first = Promise.withResolvers<void>()
+  const calls: string[] = []
+  const sending = sendInvitations(['a', 'b', 'c'], 'Member', async address => {
+    calls.push(address)
+    await first.promise
+    return { status: 'sent' }
+  }, 'Studio Lead', controller.signal)
+  assert.deepEqual(calls, ['a'])
+  controller.abort()
+  first.resolve()
+  const reply = await sending
+  assert.deepEqual(calls, ['a'])
+  assert.equal(reply.remaining, 'b, c')
+  assert.deepEqual(reply.results.map(result => result.address), ['a'])
+})
