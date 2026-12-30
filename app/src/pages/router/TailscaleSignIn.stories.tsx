@@ -106,6 +106,7 @@ export const Stopped: Story = {
     await row(canvasElement, 'Starting Tailscale on Laptop')
     await expect(seen.asked).toEqual(['laptop'])
     seen.now = { ...FINE, signIn: signIn('joined') }
+    window.dispatchEvent(new Event('focus'))
     const done = await row(canvasElement, 'Laptop is connected to Tailscale')
     await expect(done.queryByRole('button')).toBeNull()
   },
@@ -124,6 +125,7 @@ export const Approve: Story = {
     await row(canvasElement, 'Getting the link for Laptop')
     await expect(start.getByRole('button', { name: 'Approve Laptop' })).toHaveAttribute('aria-disabled', 'true')
     seen.now = found('signed_out', { signIn: signIn('link') })
+    window.dispatchEvent(new Event('focus'))
     await row(canvasElement, 'Approve Laptop on Tailscale’s page')
     const open = await button(canvasElement, 'Open Tailscale to approve Laptop')
     await waitFor(() => expect(open).not.toHaveAttribute('aria-disabled'))
@@ -132,6 +134,7 @@ export const Approve: Story = {
     await userEvent.click(open)
     await expect(seen.opened).toEqual([MADE_UP])
     seen.now = { ...FINE, signIn: signIn('joined') }
+    window.dispatchEvent(new Event('focus'))
     await row(canvasElement, 'Laptop is connected to Tailscale')
     await expect(await (await laptop(canvasElement)).findByRole('button', { name: JOIN })).toBeEnabled()
   },

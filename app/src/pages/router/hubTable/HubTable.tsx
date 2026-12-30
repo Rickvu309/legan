@@ -20,7 +20,7 @@ type Lights = { picked: Pane | null; open: (pane: Pane) => void; shine: (pane: P
 type Shown = { computers: OnTable[]; moreComputers: number; accounts: AccountTile[]; moreAccounts: number; joined: number }
 
 export function shownOn(table: Table): Shown {
-  const computers = cutToFit(table.computers)
+  const computers = cutToFit(table.computers, nextOf(table.computers)?.id)
   const accounts = cutToFit(table.accounts)
   const joined = computers.shown.filter(({ state }) => state === 'joined' || state === 'cut').length
   const allJoined = computers.rest.length > 0 && computers.rest.every(({ state }) => state === 'joined' || state === 'cut')
@@ -96,9 +96,9 @@ function Pulse({ d, out, late }: { d: string; out: boolean; late: number }) {
   return <g className="hubt-pulse" data-out={out || undefined} style={{ animationDelay: `${-late * 0.9}s` }}><path pathLength={100} d={d} /><path pathLength={100} d={d} /></g>
 }
 
-type TableProps = { table: Table; room: Room; news: boolean; on: boolean; does: TableDoes; flows: readonly Flow[]; lit: Flow | null; onLit: (flow: Flow | null) => void; picked: Pane | null }
+type TableProps = { table: Table; room: Room; news: boolean; on: boolean; main: string | null; does: TableDoes; flows: readonly Flow[]; lit: Flow | null; onLit: (flow: Flow | null) => void; picked: Pane | null }
 
-export function HubTable({ table, room, news, on, does, flows, lit: hovered, onLit, picked }: TableProps) {
+export function HubTable({ table, room, news, on, main, does, flows, lit: hovered, onLit, picked }: TableProps) {
   const time = useTime()
   const shown = useShown()
   const { shown: { computers, moreComputers, accounts, moreAccounts, joined }, layout } = placesFor(table, room, news)
@@ -121,7 +121,6 @@ export function HubTable({ table, room, news, on, does, flows, lit: hovered, onL
     ...accounts.map((account, i) => ({ id: `account ${account.id}`, d: accountLine(layout, i), live: on && account.usable && !account.rests, out: true, flow: moving.findIndex(flow => flow.account === account.id) })),
   ]
   const holder = tight ? 'the hub' : holderOf(table.name)
-  const next = on ? nextOf(table.computers)?.id : undefined
   return (
     <div className="hubt-stage" role="group" aria-label={`The hub on ${table.name} and what uses it`} tabIndex={-1} data-off={!on || undefined} style={{ height: px(height) }}>
       <Slab place={slab} width={width} height={height} />
@@ -138,7 +137,7 @@ export function HubTable({ table, room, news, on, does, flows, lit: hovered, onL
             <li key={computer.id} className="hubt-thing" style={at(spot)} data-dim={computer.state === 'unable' || lights.dims({ is: 'computer', id: computer.id }) || undefined}>
               <Sprite shape={computer.shape} k={spot.k} on={computer.lit && computer.state !== 'unable'} />
               <Opens name={`Open ${computer.name}`} pane={{ is: 'computer', id: computer.id }} lights={lights} size={around(label + 8, reachOf(computer.shape, spot.k) + drop + underHeight(computer) + 10, reachOf(computer.shape, spot.k) + 4)} />
-              <ComputerUnder computer={computer} next={computer.id === next} does={does} layout={layout} />
+              <ComputerUnder computer={computer} next={computer.id === main} does={does} layout={layout} />
             </li>
           )
         })}

@@ -9,7 +9,7 @@ import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { LEAD } from './HubChoose.tsx'
 import { HubTable } from './HubTable.tsx'
-import { entry, planMoves, planOf, planServer } from './planStory.ts'
+import { entry, ownPlan, planMoves, planOf, planServer } from './planStory.ts'
 import { useRoom } from './room.ts'
 import { tableOf } from './tableFacts.ts'
 import { tableLayout } from './tableLayout.ts'
@@ -58,7 +58,7 @@ type Shows = { path?: string; plan?: HubPlan | null; hubs?: Hub[]; calls?: Parti
 const CHOOSE = '/router/hub'
 const ON_DESKTOP = '/router/hub/desktop'
 const shows = (computers: Computer[], { path = CHOOSE, plan = null, hubs = [], calls = {} }: Shows = {}) =>
-  page(path, { setup: () => update({ computers, hubs, hubPlans: plan ? [plan] : [], hubUses: [], agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...NOTHING, ...calls }) })
+  page(path, { setup: () => update({ computers, hubs, hubPlans: plan ? [ownPlan(plan)] : [], hubUses: [], agentAccounts: [], agentRuns: [] }), now: atClock(STORY_NOW), beforeEach: calling({ ...NOTHING, ...calls }) })
 const TURNING = { path: ON_DESKTOP, plan: planOf([entry('laptop', 'joining'), entry('studio', 'joining'), entry('mini', 'joining')]) }
 const table = (computers: Computer[], hub: Hub, calls: Partial<Calls> = {}) => shows(computers, { path: ON_DESKTOP, hubs: [hub], calls })
 
@@ -294,7 +294,7 @@ function WithAmounts() {
   const small = !!room && tableLayout({ room, hub: 'tower', joined: 2, waiting: 1, tiles: 6, news: false, reasons: false }).small
   return (
     <main ref={ref} className="hubt" style={{ height: '100dvh' }}>
-      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on does={{ act: () => {}, blocked: undefined, more: () => {}, open: () => {}, see: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} picked={null} /></div>}
+      {room && <div className="hubt-top" data-small={small || undefined}><HubTable table={shown} room={room} news={false} on main={null} does={{ act: () => {}, blocked: undefined, more: () => {}, open: () => {}, see: () => {}, add: () => {} }} flows={[]} lit={null} onLit={() => {}} picked={null} /></div>}
     </main>
   )
 }

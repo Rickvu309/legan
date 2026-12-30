@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubPlan, HubPlanBlocked, HubPlanComputer, HubPlanHubState, HubPlanLeftOut } from '../../../../../shared/index.ts'
-import { canLeave, firstStepOf, hubText, joinersLine, joinersOf, namedIn, othersLine, reasonOf, standingIn } from './planFacts.ts'
-import { nextOf, readyLine, stepsOf, tableOf } from './tableFacts.ts'
+import { canLeave, firstStepOf, hubText, joinersLine, joinersOf, listFrom, othersLine, reasonOf, standingIn, wayIn } from './planFacts.ts'
+import { nextOf, readyLine, stepsOf, tableOf, type Failed } from './tableFacts.ts'
 
 const NOW = new Date('2026-12-30T10:00:00.000Z')
 const computer = (id: string, status: 'online' | 'offline' = 'online', os = 'macOS 16.2') => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1), os, status, lastSeenAt: NOW.toISOString() })
@@ -22,15 +22,20 @@ const BLOCKED: HubPlanBlocked[] = ['tailscale_stopped', 'tailscale_unreadable', 
 test('before the press a person reads who will use the hub, who won’t and why, and whom they left out', () => {
   const before = plan([entry('laptop', 'needs_approval'), entry('studio', 'joining'), entry('mini', 'joining'), entry('travel', 'left_out', 'windows')])
   const joiners = (out: string[] = []) => joinersOf(before, ALL, [], new Set(out))
-  assert.equal(joinersLine(joiners()), 'Laptop, Studio and Mini will use it. Travel runs Windows, so it stays out.')
-  assert.equal(joinersLine(joiners(['mini'])), 'Laptop and Studio will use it. Travel runs Windows, so it stays out. You left out Mini.')
-  assert.equal(joinersLine(joiners(['mini', 'laptop', 'studio'])), 'No other computer will use it yet. Travel runs Windows, so it stays out. You left out Laptop, Studio and Mini.')
+  assert.equal(joinersLine(joiners()), 'Laptop, Studio and Mini will use it. Travel runs Windows, so it stays out for now.')
+  assert.equal(joinersLine(joiners(['mini'])), 'Laptop and Studio will use it. Travel runs Windows, so it stays out for now. You left out Mini.')
+  assert.equal(joinersLine(joiners(['mini', 'laptop', 'studio'])), 'No other computer will use it yet. Travel runs Windows, so it stays out for now. You left out Laptop, Studio and Mini.')
   assert.deepEqual(joiners().map(({ id, may, says }) => [id, may, says]), [['laptop', true, 'Needs your approval in Tailscale'], ['studio', true, 'Joins by itself'], ['mini', true, 'Joins when it’s back'], ['travel', false, 'Runs Windows. Legan can’t send its work through a hub yet.']])
-  assert.deepEqual(namedIn(joiners(['mini'])), ['laptop', 'studio', 'travel'])
+  assert.deepEqual(listFrom(joiners(['mini'])), { computers: ['laptop', 'studio', 'travel'], leftOut: ['mini'] })
   assert.equal(joinersLine([]), 'You have no other computer yet. One that you add later can join then.')
   const uses = joinersOf(plan([entry('laptop', 'joined')]), ALL, [], new Set(['laptop']))
-  assert.deepEqual([uses[0]!.may, uses[0]!.joins, namedIn(uses)], [false, true, ['laptop']])
+  assert.deepEqual([uses[0]!.may, uses[0]!.joins, listFrom(uses)], [false, true, { computers: ['laptop'], leftOut: [] }])
   const many = joinersOf(plan(LEFT.slice(0, 4).map((reason, i) => entry(ALL[i + 1]!.id, 'left_out', reason))), ALL, [], new Set())
+  const away = joinersOf(plan([entry('mini', 'needs_approval'), entry('laptop', 'blocked', 'two_networks')]), ALL, [], new Set())
+  assert.deepEqual([away[0]!.says, joinersLine(away)], ['Needs your approval in Tailscale, when it’s back', 'Mini will use it. Laptop can’t join yet, because it’s in another Tailscale network.'])
+  const before2 = (changed: string[]) => joinersOf(plan([entry('laptop', 'left_out', 'removed'), entry('studio', 'joining')]), ALL, [], new Set(changed))
+  assert.deepEqual([listFrom(before2([])), joinersLine(before2([]))], [{ computers: ['studio'], leftOut: ['laptop'] }, 'Studio will use it. You left out Laptop.'])
+  assert.deepEqual(listFrom(before2(['laptop'])), { computers: ['laptop', 'studio'], leftOut: [] })
   assert.equal(joinersLine(many), 'No other computer will use it yet. 4 others stay out, each for its own reason.')
 })
 
@@ -48,16 +53,16 @@ test('the table shows the plan: what needs the person first, what goes on by its
   assert.equal(nextOf(table(hub(), setup).computers)?.id, 'studio')
   assert.deepEqual([stepsOf(table(hub(), setup))[1]!.says, stepsOf(table(hub(), setup))[1]!.act], ['Studio needs your approval, Laptop needs Tailscale first', { does: 'use', machine: 'studio', label: 'Approve Studio' }])
   assert.deepEqual(tiles(hub([caller('studio')]), plan([entry('studio', 'joined'), entry('laptop', 'left_out', 'removed')])).map(one => one.slice(0, 4)), [
-    ['studio', 'joined', 'Connected', null], ['laptop', 'offers', 'Taken out', 'Add again'], ['mini', 'offers', 'Left out', 'Add'], ['travel', 'unable', 'Runs Windows', null],
+    ['studio', 'joined', 'Connected', null], ['mini', 'asks', null, 'Approve'], ['laptop', 'offers', 'Left out', 'Add'], ['travel', 'unable', 'Runs Windows', null],
   ])
 })
 
-test('a blocked computer stops no other, and one that was left out is offered only when nothing else is to do', () => {
+test('a blocked computer stops no other, and one that isn’t part of the setup is never the next step', () => {
   const setup = plan([entry('laptop', 'blocked', 'two_networks'), entry('studio', 'joining')])
   assert.deepEqual(tiles(hub(), setup).slice(0, 2), [['studio', 'joining', 'Joining…', null], ['laptop', 'refused', 'Other Tailscale network', 'Try again']])
   assert.equal(nextOf(table(hub(), setup).computers)?.id, 'laptop')
-  assert.equal(nextOf(table(hub([caller('studio')]), plan([])).computers), undefined)
-  assert.equal(nextOf(table(hub(), plan([])).computers)?.id, 'laptop')
+  const going = table(hub(), plan([entry('studio', 'joining')]))
+  assert.deepEqual([nextOf(going.computers), going.computers.filter(({ state }) => state === 'offers').map(({ id, act }) => [id, act])], [undefined, [['laptop', 'Add'], ['mini', 'Add']]])
   assert.equal(readyLine(table(hub([caller('studio')]), plan([]))), null)
 })
 
@@ -65,6 +70,9 @@ test('while the hub is off, a computer waits for it and says so', () => {
   assert.deepEqual(tiles(hub([], false), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Joins when the hub is on', null])
   assert.deepEqual(tiles(hub(), plan([entry('studio', 'joining')], 'off'))[0], ['studio', 'waits', 'Waits for the setup', null])
   assert.deepEqual(hubText(plan([], 'off'), 'Desktop'), { problem: null, goesOn: false, text: 'The hub on Desktop was turned off, so nothing goes on by itself. Your other computers join when it’s on again.' })
+  const waits = { problem: null, goesOn: true, text: 'Waiting for Desktop. It’s offline. Wake it, or start Legan on it again, and the setup goes on.' }
+  assert.deepEqual([hubText(plan([], 'needs_approval'), 'Desktop', false), hubText(plan([], 'needs_tailscale'), 'Desktop', false), hubText(plan([], 'blocked', 'tailscale_stopped'), 'Desktop', false)], [waits, waits, waits])
+  assert.equal(hubText(plan([], 'needs_approval'), 'Desktop').goesOn, false)
   assert.deepEqual(hubText(plan([], 'on'), 'Desktop'), { problem: null, goesOn: false, text: null })
   assert.match(hubText(plan([], 'blocked', 'port_taken'), 'Desktop').problem!, /^The hub is turned on, but another program on Desktop uses its port/)
   assert.deepEqual((['paused', 'blocks_incoming', 'port_taken', 'too_old'] as const).map(reason => hubText(plan([], 'blocked', reason), 'Desktop').goesOn), [true, true, false, false])
@@ -73,7 +81,7 @@ test('while the hub is off, a computer waits for it and says so', () => {
 test('the first step says one thing: what the person does, or that it goes on by itself', () => {
   const step = (state: HubPlanHubState, reason: HubPlan['hub']['reason'] = null, online = true) => firstStepOf({ machine: 'desktop', state, reason }, 'Desktop', online)
   assert.deepEqual((['needs_tailscale', 'needs_approval', 'turning_on', 'on', 'off'] as const).map(state => [step(state).by, step(state).act]), [['tailscale', null], ['tailscale', null], ['waits', null], ['waits', null], ['press', 'Turn on']])
-  assert.match(step('turning_on', null, false).says, /It’s offline\. Wake it/)
+  for (const state of ['turning_on', 'needs_tailscale', 'needs_approval'] as const) assert.match(step(state, null, false).says, /offline\. Wake it/, state)
   assert.deepEqual((['paused', 'too_old', 'blocks_incoming', 'tailscale_stopped', 'port_taken'] as const).map(reason => [step('blocked', reason).by, step('blocked', reason).act]), [
     ['open_computer', 'Open Desktop'], ['command', null], ['waits', null], ['tailscale', null], ['press', 'Try again'],
   ])
@@ -90,4 +98,24 @@ test('a computer can leave the setup until it has joined', () => {
   const setup = plan([entry('laptop', 'needs_approval'), entry('studio', 'joined'), entry('travel', 'left_out', 'windows')])
   assert.deepEqual(['laptop', 'studio', 'travel', 'mini'].map(id => canLeave(setup, id)), [true, false, false, false])
   assert.equal(canLeave(undefined, 'laptop'), false)
+  assert.equal(canLeave(plan([entry('laptop', 'left_out', 'paused')]), 'laptop'), true)
+})
+
+test('a press goes the way that fits what the setup knows about the computer', () => {
+  const setup = plan([entry('laptop', 'needs_approval'), entry('studio', 'left_out', 'removed'), entry('mini', 'left_out', 'other_hub'), entry('travel', 'blocked', 'two_networks')])
+  assert.deepEqual(['laptop', 'studio', 'mini', 'travel', 'new'].map(id => wayIn(setup, id)), ['again', 'add', 'use', 'again', 'add'])
+  assert.equal(wayIn(undefined, 'laptop'), 'use')
+})
+
+test('a computer that the person left out stays left out after an old refusal, and a press that failed is said', () => {
+  const refused = hub([{ ...caller('laptop'), state: 'refused', refusal: { by: 'hub', reason: 'other_user' } }])
+  const setup = plan([entry('laptop', 'left_out', 'removed'), entry('studio', 'joining')])
+  const laptop = (failed: Failed) => tableOf({ hub: refused, hubs: [refused], computers: ALL, held: [], plan: setup, failed, now: NOW }).computers.find(({ id }) => id === 'laptop')!
+  assert.deepEqual([laptop({}).says!.text, laptop({}).act], ['Left out', 'Add'])
+  assert.deepEqual([laptop({ laptop: { text: 'Away.', old: false } }).says!.text, laptop({ laptop: { text: 'Away.', old: false } }).why], ['Couldn’t connect', 'Away.'])
+})
+
+test('the setup of another hub says nothing about the computers of this one', () => {
+  const other = { ...plan([entry('laptop', 'left_out', 'removed'), entry('studio', 'blocked', 'two_networks')]), hub: { machine: 'mini', state: 'turning_on' as const, reason: null } }
+  assert.deepEqual(tiles(hub(), other), tiles(hub(), null))
 })

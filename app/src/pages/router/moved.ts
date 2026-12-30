@@ -1,4 +1,4 @@
-export type HubQuery = { open?: string; part?: string; show?: string }
+export type HubQuery = { open?: string; part?: string; show?: string; choose?: string }
 
 export const ROUTER = '/router'
 export const MODELS = '/router/models'

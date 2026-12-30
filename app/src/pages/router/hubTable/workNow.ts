@@ -3,7 +3,7 @@ import { whenText } from '../../../lib/when.ts'
 import { hubSources } from '../../../lib/hubs/hubs.ts'
 import { jobPath, jobTitle } from '../jobs.ts'
 import { spanText } from './onWeek.ts'
-import { accountTile, and, idsOf, isOver, isToday, type HubTable, type Says } from './tableFacts.ts'
+import { QUIET, accountTile, and, idsOf, isOver, isToday, type HubTable, type Says } from './tableFacts.ts'
 
 export type HubJob = { id: string; title: string; to: string | null; agent: string; computer: string | null; account: string | null; says: string; time: string | null; forHub: boolean }
 
@@ -96,7 +96,7 @@ export function withWork(table: HubTable, work: HubWork, off: string | null): Hu
 export const isUsed = (hub: Hub, work: HubWork): boolean => work.now.length + work.waiting.length > 0 || work.last !== null || hub.callers.some(({ lastUsedAt }) => lastUsedAt !== null)
 
 export const isSettingUp = ({ computers, accounts }: HubTable, used: boolean): boolean =>
-  !accounts.length || (!used && (!accounts.some(({ usable, unsure }) => usable || unsure) || (!computers.some(({ state }) => state === 'joined' || state === 'cut') && computers.some(({ state }) => state !== 'unable' && state !== 'offers'))))
+  !accounts.length || (!used && (!accounts.some(({ usable, unsure }) => usable || unsure) || (!computers.some(({ state }) => state === 'joined' || state === 'cut') && computers.some(({ state }) => !QUIET.has(state)))))
 
 export function setupNow(table: HubTable, used: boolean, { known, failed }: { known: boolean; failed: string | null }): boolean | null {
   if (!table.accounts.length && !known) return failed ? false : null

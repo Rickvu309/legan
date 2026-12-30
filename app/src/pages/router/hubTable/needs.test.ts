@@ -37,7 +37,7 @@ test('the way to the sign-in comes before a hub that didn’t turn on', () => {
 })
 
 test('after the sign-in the old failure doesn’t ask for Tailscale again, and one press goes on', () => {
-  for (const reason of ['no_tailscale', 'waits_for_tailscale'] as const) assert.deepEqual(top(found('running'), reason), { text: 'The hub didn’t turn on, because Tailscale wasn’t ready on Desktop. It’s ready now.', alert: true, does: 'again' })
+  for (const reason of ['no_tailscale', 'waits_for_tailscale'] as const) assert.deepEqual(top(found('running'), reason), { text: 'The hub didn’t turn on, because Tailscale wasn’t ready on Desktop. It’s ready now.', alert: true, does: 'again', main: true })
   assert.match(top(found('running'), 'port_taken')!.text, /another program on Desktop uses its port/)
   assert.match(top(found(null), 'no_tailscale')!.text, /Start it there, then try again/)
 })
@@ -45,10 +45,11 @@ test('after the sign-in the old failure doesn’t ask for Tailscale again, and o
 test('the top is quiet while the hub works, turns on or is away', () => {
   const ended: Need = need(found('ended'))!
   assert.equal(top(found('running'), null, { state: 'online', text: null }), null)
-  assert.deepEqual(top(found('running'), null), { text: 'The hub is off.', alert: false, does: 'turn_on' })
-  assert.deepEqual(topOf({ state: 'off', turning: 'hub_on', need: ended, problem: 'Old.', failed: 'hub_on', text: 'The hub is off.' }), { text: 'The hub is off.', alert: false, does: 'turn_on' })
-  assert.deepEqual(topOf({ state: 'offline', turning: null, need: ended, problem: 'Old.', failed: 'hub_on', text: 'Desktop is offline.' }), { text: 'Desktop is offline.', alert: false, does: null })
-  assert.deepEqual(topOf({ state: 'off', turning: null, need: null, problem: 'Legan is paused on Desktop.', failed: null, text: null, goesOn: true }), { text: 'Legan is paused on Desktop.', alert: true, does: null })
+  assert.deepEqual(top(found('running'), null), { text: 'The hub is off.', alert: false, does: 'turn_on', main: true })
+  assert.deepEqual(topOf({ state: 'off', turning: 'hub_on', need: ended, problem: 'Old.', failed: 'hub_on', text: 'The hub is off.' }), { text: 'The hub is off.', alert: false, does: 'turn_on', main: true })
+  assert.deepEqual(topOf({ state: 'offline', turning: null, need: ended, problem: 'Old.', failed: 'hub_on', text: 'Desktop is offline.' }), { text: 'Desktop is offline.', alert: false, does: null, main: false })
+  assert.equal(topOf({ state: 'off', turning: null, need: null, problem: 'Legan is paused on Desktop.', failed: 'hub_on', text: null, goesOn: true })?.does, null)
+  assert.deepEqual(topOf({ state: 'off', turning: null, need: null, problem: 'Legan is paused on Desktop.', failed: null, text: null, goesOn: true }), { text: 'Legan is paused on Desktop.', alert: true, does: null, main: false })
 })
 
 test('only the first sign-in is said to make the private network', () => {
@@ -68,7 +69,7 @@ test('an answer that comes late leads nowhere once the person has moved, also wh
 
 test('a turn off that didn’t work leaves two ways, and the setup says that it stands still', () => {
   const ask: TopAsk = { state: 'online', turning: null, need: null, problem: 'Desktop didn’t answer.', failed: 'hub_off', text: null, stopped: true }
-  assert.deepEqual(topOf(ask), { text: 'Desktop didn’t answer. You asked to turn this hub off, so the setup doesn’t go on by itself.', alert: true, does: 'again', goOn: true })
+  assert.deepEqual(topOf(ask), { text: 'Desktop didn’t answer. You asked to turn this hub off, so the setup doesn’t go on by itself.', alert: true, does: 'again', goOn: true, main: true })
   assert.equal(topOf({ ...ask, problem: null, failed: null })?.does, null)
   assert.equal(topOf({ ...ask, turning: 'hub_off' }), null)
 })

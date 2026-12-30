@@ -6,8 +6,9 @@ import { hubPath } from '../moved.ts'
 import { PLAN } from '../tailscaleSignIn.ts'
 import { Dot, MoreComputers, Slab, Sprite, WeekStrip, around, at, px } from './HubThings.tsx'
 import { ChoicesDialog, JoinersDialog } from './HubMore.tsx'
+import { useKeepsFocus } from './keepsFocus.ts'
 import { startWith, useAsking, useBefore } from './planAsking.ts'
-import { joinersLine, joinersOf, namedIn } from './planFacts.ts'
+import { joinersLine, joinersOf, listFrom } from './planFacts.ts'
 import { cutToFit, shortName, type Choice } from './tableFacts.ts'
 import { choiceLayout, type Room, type Spot } from './tableLayout.ts'
 
@@ -31,25 +32,29 @@ function One({ choice, spot, drop, label, chosen, onChoose }: { choice: Choice; 
 
 const NOBODY: ReadonlySet<string> = new Set()
 
-function Joiners({ hub, small }: { hub: Choice; small: boolean }) {
+function Joiners({ hub, small, onMade }: { hub: Choice; small: boolean; onMade: () => void }) {
   const computers = useMyComputers()
   const uses = useMyHubUses()
-  const [out, setOut] = useState(NOBODY)
+  const [changed, setChanged] = useState(NOBODY)
   const [open, setOpen] = useState(false)
-  const { before, failed, again } = useBefore(hub.id, computers.map(({ id, status, runnerVersion }) => `${id} ${status} ${runnerVersion}`).join('\n'))
+  const { before, failed, again } = useBefore(hub.id, computers.map(({ id, status, runnerVersion, pausedAt }) => `${id} ${status} ${runnerVersion} ${pausedAt}`).join('\n'))
   const { busy, failed: refused, ask } = useAsking()
+  const keeps = useKeepsFocus<HTMLDivElement>()
   const name = shortName(hub.name)
-  const joiners = before && joinersOf(before, computers, uses, out)
+  const joiners = before && joinersOf(before, computers, uses, changed)
   const make = async () => {
-    if (joiners && await ask(() => startWith(hub.id, namedIn(joiners)), `Legan couldn’t make ${name} the hub. Try again.`)) navigate(hubPath(hub.id), { replace: true })
+    if (joiners && await ask(() => startWith(hub.id, listFrom(joiners)), `Legan couldn’t make ${name} the hub. Try again.`)) {
+      onMade()
+      navigate(hubPath(hub.id), { replace: true })
+    }
   }
-  const toggle = (id: string) => setOut(all => new Set(all.has(id) ? [...all].filter(one => one !== id) : [...all, id]))
+  const toggle = (id: string) => setChanged(all => new Set(all.has(id) ? [...all].filter(one => one !== id) : [...all, id]))
   const says = joiners && joinersLine(joiners)
   return (
     <>
       <div className="hubt-decide-text">
         <p role="status" data-good={hub.lasting?.good || undefined} data-plain={!hub.lasting || undefined}><Icon name={hub.lasting?.good ? 'checkCircle' : hub.lasting ? 'alert' : 'computer'} size={16} /><span>{hub.tells}</span></p>
-        <div className="hubt-joiners" aria-busy={(!before && !failed) || undefined}>
+        <div className="hubt-joiners" {...keeps} aria-busy={(!before && !failed) || undefined}>
           <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? says ?? 'Checking your other computers…'}</span></p>
           {failed ? <Button size="sm" onClick={again}>Try again</Button> : joiners?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}
         </div>
@@ -62,7 +67,7 @@ function Joiners({ hub, small }: { hub: Choice; small: boolean }) {
   )
 }
 
-export function HubChoose({ choices, room, first }: { choices: readonly Choice[]; room: Room; first?: string | undefined }) {
+export function HubChoose({ choices, room, first, onMade }: { choices: readonly Choice[]; room: Room; first?: string | undefined; onMade: () => void }) {
   const [picked, setPicked] = useState<string | null>(first ?? null)
   const [open, setOpen] = useState(false)
   const chosen = choices.find(({ id, able }) => able && id === picked) ?? choices.find(({ able }) => able)
@@ -78,7 +83,7 @@ export function HubChoose({ choices, room, first }: { choices: readonly Choice[]
         {rest.length > 0 && <MoreComputers count={rest.length} spot={spots.at(-1)!} drop={drop} label={label} onOpen={() => setOpen(true)} />}
       </fieldset>
       <div className="hubt-decide" data-small={small || undefined}>
-        {chosen ? <Joiners hub={chosen} small={small} /> : (
+        {chosen ? <Joiners hub={chosen} small={small} onMade={onMade} /> : (
           <>
             <p role="status"><Icon name="alert" size={16} /><span>None of your computers can be the hub. It has to be a Mac or a Linux computer.</span></p>
             <Button kind="primary" size="lg" disabledReason="Add a Mac or a Linux computer first.">Make it the hub</Button>
