@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import { newRequestId } from '../../../lib/remote/index.ts'
+import { navigate } from '../../../lib/router.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
@@ -382,6 +383,47 @@ export const ManyVersions: Story = {
   },
 }
 export const ManyVersionsDark = dark(ManyVersions)
+
+export const RefreshAcrossPages: Story = {
+  ...page(REQ, { setup: () => {
+    setup()
+    for (let n = 1; n <= 60; n++) keepSpec({ ...request(), title: `Earlier text ${n}` }, 'suggestion', { at: new Date(Date.parse(AT) + n * 60_000).toISOString() })
+  } }),
+  play: async () => {
+    await screen.findByRole('textbox', { name: 'Requirement title' })
+    openRevisions(request(), { initial: 'v45' })
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-1' }))
+    await waitFor(() => expect(dialog.getByRole('heading', { name: 'Earlier text 45' })).toBeVisible())
+    for (let page = 0; page < 3; page++) await userEvent.click(dialog.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ })).toHaveLength(60))
+    for (let n = 61; n <= 115; n++) keepSpec({ ...request(), title: `Earlier text ${n}` }, 'suggestion', { at: new Date(Date.parse(AT) + n * 60_000).toISOString() })
+    patch('requirements', request().id, { title: 'Edited while reading older pages' })
+    await waitFor(() => expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ }).length).toBeGreaterThan(60))
+    for (let more = dialog.queryByRole('button', { name: 'Show more' }); more; more = dialog.queryByRole('button', { name: 'Show more' })) {
+      await userEvent.click(more)
+    }
+    await expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ })).toHaveLength(115)
+    await expect(dialog.getByRole('heading', { name: 'Earlier text 45' })).toBeVisible()
+  },
+}
+
+export const LeaveDuringRestore: Story = {
+  ...page(REQ, { setup, beforeEach: resetStandIn }),
+  play: async () => {
+    await suggested()
+    const dialog = await read()
+    const restore = await dialog.findByRole('button', { name: EARLIER })
+    standIn.waitMs = 600
+    const id = request().id
+    editRecord('requirements', id, { title: 'Save before leaving' })
+    await userEvent.click(restore)
+    navigate('/blueprint/BP-1', { replace: true })
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for REQ-1' })).toBeNull())
+    await recordSaved('requirements', id)
+    await expect(request().title).toBe('Save before leaving')
+    await expect(screen.queryByText('Version restored')).toBeNull()
+  },
+}
 
 export const VersionOutsideList: Story = {
   ...page('/blueprint/BP-1', { setup }),
