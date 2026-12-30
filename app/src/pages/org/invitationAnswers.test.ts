@@ -40,6 +40,17 @@ test('each distinct address gets its own answer and only unsent ones stay in the
   assert.equal(remaining, 'b, c, d, e')
 })
 
+test('a sender limit pauses the batch and keeps the remaining addresses for retry', async () => {
+  const calls: string[] = []
+  const reply = await sendInvitations(['a', 'b', 'c'], 'Member', async address => {
+    calls.push(address)
+    return address === 'b' ? { status: 'wait', retryAfter: 90 } : { status: 'sent' }
+  })
+  assert.deepEqual(calls, ['a', 'b'])
+  assert.deepEqual(reply.results.map(r => r.message), ['Invitation sent', 'Wait 2 minutes.'])
+  assert.equal(reply.remaining, 'b, c')
+})
+
 test('a refusal leaves the address editable and the next answer still appears', async () => {
   const { results, remaining } = await sendInvitations(['a', 'b', 'c'], 'Member', async address => {
     if (address === 'c') return { status: 'sent' }
