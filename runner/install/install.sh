@@ -1067,6 +1067,7 @@ legan_main() {
   LEGAN_STEP='stopping the running copy'
   legan_stop_service
 
+  local paired=0
   if [ -n "$code" ]; then
     LEGAN_STEP='connecting this computer'
     if ! LEGAN_CODE="$code" LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" pair --server "$LEGAN_SERVER" </dev/null; then
@@ -1076,6 +1077,7 @@ legan_main() {
       LEGAN_STEP='done'
       exit 1
     fi
+    paired=1
   fi
   code=''
 
@@ -1096,24 +1098,45 @@ legan_main() {
   LEGAN_LINGER=''
   if [ "$running" = yes ]; then legan_stay_on; fi
 
+  local status=0
+  PATH="$path" LEGAN_SETUP=1 LEGAN_PAIRED="$paired" LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
+
+  local log_display="$LEGAN_HOME/runner.log"
+  case "$log_display" in
+    "$HOME"/*) log_display="~${log_display#"$HOME"}" ;;
+  esac
+  local c_dim='' c_cmd='' c_rst=''
+  if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-}" != dumb ]; then
+    c_dim=$'\033[2m'
+    c_cmd=$'\033[1;32m'
+    c_rst=$'\033[0m'
+  fi
+
   legan_say ''
+  legan_say "  ${c_dim}Runner${c_rst}"
   if [ "$running" = yes ]; then
     case "$LEGAN_SERVICE" in
-      launchd|systemd) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. It starts by itself when you log in, and again if it ever stops by accident." ;;
-      *) legan_say "Legan runner $LEGAN_RUNNER_VERSION is running in the background. This Linux has no user service manager (systemd --user), so after a restart, start it again with: $LEGAN_HOME/bin/legan restart" ;;
+      launchd|systemd) legan_say "    ${c_dim}Service${c_rst}   Running in background ${c_dim}(v$LEGAN_RUNNER_VERSION, starts at login)${c_rst}" ;;
+      *) legan_say "    ${c_dim}Service${c_rst}   Running in background ${c_dim}(v$LEGAN_RUNNER_VERSION, after restart run: $LEGAN_HOME/bin/legan restart)${c_rst}" ;;
     esac
-    if [ "$LEGAN_LINGER" = on ]; then legan_say "It also keeps running after you log out, and starts again after a restart of this computer. Legan turned that on for your user account, so all its services keep running, not only Legan. To turn it off, run: loginctl disable-linger $(legan_quote "$(id -un)")"; fi
   elif [ -f "$LEGAN_HOME/disconnected" ]; then
-    legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but this computer was disconnected in Legan, so it stays off."
+    legan_say "    ${c_dim}Service${c_rst}   Stopped ${c_dim}(v$LEGAN_RUNNER_VERSION, disconnected in Legan)${c_rst}"
   else
-    legan_say "Legan runner $LEGAN_RUNNER_VERSION is installed, but it did not start. What went wrong is in $LEGAN_HOME/runner.log."
+    legan_say "    ${c_dim}Service${c_rst}   Did not start ${c_dim}(v$LEGAN_RUNNER_VERSION, check $log_display)${c_rst}"
   fi
-  local leave="To remove Legan from this computer, run: $command uninstall"
-  if [ -n "$(legan_wrong_place)" ]; then leave='To disconnect this computer, remove it in Legan (Router).'; fi
-  legan_say "Its log is $LEGAN_HOME/runner.log. To see what is connected here, run: $command status. $leave"
+  legan_say "    ${c_dim}Logs${c_rst}      $log_display"
+  if [ "$LEGAN_LINGER" = on ]; then
+    legan_say "    ${c_dim}Logout${c_rst}    Stays online after logout ${c_dim}(turn off: loginctl disable-linger $(legan_quote "$(id -un)"))${c_rst}"
+  fi
+
   legan_say ''
-  local status=0
-  PATH="$path" LEGAN_SETUP=1 LEGAN_HOME="$LEGAN_HOME" "$node" "$cli" status </dev/null || status=$?
+  legan_say "  ${c_dim}Commands${c_rst}"
+  legan_say "    ${c_cmd}$command status${c_rst}      ${c_dim}Check connection and agents${c_rst}"
+  if [ -n "$(legan_wrong_place)" ]; then
+    legan_say "    ${c_dim}Disconnect in Legan (Router)${c_rst}"
+  else
+    legan_say "    ${c_cmd}$command uninstall${c_rst}   ${c_dim}Remove Legan from this computer${c_rst}"
+  fi
   if [ "$LEGAN_LINGER" = off ]; then
     legan_say ''
     legan_say "When you log out of this computer, Legan stops and this computer goes offline. To keep it online, run: sudo loginctl enable-linger $(legan_quote "$(id -un)")"

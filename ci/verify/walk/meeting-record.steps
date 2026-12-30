@@ -6,7 +6,7 @@ note setup: one computer with an account
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 note walk step 4: notes of a meeting become a record, with an issue proposed for the one next step in them
 go /issues

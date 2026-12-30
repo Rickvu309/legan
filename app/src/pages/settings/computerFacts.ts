@@ -4,7 +4,7 @@ import type { AgentAccount, AgentId, Computer, MachineRepository } from '../../.
 import { AGENT_STATE } from '../../lib/agent/fixes.ts'
 import { accountView, keyExpired, type Source } from '../../lib/accounts/accountStates.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, anyAgent, can, isWindows } from '../../lib/agent/computer.ts'
+import { AGENTS, AGENT_IDS, can, isWindows } from '../../lib/agent/computer.ts'
 
 type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
@@ -205,10 +205,7 @@ export const givenName = (repo: Pick<MachineRepository, 'key' | 'name'>): string
 
 export const problemsFirst = (repos: readonly MachineRepository[]): MachineRepository[] => [...repos].sort((a, b) => Number(!!b.problem) - Number(!!a.problem))
 
-export function installAdvice(): string {
-  const more = anyAgent({ ability: 'documents', onlyChoice: true })
-  return `Legan works through ${anyAgent({})}${more ? `, or ${more} on Linux,` : ''} on a computer that stays on. Install ${more ? 'one' : 'either one'}, sign in, then run this command. Pair only your own computer login.`
-}
+export const installAdvice = (): string => 'Run agents on your computer, using the subscriptions you already have'
 
 export function connectedAgain({ name, ids, next = null }: { name: string; ids: ReadonlySet<string>; next?: string | null }, list: readonly Computer[]): Computer | null {
   const named = list.find(one => one.id === next)

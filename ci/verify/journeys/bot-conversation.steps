@@ -3,7 +3,7 @@ go /work
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 note A person writes in Bot and reads the answer while it is still being written
 go /bot

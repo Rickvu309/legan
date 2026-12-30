@@ -45,7 +45,7 @@ test('pair trades a code for a device token, keeps it readable only by this user
   }
   assert.ok(config.token.length > 20)
   assert.ok(!run.output().includes(config.token), 'the token is never printed')
-  assert.match(run.output(), /Connected this computer to .* as “Quan laptop”/)
+  assert.match(run.output(), /Connected as Quan laptop \(/)
   const machine = ctx.backend.machines.get(config.machineId)
   assert.equal(machine.name, 'Quan laptop')
   const again = cli({ ...fresh, LEGAN_HOME: join(ctx.dir, 'other') }, ['pair', code, '--server', ctx.backend.url])
@@ -98,7 +98,7 @@ test('paired by another account, a computer starts with no repositories, no shar
   assert.deepEqual(kept, [[], false, 0, {}])
   assert.equal(backend.machines.get(config.machineId).revoked, true)
   assert.notEqual(home.readConfig().machineId, config.machineId)
-  assert.match(output, /account it was connected to before no longer lists it/)
+  assert.match(output, /Previous account removed/)
   assert.match(output, /it starts empty. Legan deleted the hub on this computer, with every account and key in it, the list of its computers and its token counts, deleted the key it used another hub with, removed the repositories it may build in, with their checks, removed its AI addresses, with their keys, and turned off the sharing of its AI accounts\. To set them up again, use .* hub on, “Use the hub” in Legan \(Router\), .* repo add, .* source add and .* proxy on\. The keys that Legan deleted still work at their providers until you end them there/)
   assert.doesNotMatch(output, /made-up-provider-key|PLANTED-source-key/)
   assert.deepEqual(readdirSync(home.sources), [])
@@ -263,17 +263,17 @@ test('status says the computer is connected and which agents are ready, with the
   const ctx = await setup(t)
   const ok = cli(envOf(ctx), ['status'])
   assert.equal(await ok.exited, 0, ok.output())
-  assert.match(ok.output(), /Connected to Legan as “test-computer”\./)
-  assert.match(ok.output(), /Claude Code: ready \(version 2\.1\.347\)\./)
-  assert.match(ok.output(), /Codex: ready \(version 0\.177\.3\)\./)
+  assert.match(ok.output(), /Connected as test-computer/)
+  assert.match(ok.output(), /✓ Claude Code\s+Ready\s+v2\.1\.347/)
+  assert.match(ok.output(), /✓ Codex\s+Ready\s+v0\.177\.3/)
   const signedOut = cli({ ...envOf(ctx), LEGAN_FAKE_SIGNED_OUT: '1' }, ['status'])
   await signedOut.exited
-  assert.match(signedOut.output(), /Claude Code: installed, but not signed in\. To sign in, run: claude/)
-  assert.match(signedOut.output(), /Codex: installed, but not signed in\. To sign in, run: codex login/)
+  assert.match(signedOut.output(), /○ Claude Code\s+Not signed in\s+→ run: claude/)
+  assert.match(signedOut.output(), /○ Codex\s+Not signed in\s+→ run: codex login/)
   assert.doesNotMatch(signedOut.output(), /Legan needs /)
   const missing = cli({ ...envOf(ctx), LEGAN_CODEX: join(ctx.dir, 'no-codex') }, ['status'])
   await missing.exited
-  assert.match(missing.output(), /Codex: not installed\. To use it, install it with: npm install -g @openai\/codex/)
+  assert.match(missing.output(), /✕ Codex\s+Not installed\s+→ npm install -g @openai\/codex/)
   ctx.backend.revoke()
   const revoked = cli(envOf(ctx), ['status'])
   assert.equal(await revoked.exited, 2)
@@ -291,8 +291,8 @@ test('status names the added folder that stops chats and documents with Claude C
     await run.exited
     return run.output()
   }
-  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /Claude Code: ready to build \(version [0-9.]+\)\. Legan doesn't start chats or documents with it, because its own settings add the folder \/\./)
-  assert.match(await said({}), /Claude Code: ready \(version/)
+  assert.match(await said({ permissions: { additionalDirectories: ['/'] } }), /○ Claude Code\s+Ready to build\s+v[0-9.]+\n\s+Legan doesn't start chats or documents with it, because its own settings add the folder \/\./)
+  assert.match(await said({}), /✓ Claude Code\s+Ready\s+v/)
 })
 
 test('service logs to runner.log, reports its version, and after a disconnect stays off for good with a plain line in the log', async t => {
@@ -538,13 +538,13 @@ test('status says that Codex can’t start when Ubuntu stops it, what the comman
 })
 
 test('status says that Codex is too old before it says anything about its sandbox', () => {
-  const [, codex] = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
-  assert.equal(codex, `Codex: installed. Codex 0.138.0 is too old to be kept inside the folder of its work. Update it to ${process.platform === 'darwin' ? '0.156.0' : '0.139.0'} or newer on this computer.`)
-  assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }])[1], /its safety sandbox can't start on this computer/)
+  const lines = agentLines([{ id: 'codex', version: '0.138.0', noSandbox: true }])
+  assert.match(lines.join('\n'), new RegExp(`Codex\\s+Update needed\\n\\s+Codex 0\\.138\\.0 is too old to be kept inside the folder of its work\\. Update it to ${process.platform === 'darwin' ? '0\\.156\\.0' : '0\\.139\\.0'} or newer on this computer\\.`))
+  assert.match(agentLines([{ id: 'codex', version: '0.177.3', problem: 'sandbox', noSandbox: true }]).join('\n'), /safety sandbox can’t start on this computer/)
 })
 
 const NEEDS = 'Legan needs Claude Code or Codex on this computer to do work here.'
-const needed = (agents, system) => agentLines(agents, {}, system).filter(line => line.startsWith('Legan needs'))
+const needed = (agents, system) => agentLines(agents, {}, system).map(line => line.trim()).filter(line => line.startsWith('Legan needs'))
 
 test('status names the agents Legan needs only while no agent it works with on that system is installed', () => {
   const [claude, codex, grok] = ['claude', 'codex', 'grok'].map(id => ({ id, version: '9.9.9' }))
@@ -557,19 +557,20 @@ test('status names the agents Legan needs only while no agent it works with on t
 })
 
 test('status gives each installed agent with a problem its own line that says what to do, or that Legan can’t use it here and how to install another', () => {
-  const steps = /To sign in, run: \S+|Update it to \d/
+  const steps = /→ run: \S+|Update it to \d|update to \d/
   for (const [agent, says] of [
     [{ id: 'claude', version: '9.9.9', problem: 'signed_out' }, steps],
     [{ id: 'codex', version: '9.9.9', problem: 'signed_out' }, steps],
     [{ id: 'codex', version: '0.138.0', noSandbox: true }, steps],
     [{ id: 'grok', version: '1.0.121', problem: 'signed_out' }, steps],
     [{ id: 'grok', version: '1.0.100', problem: 'outdated' }, steps],
-    [{ id: 'codex', version: '9.9.9', problem: 'sandbox', noSandbox: true }, /Legan can't use it here/],
-    [{ id: 'grok', version: '1.0.121', problem: 'sandbox' }, /Legan can't use it here/],
+    [{ id: 'codex', version: '9.9.9', problem: 'sandbox', noSandbox: true }, /Legan can’t use it here/],
+    [{ id: 'grok', version: '1.0.121', problem: 'sandbox' }, /Legan can’t use it here/],
   ]) {
     const lines = agentLines([agent], {}, 'linux')
-    const own = lines.find(line => line.startsWith(`${AGENTS[agent.id].name}: installed`))
-    assert.match(own ?? '', says, `${agent.id} ${agent.problem}`)
-    assert.ok(lines.some(line => /: not installed\. To use it, install it with: \S/.test(line)), `${agent.id} ${agent.problem}`)
+    const out = lines.join('\n')
+    assert.match(out, new RegExp(AGENTS[agent.id].name), `${agent.id} ${agent.problem}`)
+    assert.match(out, says, `${agent.id} ${agent.problem}`)
+    assert.ok(lines.some(line => /Not installed\s+→ \S/.test(line)), `${agent.id} ${agent.problem}`)
   }
 })

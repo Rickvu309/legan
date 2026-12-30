@@ -13,8 +13,8 @@ import { watchPairing, type Pairing } from './pairing.ts'
 import { takesDefault } from './workRoutes.ts'
 
 const SYSTEMS = [
-  { id: 'unix', label: 'macOS / Linux', caption: 'Paste into Terminal and press Enter.' },
-  { id: 'windows', label: 'Windows', caption: `Paste into PowerShell and press Enter. Open it normally, not as administrator. ${ON_WINDOWS}.` },
+  { id: 'unix', label: 'macOS / Linux', caption: '' },
+  { id: 'windows', label: 'Windows', caption: `Run in standard PowerShell (not as administrator). ${ON_WINDOWS}.` },
 ]
 const LIKE_COMMAND: Record<string, string> = {
   unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=XXXXXXXX bash',
@@ -54,16 +54,18 @@ function CommandRow({ command, until }: { command: string; until: number }) {
 function Command({ system, pairing, error, retry }: PairingState & { system: string }) {
   const command = pairing?.commands[system]
   const failed = error && !command
+  const caption = BY_ID[system]!.caption
   return (
     <Stack gap={2}>
       {command && pairing ? <CommandRow key={command} command={command} until={pairing.until} />
         : failed ? (
-          <div className="ac-cmd-box" role="alert">
-            <span className="ac-cmd-error">Couldn’t get a command. {error.message && !error.wordless ? error.message : 'Legan couldn’t make one right now.'}</span>
-            <Button kind="ghost" size="sm" onClick={retry}>Try again</Button>
+          <div className="ac-cmd-box is-error" role="alert">
+            <Icon name="alertCircle" size={15} className="ac-cmd-alert" />
+            <span className="ac-cmd-error">Couldn’t load a command. {error.message && !error.wordless ? error.message : 'Try again in a moment.'}</span>
+            <Button kind="secondary" size="sm" onClick={retry}>Try again</Button>
           </div>
         ) : <div className="ac-cmd-box is-wait"><code className="ac-cmd-text" aria-hidden="true">{LIKE_COMMAND[system]}</code><Spinner size="sm" label="Getting a command" /></div>}
-      <Text as="p" variant="caption" tone="muted" className={failed ? 'ac-hold' : undefined} aria-hidden={failed || undefined}>{BY_ID[system]!.caption}</Text>
+      {caption && !failed && <Text as="p" variant="caption" tone="muted">{caption}</Text>}
     </Stack>
   )
 }
@@ -81,7 +83,7 @@ function Expiry({ until }: { until: number | undefined }) {
   }, [])
   if (!until) return <span className="ac-foot-note" />
   const left = until - Date.now()
-  return <span className="ac-foot-note">{left > 0 ? `Works once. Expires in ${clock(left)}` : null}</span>
+  return <span className="ac-foot-note">{left > 0 ? `One-time code, expires in ${clock(left)}` : null}</span>
 }
 
 export function AddComputer({ close }: { close: () => void }) {
@@ -106,7 +108,7 @@ export function AddComputer({ close }: { close: () => void }) {
     <Dialog onClose={close} width={560} title="Add computer" describedBy={subId}
       footer={<>
         {!joined && <Expiry until={pairing.pairing?.until} />}
-        <Button ref={done} kind={joined ? 'primary' : 'secondary'} onClick={close}>Done</Button>
+        <Button ref={done} kind={joined ? 'primary' : 'secondary'} onClick={close}>{joined ? 'Done' : 'Close'}</Button>
       </>}>
       <div ref={body} className="dialog-body" onTransitionEnd={event => { if (joined && event.propertyName === 'grid-template-rows') showJoined() }}>
         <Stack gap={4}>
