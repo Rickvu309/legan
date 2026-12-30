@@ -8,7 +8,9 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { legan } from '../home.mjs'
 import { createAdmission, createHubCheck, hashOf, newKey } from '../hub-callers.mjs'
+import { hubUse } from '../hub-join.mjs'
 import { createHub } from '../hub-listen.mjs'
+import { openNear } from '../hub-near.mjs'
 import { recordOf } from '../hub-service.mjs'
 import { hubStore } from '../hub-store.mjs'
 import { readTotals } from '../hub-usage.mjs'
@@ -591,4 +593,13 @@ test('the model of the hub is told to a computer that may use it, to nobody else
   assert.equal(provider.requests.length, 0)
   await hub.close({ waitMs: 0 })
   assert.equal(await readTotals(home), null)
+})
+
+test('the hub’s own computer sends its work through its own hub', POSIX, async t => {
+  const { hub, home, keys, network, provider } = await setup(t)
+  hubUse(home).save({ join: 'join-own', name: 'Laptop', address: hub.address(), device: { id: LAPTOP.StableID, user: String(ME) }, key: keys.laptop })
+  const door = await openNear({ home, join: 'join-own', kind: 'chat', chosen: 'a1', network })
+  t.after(() => door.close())
+  const answer = await ask(new URL(door.address).host, { key: door.key })
+  assert.deepEqual([answer.status, provider.requests.length], [200, 1])
 })

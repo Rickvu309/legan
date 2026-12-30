@@ -1,5 +1,5 @@
 import type { MachineGitHub, MachineProxy, MachineRepository, WorkFailure, WorkSpec, WorkTarget } from './factory.ts'
-import type { RunChoice, SourceRoutes, WorkKind } from './router.ts'
+import type { AccountOrder, RunChoice, SourceRoutes, WorkKind } from './router.ts'
 import type { ActivityFile, ActivityLink } from './work.ts'
 
 export type AgentId = 'claude' | 'codex' | 'grok'
@@ -271,6 +271,7 @@ export type ThisComputer = {
   routes?: SourceRoutes
   subagents?: SubagentSettings
   otherChats?: OtherChats | undefined
+  order?: AccountOrder
 }
 
 export type ComputerSettings = {
@@ -280,6 +281,7 @@ export type ComputerSettings = {
   routes?: SourceRoutes
   subagents?: SubagentSettings
   otherChats?: OtherChats | undefined
+  order?: AccountOrder
 }
 
 export type ComputerAgent = {
