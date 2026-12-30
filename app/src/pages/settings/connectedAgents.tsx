@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { AgentChoices, LEVELS } from '../../lib/agentChoices/AgentChoices.tsx'
+import { AgentChoices } from '../../lib/agentChoices/AgentChoices.tsx'
+import { LEVELS, placeName, problemWith } from '../../lib/agentChoices/agentChoice.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { Button, Callout, Dialog, EmptyState, openDialog, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, toast } from '../../design-system/index.ts'
-import { agentCalls, choicesFor, commandsFor, follow, isSame, namesOf, Refused, type Allowed, type Connected, type Connection, type Row } from './agentConnections.ts'
+import { agentCalls, choicesFor, commandsFor, follow, isSame, namesOf, Refused, useReturn, type Allowed, type Connected, type Connection, type Row } from './agentConnections.ts'
 import { CopyChip } from './computerList.tsx'
 import { confirmDialog, Page } from './kit.tsx'
 import './computer.css'
@@ -25,11 +26,10 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
     setAllowed(now => ({ ...now, ...next }))
     setProblem(now => (now?.isOver ? now : null))
   }
-  const chooseProjects = (projects: Allowed['projects']) =>
-    choose({ projects, ...(projects !== 'all' && allowed.projects === 'all' && allowed.repositories === 'all' && { repositories: [] }) })
   const cannotSave = isSaving || !!problem?.isOver || isSame(allowed, connection)
   const save = async () => {
-    if (allowed.projects.length === 0) return setProblem({ text: 'Choose at least one project.' })
+    const wrong = problemWith(allowed)
+    if (wrong) return setProblem({ text: wrong })
     setProblem(null)
     setSaving(true)
     try {
@@ -41,7 +41,7 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
     }
   }
   return (
-    <Dialog onClose={isSaving ? undefined : close} width={560} className="s-dlg s-agent-dialog" title={<>Change what <bdi>{connection.agent}</bdi> may do</>}
+    <Dialog onClose={isSaving ? undefined : close} width={560} className="s-dlg s-agent-dialog" title={<>Change what <bdi className="agent-name">{connection.agent}</bdi> may do</>}
       footer={<>
         {problem && <Text as="p" role="alert" size="sm" weight="regular" tone="error" className="s-agent-problem">{problem.text}</Text>}
         <Button kind="ghost" disabled={isSaving} onClick={close}>Cancel</Button>
@@ -52,7 +52,7 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
         if (!cannotSave) void save()
       }}>
         <AgentChoices {...allowed} places={places} lead="A change counts from its next request. It doesn’t have to connect again."
-          onLevel={level => choose({ level })} onProjects={chooseProjects} onRepositories={repositories => choose({ repositories })} />
+          onLevel={level => choose({ level })} onProjects={projects => choose({ projects })} onRepositories={repositories => choose({ repositories })} />
       </Stack>
     </Dialog>
   )
@@ -60,9 +60,9 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
 
 function ConnectedRow({ row, known, onChange, onDisconnect }: { row: Row; known: Connected; onChange: () => void; onDisconnect: () => void }) {
   const time = useTime()
-  const { agent, level, projects, repositories, connectedAt, usedAt, isEnded } = row
+  const { agent, isNamed, returnsTo, level, projects, repositories, connectedAt, usedAt, isEnded } = row
   const since = `Connected ${time(whenText(connectedAt, { mid: true }))}`
-  const label = <bdi>{agent}</bdi>
+  const label = <bdi className="agent-name">{agent}</bdi>
   if (isEnded) return <SettingsRow label={label} disabled description="No longer connected. It was disconnected somewhere else." />
   const named = new Map(known.projects.map(({ id, name }) => [id, name]))
   const keys = new Map((repositories === 'all' ? [] : repositories).map(key => [key, key]))
@@ -74,6 +74,7 @@ function ConnectedRow({ row, known, onChange, onDisconnect }: { row: Row; known:
           <span>{projects === 'all' ? 'All projects' : `Projects: ${namesOf(projects, named)}`}</span>{' '}
           <span>{repositories === 'all' ? 'All repositories' : repositories.length ? `Repositories: ${namesOf(repositories, keys)}` : 'No repositories'}</span>
         </span>{' '}
+        {returnsTo && <span>{isNamed ? <>Goes back to: <bdi>{placeName(returnsTo)}</bdi></> : 'The app gave no name, so this is where it goes back to.'}</span>}{' '}
         <span>Connected {dayOf(connectedAt)}. {lastUsed(usedAt)}</span>
       </>}
       control={<>
@@ -98,29 +99,30 @@ function Commands({ address }: { address: string }) {
 
 type Shown = { load: 'loading' | 'failed' } | { load: 'ready'; known: Connected; rows: readonly Row[] }
 
-export function ConnectedAgents({ address }: { address: string }) {
+export function ConnectedAgents({ address, onClosed }: { address: string; onClosed: () => void }) {
   const [shown, setShown] = useState<Shown>({ load: 'loading' })
   const [turn] = useState(() => ({ now: 0 }))
   const section = useRef<HTMLDivElement>(null)
+  const keepFocus = useCallback(() => requestAnimationFrame(() => {
+    if (document.activeElement === document.body) section.current?.focus({ preventScroll: true })
+  }), [])
   const read = useCallback(async () => {
     const mine = ++turn.now
+    const hadFocus = section.current?.contains(document.activeElement)
     try {
       const known = await agentCalls.list()
       if (mine === turn.now) setShown(before => ({ load: 'ready', known, rows: follow(before.load === 'ready' ? before.rows : [], known.connections) }))
-    } catch {
-      if (mine === turn.now) setShown(before => (before.load === 'ready' ? before : { load: 'failed' }))
+      if (hadFocus) keepFocus()
+    } catch (error) {
+      if (mine !== turn.now) return
+      if (error instanceof Refused && error.isClosed) onClosed()
+      else setShown(before => (before.load === 'ready' ? before : { load: 'failed' }))
     }
-  }, [turn])
+  }, [turn, keepFocus, onClosed])
+  useReturn(read)
   useEffect(() => {
     void read()
-    const look = () => { if (!document.hidden) void read() }
-    window.addEventListener('focus', look)
-    document.addEventListener('visibilitychange', look)
-    return () => {
-      turn.now++
-      window.removeEventListener('focus', look)
-      document.removeEventListener('visibilitychange', look)
-    }
+    return () => { turn.now++ }
   }, [read, turn])
   const setRows = (next: (rows: readonly Row[]) => readonly Row[]) => {
     turn.now++
@@ -128,7 +130,7 @@ export function ConnectedAgents({ address }: { address: string }) {
   }
 
   const change = (known: Connected, connection: Connection) => openDialog(close => (
-    <ChangeDialog connection={connection} known={known} close={close} onSave={async allowed => {
+    <ChangeDialog connection={connection} known={known} close={() => { close(); keepFocus() }} onSave={async allowed => {
       try {
         const seen = await agentCalls.change(connection, allowed)
         setRows(rows => rows.map(row => (row.id === connection.id ? { ...row, ...allowed, seen } : row)))
@@ -141,7 +143,7 @@ export function ConnectedAgents({ address }: { address: string }) {
   ))
   const disconnect = async ({ id, agent }: Connection) => {
     const done = await confirmDialog({
-      title: <>Disconnect <bdi>{agent}</bdi>?</>, confirm: 'Disconnect', tone: 'danger',
+      title: <>Disconnect <bdi className="agent-name">{agent}</bdi>?</>, confirm: 'Disconnect', tone: 'danger',
       body: (
         <Stack gap={2}>
           <span>It can no longer read or change anything in this workspace. To use it here again, you’ll need to connect it again.</span>
@@ -150,7 +152,7 @@ export function ConnectedAgents({ address }: { address: string }) {
       ),
       onConfirm: () => agentCalls.disconnect(id).catch((cause: unknown) => { throw new Error(`Couldn’t disconnect it. ${RETRY}`, { cause }) }),
     })
-    if (!done) return
+    if (!done) return void keepFocus()
     setRows(rows => rows.filter(row => row.id !== id))
     toast('Agent disconnected')
     requestAnimationFrame(() => section.current?.focus({ preventScroll: true }))
