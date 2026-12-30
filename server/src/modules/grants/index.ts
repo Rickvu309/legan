@@ -7,7 +7,7 @@ import { consent } from './consent.ts'
 import { discovery } from './discovery.ts'
 import { pages } from './pages.ts'
 import { createParts } from './parts.ts'
-import { createPeople, eraseConnections, type People } from './people.ts'
+import { eraseConnections, type People } from './people.ts'
 import type { Grant, Level } from './store.ts'
 import { tokens } from './tokens.ts'
 
@@ -22,7 +22,7 @@ export const grants: Module<GrantsHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const parts = createParts({ platform, identity: use(identity), records: use(workspace) })
-    const { store, apps, tries } = parts
+    const { store, apps, tries, people } = parts
     platform.every(SWEEP_EVERY_MS, async () => {
       await store.sweep()
       await apps.sweep()
@@ -30,7 +30,7 @@ export const grants: Module<GrantsHandle> = {
     })
     return {
       ...createCheck(parts),
-      ...createPeople(platform),
+      ...people,
       routes(app) {
         for (const lane of [consent, pages]) lane(app, parts)
       },
