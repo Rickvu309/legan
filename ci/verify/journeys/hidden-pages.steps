@@ -151,7 +151,7 @@ press Escape
 press g
 press t
 url /triage
-see Email requests land here to accept or decline.
+see No requests yet
 find button Email settings
 click button Team menu
 find menuitem Hide from sidebar
