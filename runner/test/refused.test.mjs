@@ -170,6 +170,18 @@ test('what replaced a refused answer survives a restart and goes out once', asyn
   assert.equal(readFileSync(kept(home, run), 'utf8'), `${WHOLE}\n`)
 })
 
+async function* heard(body, sent) {
+  const parts = []
+  try {
+    for await (const part of body) {
+      parts.push(part)
+      yield part
+    }
+  } finally {
+    sent.push(String(Buffer.concat(parts)))
+  }
+}
+
 test('nothing that was saved is ever sent, not by this runner and not by the next one', async t => {
   const { backend, home, start } = await setup(t)
   const sent = []
@@ -178,6 +190,7 @@ test('nothing that was saved is ever sent, not by this runner and not by the nex
     const { body } = options
     if (typeof body === 'string') sent.push(body)
     else if (body instanceof FormData) for (const [, value] of body) sent.push(typeof value === 'string' ? value : await value.text())
+    else if (body?.[Symbol.asyncIterator]) return fetch(url, { ...options, body: heard(body, sent) })
     else if (body) throw new Error('a body that this test can’t read')
     return fetch(url, options)
   })
@@ -200,6 +213,7 @@ test('nothing that was saved is ever sent, not by this runner and not by the nex
     await eventually(() => polls() > before + 1, 'two more polls')
   }
   assert.ok(sent.some(body => body.includes('"running"')) && sent.length > 10)
+  assert.ok(sent.filter(body => body.includes('filename="note.md"')).length >= 2, 'the results are read here too')
   assert.deepEqual(sent.filter(body => body.includes('planted-in-the-saved-answer')), [])
   assert.equal(readFileSync(kept(home, first), 'utf8'), 'planted-in-the-saved-answer')
 })
