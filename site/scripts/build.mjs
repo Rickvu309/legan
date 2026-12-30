@@ -100,7 +100,7 @@ const keptName = `kept-page-${hashOf(keptScript)}.js`
 writeFileSync(join(appOut, keptName), keptScript)
 writeFileSync(join(appOut, 'kept.html'), readFileSync(join(src, 'kept.html'), 'utf8').replace('/kept.js', `/${keptName}`))
 const recoverScript = '<script src="/assets/app/recover.js"></script>'
-for (const page of ['index.html', 'login.html', 'choose.html', 'unsent.html', 'oauth.html']) {
+for (const page of ['index.html', 'login.html', 'choose.html', 'unsent.html']) {
   const file = join(appOut, page)
   let html = readFileSync(file, 'utf8')
   if (!html.includes(fontPreload)) html = html.replace('</head>', `  ${fontPreload}\n</head>`)
