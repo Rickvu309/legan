@@ -24,8 +24,9 @@ export const grants: Module<GrantsHandle> = {
   start(platform, use) {
     const { host } = platform.config.mcp
     const store = createStore(platform)
-    const apps = createApps(platform, createDocuments(platform))
-    const parts: Parts = { platform, identity: use(identity), records: use(workspace), store, apps, address: host && `https://${host}/mcp` }
+    const accounts = use(identity)
+    const apps = createApps(platform, createDocuments(platform, accounts.canBeSeen))
+    const parts: Parts = { platform, identity: accounts, records: use(workspace), store, apps, address: host && `https://${host}/mcp` }
     platform.every(SWEEP_EVERY_MS, () => Promise.all([store.sweep(), apps.sweep()]))
     return {
       hold: async () => null,
