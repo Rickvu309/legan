@@ -5,7 +5,7 @@ import { oneBefore, ownedBy } from '../machines/testing/install.ts'
 import { buildPrompt, MAX_PROMPT_CHARS, promptIfFits, type BuildPrompt } from './prompt.ts'
 import { evidence, HEAD, REPO, setupBuilds } from './testing/builds.ts'
 
-const STARTS_FROM_CODE = '0.2.218'
+const STARTS_FROM_CODE = '0.2.219'
 const ADDRESS = '100.64.0.9:47810'
 const only = (specs: RunSpec[]): RunSpec => {
   assert.equal(specs.length, 1)
