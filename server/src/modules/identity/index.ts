@@ -60,15 +60,17 @@ const ownOnly = [
   /^\/api\/bot\/(?:stream|state|entries\/:entry\/files\/:id(?:\/text)?|entries\/:id\/undo|turns\/:id\/stop|notices\/:entryId\/again)$/,
 ]
 
+const isOwn = (person: AccountId, name: string | null) => name === null || name === person
+
 function checkWorkspace(c: Context<Env>, person: AccountId) {
   const { name, conflict } = claimOf(c)
-  if (!conflict && (name === null || name === person)) return
+  if (!conflict && isOwn(person, name)) return
   const path = routePath(c)
   if (ownOnly.some(pattern => pattern.test(path))) throw noWorkspace()
 }
 
-const isReader = (place: Place | undefined, isOwn: boolean, isOldSession = false): boolean =>
-  !!place && place.role !== 'Guest' && (!!place.role || (isOwn && place.slug === null) || isOldSession)
+const isReader = (place: Place | undefined, isPersonal: boolean, isOldSession = false): boolean =>
+  !!place && place.role !== 'Guest' && (!!place.role || (isPersonal && place.slug === null) || isOldSession)
 
 function readerAt(person: AccountId, { name, conflict }: ReturnType<typeof claimOf>, place: Place | undefined, session = false): Reader {
   if (conflict) throw new HttpError(400, 'invalid_request', 'Name the same workspace in the address and the header.')
@@ -95,6 +97,7 @@ export type IdentityHandle = {
   canBeSeen(text: string): boolean
   requireReader(c: Context<Env>): Promise<Reader>
   isReaderIn(tx: Tx, reader: Reader, options?: { held: true }): Promise<boolean>
+  opensOwn(q: Queryable, reader: Reader): Promise<boolean>
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
@@ -788,6 +791,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       if (options?.held) await tx.query('select 1 from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])
       return isReader(await placeIn(tx, person, workspace), workspace === person)
     },
+    opensOwn: async (q, { workspace, person }) => workspace === person && isReader(await placeIn(q, person, workspace), true),
     async membershipIn(tx, { workspace, person }, options) {
       const { rows } = await tx.query<Membership>(
         `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", ${IS_SOLE} as sole

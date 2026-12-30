@@ -3,6 +3,7 @@ import type { AccountId } from '../../../platform/index.ts'
 import type { Factory } from '../context.ts'
 import { createNeeds, type Known } from '../needs.ts'
 import { createBuildActions, type BuildActions } from './builds.ts'
+import { guarded } from './guarded.ts'
 import { createPlanActions, type PlanActions } from './plan.ts'
 import { createReadActions, type ReadActions } from './read.ts'
 import { createReviewActions, type ReviewActions } from './reviews.ts'
@@ -19,7 +20,7 @@ export type FactoryHandle = {
 
 export const createActions = (factory: Factory): FactoryHandle => ({
   needs: createNeeds(factory.platform, factory.records),
-  read: createReadActions(factory),
+  read: guarded(factory.store, createReadActions(factory)),
   plan: createPlanActions(factory),
   builds: createBuildActions(factory),
   reviews: createReviewActions(factory),
