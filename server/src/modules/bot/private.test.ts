@@ -250,7 +250,7 @@ test('a document of a private issue is not found, opened or named until the issu
   const notes = await turn.use('read_work', { id: 'doc-4' })
   assert.match(notes, /Own notes[\s\S]*Mine/, 'a link in the text does not hide a document')
   assert.doesNotMatch(notes, /Salary/)
-  const reader = createReader({ db: c.db, records: c.records, documents: { markedProposal: async () => false, usedWeb: async () => new Map(), unjudged: async () => [], markdown: async () => [''] }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
+  const reader = createReader({ db: c.db, records: c.records, documents: { slideWords: () => '', markedProposal: async () => false, usedWeb: async () => new Map(), unjudged: async () => [], markdown: async () => [''] }, decks: { outline: async () => [] }, files: c.files, work: c.runs })
   const named = (text: string) => c.db.tx(tx => reader.named(tx, c.accountId, text))
   assert.deepEqual(await named('See doc-1 and doc-9.'), ['doc-1'])
 
@@ -331,6 +331,12 @@ test('a document whose issue has not arrived is not read, and is once the issue 
   assert.match(await turn.use('read_work', { id: 'doc-1' }), /May/)
   await turn.reply('One for 2026, in UTF-8.')
   assert.match((await c.turn('Thanks')).run.prompt, /One for 2026, in UTF-8\./)
+})
+
+test('a slide is read with the numbers and the source of its chart', async t => {
+  const c = await bench(t)
+  await c.put('documents', 'deck-1', { title: 'Year', kind: 'deck', slides: [{ id: 's', layout: 'chart', title: 'Sales', body: 'Up', notes: '', source: 'The books', chart: { label: 'Revenue', unit: 'EUR', series: [{ label: 'Q1', value: 12 }] } }] })
+  assert.match(await (await c.turn('How were sales?')).use('read_work', { id: 'deck-1' }), /Slide 1: Sales\n+Up\n+Revenue \| EUR\nQ1 \| 12\n+Source: The books/)
 })
 
 test('a copy of a document is read by the same rule as the document it came from', async t => {

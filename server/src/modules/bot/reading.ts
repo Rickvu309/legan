@@ -31,7 +31,7 @@ export type Reader = {
   closedParts<W extends Written>(accountId: AccountId, written: readonly W[]): Promise<(one: W, id: string) => boolean>
 }
 
-export type ReaderDeps = { db: Pick<Db, 'query' | 'tx'>; records: Pick<WorkspaceHandle, 'projectSource' | 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'unjudged' | 'usedWeb' | 'markedProposal'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits' | 'openIn'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
+export type ReaderDeps = { db: Pick<Db, 'query' | 'tx'>; records: Pick<WorkspaceHandle, 'projectSource' | 'list' | 'isOutside' | 'leganMayRead' | 'closedIssues' | 'closedDocuments' | 'closedRefs' | 'unknownOrigin' | 'oldLinks' | 'madeAgainAt'>; documents: Pick<DocumentsHandle, 'markdown' | 'slideWords' | 'unjudged' | 'usedWeb' | 'markedProposal'>; decks: Pick<DecksHandle, 'outline'>; files: Pick<FilesHandle, 'text' | 'limits' | 'openIn'>; work: Pick<RunsHandle, 'cleanSessions' | 'closedRuns' | 'givenTo' | 'latest' | 'newestOn' | 'usedWeb'> }
 
 type Row = { id: string; what: string; state: string; title: string; at: string; outside: boolean; sample: boolean; links?: Links; given?: string[] }
 type Named = { id: string; name: string }
@@ -71,7 +71,7 @@ export function createReader({ db, records, documents, decks, files, work }: Rea
 
   async function wordsOfDocument(accountId: AccountId, doc: Doc): Promise<string> {
     if (doc.design) return (await decks.outline(accountId, doc.design as Parameters<DecksHandle['outline']>[1])).map(({ title, texts, notes }, i) => text([`Slide ${i + 1}: ${title}`, ...texts, notes && `Notes: ${notes}`])).join('\n\n')
-    if (doc.slides) return doc.slides.map(({ title, body, notes, columns, table }, i) => text([`Slide ${i + 1}: ${title}`, body, ...(columns ?? []).map(column => `${column.heading}\n${column.text}`), table && [table.columns, ...table.rows].map(row => row.join(' | ')).join('\n'), notes && `Notes: ${notes}`])).join('\n\n')
+    if (doc.slides) return doc.slides.map((slide, i) => text([`Slide ${i + 1}: ${slide.title}`, documents.slideWords(slide)])).join('\n\n')
     return (await documents.markdown(accountId, [doc.body ?? []])).join('')
   }
 
