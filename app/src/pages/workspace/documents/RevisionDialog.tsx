@@ -12,7 +12,7 @@ type SavedPick = `v${number}`
 type Pick = RevisionPick | SavedPick
 type StoredPick = Exclude<Pick, 'now'>
 
-type SavedRow = { n: number; at: string; reason: string; kept: false; name: string; note: string }
+type SavedRow = { n: number; at: string; reason: string; kept: boolean; name: string; note: string }
 
 type FactoryHistory = {
   versions: readonly SavedRow[]

@@ -1,15 +1,14 @@
 import { useCallback } from 'react'
-import type { Block, Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, SpecTextPlace, SpecVersion, WorkOrder } from '../../../../../shared/index.ts'
+import type { Block, Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, SpecTextPlace, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, openDialog, Spinner } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { RevisionDialog } from '../../workspace/documents/index.ts'
 import { factoryApi } from '../api.ts'
-import { whenText } from '../kit/clock.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { markOf } from '../kit/spec.ts'
 import { blueprintState, type LinkedRequirement } from './state.ts'
-import { specCollection, specText, useHistoryPeople, useSpecVersions, versionNames, type Spec } from './specHistory.ts'
+import { specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
 import { useSpecRestore } from './useSpecRestore.ts'
 
 type Entry = { n: number; at: string; note: string }
@@ -52,17 +51,6 @@ const NONE: never[] = []
 
 const shortTitle = (title: string) => title.trim() || 'Untitled'
 
-export function versionNote(version: SpecVersion, versions: readonly SpecVersion[], revisions: readonly Entry[], person: (id: string) => string, time: (at: string) => string): string {
-  const at = time(version.at)
-  if (version.reason === 'suggestion') return version.by === 'legan' ? `Accepted, ${at}` : `Accepted by ${person(version.by)}, ${at}`
-  if (version.reason === 'restore') {
-    const from = version.restoredFrom
-    const source = from && ('version' in from ? versions.find(v => v.n === from.version) : revisions.find(r => r.n === from.revision))
-    return [source ? `The text from ${time(source.at)}` : 'An earlier text', person(version.by), at].join(', ')
-  }
-  return `${person(version.by)}, ${at}`
-}
-
 function SpecHistoryDialog({ record: original, initial, against, close }: Ask & { record: Spec; close: () => void }) {
   const collection = specCollection(original)
   const saved = useStore(s => s[collection]?.find(one => one.id === original.id)) ?? original
@@ -72,7 +60,6 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
   const requirements = useStore(s => s.requirements) ?? NONE
   const { me, nameOf } = useHistoryPeople()
   const time = useTime()
-  const when = (at: string) => time(whenText(at))
   const person = (id: string) => id === me ? 'you' : nameOf(id) || 'Former member'
   const kept = entriesOf(record.id, { revisions, orders, person })
   const blueprint = 'approved' in record ? record : null
@@ -106,7 +93,7 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
   return <RevisionDialog title={heading} revisions={kept} approved={base} now={now} {...(initial !== undefined && { initial })} load={load} onClose={close}
     history={{
       current,
-      versions: listing.versions.map(v => ({ ...v, kept: false, name: versionNames[v.reason], note: versionNote(v, listing.versions, kept, person, when) })),
+      versions: versionRows(listing.versions, kept, person, time),
       load: loadVersion,
       forNow,
       status: listing.failed ? <div className="ws-vr-load" role="status">Couldn’t load saved versions. <Button kind="secondary" size="sm" onClick={listing.retry}>Try again</Button></div>

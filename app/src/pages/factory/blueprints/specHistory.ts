@@ -3,6 +3,7 @@ import type { Blueprint, Requirement, SpecVersion } from '../../../../../shared/
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
+import { whenText } from '../kit/clock.ts'
 import { markOf } from '../kit/spec.ts'
 
 const EMPTY: SpecVersion[] = []
@@ -68,9 +69,34 @@ export function useHistoryPeople() {
   return { me, nameOf: (id: string) => people.find(p => p.id === id)?.name }
 }
 
-export const versionNames = {
+const versionNames = {
   suggestion: 'Legan’s suggestion',
   undo: 'Suggestion undone',
   restore: 'Restored',
   saved: 'Autosaved',
 } satisfies Record<SpecVersion['reason'], string>
+
+type RevisionTime = { n: number; at: string }
+
+export function versionRows(versions: readonly SpecVersion[], revisions: readonly RevisionTime[], person: (id: string) => string, time: (text: string) => string) {
+  const byNumber = new Map(versions.map(v => [v.n, v]))
+  const when = (at: string) => time(whenText(at))
+  return versions.map(version => {
+    const next = byNumber.get(version.n + 1)
+    const earlier = version.reason === 'saved' && next?.openedAt === version.openedAt
+    const name = earlier ? 'Earlier text' : versionNames[version.reason]
+    const note = earlier ? `Kept before the change at ${when(next.at).split(', ').at(-1)}` : versionNote(version, byNumber, revisions, person, when)
+    return { ...version, name, note, kept: earlier }
+  })
+}
+
+function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVersion>, revisions: readonly RevisionTime[], person: (id: string) => string, time: (at: string) => string): string {
+  const at = time(version.at)
+  if (version.reason === 'suggestion') return version.by === 'legan' ? `Accepted, ${at}` : `Accepted by ${person(version.by)}, ${at}`
+  if (version.reason === 'restore') {
+    const from = version.restoredFrom
+    const source = from && ('version' in from ? versions.get(from.version) : revisions.find(r => r.n === from.revision))
+    return [source ? `The text from ${time(source.at)}` : 'An earlier text', person(version.by), at].join(', ')
+  }
+  return `${person(version.by)}, ${at}`
+}

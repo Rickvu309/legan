@@ -2,14 +2,14 @@ import type { Blueprint, Requirement, SpecRevision } from '../../../../../shared
 import { ActivityItem, ActivityTimeline, Button, Icon, PaneSection, Row } from '../../../design-system/index.ts'
 import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
-import { entriesOf, openRevisions, versionNote } from '../blueprints/Revisions.tsx'
+import { entriesOf, openRevisions } from '../blueprints/Revisions.tsx'
 import { blueprintState } from '../blueprints/state.ts'
 import { SpecMark } from '../kit/marks.tsx'
 import { specState } from '../kit/spec.ts'
 import { useShortList } from '../kit/ShortList.tsx'
 import { useEvery } from '../kit/useEdits.ts'
 import { whatChanged } from './revisionWords.ts'
-import { useSpecVersions, versionNames } from '../blueprints/specHistory.ts'
+import { useSpecVersions, versionRows } from '../blueprints/specHistory.ts'
 import { whenText } from '../kit/clock.ts'
 
 const NONE: never[] = []
@@ -38,10 +38,11 @@ export function History({ record, events }: HistoryProps) {
   const kept = revisions.filter(one => one.of === record.id)
   const listing = useSpecVersions(record)
   const revisionRows = entriesOf(record.id, { revisions, orders, person })
-  const autosave = listing.versions.find(v => v.reason === 'saved')
+  const versions = versionRows(listing.versions, revisionRows, person, time)
+  const autosave = versions.find(v => v.reason === 'saved' && !v.kept)
   const entries = [
     ...revisionRows,
-    ...listing.versions.filter(v => v.reason !== 'saved' || v === autosave),
+    ...versions.filter(v => v.reason !== 'saved' || v.kept || v === autosave),
   ].toSorted((a, b) => b.at.localeCompare(a.at) || b.n - a.n)
   const requirements = useEvery('requirements', record.project)
   const now = nowOf(record, requirements, revisions)
@@ -55,7 +56,7 @@ export function History({ record, events }: HistoryProps) {
         {!entries.length && !listing.busy && !listing.failed && <p className="doc-pane-empty">{'approved' in record ? 'Approving keeps the text as revision 1.' : 'Approving a blueprint for this requirement keeps the text as revision 1.'} Legan’s changes are kept here too.</p>}
         {now && <Row title={<>Now<small>{now}</small></>} leading={<SpecMark state="edited" />} onOpen={() => openRevisions(record)} />}
         {shown.map(entry => 'reason' in entry
-          ? <Row key={`v${entry.n}`} title={<>{versionNames[entry.reason]}<small>{versionNote(entry, listing.versions, revisionRows, person, at => time(whenText(at)))}</small></>}
+          ? <Row key={`v${entry.n}`} title={<>{entry.name}<small>{entry.note}</small></>}
               leading={<Icon name="clock" />} onOpen={() => openRevisions(record, { initial: `v${entry.n}` })} />
           : <Row key={entry.n} title={<>Revision {entry.n}<small>{whatChanged(kept.find(one => one.n === entry.n - 1), kept.find(one => one.n === entry.n)!)}</small><small>{entry.note}, {time(whenText(entry.at))}</small></>}
               leading={<SpecMark state={entry.n === approved ? 'approved' : 'frozen'} frozen={<Icon name="docRow" />} />} onOpen={() => openRevisions(record, { initial: entry.n })} />)}

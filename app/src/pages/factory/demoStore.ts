@@ -32,8 +32,9 @@ function textOf(record: Spec) {
   return { title: record.title, body: record.body, criteria: 'criteria' in record ? record.criteria : [] }
 }
 
-export function keepSpec(record: Spec, reason: SpecVersionReason, restoredFrom: SpecTextPlace | null = null, session: string | null = null): SpecVersionContent {
-  const at = nowISO()
+type KeptAt = { at?: string; restoredFrom?: SpecTextPlace | null; session?: string | null }
+
+export function keepSpec(record: Spec, reason: SpecVersionReason, { at = nowISO(), restoredFrom = null, session = null }: KeptAt = {}): SpecVersionContent {
   const versions = savedSpecs.get(record.id) ?? []
   const text = textOf(record)
   const version = { ...text, n: (versions[0]?.n ?? 0) + 1, reason, by: reason === 'suggestion' ? 'legan' : getState().session.me, session, restoredFrom, revision: record.revision, openedAt: at, at, mark: markOf(text) }
@@ -46,8 +47,9 @@ export function keepSpecChange(before: Spec, after: Spec, reason: Exclude<SpecVe
   const recent = savedSpecs.get(before.id)?.[0]
   const revision = getState().factoryRevisions?.filter(r => r.of === before.id).reduce<SpecRevision | undefined>((best, r) => !best || r.n > best.n ? r : best, undefined)
   const frozen = revision && 'body' in revision ? markOf({ title: revision.title, body: revision.body, criteria: revision.criteria }) : null
-  if (recent?.mark !== mark && frozen !== mark) keepSpec(before, 'saved')
-  return mark === markOf(textOf(after)) ? null : keepSpec(after, reason, restoredFrom, session)
+  const at = nowISO()
+  if (recent?.mark !== mark && frozen !== mark) keepSpec(before, 'saved', { at })
+  return mark === markOf(textOf(after)) ? null : keepSpec(after, reason, { at, restoredFrom, session })
 }
 
 export function specVersions(id: string, before = Infinity): SpecVersionPage {
