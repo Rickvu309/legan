@@ -26,6 +26,13 @@ const facts = (answer: Partial<WorkTargets>, changes: Partial<Facts> = {}): Fact
 const choose = (machine: string | null, accountId: string | null): Choice => ({ machine, account: accountId, model: null })
 const reason = (from: Facts, choice: Choice, repository: string | null = REPO) => readTarget(from, repository, choice).blocked?.reason ?? null
 
+test('without an account or installed agent the build points to Accounts on the chosen computer', () => {
+  const from = facts({}, { computers: [{ ...studio, agents: [] }], accounts: [] })
+  const { blocked } = readTarget(from, REPO, usualChoice(from, REPO, null))
+  assert.equal(blocked?.reason, 'no_accounts')
+  assert.equal(blocked?.fix.action?.at, 'account')
+})
+
 test('sign-in uses an installed build agent on the chosen computer', () => {
   const fix = (agents: Computer['agents']) => readTarget(facts({}, { computers: [desk, { ...studio, agents }], accounts: [] }), REPO, choose('studio', null)).blocked!.fix
   const codex = { id: 'codex', name: 'Codex', version: '0.177.3', model: null }
