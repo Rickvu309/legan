@@ -2,14 +2,13 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type Env } from '../../platform/index.ts'
 import { isOpen } from './check.ts'
-import type { Lane, Parts } from './parts.ts'
-import { LEVELS, type Choice, type Grant, type Level, type Reader } from './store.ts'
+import { choiceFields, mayChoose, placesOf } from './choice.ts'
+import type { Lane } from './parts.ts'
+import { refusal } from './refusals.ts'
+import { LEVELS, type Grant, type Level } from './store.ts'
 import { isOwn } from './tokens.ts'
 
 const MAX_QUERY = 16_384
-const MAX_CHOSEN = 150
-const MAX_PROJECT = 200
-const MAX_REPOSITORY = 300
 const STATE = /^[\x20-\x7e]{0,4096}$/
 const ONCE = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'code_challenge_method', 'state', 'scope', 'resource']
 
@@ -17,30 +16,8 @@ const askBody = z.object({ query: z.string().max(MAX_QUERY) })
 const askId = z.string().min(1).max(200)
 const workspaceId = z.string().min(1).max(200)
 const openBody = z.object({ ask: askId, workspace: workspaceId.optional() })
-const places = (longest: number) => z.array(z.string().min(1).max(longest)).max(MAX_CHOSEN).transform(chosen => [...new Set(chosen)])
-const choiceBody = z.object({
-  workspace: workspaceId,
-  level: z.enum(LEVELS),
-  projects: z.union([z.literal('all'), places(MAX_PROJECT).refine(chosen => chosen.length > 0, 'Choose at least one project.')]),
-  repositories: z.union([z.literal('all'), places(MAX_REPOSITORY)]),
-})
+const choiceBody = choiceFields.extend({ workspace: workspaceId })
 const answerBody = z.object({ ask: askId, choice: choiceBody.nullable() })
-
-const REFUSED = {
-  unknown_app: [400, 'Legan doesn’t know this app. Go back to the app and connect again.'],
-  unknown_address: [400, 'This app asked to go back to an address it didn’t register, so Legan won’t send you there.'],
-  busy: [503, 'Legan is checking too many apps right now. Try again in a minute.'],
-  too_many_asks: [429, 'Too many requests to connect. Try again later.'],
-  log_in_first: [429, 'Many apps are asking to connect right now. Log in to Legan first.'],
-  agents_not_open: [403, 'Connecting agents to Legan isn’t open yet.'],
-  workspace_missing: [409, 'Create your workspace first.'],
-  workspace_gone: [409, 'You can’t connect an agent to this workspace now. Reload the page and choose again.'],
-  ask_gone: [410, 'This request has expired, or someone else opened it. Go back to the app and connect again.'],
-  ask_answered: [409, 'This request was already answered. If the app isn’t connected, go back to it and connect again.'],
-  choice_gone: [409, 'A project or repository you chose is no longer there. Reload the page and choose again.'],
-} as const
-
-const refusal = (code: keyof typeof REFUSED): HttpError => new HttpError(REFUSED[code][0], code, REFUSED[code][1])
 
 function levelAsked(scope: string | null): Level | null {
   if (!scope) return 'read'
@@ -80,29 +57,10 @@ const returnPlace = (redirectUri: string): string => {
 
 type Workspace = { id: Grant['workspace']; name: string; slug: string; isOpen: boolean }
 
-async function placesOf(records: Parts['records'], reader: Reader) {
-  const [projects, orders, computers] = await Promise.all([
-    records.list(reader, 'projects', { fields: ['name'] }),
-    records.list(reader, 'workOrders', { fields: ['repository'] }),
-    records.list(reader, 'computers', { fields: ['repos'] }),
-  ])
-  const repositories = [...orders.map(({ data }) => data?.repository), ...computers.flatMap(({ data }) => data?.repos?.map(({ key }) => key) ?? [])]
-  return {
-    projects: projects.map(({ id, data }) => ({ id, name: data?.name || 'Untitled' })),
-    repositories: [...new Set(repositories.filter((key): key is string => typeof key === 'string' && key !== ''))],
-  }
-}
-
 const chosenOf = (workspaces: readonly Workspace[], id: string | undefined): Grant['workspace'] => {
   const chosen = workspaces.find(one => one.isOpen && one.id === id)
   if (!chosen) throw refusal('workspace_gone')
   return chosen.id
-}
-
-const holds = (known: readonly string[], chosen: Choice['projects']): boolean => {
-  if (chosen === 'all') return true
-  const all = new Set(known)
-  return chosen.every(one => all.has(one))
 }
 
 export const consent: Lane = (app, { platform: { config }, identity, records, store, apps, tries, address }) => {
@@ -176,8 +134,7 @@ export const consent: Lane = (app, { platform: { config }, identity, records, st
     const { ask, choice } = answerBody.parse(await c.req.json())
     const reader = { workspace: choice ? chosenOf(workspaces, choice.workspace) : person, person }
     if (choice) {
-      const { projects, repositories } = await placesOf(records, reader)
-      if (!holds(projects.map(({ id }) => id), choice.projects) || !holds(repositories, choice.repositories)) throw refusal('choice_gone')
+      if (!mayChoose(choice, await placesOf(records, reader))) throw refusal('choice_gone')
     }
     const answered = await store.answerAsk(ask, reader, choice)
     if (!answered) throw refusal('ask_gone')
