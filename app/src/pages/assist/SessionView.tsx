@@ -112,7 +112,7 @@ export function sessionMenuItems(session: Session, inWork = true) {
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
       ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
-    inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/workbench/' + session.id) },
+    inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/work/' + session.id) },
     { separator: true },
     { id: 'copy', label: 'Copy response', icon: 'copy', disabled: !answer, onSelect: () => copyWithToast(answer!.body!, 'Response copied') },
   ]

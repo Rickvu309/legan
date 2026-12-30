@@ -74,10 +74,10 @@ export async function setup(options: { grokBuild?: 'open' } = {}) {
     assert.equal(res.status, 200)
     return ((await res.json()) as { token: string }).token
   }
-  const runner = (token: string) => {
+  const runner = (token: string, accounts?: object[]) => {
     const auth = { authorization: `Bearer ${token}` }
     const poll = async (runnerVersion = LATEST_RUNNER_VERSION): Promise<RunnerCommand[]> => {
-      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: runnerVersion }) })
+      const res = await app.request('/api/runner/poll', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ agents: [CLAUDE], running: [], version: runnerVersion, accounts }) })
       assert.equal(res.status, 200)
       return ((await res.json()) as { commands: RunnerCommand[] }).commands
     }
@@ -146,11 +146,11 @@ export const headOf = (spec: RunSpec) => spec.prompt.split('---')[0] ?? ''
 
 export const REPORT = { 'report.md': '# Memo\n\nText of the memo.\n' }
 
-export async function outsideSetup() {
+export async function outsideSetup(accounts?: object[]) {
   const s = await setup()
   const browser = await testSignIn(s.app, s.platform)
   const { accountId } = browser
-  const runner = s.runner(await s.pair(accountId))
+  const runner = s.runner(await s.pair(accountId), accounts)
   const issue = async (id: string, more: Record<string, unknown> = {}) =>
     assert.equal((await s.sync(browser, [{ mutationId: `m-${id}-${randomUUID()}`, collection: 'issues', id, op: 'put', data: { title: `Work ${id}`, description: 'x', ...more } }]))[0]?.status, 'applied')
   const work = async (extra: Partial<Parameters<RunsHandle['start']>[1]>, result: Record<string, string> = REPORT) => {
@@ -161,7 +161,7 @@ export async function outsideSetup() {
   }
   const markOf = async (id: string) => (await s.doc(accountId, id)).data['outside']
   const nameWorkspace = async () => assert.equal((await s.call(browser, 'POST', '/api/auth/workspace', { name: `Corner Bakery ${accountId.replace(/[^a-z0-9]/gi, '').slice(-12)}` })).status, 201)
-  return { ...s, browser, accountId, runner, issue, work, markOf, nameWorkspace }
+  return { ...s, browser, accountId, runner, another: async () => s.runner(await s.pair(accountId), accounts), issue, work, markOf, nameWorkspace }
 }
 
 export const fileOf = ({ spec }: { spec: RunSpec }) => {

@@ -29,7 +29,7 @@ const firstSlide = () => change(x => ({
   activities: [...x.activities, { id: 'return-slide', runId: RUN, at: ago(1), type: 'action', action: { tool: 'mcp__legan__airdesign_execute', label: 'Made slide 1', detail: '', state: 'done' } }],
 }))
 
-const chat = page('/workbench/' + CHAT, {
+const chat = page('/work/' + CHAT, {
   setup: () => {
     addServerDocuments()
     scriptLive({ api: { runs: { events: async () => ({ events: [], lastSeq: 0 }) } } })

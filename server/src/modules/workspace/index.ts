@@ -6,7 +6,7 @@ import { applyBatch, applyMutations, fittedTitle, inTx, markInPlace, unmarkInPla
 import { checkReason, type inventory, personCollections, readsFor, registeredReads, type Reads, type Reason } from './policy.ts'
 import type { PageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { applyInParts } from './parts.ts'
-import { countVersions, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readSnapshot, readTrueSince, readValue, type ChangesSince, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
+import { countVersions, readAtTake, readChangedByOthers, readChanges, readClosedDocuments, readClosedIssues, readClosedRefs, readIds, readKnown, readList, readMadeAgain, readOldLinks, readOne, readOrigins, readPast, readProposalVersions, readSnapshot, readTrueSince, readValue, type ChangesSince, type ProposalSource, type Link, type Ref, type RefOptions, UNKNOWN_ORIGIN } from './read.ts'
 import { workspaceRoutes } from './routes.ts'
 import { createSubscriptions } from './subscribe.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -81,6 +81,7 @@ export type WorkspaceHandle = {
   snapshot(accountId: AccountId, person?: AccountId): Promise<Snapshot>
   get<C extends string>(accountId: AccountId, collection: C, id: string, options?: { tx?: Tx }): Promise<WorkspaceRecord<C> | null>
   everyId(accountId: AccountId, collection: string, options?: Reading): Promise<string[]>
+  proposalVersions(accountId: AccountId, issues: readonly string[], source: ProposalSource, options?: Reading): ReturnType<typeof readProposalVersions>
   versions(accountId: AccountId, collection: string, upTo: number, options?: Reading): Promise<number>
   list<C extends string>(accountId: AccountId, collection: C, options?: { tx?: Queryable; ids?: readonly string[]; fields?: readonly string[]; issue?: string; testCases?: readonly string[] }): Promise<WorkspaceRecord<C>[]>
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
@@ -158,6 +159,7 @@ export const workspace: Module<WorkspaceHandle> = {
       snapshot: (accountId, person) => readSnapshot(platform.db, accountId, person),
       get: (accountId, collection, id, options = {}) => readOne(options.tx ?? platform.db, accountId, collection, id),
       everyId: (accountId, collection, options = {}) => readIds(options.tx ?? platform.db, accountId, collection),
+      proposalVersions: (accountId, issues, source, options = {}) => readProposalVersions(options.tx ?? platform.db, accountId, issues, source),
       versions: (accountId, collection, upTo, options = {}) => countVersions(options.tx ?? platform.db, accountId, collection, upTo),
       list: (accountId, collection, options = {}) => readList(options.tx ?? platform.db, accountId, collection, options),
       issueCandidates: (accountId, { ids, dueBy, fields }) => readList(platform.db, accountId, ISSUES_COLLECTION, { ids, fields }, dueBy),

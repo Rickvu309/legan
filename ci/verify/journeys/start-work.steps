@@ -1,5 +1,5 @@
 sign-in
-go /workbench
+go /work
 click button Add computer
 find dialog Add computer
 shot add-computer of dialog Add computer
@@ -8,11 +8,11 @@ see Claude Code is ready
 shot connected of dialog Add computer
 click button Done
 server computers has Verify computer
-go /workbench
+go /work
 click textbox Message Legan
 type [stand-in:report] Write a short report on weekly stock counts
 press Enter
-url /workbench/
+url /work/
 wait run settled
 see Wrote report.md
 shot run-done

@@ -147,11 +147,20 @@ function moveLogin(request, env, url, at, kind) {
 
 const isTextLeft = url => isUnsent(nextIn(url.searchParams.get('next'), url.origin)?.split(/[?#]/)[0])
 
+function oldWorkspacePath(pathname) {
+  const [, first, section, ...rest] = pathname.split('/')
+  if (section !== 'workbench') return null
+  const tail = rest.join('/').replace(/\/+$/, '')
+  return `/${first}/work${tail ? '/' + tail : ''}`
+}
+
 function atItsAddress(serve) {
   return (request, env, url, at, kind) => {
     if (at.home && isWorkspaceRoot(url.pathname)) return redirect(url, homeOf(at, url.pathname.split('/')[1]) + url.search)
     const origin = elsewhere(at, url.origin, url.pathname)
     if (origin) return moveTo(origin, url, kind)
+    const moved = oldWorkspacePath(url.pathname)
+    if (moved) return redirect(url, moved + url.search)
     if (at.app && !hasSession(request)) return redirect(url, withNext('/login', nextIn(url.pathname + url.search, url.origin)))
     return serve(request, env, url, at, kind)
   }

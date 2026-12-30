@@ -1,5 +1,5 @@
 import type { LineReason, WorkOrder } from '../../../../../shared/index.ts'
-import { stageIs } from '../kit/stages.ts'
+import { knownStage, stageIs, unknownStage } from '../kit/stages.ts'
 import { missingOf } from '../work-orders/missing.ts'
 import type { OrderRow } from '../work-orders/row.ts'
 
@@ -53,7 +53,9 @@ const STAGES: Partial<Record<WorkOrder['stage'], Say>> = {
 const building: Say = (keys, one) => `${keys} ${one ? 'is' : 'are'} already being built.`
 
 function refusal({ stage, order }: OrderRow, lacks: (repository: string) => string | null): [id: string, say: Say] | null {
-  if (!stageIs(stage, 'starts')) return [stageIs(stage, 'beingBuilt') ? 'beingBuilt' : stage, STAGES[stage] ?? building]
+  if (!knownStage(stage)) return ['unknown', unknownStage]
+  if (stageIs(stage, 'beingBuilt')) return ['beingBuilt', building]
+  if (!stageIs(stage, 'starts')) return [stage, STAGES[stage] ?? unknownStage]
   const missing = order.title.trim() ? missingOf(order) : 'Give it a title first.'
   const problem = missing ?? (order.repository && lacks(order.repository))
   return problem ? [problem, keys => `${keys}: ${sentence(problem)}`] : null

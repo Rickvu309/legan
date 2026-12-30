@@ -1,11 +1,11 @@
 import { useId, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react'
-import type { PaintedSlide, Slide, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
+import type { PaintedSlide, Slide, SlideColumn, SlideLayout, SlideTable } from '../../../../../shared/index.ts'
 import { Button, Icon, Input, Textarea, Tooltip, useCut } from '../../../design-system/index.ts'
 import { layoutLabel, makeSlide } from './deckModel.ts'
 import { chartWords } from './chartLabel.ts'
 import { chartPoints, isEstimate, numericColumns, withCell, withColumn, withHeading, withSlide } from './deckSlides.ts'
 import { OLD_DEFAULTS, OLD_TEMPLATE_SLIDES } from './starterText.ts'
-import { enterAddsNoLine, oneLine } from './tableActions.ts'
+import { cellPaste, enterAddsNoLine, oneLine, useTableActions } from './tableActions.ts'
 import { Bullets } from './SlideView.tsx'
 import { PaintedSlideView } from './PaintedSlideView.tsx'
 import { isPainted, type AnySlide } from './anySlide.ts'
@@ -283,27 +283,30 @@ function ColumnsText({ slide, set, name, quiet }: BodyProps) {
   )
 }
 
-function TableText({ slide, set, name }: BodyProps) {
+function TableText(props: BodyProps) {
+  return props.slide.table ? <TableWords {...props} table={props.slide.table} /> : null
+}
+
+function TableWords({ slide, table, set, name }: BodyProps & { table: SlideTable }) {
   const [scroll, scrolls] = useCut()
-  const table = slide.table
-  if (!table) return null
+  const act = useTableActions(table, next => set?.({ table: next }), slide.id, !!set)
   const numeric = numericColumns(table)
-  const cell = (value: string, onValue: (value: string) => void, label: string) => set
-    ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onChange={e => onValue(oneLine(e.target.value))} />
+  const cell = (value: string, onValue: (value: string) => void, label: string, row: number, column: number) => set
+    ? <Textarea bare autoSize rows={1} value={value} aria-label={label} onKeyDown={enterAddsNoLine} onPaste={e => cellPaste(e, act, row, column)} onChange={e => onValue(oneLine(e.target.value))} />
     : <span className="dr-cell">{value}</span>
   return (
     <div className="dr-table-scroll table-fade" ref={scroll} data-scrolls={scrolls || undefined} {...(!set && scrolls && { role: 'region', 'aria-label': `${name} table`, tabIndex: 0 })}>
       <table className="dr-table">
         <thead>
           <tr>{table.columns.map((h, c) => <th key={c} scope="col" className={numeric[c] ? 'num' : undefined}>
-            {cell(h, v => set!({ table: withHeading(table, c, v) }), `${name} column ${c + 1} heading`)}
+            {cell(h, v => act.edit(withHeading(table, c, v)), `${name} column ${c + 1} heading`, -1, c)}
           </th>)}</tr>
         </thead>
         <tbody>
           {table.rows.map((row, r) => (
             <tr key={r}>{row.map((v, c) => <td key={c} className={numeric[c] ? 'num' : undefined}>
               {set && !numeric[c] && <span className="dr-size" aria-hidden="true">{v}</span>}
-              {cell(v, value => set!({ table: withCell(table, r, c, value) }), `${name} row ${r + 1}, ${table.columns[c] || 'column ' + (c + 1)}`)}
+              {cell(v, value => act.edit(withCell(table, r, c, value)), `${name} row ${r + 1}, ${table.columns[c] || 'column ' + (c + 1)}`, r, c)}
             </td>)}</tr>
           ))}
         </tbody>

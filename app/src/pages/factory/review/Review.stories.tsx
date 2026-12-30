@@ -45,6 +45,18 @@ const judge = (c: ReturnType<typeof within>, n: number, verdict: string) => user
 
 export const Ordinary: Story = { ...story(() => showReview({ attempts: [attempt(1)] })), name: 'A failed check and one that didn’t run' }
 
+const newerCheck = () => showReview({ attempts: [attempt(1, { evidence: textOnly({ checks: PASSED.map((check, i) => i ? check : { ...check, status: 'newer_state' as never, exitCode: null }) }) })] })
+
+export const UnknownState: Story = {
+  ...story(newerCheck),
+  name: 'A check with a state this page doesn’t know stays in the list and in the count',
+  play: async ({ canvasElement }) => {
+    const { c, decision } = await parts(canvasElement)
+    await expect(decision.getByRole('button', { name: 'Checks: 1 unknown state' })).toBeVisible()
+    await expect(within(c.getByRole('region', { name: 'Tests and checks' })).getByText('Unknown state, 9.0 s')).toBeVisible()
+  },
+}
+
 export const Worst: Story = { ...story(worst), name: 'Worst case' }
 
 const LINES = [

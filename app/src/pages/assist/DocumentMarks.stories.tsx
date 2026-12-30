@@ -82,12 +82,12 @@ const DECK_THREAD = 'Polish the review deck'
 const workThreads = () => {
   addServerDocuments()
   update(s => ({ agentSessions: [thread(s.session.me, 'ses-mark-report', REPORT_THREAD, 'doc-run-1'), thread(s.session.me, 'ses-mark-deck', DECK_THREAD, 'deck-run-1'), ...s.agentSessions] }))
-  return '/workbench/ses-mark-report'
+  return '/work/ses-mark-report'
 }
 const rowOf = async (nav: ReturnType<typeof within>, title: string) => (await nav.findByRole('link', { name: new RegExp('^' + title) })).closest('.wsess-item')!
 
 export const DocumentMarksWorkRows: Story = {
-  ...page('/workbench', { setup: workThreads }),
+  ...page('/work', { setup: workThreads }),
   name: 'Document marks, Work rows and the thread head wear the document kind',
   play: async ({ canvasElement }) => {
     const nav = within(await within(canvasElement).findByRole('navigation', { name: 'Chats' }))

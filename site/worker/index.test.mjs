@@ -521,3 +521,22 @@ test('a page answers only to being read, so a form on another website can not op
   }
   assert.equal(upstream.length, 0)
 })
+
+test('legacy /workbench workspace routes redirect to /work and keep ids and query strings', async () => {
+  const cases = [
+    ['/acme/workbench', 'https://legan.app/acme/work'],
+    ['/acme/workbench/', 'https://legan.app/acme/work'],
+    ['/acme/workbench?issue=ADV-1', 'https://legan.app/acme/work?issue=ADV-1'],
+    ['/acme/workbench/ses-1?pane=doc-a&expand=1', 'https://legan.app/acme/work/ses-1?pane=doc-a&expand=1'],
+    ['/app/workbench', 'https://legan.app/app/work'],
+    ['/app/workbench/ses-1', 'https://legan.app/app/work/ses-1'],
+  ]
+  for (const [path, location] of cases) {
+    const res = await worker.fetch(signedIn(path), env(API))
+    assert.equal(res.status, 302, path)
+    assert.equal(res.headers.get('location'), location, path)
+    assert.equal(res.headers.get('cache-control'), 'private, no-store', path)
+  }
+  const notWork = await worker.fetch(signedIn('/acme/workbench-other'), env(API))
+  assert.equal(notWork.status, 200)
+})

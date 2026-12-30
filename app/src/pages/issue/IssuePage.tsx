@@ -278,7 +278,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
       if (getState().agentPanel) actions.askLegan?.()
       return askAgent()
     }
-    if (kind === 'work') return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
+    if (kind === 'work') return navigate(session ? '/work/' + session.id : '/work?issue=' + encodeURIComponent(id))
     if (kind === 'build') {
       if (!canStartWork()) return
       if (!startWork({ issue: id, agent: buildAgent, model: buildModel, touched: touched(buildChoice), ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')

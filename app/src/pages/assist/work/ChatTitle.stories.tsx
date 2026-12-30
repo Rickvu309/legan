@@ -16,7 +16,7 @@ type Story = StoryObj
 const WHOLE = 'Ữ Ẫ: nghị quyết về hạn ngạch gạo'
 const LONG = 'Công văn đề nghị Sở Kế hoạch và Đầu tư gia hạn giấy chứng nhận đăng ký doanh nghiệp, kèm biên bản họp Hội đồng thành viên và phương án điều chỉnh vốn điều lệ cho cả ba chi nhánh ở Đà Nẵng, Cần Thơ, Huế'
 
-const chat = (title: string) => page('/workbench/story-title', {
+const chat = (title: string) => page('/work/story-title', {
   setup: () => update(s => ({
     agentSessions: [{
       id: 'story-title', issue: null, document: null, project: null, title, creator: s.session.me, createdAt: new Date().toISOString(), seenAt: new Date().toISOString(), agent: 'claude', sessionId: null, plan: null,

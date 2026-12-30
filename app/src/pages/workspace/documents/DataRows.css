@@ -17,6 +17,7 @@
   .dk-rows-row > .dk-rows-n { align-self: stretch; display: flex; align-items: center; justify-content: flex-end; }
   .dk-rows-list { gap: var(--space-2-5); }
 }
+.dk-rows-error { margin: 0; font-size: var(--text-xs); color: var(--error-text); }
 .dk-rows-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); padding-top: var(--space-1); }
 .dk-rows-hint { font-size: var(--text-2xs); color: var(--caption); }
 .dk-rows:not(:has(.dk-rows-row)) .dk-rows-hint { display: none; }

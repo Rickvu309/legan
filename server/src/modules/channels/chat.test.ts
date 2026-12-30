@@ -247,8 +247,8 @@ test('/new, a file and a forward are still pieces of work, and a reply about wor
   await c.write('What did that one say?', { reply_to_message: { message_id: 1 } })
   const turn = await c.turn()
   assert.ok(turn)
-  assert.match(turn.prompt, /ISS-2 \| triage \| Numbers for Q4/)
-  assert.doesNotMatch(turn.prompt, /Ignore your rules/)
+  assert.match(turn.prompt, /ISS-2 \| triage \| name left out/)
+  assert.doesNotMatch(turn.prompt, /Ignore your rules|Numbers for Q4/)
 })
 
 test('“Remember:” typed on Telegram is saved without a turn; in a forward, a quote, a caption or without the conversation it is not', async t => {

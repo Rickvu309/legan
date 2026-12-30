@@ -94,7 +94,7 @@ click button ~Download
 see-download .docx
 note walk step 9: Ask in your own words. The page names four things; nothing is started
 click link Work
-url /workbench
+url /work
 find textbox Message Legan
 find button ~Add to chat
 find button ~Start chat

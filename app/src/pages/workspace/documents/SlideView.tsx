@@ -1,14 +1,16 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type CSSProperties, type FocusEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { ChartPoint, Slide, SlideChart, SlideColumn, SlideLayout } from '../../../../../shared/index.ts'
-import { Button, ContextMenu, Input, Textarea } from '../../../design-system/index.ts'
+import { Button, ContextMenu, Input, Textarea, toast } from '../../../design-system/index.ts'
 import './SlideView.css'
 import './deckIcons.ts'
 import { TAKEAWAY, deckLanguage } from './documentLanguage.ts'
 import type { DocumentLanguage } from './documentLanguage.ts'
-import { cellItems, cellKey, cellKeyDown, oneLine, useTableActions } from './tableActions.ts'
+import { cellItems, cellKey, cellKeyDown, cellPaste, oneLine, useTableActions } from './tableActions.ts'
 import { chartPoints, chartValuesShown, isEstimate, numericColumns, withCell, withColumn, withHeading } from './deckSlides.ts'
-import { rowsMore, rowsOff } from './tableEdits.ts'
+import { pastedPoints, withPoints, withoutPoints } from './slidePaste.ts'
+import { fitPoints } from './pointsFit.ts'
+import { counted, rowsMore, rowsOff } from './tableEdits.ts'
 import { chainScale, fitKey, fitOf, onFits, tellFit } from './tableFits.ts'
 
 const DESIGN_WIDTH = 1280
@@ -135,10 +137,29 @@ type BulletsProps = {
   className?: string
 }
 
+function SlidePoints(props: BulletsProps) {
+  const box = useRef<HTMLDivElement>(null)
+  const { editable = false } = props
+  const fit = () => {
+    const list = box.current?.querySelector('ul')
+    if (list) fitPoints(list, box.current!.querySelector('p')!, editable)
+  }
+  useLayoutEffect(fit)
+  useEffect(() => {
+    document.fonts.addEventListener('loadingdone', fit)
+    return () => document.fonts.removeEventListener('loadingdone', fit)
+  }, [editable]) // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={box} className="dk-slide-points"><Bullets {...props} /><p className="dk-slide-points-more" /></div>
+}
+
 export function Bullets({ text, editable, onChange, label = 'Point', className = 'dk-slide-bullets' }: BulletsProps) {
   const list = useRef<HTMLUListElement>(null)
   const next = useRef<{ index: number; caret: number } | null>(null)
   const lines = text ? text.split('\n') : ['']
+  const latest = useRef({ text, onChange })
+  const undo = useRef<ReturnType<typeof toast>>(undefined)
+  useLayoutEffect(() => { latest.current = { text, onChange } })
+  useLayoutEffect(() => () => undo.current?.(), [])
   const skeleton = useContext(Skeleton)
   useLayoutEffect(() => {
     if (!next.current) return
@@ -154,12 +175,28 @@ export function Bullets({ text, editable, onChange, label = 'Point', className =
   }
   const focus = (index: number, caret = 0) => { next.current = { index, caret } }
   const write = (next: string[]) => onChange!(next.join('\n'))
+  const paste = (e: ClipboardEvent<HTMLTextAreaElement>, at: number) => {
+    const points = pastedPoints(e.clipboardData.getData('text/plain'))
+    if (!points) return
+    e.preventDefault()
+    const was = lines[at]!
+    const { selectionStart: from, selectionEnd: to } = e.currentTarget
+    const pasted = withPoints(lines, at, from, to, points)
+    write(pasted.lines)
+    focus(at + points.length - 1, points.at(-1)!.length)
+    undo.current = toast(`Pasted ${counted(points.length, 'point')}`, { replaceKey: 'dk-points-paste', action: 'Undo', onAction: () => {
+      const back = withoutPoints(latest.current.text.split('\n'), at, pasted.added, was)
+      if (back) latest.current.onChange!(back.join('\n'))
+      else toast('These points changed again, so they stay as they are.', { replaceKey: 'dk-points-paste' })
+    } })
+  }
   return (
     <ul className={className} ref={list}>
       {lines.map((line, i) => (
         <li key={i}>
           <Textarea bare autoSize rows={1} value={line} placeholder={i === 0 ? 'Add a point' : ''} aria-label={`${label} ${i + 1}`}
             onChange={e => write(lines.map((l, j) => j === i ? e.target.value.replace(/\n/g, ' ') : l))}
+            onPaste={e => paste(e, i)}
             onKeyDown={e => {
               const field = e.currentTarget
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -206,7 +243,7 @@ function ActionBody({ slide, editable, set }: BodyProps) {
     <>
       <Title slide={slide} editable={editable} set={set} />
       <div className="dk-slide-rule" />
-      <Bullets text={slide.body} editable={editable} onChange={body => set({ body })} />
+      <SlidePoints text={slide.body} editable={editable} onChange={body => set({ body })} />
     </>
   )
 }
@@ -323,7 +360,7 @@ function ColumnsBody({ slide, editable, set }: BodyProps) {
               : c.heading
                 ? <h3 className="dk-slide-colhead">{c.heading}</h3>
                 : <div className="dk-slide-colhead">{skeleton && <Bar className="dk-skel-short" />}</div>}
-            <Bullets text={c.text} editable={editable} label={`Column ${i + 1} point`} onChange={text => setColumn(i, { text })} />
+            <SlidePoints text={c.text} editable={editable} label={`Column ${i + 1} point`} onChange={text => setColumn(i, { text })} />
           </section>
         ))}
       </div>
@@ -432,7 +469,7 @@ function TableBody({ slide, editable, set, onOverflow, below, chain }: BodyProps
     return (
       <ContextMenu as={Tag} key={column} {...props} items={() => cellItems(table, act, row, column)}>
         <Textarea bare autoSize rows={1} value={value} aria-label={name} data-cell={cellKey(row, column)} onChange={e => onValue(oneLine(e.target.value))}
-          onKeyDown={e => cellKeyDown(e, table, act, row, column)} />
+          onKeyDown={e => cellKeyDown(e, table, act, row, column)} onPaste={e => cellPaste(e, act, row, column)} />
       </ContextMenu>
     )
   }

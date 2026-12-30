@@ -2,9 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { ActionMenu, Button, Icon } from '../../../design-system/index.ts'
 import type { Slide, SlideTable } from '../../../../../shared/index.ts'
 import { columnItems, rowItems, useTableActions } from './tableActions.ts'
-import { canAddColumn, canAddRow, rowsMove, rowsOver } from './tableEdits.ts'
-
-const counted = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+import { canAddColumn, canAddRow, counted, rowsMove, rowsOver } from './tableEdits.ts'
 
 function useFocusedCell() {
   const [at, setAt] = useState({ row: 0, column: 0 })
@@ -52,6 +50,7 @@ export function TableData({ slide, onChange, onMove, over = 0 }: Props) {
           <Button kind="ghost" size="sm">{columnName}<Icon name="caretDown" /></Button>
         </ActionMenu>
       </div>
+      {(!canAddRow(table) || !canAddColumn(table)) && <p className="dk-data-hint">A table holds up to 5,000 rows and 50 columns.</p>}
       <div className="dk-data-overrow">
         <p className="dk-data-over" role="status">{over > 0 ? rowsOver(over) : ''}</p>
         {over > 0 && <Button kind="secondary" size="sm" onClick={onMove}>{rowsMove(over)}</Button>}

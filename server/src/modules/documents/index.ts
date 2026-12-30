@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { pageAgents } from '../../platform/pageAgents/pageAgents.ts'
 import { AGENT_IDS } from '../../platform/agents/agentList.ts'
 import type { Block } from '../../../../shared/index.ts'
-import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId } from '../../platform/index.ts'
+import { parseId, takesUpTo, whole, type AccountId, type Env, type MachineId, type Module, type Outbox, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
 import { decks } from '../decks/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -48,6 +48,8 @@ export type DocumentsHandle = {
   markdown(accountId: AccountId, bodies: readonly Block[][]): Promise<string[]>
   dayFrom(read: (accountId: AccountId) => Promise<string>): void
   unjudged(q: Queryable, accountId: AccountId, ids: readonly string[]): Promise<string[]>
+  markedProposal(accountId: AccountId, issue: string): Promise<boolean>
+  usedWeb(accountId: AccountId, ids: readonly string[], options?: { tx?: Tx }): Promise<ReadonlyMap<string, boolean | null>>
   blocks(accountId: AccountId, markdown: string, previous: Block[], until?: number): Promise<{ ok: true; body: Block[] } | { ok: false; problems: string[] }>
 }
 
@@ -150,7 +152,7 @@ export const documents: Module<DocumentsHandle> = {
     platform.outbox.atMost('converter', CONVERT_LIMITS.concurrent)
     platform.outbox.on(SETTLED_TOPIC, work.onSettled, needsConverter)
     agentRuns.promptRules(work.promptRules)
-    agentRuns.handed(async (accountId, runIds, tx) => (await tx.query<{ run: string; id: string }>('select run_id as run, document_id as id from documents_runs where account_id = $1 and run_id = any($2)', [accountId, runIds])).rows)
+    agentRuns.handed(async (accountId, runIds, tx) => (await tx.query<{ run: string; id: string }>('select run_id as run, document_id as id from documents_runs where account_id = $1 and run_id = any($2)', [accountId, runIds])).rows, store.versions.webBehind)
     agentRuns.written(async (tx, accountId, runIds) => (await tx.query<{ id: string }>(
       `select v.document_id as id from unnest($2::text[]) with ordinality as run(id, n) join documents_versions v on v.account_id = $1 and v.run_id = run.id
        group by v.document_id order by bool_and(v.unchecked) desc, max(run.n), max(v.at), v.document_id`,
@@ -159,7 +161,7 @@ export const documents: Module<DocumentsHandle> = {
     agentRuns.checkTool((accountId, tool, options) => checkTool(records, accountId, tool, options), CHECKS_FILE)
     agentRuns.keepResults(engine.hasDraft)
 
-    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, blocks, dayFrom: read => { dayOf = read } }
+    const handle: DocumentsHandle = { exportFor: (accountId, documentId, version = null, until = messageDeadline(), format) => exportFor(accountId, documentId, { version, format, sharedOnly: true, turn: { line: 'results', account: accountId, until } }), ownDocument, messageDeadline, agentOutcome: (accountId, runId) => work.outcome(accountId, runId), resultTries: async (accountId, runId) => ((await agentRuns.get(accountId, runId as RunId)) ? platform.outbox.tries(SETTLED_TOPIC, runId) : null), needsConverter, handsText: work.handsText, toldOutside, toolsFor, markdown, unjudged: store.versions.unjudged, markedProposal: (accountId, issue) => store.versions.webBehind(platform.db, accountId, new Map(), [issue]), usedWeb: (accountId, ids, { tx } = {}) => store.versions.usedWeb(tx ?? platform.db, accountId, ids), blocks, dayFrom: read => { dayOf = read } }
 
     return {
       ...handle,

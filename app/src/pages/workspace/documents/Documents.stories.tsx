@@ -257,7 +257,7 @@ export const DeckNewChartHasNoNumbers: Story = {
     await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 1 label' })).toHaveFocus())
     await userEvent.keyboard('Jan{Tab}{Control>}a{/Control}820{Enter}')
     await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 2 label' })).toHaveFocus())
-    await userEvent.keyboard('Feb{Tab}{Control>}a{/Control}1.010')
+    await userEvent.keyboard('Feb{Tab}{Control>}a{/Control}1,010')
     await expect(added()!.chart!.series).toEqual([{ label: 'Jan', value: 820 }, { label: 'Feb', value: 1010 }])
     await userEvent.keyboard('{Alt>}{ArrowUp}{/Alt}')
     await waitFor(() => expect(data.getByRole('textbox', { name: 'Point 1 value' })).toHaveFocus())
@@ -944,6 +944,23 @@ export const DeckTableMoveRowsToNewSlide: Story = {
 export const DeckTableMovedRows: Story = {
   ...DeckTableMoveRowsToNewSlide, name: 'Deck, the continued slide right after Move 6 rows to a new slide, with focus on its first row',
   play: moveRows(false),
+}
+export const DeckMoveRowsUndoKeepsLaterText: Story = {
+  ...DeckTableRowsPastSlideBase, name: 'Deck, Undo after moving rows to a new slide keeps what was typed since',
+  render: (...args: []) => <>{DeckTableRowsPastSlideBase.render(...args)}<Then run={pickSlide2} /></>,
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Row 16, Item' })
+    await waitFor(() => sameCount(canvasElement, 16, '16 rows'))
+    const names = () => getDeck('market-entry-deck')!.slides![1]!.table!.rows.map(r => r[0])
+    const [before, count] = [names(), getDeck('market-entry-deck')!.slides!.length]
+    await userEvent.click(c.getByRole('button', { name: 'Move 6 rows to a new slide' }))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Row 1, Item' })).toHaveFocus())
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 1, Item' }), ' mới')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(getDeck('market-entry-deck')!.slides).toHaveLength(count))
+    await expect(names(), 'the rows are back, with the word typed since').toEqual(before.map((name, i) => i === 10 ? name + ' mới' : name))
+  },
 }
 const atFloor = async (canvasElement: HTMLElement) => {
   await within(canvasElement).findByRole('textbox', { name: 'Row 16, Item' })
@@ -1730,7 +1747,7 @@ export const DeckChartValueUnit: Story = {
     const c = within(canvasElement)
     const values = [...c.getByRole('img', { name: 'Chart' }).querySelectorAll('.dk-chart-value')].map(v => v.textContent)
     await expect(values).toEqual([expect.stringMatching(/^131[.,]2\smillion VND$/), expect.stringMatching(/^140\smillion VND$/), expect.stringMatching(/^152[.,]5\smillion VND$/)])
-    await expect(c.getByRole('img', { name: 'Two columns' }).textContent).toContain('January: 131,2\u00a0million VND')
+    await expect(c.getByRole('img', { name: 'Two columns' }).textContent).toContain('January: 131.2\u00a0million VND')
     await expect(c.getByRole('img', { name: 'Two columns' })).not.toHaveTextContent(/\dmillion/)
   },
 }
@@ -2472,6 +2489,216 @@ export const DeckDeleteKeepsFocus: Story = {
     await userEvent.pointer({ target: options()[0]!, keys: '[MouseRight]' })
     await userEvent.click(await screen.findByRole('menuitem', { name: /^Delete slide/ }))
     await left(total - 3, 0)
+  },
+}
+const chartedDeck = () => {
+  addDeck()
+  setSlides('market-entry-deck', [makeSlide({ layout: 'chart', title: 'The first month costs the most', chart: { label: 'Costs', unit: '', series: [{ label: 'March', value: 9500 }, { label: 'April', value: 6200 }] } })])
+}
+export const DeckChartValueNotANumber: Story = {
+  ...page('/document/market-entry-deck', { setup: chartedDeck }), name: 'Deck, a chart value that is not a number is told in words',
+  play: async ({ canvasElement }) => {
+    const data = within(await within(canvasElement).findByRole('region', { name: 'Chart data' }))
+    const value = (n: number) => data.getByRole('textbox', { name: `Point ${n} value` })
+    const series = () => getDeck('market-entry-deck')!.slides![0]!.chart!.series.map(p => [p.label, p.value])
+    await userEvent.clear(value(1))
+    await userEvent.type(value(1), '$4,500')
+    await expect(value(1)).toHaveAttribute('aria-invalid', 'true')
+    await expect(await data.findByRole('alert')).toHaveTextContent('Every value needs to be a number.')
+    await userEvent.tab()
+    await expect(value(1), 'the text stays to be corrected').toHaveValue('$4,500')
+    await expect(data.getByRole('alert')).toBeVisible()
+    await userEvent.click(value(1))
+    await userEvent.keyboard('{Alt>}{ArrowDown}{/Alt}')
+    await waitFor(() => expect(value(2), 'the text moves with its point').toHaveValue('$4,500'))
+    await expect(value(1)).toHaveValue('6200')
+    await expect(series()).toEqual([['April', 6200], ['March', 9500]])
+    await userEvent.clear(value(2))
+    await userEvent.type(value(2), '4500')
+    await expect(data.queryByRole('alert')).toBeNull()
+    await expect(series()).toEqual([['April', 6200], ['March', 4500]])
+    await userEvent.clear(value(2))
+    await userEvent.type(value(2), '$4,500')
+    await waitFor(() => expect(data.getByRole('alert')).toBeVisible())
+  },
+}
+const oneSlideDeck = (slide: Partial<Slide>) => () => {
+  addDeck()
+  setSlides('market-entry-deck', [makeSlide(slide)])
+}
+const onlySlide = () => getDeck('market-entry-deck')!.slides![0]!
+export const DeckPasteList: Story = {
+  ...page('/document/market-entry-deck', { setup: oneSlideDeck({ layout: 'action', title: 'What we need', body: 'Before\n' }) }), name: 'Deck, a list pasted into a slide becomes one point per line, and one Undo takes it back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('textbox', { name: 'Point 2' }))
+    await userEvent.paste('• Rent\r\n• Beans\r\n• Two people\r\n')
+    await waitFor(() => expect(onlySlide().body).toBe('Before\nRent\nBeans\nTwo people'))
+    await waitFor(() => expect(c.getByRole('textbox', { name: 'Point 4' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByText('Pasted 3 points')).toBeVisible())
+    await userEvent.type(c.getByRole('textbox', { name: 'Point 1' }), ' June')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(onlySlide().body).toBe('Before June\n'))
+    await userEvent.click(c.getByRole('textbox', { name: 'Point 2' }))
+    await userEvent.paste('Rent')
+    await waitFor(() => expect(onlySlide().body, 'one line pastes as text').toBe('Before June\nRent'))
+    await userEvent.clear(c.getByRole('textbox', { name: 'Point 2' }))
+    await userEvent.paste('Rent\nBeans\nTwo people')
+    await waitFor(() => expect(onlySlide().body).toBe('Before June\nRent\nBeans\nTwo people'))
+    await waitFor(() => expect(screen.getByText('Pasted 3 points')).toBeVisible())
+  },
+}
+export const DeckPasteCells: Story = {
+  ...page('/document/market-entry-deck', { setup: oneSlideDeck({ layout: 'table', title: 'Costs', table: { columns: ['Item', 'Plan'], rows: [['Cups', '10'], ['', '']] } }) }), name: 'Deck, cells pasted from a sheet fill the table, and one Undo takes them back',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('textbox', { name: 'Row 2, Item' }))
+    await userEvent.paste('Rent\t3000\tMarch\r\nBeans\t800\tApril\r\n')
+    await waitFor(() => expect(onlySlide().table).toEqual({ columns: ['Item', 'Plan', ''], rows: [['Cups', '10', ''], ['Rent', '3000', 'March'], ['Beans', '800', 'April']] }))
+    await waitFor(() => expect(screen.getByText('Pasted 6 cells')).toBeVisible())
+    await userEvent.type(c.getByRole('textbox', { name: 'Row 1, Plan' }), '5')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(onlySlide().table, 'what was typed since stays').toEqual({ columns: ['Item', 'Plan'], rows: [['Cups', '105'], ['', '']] }))
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 2, Item' }))
+    await userEvent.paste('Rent\t3000\nBeans\t800')
+    await waitFor(() => expect(onlySlide().table!.rows).toEqual([['Cups', '105'], ['Rent', '3000'], ['Beans', '800']]))
+    await waitFor(() => expect(screen.getByText('Pasted 4 cells')).toBeVisible())
+  },
+}
+const manyPoints = (count: number) => oneSlideDeck({ layout: 'action', title: 'What to check before we open', body: Array.from({ length: count }, (_, i) => `Check ${i + 1}`).join('\n') })
+const pointsOutside = (slide: Element) => {
+  const foot = slide.querySelector('.dk-slide-foot')!.getBoundingClientRect().top
+  return [...slide.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility !== 'hidden' && li.getBoundingClientRect().bottom > foot + 1).length
+}
+const smaller = (list: HTMLElement) => {
+  const scale = list.style.getPropertyValue('--dk-points-scale')
+  expect(scale, 'the points have a size of their own').not.toBe('')
+  expect(Number(scale), 'the points are smaller').toBeLessThan(1)
+}
+const pointsScale = (slide: Element) => slide.querySelector<HTMLElement>('.dk-slide-bullets')!.style.getPropertyValue('--dk-points-scale')
+const squaresFollow = async (slide: Element) => {
+  const point = slide.querySelector('.dk-slide-bullets li')!
+  const [text, square] = [getComputedStyle(point), getComputedStyle(point, '::before')]
+  const [font, line, top, width, height] = [text.fontSize, text.lineHeight, square.top, square.width, square.height].map(parseFloat) as [number, number, number, number, number]
+  await expect([width / font, height / font], 'the square is as large beside small text as beside large text').toEqual([expect.closeTo(3 / 7, 2), expect.closeTo(3 / 7, 2)])
+  await expect(Math.abs(top + height / 2 - line / 2) / font, 'the square stands in the middle of the line').toBeLessThan(.06)
+}
+export const DeckManyPointsPresented: Story = {
+  ...page('/document/market-entry-deck', { setup: manyPoints(12) }), name: 'Deck, twelve short points fit on the slide while editing, in the strip and in Present',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Point 12' })
+    const edited = canvasElement.querySelector('.dk-canvas .dk-slide')!, small = canvasElement.querySelector('.dk-thumb .dk-slide')!
+    await waitFor(() => smaller(edited.querySelector<HTMLElement>('.dk-slide-bullets')!))
+    await expect([pointsOutside(edited), pointsOutside(small)]).toEqual([0, 0])
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
+    await expect(shown.querySelectorAll('.dk-slide-bullets li')).toHaveLength(12)
+    await expect(pointsOutside(shown), 'points below the slide').toBe(0)
+    await expect(pointsScale(shown)).toBe(pointsScale(small))
+    await expect(Math.abs(Number(pointsScale(shown)) - Number(pointsScale(edited))), 'fields round their height, so one step apart at most').toBeLessThan(.04)
+    await expect(shown.querySelector('.dk-slide-points-more')).toBeEmptyDOMElement()
+  },
+}
+const unevenColumns = oneSlideDeck({ layout: 'twoColumn', title: 'Rent or buy', columns: [{ heading: 'Rent', text: Array.from({ length: 20 }, (_, i) => `Reason ${i + 1}`).join('\n') }, { heading: 'Buy', text: 'Near\nOurs\nQuiet' }] })
+export const DeckPointsInOneColumn: Story = {
+  ...page('/document/market-entry-deck', { setup: unevenColumns }), name: 'Deck, Two columns with a full and a short column: only the full one gets smaller',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByRole('textbox', { name: 'Column 1 point 20' })
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
+    for (const slide of [canvasElement.querySelector('.dk-canvas .dk-slide')!, shown]) {
+      const [full, short] = [...slide.querySelectorAll<HTMLElement>('.dk-slide-bullets')] as [HTMLElement, HTMLElement]
+      await waitFor(() => smaller(full))
+      const [size, usual] = [full, short].map(list => parseFloat(getComputedStyle(list).fontSize)) as [number, number]
+      await expect(size, 'the full column is drawn in smaller text than the short one').toBeLessThan(usual)
+      await expect(short.style.getPropertyValue('--dk-points-scale'), 'the short column keeps its size').toBe('')
+      const foot = slide.querySelector('.dk-slide-foot')!.getBoundingClientRect().top
+      for (const box of slide.querySelectorAll('.dk-slide-points')) await expect(box.getBoundingClientRect().bottom, 'a column ends above the slide number').toBeLessThanOrEqual(foot + 1)
+    }
+    await expect(pointsOutside(shown)).toBe(0)
+    const off = [...shown.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility === 'hidden').length
+    const [said, none] = [...shown.querySelectorAll('.dk-slide-points-more')].map(more => more.textContent)
+    await expect([said, none]).toEqual([off ? `+${off} point${off === 1 ? '' : 's'}` : '', ''])
+  },
+}
+export const DeckPointsPastSlide: Story = {
+  ...page('/document/market-entry-deck', { setup: manyPoints(30) }), name: 'Deck, points that can’t fit at a readable size are counted, and stay in reach while editing',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const last = await c.findByRole('textbox', { name: 'Point 30' })
+    const edited = canvasElement.querySelector('.dk-canvas .dk-slide')!
+    const said = (slide: Element) => slide.querySelector('.dk-slide-points-more')!.textContent
+    await waitFor(() => expect(said(edited)).toMatch(/^\+\d+ points$/))
+    await userEvent.click(last)
+    await userEvent.type(last, ' twice')
+    await waitFor(() => expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(edited.querySelector('.dk-slide-points-more')!.getBoundingClientRect().top + 1))
+    await userEvent.click(c.getByRole('button', { name: 'Present' }))
+    const shown = (await screen.findByRole('dialog', { name: 'Presenting' })).querySelector('.dk-present-slide .dk-slide')!
+    const hidden = [...shown.querySelectorAll<HTMLElement>('.dk-slide-bullets li')].filter(li => getComputedStyle(li).visibility === 'hidden').length
+    await expect(hidden).toBeGreaterThan(0)
+    await expect(said(shown)).toBe(`+${hidden} points`)
+    await expect(said(edited), 'the count is the same while editing').toBe(said(shown))
+    await expect(pointsOutside(shown)).toBe(0)
+    for (const slide of [edited, shown]) await squaresFollow(slide)
+  },
+}
+export const DeckDeleteUndoKeepsLaterText: Story = {
+  ...page('/document/market-entry-deck', { setup: addDeck }), name: 'Deck, Undo after deleting a slide keeps what was typed on another slide since',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const titles = () => getDeck('market-entry-deck')!.slides!.map(s => s.title)
+    const before = titles()
+    await userEvent.click(await c.findByRole('option', { name: /^Slide 2,/ }))
+    await userEvent.click(c.getByRole('button', { name: 'Delete slide' }))
+    await waitFor(() => expect(titles()).toHaveLength(before.length - 1))
+    await userEvent.click(c.getAllByRole('option').at(-1)!)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Slide title' }), ' by Friday')
+    await expect(titles().at(-1)).toBe(before.at(-1) + ' by Friday')
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(titles()).toHaveLength(before.length))
+    await expect(titles(), 'the slide is back, and the words typed since are still there').toEqual([...before.slice(0, -1), before.at(-1) + ' by Friday'])
+  },
+}
+export const DeckLayoutOfChartUndone: Story = {
+  ...page('/document/market-entry-deck', { setup: chartedDeck }), name: 'Deck, a chart moved to another layout comes back with Undo, and a title typed since stays',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const slide = () => getDeck('market-entry-deck')!.slides![0]!
+    const before = structuredClone(slide())
+    await userEvent.click(await c.findByRole('button', { name: 'Layout: Chart' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Two columns' }))
+    await waitFor(() => expect(slide().layout).toBe('twoColumn'))
+    await waitFor(() => expect(screen.getByText('Layout changed to Two columns')).toBeVisible())
+    await userEvent.type(c.getByRole('textbox', { name: 'Slide title' }), ' by far')
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(slide()).toEqual({ ...before, title: before.title + ' by far' }))
+    await userEvent.click(c.getByRole('button', { name: 'Layout: Chart' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Two columns' }))
+    await waitFor(() => expect(slide().layout).toBe('twoColumn'))
+    await waitFor(() => expect(screen.getByText('Layout changed to Two columns')).toBeVisible())
+  },
+}
+export const DeckPastePastTable: Story = {
+  ...page('/document/market-entry-deck', { setup: oneSlideDeck({ layout: 'table', title: 'Costs', table: { columns: Array.from({ length: 49 }, (_, i) => `C${i + 1}`), rows: [Array.from({ length: 49 }, () => '1')] } }) }), name: 'Deck, cells past the largest table are told, and the panel says how much a table holds',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const holds = 'A table holds up to 5,000 rows and 50 columns.'
+    await userEvent.click(await c.findByRole('textbox', { name: 'Row 1, C49' }))
+    await expect(c.queryByText(holds)).toBeNull()
+    await userEvent.paste('a\tb\tc')
+    await waitFor(() => expect(screen.getByText('1 cell didn’t fit')).toBeVisible())
+    await expect(c.getByText(holds)).toBeVisible()
+    await expect(c.getByText('50 columns, 1 row')).toBeVisible()
+    await expect(c.getByRole('button', { name: 'Add column' })).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
+    await waitFor(() => expect(onlySlide().table!.columns).toHaveLength(49))
+    await expect(c.queryByText(holds)).toBeNull()
+    await userEvent.click(c.getByRole('textbox', { name: 'Row 1, C49' }))
+    await userEvent.paste('a\tb\tc')
+    await waitFor(() => expect(screen.getByText('1 cell didn’t fit')).toBeVisible())
+    await expect(c.getByText(holds)).toBeVisible()
   },
 }
 

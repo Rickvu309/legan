@@ -1,6 +1,6 @@
 sign-in
 move off
-go /workbench
+go /work
 drawn
 click button Add computer
 find dialog Add computer
@@ -14,7 +14,7 @@ click button Connect
 see connected
 telegram-start Start in Telegram
 note Before the move, logging out ends at the login page of legan.app
-go /workbench
+go /work
 drawn
 click button ~Workspace menu
 click menuitem ~Log out

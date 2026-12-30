@@ -373,7 +373,7 @@ function DocWork({ doc, onOpen }: { doc: Doc; onOpen: (path: string) => (e: Reac
           <span className="ws-mp-k">{threads.length > 1 ? 'Chats' : 'Chat'}</span>
           <div className="ws-mp-list">
             {threads.map(t => (
-              <a key={t.id} className="ws-mp-v" href={hrefTo('/workbench/' + t.id)} onClick={onOpen('/workbench/' + t.id)}>
+              <a key={t.id} className="ws-mp-v" href={hrefTo('/work/' + t.id)} onClick={onOpen('/work/' + t.id)}>
                 <ThreadMark session={t} /><b className="ws-mp-cut">{threadTitle(t, issues)}</b><ThreadState session={t} />
               </a>
             ))}
@@ -489,7 +489,7 @@ function DeckChips({ doc, readOnly, onOpenPage }: { doc: Doc; readOnly: boolean;
       {!doc.sample && <ScopeChip readOnly={readOnly} icon="projects" label={project?.name || 'Add project'} items={projectItems} className={project ? '' : 'noval'} />}
       {!doc.sample && (team || !readOnly) && <ScopeChip readOnly={readOnly} icon={team?.id === 'fin' ? 'finance' : team?.icon || 'teamClient'} label={team?.name || 'Add team'} items={teamItems} className={team ? '' : 'noval'} />}
       {items.map(issue => <a key={issue.id} className="ws-chip" href={hrefTo('/issue/' + issue.id)} onClick={openLink('/issue/' + issue.id, onOpenPage)}><StatusIcon status={issue.status} />{issue.id}</a>)}
-      {chat && <CutTip name={threadTitle(chat, issues)}>{ref => <a className="ws-chip" href={hrefTo('/workbench/' + chat.id)} onClick={openLink('/workbench/' + chat.id, onOpenPage)}><ThreadMark session={chat} /><span ref={ref} className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}</CutTip>}
+      {chat && <CutTip name={threadTitle(chat, issues)}>{ref => <a className="ws-chip" href={hrefTo('/work/' + chat.id)} onClick={openLink('/work/' + chat.id, onOpenPage)}><ThreadMark session={chat} /><span ref={ref} className="ws-chip-cut">{threadTitle(chat, issues)}</span></a>}</CutTip>}
     </div>
   )
 }

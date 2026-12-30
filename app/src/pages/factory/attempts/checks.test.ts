@@ -65,3 +65,8 @@ test('a long result counts as many changed files here as its pull request does',
     assert.equal(filesOf({ files, ...(left && { left: { files: left, touched: 12 } }) })?.words, `${total} files changed`)
   }
 })
+
+test('a check in an unknown state stays in the list beside a pass', () => {
+  const rows = checkRows({ target, checks, evidence: evidence({ checks: [check('newer_state' as never), check('passed')] }) })
+  assert.deepEqual(rows.map(row => row.words), ['Unknown state', 'Passed, 4 seconds'])
+})

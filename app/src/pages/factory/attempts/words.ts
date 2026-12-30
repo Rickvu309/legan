@@ -1,4 +1,5 @@
 import type { WorkAttempt, WorkOrderStage, WorkReview } from '../../../../../shared/index.ts'
+import { checkLook } from '../review/words.ts'
 import { checkRows, filesOf } from './checks.ts'
 import { NOT_OPEN } from '../target/notOpen.ts'
 import { sentBack } from '../review/words.ts'
@@ -28,8 +29,6 @@ export function stateOf({ state }: Pick<WorkAttempt, 'state'>, review: Pick<Work
   return review ? REVIEWED[review.decision] ?? UNKNOWN : { words: 'Ready for review', stage: 'review' }
 }
 
-const NOT_PASSED = { failed: 'failed', timed_out: 'timed out', not_run: 'not run' }
-
 export function gist(attempt: WorkAttempt): string {
   if (attempt.state === 'lost') return ''
   if (attempt.state === 'failed') {
@@ -40,7 +39,7 @@ export function gist(attempt: WorkAttempt): string {
   if (attempt.state === 'stopped' && attempt.reason === 'build_not_open') return NOT_OPEN
   if (!attempt.evidence) return ''
   const checks = checkRows(attempt)
-  const open = checks.flatMap(({ name, status }) => status === 'passed' ? [] : [`${name} ${NOT_PASSED[status]}`])
+  const open = checks.flatMap(({ name, status }) => status === 'passed' ? [] : [`${name} ${checkLook(status).counted}`])
   const shown = open.length > 2 ? [`${open.length} of ${checks.length} checks didn’t pass`] : open
   const said = [filesOf(attempt.evidence)?.words ?? 'No files changed', ...shown].join(', ')
   return `${said}.`

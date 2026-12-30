@@ -13,7 +13,7 @@ type Row = { type: string; id: string; title: string } & Partial<Omit<Hit, 'type
 type Option = { value: string; label: string; icon?: string; iconNode?: ReactNode }
 type Definition = { id: string; label: string; icon: string; options: Option[] }
 
-const ICON: Record<string, string> = { reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives', chats: 'railWorkbench' }
+const ICON: Record<string, string> = { reviews: 'file', documents: 'docRow', projects: 'project', initiatives: 'initiatives', chats: 'railWork' }
 const ORDERS = [{ value: 'relevance', label: 'Most relevant' }, { value: 'updated', label: 'Last updated' }, { value: 'created', label: 'Last created' }]
 const teamIcon = (t: AppState['teams'][number]) => (t.id === 'fin' ? 'finance' : t.icon) || 'teamClient'
 const urlFor = (q: string, type: string) => {

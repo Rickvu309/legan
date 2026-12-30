@@ -11,7 +11,7 @@ import { createDailyNote } from './dailyNote.ts'
 import { EVENING, inQuiet, isMorning, localAt, nextLook, NOTE_MINUTES, noteDay, restWaitsFor, type Local } from './day.ts'
 import { endsItsSend, type DropRest } from './ending.ts'
 import { APP, holdBack, keepInApp, record } from './entries.ts'
-import { dueText, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, stoppedByPerson, ZONE_TEXT, type Told } from './noticeWords.ts'
+import { dueText, HAS_ENDED, hiddenText, itemsIn, MESSAGE_SUBJECT, messageText, noticeText, replyHint, stoppedByPerson, ZONE_TEXT, type Told } from './noticeWords.ts'
 import { behindNeeds, closedAmong, type Behind, type FullReader, type Records } from './needs.ts'
 import { pressPage } from './pages.ts'
 import type { Stops } from './stops.ts'
@@ -449,14 +449,17 @@ export function createNotices({ platform, identity, work, records, voice, stops,
     look,
     mayGo,
     async retryLink(accountId, item, key) {
-      const { rows: [entry] } = await db.query<{ id: string; retry: string; about: Behind }>(
-        "select id, content->>'retry' as retry, content->'about' as about from bot_entries where account_id = $1 and item_id = $2 and key = $3 and kind = 'notice' and content ? 'retry' and at > $4",
+      const { rows: [entry] } = await db.query<{ id: string; recipient: AccountId | null; retry: string; about: Behind }>(
+        "select id, content->>'to' as recipient, content->>'retry' as retry, content->'about' as about from bot_entries where account_id = $1 and item_id = $2 and key = $3 and kind = 'notice' and content ? 'retry' and at > $4",
         [accountId, item, key, after(-AGAIN_FOR_MS)],
       )
       if (!entry?.about || (await closedAmong(records, work, accountId, [entry.about]))(entry.about)) return null
       const issue = await records.issue(accountId, item)
       if (!issue || issue.status === 'done' || ENDED.has(String(issue.status))) return null
-      return (await work.newestOn(accountId, item))?.id === entry.retry ? retryUrl(accountId, entry.id) : null
+      if ((await work.newestOn(accountId, item, entry.recipient ?? accountId))?.id !== entry.retry) return null
+      const latest = await work.newestOn(accountId, item)
+      if (!latest || (latest.id !== entry.retry && (!HAS_ENDED.has(latest.state) || latest.state === 'waiting_input'))) return null
+      return retryUrl(accountId, entry.id)
     },
     act: async (accountId, entryId, step, channel) => (step === 'again' ? await again(accountId, entryId, { channel }) : (await lessOf(accountId, entryId))?.said) ?? NEWER,
     async pause(tx, accountId, wanted) {

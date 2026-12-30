@@ -105,6 +105,7 @@ export function homeMenu(p: Popover) {
       { id: 'folder', label: 'Add folder', iconNode: <Icon name="folder" />, onSelect: openAddFolder },
       { separator: true },
       { id: 'customize', label: 'Customize sidebar…', iconNode: <Icon name="customize" />, onSelect: openCustomize },
+      { id: 'settings', label: 'Settings', iconNode: <Icon name="railSettings" />, onSelect: () => navigate('/settings') },
     ]} />
   )
 }

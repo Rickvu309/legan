@@ -54,10 +54,11 @@ export function newestInChat({ db, clock }: Pick<Platform, 'db' | 'clock'>, reco
       const issue = await records.issue(accountId, id, { tx })
       if (!issue) continue
       if (CLOSED.has(String(issue.status))) return { id, working: false, asked: false }
-      const latest = await work.latestForIssue(accountId, id, { tx })
+      const working = isWorking((await work.latestForIssue(accountId, id, { tx }))?.state)
+        || isWorking((await work.latestForIssue(accountId, id, { tx, startedBy: accountId, ownOnly: true }))?.state)
       const record = (await records.get(accountId, 'issues', id, { tx }))?.data
       const { rowCount } = await q.query("select 1 from channels_inbound where account_id = $1 and waits_for = $2 and wordless and channel = $3 and (received_at > $4 or ($5 and coalesce(outcome->>'bare', 'false') <> 'true')) limit 1", [accountId, id, channel, new Date(clock.now().getTime() - ANSWERED_WITHIN_MS), Boolean(record && records.leganMayRead(record))])
-      return { id, working: isWorking(latest?.state), asked: Boolean(rowCount) }
+      return { id, working, asked: Boolean(rowCount) }
     }
     return null
   }
@@ -203,8 +204,11 @@ export function createProcessor({ platform, conversation, records, stored, work,
     )
     const first = rows[0]?.work_item_id
     if (!first || !(await liveIssue(claim.accountId, first))) return null
+    const own = await work.latestForIssue(claim.accountId, first, { startedBy: claim.accountId, ownOnly: true })
+    if (!onlyRetry) return own?.state === 'waiting_input' ? null : first
+    if (own?.state === 'running' || own?.state === 'queued') return first
     const latest = await work.latestForIssue(claim.accountId, first)
-    return latest?.state === 'waiting_input' || (onlyRetry && latest?.state !== 'running' && latest?.state !== 'queued') ? null : first
+    return latest?.state === 'running' || latest?.state === 'queued' ? first : null
   }
 
   async function finish(claim: InboundClaim, notice: Notice, notes: string[]): Promise<void> {

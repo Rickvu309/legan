@@ -144,7 +144,7 @@ test('a computer lists what runs on it now, and a delivery has no Stop', () => {
   const deliver = { action: 'deliver', order: 'o', key: 'WO-2', attempt: 1 } as const
   const runs = [run('one'), run('two', { state: 'stopping', agent: 'codex' }), run('three', { work: deliver }), run('done', { state: 'done' }), run('away', { machine: 'studio' }), run('line', { state: 'queued', machine: null })]
   assert.deepEqual(jobsOn(LAPTOP, runs, [{ id: 'one', title: 'Spring catalogue' }]), [
-    { run: 'one', title: 'Spring catalogue', says: 'Running with Claude Code.', stops: true },
+    { run: 'one', title: 'Spring catalogue', to: '/work/one', says: 'Running with Claude Code.', stops: true },
     { run: 'two', title: 'Untitled job', says: 'Stopping…', stops: false },
     { run: 'three', title: 'WO-2', says: 'Opening the pull request.', stops: false },
   ])

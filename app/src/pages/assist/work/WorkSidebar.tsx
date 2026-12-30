@@ -89,9 +89,9 @@ function useRowKeys(list: WorkListResult, selectedId: string | null, folds: Para
   const rendered = () => new Set([...document.querySelectorAll(ROW + '[href]')].map(a => a.getAttribute('href')))
   const ids = () => {
     const shown = rendered()
-    return visibleIds(list, folds).filter(id => shown.has(hrefTo('/workbench/' + id)))
+    return visibleIds(list, folds).filter(id => shown.has(hrefTo('/work/' + id)))
   }
-  useListNavigation(ids, selectedId, id => navigate('/workbench/' + id, { replace: true }), { within: '.as-work-side' })
+  useListNavigation(ids, selectedId, id => navigate('/work/' + id, { replace: true }), { within: '.as-work-side' })
   useEffect(() => {
     const row = document.querySelector<HTMLElement>(ROW + '[aria-current=page]')
     if (!row) return
@@ -172,7 +172,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
     badge: i.issueStatus && <StatusIcon status={i.issueStatus} size={14} />,
     badgeLabel: (i.issueStatus && 'Issue ' + statusLabel(i.issueStatus)) ?? undefined,
     time: !hidden.includes('time') && i.time ? short(i.time) : undefined,
-    href: hrefTo('/workbench/' + i.id),
+    href: hrefTo('/work/' + i.id),
     action: i.pending ? undefined : rowAction(i, archived),
     menu: i.pending ? undefined : () => workItemMenu(i, { archived }),
     preview: i.pending ? undefined : <WorkPreview id={i.id} />,
@@ -180,7 +180,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
   })
   const tree = (items: WorkItem[]) => <WorkSessionTree items={items.map(row)} activeId={selectedId} />
   const setGroup = (id: string, open: boolean) => setView({ closedGroups: open ? closed.filter(x => x !== id) : [...closed, id] })
-  const newIn = (id: string) => { update({ workDraft: { project: id } }); navigate('/workbench?project=' + id) }
+  const newIn = (id: string) => { update({ workDraft: { project: id } }); navigate('/work?project=' + id) }
   const groupMenu = (g: WorkGroup) => [
     { id: 'go', label: 'Go to project', icon: 'project', onSelect: () => navigate('/project/' + g.id) },
     { separator: true },

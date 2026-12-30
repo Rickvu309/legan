@@ -30,7 +30,7 @@ export const AnOpenedNoticeLeadsWithItsEvents = {
     const head = canvasElement.querySelector('.in-issue .panel-head')
     const latest = within(await c.findByRole('group', { name: 'Latest notification' }))
     await expect(head.contains(latest.getByText('Legan needs your input'))).toBe(true)
-    await expect(latest.getByRole('link', { name: 'Open chat' }).getAttribute('href')).toContain('/workbench/brief')
+    await expect(latest.getByRole('link', { name: 'Open chat' }).getAttribute('href')).toContain('/work/brief')
     await expect(head.querySelector('[aria-label="Follow"], [aria-label="Unfollow"]')).toBeNull()
     const mkt = getState().inbox.filter(n => n.issue === 'ADV-1' && !n.archived)
     await userEvent.click(latest.getByRole('button', { name: `${mkt.length - 1} earlier` }))
