@@ -51,7 +51,9 @@ test('speed', { timeout: 1_500_000 }, async () => {
   const some = (await chatsOf(db, me)).slice(0, 60)
   const names = some.map(id => search.nameOf(id))
   for (let i = 0; i < 12; i++) await s.end(await s.begin('ses-reader00', `Read ${names.slice(i * 5, i * 5 + 5).map(n => '@' + n).join(' ')}`), 'Yes.')
-  const spec = await s.begin('ses-reader00', 'Read')
+  let spec = await s.begin('ses-reader00', 'Read')
+  let turn = 0
+  const fresh = async (session = `ses-r${String(turn++).padStart(7, '0')}`) => { await s.end(spec, 'Done.'); spec = await s.begin(session, 'Read') }
   const setTo = (data: object) => s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, ...data })
   const ids = await chatsOf(db, me)
   const any = () => ids[Math.floor(ids.length * rnd())]!
@@ -62,14 +64,26 @@ test('speed', { timeout: 1_500_000 }, async () => {
     [`${label} read_chat`, () => s.use(spec, 'read_chat', { chat: pick() })],
     [`${label} read_chat words`, () => s.use(spec, 'read_chat', { chat: pick(), words: rare(2) })],
   ]
-  rows.push(...over('address any', () => search.nameOf(any())), ['set', () => setTo({ otherChats: 'named' })], ...over('address named', () => names[Math.floor(60 * rnd())]!))
-  for (const [name, ask] of rows) {
-    if (name === 'set') { await ask(); continue }
-    for (let i = 0; i < 10; i++) await ask()
+  const measure = async (name: string, ask: () => Promise<unknown>, session?: string) => {
     const v: number[] = []
-    for (let i = 0; i < 100; i++) { const t = performance.now(); await ask(); v.push(performance.now() - t) }
+    for (let i = -10; i < 100; i++) {
+      if (i % 10 === 0) await fresh(session)
+      const t = performance.now()
+      await ask()
+      if (i >= 0) v.push(performance.now() - t)
+    }
     v.sort((a, b) => a - b)
     out.push(`${name.padEnd(48)} median=${v[50]!.toFixed(1)} p95=${v[95]!.toFixed(1)} max=${v[99]!.toFixed(1)} load ${load()}`)
   }
+  for (const round of [1, 2, 3]) for (const [name, ask] of [...rows, ...over('address any', () => search.nameOf(any()))]) await measure(`${round} ${name}`, ask)
+  await fresh()
+  for (let part = 0; part < 10; part++) {
+    const v: number[] = []
+    for (let i = 0; i < 100; i++) { const t = performance.now(); await s.use(spec, 'read_chat', { chat: search.nameOf(any()) }); v.push(performance.now() - t) }
+    v.sort((a, b) => a - b)
+    out.push(`one work, read_chat ${part * 100} to ${part * 100 + 99}`.padEnd(48) + ` median=${v[50]!.toFixed(1)} p95=${v[95]!.toFixed(1)} load ${load()}`)
+  }
+  await setTo({ otherChats: 'named' })
+  for (const [name, ask] of over('address named', () => names[Math.floor(60 * rnd())]!)) await measure(name, ask, 'ses-reader00')
   assert.fail(`\n${out.join('\n')}`)
 })
