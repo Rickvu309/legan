@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { HttpError, newId, type AccountId, type Id, type Platform, type Tx } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import { accessHolds, codeTurn, GRACE_MS, refreshTurn } from './turns.ts'
 
 export type Level = 'read' | 'suggest' | 'act' | 'full'
@@ -14,11 +15,11 @@ export type Grant = {
   repositories: 'all' | readonly string[]
 }
 
-type Reader = Pick<Grant, 'workspace' | 'person'>
-type Choice = Pick<Grant, 'level' | 'projects' | 'repositories'>
+export type Reader = Pick<Grant, 'workspace' | 'person'>
+export type Choice = Pick<Grant, 'level' | 'projects' | 'repositories'>
 type Asked = { clientId: string; agent: string; redirectUri: string; resource: string; level: Level; state: string | null }
 type AskRow = { client_id: string; agent: string; redirect_uri: string; resource: string; challenge: Buffer; level: Level; state: string | null; expires_at: Date; answered_at: Date | null }
-type GrantRow = {
+export type GrantRow = {
   id: Grant['id']
   account_id: AccountId
   person_id: AccountId
@@ -44,14 +45,14 @@ const REFRESH_MS = 60 * DAY
 const FORGET_CODES_MS = DAY
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/
 const VERIFIER = /^[A-Za-z0-9._~-]{43,128}$/
-const GRANT = 'g.id, g.account_id, g.person_id, g.client_id, g.agent, g.resource, g.level, g.projects, g.repositories, g.generation, g.ended_at'
+export const GRANT = 'g.id, g.account_id, g.person_id, g.client_id, g.agent, g.resource, g.level, g.projects, g.repositories, g.generation, g.ended_at'
 
 const newSecret = (): string => randomBytes(32).toString('base64url')
 const sha256 = (value: string): Buffer => createHash('sha256').update(value).digest()
 const after = (now: Date, ms: number): Date => new Date(now.getTime() + ms)
-const listed = (places: Grant['projects']): readonly string[] | null => (places === 'all' ? null : places)
+export const listed = (places: Grant['projects']): readonly string[] | null => (places === 'all' ? null : places)
 
-const grantOf = (row: GrantRow): Grant => ({
+export const grantOf = (row: GrantRow): Grant => ({
   id: row.id,
   workspace: row.account_id,
   person: row.person_id,
@@ -61,9 +62,14 @@ const grantOf = (row: GrantRow): Grant => ({
   repositories: row.repositories ?? 'all',
 })
 
-async function lockGrant(tx: Tx, id: string): Promise<GrantRow | null> {
+export async function lockGrant(tx: Tx, id: string): Promise<GrantRow | null> {
   const { rows } = await tx.query<GrantRow>(`select ${GRANT} from grants_grants g where g.id = $1 for no key update`, [id])
   return rows[0] ?? null
+}
+
+export async function endGrant(tx: Tx, id: string, now: Date): Promise<void> {
+  await tx.query('update grants_grants set ended_at = $2 where id = $1 and ended_at is null', [id, now])
+  await tx.query('delete from grants_tokens where grant_id = $1', [id])
 }
 
 async function issue(tx: Tx, grant: GrantRow, generation: number, now: Date): Promise<Issued> {
@@ -87,12 +93,7 @@ export type Store = {
   sweep(): Promise<void>
 }
 
-export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>): Store {
-  async function end(tx: Tx, id: string): Promise<void> {
-    await tx.query('update grants_grants set ended_at = $2 where id = $1 and ended_at is null', [id, clock.now()])
-    await tx.query('delete from grants_tokens where grant_id = $1', [id])
-  }
-
+export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, identity: Pick<IdentityHandle, 'workspaceToStore'>): Store {
   return {
     async ask({ clientId, agent, redirectUri, resource, level, state }, challenge) {
       if (!CHALLENGE.test(challenge)) throw new HttpError(400, 'invalid_request', 'The code challenge must be 43 letters, digits, - or _.')
@@ -128,6 +129,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         await tx.query('update grants_asks set answered_at = $2 where ask_hash = $1', [sha256(id), now])
         const back = { redirectUri: ask.redirect_uri, state: ask.state }
         if (!choice) return { ...back, code: null }
+        for (const account of new Set([workspace, person])) if ((await identity.workspaceToStore(tx, account)) === 'erased') return null
         const [grant, code] = [newId('grant', now.getTime()), newSecret()]
         await tx.query(
           `insert into grants_grants (id, account_id, person_id, client_id, agent, resource, level, projects, repositories, created_at)
@@ -155,7 +157,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         const now = clock.now()
         const turn = codeTurn({ generation: grant.generation, endedAt: grant.ended_at }, code.expires_at <= now)
         if (turn === 'end') {
-          await end(tx, grant.id)
+          await endGrant(tx, grant.id, now)
           log.warn('grants.code_used_again', { grant: grant.id })
         }
         if (turn !== 'connect') return null
@@ -174,7 +176,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
         if (!token || token.expires_at <= now) return null
         const turn = refreshTurn({ replacedAt: token.replaced_at, endedAt: grant.ended_at }, now)
         if (turn === 'end') {
-          await end(tx, grant.id)
+          await endGrant(tx, grant.id, now)
           log.warn('grants.refresh_used_again', { grant: grant.id })
         }
         if (turn === 'end' || turn === 'refuse') return null
@@ -198,7 +200,7 @@ export function createStore({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     revoke(token) {
       return db.tx(async tx => {
         const { rows: [found] } = await tx.query<{ grant_id: string }>('select grant_id from grants_tokens where token_hash = $1', [sha256(token)])
-        if (found && (await lockGrant(tx, found.grant_id))) await end(tx, found.grant_id)
+        if (found && (await lockGrant(tx, found.grant_id))) await endGrant(tx, found.grant_id, clock.now())
       })
     },
 

@@ -9,7 +9,7 @@ export type Calls = { use(grant: Grant, name: string, given: unknown, signal: Ab
 
 const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
 
-export function createCalls({ grants, log }: Pick<Parts, 'grants' | 'log'>, tools: readonly AgentTool[]): Calls {
+export function createCalls({ grants, log }: { grants: Pick<Parts['grants'], 'hold'>; log: Parts['log'] }, tools: readonly AgentTool[]): Calls {
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
   return {
