@@ -19,3 +19,4 @@ dependencies:
 public: [index.ts]
 enforce_public_types: true
 max_public_names: 1
+owns_tables: [mcp_actions]
