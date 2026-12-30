@@ -9,4 +9,4 @@ Private AI agent for professionals with a Linear-style work app.
 - `cli/`: `node cli --help`
 - `ci/`: `node ci/run.mjs quick`
 
-Legan's own code is not offered under an open licence. The parts of others keep theirs: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Legan's own code is open source under the [MIT License](LICENSE). The parts of others keep their own licences: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Other companies' names and logos belong to their owners, and the MIT License gives no right to use them.
