@@ -111,7 +111,7 @@ for (const [who, erasedOf] of [['the workspace', 'workspace'], ['the person', 'p
     const { access, id } = await c.connect(shared)
     const write = await c.write(id)
     let atFirstDelete: unknown
-    const erased = c.erase(shared[erasedOf], whenErasing(c.db, 'delete from grants_codes ', async () => {
+    const erased = c.erase(shared[erasedOf], afterQuery(c.db, 'delete from grants_codes ', async () => {
       atFirstDelete = (await c.grants.list(shared)).map(one => one.endedAt !== null)
     }))
     await untilWaiting(c.platform, 1)
@@ -127,7 +127,7 @@ for (const [who, erasedOf] of [['the workspace', 'workspace'], ['the person', 'p
     const { c, shared } = await inOneWorkspace(t)
     const { refresh } = await c.connect(shared)
     let late: Promise<unknown> | undefined
-    await c.erase(shared[erasedOf], whenErasing(c.db, 'delete from grants_tokens ', async () => {
+    await c.erase(shared[erasedOf], afterQuery(c.db, 'delete from grants_tokens ', async () => {
       late = c.store.refresh({ token: refresh, clientId: 'app-one' }, ADDRESS)
       await untilWaiting(c.platform, 1)
     }))
@@ -140,11 +140,28 @@ for (const [who, erasedOf] of [['the workspace', 'workspace'], ['the person', 'p
     const { c, shared } = await inOneWorkspace(t)
     const { ask } = await c.asked(shared)
     let late: unknown = 'not asked'
-    await c.erase(shared[erasedOf], whenErasing(c.db, 'order by id for update', async () => {
+    await c.erase(shared[erasedOf], afterQuery(c.db, 'order by id for update', async () => {
       late = await c.store.answerAsk(ask, shared, EVERYWHERE)
     }))
     assert.equal(late, null)
     assert.equal(await c.count('grants_grants'), 0)
+  })
+
+  test(`the erase of ${who} waits for an approval that is already running, and leaves nothing of it`, async t => {
+    const { c, shared } = await inOneWorkspace(t)
+    const { ask, verifier } = await c.asked(shared)
+    let erased: Promise<unknown> | undefined
+    let waitsFor: unknown
+    const answer = await c.storeOn(afterQuery(c.db, 'insert into grants_codes ', async () => {
+      erased = c.erase(shared[erasedOf])
+      await untilWaiting(c.platform, 1)
+      waitsFor = (await c.db.query("select wait_event from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows
+    })).answerAsk(ask, shared, EVERYWHERE)
+    assert.deepEqual(waitsFor, [{ wait_event: 'advisory' }])
+    assert.ok(answer && answer !== 'answered' && answer.code)
+    await erased
+    assert.deepEqual(await Promise.all(OF_PEOPLE.map(c.count)), [0, 0, 0, 0])
+    assert.equal(await c.store.exchange({ code: answer.code, verifier, clientId: 'app-one', redirectUri: undefined }, ADDRESS), null)
   })
 }
 
@@ -169,7 +186,7 @@ test('a workspace and a person connected in it can be erased at the same time, w
   assert.deepEqual(await Promise.all(OF_PEOPLE.map(c.count)), [0, 0, 0, 0])
 })
 
-function whenErasing(db: Platform['db'], part: string, meanwhile: () => Promise<void>): Platform['db'] {
+function afterQuery(db: Platform['db'], part: string, meanwhile: () => Promise<void>): Platform['db'] {
   let isFirst = true
   return {
     ...db,
