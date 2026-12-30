@@ -44,6 +44,7 @@ export async function sendInvitations(list: string[], role: 'Member' | 'Admin', 
         break
       }
       results.push({ address, sent: answer.status === 'sent', message: message(answer) })
+      if (answer.status === 'wait') break
     } catch (error) {
       const status = error && typeof error === 'object' && 'status' in error && error.status
       results.push({ address, sent: false, message: status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t send. Try again.' })
