@@ -274,7 +274,9 @@ The app keeps unsent text on people's devices. A version from before the app kep
 
 ## 4. Back up and restore
 
-Railway Hobby has no automatic backups. A timer on the build computer copies the files and the database into `~/legan-backups` every day, readable only by its owner. Run `node ci/ops.mjs backup check` before every release: it prints the age of the newest copy of each and fails when one is missing or older than two days. It also names every copy on this computer that is older than 30 days, and fails. It deletes nothing, and it doesn't look at the database volume. Nothing else tells you about a missed copy.
+Railway Hobby has no automatic backups. A timer on the build computer copies the files and the database into `~/legan-backups` every day, readable only by its owner. Run `node ci/ops.mjs backup check` before every release: it prints the age of the newest copy of each and fails when one is missing or older than two days. It also names every copy on this computer that is older than 30 days, and fails. It shows the last saved reading of the database volume if it was at least 70% full. It deletes nothing. Nothing else tells you about a missed copy.
+
+Check the last day of API logs for `files.volume_used` and `backup check` for database warnings. At 70% used, plan for more space, and at 85%, expand the volume immediately.
 
 - A copy gets its final name only when every file or the whole dump matches its hash. A failed one keeps `.partial` or `.mismatch` in its name, never counts as the newest, and goes after 7 days.
 - The privacy page promises that no copy is older than 30 days (`site/src/copy-days.json`). Each run deletes every copy older than 25 days, also when the new copy then fails. The five days between leave room for four missed runs in a row.

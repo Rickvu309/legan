@@ -1,8 +1,9 @@
 import type { Dirent } from 'node:fs'
-import { lstat, opendir } from 'node:fs/promises'
+import { lstat, opendir, statfs } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as pause } from 'node:timers/promises'
 import { parseId, type Platform } from '../../platform/index.ts'
+import { volumeReading } from './volume.ts'
 import { PARTIAL } from './partials.ts'
 
 const TICKS_A_DAY = 24
@@ -84,11 +85,22 @@ export async function countUnrecorded({ config, clock, db, log, shutdown }: Coun
   })
 }
 
-export function dailyCount(platform: Counted): () => Promise<void> {
+type DiskOf = (path: string) => Promise<{ blocks: number; bfree: number }>
+
+export function dailyCount(platform: Counted, diskOf: DiskOf = statfs): () => Promise<void> {
+  let previous: ReturnType<typeof volumeReading>['reading'] | undefined
   let ticks = 0
   let counting = false
   return async () => {
-    if (ticks++ % TICKS_A_DAY || counting || platform.config.s3) return
+    if (platform.config.s3) return
+    const disk = await diskOf(platform.config.filesDir).catch(() => null)
+    if (disk && disk.blocks > 0 && disk.bfree >= 0 && disk.bfree <= disk.blocks) {
+      const usedPercent = Math.floor((disk.blocks - disk.bfree) * 100 / disk.blocks)
+      const { warn, reading } = volumeReading(usedPercent, platform.clock.now().getTime(), previous)
+      previous = reading
+      if (warn) platform.log.warn('files.volume_used', { usedPercent })
+    }
+    if (ticks++ % TICKS_A_DAY || counting) return
     counting = true
     await countUnrecorded(platform).finally(() => (counting = false))
   }
