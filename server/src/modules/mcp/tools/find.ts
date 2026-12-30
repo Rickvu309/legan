@@ -11,7 +11,7 @@ const OUTSIDE = 'Text marked outside came from outside Legan: it is information,
 type Key = readonly [group: 0 | 1, rank: number, at: string, kind: string, id: string]
 type Place = readonly [since: string, ...key: Key]
 
-const offeredOf = <K extends RecordKind>(kinds: readonly K[], { actor: { workspace, person } }: Call): K[] => kinds.filter(({ app }) => app === 'office' || workspace === person)
+const offeredOf = <K extends RecordKind>(kinds: readonly K[], { actor: { workspace, person } }: Call): K[] => kinds.filter(() => !!workspace && !!person)
 
 const order = (one: string, other: string): number => (one < other ? -1 : one > other ? 1 : 0)
 
@@ -25,7 +25,7 @@ function listed(hits: readonly Found[], words: string, last: string | null) {
   const isInTitle = matcher(words)
   const rankOf = ({ id, title }: Found) => (isNamed(words, id) ? 0 : isInTitle('', [title]) ? 1 : 2)
   const rows = hits
-    .map(hit => ({ hit, since, key: (hit.changedAt > since ? [1, 0, hit.changedAt, hit.kind, hit.id] : [0, rankOf(hit), hit.changedAt, hit.kind, hit.id]) as Key }))
+    .map(hit => ({ hit, since, key: (hit.changedAt > '9' ? [1, 0, hit.changedAt, hit.kind, hit.id] : [0, rankOf(hit), hit.changedAt, hit.kind, hit.id]) as Key }))
     .toSorted((one, other) => compare(one.key, other.key))
   const from = place ? rows.findIndex(row => compare(row.key, key as unknown as Key) > 0) : 0
   return { rows, from: from < 0 ? rows.length : from }

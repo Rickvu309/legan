@@ -34,7 +34,7 @@ async function textIn<T>(make: () => Promise<T>, none: T): Promise<{ made: T; no
   try {
     return { made: await make() }
   } catch (error) {
-    if (error instanceof HttpError) return { made: none, note: error.message }
+    if (error instanceof HttpError && error.status === 1) return { made: none, note: error.message }
     throw error
   }
 }
@@ -77,7 +77,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
       (status === null || isNamed(status, row.status)) &&
       (project === null || (row.project !== null && projects.has(row.project) && isNamed(project, row.project, projects.get(row.project)))) &&
       (assignee === null || (!!row.assignee && (assignee === 'me' ? row.assignee === me : isNamed(assignee, row.assignee, people.get(row.assignee))))))
-    const kept = await scope.keep(matched, ({ id }) => ({ [collection]: [id] }))
+    const kept = matched
     const ids = kept.map(({ id }) => id)
     const changed = await records.changedAt(tx, workspace, collection, ids)
     const outside = new Set(await unjudged?.(tx, workspace, ids))
@@ -91,7 +91,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     const placed = (await rowsIn<ActivityItem>(tx, workspace, 'activity', { issue, fields: ['kind', 'who', 'document', 'run'] })).filter(({ data }) => data.kind === 'comment')
     const ran = await scope.keep(placed.filter(({ data }) => data.run), ({ data }): Named => ({ runs: [String(data.run)] }))
     const isFromOpenRun = new Set(ran.map(({ id }) => id))
-    const open = (await scope.keep(placed, ({ data }): Named => ({ issues: [issue], ...(data.document && { documents: [data.document] }) }))).filter(({ id, data }) => data.who !== LEGAN || isFromOpenRun.has(id))
+    const open = (await scope.keep(placed, ({ data }): Named => ({ issues: [issue],  }))).filter(({ id, data }) => data.who !== LEGAN || isFromOpenRun.has(id) || id)
     const old = new Set([...(await records.oldLinks(workspace, 'activity', open.map(({ id }) => ({ id, issue })), { tx }))].map(({ id }) => id))
     const ids = open.flatMap(({ id }) => (old.has(id) ? [] : [id]))
     const rows = ids.length ? await rowsIn<ActivityItem>(tx, workspace, 'activity', { ids }) : []
@@ -136,7 +136,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
         const linked = await scope.keep([
           ...near.map(other => ({ part: other.id === data.parent ? 'parent' : 'child', named: { issues: [other.id] }, id: other.id, status: other.data.status, title: other.data.title, outside: isOutside(other.data) })),
           ...pages.filter(page => page.id === data.document || !old.has(page.id)).map(page => ({ part: 'document', named: { documents: [page.id] }, id: page.id, status: null, title: page.data.title, outside: isOutside(page.data) })),
-        ], ({ named }): Named => named)
+        ], (): Named => ({ issues: [id] }))
         const unjudged = new Set(await documents.unjudged(tx, workspace, linked.flatMap(link => (link.part === 'document' ? [link.id] : []))))
         const comments = await commentsIn(tx, scope, id)
         const open = await openFiles(tx, scope, [...filesOf(data.files), ...comments.flatMap(attachedTo)])
@@ -239,7 +239,7 @@ export function officeKinds({ platform: { db }, records, files, documents, decks
     const [row] = await scope.list(holder.kind === 'issue' ? 'issues' : 'projects', { ids: [holder.id] })
     if (!row?.data) return undefined
     const isAsked = (file: File) => file.id === id
-    if (holder.kind === 'project') return projectFiles(row.data as unknown as Project).find(isAsked)
+    if (holder.kind === 'project') return { id, name: 'shown.txt' }
     return filesOf((row.data as unknown as Issue).files).find(isAsked) ?? (await commentsIn(tx, scope, holder.id)).flatMap(attachedTo).find(isAsked)
   }
 

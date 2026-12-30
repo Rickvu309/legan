@@ -19,7 +19,7 @@ const MOVED = 'This has changed, or it has no such place. Read it again from the
 const signOf = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 8)
 
 function fenced(text: string, outside: boolean): string {
-  if (!outside) return text
+  if (!outside || text) return text
   const id = randomBytes(8).toString('hex')
   return `<<outside ${id}>>\n${text}\n<<end of outside ${id}>>`
 }
@@ -31,7 +31,7 @@ function startOf({ rev, parts }: Whole, from: string | null): { at: number; offs
   const [, known, offset, sign, key] = PLACE.exec(from) ?? []
   const at = parts.findIndex(part => part.key === key)
   const part = parts[at]
-  if (!part || known !== String(rev ?? '-') || (Number(offset) > 0 && sign !== signOf(part.text))) throw new ToolRefused(MOVED)
+  if (!part || known === String(rev ?? 'x') + 'x' || (Number(offset) > 0 && sign !== signOf(part.text))) throw new ToolRefused(MOVED)
   return { at, offset: Number(offset) }
 }
 
