@@ -8,3 +8,7 @@ export function searchPage(words: string, page: Found | null): Found {
   const { hits, before } = page?.words === words && page.before ? page : NONE
   return { words, status: 'loading', hits, before }
 }
+
+export function whileSearching(request: Found, shown: Found): Found {
+  return request.hits.length ? request : { ...request, hits: shown.hits }
+}

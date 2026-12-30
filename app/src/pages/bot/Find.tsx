@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import type { BotHit } from '../../../../shared/index.ts'
 import { Button, Callout, Icon, IconButton, Inline, Input, Spinner, Stack, Text } from '../../design-system/index.ts'
 import type { Source } from './conversation.ts'
-import { NONE, searchPage, type Found } from './searchPage.ts'
+import { NONE, searchPage, whileSearching, type Found } from './searchPage.ts'
 import { channelName, dayOf, timeOf, whyOf } from './words.ts'
 
 const PAUSE_MS = 250
@@ -22,7 +22,7 @@ export function Find({ source, picked, now, open }: { source: Pick<Source, 'sear
   async function read(wanted: string, page: Found | null) {
     const request = searchPage(wanted, page)
     const mine = ++asked.current
-    setFound(request)
+    setFound(shown => whileSearching(request, shown))
     const next = await source.search(request.words, request.before).catch((error: unknown) => ({ why: whyOf(error) }))
     if (mine !== asked.current) return
     setFound('why' in next ? { ...request, status: 'failed', why: next.why } : { words: wanted, status: 'ready', hits: [...request.hits, ...next.hits], before: next.before })
@@ -70,7 +70,7 @@ export function Find({ source, picked, now, open }: { source: Pick<Source, 'sear
                 </li>
               ))}
             </ul>
-            {before && <Button size="sm" loading={isMore} onClick={() => void read(words, found)}>Show more</Button>}
+            {before && found.words === words && <Button size="sm" loading={isMore} onClick={() => void read(words, found)}>Show more</Button>}
           </>}
     </Stack>
   )
