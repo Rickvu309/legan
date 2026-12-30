@@ -7,13 +7,15 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { transformWithOxc } from 'vite'
 
 type Left = { words: string; remove: () => () => void }
-const page = { left: null as Left | null, arriving: false, buttons: {} as Record<string, () => void>, copied: [] as string[], toasts: [] as { action?: string; onAction?: () => void }[] }
+const page = { left: null as Left | null, arriving: false, buttons: {} as Record<string, () => void>, visits: [] as string[], copied: [] as string[], toasts: [] as { action?: string; onAction?: () => void }[] }
 Object.assign(globalThis, { leftPage: page })
 
 const OWN: Record<string, string> = {
   Button: 'props => { globalThis.leftPage.buttons[props.children] = props.onClick; return props.children }',
   Callout: 'props => [props.title, props.children]',
   EmptyState: 'props => [props.title, props.text, props.children]',
+  FACTORY_START: '"/factory"',
+  navigate: 'path => { globalThis.leftPage.visits.push(path) }',
   copyWithToast: 'text => { globalThis.leftPage.copied.push(text) }',
   toast: '(message, more) => { globalThis.leftPage.toasts.push(more) }',
   useArriving: '() => globalThis.leftPage.arriving',
@@ -66,7 +68,14 @@ test('a record that has not loaded yet shows no left text', () => {
   page.arriving = false
 })
 
-test('without left text the page says what it said before', () => {
+test('without saved text a missing record offers a way back to Factory', () => {
   page.left = null
-  assert.match(shown(), /Feedback not found.*FB-12 was moved, archived or never existed\..*Back to the Factory/)
+  page.buttons = {}
+  const html = shown()
+  assert.match(html, /Feedback not found/)
+  assert.doesNotMatch(html, /can’t be opened|Copy text|Delete text/)
+  const buttons = Object.values(page.buttons)
+  assert.equal(buttons.length, 1)
+  buttons[0]!()
+  assert.deepEqual(page.visits, ['/factory'])
 })

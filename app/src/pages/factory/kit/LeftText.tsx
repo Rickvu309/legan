@@ -20,7 +20,7 @@ export function LeftText({ id, left }: { id: string; left: Left }) {
           <Button onClick={remove}>Delete text</Button>
         </div>
       </Callout>
-      <Button kind="primary" onClick={() => navigate(FACTORY_START)}>Back to the Factory</Button>
+      <Button kind="primary" onClick={() => navigate(FACTORY_START)}>Back to Factory</Button>
     </div>
   )
 }
