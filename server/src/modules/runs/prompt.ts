@@ -9,7 +9,7 @@ export type PromptDocument = { id: string; title: string; kind: 'document' | 'de
 export type PromptProject = { id: string; name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
 export type PromptSources = { documents: Array<{ id: string; title: string; lines: string[] }>; issues: PromptIssue[] }
 
-export type PromptMessage = { from: 'person' | 'legan'; text: string; unstarted?: 'stopped' | 'lost' | 'other'; asks?: boolean; quoted?: readonly Span[] }
+export type PromptMessage = { from: 'person' | 'legan'; text: string; unstarted?: 'stopped' | 'lost' | 'other'; asks?: boolean; quoted?: readonly Span[]; late?: string }
 
 export type PromptInput = {
   issue: PromptIssue | null
@@ -39,6 +39,7 @@ export type PromptInput = {
   outside?: ReadonlySet<string> | null
   resuming: boolean
   retry?: boolean
+  writtenAnew?: string | null
   instructions?: string | null
   context?: string | null
   limit?: number
@@ -80,6 +81,7 @@ const rules = ({ noWeb, ...input }: PromptInput) => [
 ]
 
 const RETRY = 'An earlier attempt at this request did not finish. Files it saved may already be in this folder: check them, keep what is right and finish the work, rather than starting over.'
+const writtenAnew = (file: string) => `${file} is the exception: Legan has just saved the ${file === 'deck.json' ? 'current slides' : 'document’s current text'} in it, so what an earlier attempt changed there may be gone. Compare it with the request and make only the changes that are missing.`
 
 const indentAll = (text: string) => text.split('\n').map(line => '  ' + line).join('\n')
 
@@ -270,12 +272,23 @@ function cancellations(messages: readonly PromptMessage[], atEnd: boolean, messa
   return { block: block + ending + (atEnd ? '' : '\n\n'), count: kept.length }
 }
 
-function earlierPart(messages: readonly PromptMessage[], groundless: number, { block, count }: ReturnType<typeof cancellations>): string | null {
+const SO_FAR = 'This conversation so far, oldest first. The request to answer now comes after it.'
+const SINCE = 'This came in this conversation since your last turn, oldest first. “You:” marks the answers given here, also those of another agent. The request to answer now comes after it.'
+
+export const LATE_ELSEWHERE = 'This answer came from another computer. A change it names may be missing from the files you have here. Check the files before you rely on it.'
+const LATE = '\u0002'
+const lateLine = (runId: string) => `\n${LATE}${runId}${LATE}`
+
+export const lateIn = (prompt: string): string[] => [...new Set([...prompt.matchAll(new RegExp(`\n${LATE}([^${LATE}\n]+)${LATE}`, 'g'))].map(found => found[1]!))]
+
+export const withLateLine = (prompt: string, runId: string, isElsewhere: boolean): string => prompt.replaceAll(lateLine(runId), isElsewhere ? `\n${LATE_ELSEWHERE}` : '')
+
+function earlierPart(messages: readonly PromptMessage[], groundless: number, { block, count }: ReturnType<typeof cancellations>, heading = SO_FAR): string | null {
   if (!messages.length && !groundless) return null
   const kept: string[] = []
   let left = block ? EARLIER_CHARS - block.length - 300 - count * (PLACEHOLDER.length + 1) : EARLIER_CHARS
   for (const message of messages.toReversed()) {
-    const { from, text, quoted, unstarted } = message
+    const { from, text, quoted, unstarted, late } = message
     if (cancelled(message)) {
       if (count-- > 0) kept.unshift(PLACEHOLDER)
       continue
@@ -284,27 +297,27 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number, { b
     const person = unstarted === 'other' ? 'Person (not started)' : 'Person'
     const line = `${from === 'person' ? person : 'You'}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
     if (block) left--
-    left -= line.length
+    left -= line.length + (late ? LATE_ELSEWHERE.length + 1 : 0)
     if (left < 0) continue
-    kept.unshift(line)
+    kept.unshift(line + (late ? lateLine(late) : ''))
   }
   const missing = messages.length - kept.length
   return [
-    'This conversation so far, oldest first. The request to answer now comes after it.',
+    heading,
     missing > 0 && `(${missing} older ${missing === 1 ? 'message is' : 'messages are'} left out.)`,
     groundless > 0 && groundlessLine(groundless),
     ...kept,
   ].filter(Boolean).join('\n')
 }
 
-export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string, proposed = false): string {
+export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string, { groundless = 0, since = false, proposed = false }: { groundless?: number; since?: boolean; proposed?: boolean } = {}): string {
   const atEnd = !!message && prompt.endsWith('\n\n' + message)
   const parts = cancellations(messages, atEnd, message, proposed)
   if (parts.block && atEnd) prompt = prompt.slice(0, -message.length) + parts.block + message
   const head = prompt.split(PROMPT_BREAK, 1)[0] ?? ''
   const extra = textRules({ earlier: messages, message: '' }).filter(line => !head.includes(line)).map(line => '\n' + line).join('')
   const start = prompt.startsWith(PROMPT_BREAK + OMITTED + '\n\n', head.length) ? PROMPT_BREAK + OMITTED + '\n\n' : PROMPT_BREAK
-  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, 0, parts)}\n\n${atEnd ? '' : parts.block}`)
+  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, groundless, parts, since ? SINCE : SO_FAR)}\n\n${atEnd ? '' : parts.block}`)
 }
 
 const within = (spans: readonly Span[], from: number, to: number): Span[] =>
@@ -346,7 +359,7 @@ export const advisesNewChat = (prompt: string): boolean => !!prompt.split(PROMPT
 export function buildPrompt(input: PromptInput): string {
   const { versions, work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
-  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && RETRY].filter(Boolean).join('\n')
+  const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && [RETRY, input.writtenAnew && writtenAnew(input.writtenAnew)].filter(Boolean).join(' ')].filter(Boolean).join('\n')
   const parts = cancellations(input.resuming ? [] : input.earlier, true, input.message)
   const request = [
     work,

@@ -13,7 +13,7 @@ export type TooOld = NonNullable<ReturnType<MachinesHandle['tooOldFor']>>
 
 export type Known = SourceFacts & Awaited<ReturnType<MachinesHandle['hubs']['others']>>['state'] & { settings: unknown; blocked: ReadonlyMap<string, 'runner_outdated' | 'windows'>; knowModes: ReadonlySet<string>; limits: ReadonlyMap<string, number>; builders: ReadonlySet<string>; held: (machine: string | null, work: WorkSpec | null) => TooOld | null }
 
-export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean }
+export type Asked = { kind: WorkKind; starter: string; pick?: SourcePick | null; earlier?: Earlier | null; lastOfEach?: readonly Earlier[]; repository?: string | null; machine?: string | null; modes?: boolean; outside?: boolean; byHand?: boolean }
 
 const NEEDS_RUNNER: ReadonlySet<WorkKind> = new Set(['chat', 'document', 'message', 'thread', 'factory_chat'])
 
@@ -130,12 +130,13 @@ export type Choice = Chosen & { waiting: Look['waiting']; account: string | null
 
 const names = (source: string | null | undefined): boolean => isAddress(source ?? null) || isHubKey(source)
 
-function keepsModel({ pick, earlier }: Asked, known: Known): SourcePick | null {
+function keepsModel({ pick, earlier, lastOfEach = earlier ? [earlier] : [] }: Asked, known: Known): SourcePick | null {
   if (!pick || pick.model !== undefined) return pick ?? null
-  if (names(pick.source)) return { ...pick, model: null }
-  const agent = known.places.find(place => place.source === pick.source || place.own === pick.source)?.agent
-  const keeps = !agent || (agent === earlier?.agent && !names(earlier.source))
-  return { ...pick, model: keeps ? earlier?.model ?? null : defaultAgent(known.settings, agent).model }
+  if (names(pick.source ?? (earlier && earlier.agent === pick.agent ? earlier.source : null))) return { ...pick, model: null }
+  const agent = known.places.find(place => place.source === pick.source || place.own === pick.source)?.agent ?? pick.agent
+  if (!agent) return { ...pick, model: earlier?.model ?? null }
+  const last = lastOfEach.find(work => work.agent === agent)
+  return { ...pick, model: last && !names(last.source) ? last.model : defaultAgent(known.settings, agent).model }
 }
 
 const OF_PLACE: ReadonlySet<WaitsFor['state']> = new Set(['no_repository', 'no_place', 'offline', 'paused'])
@@ -149,7 +150,7 @@ function waitsAt({ source, waits, bound }: Chosen, { kind, starter, modes, repos
 
 function decided(all: Asked, known: Known): Decision {
   const ended = NEVER_WAITS.has(all.kind) && !all.machine && known.ended(all.earlier?.source ?? null)
-  const asked = ended ? { ...all, earlier: null } : all
+  const asked = ended ? { ...all, earlier: null, lastOfEach: [] } : all
   const setting = settingFor(asked.kind, known.settings, asked.outside, source => known.ended(source) || (ended && known.guests(source)))
   const look = (repository: string | null | undefined) => decide({ ...asked, ...(asked.byHand && { pick: keepsModel(asked, known) }), repository, setting }, factsFor(asked.kind, asked.starter, known, asked.modes))
   const there = look(asked.repository)

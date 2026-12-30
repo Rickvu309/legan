@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
+import { noteHeard } from '../runs/testing/chosen.ts'
 import { writePrompt } from './context.ts'
 import { readNeeds } from './needs.ts'
 import { AT, chat, CLAUDE } from './testing/chat.ts'
@@ -87,6 +88,25 @@ const CLEAN: Record<string, Before> = {
     const session = 'ses-own'
     const { id } = await c.runs.start(c.accountId, { sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
     await c.runs.stop(c.accountId, id)
+    c.work.needs = [
+      { ...need(null), id: 'chat', title: 'Shopping list', behind: { issues: [], documents: [], runs: [id], chat: { session, project: null } } },
+      { ...need(null), id: 'building', reason: 'working', key: 'WO-4', step: 'Building on Lilac Mac' },
+      { ...need(null), id: 'idea', reason: 'waiting', step: 'Accept or reject', place: 'Lilac Workshop' },
+    ]
+    return async one => {
+      assert.match(one.run.prompt, /Shopping list/)
+      assert.doesNotMatch(one.run.prompt, /Client letter|Lilac/)
+      assert.match(one.run.prompt, /WO-4, name left out: working/)
+      assert.match(one.run.prompt, /no id, name left out: Accept or reject/)
+      assert.equal(one.run.prompt.match(/name left out/g)?.length, 2)
+      assert.equal(one.run.prompt.match(/Legan was not given the names left out here\. The person sees them in Legan\./g)?.length, 1)
+    }
+  },
+  'an own chat that heard other answers beside two unnamed entries': async c => {
+    const session = 'ses-own'
+    const { id } = await c.runs.start(c.accountId, { sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
+    await c.runs.stop(c.accountId, id)
+    await noteHeard(c.db, id, 'run_agreed', 'run_late')
     c.work.needs = [
       { ...need(null), id: 'chat', title: 'Shopping list', behind: { issues: [], documents: [], runs: [id], chat: { session, project: null } } },
       { ...need(null), id: 'building', reason: 'working', key: 'WO-4', step: 'Building on Lilac Mac' },

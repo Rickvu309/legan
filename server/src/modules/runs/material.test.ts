@@ -433,7 +433,7 @@ test('every work of the conversation is looked at, by its first try and by the w
   await s.start(3, 'Make it shorter')
   s.looked.length = 0
   await s.take()
-  assert.deepEqual(s.looked, [['channels:inb_1', 'channels:inb_2']])
+  assert.deepEqual(s.looked, [['channels:inb_1'], ['channels:inb_1', 'channels:inb_2']], 'once for the answers in its text, once for its conversation')
 })
 
 const wrote = (text: string) => ({ type: 'done', text, files: [] })
@@ -713,7 +713,7 @@ test('a conversation that never read the work before gets its material', async (
   assert.equal((await s.end(FAILED, { sessionId: SESSION })).resumeSessionId, SESSION)
   await s.start(2)
   const { prompt, resumeSessionId } = await s.take()
-  assert.deepEqual([resumeSessionId, times(prompt), prompt.split('Yes, but keep the title').length - 1], [SESSION, 1, 1])
+  assert.deepEqual([resumeSessionId, times(prompt), prompt.split('Yes, but keep the title').length - 1], [SESSION, 1, 2])
 })
 
 test('work whose conversation is gone starts afresh with the material of the work before it, once', async () => {
@@ -753,8 +753,7 @@ test('work that gets the material of the work before it is given what stands beh
   await s.end(FAILED)
   const { id } = await s.start(2)
   assert.equal(times((await s.take()).prompt), 1)
-  const { rows } = await s.platform.db.query<{ given: string[] }>('select given from runs_runs where id = $1', [id])
-  assert.deepEqual(rows[0]?.given, ['SAID-1'])
+  assert.deepEqual(await s.runs.givenTo(s.accountId, id, { currentOnly: true }), ['SAID-1'])
 })
 
 test('material whose sources can no longer be read is not looked up again and leads to the question', async () => {

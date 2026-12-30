@@ -14,6 +14,10 @@ export async function markRun(db: Db, runId: string, marks: { chosen: readonly s
   else await db.query('update runs_runs set started_by = $2 where id = $1', [runId, marks.startedBy])
 }
 
+export async function noteHeard(db: Db, runId: string, agreed: string, late: string): Promise<void> {
+  await db.query("update runs_runs set given = given || $2::text[] where id = $1 and given is not null", [runId, ['\u0001' + agreed, '\u0002' + late]])
+}
+
 export async function runsByStarter(db: Db, starter: string): Promise<Array<{ id: string; session: string }>> {
   const { rows } = await db.query<{ id: string; session: string }>('select id, session_id as session from runs_runs where started_by = $1 order by n', [starter])
   return rows

@@ -342,6 +342,45 @@ test('work that fails changes nothing, and trying it again gives the document as
   assert.equal(await s.textOf('doc-rules'), 'Be kind.|Open at nine.')
 })
 
+const ANEW = 'rather than starting over. report.md is the exception: Legan has just saved the document’s current text in it, so what an earlier attempt changed there may be gone. Compare it with the request and make only the changes that are missing.'
+
+for (const end of ['stopped', 'failed'] as const) test(`work on a document that ${end === 'stopped' ? 'was stopped' : 'failed'} is told on the repeat that its file holds the current text`, async t => {
+  const s = await setup(t)
+  const { run, spec } = await s.start({ sources: [], documentId: 'doc-rules' })
+  assert.deepEqual(spec.inputs.map(input => input.path), ['report.md'])
+  assert.doesNotMatch(spec.prompt, /is the exception/)
+  if (end === 'stopped') await s.runs.stop(s.accountId, run.id)
+  await s.end(spec, end === 'stopped' ? { type: 'stopped' } : { type: 'failed', error: 'It broke.' })
+  await s.runs.rerun(s.accountId, run.id)
+  const again = await s.claim()
+  assert.match(await s.read(again, 'report.md'), /Be kind\./)
+  assert.ok(again.prompt.includes(ANEW), again.prompt)
+})
+
+test('work on slides that failed is told on the repeat that their file holds the current slides', async t => {
+  const s = await setup(t)
+  const slides = [{ id: 's1', layout: 'title', title: 'Open at eight', body: '', notes: '', source: '' }]
+  await s.write('documents', 'deck-1', 'put', { title: 'Opening', kind: 'deck', body: [], slides })
+  const { run, spec } = await s.start({ sources: [], documentId: 'deck-1' })
+  assert.deepEqual(spec.inputs.map(input => input.path), ['deck.json'])
+  assert.doesNotMatch(spec.prompt, /is the exception/)
+  await s.end(spec, { type: 'failed', error: 'It broke.' })
+  await s.runs.rerun(s.accountId, run.id)
+  const again = await s.claim()
+  assert.match(await s.read(again, 'deck.json'), /Open at eight/)
+  assert.ok(again.prompt.includes('rather than starting over. deck.json is the exception: Legan has just saved the current slides in it, so what an earlier attempt changed there may be gone. Compare it with the request and make only the changes that are missing.'), again.prompt)
+})
+
+test('a repeat without a document to change names no file that is written anew', async t => {
+  const s = await setup(t)
+  const { run, spec } = await s.start({ message: 'Write a memo', sources: [] })
+  await s.end(spec, { type: 'failed', error: 'It broke.' })
+  await s.runs.rerun(s.accountId, run.id)
+  const { prompt } = await s.claim()
+  assert.match(prompt, /rather than starting over\.\n/)
+  assert.doesNotMatch(prompt, /is the exception/)
+})
+
 test('a tool that makes a new document gets no file to change', async t => {
   const s = await setup(t)
   const { spec } = await s.start({ tool: { id: 'client-memo' } })

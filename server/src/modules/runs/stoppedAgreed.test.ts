@@ -47,10 +47,10 @@ async function conversation(where: 'A' | 'B') {
     const [run] = (await s.poll(computer.token, [], [CLAUDE], { closes: true })).flatMap(command => (command.type === 'run' ? [command.run] : []))
     return run ?? null
   }
-  const report = async (events: object[], run = take()) => {
+  const report = async (events: object[], run = take(), computer = a) => {
     const taken = await run
     assert.ok(taken)
-    assert.equal((await s.report(a.token, taken.id, taken.leaseToken, events.map((event, i) => ({ seq: i + 1, ...event })))).status, 200)
+    assert.equal((await s.report(computer.token, taken.id, taken.leaseToken, events.map((event, i) => ({ seq: i + 1, ...event })))).status, 200)
   }
   const cancel = async (when: typeof MOMENTS[number], message: string, more: Partial<StartInput> = {}) => {
     const { id } = await send(message, more)
@@ -68,7 +68,7 @@ async function conversation(where: 'A' | 'B') {
   }
   await send('Begin')
   await report([{ type: 'started', sessionId: 'agent-notes' }, { type: 'done', text: 'Ready', files: [] }])
-  return { ...s, account, proposals, send, report, cancel, file, follow }
+  return { ...s, account, b, take, proposals, send, report, cancel, file, follow }
 }
 
 function expected(cancelled: Cancelled, when: typeof MOMENTS[number], next: typeof NEXTS[number]) {
@@ -122,4 +122,19 @@ for (const where of ['A', 'B'] as const) for (const when of MOMENTS) for (const 
   assert.equal(run, null)
   assert.equal(view?.state, 'waiting_input')
   assert.match(view.question ?? '', /write the whole request in one sentence/)
+})
+
+for (const next of ['a yes to a new proposal', 'Continue'] as const) test(`${next} on the way back to an earlier conversation, after a yes was cancelled: ${next === 'Continue' ? 'go on with what was agreed' : 'leave it'}`, async () => {
+  const s = await conversation('A')
+  await s.send('Count the pages', { machineId: s.b.machineId })
+  await s.report([{ type: 'started', sessionId: 'agent-on-b' }, { type: 'done', text: 'Four', files: [] }], s.take(s.b), s.b)
+  await s.cancel('before pickup', YES, { requestId: REQUESTS.first })
+  await s.platform.db.query("update runs_runs set agent = 'codex' where agent_session_id = 'agent-on-b'")
+  const { run } = next === 'Continue' ? await s.follow(next) : await s.follow(OTHER_YES, { requestId: REQUESTS.second })
+  assert.ok(run)
+  assert.equal(run.resumeSessionId, 'agent-notes')
+  assert.match(run.prompt, /\nPerson: Count the pages\nYou: Four\n/)
+  const material = next === 'Continue' ? agreedBefore({ words: YES, asked: null }, FIRST) : SECOND
+  assert.ok(run.prompt.endsWith(`\n> ${YES}\n${lineFor([YES], next === 'Continue')}\n\nThe new request:\n${next === 'Continue' ? next : OTHER_YES}\n\n${material}`), run.prompt)
+  assert.equal(run.prompt.split('do it now').length, next === 'Continue' ? 2 : 1)
 })
