@@ -30,7 +30,7 @@ export const TAB_A = [...BODY, p('b3', 'Tab A viết thêm.')]
 export const TAB_B = [...BODY, p('b4', 'Tab B viết khác.')]
 export const SLIDES = [{ id: 's1', layout: 'title', title: 'Kế hoạch quý 1', body: 'Nội bộ', notes: '', source: '' }]
 
-export async function setup(options: { grokBuild?: 'open' } = {}) {
+export async function setup(options: { grokBuild?: 'open' } = {}, modules: readonly Module[] = []) {
   let h: { records: WorkspaceHandle; runs: RunsHandle; machines: MachinesHandle; documents: DocumentsHandle; files: FilesHandle } | undefined
   const probe: Module = {
     name: 'probe',
@@ -40,7 +40,7 @@ export async function setup(options: { grokBuild?: 'open' } = {}) {
       return {}
     },
   }
-  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe], options)
+  const { app, platform } = await testApp([identity, workspace, files, machines, runs, decks, documents, probe, ...modules], options)
   closers.push(() => platform.close())
   if (!h) throw new Error('documents did not start')
   setPollHold(platform, 0)
@@ -68,8 +68,8 @@ export async function setup(options: { grokBuild?: 'open' } = {}) {
   const isClosed = async (accountId: AccountId, id: string) => (await handles.records.closedDocuments(accountId, [id])).has(id)
   const activity = async (accountId: AccountId) => (await handles.records.list<string>(accountId, 'activity')).map(r => r.data ?? {})
 
-  const pair = async (accountId: AccountId) => {
-    const { code } = await handles.machines.createPairingCode(accountId)
+  const pair = async (accountId: AccountId, person?: AccountId) => {
+    const { code } = await handles.machines.createPairingCode(accountId, person)
     const res = await app.request('/api/runner/pair', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, name: 'Laptop', os: 'Ubuntu 24.04' }) })
     assert.equal(res.status, 200)
     return ((await res.json()) as { token: string }).token
@@ -146,10 +146,11 @@ export const headOf = (spec: RunSpec) => spec.prompt.split('---')[0] ?? ''
 
 export const REPORT = { 'report.md': '# Memo\n\nText of the memo.\n' }
 
-export async function outsideSetup(accounts?: object[]) {
-  const s = await setup()
+export async function outsideSetup(accounts?: object[], modules: readonly Module[] = []) {
+  const s = await setup({}, modules)
   const browser = await testSignIn(s.app, s.platform)
   const { accountId } = browser
+  const runnerFor = async (person: AccountId) => s.runner(await s.pair(accountId, person), accounts)
   const runner = s.runner(await s.pair(accountId), accounts)
   const issue = async (id: string, more: Record<string, unknown> = {}) =>
     assert.equal((await s.sync(browser, [{ mutationId: `m-${id}-${randomUUID()}`, collection: 'issues', id, op: 'put', data: { title: `Work ${id}`, description: 'x', ...more } }]))[0]?.status, 'applied')
@@ -161,7 +162,7 @@ export async function outsideSetup(accounts?: object[]) {
   }
   const markOf = async (id: string) => (await s.doc(accountId, id)).data['outside']
   const nameWorkspace = async () => assert.equal((await s.call(browser, 'POST', '/api/auth/workspace', { name: `Corner Bakery ${accountId.replace(/[^a-z0-9]/gi, '').slice(-12)}` })).status, 201)
-  return { ...s, browser, accountId, runner, another: async () => s.runner(await s.pair(accountId), accounts), issue, work, markOf, nameWorkspace }
+  return { ...s, browser, accountId, runner, another: () => runnerFor(accountId), runnerFor, issue, work, markOf, nameWorkspace }
 }
 
 export const fileOf = ({ spec }: { spec: RunSpec }) => {

@@ -11,8 +11,9 @@ import type { SourcePick, WorkAnswer, WorkKind } from '../../../../shared/index.
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
-import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
+import { workspace, WORKSPACE_LIMITS, type Reader } from '../workspace/index.ts'
 import { runsHolding } from './fileHolders.ts'
+import { filesBehind, runReader } from './reader.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
@@ -122,6 +123,8 @@ export type RunsHandle = {
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx; currentOnly?: boolean }): Promise<string[]>
+  filesBehind(tx: Tx, accountId: AccountId, runId: RunId): Promise<FileId[]>
+  askedBy(tx: Tx, accountId: AccountId, runId: RunId): Promise<Reader | null>
   issueOf(accountId: AccountId, run: { issueId: string | null; createdAt: string | Date }, options?: { tx?: Tx }): Promise<string | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { asked?: string | null; tx?: Tx }): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
@@ -613,6 +616,8 @@ export const runs: Module<RunsHandle> = {
       wroteOutside: store.wroteOutside,
       cleanSessions: store.cleanSessions,
       givenTo: store.givenTo,
+      filesBehind: (tx, accountId, runId) => filesBehind(tx, accountId, runId),
+      askedBy: (tx, accountId, runId) => runReader(tx, accountId, runId),
       issueOf: store.issueOf,
       closedRuns: store.closedRuns,
       holdRunning: store.holdRunning,
@@ -700,7 +705,7 @@ export const runs: Module<RunsHandle> = {
       ...handle,
       routes(app) {
         app.post('/runs', takesUpTo(MAX_MESSAGE_BODY), async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const body = startBody.parse(whole(await c.req.json()))
           await handle.checkStart(accountId, body)
           const { inputs, missing } = await attached(accountId, body.files)
@@ -727,6 +732,7 @@ export const runs: Module<RunsHandle> = {
             inputs,
             factory: body.factory ?? null,
             tool: body.tool ?? null,
+            startedBy: person,
           })
           return c.json({ run: page.run(run) })
         })
@@ -761,17 +767,17 @@ export const runs: Module<RunsHandle> = {
           return c.json({ run: pageAgents(c).run(run) })
         })
         app.post('/runs/:id/answer', takesUpTo(MAX_MESSAGE_BODY), async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const { files: listed, ...body } = answerBody.parse(whole(await c.req.json()))
           const { inputs } = await attached(accountId, listed)
           const page = pageAgents(c)
-          return c.json({ run: page.run(await answer(accountId, runParam(c), { ...body, knows: page.knows, chosen: 'by the person in the app', inputs })) })
+          return c.json({ run: page.run(await answer(accountId, runParam(c), { ...body, knows: page.knows, chosen: 'by the person in the app', inputs, startedBy: person })) })
         })
         app.post('/runs/:id/rerun', async c => {
-          const accountId = await accounts.requireAccount(c)
+          const { workspace: accountId, person } = await accounts.requireReader(c)
           const body = rerunBody.parse(whole(await c.req.json()))
           const page = pageAgents(c)
-          return c.json({ run: page.run(await rerun(accountId, runParam(c), { ...body, knows: page.knows })) })
+          return c.json({ run: page.run(await rerun(accountId, runParam(c), { ...body, knows: page.knows, startedBy: person })) })
         })
         app.get('/runner/runs/:id/inputs/:fileId', async c => {
           const machine = await computers.requireMachine(c)
