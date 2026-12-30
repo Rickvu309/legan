@@ -8,7 +8,6 @@ import { actions } from '../../shell/actions.ts'
 import { AttemptLine, AttemptsSlot } from './attempts/Attempts.tsx'
 import { useBuild } from './attempts/useBuild.tsx'
 import { openNewBlueprint } from './blueprints/NewBlueprint.tsx'
-import { openRevisions } from './blueprints/Revisions.tsx'
 import { Factory, type RouteProps } from './frame/Factory.tsx'
 import { finding } from './frame/finding.ts'
 import { MODULES } from './frame/modules.ts'
@@ -18,7 +17,7 @@ import { DeliverySlot } from './delivery/DeliverySlot.tsx'
 import { useDelivery } from './delivery/useDelivery.tsx'
 import { openAddFeedback } from './feedback/AddFeedback.tsx'
 import { CustomerVoice } from './feedback/CustomerVoice.tsx'
-import { compose, dialogs, projectHere, type ComposeLinks } from './kit/compose.ts'
+import { compose, projectHere, type ComposeLinks } from './kit/compose.ts'
 import { listPath, type RecordKind } from './kit/kinds.ts'
 import { stageOf } from './kit/marks.tsx'
 import { useEditSaving } from './kit/useEdits.ts'
@@ -67,7 +66,6 @@ compose.feedback = inTheFactory('feedback', links => {
   const project = links?.project ?? projectHere()
   if (project) openAddFeedback(project)
 })
-dialogs.revisions = (record, initial) => openRevisions(record, { initial })
 slots.TargetSlot = TargetSlot
 slots.AttemptsSlot = AttemptsSlot
 slots.AttemptLine = AttemptLine

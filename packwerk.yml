@@ -19,6 +19,7 @@ layers:
   - server-mcp
   - server-bot
   - server-needs
+  - server-subagents
   - server-factory
   - server-documents
   - server-decks
