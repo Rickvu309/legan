@@ -2,6 +2,7 @@ import type { AccountId, Module, RunId } from '../../platform/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { findAndRead } from './findAndRead.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -28,7 +29,7 @@ export const subagents: Module<SubagentsHandle> = {
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
     platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', ({ payload }) => afterDeletion(payload))
     return {
-      erase: { personal: { subagents_starts: { person: 'started_by' } } },
+      erase: { personal: { subagents_starts: { person: 'started_by' }, subagents_runs: { person: 'person_id' } } },
       start: createStart({ platform, store, records: use(workspace), machines: use(machines), runs: work }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)
@@ -44,6 +45,7 @@ export const subagents: Module<SubagentsHandle> = {
       stop,
       stopAll,
       wakeId,
+      ...findAndRead({ platform, records: use(workspace), work, store }),
     }
   },
 }

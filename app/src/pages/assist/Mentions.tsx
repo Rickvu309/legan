@@ -1,13 +1,16 @@
 import { useId, useState, type KeyboardEvent, type RefObject } from 'react'
 import { Icon } from '../../design-system/index.ts'
+import { MOST } from './otherChats.ts'
 
-type Mention = { key: string; title: string; icon: string }
+export type Mention = { key: string; title: string; icon: string; when?: string }
+const isChat = ({ key }: Mention) => key.startsWith('@')
+const listName = (found: readonly Mention[]) => found.every(isChat) ? 'Chats' : found.some(isChat) ? 'Records and chats' : 'Records'
+
 export type FindMentions = (words: string) => readonly Mention[]
 
 type Open = { from: number; to: number; words: string }
 
 const ASKED = /(?:^|\s)@([^@\n]{0,60})$/
-const MOST = 8
 
 export function mentionAt(text: string, caret: number): Open | null {
   const found = ASKED.exec(text.slice(0, caret))
@@ -56,10 +59,10 @@ export function useMentions(field: RefObject<HTMLTextAreaElement | null>, value:
     close: () => setOpen(null),
     field: find ? { 'aria-autocomplete': 'list' as const, ...(found.length && { 'aria-controls': id }), ...(chosen && { 'aria-activedescendant': option(chosen) }) } : {},
     list: found.length ? (
-      <ul id={id} className="as-mentions" role="listbox" aria-label="Records">
+      <ul id={id} className="as-mentions" role="listbox" aria-label={listName(found)}>
         {found.map(mention => (
           <li key={mention.key} id={option(mention)} role="option" aria-selected={mention === chosen} onMouseDown={e => e.preventDefault()} onMouseMove={() => setPicked(mention.key)} onClick={() => take(mention)}>
-            <Icon name={mention.icon} size={16} /><span className="as-mention-title">{mention.title}</span><span className="as-mention-key">{mention.key}</span>
+            <Icon name={mention.icon} size={16} /><span className="as-mention-title">{mention.title}</span>{mention.when && <span className="as-mention-key">{mention.when}</span>}<span className="as-mention-key">{mention.key}</span>
           </li>
         ))}
       </ul>

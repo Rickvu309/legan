@@ -64,9 +64,9 @@ async function benchOn(s: Awaited<ReturnType<typeof setup>>) {
   return { ...s, beside: () => benchOn(s), person, poll, claim, computer, set, start, run, finish, post, settled, keyOf }
 }
 
-export async function joined(s: Pick<Awaited<ReturnType<typeof bench>>, 'app' | 'platform' | 'person' | 'post'>): Promise<AccountId> {
+export async function joined(s: Pick<Awaited<ReturnType<typeof bench>>, 'app' | 'platform' | 'person' | 'request'>): Promise<AccountId> {
   const { accountId } = await testSignIn(s.app, s.platform)
-  assert.equal((await s.post('/api/auth/workspace', { name: 'Studio' })).status, 201)
+  assert.equal((await s.request('POST', '/api/auth/workspace', { headers: s.person.headers, body: { name: 'Studio' } })).status, 201)
   const members = membersFor(s.platform.db, s.person.accountId)
   await members.allowSeveral()
   await members.join(accountId, 'Member')

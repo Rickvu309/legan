@@ -22,7 +22,7 @@ export function RecordText({ text }: { text: string }) {
   return text.split(KEY).map((part, i) => i % 2 ? <RecordChip key={i} id={part} find={find} /> : <Fragment key={i}>{part}</Fragment>)
 }
 
-const STEP_ICON: Partial<Record<string, string>> = { mcp__legan__find_records: 'search', mcp__legan__suggest_text: 'pencil', mcp__legan__suggest_record: 'pencil', mcp__legan__take_back: 'undo' }
+const STEP_ICON: Partial<Record<string, string>> = { mcp__legan__find_records: 'search', mcp__legan__find_chats: 'search', mcp__legan__read_chat: 'asChat', mcp__legan__suggest_text: 'pencil', mcp__legan__suggest_record: 'pencil', mcp__legan__take_back: 'undo' }
 
 export function QuietSteps({ steps, className }: { steps: readonly { id?: string | undefined; tool?: string | null; title: string; status: string; unsaved?: boolean }[]; className: string }) {
   return (
