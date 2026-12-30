@@ -57,7 +57,7 @@ export const MixedAnswers: Story = {
 }
 
 const colleague = {
-  id: 'colleague', role: 'Member' as const, name: 'Mai', first: 'Mai', initials: 'M', title: '', color: 'var(--external-avatar)',
+  id: 'colleague', joined: '2026-01-02', role: 'Member' as const, name: 'Mai', first: 'Mai', initials: 'M', title: '', color: 'var(--external-avatar)',
   teams: [], online: false, lastSeen: '', localTime: '',
 }
 
@@ -71,6 +71,7 @@ export const Colleague: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement)
     const row = (await screen.findByRole('button', { name: 'More for Mai' })).closest('tr')!
+    await expect(row).toHaveTextContent('Jan 2, 2026')
     await expect(row).not.toHaveTextContent('undefined')
     await expect(row).not.toHaveTextContent('@')
     const search = screen.getByLabelText('Search by name or email')
@@ -85,6 +86,7 @@ export const ColleagueProfile: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement)
     await expect(await screen.findByRole('heading', { name: 'Mai' })).toBeVisible()
+    await expect(screen.getByText('Jan 2, 2026')).toBeVisible()
     await expect(screen.queryByRole('button', { name: 'Copy email' })).toBeNull()
   },
 }
@@ -126,3 +128,80 @@ function departure(leave: boolean): Story {
 
 export const RemoveQuestion = departure(false)
 export const LeaveQuestion = departure(true)
+
+function studio(state: 'open' | 'private' | 'outside' | 'last') {
+  return () => {
+    if (state === 'open') setup()
+    else withColleague()
+    update(s => {
+      const outside = state === 'outside'
+      const team = {
+        id: 'studio', name: 'Studio', key: 'STU', icon: 'teamClient', description: '', created: 'Today',
+        joined: !outside, pinned: !outside, lead: outside || state === 'last' ? null : s.session.me,
+        ...(outside ? {} : { members: state === 'private' ? [s.session.me, colleague.id] : [s.session.me] }),
+      }
+      return { teams: [{ ...team, access: state === 'open' ? 'open' : 'invite' }] }
+    })
+  }
+}
+
+export const PrivateTeam: Story = {
+  ...page('/settings/teams/studio', { setup: studio('private') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await expect(await screen.findByRole('button', { name: 'Remove Mai' })).toBeVisible()
+    await expect(screen.getByText('Team lead')).toBeVisible()
+  },
+}
+
+export const HiddenRoster: Story = {
+  ...page('/settings/teams', { setup: studio('outside') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    const row = (await screen.findByRole('button', { name: 'More for Studio' })).closest('tr')!
+    await expect(within(row).getAllByText('-')).toHaveLength(2)
+    await expect(within(row).queryByRole('button', { name: 'Join team' })).toBeNull()
+  },
+}
+
+export const OwnerEntry: Story = {
+  ...page('/team/studio', { setup: studio('outside') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await expect(await screen.findByText('The team will see that you joined.')).toBeVisible()
+    await expect(screen.getByRole('button', { name: 'Join team' })).toBeEnabled()
+  },
+}
+
+export const MakePrivate: Story = {
+  ...page('/settings/teams', { setup: studio('open') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await userEvent.click(await screen.findByRole('button', { name: 'More for Studio' }))
+    await userEvent.click(await screen.findByText('Make private'))
+    await expect(await screen.findByText(/Projects without a team stay open/)).toBeVisible()
+    await expect(screen.getByRole('button', { name: 'Make private' })).toBeEnabled()
+  },
+}
+
+export const LastMember: Story = {
+  ...page('/settings/teams/studio', { setup: studio('last') }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await expect(await screen.findByText('Add another member before leaving this private team.')).toBeVisible()
+    await expect(screen.getByText('Add member')).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Leave team' })).toBeNull()
+  },
+}
+
+export const ProjectMembers: Story = {
+  ...page('/project/launch', { setup: () => {
+    withColleague()
+    update(s => ({ projects: [{ ...s.projects[0]!, id: 'launch', name: 'Launch', members: [s.session.me], lead: s.session.me }] }))
+  } }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    await userEvent.click(await screen.findByRole('button', { name: 'Members' }))
+    await expect(await screen.findByText('Mai')).toBeVisible()
+  },
+}

@@ -1130,6 +1130,7 @@ export function createClient({ store, fetch, EventSource, base = '/api', default
       setServer(outcome.record)
       if (undone.get(entry.rk)?.asked === entry) caughtUp(entry.rk)
       if (entry.rebuild || outcome.record.rev !== known + 1
+        || (entry.m.collection === 'teams' && entry.m.op === 'patch' && entry.m.data['joined'] === true)
         || (entry.m.op === 'put' && !same(outcome.record.data, entry.m.data))
         || (entry.m.op === 'patch' && Object.entries(entry.m.data).some(([field, value]) => !same(outcome.record.data?.[field] ?? null, value ?? null)))) markDirty(entry.key)
       saveCache()
