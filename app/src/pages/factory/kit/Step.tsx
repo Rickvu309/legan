@@ -13,7 +13,7 @@ export function useNameOf(): (id: string) => string {
 }
 
 export function StepName({ step: { by, agent } }: { step: AgentStep }) {
-  return <span className="fac-step-name">{byline(useNameOf()(by), agent)}</span>
+  return <span className="byline-agent">{byline(useNameOf()(by), agent)}</span>
 }
 
 export const StepLine = ({ does, step }: { does: string; step: AgentStep }) => <p className="fac-step"><AgentMark size={14} /><span>{does} <StepName step={step} /></span></p>
