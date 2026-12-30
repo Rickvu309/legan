@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentAccount, HeldAccount, HeldState, Hub, HubCaller, HubRefusalReason } from '../../../../../shared/index.ts'
-import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, type Failed } from './tableFacts.ts'
+import { SHOWN, accountTile, choicesOf, cutToFit, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, usedByAccount, type Failed, type TableAsk } from './tableFacts.ts'
 
 const NOW = new Date(2026, 11, 24, 13, 20)
 const at = (hours: number) => new Date(NOW.getTime() - hours * 3_600_000).toISOString()
@@ -77,7 +77,7 @@ test('a computer on another hub says so before it is moved', () => {
 })
 
 test('an account says how much is left, and when that was read', () => {
-  const says = (more: Partial<HeldAccount>, tokens: number | null = null) => accountTile(held(more), tokens, NOW).says.text
+  const says = (more: Partial<HeldAccount>, tokens: number | null = null) => accountTile(held(more), tokens === null ? null : { tokens, requests: 1 }, NOW).says.text
   assert.equal(says({ windows: [window(71, at(-90)), window(62, at(-3))] }), '62% left at 12:50 PM')
   assert.equal(says({ windows: [window(62, at(-3), at(30))] }), '62% left yesterday')
   assert.equal(says({ windows: [window(62, at(-3), at(80))] }), '62% left on Dec 21')
@@ -105,7 +105,7 @@ test('every state of an account has words, also one this page doesn’t know', (
   assert.equal(new Set(words.map(({ says }) => says.text)).size, states.length)
   assert.equal(accountTile(held({ state: 'expired', renews: 'key' }), null, NOW).says.text, 'Its key has expired')
   assert.deepEqual(words.filter(({ usable }) => usable).length, 2)
-  assert.equal(accountTile(held({ state: 'later' as HeldState }), null, NOW).says.text, 'Not checked yet')
+  assert.equal(accountTile(held({ state: 'later' as HeldState }), null, NOW).says.text, 'Not known')
 })
 
 test('the steps follow what is there', () => {
@@ -136,6 +136,31 @@ test('the ready sentence names only what works now, and says where a subscriptio
   assert.equal(line(['laptop'], [claude]), 'Work from Laptop can run on Desktop with Claude now.')
   assert.equal(line(['laptop', 'studio'], [claude, rests, ...own]), 'Laptop and Studio can use Studio key now, and their work can run on Desktop with Claude.')
   assert.equal(line(['laptop'], [claude, ...own]), 'Laptop can use Studio key now, and its work can run on Desktop with Claude.')
+})
+
+test('a key whose requests had no count was used', () => {
+  const row = { day: '2026-12-23', caller: 'x', account: 'a', model: 'm', kind: null, fresh: 0, cached: 0, written: 0, output: 0, requests: 3, notCounted: 3 }
+  const used = usedByAccount({ from: '2026-12-21', first: '2026-12-02', callers: [], accounts: [{ id: 'a', name: 'Work key' }, { id: 'b', name: 'Quiet key' }], rows: [row] })
+  assert.deepEqual(['a', 'b'].map(id => accountTile(held({ id, kind: 'key', plan: null }), used[id]!, NOW).says.text), ['3 requests this week, tokens not counted', 'Not used this week'])
+})
+
+test('while the hub’s computer is away, an account says what Legan knew last and when', () => {
+  const away = [computer('desktop', 'Ubuntu 24.04', 'offline'), LAPTOP]
+  const says = (account: HeldAccount, more: Partial<TableAsk> = {}) => tableOf({ hub: hub(), hubs: [hub()], computers: away, held: [account], now: NOW, ...more }).accounts[0]!
+  const known = says(held({ state: 'unknown', windows: [{ name: 'five_hour', leftPercent: 62, resetsAt: at(-2), reportedAt: at(11) }] }))
+  assert.deepEqual([known.says.text, known.left, known.usable], ['62% left at 2:20 AM', 62, false])
+  assert.equal(says(held({ state: 'unknown', windows: [{ name: 'five_hour', leftPercent: 62, resetsAt: at(2), reportedAt: at(11) }] })).says.text, 'Computer is offline')
+  assert.equal(says(held({ state: 'unknown' })).says.text, 'Computer is offline')
+  assert.equal(says(held({ kind: 'key', plan: null, state: 'ready' })).says.text, 'Computer is offline')
+  assert.equal(says(held({ kind: 'key', plan: null, state: 'unknown' }), { used: { a: { tokens: 1200, requests: 3 } } }).says.text, '1.2K tokens this week')
+})
+
+test('until the list is loaded nobody says that an account is ready', () => {
+  const [account] = heldOn(hub(), null, [{ id: 'a', machine: 'desktop', agent: 'claude', plan: 'max', source: 's', state: 'ready' } as AgentAccount])
+  const table = (unread: string) => tableOf({ hub: hub(), hubs: [hub()], computers: [DESKTOP, LAPTOP], held: [account!], unread, now: NOW })
+  const [tile] = table('Checking…').accounts
+  assert.deepEqual([tile!.says.text, tile!.usable, tile!.unsure], ['Checking…', false, true])
+  assert.equal(stepsOf(table('Couldn’t check it'))[2]!.says, 'Claude: Couldn’t check it')
 })
 
 test('a long name is cut everywhere it stands in a sentence', () => {

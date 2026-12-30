@@ -62,7 +62,7 @@ const WAITING = [queued('deck', 'laptop'), queued('pricing', 'studio')]
 
 const hour = (day: number, h: number, tokens: number, requests: number): HubHour => ({ at: at(day, h), tokens, requests, jobs: 0 })
 const TODAY = [[0, 60_000, 18], [6, 40_000, 14], [8, 300_000, 88], [9, 520_000, 142], [10, 700_000, 176], [11, 560_000, 151], [12, 200_000, 97], [13, 120_000, 64]]
-const HOURS: HubHours = { today: TODAY.map(([h, tokens, requests]) => hour(18, h!, tokens!, requests!)), yesterday: [hour(17, 9, 2_000_000, 500), hour(17, 13, 900_000, 100), hour(17, 20, 1_300_000, 300)], notCounted: 3 }
+const HOURS: HubHours = { today: TODAY.map(([h, tokens, requests]) => hour(18, h!, tokens!, requests!)), yesterday: [hour(17, 9, 2_000_000, 500), hour(17, 13, 900_000, 100), hour(17, 20, 1_300_000, 300)], notCounted: 3, known: true }
 const TIMES: OnTimes = { since: at(1), computer: [{ from: at(1), to: null, ended: null }], hub: [{ from: at(1), to: at(4, 9), ended: 'restarted' }, { from: at(4, 9, 5), to: null, ended: null }] }
 const GONE: OnTimes = { ...TIMES, computer: [{ from: at(1), to: at(18, 2, 10), ended: 'not_heard' }], hub: [{ from: at(4, 9, 5), to: at(18, 2, 10), ended: 'not_heard' }] }
 const WEEK: HubUsageWeek = {
@@ -70,14 +70,14 @@ const WEEK: HubUsageWeek = {
   rows: [{ day: '2026-12-15', caller: 'laptop', account: 'deepseek', model: 'deepseek-chat', kind: 'document', fresh: 200_000, cached: 900_000, written: 60_000, output: 80_000, requests: 455, notCounted: 0 }],
 }
 
-type Shows = { path?: string; computers?: Computer[]; hubs?: Hub[]; runs?: AgentRun[]; accounts?: HeldAccount[]; calls?: Partial<Calls> }
-const shows = ({ path = '/router/hub/desktop', computers = FOUR, hubs = [hubOf()], runs = RUNS, accounts = THREE, calls = {} }: Shows = {}) => page(path, {
-  setup: () => update({ computers, hubs, hubUses: [], agentAccounts: [], agentRuns: runs, agentSessions: runs.map(({ id, session }) => ({ id: session, title: TITLES[id] ?? id, issue: null, document: null, project: null, agent: 'claude' as const, createdAt: ago(60), activities: [], runs: [], plan: null, sessionId: null })) }),
+type Shows = { path?: string; computers?: Computer[]; hubs?: Hub[]; runs?: AgentRun[]; accounts?: HeldAccount[]; signedIn?: NonNullable<ReturnType<typeof getState>['agentAccounts']>; calls?: Partial<Calls> }
+const shows = ({ path = '/router/hub/desktop', computers = FOUR, hubs = [hubOf()], runs = RUNS, accounts = THREE, signedIn = [], calls = {} }: Shows = {}) => page(path, {
+  setup: () => update({ computers, hubs, hubUses: [], agentAccounts: signedIn, agentRuns: runs, agentSessions: runs.map(({ id, session }) => ({ id: session, title: TITLES[id] ?? id, issue: null, document: null, project: null, agent: 'claude' as const, createdAt: ago(60), activities: [], runs: [], plan: null, sessionId: null })) }),
   now: atClock(NOW),
   beforeEach: () => {
     const before = { ...hubCalls }
     Object.assign(hubCalls, {
-      open: async () => true, accounts: async () => ({ accounts, shares: false }), onTimes: async () => TIMES, hours: async () => HOURS, signIn: async () => ({ endsAt: new Date(2027, 5, 10, 9).toISOString() }), usage: async () => WEEK, ...calls,
+      open: async () => true, accounts: async () => ({ accounts, shares: false }), onTimes: async () => TIMES, hours: async () => HOURS, signInEnd: async () => ({ endsAt: new Date(2027, 5, 10, 9).toISOString() }), usage: async () => WEEK, ...calls,
     } satisfies Partial<Calls>)
     return () => { Object.assign(hubCalls, before) }
   },
@@ -172,7 +172,7 @@ export const AddsAccount: Story = {
   },
 }
 export const Quiet: Story = {
-  ...shows({ runs: [], calls: { hours: async () => ({ today: [], yesterday: [], notCounted: 0 }), signIn: async () => ({ endsAt: null }), usage: async () => ({ ...WEEK, rows: [] }) } }),
+  ...shows({ runs: [], calls: { hours: async () => ({ today: [], yesterday: [], notCounted: 0, known: true }), signInEnd: async () => ({ endsAt: null }), usage: async () => ({ ...WEEK, rows: [] }) } }),
   name: 'A hub on a day without work',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('No job uses the hub now.')).toBeVisible()
@@ -182,7 +182,7 @@ export const Quiet: Story = {
   },
 }
 export const NotKnown: Story = {
-  ...shows({ calls: { onTimes: async () => { throw new Error('away') }, hours: async () => { throw new Error('away') }, signIn: async () => null, usage: async () => null } }),
+  ...shows({ calls: { onTimes: async () => { throw new Error('away') }, hours: async () => { throw new Error('away') }, signInEnd: async () => null, usage: async () => null } }),
   name: 'What nobody knows yet is left out',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
@@ -206,7 +206,8 @@ export const Limit: Story = {
 export const LimitDark: Story = { ...shows({ accounts: [FULL, CHATGPT, DEEPSEEK] }), globals: { theme: 'dark' } }
 export const LimitPhone: Story = inFrame('pages-router-hub-screen--limit', 390, 'A limit on a phone')
 
-const ASLEEP: Shows = { computers: [{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO, MINI], runs: WAITING, calls: { onTimes: async () => GONE, hours: async () => ({ ...HOURS, today: [hour(18, 0, 60_000, 18), hour(18, 2, 20_000, 3)], notCounted: 0 }) } }
+const LAST = [{ ...held('claude', 'Claude'), state: 'unknown' as const, windows: [{ ...left('five_hour', 62, at(18, 16)), reportedAt: at(18, 2, 5) }] }, { ...held('chatgpt', 'ChatGPT', { agent: 'codex', plan: 'pro' }), state: 'unknown' as const }, { ...held('deepseek', 'DeepSeek', { kind: 'key', who: null, plan: null, source: null }), state: 'unknown' as const }]
+const ASLEEP: Shows = { accounts: LAST, computers: [{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO, MINI], runs: WAITING, calls: { onTimes: async () => GONE, hours: async () => ({ ...HOURS, today: [hour(18, 0, 60_000, 18), hour(18, 2, 20_000, 3)], notCounted: 0 }) } }
 export const Off: Story = {
   ...shows(ASLEEP),
   name: 'The hub’s computer is away: since when, what waits and what to do',
@@ -215,7 +216,8 @@ export const Off: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('Since 2:10 AM')).toBeVisible()
     await expect(c.getByText('11 hours')).toBeVisible()
-    await expect(c.getByText(/2 jobs wait for it\.$/)).toBeVisible()
+    await expect(c.getByText(/^Legan hasn’t heard from Desktop since then\. It may be asleep, off or without internet, .* 2 jobs wait for it\.$/)).toBeVisible()
+    await waitFor(() => expect(list(canvasElement, 'AI accounts on the hub').slice(0, 3)).toEqual(['ClaudeMax subscription62% left at 2:05 AM', 'ChatGPTPro subscriptionComputer is offline', 'DeepSeekAPI key1.2M tokens this week']))
     await expect(list(canvasElement, 'Your other computers')).toEqual(['Laptop1 job waits', 'Studio1 job waits', 'MiniOffline'])
     await expect(jobs(canvasElement, 'Waiting for the hub')).toEqual(['Q3 board deckLaptop, starts by itself when the hub is back', 'Pricing page, second draftStudio, starts by itself when the hub is back'])
     await expect(await c.findByText('Hub off')).toBeVisible()
@@ -225,6 +227,49 @@ export const Off: Story = {
 }
 export const OffDark: Story = { ...shows(ASLEEP), globals: { theme: 'dark' } }
 export const OffPhone: Story = inFrame('pages-router-hub-screen--off', 390, 'The hub’s computer is away, on a phone')
+const HELD_BACK = [
+  run('deck', THROUGH, 'document', { state: 'queued', queuedCause: 'chosen_offline', queuedReason: '“Mini” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.', machine: null, requestedMachine: 'mini', claimedAt: null }),
+  run('call', THROUGH, 'chat', { state: 'queued', queuedCause: 'still_held', queuedReason: '“Laptop” took this work but hasn’t reported back. Stop it, then send it again.', machine: null, requestedMachine: 'laptop', claimedAt: null, createdAt: ago(3) }),
+]
+export const WaitsForOthers: Story = {
+  ...shows({ ...ASLEEP, runs: HELD_BACK }),
+  name: 'Jobs that wait for something else than the hub say what helps',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop is offline')
+    await waitFor(() => expect(jobs(canvasElement, 'Waiting')).toEqual(['Q3 board deck“Mini” is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.', 'Summary of the Friday call“Laptop” took this work but hasn’t reported back. Stop it, then send it again.']))
+    await expect(within(canvasElement).queryByText(/waits? for it/)).toBeNull()
+  },
+}
+export const OldCounts: Story = {
+  ...shows({ calls: { hours: async () => ({ today: [], yesterday: [], notCounted: 0, known: false }) } }),
+  name: 'A hub that doesn’t tell its hours isn’t said to have done nothing',
+  play: async ({ canvasElement }) => {
+    await expect(await within(canvasElement).findByText('Legan on Desktop is too old to show today. It updates itself when it is idle, then today shows here.')).toBeVisible()
+    await expect(within(canvasElement).queryByText(/0 requests/)).toBeNull()
+  },
+}
+const SIGNED_IN = [{ id: 'claude', machine: 'desktop', agent: 'claude', plan: 'max', source: 'claude/mark/claude', state: 'ready', method: 'plan', label: '' }] as unknown as NonNullable<ReturnType<typeof getState>['agentAccounts']>
+export const CantCheckAccounts: Story = {
+  ...shows({ signedIn: SIGNED_IN, calls: { accounts: async () => { throw new Error('away') } } }),
+  name: 'When the accounts can’t be checked, the table says so and calls none ready',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Couldn’t check it')).toBeVisible()
+    Object.assign(hubCalls, { accounts: async () => ({ accounts: THREE, shares: false }) })
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(c.queryByText('Couldn’t check it')).toBeNull())
+  },
+}
+export const SaysOnce: Story = {
+  ...shows(),
+  name: 'Only a change of the hub’s state is announced, not how long it has been on',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    const c = within(canvasElement)
+    await expect((await c.findByText(/without a break$/)).closest('[role="status"]')).toBeNull()
+    await expect(c.getByText('On').closest('[role="status"]')).not.toBeNull()
+  },
+}
 export const TurnedOff: Story = {
   ...shows({ hubs: [hubOf('desktop', undefined, { on: false })], runs: [], calls: { onTimes: async () => ({ ...TIMES, hub: [{ from: at(4), to: at(18, 12, 40), ended: 'not_running' }] }) } }),
   name: 'A hub that was turned off can be turned on again',

@@ -4,13 +4,13 @@ import { jobPath, jobTitle } from '../jobs.ts'
 import { spanText } from './onWeek.ts'
 import { accountTile, and, isOver, isToday, type HubTable, type Says } from './tableFacts.ts'
 
-export type HubJob = { id: string; title: string; to: string | null; agent: string; computer: string | null; account: string | null; says: string; time: string | null }
+export type HubJob = { id: string; title: string; to: string | null; agent: string; computer: string | null; account: string | null; says: string; time: string | null; forHub: boolean }
 
 export type HubWork = { now: HubJob[]; waiting: HubJob[]; last: HubJob | null }
 
 export type Flow = { computer: string | null; account: string | null }
 
-type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'requestedMachine' | 'choice' | 'work' | 'queuedCause' | 'claimedAt' | 'createdAt' | 'endedAt'>
+type Run = Pick<AgentRun, 'id' | 'session' | 'state' | 'agent' | 'machine' | 'requestedMachine' | 'choice' | 'work' | 'queuedCause' | 'queuedReason' | 'claimedAt' | 'createdAt' | 'endedAt'>
 
 export type WorkAsk = {
   hub: Hub
@@ -24,14 +24,7 @@ export type WorkAsk = {
 
 const KINDS: Record<WorkKind, string> = { chat: 'chat', document: 'document', message: 'message', thread: 'conversation', factory_chat: 'Factory chat', build: 'build', test: 'test', delivery: 'pull request', checks: 'checks' }
 
-const BACK: ReadonlySet<Run['queuedCause']> = new Set(['hub_off', 'all_offline', 'chosen_offline', 'still_held'])
-
-function waitText(cause: Run['queuedCause']): string {
-  if (BACK.has(cause)) return 'starts by itself when the hub is back'
-  if (cause === 'plan_limit') return 'waits for the account’s limit to reset'
-  if (cause === 'computer_full') return 'waits in line'
-  return 'waits'
-}
+const SHORT: Partial<Record<NonNullable<Run['queuedCause']>, string>> = { plan_limit: 'waits for the account’s limit to reset', computer_full: 'waits in line', sign_in: 'waits for an account' }
 
 const minutesText = (ms: number): string => ms < 60_000 ? 'Just started' : spanText(ms).replace(/ (?:minutes?)$/, ' min')
 
@@ -44,15 +37,21 @@ export function workOn({ hub, held, runs, sessions, computers, factory, now }: W
     const source = choice?.source
     return !!source && (source === through || (signIns.has(source) && (machine ?? requestedMachine ?? hub.machine) === hub.machine))
   })
-  const jobOf = (run: Run, says: string, time: string | null): HubJob => {
+  const jobOf = (run: Run, says: string, time: string | null, { forHub = false, alone = false } = {}): HubJob => {
     const session = sessions.find(({ id }) => id === run.session)
     const at = run.machine ?? run.requestedMachine
     const isKey = run.choice!.source === through
     const where = at === null ? null : computers.find(({ id }) => id === at)?.name ?? null
     return {
       id: run.id, title: jobTitle(run, session?.title), to: jobPath(run, !!session, factory), agent: run.agent, computer: at === hub.machine ? null : at,
-      account: isKey ? onlyKey : signIns.get(run.choice!.source!) ?? null, says: [where, says].filter(Boolean).join(', '), time,
+      account: isKey ? onlyKey : signIns.get(run.choice!.source!) ?? null, says: alone ? says : [where, says].filter(Boolean).join(', '), time, forHub,
     }
+  }
+  const waitingJob = (run: Run): HubJob => {
+    const { queuedCause: cause, queuedReason: reason } = run
+    const own = run.choice!.source !== through && (run.machine ?? run.requestedMachine ?? hub.machine) === hub.machine
+    if (cause === 'hub_off' || (own && (cause === 'chosen_offline' || cause === 'all_offline'))) return jobOf(run, 'starts by itself when the hub is back', null, { forHub: true })
+    return reason ? jobOf(run, reason, null, { alone: true }) : jobOf(run, (cause && SHORT[cause]) ?? 'waits', null)
   }
   const newest = (a: string, b: string) => b.localeCompare(a)
   const kindOf = ({ choice }: Run) => KINDS[choice!.kind] ?? 'job'
@@ -60,7 +59,7 @@ export function workOn({ hub, held, runs, sessions, computers, factory, now }: W
   return {
     now: mine.filter(({ state }) => state === 'running' || state === 'stopping').sort((a, b) => newest(a.createdAt, b.createdAt))
       .map(run => jobOf(run, run.state === 'stopping' ? `${kindOf(run)}, stopping` : kindOf(run), minutesText(now.getTime() - Date.parse(run.claimedAt ?? run.createdAt)))),
-    waiting: mine.filter(({ state }) => state === 'queued').sort((a, b) => newest(b.createdAt, a.createdAt)).map(run => jobOf(run, waitText(run.queuedCause), null)),
+    waiting: mine.filter(({ state }) => state === 'queued').sort((a, b) => newest(b.createdAt, a.createdAt)).map(waitingJob),
     last: last ? jobOf(last, 'done', whenText(last.endedAt, { short: true, now })) : null,
   }
 }
@@ -92,7 +91,7 @@ export function withWork(table: HubTable, work: HubWork, off: string | null): Hu
 export const isUsed = (hub: Hub, work: HubWork): boolean => work.now.length + work.waiting.length > 0 || work.last !== null || hub.callers.some(({ lastUsedAt }) => lastUsedAt !== null)
 
 export const isSettingUp = ({ computers, accounts }: HubTable, used: boolean): boolean =>
-  !accounts.length || (!used && (!accounts.some(({ usable }) => usable) || (!computers.some(({ state }) => state === 'joined') && computers.some(({ state }) => state !== 'unable'))))
+  !accounts.length || (!used && (!accounts.some(({ usable, unsure }) => usable || unsure) || (!computers.some(({ state }) => state === 'joined') && computers.some(({ state }) => state !== 'unable'))))
 
 function limitName(window: string | undefined): string {
   if (window === 'five_hour') return 'five-hour limit'

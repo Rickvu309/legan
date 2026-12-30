@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import type { HubHours, OnTimes } from '../../../../../shared/index.ts'
+import type { Computer, HubHours, OnTimes } from '../../../../../shared/index.ts'
 import { Badge, Button, Icon, ModelLogo, Tooltip } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
+import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { ROUTER, hubDetailsPath } from '../moved.ts'
 import { figure } from '../hubTokens.ts'
 import { clockAt, dayOf, offToday, type Bar } from './dayHours.ts'
@@ -34,7 +35,7 @@ function JobRow({ job: { title, to, agent, computer, account, says, time }, kind
     </>
   )
   const lights = kind === 'now' ? { onMouseEnter: () => onLit({ computer, account }), onMouseLeave: () => onLit(null), onFocus: () => onLit({ computer, account }), onBlur: () => onLit(null) } : {}
-  return <li data-last={kind === 'last' || undefined}>{to ? <Button kind="ghost" className="hubt-job" to={to} {...lights}>{inside}</Button> : <div className="hubt-job" {...lights}>{inside}</div>}</li>
+  return <li data-last={kind === 'last' || undefined} data-waits={kind === 'waits' || undefined}>{to ? <Button kind="ghost" className="hubt-job" to={to} {...lights}>{inside}</Button> : <div className="hubt-job" {...lights}>{inside}</div>}</li>
 }
 
 export function JobsPart({ work, on, onLit }: { work: HubWork; on: boolean; onLit: (flow: Flow | null) => void }) {
@@ -43,7 +44,7 @@ export function JobsPart({ work, on, onLit }: { work: HubWork; on: boolean; onLi
   const shown = open.length > ROWS ? open.slice(0, ROWS - 1) : open
   const more = open.length - shown.length
   return (
-    <Part id="jobs" title={on ? 'Going through the hub' : 'Waiting for the hub'} end={<Button size="sm" kind="ghost" to={ROUTER}>All jobs</Button>}>
+    <Part id="jobs" title={on ? 'Going through the hub' : waiting.every(({ forHub }) => forHub) ? 'Waiting for the hub' : 'Waiting'} end={<Button size="sm" kind="ghost" to={ROUTER}>All jobs</Button>}>
       {!open.length && <p className="hubt-quiet">{on ? 'No job uses the hub now.' : 'No job waits for the hub.'}</p>}
       <ul className="hubt-jobs">
         {shown.map(({ job, kind }) => <JobRow key={job.id} job={job} kind={kind} onLit={onLit} />)}
@@ -58,13 +59,18 @@ const counted = (n: number, one: string): string => `${figure(n)} ${one}${n === 
 
 const barText = ({ hour, tokens, requests }: Bar): string => `${clockAt(hour)}, ${counted(tokens, 'token')} in ${counted(requests, 'request')}`
 
-export function DayPart({ hours: { answer, busy, failed, again }, times, on, now }: { hours: Asked<HubHours>; times: OnTimes | null; on: boolean; now: Date }) {
+export function DayPart({ hours: { answer, busy, failed, again }, times, on, now, holder }: { hours: Asked<HubHours>; times: OnTimes | null; on: boolean; now: Date; holder: Computer | undefined }) {
   const time = useTime()
   if (!answer) return (
     <Part id="day" title="Work today">
       {busy ? <p className="hubt-quiet" role="status">Counting…</p>
         : failed ? <p className="hubt-quiet" role="alert">Legan couldn’t load the counts. <Button size="sm" onClick={again}>Try again</Button></p>
           : <p className="hubt-quiet">Nothing is counted yet.</p>}
+    </Part>
+  )
+  if (!answer.known) return (
+    <Part id="day" title="Work today">
+      <p className="hubt-quiet">Legan on {shortName(holder?.name ?? 'the hub’s computer')} is too old to show today. {howItUpdates('hub_today', holder)}</p>
     </Part>
   )
   const { bars, hour, most, tokens, requests, yesterday, change, notCounted } = dayOf(answer, now)
