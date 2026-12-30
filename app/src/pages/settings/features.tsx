@@ -14,7 +14,7 @@ type InfoRow = { key?: undefined; local?: undefined; label: string; help?: strin
 type Row = ToggleRow | SelectRow | InfoRow
 type ControlRow = ToggleRow | SelectRow
 type Section = { title?: string; statuses: true; rows?: undefined } | { title?: string; statuses?: undefined; rows: Row[] }
-type Feature = { title: string; sub: string; open?: { label: string; to: string; shown?: typeof factoryOn }; sections: Section[] }
+type Feature = { title: string; sub?: string; open?: { label: string; to: string; shown?: typeof factoryOn }; sections: Section[] }
 type StatusEntry = { id: string; label: string; color?: string; icon?: string; hint?: string; note?: string }
 
 const opts = (list: readonly string[]) => list.map(v => ({ value: v, label: v }))
@@ -32,7 +32,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
     ],
   },
   'project-statuses': {
-    title: 'Project statuses', sub: 'The stages a project moves through.',
+    title: 'Project statuses',
     sections: [
       { title: 'Statuses', statuses: true },
       { title: 'Health', rows: [
@@ -81,7 +81,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
         { key: 'updates', local: true, label: 'Initiative updates', help: 'Ask owners for an update on a schedule.', type: 'select', options: ['Off', 'Weekly', 'Monthly'], value: 'Monthly' },
       ] },
       { title: 'Sub-initiatives', rows: [
-        { label: 'Nested initiatives', help: 'Break an initiative into smaller ones.', locked: true },
+        { label: 'Nested initiatives', locked: true },
       ] },
     ],
   },
@@ -91,17 +91,17 @@ export const FEATURES: Record<FeatureId, Feature> = {
     sections: [
       { rows: [
         { key: 'access', label: 'Default access', help: 'Who can open a new document.', type: 'select', options: ['Workspace', 'Team', 'Only me'], value: 'Only me' },
-        { key: 'history', label: 'Version history', help: 'Show the version history of a document.', type: 'toggle', value: true },
+        { key: 'history', label: 'Version history', type: 'toggle', value: true },
         { key: 'export', label: 'Allow export', help: 'Members can download documents as Word or PDF.', type: 'toggle', value: true },
       ] },
     ],
   },
   factory: {
     title: 'Software factory', sub: 'Turn requirements into blueprints, work orders and pull requests, built on your own computers.',
-    open: { label: 'Open the Factory', to: '/factory', shown: factoryOn },
+    open: { label: 'Open Factory', to: '/factory', shown: factoryOn },
     sections: [
       { rows: [
-        { key: 'enabled', label: 'Enable the software factory', help: 'Every project gets a Factory tab. Building is by invitation for now.', type: 'toggle', value: factoryOn({ settings: {} }) },
+        { key: 'enabled', label: 'Enable software factory', help: 'Every project gets a Factory tab. Building is by invitation for now.', type: 'toggle', value: factoryOn({ settings: {} }) },
       ] },
     ],
   },

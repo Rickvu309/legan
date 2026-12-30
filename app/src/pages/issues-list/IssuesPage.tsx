@@ -75,17 +75,18 @@ const EMPTY: never[] = []
 const rowKey = (row: TreeRow) => row.issue.id
 export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
-const FIRST_ISSUE: [string, string] = ['Create your first issue', 'Work you or Legan track shows up here.']
-const EMPTY_COPY: Record<string, [string, string]> = {
-  assigned: ['Nothing assigned to you', 'Issues assigned to you show up here.'],
-  created: ['You haven’t created any issues', 'Issues you create show up here.'],
-  subscribed: ['No subscribed issues', 'Issues you subscribe to show up here.'],
-  activity: ['No activity yet', 'Changes to your issues show up here.'],
-  active: ['No active issues', 'Issues in progress or up next show up here.'],
-  backlog: ['No backlog issues', 'Issues not planned yet show up here.'],
-  all: ['No issues in this team yet', 'Work this team tracks shows up here.'],
+const FIRST_ISSUE = 'Create your first issue'
+const EMPTY_COPY: Record<string, string> = {
+  assigned: 'Nothing assigned to you',
+  created: 'You haven’t created any issues',
+  subscribed: available('members') ? 'No subscribed issues' : 'No followed issues',
+  activity: 'No activity yet',
+  active: 'No active issues',
+  backlog: 'No backlog issues',
+  all: 'No issues in this team yet',
   newTeam: FIRST_ISSUE,
 }
+const NO_CREATE_CTA = new Set(['subscribed', 'activity'])
 
 function GroupGlyph({ g }: { g: Glyph }) {
   if (g.person) return <Avatar id={g.person} size={16} />
@@ -447,23 +448,25 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
     )
   })()
   function emptyState() {
-    const [title, text] = issues.length ? EMPTY_COPY[emptyKey]! : FIRST_ISSUE
+    const title = issues.length ? EMPTY_COPY[emptyKey]! : FIRST_ISSUE
+    const showCreate = !issues.length || !NO_CREATE_CTA.has(emptyKey)
     return (
-      <EmptyState illustration="issues" variant="feature" title={title} text={text}
-        action={<Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button>}
+      <EmptyState illustration="issues" variant="feature" title={title}
+        action={showCreate ? <Button kind="primary" onClick={() => newIssue()}>Create new issue<EmptyChord keys={['C']} /></Button> : undefined}
         after={hiddenCount > 0 && <HiddenByDisplay count={hiddenCount} onShow={showOptions} />} />
     )
   }
   function noMatchEmpty() {
     return (
-      <EmptyState variant="compact" illustration="filter" title="No matching issues" text="Issues that match these filters show up here."
+      <EmptyState variant="compact" illustration="filter" title="No matching issues"
+        action={<Button size="sm" onClick={clearFilters}>Clear filters</Button>}
         after={hiddenCount > 0 && <HiddenByDisplay count={hiddenCount} onShow={showOptions} />} />
     )
   }
 
   const wait = useWait(teamId, mode !== 'team' || !!team)
   if (mode === 'team' && !team) {
-    return wait ?? <Panel title="Issues"><EmptyState title="Team not found" text="This team was moved or never existed." action={<Button kind="primary" onClick={() => navigate('/teams')}>All teams</Button>} /></Panel>
+    return wait ?? <Panel title="Issues"><EmptyState title="Team not found" action={<Button kind="primary" onClick={() => navigate('/teams')}>Back to teams</Button>} /></Panel>
   }
 
   const tools = (
@@ -479,7 +482,7 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
 
   const title = savedView ? <Crumbs items={[{ label: 'Views', to: '/views' }, { label: savedView.name }]} after={viewActions} /> : mode === 'my' ? 'Issues' : (
     <Crumbs items={[{ label: <span className="il-crumb"><Icon name={team!.icon || 'teamClient'} size={16} style={{ color: team!.color }} /><span>{team!.name}</span></span>, to: '/team/' + teamId }, { label: 'Issues' }]}
-      after={<Tooltip label={fav ? 'Remove from favorites' : 'Add to favorites'}><button className={'il-star' + (fav ? ' on' : '')} aria-label={fav ? 'Remove favorite' : 'Add favorite'} aria-pressed={!!fav} onClick={toggleTeamFav}><Icon name="star" /></button></Tooltip>} />
+      after={<Tooltip label={fav ? 'Remove from favorites' : 'Add to favorites'}><button className={'il-star' + (fav ? ' on' : '')} aria-label={fav ? 'Remove from favorites' : 'Add to favorites'} aria-pressed={!!fav} onClick={toggleTeamFav}><Icon name="star" /></button></Tooltip>} />
   )
 
   const filterStrip = (filters.length > 0 || edited) && (

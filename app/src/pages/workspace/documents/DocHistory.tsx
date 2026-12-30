@@ -154,7 +154,7 @@ export function DocHistory({ doc, slides = doc.slides, readOnly, onClose }: Prop
   if (!rev) {
     return (
       <DocHistoryDialog doc={doc} onClose={onClose}>
-        <EmptyState title="No saved versions yet" text="Save a version to keep this point in the history.">
+        <EmptyState title="No saved versions yet">
           {!readOnly && <Button kind="primary" loading={saving} onClick={saveFirst}>Save version</Button>}
         </EmptyState>
       </DocHistoryDialog>

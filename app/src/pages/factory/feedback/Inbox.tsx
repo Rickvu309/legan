@@ -120,7 +120,7 @@ export function Inbox({ project: { id: project }, open }: ListProps) {
           rowActions={item => menuOf(item)}
           empty={<NothingFound noun={FEEDBACK} onClear={clear} />} footer={listCount(rows.length, items.length, FEEDBACK)} />
       ) : (
-        <EmptyState variant="compact" illustration="inbox" title="No feedback yet" text="Collect what customers say, sort it into themes, then turn a theme into work.">
+        <EmptyState variant="compact" illustration="inbox" title="No feedback yet">
           <Button kind="primary" onClick={add}>New feedback</Button>
         </EmptyState>
       )}

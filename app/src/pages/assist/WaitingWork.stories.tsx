@@ -24,7 +24,7 @@ const OFFLINE: Waits = { queuedCause: 'all_offline', queuedReason: 'None of your
 const SIGN_IN: Waits = { queuedCause: 'sign_in', queuedReason: 'Claude Code isn’t signed in on Laptop.' }
 const NOTHING: Waits = { queuedCause: null, queuedReason: null }
 
-const WORKING = 'Legan is working on this. Changes show when it finishes.'
+const WORKING = 'Legan is working on this'
 
 const put = (state: AgentRun['state'], waits: Waits) => update(s => ({
   agentRuns: [{ id: RUN, session: 'ses-waits', state, agent: 'claude', document: DOCUMENT, ...waits } as AgentRun, ...(s.agentRuns ?? []).filter(run => run.id !== RUN)],

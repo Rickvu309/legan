@@ -111,8 +111,8 @@ const workspaceWithZone = (timeZone: string): Story => ({
   render: () => <Workspace openDelete={false} local={false} />,
   play: async ({ canvasElement }) => {
     const description = timeZone
-      ? 'Decides when work is due on Home. Legan’s notices use it too, unless you choose another time zone in Bot settings.'
-      : 'No time zone chosen. Work on Home is due by UTC, which is London time in winter.'
+      ? 'Used for due dates on Home and Legan notifications, unless overridden in Bot settings.'
+      : 'No time zone set. Due dates default to UTC.'
     await expect(await within(canvasElement).findByText(description)).toBeVisible()
   },
 })

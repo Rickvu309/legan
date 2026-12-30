@@ -123,7 +123,7 @@ export function Templates() {
         <SegmentedControl label="Template kind" options={KINDS.map(k => ({ id: k.id, label: k.label }))} value={kind} onChange={setKind} />
       </div>
       {!rows.length ? (
-        <EmptyState title={current.empty} text={current.text} />
+        <EmptyState title={current.empty} />
       ) : kind === 'document' ? <DocumentTemplateTable /> : <SettingsTable label={current.menu + 's'} className="s-templates" rowActions={menu}
         onRowClick={t => navigate('/settings/templates/' + t.id)}
         rows={workRows}
@@ -171,7 +171,7 @@ function EditWorkTemplate({ id, type }: EditTemplateProps) {
   const back = () => navigate(templatesPath(tType))
 
   if (!existing && !isNew) {
-    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" text="It may have been deleted." /></Page>
+    return <Page crumbs={CRUMBS}><EmptyState title="Template not found" /></Page>
   }
   const ownerId = existing?.owner ?? me().id
   const teamName = teams.find(t => t.id === team)?.name ?? 'Team'

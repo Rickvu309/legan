@@ -129,7 +129,7 @@ export function Themes({ project: { id: project }, open }: ListProps) {
           selectedIds={selected} onSelect={ids => setSelected(ids.map(String))} onRowClick={theme => navigate(recordPath('theme', theme.key), { replace: !!current })} rowActions={theme => menuOf(theme)}
           empty={<NothingFound noun={THEMES} onClear={clear} />} footer={listCount(rows.length, themes.length, THEMES)} />
       ) : (
-        <EmptyState variant="compact" illustration="inbox" title="No themes yet" text="A theme gathers feedback about the same problem, so you see how many people have it.">
+        <EmptyState variant="compact" illustration="inbox" title="No themes yet">
           <Button kind="primary" onClick={add}>New theme</Button>
         </EmptyState>
       )}

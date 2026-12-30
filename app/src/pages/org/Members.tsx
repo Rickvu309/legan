@@ -167,7 +167,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
     <Table stackOnNarrow label="Members" {...tableProps} className={'mem-table ' + (tableProps.className || '')} columns={columns}
       groups={sections} sort={sort} onSort={setSort} rowActions={rowActions} onRowClick={item => navigate(linkOf(item))} />
   ) : role === 'Pending' && !t ? (
-    <EmptyState title="No pending invitations" text="People you invite show up here until they accept." />
+    <EmptyState title="No pending invites" />
   ) : (
     <EmptyState title={t ? `No members match “${q.trim()}”` : 'No members match this filter'}
       action={<Button onClick={() => { setQ(''); setRole('all') }}>Clear filters</Button>} />
@@ -225,8 +225,8 @@ export function Person({ params }: { params: { id: string } }) {
   if (!p) {
     return wait ?? (
       <Panel title={<Crumbs items={[{ label: 'Members', to: '/members' }, { label: 'Not found' }]} />}>
-        <EmptyState title="Person not found" text="They may have left the workspace."
-          action={<Button kind="primary" onClick={() => navigate('/members')}>Back to Members</Button>} />
+        <EmptyState title="Person not found"
+          action={<Button kind="primary" onClick={() => navigate('/members')}>Back to members</Button>} />
       </Panel>
     )
   }

@@ -92,7 +92,7 @@ export const HomeStart: Story = {
     await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
     await expect(c.queryByRole('region', { name: 'Today' })).toBeNull()
     const recent = within(c.getByRole('region', { name: 'Recently updated' }))
-    await expect(recent.getByText('Documents show here as people edit them')).toBeVisible()
+    await expect(recent.getByText('No recent documents yet')).toBeVisible()
     await expect(recent.queryByText(/Second kitchen/)).toBeNull()
   },
 }

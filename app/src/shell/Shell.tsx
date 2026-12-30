@@ -275,7 +275,7 @@ export function HomeSidebar() {
         <IconButton icon="compose" label={label('New issue')} kind="tinted" className="home-compose" onClick={() => actions.newIssue?.()}
           tooltip={<span className="tip-lines">
             <span><Kbd>C</Kbd>{label('to create an issue')}</span>
-            <span><Kbd>B</Kbd>{label('to start a chat in Work')}</span>
+            <span><Kbd>B</Kbd>{label('to start a chat')}</span>
           </span>} />
       </div>
       {menu.open && actions.homeMenu?.(menu)}

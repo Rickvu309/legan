@@ -63,7 +63,7 @@ export function ProjectSearch({ found, onClose }: { found: Finding; onClose: () 
     ].map(later)
   }, [found, here, project, recent, commands, results, query, scope])
   return (
-    <Palette open onClose={onClose} items={items} onQueryChange={setQuery} placeholder="Find a record or command…" emptyText={project ? 'Nothing matches in this project' : 'Nothing matches'} label={project ? 'Search this project' : 'Search the Factory'}
+    <Palette open onClose={onClose} items={items} onQueryChange={setQuery} placeholder="Find a record or command…" emptyText={project ? 'Nothing matches in this project' : 'Nothing matches'} label={project ? 'Search this project' : 'Search Factory'}
       toolbar={kinds.length > 2 && <Tabs className="cmdm-scopes" variant="line" label="Search in" tabs={kinds.map(one => ({ id: one, label: one === ALL ? one : several(one) }))} value={scope} onChange={setScope} />} />
   )
 }

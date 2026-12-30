@@ -68,7 +68,7 @@ export function Agent() {
       text: !linked ? 'Includes files from selected teams.' : 'When you assign work, Legan reads the items you link.', value: settings.enabled ? 'Allowed' : 'Paused' },
     mail && { icon: 'mail', title: 'Send an email', text: draftsOnly ? 'Sending is off for this workspace.' : 'You approve every send. Lists of 50+ need a second review.',
       value: draftsOnly ? 'Drafts only' : 'Approval required' },
-    mail && { icon: 'shield', title: 'Delete messages', text: 'Legan cannot delete mail.', value: 'Blocked' },
+    mail && { icon: 'shield', title: 'Delete messages', text: 'Legan can’t delete mail.', value: 'Blocked' },
   ].filter((p): p is Permission => Boolean(p))
   const connection = useStore(s => s.connections?.find(c => c.id === 'gmail'))
   const gmail = connection?.status
@@ -102,9 +102,9 @@ export function Agent() {
           <Button kind="primary" onClick={() => navigate('/work')}>Open Work</Button>
           {available('agentAccess') && <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>}
         </div>
-        <SettingsSection className="as-section" title="Computers" description="Legan does your work on these computers."
+        <SettingsSection className="as-section" title="Computers"
           actions={<Button size="sm" icon="plus" onClick={addComputer}>Add computer</Button>}>
-          <ComputerList computers={computers} empty="No computer yet" />
+          <ComputerList computers={computers} empty="No computers yet" />
         </SettingsSection>
         <SettingsSection className="as-section" title="Ready to work" description={noSignIn ? 'Each computer needs one of these, signed in or with a hub or an AI address.' : 'Each computer needs one of these, signed in.'}>
           <AgentList computers={computers} />
@@ -123,11 +123,11 @@ export function Agent() {
               <SettingsRow key={item.id} size="sm" label={item.title} description={item.subtitle} href={hrefTo('/work/' + item.id)}>
                 {stateWord(item)}
               </SettingsRow>
-            )) : <SettingsRow size="sm" label="Nothing yet" description="Chats and work you start with Legan show here." />}
+            )) : <SettingsRow size="sm" label="No recent work yet" />}
           </SettingsCard>
         </SettingsSection>
         {available('integrations') && <div className="as-gmail">
-          <span>Gmail, {gmail === 'connected' ? `connected as ${email}` : gmail === 'needs-signin' ? `sign in again as ${email}` : 'Not connected'}</span>
+          <span>Gmail, {gmail === 'connected' ? `connected as ${email}` : gmail === 'needs-signin' ? `sign in again as ${email}` : 'not connected'}</span>
           <Button onClick={() => navigate('/settings/connections/gmail')}>{gmail === 'connected' ? 'Manage Gmail' : gmail === 'needs-signin' ? 'Reconnect Gmail' : 'Connect Gmail'}</Button>
         </div>}
       </div>

@@ -76,8 +76,8 @@ function Proposal({ proposal, order }: { proposal: SpecProposal; order: WorkOrde
 
 const LESSON: Record<GuidanceNote['state'], string> = { proposed: 'Keep this lesson?', kept: 'Lesson kept', dismissed: 'Lesson dismissed' }
 const LESSON_HINT: Record<GuidanceNote['state'], string> = {
-  proposed: 'Kept notes go to the agent with every later work order in this project.',
-  kept: 'Kept notes go to the agent with every later work order in this project.',
+  proposed: 'Kept lessons go to the agent with every later work order in this project.',
+  kept: 'Kept lessons go to the agent with every later work order in this project.',
   dismissed: 'No build gets it.',
 }
 

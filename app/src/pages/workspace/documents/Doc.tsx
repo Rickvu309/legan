@@ -194,7 +194,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
 
   const wait = useWait(id, isNew || !!doc)
   if (!isNew && !doc) {
-    return wait ?? <Panel title={<Crumbs items={[{ label: 'Documents', to: home?.list ?? '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found" text="It may have been deleted."><Button kind="primary" onClick={() => navigate(home?.list ?? '/documents')}>Back to documents</Button></EmptyState></Panel>
+    return wait ?? <Panel title={<Crumbs items={[{ label: 'Documents', to: home?.list ?? '/documents' }, { label: 'Not found' }]} />}><EmptyState title="Document not found"><Button kind="primary" onClick={() => navigate(home?.list ?? '/documents')}>Back to documents</Button></EmptyState></Panel>
   }
 
   if (doc && !role) return <NoAccess docId={doc.id} docTitle={doc.title} owner={doc.owner} team={teams.find(t => t.id === doc.team)?.name} />
@@ -257,7 +257,7 @@ export function DocPage({ params, query, documentId, home, formatBar }: Props) {
     <Crumbs items={crumbs} after={
       <span className="ws-crumb-acts">
         {doc?.sample && <Badge size="sm">Sample</Badge>}
-        <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Favorite document'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id!, { starred: !doc!.starred })} />
+        <IconButton icon="star" label={doc?.starred ? 'Remove from favorites' : 'Add to favorites'} keys="⌥ F" pressed={!!doc?.starred} disabled={!doc} onClick={() => patch('documents', id!, { starred: !doc!.starred })} />
         <ActionMenu ref={more} label="Document options" size="md" align="start" width={224} items={() => [...viewItems(), ...outlineItems(), ...moreItems]} />
         {oneBar && doc && !readOnly && <IconButton ref={share.ref as RefObject<HTMLButtonElement | null>} icon="building" label="Share" aria-haspopup="dialog" aria-expanded={share.open} onClick={share.toggle} />}
         {oneBar && shareMenu}

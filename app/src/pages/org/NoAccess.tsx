@@ -38,7 +38,7 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
           <Icon name="orgShieldLg" style={{ color: 'var(--muted)' }} />
           <h2 style={{ fontSize: 16, fontWeight: 600, color: 'var(--heading)', marginTop: 18, lineHeight: '20px' }}>{sent ? 'Access requested' : 'You need access'}</h2>
           <p style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)', marginTop: 9, lineHeight: '16px' }}>
-            {sent ? 'We’ll email you when the owner replies.' : `Ask the owner to share ${what}.`}
+            {sent ? 'You’ll get an email when the owner replies.' : `Ask the owner to share ${what}.`}
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 30, fontSize: 13, fontWeight: 500, color: 'var(--heading)' }}>
             <Avatar person={person} size={24} />
@@ -59,7 +59,7 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
             ) : (
               <>
                 <Button kind="primary" onClick={request}>Request access</Button>
-                <Button onClick={() => navigate('/issues')}>Back to Home</Button>
+                <Button onClick={() => navigate('/issues')}>Back to issues</Button>
               </>
             )}
           </div>

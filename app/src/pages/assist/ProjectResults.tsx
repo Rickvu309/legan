@@ -98,7 +98,7 @@ export function ProjectResults({ project, query }: { project: string; query: { q
                 {inAll > 0 && <Button size="sm" onClick={() => show(term, ALL)}>{`Show ${inAll} of every kind`}</Button>}
                 <Button size="sm" onClick={() => askInAgents(term)}>Ask Legan about it</Button>
               </>} />
-          : <EmptyState variant="inline" title="Nothing to search yet" text="Requirements, blueprints, work orders, tests and feedback show here." />)}
+          : <EmptyState variant="inline" title="Nothing to search yet" />)}
         {rows.length > 0 && (
           <div id={id} role="listbox" aria-label={term ? 'Search results' : 'Recently updated'}>
             {groups.map(({ label, hits }, i) => ({ label, hits: hits.slice(0, Math.max(0, drawn - groups.slice(0, i).reduce((sum, one) => sum + one.hits.length, 0))) })).filter(group => group.hits.length).map(({ label, hits }) => (

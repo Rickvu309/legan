@@ -186,7 +186,7 @@ function Run({ run: saved, open }: { run: TestRun; open: string | null }) {
         {run.archivedAt && <Callout size="sm" title={`${run.key} is archived`}><p>It’s hidden from the list. Its results are kept.</p><Button size="sm" onClick={() => editRecord('testRuns', run.id, { archivedAt: null })}>Restore</Button></Callout>}
       </header>
       {total === 0 ? (
-        <EmptyState variant="compact" title="No test cases in this run" text="Add the test cases you want to check in this session."><Button kind="primary" onClick={() => openAddCases(run, ids)}>Add test cases</Button></EmptyState>
+        <EmptyState variant="compact" title="No test cases in this run"><Button kind="primary" onClick={() => openAddCases(run, ids)}>Add test cases</Button></EmptyState>
       ) : <>
         <TestTools noun={CASES} control={control} count={shown.length} total={rows.length}
           display={[

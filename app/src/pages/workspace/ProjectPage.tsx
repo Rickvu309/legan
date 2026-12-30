@@ -44,7 +44,7 @@ export function ProjectPage({ params, query }: ProjectPageProps) {
   const moved = factory && p && FACTORY_LINKS.includes(query.tab) ? `/factory/${p.id}/${query.tab}` : null
   useEffect(() => { if (moved) navigate(moved, { replace: true }) }, [moved])
   const wait = useWait(params.id, !!p)
-  if (!p) return wait ?? <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" text="It may have been deleted." action={<Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>} /></Panel>
+  if (!p) return wait ?? <Panel title={<Crumbs items={[{ label: 'Projects', to: '/projects' }, { label: 'Not found' }]} />}><EmptyState title="Project not found" action={<Button kind="primary" onClick={() => navigate('/projects')}>Back to projects</Button>} /></Panel>
   const tab = query.tab === 'issues' ? 'issues' : ACTIVITY_TABS.includes(query.tab) ? 'activity' : 'overview'
   const compose = query.compose === 'comment' ? 'comment' : query.compose ? 'update' : null
   return <ProjectBody key={p.id} p={p} tab={tab} compose={compose} />
@@ -117,13 +117,7 @@ function MilestonesCard({ p, adding, setAdding }: MilestoneProps) {
   return (
     <InspectorCard title="Milestones" action={<IconButton icon="plus" size="sm" label="Add milestone" onClick={() => setAdding(true)} />}>
       {!(p.milestones || []).length && !adding && (
-        <p className="ws-icard-note">
-          Add milestones to organize work within your project and break it into more granular stages.
-          {available('localRunner') && <>{' '}
-            {/* oxlint-disable-next-line outtrue/no-rebuilt-primitives */}
-            <button type="button" className="ws-learn" onClick={() => actions.askLegan?.('How should I use milestones in a project?')}>Learn more</button>
-          </>}
-        </p>
+        <p className="ws-icard-note">No milestones yet</p>
       )}
       <MilestoneList p={p} adding={adding} setAdding={setAdding} />
     </InspectorCard>
@@ -196,7 +190,7 @@ function ProgressInspector({ p, linked }: ProgressProps) {
   }, [linked, by])
   if (!(c.done + c.active + c.todo) && !linked.length) return (
     <InspectorCard title="Progress" className="wx-progress">
-      <p className="ws-icard-note">Progress appears once the project has issues.</p>
+      <p className="ws-icard-note">No issues yet</p>
     </InspectorCard>
   )
   return (
@@ -221,7 +215,7 @@ function ProgressInspector({ p, linked }: ProgressProps) {
             </div>
           )
         })}
-        {!groups.length && <div className="ws-icard-note">No issues in this project yet.</div>}
+        {!groups.length && <div className="ws-icard-note">No issues yet</div>}
       </div>
     </InspectorCard>
   )

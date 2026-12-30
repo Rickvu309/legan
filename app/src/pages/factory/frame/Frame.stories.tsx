@@ -183,7 +183,7 @@ export const NothingNeedsYou: Story = {
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
     await userEvent.click(side.getByRole('button', { name: 'Needs you' }))
-    await waitFor(() => expect(screen.getByRole('status', { name: 'Nothing needs you right now' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('status', { name: 'Nothing needs you' })).toHaveFocus())
   },
 }
 
@@ -297,7 +297,7 @@ export const LostProject: Story = {
   name: 'A project that is gone leads back into the Factory',
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Project not found')).toBeVisible()
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Back to the Factory' }))
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Back to Factory' }))
     await waitFor(() => expect(getRoute().path).toMatch(/^\/factory\/[^/]+$/))
     await sidebar(canvasElement)
   },

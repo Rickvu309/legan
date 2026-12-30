@@ -272,7 +272,7 @@ export function ChangesPane({ machine, branch, unnamed = NONE, seek = null, onSh
     return (
       <div className="fac-cg">
         <PatchNotice state={state} machine={machine} branch={branch} />
-        {state.patch === 'loading' ? <LoadingLines /> : state.patch === 'ready' && <EmptyState variant="compact" title="This attempt changed no files." />}
+        {state.patch === 'loading' ? <LoadingLines /> : state.patch === 'ready' && <EmptyState variant="compact" title="No files changed" />}
       </div>
     )
   }

@@ -1092,7 +1092,7 @@ export const IssueFiles: Story = {
       if (dot) expect(sub.textContent.indexOf(dot.nextSibling?.textContent ?? '')).toBeGreaterThan(0)
     }
     await userEvent.pointer({ keys: '[MouseRight]', target: await fileRow('broken.docx') })
-    const remove = await screen.findByRole('menuitem', { name: 'Remove from work item' })
+    const remove = await screen.findByRole('menuitem', { name: 'Remove from issue' })
     await waitFor(() => expect(remove).toBeVisible())
     await userEvent.keyboard('{Escape}')
     await userEvent.click(screen.getByRole('button', { name: 'Remove broken.docx' }))

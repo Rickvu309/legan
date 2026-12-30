@@ -18,5 +18,5 @@ export function Start() {
   useEffect(() => { if (on && id) navigate(modulePath(id), { replace: true }) }, [on, id])
   if (!on) return <OffPage />
   if (id) return null
-  return <Notice title="No projects yet" text="Each project has its own requirements, blueprints and work orders." action="New project" onAction={() => actions.newProject?.({ onCreated: created => navigate(modulePath(created)) })} />
+  return <Notice title="No projects yet" action="New project" onAction={() => actions.newProject?.({ onCreated: created => navigate(modulePath(created)) })} />
 }

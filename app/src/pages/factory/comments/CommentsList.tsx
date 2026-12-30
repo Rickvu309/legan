@@ -16,9 +16,9 @@ const FIRST = 20
 
 type CommentsListProps = { comments: DocComments; content: DocContent; active: string | null; onActive: (id: string | null) => void; onQuote: (placed: Placed) => void; readOnly?: boolean }
 
-const EMPTY = {
-  open: { title: 'No open comments', text: 'Select some text and choose Comment, or write about the whole document below.' },
-  resolved: { title: 'No resolved comments', text: 'A thread moves here when you resolve it.' },
+const EMPTY: Record<View, { title: string; text?: string }> = {
+  open: { title: 'No open comments' },
+  resolved: { title: 'No resolved comments' },
 }
 
 export function CommentsList({ comments, content, active, onActive, onQuote, readOnly = false }: CommentsListProps) {

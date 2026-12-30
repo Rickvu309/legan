@@ -25,7 +25,7 @@ type Input = { requestId: string; message: string; sources?: string[]; insteadOf
 
 const ID = 'ses-story-unsent'
 const ASK = 'Count the weekly stock and list what runs out first.'
-const DELETED = 'This chat was deleted or never existed'
+const DELETED = 'Chat not found'
 const now = () => new Date().toISOString()
 
 let server: { calls: Input[]; answer: () => Promise<{ id: string; state: string }> }

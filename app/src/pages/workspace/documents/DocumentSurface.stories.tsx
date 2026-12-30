@@ -1376,7 +1376,7 @@ export const ChangesArriveWhileOpen: Story = {
   render: () => <Start setup={addWorkingNotes}><Surface id={ARRIVING} /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByTitle('Legan is working on this. Changes show when it finishes.')).toBeVisible())
+    await waitFor(() => expect(c.getByTitle('Legan is working on this')).toBeVisible())
     await expect(c.queryByRole('group', { name: 'Changes from Legan' })).toBeNull()
     const line = c.getByText(LINE)
     const scroller = line.closest('.ds-body')!
@@ -1407,7 +1407,7 @@ export const ChangesArriveBelowFold: Story = {
   }}><Surface id={BELOW} /></Start>,
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await waitFor(() => expect(c.getByText('Legan is working on this. Changes show when it finishes.')).toBeVisible())
+    await waitFor(() => expect(c.getByText('Legan is working on this')).toBeVisible())
     const scroller = canvasElement.querySelector('.ds-body')!
     await expect(scroller.scrollTop).toBe(0)
     update(s => ({

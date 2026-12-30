@@ -52,7 +52,7 @@ export const AgentNoComputer: Story = {
   decorators: [Story => <WithPairing Story={Story} />],
   play: async ({ canvasElement }) => {
     const computers = await section(canvasElement, 'Computers')
-    await expect(computers.getByText('No computer yet')).toBeVisible()
+    await expect(computers.getByText('No computers yet')).toBeVisible()
     const agents = await section(canvasElement, 'Ready to work')
     await expect(agents.getAllByText('No computer')).toHaveLength(2)
     await expect(within(canvasElement).getByRole('button', { name: 'Open Work' })).toBeVisible()

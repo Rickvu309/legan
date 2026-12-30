@@ -98,7 +98,7 @@ function Defaults({ off, list }: { off: boolean; list: ComputerRecord[] }) {
   return (
     <SettingsSection className="s-section" title={title} description={off ? 'Add a computer to choose its agent and models.' : description}>
       <SettingsCard flush>
-        <SettingsRow data-part="default-agent" label="Default agent" description="Work you start with Legan uses this agent." disabled={off}>
+        <SettingsRow data-part="default-agent" label="Default agent" disabled={off}>
           <Select {...fieldPick} value={c.agent} ariaLabel="Default agent" width={200} disabled={off}
             options={givenDefaults(c.agent, list)}
             onChange={v => pickDefault(v as AgentId)} />
@@ -120,7 +120,7 @@ export function Computers() {
     <Page title="Computers" docs="connectComputer" sub={sub?.list ?? `Legan does your work on these computers, with ${anyAgent()}.`} actions={!(none && ready) && <Button kind={add ?? 'secondary'} icon="plus" onClick={() => openAddComputer()}>Add computer</Button>}>
       {none ? !ready && (
         <SettingsSection className="s-section">
-          <ComputerList empty="No computer yet" />
+          <ComputerList empty="No computers yet" />
         </SettingsSection>
       ) : (
         <SettingsSection className="s-section">

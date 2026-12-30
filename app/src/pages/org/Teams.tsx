@@ -121,15 +121,15 @@ export function Teams() {
         ) : q.trim() ? (
           <EmptyState title={`No teams match “${q.trim()}”`}><Button onClick={() => setQ('')}>Clear filter</Button></EmptyState>
         ) : member === 'not' ? (
-          <EmptyState title="You’re in every team" text="Teams you haven’t joined show up here.">
+          <EmptyState title="You’re in every team">
             <Button onClick={() => setMember('any')}>Show all teams</Button>
           </EmptyState>
         ) : member === 'joined' ? (
-          <EmptyState title="You haven’t joined a team" text="Join a team to see its issues and projects in your sidebar.">
+          <EmptyState title="You haven’t joined a team">
             <Button onClick={() => setMember('any')}>Show all teams</Button>
           </EmptyState>
         ) : (
-          <EmptyState title="No teams yet" text="A team holds its own issues, projects and documents. Create one for each group that works together.">
+          <EmptyState title="No teams yet">
             <Button kind="primary" onClick={openNewTeam}>Create team</Button>
           </EmptyState>
         )}
