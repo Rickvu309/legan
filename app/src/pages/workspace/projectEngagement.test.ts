@@ -109,3 +109,11 @@ test('the sources count and order use the text each row can read', () => {
   const { reads, sources } = engagement(project, [], [], { ...access, current })
   assert.deepEqual([reads, sources.map(s => s.kind === 'file' && s.file.id)], [2, ['brief', 'list', 'scan']])
 })
+
+test('a source waiting for text counts as readable once its text arrives', () => {
+  const project = { id: 'p', files: [file('brief', true, { fileId: 'brief', text: 'waiting' })] }
+  const reads = (text: string) => engagement(project, [], [], { ...access, current: new Map([['brief', { text }]]) }).reads
+  assert.equal(engagement(project, [], [], access).reads, 0)
+  assert.equal(reads('ok'), 1)
+  assert.equal(reads('unread'), 0)
+})
