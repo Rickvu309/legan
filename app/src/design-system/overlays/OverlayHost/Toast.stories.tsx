@@ -22,7 +22,7 @@ const meta = {
   args: { message: 'ADV-94 created', tone: 'success', action: 'View', onAction: fn() },
   argTypes: {
     message: { control: 'text', description: 'Short feedback on an action the user just took.' },
-    tone: { control: 'radio', options: ['success', 'error'] },
+    tone: { control: 'radio', options: ['running', 'success', 'error'] },
     action: { control: 'text', description: 'Optional follow-up action. Omit to show just the message.' },
     onAction: { description: 'Called before the toast leaves.' },
     undo: { table: { type: { summary: 'function' } }, description: 'Takes the action back. Adds Undo beside the follow-up action.' },
@@ -43,7 +43,7 @@ const meta = {
       </Stack>
     )
   },
-  parameters: { docs: { description: { component: 'Confirm a completed action or report a failure. Hover or focus a notification to pause it.' } } },
+  parameters: { docs: { description: { component: 'Show work in progress, confirm a completed action or report a failure. Hover or focus a notification to pause it.' } } },
 } satisfies Meta<ToastStoryArgs>
 
 export default meta
@@ -232,6 +232,53 @@ const parts = async (message: string) => {
   await waitFor(() => expect(card.getAnimations(), 'the message has come to rest').toHaveLength(0))
   return { words, card, close: within(card).getByRole('button', { name: 'Dismiss notification' }) }
 }
+
+const making = 'Making the file…'
+const replaceKey = 'download'
+
+function MakingFile() {
+  useEffect(() => {
+    toast(making, { tone: 'running', replaceKey, duration: Infinity })
+  }, [])
+  return (
+    <Stack align="center">
+      <Button onClick={() => toast('File ready', { replaceKey })}>Finish</Button>
+      <Button onClick={() => toast('Couldn’t make the file', { replaceKey, tone: 'error' })}>Fail</Button>
+    </Stack>
+  )
+}
+
+export const Running: Story = {
+  render: MakingFile,
+  play: async () => {
+    const { card } = await parts(making)
+    await expect(card.querySelector('.spin-atom')).toBeVisible()
+    await expect(within(card).queryByRole('status')).toBeNull()
+    toast('Saved')
+    await screen.findByText('Saved')
+    await expect(card).toBeVisible()
+    toast(making, { tone: 'running', replaceKey })
+    await parts(making)
+    await expect(screen.getByText('Saved')).toBeVisible()
+  },
+}
+
+const outcome = (button: string, message: string, tone: string): Story => ({
+  render: MakingFile,
+  play: async ({ canvasElement }) => {
+    const start = await parts(making)
+    const width = start.card.firstElementChild!.getBoundingClientRect().width
+    await userEvent.click(within(canvasElement).getByRole('button', { name: button }))
+    const { card } = await parts(message)
+    await expect(cards()).toHaveLength(1)
+    await expect(card).toHaveAttribute('data-tone', tone)
+    await expect(card.querySelector('.toast-mark .ico')).toBeVisible()
+    await expect(card.firstElementChild!.getBoundingClientRect().width).toBe(width)
+  },
+})
+
+export const Finished = outcome('Finish', 'File ready', 'success')
+export const Failed = outcome('Fail', 'Couldn’t make the file', 'error')
 
 const inRoom = async (card: HTMLElement, width: number, check: () => Promise<void>) => {
   const stack = card.closest<HTMLElement>('.toasts')!

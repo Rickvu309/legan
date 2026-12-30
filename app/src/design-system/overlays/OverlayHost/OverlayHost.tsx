@@ -7,10 +7,11 @@ import { DURATION } from '../../foundations/motion.ts'
 import { IconButton } from '../../components/actions/IconButton/IconButton.tsx'
 import { copyText } from '../../foundations/clipboard.ts'
 import { Button } from '../../components/actions/Button/Button.tsx'
+import { Spinner } from '../../components/feedback/Spinner/Spinner.tsx'
 import { Icon } from '../../icons/Icon.tsx'
 import './OverlayHost.css'
 
-export type ToastTone = 'success' | 'error'
+export type ToastTone = 'success' | 'error' | 'running'
 
 export interface ToastOptions {
   action?: ReactNode
@@ -198,7 +199,10 @@ function Toast({ item, paused, close, remove }: ToastProps) {
   useLayoutEffect(() => { if (item.closing) dismissed.current() }, [item.closing])
   return (
     <div ref={box} className="toast" data-tone={item.tone} data-leaving={leaving || undefined} inert={leaving || undefined}>
-      <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} /><span><span>{item.message}</span></span>
+      <span className="toast-mark" aria-hidden="true">
+        {item.tone === 'running' ? <Spinner size={14} /> : <Icon name={item.tone === 'error' ? 'alertCircle' : 'checkCircle'} />}
+      </span>
+      <span><span>{item.message}</span></span>
       {item.action && <Button kind="ghost" size="sm" onClick={() => { dismiss(); close(); item.onAction?.() }}>{item.action}</Button>}
       {item.undo && <Button kind="ghost" size="sm" onClick={() => { dismiss(); close(); item.undo!() }}>Undo</Button>}
       <IconButton icon="close" size="sm" label="Dismiss notification" side="top" onClick={dismiss} />
