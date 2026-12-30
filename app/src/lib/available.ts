@@ -5,7 +5,11 @@ const NO_SERVER = {
   automations: ['/automations', '/automation', '/settings/automations'],
   reviews: ['/reviews', '/review', '/settings/reviews'],
   integrations: ['/settings/connections/gmail'],
-  members: ['/invitation'],
+  invites: [],
+  roles: [],
+  privateTeams: [],
+  guests: [],
+  following: [],
   security: ['/settings/security', '/settings/audit'],
   billing: ['/settings/billing'],
   usage: [],
@@ -33,7 +37,15 @@ const liveFeatures = (): boolean => import.meta.env?.['VITE_LEGAN_LIVE_FEATURES'
 
 const hidden = (feature: Feature): boolean => remoteMode() || (liveFeatures() && !DATA_PATHS.has(feature))
 
-export const available = (feature: string): boolean => (NEEDS_SERVER.has(feature) ? remoteMode() : !(feature in NO_SERVER) || !hidden(feature as Feature))
+type Membership = { workspaceInvites?: boolean; people: readonly unknown[] }
+
+export function available(feature: string, state?: Membership): boolean {
+  if (remoteMode() || state?.workspaceInvites !== undefined) {
+    if (feature === 'invites') return state?.workspaceInvites === true
+    if (feature === 'roles') return (state?.people.length ?? 0) > 1
+  }
+  return NEEDS_SERVER.has(feature) ? remoteMode() : !(feature in NO_SERVER) || !hidden(feature as Feature)
+}
 
 export const hiddenPath = (path: string): boolean => (Object.entries(NO_SERVER) as [Feature, readonly string[]][])
   .some(([feature, paths]) => hidden(feature) && paths.some(p => path === p || path.startsWith(p + '/') || path.startsWith(p + '?')))

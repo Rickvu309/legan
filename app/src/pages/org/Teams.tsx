@@ -187,7 +187,7 @@ function NewTeam({ close }: { close: () => void }) {
       <Field label="Description">
         <Input id="team-desc" value={desc} onChange={e => setDesc(e.target.value)} />
       </Field>
-      {available('members') && <div role="group" aria-label="Visibility">
+      {available('privateTeams') && <div role="group" aria-label="Visibility">
         <Text size="xs" tone="heading">Visibility</Text>
         {([['open', 'members', 'Workspace'], ['invite', 'shield', 'Private']] satisfies AccessChoice[]).map(([k, icon, label]) => (
           <button type="button" key={k} onClick={() => setAccess(k)} aria-pressed={access === k} className="org-access">
@@ -196,7 +196,7 @@ function NewTeam({ close }: { close: () => void }) {
           </button>
         ))}
       </div>}
-      {available('members') && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
+      {available('privateTeams') && <Field label="Team lead" description={leadId === me.id ? 'You join when you create the team.' : `You and ${firstName(lead)} join when you create the team.`}>
         <Select variant="field" style={{ width: 240 }} width={240} value={leadId} onChange={setLeadId}
           options={people.map(p => ({ value: p.id, label: p.name, iconNode: <Avatar person={p} size={18} /> }))} />
       </Field>}

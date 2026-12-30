@@ -122,7 +122,7 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
             items={[{ id: 'nolead', label: 'No lead', icon: 'person', checked: !f.lead, onSelect: () => set({ lead: null }) }, ...personItems(people, f.lead, id => set({ lead: id, members: [...new Set([id, ...f.members])] }))]}>
             {lead ? <Avatar person={lead} size={14} /> : <Icon name="wsLead" />}
           </PickButton>
-          {available('members') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
+          {available('privateTeams') && <PickButton className={'ws-pchip' + (members.length ? '' : ' noval')} width={240} search placeholder="Add members…" label="Members"
             text={members.length > 1 ? `${members.length} members` : people.find(p => p.id === members[0])?.name || 'Members'}
             items={people.map(p => ({ id: p.id, label: p.name, iconNode: <Avatar person={p} size={16} />, checked: members.includes(p.id), keepOpen: true, disabled: p.id === f.lead, onSelect: () => set({ members: toggle(f.members, p.id) }) }))}>
             {members.length ? <AvatarStack ids={members.slice(0, 3)} size={14} /> : <Icon name="members" />}

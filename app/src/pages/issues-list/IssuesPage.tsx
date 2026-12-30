@@ -71,7 +71,7 @@ type IssuesPageProps = {
 
 const EMPTY: never[] = []
 const rowKey = (row: TreeRow) => row.issue.id
-export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('members') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
+export const MY_TABS = [{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'subscribed', label: available('following') ? 'Subscribed' : 'Following' }, { id: 'activity', label: 'Activity' }]
 const TEAM_TABS = [{ id: 'active', label: 'Active' }, { id: 'backlog', label: 'Backlog' }, { id: 'all', label: 'All issues' }]
 const FIRST_ISSUE: [string, string] = ['Create your first issue', 'Work you or Legan track shows up here.']
 const EMPTY_COPY: Record<string, [string, string]> = {

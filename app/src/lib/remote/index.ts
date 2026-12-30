@@ -46,6 +46,7 @@ interface Where {
 
 interface SessionAnswer {
   alone?: boolean
+  invites?: true
   signIn?: string
   account: { id: string, email: string }
   workspace: { slug: string, name: string } | null
@@ -295,7 +296,7 @@ export async function startRemote({
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, isShared: answer.alone !== true, role: roleIn(membership), name: answer.workspace.name, slug: answer.workspace.slug }
-  update({ ...start, workspace, session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
+  update({ ...start, workspace, workspaceInvites: answer.invites === true, session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])

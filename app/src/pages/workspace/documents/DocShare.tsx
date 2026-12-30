@@ -56,7 +56,7 @@ function ShareBody({ id }: BodyProps) {
   const everyone = doc.visibility !== 'Workspace' && team && !doc.access ? team.name : workspace.name
   const setGeneral = (restricted: boolean) => shareDocument(id, list => list, { visibility: restricted ? 'Restricted' : 'Workspace' })
   const place = documentPlace(doc, { projects, teams, workspace })
-  const shareable = available('members')
+  const shareable = available('privateTeams')
   return (
     <>
       {shareable && <div className="ws-sp-add">

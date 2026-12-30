@@ -87,7 +87,7 @@ export function WorkspaceHome({ query }: { query: { tab?: string } }) {
   const options = (
     <ActionMenu label="Workspace options" align="start" width={232} items={() => [
         { id: 'settings', label: 'Workspace settings', icon: 'railSettings', onSelect: () => navigate('/settings/workspace') },
-        { id: 'members', label: available('members') ? 'Invite and manage members' : 'Members', icon: 'members', onSelect: () => navigate('/settings/members') },
+        { id: 'members', label: available('invites', getState()) ? 'Invite and manage members' : 'Members', icon: 'members', onSelect: () => navigate('/settings/members') },
       ...(canSwitchWorkspace(getState()) ? [{ id: 'switch', label: 'Switch workspace', onSelect: openSwitchWorkspace }] : []),
     ]} />
   )

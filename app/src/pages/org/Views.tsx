@@ -180,7 +180,7 @@ export function ViewPage({ params, query }: { params: { id: string }; query: Rec
     )
   }
   const actions = <>
-    {available('members') && view.shared && <span className="il-shared">Shared with {view.shared}</span>}
+    {available('privateTeams') && view.shared && <span className="il-shared">Shared with {view.shared}</span>}
     <IconButton icon="star" label={view.favorite ? 'Remove from favorites' : 'Add to favorites'} pressed={view.favorite} className="oicon-btn-star" onClick={() => toggleFav(view)} />
     <IconButton ref={menu.ref} icon="more" label="View options" pressed={menu.open} onClick={menu.toggle} />
     {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
