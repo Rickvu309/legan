@@ -101,7 +101,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const record = () => (row ? toRecord(m.collection, m.id, row) : null)
 
   if (origin === 'browser' && (rules?.serverOwned || (rules?.serverCreated && (m.op === 'delete' || (m.op === 'put' && !live))))) return { outcome: refused('server_owned') }
-  if (m.baseRev !== undefined && m.baseRev !== rev) return { outcome: { status: 'conflict', record: record() } }
+  if (!agent && m.baseRev !== undefined && m.baseRev !== rev) return { outcome: { status: 'conflict', record: record() } }
   if (m.op === 'delete') {
     if (!row) return { outcome: refused('not_found') }
     if (!live) return { outcome: refused('deleted') }
@@ -153,7 +153,7 @@ function decide(m: Mutation, origin: Origin, row: Row | null, rules: Policy | un
   const data = shared ? ownSettings(written, shared) : written
   const roleCopy = origin === 'server:workspace' && m.collection === PEOPLE_COLLECTION && m.op === 'patch' &&
     Object.keys(m.data).length === 1 && (m.data['role'] === 'Admin' || m.data['role'] === 'Member')
-  if (!takingOut && !roleCopy && recordTooLarge(data, current)) return { outcome: refused('too_large') }
+  if (!takingOut && !roleCopy && !agent && recordTooLarge(data, current)) return { outcome: refused('too_large') }
   return { data }
 }
 
@@ -509,9 +509,9 @@ export async function applyBatch(
     const turnedAway = 'refused' in settled ? { outcome: refused(settled.refused) } : 'conflict' in settled ? { outcome: currentConflict(m.collection, m.id) } : null
     const asWritten = 'm' in settled ? settled.m : listed.m
     const kept = page ? writtenBy(page, asWritten, current?.deleted ? again.erased : current?.data ?? null) : asWritten
-    const decided = turnedAway ?? (closed ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', personalSettings(m) ? shared() : undefined, agent))
-    let decision: ReturnType<typeof decide> = listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
-    if (origin === 'browser' && policy?.refuses && 'data' in decision && decision.data) {
+    const decided = turnedAway ?? (closed && !agent ? { outcome: refused('switched_off') } : decide(kept, origin, current, policy, clock.now(), again.erased, purpose === 'takeOut', personalSettings(m) ? shared() : undefined, agent))
+    let decision: ReturnType<typeof decide> = !agent && listed.staysOut && m.op === 'patch' && !('outcome' in decided) ? { outcome: refused('taken_out') } : decided
+    if (!agent && origin === 'browser' && policy?.refuses && 'data' in decision && decision.data) {
       const refusal = await policy.refuses(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, m.id, current?.deleted ? null : current?.data ?? null, decision.data)
       if (refusal) decision = { outcome: refused(refusal.reason, refusal.text) }
     }
