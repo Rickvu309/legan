@@ -162,6 +162,7 @@ test('opening a document or touching it without changing content or title keeps 
   const renamed = await s.save(browser, 'doc-1', { requestId: 's4', baseRev: rev, title: 'Báo cáo quý 1', body: TAB_A, newVersion: true })
   assert.deepEqual([renamed.version.n, renamed.version.title], [3, 'Báo cáo quý 1'])
   const syncedRev = await stamp('rename-2', { title: 'Báo cáo cuối' })
+  assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.title]), [[3, 'Báo cáo quý 1'], [2, 'Báo cáo'], [1, 'Báo cáo']])
   const afterRename = await s.save(browser, 'doc-1', { requestId: 's5', baseRev: syncedRev, body: TAB_A, newVersion: true })
   assert.deepEqual([afterRename.version.n, afterRename.version.title], [4, 'Báo cáo cuối'])
   assert.deepEqual((await s.versions(browser, 'doc-1')).map(v => [v.n, v.title]), [[4, 'Báo cáo cuối'], [3, 'Báo cáo quý 1'], [2, 'Báo cáo'], [1, 'Báo cáo']])
@@ -205,6 +206,33 @@ test('saves by one person within ten minutes update one version, later saves add
   assert.equal(again.rev, 6)
   assert.equal((await s.versions(browser, 'doc-1')).length, 5)
   assert.equal((await s.call(browser, 'POST', '/api/documents/doc-1/versions/99/restore', { requestId: 'restore-2' })).status, 404)
+})
+
+test('restoring previous text can keep the title the person gave the document', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Draft', body: BODY })
+  await s.save(browser, 'doc-1', { requestId: 'edited', baseRev: 1, body: TAB_A })
+  const [rename] = await s.sync(browser, [{ mutationId: 'rename', collection: 'documents', id: 'doc-1', op: 'patch', data: { title: 'Current title' } }])
+  assert.equal(rename?.status, 'applied')
+  const { version } = await s.ok<{ version: VersionSummary }>(browser, 'POST', '/api/documents/doc-1/versions/1/restore', { requestId: 'previous-text', keepTitle: true })
+  const { data } = await s.doc(browser.accountId, 'doc-1')
+  assert.deepEqual([version.title, data['title'], data['body']], ['Current title', 'Current title', BODY])
+})
+
+test('restore fits historical titles and keeps the current title for an untitled version', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  await s.newDocument(browser, 'doc-1', { title: 'Báo cáo', body: BODY })
+  await s.save(browser, 'doc-1', { requestId: 'rename', baseRev: 1, title: 'Báo cáo mới', body: BODY })
+  const restore = (requestId: string) => s.ok<{ version: VersionSummary }>(browser, 'POST', '/api/documents/doc-1/versions/1/restore', { requestId })
+  const title = 'a'.repeat(WORKSPACE_LIMITS.titleChars)
+  for (const [stored, expected] of [['', 'Báo cáo mới'], [`${title} more`, title]] as const) {
+    await s.platform.db.query('update documents_versions set title = $1 where account_id = $2 and document_id = $3 and n = 1', [stored, browser.accountId, 'doc-1'])
+    assert.equal((await restore(`restore-${stored.length}`)).version.title, expected)
+    const [record] = await s.records.list(browser.accountId, 'documents')
+    assert.deepEqual([record?.data?.['title'], record?.data?.['body']], [expected, BODY])
+  }
 })
 
 test('another account gets 404 for every document route', async () => {
@@ -282,9 +310,15 @@ test('a result that arrives after someone edited the document is kept as a versi
   assert.equal(list[0]?.why, '“Báo cáo” was edited while Legan worked, so this version was not applied.')
   assert.equal(list[1]?.why, null)
 
+  const [renamed] = await s.sync(browser, [{ mutationId: 'rename-after-legan', collection: 'documents', id: 'doc-1', op: 'patch', data: { title: 'Báo cáo của tôi' } }])
+  assert.equal(renamed?.status, 'applied')
   const restored = await s.ok<{ rev: number }>(browser, 'POST', '/api/documents/doc-1/versions/3/restore', { requestId: 'take-legan' })
-  assert.equal(restored.rev, 3)
-  assert.deepEqual((await s.doc(browser.accountId, 'doc-1')).data['body'], (await s.version(browser, 'doc-1', 3)).body)
+  assert.equal(restored.rev, 4)
+  const chosen = await s.version(browser, 'doc-1', 3)
+  const { data } = await s.doc(browser.accountId, 'doc-1')
+  assert.equal(data['issue'], 'MKT-2')
+  assert.deepEqual([data['title'], data['body']], [chosen.title, chosen.body])
+  assert.equal(chosen.title, 'Báo cáo')
 })
 
 test('work on a document that is edited while the work waits gets the text as it was when asked, and its result is kept as a version, not applied', async () => {

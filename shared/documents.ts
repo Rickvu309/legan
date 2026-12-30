@@ -82,6 +82,7 @@ export type DocRevision = {
   who: string
   date: string
   time?: string
+  title?: string
   body: Block[]
   kept?: boolean
   reason?: DocumentVersionReason
@@ -94,6 +95,7 @@ export type DeckVersion = {
   at: string
   by: string
   note: string
+  title?: string
   slides: Slide[]
   kept?: boolean
   applied?: boolean

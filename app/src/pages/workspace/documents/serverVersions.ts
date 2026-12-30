@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Block, DeckVersion, DocRevision, DocumentVersion } from '../../../../../shared/index.ts'
-import { api, newRequestId, remote } from '../../../lib/remote/index.ts'
+import { api, flushDocument, newRequestId, remote } from '../../../lib/remote/index.ts'
 import { available } from '../../../lib/available.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { versionsOf } from './deckSlides.ts'
@@ -72,8 +72,9 @@ export function useVersionContent(documentId: string | null | undefined, v: Want
   return { status: current.status, version: current.version, error: current.error, retry: () => setAttempt(n => n + 1) } as Loading & { retry: () => void }
 }
 
-export async function restoreServerVersion(documentId: string, n: number) {
-  const result = await api().documents.restore(documentId, n, { requestId: newRequestId('restore') })
+export async function restoreServerVersion(documentId: string, n: number, keepTitle?: true) {
+  await flushDocument(documentId, { until: 'stored' })
+  const result = await api().documents.restore(documentId, n, { requestId: newRequestId('restore'), keepTitle })
   await Promise.race([remote()?.reached('documents', documentId, result['rev'] as number), new Promise(resolve => setTimeout(resolve, 10_000))])
   return result
 }

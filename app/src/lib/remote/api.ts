@@ -346,7 +346,7 @@ export function createApi({
       save: async (documentId: string, input: WithRequestId, options: { keepalive?: boolean } = {}) => request<Fields>('POST', `/documents/${segment(documentId)}/save`, { json: needsRequestId(input), keepalive: options.keepalive }),
       versions: async (documentId: string, options?: ReadOptions) => (await request<{ versions: Fields[] }>('GET', `/documents/${segment(documentId)}/versions`, options)).versions,
       version: async (documentId: string, n: number, options?: ReadOptions) => (await request<{ version: Fields }>('GET', `/documents/${segment(documentId)}/versions/${segment(n)}`, options)).version,
-      restore: async (documentId: string, n: number, input: WithRequestId) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
+      restore: async (documentId: string, n: number, input: WithRequestId & { keepTitle?: boolean | undefined }) => request<Fields>('POST', `/documents/${segment(documentId)}/versions/${segment(n)}/restore`, { json: needsRequestId(input) }),
       allowWeb: async (documentId: string, allowed: boolean, seen: number) => {
         await request('POST', `/documents/${segment(documentId)}/web`, { json: { requestId: newRequestId('web'), allowed, seen } })
       },

@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { Block, Doc, DocumentVersion } from '../../../../../shared/index.ts'
 import { Button, Spinner, Tooltip, confirmDialog, reduced, toast, useHotkey } from '../../../design-system/index.ts'
-import { flushDocument, same, saveDocument } from '../../../lib/remote/index.ts'
+import { same, saveDocument } from '../../../lib/remote/index.ts'
 import { getState, update, useStore } from '../../../lib/store.ts'
 import { cutText } from '../../../lib/cutText.ts'
 import { localHeader, saveLocalDocument } from './DeckDoc.tsx'
@@ -10,6 +10,7 @@ import { restoreLocalBody } from './DocHistory.tsx'
 import { ChangeSteps } from './HistoryParts.tsx'
 import { restoreVersion, saveVersion } from './deckModel.ts'
 import { blockText, hasMoved } from './docDiff.ts'
+import { titleOnRestore } from './historyRows.ts'
 import { keptHere, type AnySlide, type ShownDoc } from './anySlide.ts'
 import { insertedSpans, reviewSteps } from './runChanges.ts'
 import { diffTables } from './tableChange.ts'
@@ -38,12 +39,11 @@ const HIGHLIGHT = 'ws-review-ins'
 async function restoreBefore(doc: ShownDoc, changes: Changes, me: string) {
   const n = changes.span!.before!.n
   if (!keptHere(doc)) {
-    await flushDocument(doc.id)
-    await restoreServerVersion(doc.id, n)
+    await restoreServerVersion(doc.id, n, true)
     return
   }
   if (changes.kind === 'deck') {
-    if (!restoreVersion(doc.id, n)) throw new Error(`Version ${n} isn’t saved on this device.`)
+    if (!restoreVersion(doc.id, n, doc.title)) throw new Error(`Version ${n} isn’t saved on this device.`)
     return
   }
   restoreLocalBody(doc, changes.beforeContent as Block[], me)
@@ -57,7 +57,7 @@ function recordLocal(id: string, n: number, change: Recorded) {
     if (!mine.length || mine.some(v => v.n === n)) return {}
     const top = mine.reduce((a, b) => (a.n > b.n ? a : b))
     const { why, ...base } = top
-    return { documentVersions: [...s.documentVersions!, { ...base, id: `ver_${id}_${n}`, n, rev: n, at: new Date().toISOString(), by: s.session.me, run: null, applied: true, restoredFrom: null, ...change }] }
+    return { documentVersions: [...s.documentVersions!, { ...base, id: `ver_${id}_${n}`, n, rev: n, at: new Date().toISOString(), by: s.session.me, title: s.documents.find(d => d.id === id)?.title ?? base.title, run: null, applied: true, restoredFrom: null, ...change }] }
   })
 }
 
@@ -68,15 +68,14 @@ async function saveCurrent(doc: ShownDoc, deck: boolean) {
   return { status: 'saved', version: { n } }
 }
 
-async function restoreKept(doc: ShownDoc, n: number, content: Changes['afterContent'], deck: boolean, me: string) {
+async function restoreKept(doc: ShownDoc, n: number, content: Changes['afterContent'], deck: boolean, me: string, title: string) {
   if (!keptHere(doc)) {
-    await flushDocument(doc.id)
     await restoreServerVersion(doc.id, n)
     return
   }
   if (deck) {
-    if (!restoreVersion(doc.id, n)) throw new Error(`Version ${n} isn’t saved on this device.`)
-  } else restoreLocalBody(fresh(doc.id)!, content as Block[], me, n)
+    if (!restoreVersion(doc.id, n, title)) throw new Error(`Version ${n} isn’t saved on this device.`)
+  } else restoreLocalBody(fresh(doc.id)!, content as Block[], me, n, title)
   const now = fresh(doc.id)!
   recordLocal(doc.id, deck ? now.versions![0]!.n : now.revisions![0]!.n, { reason: 'restore', restoredFrom: n })
 }
@@ -294,12 +293,17 @@ export function useRunReview({ doc, reviewing, readOnly, col, onClose }: Props) 
     if (!canUse) return
     const n = span!.after.n
     const content = changes.afterContent
+    const currentTitle = doc!.title
+    const versions = deck ? doc!.versions : doc!.revisions
+    const version = local ? versions?.find(v => v.n === n && v.title) ?? span!.after : span!.after
+    const title = titleOnRestore(version, currentTitle)
+    const preserved = edited ? `The current text is saved as version ${next} first, so you can go back to it.` : `The current text stays in version history as version ${keptAs}.`
     confirmDialog({
       title: `Replace the current text with Legan’s version ${n}?`,
-      body: edited ? `The current text is saved as version ${next} first, so you can go back to it.` : `The current text stays in version history as version ${keptAs}.`,
+      body: title === currentTitle ? preserved : `${preserved} Restoring this version changes the title to “${title}”.`,
       confirm: 'Use Legan’s version',
       onConfirm: async () => {
-        await adoptKept({ edited, save: () => saveCurrent(doc!, deck), restore: () => restoreKept(doc!, n, content, deck, me) })
+        await adoptKept({ edited, save: () => saveCurrent(doc!, deck), restore: () => restoreKept(doc!, n, content, deck, me, title) })
         finish()
         toast(`Legan’s version ${n} is now the current text`)
         onClose(true)

@@ -20,7 +20,7 @@ export default meta
 
 type Story = StoryObj<typeof meta>
 type Scope = ReturnType<typeof within<typeof queries>>
-type Row = Omit<DocRevision, 'who' | 'body' | 'reason'> & { who?: string | undefined; body?: Block[]; reason?: string }
+type Row = Omit<DocRevision, 'who' | 'body' | 'reason'> & { who?: string | undefined; body?: Block[]; reason?: string; title?: string }
 
 const ID = 'history-notes'
 const TITLE = 'Riverside kiosk field notes'
@@ -111,6 +111,7 @@ export const RestoredRow: Story = {
     await userEvent.click(option(d, 1))
     await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + TITLE })).toBeNull())
+    await expect(getState().documents.find(x => x.id === ID)!.title).toBe(TITLE)
     await userEvent.click(await screen.findByRole('button', { name: 'Document options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Version history' }))
     d = within(await dialog())
@@ -198,6 +199,65 @@ export const VietnameseWords: Story = {
     await expect(d.getByRole('heading', { name: 'Riverside kiosk draft' })).toBeVisible()
     await expect(d.getByRole('button', { name: 'Restore version' })).toBeEnabled()
     await expect([...document.querySelectorAll('.ws-vh-b :is(del, ins)')].map(el => el.textContent)).toEqual(['bốn'.normalize('NFD'), 'sáu'])
+  },
+}
+
+export const RestoreTitleOnly: Story = {
+  ...page(`/document/${ID}?v=history&n=2`, { setup: () => addHistory([
+    { n: 3, date: 'Jan 15, 2027', time: '9:50 AM', title: TITLE, body: body(2) },
+    { n: 2, date: 'Jan 15, 2027', time: '9:40 AM', title: 'Kiosk draft' },
+    { n: 1, date: 'Jan 15, 2027', time: '9:10 AM' },
+  ]) }),
+  name: 'Restore changes only the title',
+  play: async () => {
+    const d = within(await dialog())
+    await expect(d.getByRole('heading', { name: 'Kiosk draft' })).toBeVisible()
+    const restore = d.getByRole('button', { name: 'Restore version' })
+    await expect(restore).toBeEnabled()
+    await expect(restore).toHaveAccessibleDescription('Restoring version 2 changes the title.')
+    await userEvent.click(d.getByRole('radio', { name: 'Version 1' }))
+    await expect(restore).toHaveAccessibleDescription(/Restoring this version changes the title/)
+    await userEvent.click(restore)
+    const doc = getState().documents.find(one => one.id === ID)!
+    await expect(doc.title).toBe('Kiosk draft')
+    await expect(doc.body?.map(b => 'text' in b && b.text)).toEqual(body(2).map(b => 'text' in b && b.text))
+    await expect(doc.revisions!.map(r => r.n)).toEqual([4, 3, 2, 1])
+  },
+}
+
+export const RestoreNewestTitle: Story = {
+  ...page(`/document/${ID}?v=history`, { setup: () => addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:10 AM', title: 'Kiosk draft' }]) }),
+  name: 'Restore the newest saved title after a rename',
+  play: async () => {
+    const d = within(await dialog())
+    const restore = d.getByRole('button', { name: 'Restore version' })
+    await expect(restore).toBeEnabled()
+    await expect(restore).toHaveAccessibleDescription('Restoring version 1 changes the title.')
+    await userEvent.click(restore)
+    await expect(getState().documents.find(doc => doc.id === ID)!.title).toBe('Kiosk draft')
+  },
+}
+
+export const SaveRenameRestore: Story = {
+  ...page(`/document/${ID}`, { setup: () => {
+    addHistory([{ n: 1, date: 'Jan 15, 2027', time: '9:10 AM' }])
+    update(s => ({ documents: s.documents.map(doc => doc.id === ID ? { ...doc, body: body(2) } : doc) }))
+  } }),
+  name: 'Save, rename and restore a document',
+  play: async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Save version' }))
+    await screen.findByText('Version 2 saved')
+    await expect(getState().documents.find(doc => doc.id === ID)!.revisions![0]).toMatchObject({ title: TITLE })
+    const field = screen.getByRole('textbox', { name: 'Title' })
+    await userEvent.clear(field)
+    await userEvent.type(field, 'Renamed kiosk notes')
+    await userEvent.click(screen.getByRole('button', { name: 'Document options' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Version history' }))
+    const d = within(await screen.findByRole('dialog', { name: 'History for Renamed kiosk notes' }))
+    await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
+    const restored = getState().documents.find(doc => doc.id === ID)!
+    await expect(restored.title).toBe(TITLE)
+    await expect(restored.revisions![1]).toMatchObject({ title: 'Renamed kiosk notes' })
   },
 }
 
@@ -662,14 +722,21 @@ export const DeckCompareWithCurrent: Story = {
 }
 
 export const DeckRestore: Story = {
-  ...page(`/document/${DECK}?v=history&n=1`, { setup: addDeckHistory }),
+  ...page(`/document/${DECK}?v=history&n=1`, { setup: () => {
+    addDeckHistory()
+    update(s => ({ documents: s.documents.map(doc => doc.id === DECK ? {
+      ...doc, versions: doc.versions!.map(v => ({ ...v, title: v.n === 1 ? 'Kiosk board draft' : DECK_TITLE })),
+    } : doc) }))
+  } }),
   name: 'Deck, restored',
   play: async () => {
     const d = within(await deckDialog())
-    await waitFor(() => expect(d.getByText(/^Restoring version 1 /)).toBeVisible())
+    await expect(d.getByRole('heading', { name: 'Kiosk board draft' })).toBeVisible()
+    await expect(d.getByText('Restoring version 1 changes the title and takes out 2 slides you have now.')).toBeVisible()
     await userEvent.click(d.getByRole('button', { name: 'Restore version' }))
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'History for ' + DECK_TITLE })).toBeNull())
     const deck = getState().documents.find(x => x.id === DECK)!
+    await expect(deck.title).toBe('Kiosk board draft')
     await expect(deck.slides!.map(slide => slide.id)).toEqual(['dh-1', 'dh-2', 'dh-3'])
     await expect(deck.versions![0]).toMatchObject({ n: 3, note: 'Restored version 1' })
   },

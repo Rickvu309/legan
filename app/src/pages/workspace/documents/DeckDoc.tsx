@@ -504,14 +504,14 @@ export function localHeader(doc: Pick<Doc, 'versions' | 'slides'>) {
   return headerState(versions, { n: saved[0]!.n, content: saved[0]!.slides }, doc.slides)
 }
 
-export function saveLocalDocument(doc: Pick<Doc, 'id' | 'revisions' | 'body'>) {
+export function saveLocalDocument(doc: Pick<Doc, 'id' | 'title' | 'revisions' | 'body'>) {
   const [top, ...rest] = doc.revisions ?? []
-  if (top && isAutosave(localVersions([top])[0]) && blocksKey(top.body) === blocksKey(doc.body)) {
-    patch('documents', doc.id, { revisions: [{ ...top, kept: true }, ...rest] })
+  if (top && isAutosave(localVersions([top])[0]) && (top.title ?? doc.title) === doc.title && blocksKey(top.body) === blocksKey(doc.body)) {
+    patch('documents', doc.id, { revisions: [{ ...top, title: doc.title, kept: true }, ...rest] })
     return top.n
   }
   const n = (top?.n ?? 0) + 1
-  patch('documents', doc.id, { revision: n, revisions: [{ n, who: getState().session.me, date: todayLong(), time: timeNow(), body: structuredClone(doc.body ?? []) }, ...doc.revisions ?? []] })
+  patch('documents', doc.id, { revision: n, revisions: [{ n, who: getState().session.me, date: todayLong(), time: timeNow(), title: doc.title, body: structuredClone(doc.body ?? []) }, ...doc.revisions ?? []] })
   return n
 }
 

@@ -41,6 +41,45 @@ drawn
 value textbox Title = Kiểm kê cuối ngày
 find toolbar Formatting
 shot b-document
+click textbox Text
+type Count the stock before closing.
+click button Save version
+see saved
+fill textbox Title = Kiểm kê buổi sáng
+click textbox Text
+press End
+type  Count it again after opening.
+click button Document options
+click menuitem Version history
+find listbox Versions
+click option ~Version 2
+in dialog ~History for: find heading Kiểm kê cuối ngày
+see changes the title
+click button Restore version
+value textbox Title = Kiểm kê cuối ngày
+see Count the stock before closing.
+see-no Count it again after opening.
+server documents has Kiểm kê cuối ngày
+server documents has no Count it again after opening.
+shot b-document-restored
+in tree Documents: find link Kiểm kê cuối ngày
+click button Document options
+click menuitem Version history
+find listbox Versions
+click option ~Autosaved
+in dialog ~History for: find heading Kiểm kê buổi sáng
+see Count it again after opening.
+press Escape
+find-no dialog ~History for
+fill textbox Title = Kiểm kê sau khi mở cửa
+server documents has Kiểm kê sau khi mở cửa
+click button Document options
+click menuitem Version history
+in dialog ~History for: find heading Kiểm kê cuối ngày
+see changes the title.
+click button Restore version
+value textbox Title = Kiểm kê cuối ngày
+see Count the stock before closing.
 note settings: a phase is saved by the server under the name the person gave it
 click button Documents, back to the main menu
 in complementary Factory: click link Settings

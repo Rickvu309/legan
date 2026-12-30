@@ -93,25 +93,26 @@ type NewDeck = { id: string; template: DeckTemplate; title?: string | undefined;
 export function newDeckDoc({ id, template, title, me, at, place = {}, newId, history = true }: NewDeck): Doc & { slides: Slide[] } {
   const slides = template.slides.map(s => slideFrom(s, newId()))
   if (title && slides[0]?.layout === 'title') slides[0].title = title
+  const name = title || coverTitle(slides) || 'Untitled deck'
   return {
-    id, kind: 'deck', title: title || coverTitle(slides) || 'Untitled deck', autoTitle: !title, template: template.id,
+    id, kind: 'deck', title: name, autoTitle: !title, template: template.id,
     owner: me, pinned: false, body: [], ...place, updatedAt: at, updatedBy: me, slides,
-    ...(history ? { versions: [{ n: 1, at, by: me, note: `Created from ${template.name}`, slides }] } : {}),
+    ...(history ? { versions: [{ n: 1, at, by: me, note: `Created from ${template.name}`, title: name, slides }] } : {}),
   }
 }
 
 type Stamp = { by: string; at: string }
 
-export function withVersion(deck: Versioned, { note, by, at }: Stamp & { note: string }) {
+export function withVersion(deck: Versioned & Pick<Doc, 'title'>, { note, by, at }: Stamp & { note: string }) {
   const versions = versionsOf(deck)
   const n = (versions[0]?.n || 0) + 1
-  return { versions: [{ n, at, by, note, slides: deck.slides as Slide[] }, ...versions], updatedAt: at, updatedBy: by }
+  return { versions: [{ n, at, by, note, title: deck.title, slides: deck.slides as Slide[] }, ...versions], updatedAt: at, updatedBy: by }
 }
 
-export function restoredTo(deck: Versioned, n: number, { by, at }: Stamp) {
+export function restoredTo(deck: Versioned & Pick<Doc, 'title'>, n: number, { by, at }: Stamp, title = deck.title) {
   const version = versionsOf(deck).find(v => v.n === n)
   if (!version) return null
-  return { slides: version.slides, ...withVersion({ ...deck, slides: version.slides }, { note: `Restored version ${n}`, by, at }) }
+  return { title, slides: version.slides, ...withVersion({ ...deck, title, slides: version.slides }, { note: `Restored version ${n}`, by, at }) }
 }
 
 export const withSlide = (slides: Slide[], id: string, changes: Partial<Slide>) => slides.map(s => s.id === id ? { ...s, ...changes } : s)

@@ -1,3 +1,4 @@
+import { cutTitle } from '../../../lib/titles/titles.ts'
 import type { DeckVersion, DocRevision, DocumentVersion, DocumentVersionReason } from '../../../../../shared/index.ts'
 
 export type HistoryEntry = Pick<DocumentVersion, 'n' | 'applied' | 'restoredFrom' | 'kept' | 'unchecked'> & {
@@ -27,7 +28,7 @@ type Noted = Pick<VersionRow, 'reason' | 'restoredFrom' | 'unchecked'>
 
 type NameOf = (id: string) => string | null | undefined
 
-type RestoreEffect = { takesOut: number; bringsBack: number; rewrites: number; moves?: number }
+type RestoreEffect = { takesOut: number; bringsBack: number; rewrites: number; moves?: number; title?: boolean }
 
 export const isAutosave = (v: Autosaved | null | undefined): boolean => v?.reason === 'saved' && v.kept === false
 
@@ -100,9 +101,10 @@ export function historyRow(v: VersionRow, { me, nameOf, autosaves }: { me: strin
   return { n: v.n, title: `Version ${v.n}`, who: authorName(v.author, me, nameOf), note }
 }
 
-export function restoreSentence(name: string, { takesOut, bringsBack, rewrites, moves }: RestoreEffect, noun: string = 'block'): string {
+export function restoreSentence(name: string, { takesOut, bringsBack, rewrites, moves, title }: RestoreEffect, noun: string = 'block'): string {
   const blocks = (count: number) => `${count} ${noun}${count === 1 ? '' : 's'}`
   const parts = [
+    title && 'changes the title',
     takesOut && `takes out ${blocks(takesOut)} you have now`,
     bringsBack && `brings back ${blocks(bringsBack)}`,
     rewrites && `rewrites ${blocks(rewrites)}`,
@@ -116,3 +118,11 @@ export function restoreSentence(name: string, { takesOut, bringsBack, rewrites, 
 export const changedSentence = (name: string, previous?: string | false | null): string => previous ? `What ${name} changed from ${previous}.` : `${capital(name)} is the first version.`
 
 export const versionTitle = (v: VersionRow, time?: string | null): string => capital(versionName(v, time))
+
+export const savedTitle = (version: object | null | undefined): string | undefined =>
+  version && 'title' in version && typeof version.title === 'string' ? version.title.trim() || undefined : undefined
+
+export function titleOnRestore(version: object | null | undefined, current: string): string {
+  const title = savedTitle(version)
+  return !title || title === current ? current : cutTitle(title).trim() || current
+}
