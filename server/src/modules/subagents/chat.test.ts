@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import type { SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
+import type { AgentSession, SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
-import { markOutside } from '../runs/testing/turns.ts'
+import { markOutside, markWaiting } from '../runs/testing/turns.ts'
 import { bench, turn, type Bench } from './testing/bench.ts'
 import { family } from './testing/turns.ts'
 
@@ -93,4 +93,23 @@ test('with sub-agents off for the workspace the page reads nothing, and what sti
   turn(s.platform, 'off')
   for (const chat of [session, subs[0]!.session]) assert.equal((await read(s, chat)).status, 404)
   assert.equal(await press(s, `${subs[0]!.session}/stop`), 1)
+})
+
+test('a wake-up that Legan took back is nowhere in the chat, so nobody reads that they stopped it', async () => {
+  const s = await bench()
+  const { main, session, specs, wakes } = await family(s, 2)
+  const shown = async () => (await s.records.get(s.me, 'agentSessions', session))!.data as unknown as Pick<AgentSession, 'runs' | 'activities'>
+  await s.done(main)
+  await s.report(specs[0]!, [{ type: 'failed', error: 'No such file' }])
+  await s.drain()
+  const [first] = await wakes()
+  assert.deepEqual((await shown()).runs.map(run => run.id), [main.id, first!.id])
+  await markWaiting(s.platform.db, first!.id, 'chosen_offline', 'Desk is offline.')
+  await s.done(specs[1]!)
+  await s.drain()
+  const [gone, second] = await wakes()
+  assert.equal(gone!.reason, 'withdrawn')
+  const now = await shown()
+  assert.deepEqual(now.runs.map(run => run.id), [main.id, second!.id])
+  assert.equal(now.activities.some(one => one.runId === gone!.id), false)
 })

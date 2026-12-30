@@ -103,3 +103,7 @@ test('What happened offers Stop job for running and queued chats and keeps the c
     ['waiting', '/work/ses-waiting'],
   ])
 })
+
+test('a turn that Legan took back before it began is no job', () => {
+  assert.deepEqual(shown([run('a', 1), run('b', 2, { state: 'stopped', reason: 'withdrawn' })]).map(one => one.run), ['a'])
+})
