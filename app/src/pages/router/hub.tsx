@@ -46,7 +46,7 @@ export function HubHome() {
   const hubs = useMyHubs()
   const uses = useMyHubUses()
   const accounts = useStore(s => s.agentAccounts)
-  const mayHave = useMayHaveHub(!hubs.length && computers.length > 0)
+  const { open: mayHave } = useMayHaveHub(!hubs.length && computers.length > 0)
   const starts = !hubs.length && mayHave && computers.length > 0
   if (!hubs.length && !uses.length && !starts) return null
   return (

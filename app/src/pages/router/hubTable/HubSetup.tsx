@@ -13,6 +13,7 @@ import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import { HubTable, placesFor, type TableDoes } from './HubTable.tsx'
 import { Dot, px } from './HubThings.tsx'
 import { useJoining } from './joining.ts'
+import { useKeepsFocus } from './keepsFocus.ts'
 import { useRoom } from './room.ts'
 import { choicesOf, heldOn, readyLine, shapeOf, shortName, stepsOf, tableOf, type Choice, type HubTable as Table, type Step } from './tableFacts.ts'
 import { smallToChoose, smallToSignIn, type Room } from './tableLayout.ts'
@@ -30,8 +31,9 @@ function Intro({ title, wide, width, children }: { title: string; wide?: boolean
 }
 
 function StepRow({ step: { ok, name, says, act }, does, bringIn }: { step: Step; does: TableDoes; bringIn: (machine: string) => void }) {
+  const keeps = useKeepsFocus<HTMLLIElement>()
   return (
-    <li data-ok={ok || undefined}>
+    <li data-ok={ok || undefined} {...keeps}>
       <Icon name={ok ? 'checkCircle' : 'statusTodo'} size={16} />
       <span><b>{name}<span className="sr-only">{ok ? ', done' : ', not done'}</span></b><span>{says}</span></span>
       {act?.does === 'add_account' && <Button size="sm" to={does.addTo}>{act.label}</Button>}
@@ -127,14 +129,15 @@ export function HubSetup() {
   const { query: { computer } } = useRoute()
   const [ref, room] = useRoom()
   const hubs = useMyHubs()
-  const mayHave = useMayHaveHub(!hubs.length)
+  const { open: mayHave, failed, again } = useMayHaveHub(!hubs.length)
   const first = !computer && hubs[0]?.machine
   useLayoutEffect(() => { if (first) navigate(hubPath(first), { replace: true }) }, [first])
   const shut = !hubs.length && mayHave === false
-  const waits = !!first || (!hubs.length && mayHave === null)
+  const waits = !!first || (!hubs.length && mayHave === null && !failed)
   return (
     <div ref={ref} className="hubt" aria-busy={waits || undefined}>
       {shut ? <EmptyState title="Hubs aren’t open for this workspace" text="Legan opens them to some workspaces first." action={<Button to={ROUTER}>Back to Router</Button>} />
+        : !hubs.length && mayHave === null && failed ? <EmptyState title="Couldn’t open this page" text={failed} action={<Button onClick={again}>Try again</Button>} />
         : room && !waits && <Phase id={computer} room={room} />}
     </div>
   )

@@ -118,9 +118,23 @@ test('the steps follow what is there', () => {
   assert.deepEqual(steps(hub([], { accounts: [{ ...key, form: 'responses' }] }))[2]!.slice(0, 2), [false, 'None of the accounts on the hub can do Legan’s work now'])
   assert.equal(readyLine(table(hub([caller('laptop')], { accounts: [key] }))), 'Laptop can use Studio key now.')
   assert.equal(readyLine(table(hub([caller('laptop')]))), null)
-  assert.equal(readyLine(table(hub(['laptop', 'studio', 'mini'].map(id => caller(id)), { accounts: [key] }))), '3 computers can use Studio key now.')
+  assert.equal(readyLine(table(hub(['laptop', 'studio', 'kitchen'].map(id => caller(id)), { accounts: [key] }), [DESKTOP, LAPTOP, STUDIO, computer('kitchen')])), '3 computers can use Studio key now.')
   const going = tableOf({ hub: hub(), hubs: [hub()], computers: [DESKTOP, LAPTOP], held: [], going: new Set(['laptop']), now: NOW })
   assert.deepEqual([going.computers[0]!.state, stepsOf(going)[1]!.says], ['joining', 'Laptop joins by itself once both computers are awake'])
+})
+
+test('the ready sentence names only what works now, and says where a subscription’s work runs', () => {
+  const key = { id: 'key', label: 'Studio key', kind: 'key', form: 'anthropic', on: true } as const
+  const line = (callers: string[], accounts: HeldAccount[]) => readyLine(table(hub(callers.map(id => caller(id))), undefined, { held: accounts }))
+  const own = heldOn(hub([], { accounts: [key] }))
+  const claude = held({ source: 'claude/mark/one' })
+  const rests = held({ id: 'b', state: 'limit', windows: [{ name: 'five_hour', leftPercent: 0, resetsAt: at(-3), reportedAt: at(0) }] })
+  assert.equal(line(['mini'], own), null)
+  assert.equal(line(['laptop', 'mini'], own), 'Laptop can use Studio key now.')
+  assert.equal(line(['laptop'], [rests]), null)
+  assert.equal(line(['laptop'], [claude]), 'Work from Laptop can run on Desktop with Claude now.')
+  assert.equal(line(['laptop', 'studio'], [claude, rests, ...own]), 'Laptop and Studio can use Studio key now, and their work can run on Desktop with Claude.')
+  assert.equal(line(['laptop'], [claude, ...own]), 'Laptop can use Studio key now, and its work can run on Desktop with Claude.')
 })
 
 test('a long name is cut everywhere it stands in a sentence', () => {
