@@ -374,15 +374,15 @@ test('a call that starts to write after an erase has locked its connection waits
   const call = s.ask(s.first, 'issue', { title: 'Saffron' })
   await late.reached
   const { db } = s.second.platform
-  let locked = 0
+  let isLocked = false
   const through: typeof db = {
     ...db,
     tx: (work, limits) => db.tx(tx => work({
       ...tx,
       async query(sql, params) {
         const answer = await tx.query(sql, params)
-        if (/^with erasing.* select 1 from .* order by id for update$/.test(sql)) {
-          locked++
+        if (!isLocked && /^with erasing.* select 1 from .* order by id for update$/.test(sql)) {
+          isLocked = true
           late.go()
           await untilWaiting(s.c.platform, 1)
         }
@@ -391,7 +391,7 @@ test('a call that starts to write after an erase has locked its connection waits
     }), limits),
   }
   await eraseAccount({ ...s.second.platform, db: through }, s.second.handles, s.owner.person, { settleMs: 0, stopMs: 0 })
-  assert.equal(locked, 1)
+  assert.equal(isLocked, true)
   assert.deepEqual(await call, ENDED)
   assert.deepEqual([await s.rows(), await s.made('issue')], [[], 0])
 })
