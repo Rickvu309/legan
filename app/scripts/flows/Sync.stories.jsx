@@ -8,7 +8,7 @@ const sync = () => document.documentElement.dataset.sync
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 export const PausedAfterTwoSeconds = {
-  ...page('/workbench'),
+  ...page('/work'),
   play: async () => {
     await expect(sync()).toBeUndefined()
     update({ remote: { status: 'connecting' } })
@@ -21,7 +21,7 @@ export const PausedAfterTwoSeconds = {
 }
 
 export const ShortBlipShowsNothing = {
-  ...page('/workbench'),
+  ...page('/work'),
   play: async () => {
     update({ remote: { status: 'connecting' } })
     await sleep(1200)

@@ -65,7 +65,7 @@ export function contextIssue(context: string | Context | null | undefined, stric
   const inbox = match('/inbox/:id', path)
   const n = inbox && s.inbox.find(x => x.id === inbox['id'])
   if (n) return n.issue
-  const run = match('/workbench/:id', path)
+  const run = match('/work/:id', path)
   const r = run && (s.runs.find(x => x.id === run['id']) || s.agentSessions.find(x => x.id === run['id']))
   if (r?.issue) return r.issue
   return strict ? null : s.issues.find(i => i.drafts?.length)?.id || null
@@ -103,7 +103,7 @@ function openChat(prompt?: string, context?: Context, typed?: Typed) {
     toast('Share this issue with Legan first')
     return
   }
-  const session = match('/workbench/:id', getRoute().path) ? undefined : (documentRun(state, doc?.id) ?? documentSession(state.agentSessions, doc?.id))?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
+  const session = match('/work/:id', getRoute().path) ? undefined : (documentRun(state, doc?.id) ?? documentSession(state.agentSessions, doc?.id))?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
   showChat({
     session,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
@@ -594,7 +594,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const started = !!chat || !!session
   const title = session ? sessionName(session as Parameters<typeof sessionName>[0], issue) : chat?.title || st.title || 'New chat'
   const shown = session ?? chat
-  const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWorkbench', path: '/workbench' }
+  const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWorkbench', path: '/work' }
   const workPath = shown ? inWork.path + '/' + shown.id : inWork.path
   const rename = () => openDialog(close => <RenameChat title={title} onSave={(title: string) => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
   const del = () => { remove('runs', chat!.id); if (onOpen) onOpen(null); else closeAgentPanel(); toast('Chat deleted') }

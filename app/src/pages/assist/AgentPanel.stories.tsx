@@ -226,10 +226,10 @@ export const AgentPanelOpenInWork: Story = {
   play: async () => {
     const root = await panel()
     const link = within(root).getByRole('link', { name: 'Open in Work' })
-    expect(link.getAttribute('href')).toContain('/workbench/run-panel-story')
+    expect(link.getAttribute('href')).toContain('/work/run-panel-story')
     await userEvent.click(link)
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
-    await waitFor(() => expect(location.hash + location.pathname).toContain('/workbench/run-panel-story'))
+    await waitFor(() => expect(location.hash + location.pathname).toContain('/work/run-panel-story'))
   },
 }
 

@@ -38,7 +38,7 @@ function deckRun(name: string, state: 'running' | 'done', answers: (id: string, 
       change(x => ({ ...x, runs: x.runs.map(r => ({ ...r, state: 'done', saving: true, endedAt: ago(0) })), activities: [...x.activities, end] }))
     },
     save,
-    story: page('/workbench/' + session, {
+    story: page('/work/' + session, {
       setup: () => {
         scriptLive({ api: { runs: { events: async () => ({ events: [], lastSeq: 0 }) } } })
         update(s => ({

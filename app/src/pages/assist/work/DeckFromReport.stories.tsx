@@ -110,7 +110,7 @@ const makeDeck = async (canvasElement: HTMLElement) => {
 }
 
 const namesReport = async (canvasElement: HTMLElement, sessionId: string) => {
-  await waitFor(() => expect(getRoute().path).toBe('/workbench/' + sessionId))
+  await waitFor(() => expect(getRoute().path).toBe('/work/' + sessionId))
   const sent = await waitFor(() => within(within(canvasElement).getByText(ASK, { selector: '.as-bubble' }).closest<HTMLElement>('.ses-prompt')!).getByRole('group', { name: 'Sent with' }))
   await expect(within(sent).getByRole('link', { name: TITLE })).toHaveAttribute('href', expect.stringContaining('/document/' + REPORT))
 }

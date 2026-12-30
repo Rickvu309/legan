@@ -3,7 +3,7 @@ note Report both agents once while the server accepts them
 open /version.json
 server-down
 server-up grok on
-go /workbench
+go /work
 click button Add computer
 find dialog Add computer
 connect-grok-computer
@@ -15,7 +15,7 @@ note Keep a copy made while Grok Build is closed
 open /version.json
 server-down
 server-up grok off
-go /workbench
+go /work
 drawn
 click button ~Model:
 find menuitemradio Claude Sonnet
@@ -28,7 +28,7 @@ note Open Grok Build without another report from the computer
 open /version.json
 server-down
 server-up grok on
-go /workbench
+go /work
 drawn
 click button ~Model:
 find menuitemradio Claude Sonnet
@@ -39,7 +39,7 @@ note Close Grok Build and start again with the same browser
 open /version.json
 server-down
 server-up grok off
-go /workbench
+go /work
 drawn
 click button ~Model:
 find menuitemradio Claude Sonnet
@@ -52,7 +52,7 @@ note Open Grok Build once more
 open /version.json
 server-down
 server-up grok on
-go /workbench
+go /work
 drawn
 click button ~Model:
 find menuitemradio Claude Sonnet
@@ -61,7 +61,7 @@ workspace-copy site has Grok Build
 copy-number same
 note Start once more with the same agents and the same workspace number
 open /version.json
-go /workbench
+go /work
 drawn
 click button ~Model:
 find menuitemradio Claude Sonnet

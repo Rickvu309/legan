@@ -17,7 +17,7 @@ type Story = StoryObj
 function chatWith(messages: Fixture[]) {
   const id = newRun({ prompt: messages[0]!.text })
   patchRun(id!, { messages: messages as ChatMessage[] })
-  return '/workbench/' + id
+  return '/work/' + id
 }
 
 const manySteps = () => chatWith([
@@ -29,7 +29,7 @@ const manySteps = () => chatWith([
 ])
 
 export const ManyToolSteps: Story = {
-  ...page('/workbench', { setup: manySteps }),
+  ...page('/work', { setup: manySteps }),
   name: 'Thread: 200 tool steps',
   play: async ({ canvasElement }) => {
     const body = within(canvasElement.ownerDocument.body)
@@ -61,7 +61,7 @@ const answered = () => chatWith([
 ])
 
 export const CopyConfirmsInPlace: Story = {
-  ...page('/workbench', { setup: answered }),
+  ...page('/work', { setup: answered }),
   name: 'Thread: Copy message confirms in place',
   play: async ({ canvasElement }) => {
     const doc = canvasElement.ownerDocument

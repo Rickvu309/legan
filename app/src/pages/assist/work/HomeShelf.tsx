@@ -47,7 +47,7 @@ export function HomeShelf({ onStart }: { onStart: (prompt: string) => void }) {
       {fresh
         ? STARTS.map(start => <Button key={start.label} kind="ghost" className="as-shelf-row" onClick={() => onStart(start.prompt)}><span className="as-shelf-icon"><Icon name={start.icon} /></span><span className="as-shelf-name">{start.label}</span></Button>)
         : results.map(result => (
-          <Button key={result.id} kind="ghost" className="as-shelf-row" to={`/workbench/${result.session}`}>
+          <Button key={result.id} kind="ghost" className="as-shelf-row" to={`/work/${result.session}`}>
             <span className="as-shelf-icon"><Icon name={kindOf(result.kind).icon} /></span><span className="as-shelf-name">{result.title}</span><span className="as-shelf-meta">{kindOf(result.kind).label}, {ago(result.at)}</span>
           </Button>
         ))}

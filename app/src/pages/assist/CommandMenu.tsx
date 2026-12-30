@@ -16,7 +16,7 @@ type CommandItem = NonNullable<ComponentProps<typeof Palette>['items']>[number]
 
 const GO: [string, string, string, string?][] = [
   ['Go to Inbox', 'railInbox', '/inbox', 'G then I'],
-  ['Go to Work', 'railWorkbench', '/workbench', 'G then W'],
+  ['Go to Work', 'railWorkbench', '/work', 'G then W'],
   ['Go to Reviews', 'railReviews', '/reviews', 'G then R'],
   ['Go to workspace home', 'home', '/workspace', 'G then H'],
   ['Go to My issues', 'issues', '/issues', 'G then M'],
@@ -32,7 +32,7 @@ const GO: [string, string, string, string?][] = [
   ['Go to Legan agent profile', 'agent', '/agent'],
 ]
 const RECORDS_SHOWN = 8
-const ASKS_ABOUT_ISSUE = /^\/(issue|inbox|workbench)\//
+const ASKS_ABOUT_ISSUE = /^\/(issue|inbox|work)\//
 const mark = (on: boolean) => (on ? '  ✓' : '')
 const defer = (list: CommandItem[]): CommandItem[] => list.map(it => ({ ...it, onSelect: it.onSelect && (() => setTimeout(it.onSelect!, 0)), children: it.children && defer(it.children) }))
 
@@ -88,7 +88,7 @@ function WorkspaceMenu({ found, onClose }: { found: Finding | null; onClose: () 
         children: documents.filter(d => documentRole(d, session)).map(d => ({ id: d.id, label: d.title, icon: 'docRow', onSelect: () => navigate('/document/' + d.id) })) },
       { id: 'ask', group: 'Legan', label: issue ? `Ask Legan about ${issue.id}` : 'Ask Legan…', iconNode: <LeganLogo size={14} />, shortcut: issue && ASKS_ABOUT_ISSUE.test(getRoute().path) ? 'Mod J' : undefined, onSelect: () => actions.askLegan?.(undefined, issue ? { issue: issue.id } : undefined) },
       { id: 'new-chat', group: 'Legan', label: 'New chat in Work', icon: 'compose', onSelect: openNewChat },
-      ...GO.filter(([, , to]) => features?.[to === '/workbench' ? 'work' : to.slice(1)]?.enabled !== false && !hiddenPath(to)).map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
+      ...GO.filter(([, , to]) => features?.[to.slice(1)]?.enabled !== false && !hiddenPath(to)).map(([label, icon, to, keys]) => ({ id: to, group: 'Navigation', label, icon, shortcut: keys, onSelect: () => navigate(to) })),
       ...teams.filter(t => t.joined && !t.archived).map(t => ({ id: 'team-' + t.id, group: 'Navigation', label: `Go to ${t.name} issues`, icon: t.icon, onSelect: () => navigate(`/team/${t.id}/issues`) })),
       { id: 'search', group: 'Search', label: 'Search everything…', iconNode: <Icon name="search" />, shortcut: '/', onSelect: () => navigate('/search') },
     )

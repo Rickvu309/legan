@@ -63,7 +63,7 @@ export function AgentSetup() {
   return (
     <Page crumbs={{ to: '/settings/agents', icon: 'bot', label: 'AI & agents', current: 'Legan' }}
       icon={<LeganLogo size={24} />} title="Legan" sub="Prepares emails, summaries and project updates."
-      actions={<Button disabled={!a.enabled} onClick={() => navigate('/workbench')}>Test with a brief</Button>}>
+      actions={<Button disabled={!a.enabled} onClick={() => navigate('/work')}>Test with a brief</Button>}>
 
       <SettingsSection className="s-section" title="Access">
         <SettingsCard flush>

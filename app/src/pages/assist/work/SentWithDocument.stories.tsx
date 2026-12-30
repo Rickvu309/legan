@@ -57,14 +57,14 @@ const deckThread = () => {
       ],
     }, ...s.agentSessions],
   }))
-  return '/workbench/story-deck'
+  return '/work/story-deck'
 }
 
 const lineUnder = (canvasElement: HTMLElement, text: string) => waitFor(() =>
   within(within(canvasElement).getByText(text, { selector: '.as-bubble' }).closest<HTMLElement>('.ses-prompt')!).getByRole('group', { name: 'Sent with' }))
 
 export const SentWithDeckStill: Story = {
-  ...page('/workbench', { now: atClock(STORY_NOW), setup: deckThread }),
+  ...page('/work', { now: atClock(STORY_NOW), setup: deckThread }),
   name: 'Sent with a deck, a follow-up, still',
   play: async ({ canvasElement }) => {
     const follow = await lineUnder(canvasElement, FOLLOW)
@@ -103,11 +103,11 @@ const roomThread = (title: string) => () => {
       }, ...s.agentSessions],
     }
   })
-  return '/workbench/story-room'
+  return '/work/story-room'
 }
 
-export const SentWithChipRoom: Story = { ...page('/workbench', { now: atClock(STORY_NOW), setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
-export const SentWithChipRoomLong: Story = { ...page('/workbench', { now: atClock(STORY_NOW), setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
+export const SentWithChipRoom: Story = { ...page('/work', { now: atClock(STORY_NOW), setup: roomThread('Summary') }), name: 'Sent with an issue, a short document and three files' }
+export const SentWithChipRoomLong: Story = { ...page('/work', { now: atClock(STORY_NOW), setup: roomThread(LONG_NAME) }), name: 'Sent with an issue, a long document and three files' }
 
 const rowAt320 = async (canvasElement: HTMLElement, base: string) => {
   const { doc } = await frameReady(canvasElement, base, (found: Document) => !!found.querySelector('.ses-sent'))

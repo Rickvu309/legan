@@ -26,8 +26,8 @@ import { SessionBody } from './SessionView.tsx'
 export const routes = [
   { path: '/inbox', area: 'inbox', layout: 'rail', Component: Inbox },
   { path: '/inbox/:id', area: 'inbox', layout: 'rail', Component: Inbox },
-  { path: '/workbench', area: 'workbench', layout: 'rail', Component: Workbench },
-  { path: '/workbench/:id', area: 'workbench', layout: 'rail', Component: Workbench },
+  { path: '/work', area: 'work', layout: 'rail', Component: Workbench },
+  { path: '/work/:id', area: 'work', layout: 'rail', Component: Workbench },
   { path: '/agent', area: 'agent', layout: 'home', Component: Agent },
   { path: '/search', area: 'search', layout: 'rail', Component: Search },
 ]
@@ -63,7 +63,7 @@ export function Host() {
   }, [])
   useHotkey('mod+k', () => setCmd(o => !o), { allowInInput: true, global: true })
   useHotkey('mod+j', () => actions.askLegan?.(), { allowInInput: true, fallback: true })
-  useHotkey('c', () => (path.startsWith('/workbench') ? openNewChat() : actions.newIssue?.()))
+  useHotkey('c', () => (path === '/work' || path.startsWith('/work/') ? openNewChat() : actions.newIssue?.()))
   return (
     <>
       <AgentPanel path={path} />

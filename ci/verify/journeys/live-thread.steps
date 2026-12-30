@@ -1,16 +1,16 @@
 sign-in
-go /workbench
+go /work
 click button Add computer
 find dialog Add computer
 connect-computer
 see Claude Code is ready
 click button Done
-go /workbench
+go /work
 drawn
 click textbox Message Legan
 type [stand-in:slow] Count the stock slowly
 press Enter
-url /workbench/
+url /work/
 see Still working, step 1.
 shot live-step-1
 see Still working, step 3.
@@ -20,7 +20,7 @@ server new agentRuns has "state":"running"
 wait run settled
 see Finished after
 shot settled
-go /workbench
+go /work
 find textbox Message Legan
 offline
 click textbox Message Legan
@@ -39,7 +39,7 @@ wait run settled done
 see-no Not sent
 note Replies that were not sent from two tabs all stay, and each is sent or discarded alone
 tab B
-go /workbench
+go /work
 click link ~List what runs out first
 find textbox Reply
 offline

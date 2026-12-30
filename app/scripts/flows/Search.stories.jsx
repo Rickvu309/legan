@@ -115,7 +115,7 @@ export const SearchFindsWorkChatsWithoutMarks = {
     await expect(row.querySelector('.as-s-team').textContent.trim()).toBe(team.name)
     await expect(row.querySelector('.as-s-time').textContent).toBe('3w')
     await userEvent.click(row)
-    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench/stock-chat'))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/work/stock-chat'))
   },
 }
 

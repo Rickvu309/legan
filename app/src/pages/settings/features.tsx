@@ -42,7 +42,7 @@ export const FEATURES: Record<FeatureId, Feature> = {
   },
   work: {
     title: 'Work', sub: 'Where Legan works on tasks and prepares drafts for you.',
-    open: { label: 'Open Work', to: '/workbench' },
+    open: { label: 'Open Work', to: '/work' },
     sections: [
       { rows: [
         { key: 'enabled', label: 'Enable Work', help: 'Show Work in the sidebar for every member.', type: 'toggle', value: true },

@@ -51,10 +51,10 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
   const documentId = 'document' in record ? record.document : undefined
   const projects = s.projects.filter(p => canAssign(s, p.team))
   const names = projectNames(projects, s.teams)
-  const link = pageLink('/workbench/' + item.id)
+  const link = pageLink('/work/' + item.id)
   if (archived) {
     return [
-      { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => navigate('/workbench/' + item.id) },
+      { id: 'open', label: 'Open', icon: 'arrowRight', onSelect: () => navigate('/work/' + item.id) },
       { id: 'unarchive', label: 'Unarchive', icon: 'asArchive', onSelect: () => unarchive(item.id) },
     ]
   }

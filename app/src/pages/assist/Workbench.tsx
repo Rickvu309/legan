@@ -40,10 +40,10 @@ export function Workbench({ params, query }: Props) {
     const request = JSON.stringify([prompt, query.issue, query.project])
     if (consumed.current !== request) {
       consumed.current = request
-      if (!canStartWork()) return navigate('/workbench', { replace: true })
+      if (!canStartWork()) return navigate('/work', { replace: true })
       const id = startWork({ prompt, issue: query.issue || null, project: query.project || null })
       if (!id) toast('Legan doesn’t have access here')
-      navigate(id ? '/workbench/' + id : '/workbench', { replace: true })
+      navigate(id ? '/work/' + id : '/work', { replace: true })
     }
   }, [enabled, params.id, prompt, query.issue, query.project])
 
