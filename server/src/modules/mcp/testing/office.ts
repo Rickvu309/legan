@@ -23,15 +23,21 @@ export const idsOf = (sent: Sent): unknown[] => itemsOf(sent).map(({ id }) => id
 export const readsOf = (sent: Sent): Shown[] => factOf(sent)['records'] as Shown[]
 export const partsOf = (sent: Sent, part: string) => readsOf(sent).flatMap(({ parts }) => parts.filter(one => one.part === part))
 
-type Stand = { kinds?: readonly RecordKind[]; markdown?: DocumentsHandle['markdown'] }
+type Stand = { kinds?: readonly RecordKind[]; markdown?: DocumentsHandle['markdown']; whileReading?: () => Promise<unknown> }
 
-export async function office(t: TestContext, { kinds = [], markdown }: Stand = {}) {
+export async function office(t: TestContext, { kinds = [], markdown, whileReading }: Stand = {}) {
   let stored: FilesHandle | undefined
   const b = await bench(t, {
     modules: [decks, documents],
     tools(platform, use) {
-      stored = use(files)
-      return findTools({ kinds: [...officeKinds({ platform, records: use(workspace), files: stored, documents: { ...use(documents), ...(markdown && { markdown }) }, decks: use(decks) }), ...kinds] })
+      const handle = use(files)
+      stored = handle
+      const text: FilesHandle['text'] = async (...asked) => {
+        const read = await handle.text(...asked)
+        await whileReading?.()
+        return read
+      }
+      return findTools({ kinds: [...officeKinds({ platform, records: use(workspace), files: { ...handle, text }, documents: { ...use(documents), ...(markdown && { markdown }) }, decks: use(decks) }), ...kinds] })
     },
   })
   assert.ok(stored)
