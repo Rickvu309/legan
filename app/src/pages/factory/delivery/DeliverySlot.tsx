@@ -163,7 +163,7 @@ function Card({ order, attempt, delivery }: { order: WorkOrder; attempt: WorkAtt
       </div>
       {pullRequest && delivery && !pullRequest.lost && pullRequest.head !== delivery.head && <p className="dlv-more">It has commits that were added after you accepted the work.</p>}
       {pullRequest?.state === 'open' && <p className="dlv-more">Last checked {seenText(pullRequest.seenAt, time)} by {attempt.target.machineName}</p>}
-      {delivery?.startedBy && <StepLine does="Delivery started by" step={delivery.startedBy} />}
+      
       <WhatItSays attempt={attempt.id} />
     </div>
   )
