@@ -12,6 +12,7 @@ export type Way = { name: string; send: (who: Person, changes: readonly Mutation
 const item = (data: Data = {}): Data => ({ title: 'Plan the visit', description: '', status: 'todo', team: null, project: null, parent: null, priority: 'none', assignee: null, creator: null, labels: [], ...data })
 
 const AGENT = { id: 'grant-1', name: 'Claude' }
+const isTeam = ({ collection }: Mutation) => collection === 'teams'
 
 const unmarked = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key, inner: unknown) => (key === 'agent' || (key === 'outside' && inner === true) ? undefined : inner))) as T
 
@@ -46,7 +47,10 @@ export async function workItems() {
       name: 'by an agent for a person',
       send: async (who, mutations) => {
         for (const { id } of mutations) byAgent.add(id)
-        return unmarked(await records.mutate({ workspace, person: who.accountId as AccountId }, 'browser', mutations, { agent: AGENT }))
+        const answers: MutationResult[] = []
+        for (const batch of mutations.some(isTeam) ? mutations.map(one => [one]) : [mutations])
+          answers.push(...(await records.mutate({ workspace, person: who.accountId as AccountId }, 'browser', batch, batch.some(isTeam) ? {} : { agent: AGENT })))
+        return unmarked(answers)
       },
     },
   ]

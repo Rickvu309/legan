@@ -92,11 +92,13 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
 export const isOutside = (data: Readonly<Record<string, unknown>>): boolean =>
   data['outside'] === true || (data['outside'] !== false && objectOf(data['source']) !== null)
 
-export async function hasOutsideAttachment(issue: DataOf<'issues'>, read: (collection: string, id: string) => Promise<Record<string, unknown> | null | undefined>): Promise<boolean> {
+export async function readsOutside(issue: DataOf<'issues'>, read: (collection: string, id: string) => Promise<Record<string, unknown> | null | undefined>): Promise<boolean> {
   const { document, files, project } = issue
+  const around = typeof project === 'string' ? await read('projects', project) : null
+  if (around?.['outside'] === true) return true
   if (typeof document === 'string' && (await read('documents', document))?.['outside'] === true) return true
   if (!Array.isArray(files) || !files.length) return false
-  const listed = typeof project === 'string' ? (await read('projects', project))?.['files'] : null
+  const listed = around?.['files']
   const kept = new Set<string>()
   if (Array.isArray(listed)) for (const item of listed) {
     const file = objectOf(item)

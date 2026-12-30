@@ -25,7 +25,7 @@ import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { agentWrites, type AgentWrites } from './agent/index.ts'
 import { wordsSaid, type Agent } from './agent/signing.ts'
-import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
+import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, readsOutside, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
 
 export { WorkspaceError }
 export { LIMITS as WORKSPACE_LIMITS } from './limits.ts'
@@ -392,7 +392,7 @@ export const workspace: Module<WorkspaceHandle> = {
         const gate = await gateIn(tx, reader, signedIn.membershipIn)
         const current = await readOne(tx, accountId, ISSUES_COLLECTION, id)
         if (!gate || gate.membership.role === 'Guest' || !current?.data || !(await gate.filter([current])).length) throw new HttpError(404, 'not_found', 'Nothing is here.')
-        const mark = allowed && !isOutside(current.data) && await hasOutsideAttachment(current.data, async (collection, key) => (await readOne(tx, accountId, collection, key))?.data)
+        const mark = allowed && !isOutside(current.data) && await readsOutside(current.data, async (collection, key) => (await readOne(tx, accountId, collection, key))?.data)
         const by = soleOwner(gate.membership) ? accountId : storedPerson(accountId, person)
         const web = allowed ? { by, at: platform.clock.now().toISOString() } : null
         const mutationId = person === accountId ? `workspace:web:${requestId}` : `workspace:web-person:${replayKey(reader, requestId).key.slice(PERSON_KEYS.length)}`
