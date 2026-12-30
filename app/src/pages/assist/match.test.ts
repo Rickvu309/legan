@@ -160,3 +160,9 @@ test('Last updated goes by the last change or comment, and by creation for an is
   const day = 24 * 60
   assert.deepEqual(searchAll(data, 'report', { type: 'issues', order: 'updated' }).map(hit => [hit.id, hit.updated]), [['A-3', day], ['A-5', 5 * day], ['A-2', 7 * day], ['A-1', 8 * day], ['A-4', 10 * day]])
 })
+
+test('a chat is found by the words of the person, not by those of another agent or of Legan', () => {
+  const asked = (id: string, by?: object) => ({ id, title: 'Talk', creator: 'me', activities: [{ id: `${id}-ask`, at: '2027-01-12T03:00:00.000Z', type: 'prompt', body: 'Compare the lease', ...(by && { by }) }] })
+  const chats = { ...state, agentSessions: [asked('own'), asked('part', { by: 'agent', chat: 'own' }), asked('wake', { by: 'legan' })] } as unknown as AppState
+  assert.deepEqual(searchAll(chats, 'lease', { type: 'chats' }).map(({ id }: { id: string }) => id), ['own'])
+})
