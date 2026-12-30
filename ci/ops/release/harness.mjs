@@ -13,6 +13,13 @@ answerWithin.ms = 120_000
 process.env.TMPDIR = mkdtempSync(join(tmpdir(), 'legan-ops-tests-'))
 process.on('exit', () => rmSync(process.env.TMPDIR, { recursive: true, force: true }))
 
+export function sharingQuestion(args) {
+  if (args.length !== 9 || !/^ssh --project [0-9a-f-]{36} --environment production --service postgres --$/.test(args.slice(0, 8).join(' '))) return false
+  const encoded = /^echo ([A-Za-z0-9+/=]+) \| base64 -d \| sh$/.exec(args[8])
+  const script = encoded && Buffer.from(encoded[1], 'base64').toString()
+  return script?.includes('default_transaction_read_only=on') && script.includes('from pg_attribute') && script.includes('from identity_workspaces where shared_at is not null')
+}
+
 function reply(name, args, cwd, config, control, execFileSync) {
   const ok = (stdout = '') => ({ code: 0, stdout })
   const fail = (stdout = '') => ({ code: 1, stdout })
@@ -28,6 +35,7 @@ function reply(name, args, cwd, config, control, execFileSync) {
   }
   if (name === 'bun' && args[0] === '--version') return ok()
   if (name === 'railway') {
+    if (sharingQuestion(args)) return config.sharingFails ? fail() : ok(config.sharing ?? 'never')
     if (args[0] === 'whoami') return config.railway ? ok() : fail()
     if (args[0] === 'deployment' && args[1] === 'list') return config.railwayListFails ? fail() : control('/deployments', null, 'GET').then(ok)
   }
@@ -52,6 +60,7 @@ const control = (path, body = {}, method = 'POST') => new Promise((resolve, reje
   req.on('error', reject)
   req.end(method === 'GET' ? undefined : JSON.stringify(body))
 })
+${sharingQuestion}
 const finish = code => process.exit(code)
 async function main() {
   const result = await (${reply})(name, args, process.cwd(), config, control, execFileSync)

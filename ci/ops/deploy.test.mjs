@@ -4,9 +4,9 @@ import { join, resolve } from 'node:path'
 import test from 'node:test'
 import { isGuarded, walkNpm } from '../../app/scripts/npm-walk.mjs'
 import { run } from './deploy.mjs'
-import { collect, fakeTools, listed, makeRepo, startPlatform } from './release/harness.mjs'
+import { collect, fakeTools, listed, makeRepo, sharingQuestion, startPlatform } from './release/harness.mjs'
 
-const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment') || (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' || (c.name === 'npx' && c.args.at(-1) !== 'whoami' && !c.args.includes('auth'))
+const MUTATING = c => (c.name === 'railway' && c.args[0] !== 'whoami' && c.args[0] !== 'deployment' && !sharingQuestion(c.args)) || (c.name === 'bun' && c.args[0] !== '--version') || c.name === 'npm' || (c.name === 'npx' && c.args.at(-1) !== 'whoami' && !c.args.includes('auth'))
 const NOW = Date.UTC(2026, 11, 18, 12, 0, 0)
 const settleClock = () => {
   let at = 0

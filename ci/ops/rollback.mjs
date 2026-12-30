@@ -1,3 +1,4 @@
+import { ACCEPT_SHARING, checkSharing, stillOneMember } from './release/sharing.mjs'
 import { checkRunner } from './release/runner-list.mjs'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -17,7 +18,7 @@ import { DailyLimit, countRequests, leaveOut, limitReached, withinBudget } from 
 import { backendAnswers, backendSaves, releaseSteps, smokeCommand, smokeLive } from './release/steps.mjs'
 
 export const summary = 'Put an earlier commit back live: the site, the backend or both, in the reverse of the deploy order, then run the smoke check. --dry-run prints the plan.'
-const USAGE = 'Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--lose-unsent-text] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n' + STORE_HELP
+const USAGE = `Usage: node ci/ops.mjs rollback --to <sha> | --previous [--site] [--backend] [--dry-run] [--backup-taken <dump name>] [--lose-new-address] [--sign-everyone-out] [--lose-unsent-text] [--${ACCEPT_SHARING}] [--site-url <origin>] [--wait <seconds>] [--poll <seconds>]\n` + STORE_HELP
 const PARTS = ['site', 'backend']
 const ROLLBACK = 'mutation($id: String!) { deploymentRollback(id: $id) }'
 const DEPLOYMENT = 'query($id: String!) { deployment(id: $id) { id status canRollback projectId } }'
@@ -92,7 +93,7 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
     ({ values } = parseArgs({
       args: argv,
       options: {
-        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' }, 'lose-unsent-text': { type: 'boolean' },
+        to: { type: 'string' }, previous: { type: 'boolean' }, site: { type: 'boolean' }, backend: { type: 'boolean' }, 'dry-run': { type: 'boolean' }, 'backup-taken': { type: 'string' }, 'lose-new-address': { type: 'boolean' }, 'sign-everyone-out': { type: 'boolean' }, 'lose-unsent-text': { type: 'boolean' }, [ACCEPT_SHARING]: { type: 'boolean' },
         'site-url': { type: 'string', default: DEFAULT_SITE }, wait: { type: 'string', default: '600' }, poll: { type: 'string', default: '5' },
       },
     }))
@@ -149,7 +150,11 @@ async function rollBack(argv, io, { now = Date.now, longLook = LONG_LOOK, settle
   const setup = []
   for (const name of asked) if (plans[name].skip) io.out(`skip    ${plans[name].skip}`)
   const parts = asked.filter(name => plans[name].target)
-  if (!parts.length) {
+  const beforeSharing = refusals.length
+  if (parts.length && !stillOneMember(root, git, live)) {
+    await checkSharing({ targets: parts.map(name => plans[name]), option: '--to', io, git, values, refusals })
+  }
+  if (!parts.length || refusals.length > beforeSharing) {
     for (const line of refusals) io.out(`refuse  ${line}`)
     if (refusals.length) {
       io.out(`Not rolled back: ${refusals.length} check${refusals.length === 1 ? '' : 's'} refused.`)
