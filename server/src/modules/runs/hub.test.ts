@@ -596,6 +596,28 @@ test('work that waits for a hub that is gone says whether the person sent it the
   assert.deepEqual(await s.why(sent.id), ['queued', 'source_gone', GONE])
 })
 
+test('a message that continues on a hub Legan chose says so once the hub is gone, and one that continues on a hub the person chose says that', async () => {
+  for (const [picked, gone] of [[false, TAKEN_GONE], [true, GONE]] as const) {
+    const s = await hubBench()
+    await s.join()
+    const talk = { sessionId: 'ses-next', ...DOCUMENT }
+    await s.start({ ...talk, ...(picked && { pick: { source: s.HUB } }) })
+    const [given] = await s.beat(s.laptop)
+    assert.equal(given?.hub?.name, 'Desktop')
+    await s.finish(s.laptop, given!.id, given!.leaseToken)
+    await s.turn(false)
+    const stopped = await s.start(talk)
+    assert.deepEqual(await s.why(stopped.id), ['queued', 'hub_off', OFF])
+    await s.runs.stop(s.person.accountId, stopped.id)
+    const next = await s.start(talk)
+    assert.deepEqual(await s.why(next.id), ['queued', 'hub_off', OFF])
+    await s.leave()
+    assert.deepEqual(await s.why(next.id), ['queued', 'source_gone', gone])
+    const { choice } = await s.run(next.id)
+    assert.deepEqual([choice?.source, choice?.reason, choice?.hubBecause], [s.HUB, 'continues', undefined])
+  }
+})
+
 test('a job through the hub goes on when the computer’s own account signs out or changes', async () => {
   const s = await hubBench({ laptop: SIGNED_IN })
   await s.join()

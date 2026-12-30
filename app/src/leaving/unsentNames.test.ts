@@ -95,3 +95,11 @@ test('the files and the fields of a started form are the same line as the form, 
   assert.deepEqual(told(begun('factory:new:feedback-many:p'), unsent('factory:feedback-form:p'), unsent('factory:feedback-form:q')), ['started factory:new:feedback-many:p', 'unsent factory:feedback-form:q'])
   assert.equal(named('factory:feedback-form:q'), 'New feedback')
 })
+
+test('the logout question distinguishes comments and updates on projects and initiatives', () => {
+  const known = { ...state, projects: [{ id: 'p', name: 'Launch' }], initiatives: [{ id: 'p', name: 'Expansion' }] }
+  const name = (id: string) => unsentName({ collection: 'unsent', id, stuck: true }, known)
+  assert.equal(name('activity:comment:project:p'), 'Comment (draft) “Launch”')
+  assert.equal(name('activity:update:initiative:p'), 'Update (draft) “Expansion”')
+  assert.equal(name('activity:update:project:gone'), 'Update (draft)')
+})

@@ -5,7 +5,7 @@ import { hubPlaces, hubStandsIn, isHubSource, type HubPlace } from '../../lib/hu
 import { AGENT_IDS, NEEDS, agentOf, can, chosenComputer, computersOf, firstAble, knowsAgent, workTarget } from '../../lib/agent/computer.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
-import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, workPick, type RunRecord } from './runModel.ts'
+import { agentsShown, chosenModel, modelRows, needsSetup, sentModel, standsInFor, workPick, type RunRecord } from './runModel.ts'
 
 type RunsAsk = Parameters<ReturnType<typeof api>['runs']['resolve']>[0]
 export type Resolve = (ask: RunsAsk) => Promise<SourceAnswer>
@@ -123,14 +123,32 @@ export function thereFor(computer: ThisComputer, listed: Parameters<typeof workT
   return !found.agentIds.includes(usual) && settles(found, usual) ? [...found.agentIds, usual] : found.agentIds
 }
 
-export function useWorkPick(kind: PickKind) {
-  const saved = useStore(s => s.workView?.runWith)
+function useUsual(kind: PickKind) {
   const computer = useStore(s => s.computer) ?? NO_COMPUTER
   const listed = useStore(s => s.computers)
   const hubs = useStore(s => s.hubs)
   const uses = useStore(s => s.hubUses)
   const places = isHubSource(computer.routes?.[kind]?.source, 'guest') ? hubPlaces(hubs, uses, listed) : []
-  const usual = usualFor(kind, computer, places)
+  return usualFor(kind, computer, places)
+}
+
+export function useStandIn(kind: PickKind, agent: AgentId, machine: string | null = null): AgentId | null {
+  const saved = useStore(s => s.workView?.runWith)
+  const route = useStore(s => s.computer?.routes?.[kind])
+  const listed = useStore(s => s.computers)
+  const hubs = useStore(s => s.hubs)
+  const uses = useStore(s => s.hubUses)
+  const usual = useUsual(kind).agent
+  const elsewhere = route?.agent === usual && (isAddress(route.source) || isHubSource(route.source))
+  const throughHub = can(usual, 'hub') && usedBy(hubPlaces(hubs, uses, listed), machine).length > 0
+  return elsewhere || throughHub ? null : standsInFor(saved, usual, agent)
+}
+
+export function useWorkPick(kind: PickKind) {
+  const saved = useStore(s => s.workView?.runWith)
+  const computer = useStore(s => s.computer) ?? NO_COMPUTER
+  const listed = useStore(s => s.computers)
+  const usual = useUsual(kind)
   return workPick(saved, usual.agent, thereFor(computer, listed, saved?.machine, usual.agent), usual.model, listed)
 }
 
@@ -154,7 +172,7 @@ export function useWorkTarget(ask: RunsAsk) {
   const agentsOn = (id: string) => workTarget(computer, listed, { machine: id }).agentIds
   const starts = agent ?? chosen?.agent ?? null
   const away = known && (waiting || refused) && starts && knowsAgent(starts) && !found.ready.includes(starts) && !settles(found, starts) ? starts : null
-  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, uses, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
+  return { ...found, agentsOn, away, waiting: known ? waiting : null, refused: known ? refused : null, uses, known, answered: known ? chosen?.machine ?? null : null, chooses: known && !!(chosen || waiting || refused) }
 }
 
 export function useRunTarget(ask: Omit<RunsAsk, 'kind'>) {

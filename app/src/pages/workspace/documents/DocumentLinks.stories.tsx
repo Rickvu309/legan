@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Block } from '../../../../../shared/index.ts'
 import { getState, reset, update } from '../../../lib/store.ts'
-import { pageParameters } from '../../StoryPage.tsx'
+import { frameReady, inFrame, pageParameters } from '../../StoryPage.tsx'
 import { ChangedText } from './ChangedText.tsx'
 import { Editor } from './Editor.tsx'
 
@@ -105,6 +105,37 @@ export const DangerousLinkByTouch: Story = {
     link.setAttribute('href', 'https://example.com/bang-gia')
     await tap(link, 4)
     await screen.findByRole('button', { name: 'Open link' })
+  },
+}
+
+export const LinkInTable: Story = {
+  name: 'A link inside a table',
+  render: () => <Editor initial={[{ id: 'shops', type: 'table', rows: [['Cửa hàng', 'Tăng trưởng', 'Nguồn'], ['Sao Mai', '18%', 'Xem nguồn'], ['Bến Lức', '12%', '']], cellHtml: [[null, null, null], [null, null, '<a href="https://example.com/sao-mai">Xem nguồn</a>'], [null, null, null]] }]} onChange={fn()} />,
+}
+
+export const LinkInTableByTouchAt390: Story = {
+  ...inFrame('pages-document-links--link-in-table', 390, 'A table with a link at 390px'),
+  name: 'At 390px a finger on a link inside a table offers Open link, and the table stays as it is',
+  play: async ({ canvasElement }) => {
+    const { doc, win } = await frameReady(canvasElement, 'pages-document-links--link-in-table', (found: Document) => !!found.querySelector('.ed-table a[href]'))
+    const user = userEvent.setup({ document: doc })
+    const table = () => [...doc.querySelectorAll('.ed-table tr')].map(row => [...row.querySelectorAll('.ed-cell')].map(cell => [cell.innerHTML, Math.round(cell.getBoundingClientRect().width)]))
+    const before = table()
+    const opened = fn(() => null)
+    win.open = opened
+    const link = doc.querySelector<HTMLAnchorElement>('.ed-table a[href]')!
+    await user.pointer([{ keys: '[TouchA>]', target: link, offset: 4 }, { keys: '[/TouchA]', target: link, offset: 4 }])
+    const button = await within(doc.body).findByRole('button', { name: 'Open link' })
+    const { left, right, top } = button.getBoundingClientRect()
+    await expect(left >= 0 && right <= 390 && top >= 0, 'the button is on the screen').toBe(true)
+    await expect(opened, 'the tap alone opens nothing').not.toHaveBeenCalled()
+    await expect(link.contains(doc.getSelection()!.anchorNode), 'the cursor is in the link').toBe(true)
+    await expect(doc.querySelector('[role=menu]'), 'no menu of the cell').toBeNull()
+    await expect(table()).toEqual(before)
+    await user.click(button)
+    await expect(opened).toHaveBeenCalledWith('https://example.com/sao-mai', '_blank', 'noopener,noreferrer')
+    await waitFor(() => expect(within(doc.body).queryByRole('button', { name: 'Open link' })).toBeNull())
+    await expect(table()).toEqual(before)
   },
 }
 

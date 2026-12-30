@@ -27,7 +27,7 @@ import { createNetworks } from './network.ts'
 import { neverOn, type ChangeHandler, type JoiningHandler, type MachineChange, type MachineRef, type Part, type PartContext, type WorkSwitch } from './parts.ts'
 import { withMinimum } from './minimum.ts'
 import { pollBody, text, type Report } from './poll.ts'
-import { accountsKey } from './sources.ts'
+import { accountsKey, holds as holdsSource } from './sources.ts'
 import { CHECK, createStore, isToken, LOOK, ownComputer, REVOKED_CHANNEL, type Computer, type PairingCode } from './store.ts'
 
 export type { Computer, ComputerAgent, MachineChange, MachineRef }
@@ -98,6 +98,7 @@ export type MachinesHandle = {
   buildGate(read: WorkSwitch): void
   switchedOff: WorkSwitch
   signIns(q: Queryable, owner: AccountId, machineId?: MachineId): Promise<SignInNow[]>
+  holdsSource(signIn: SignInNow, source: string): boolean
   sources(computers: readonly Computer[], signIns: readonly SignInNow[]): SourceFacts
   hubs: HubPlaces
   addresses: Addresses
@@ -403,6 +404,7 @@ export const machines: Module<MachinesHandle> = {
       get: (accountId, machineId, q) => store.get(accountId, machineId, q),
       createPairingCode: (accountId, owner) => store.createPairingCode(accountId, owner),
       signIns: signIns.list,
+      holdsSource,
       sources: sourceFacts,
       hubs: hubPlaces,
       addresses: ownSources,

@@ -14,5 +14,6 @@ export function nameOf({ store, id }: LeftText): string {
   const [first = '', kind = ''] = id.split(':')
   if (first === 'comment') return `Comment on ${kind}`
   if (first === 'factory') return (IN_FACTORY[kind] ?? 'Message to Legan') + FACTORY
+  if (first === 'activity') return (kind === 'comment' ? 'Comment' : 'Update') + (id.includes(':project:') ? ' on a project' : ' on an initiative')
   return FIRST[first] ?? 'Draft'
 }

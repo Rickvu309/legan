@@ -301,6 +301,8 @@ export const InboxChatPutAway: Story = {
     }
     const before = JSON.stringify(getState().agentSessions.find(x => x.id === 'email'))
     const item = await chatMenu(doc)
+    const sign = (label: RegExp) => item(label)!.querySelector('svg')!.innerHTML
+    await expect(sign(/^Mark as done/), 'a sign of its own beside Archive').not.toBe(sign(/^Archive/))
     item(/^Mark as done/)!.click()
     await waitFor(() => expect(chat().archived, 'the notification is put away').toBe(true))
     await opened('n-next')

@@ -9,8 +9,8 @@ import form from './storedForm.json' with { type: 'json' }
 const loads = (file: string) => [...readFileSync(new URL(file, import.meta.url), 'utf8').matchAll(/^(?:import|export) (?!type ).*? from '([^']+)'/gm)].map(([, from]) => from)
 
 test('reading what is stored loads nothing of sync, so the page of text left behind stays small', () => {
-  assert.deepEqual([loads('./stored.ts'), loads('./leftText.ts'), loads('./typedText.ts')], [['./device.ts'], ['./device.ts', './stored.ts', './typedText.ts'], ['./stored.ts']])
-  assert.deepEqual(loads('./device.ts'), [])
+  assert.deepEqual([loads('./stored.ts'), loads('./leftText.ts'), loads('./typedText.ts')], [['./device.ts'], ['../activity/index.ts', './device.ts', './stored.ts', './typedText.ts'], ['./stored.ts']])
+  assert.deepEqual([loads('./device.ts'), loads('../activity/index.ts')], [[], []])
 })
 
 const DOCUMENT: Record<keyof KeptDocument, true> = { requestId: true, baseRev: true, content: true, base: true, conflict: true, at: true, refused: true }

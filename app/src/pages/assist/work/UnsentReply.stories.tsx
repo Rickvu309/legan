@@ -523,7 +523,7 @@ async function answerPassed(canvasElement: HTMLElement, text: string, name: stri
   await userEvent.type(await box(canvasElement), '{Enter}')
   await savedBy(1)
   const kept = within(await bubbleOf(canvasElement, text))
-  await kept.findByText('Not sent. Legan had a problem.')
+  await kept.findByText('Not sent. Legan had a problem. Try again.')
   server.refusal = { status: 409, code: 'run_superseded' }
   newerWork()
   await userEvent.click(kept.getByRole('button', { name: 'Try again' }))
@@ -597,6 +597,8 @@ export const TwoRepliesNotSent = replyStory('Replies that weren’t sent all sta
   await userEvent.click(within(await bubbleOf(canvasElement, ASK)).getByRole('button', { name: 'Discard' }))
   await waitFor(() => expect(unsentWords(canvasElement)).toEqual([]))
   await expect(Object.keys(getState().composerDrafts).filter(key => key.startsWith(`session:${ID}`))).toEqual([])
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK]))
   await expect(server.starts).toHaveLength(4)
 })
 

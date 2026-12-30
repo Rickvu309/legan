@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { AgentRun, WorkAttempt, WorkAttemptContent, WorkReview } from '../../../../../shared/index.ts'
 import { toast } from '../../../design-system/index.ts'
-import { saveDraft } from '../../../lib/drafts.ts'
+import { answerKey } from './answers.ts'
 import { getState, useStore } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { loadProblem, refusalOf } from '../kit/refusal.ts'
@@ -25,17 +25,13 @@ export function useStop(attempt: WorkAttempt | null, runs: readonly AgentRun[]):
   return { stopping: busy || attempt?.state === 'stopping', stop }
 }
 
-export const answerKey = (attempt: string) => `attempt:${attempt}:answer` as const
+export { answerKey, dropAnswer } from './answers.ts'
 
 const unsentIn = (drafts: Partial<Record<string, string>> | undefined, attempt: Pick<WorkAttempt, 'id' | 'state'> | null): string => attempt?.state === 'stopped' ? drafts?.[answerKey(attempt.id)]?.trim() ?? '' : ''
 
 export const unsentAnswer = (attempt: WorkAttempt | null): string => unsentIn(getState().composerDrafts, attempt)
 
 export const useUnsentAnswer = (attempt: WorkAttempt | null): string => useStore(s => unsentIn(s.composerDrafts, attempt))
-
-export function dropAnswer(attempt: string, sent: string): void {
-  if (getState().composerDrafts?.[answerKey(attempt)]?.trim() === sent) saveDraft(answerKey(attempt), '')
-}
 
 export const answerBoxId = (attempt: string): string => `fac-answer-${attempt}`
 

@@ -19,6 +19,7 @@ dependencies:
   - app/src/lib/why
   - app/src/lib/titles
   - app/src/lib/updates
+  - app/src/lib/undo
   - app/src/lib/uploads
   - app/src/lib/waiting
   - app/src/shell

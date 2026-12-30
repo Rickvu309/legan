@@ -18,11 +18,11 @@ import { chosenModel, chooseAccount, moveAccount, moveWork, onListed, pickFor, p
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
-import { placeFor, sendReason } from './sendReason.ts'
+import { placeFor, saidOnPage, sendReason, standInWords, unreadyAgent } from './sendReason.ts'
 import { useFileDrop } from '../fileDrop.ts'
 import { AGENTS, modelName, modelOf, modelShortName, modelsOf } from '../../../lib/agent/computer.ts'
 import { AccountLine } from '../AccountLine.tsx'
-import { useWorkPick, useWorkTarget } from '../workTarget.ts'
+import { useStandIn, useWorkPick, useWorkTarget } from '../workTarget.ts'
 import { OutsidePlace, useOutsideChoice } from '../outsideChoice.tsx'
 import { startPick, type Touched } from '../pick.ts'
 import { computerSaid } from '../computerWords.ts'
@@ -243,9 +243,10 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const busy = !!existing && (sending || isLive(latestRun(existing)))
   const waiting = busy ? waitingOf(latestRun(existing), agentRuns) : null
   const workProject = issue ? issue.project ?? null : project
-  const { synced, list: computers, chosen, target, agentIds, ready, away, agentsOn, waiting: waits, refused, uses } = useWorkTarget({
+  const here = useWorkTarget({
     kind: 'chat', sessionId: existing?.id, issueId: issue?.id, projectId: workProject, sources, files: uploads.ready, pick: selected ? startPick(selected) : existing ? null : pickFor({ pick: own }),
   })
+  const { synced, list: computers, chosen, target, agentIds, away, agentsOn, waiting: waits, refused, uses } = here
   const pickIssue = (id: string | null) => {
     setIssueId(id)
     if ((id ?? null) !== (linked ?? null)) navigate(id ? '/work?issue=' + encodeURIComponent(id) : '/work', { replace: true })
@@ -260,6 +261,7 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const { tools, chips } = useSources(issueId ? [issueId, ...sources] : sources, onSources, { onFiles: remote ? uploads.add : undefined })
   const choice = runModel({ target, agentIds, pick: own })
   const runsWith = choice.agent
+  const usualAgent = useStandIn('chat', runsWith, chosen?.id)
   const models = modelsOf(target, runsWith)
   const runs = chosenModel(target, runsWith, choice.model)
   const sends = sentModel({ target, agentIds }, runsWith, runs)
@@ -284,10 +286,11 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
     backToDraft.current = true
     actions.addComputer()
   }
-  const reason = sendReason({ busy, waiting, issue, remote, code, chosen, computers, files: uploads.files, will: { waiting: waits, refused } })
+  const reason = sendReason({ busy, waiting, issue, remote, code, chosen, computers, files: uploads.files, will: { waiting: waits, refused, unready: existing ? null : unreadyAgent(selected?.agent ?? runsWith, here) } })
   const blocked = !!reason?.blocked
+  const standsIn = (remote || code) && !blocked && here.known && (own || !here.chooses) && !selected && !existing && agentIds.includes(runsWith) ? standInWords(runsWith, usualAgent, here) : null
   const { outside, listed } = useOutsideChoice(reason?.action === 'outside' ? refused?.reason : null)
-  const waitsForAgent = !outside && !ready.includes(runsWith) && ready.length > 0 && !!reason && reason.text === (waits ?? refused)?.text
+  const said = outside ? null : saidOnPage(reason, { busy, files: uploads.files })
   const chooseAgent = () => modelSlot.current?.querySelector('button')?.click()
   const settle = () => {
     if (outside) {
@@ -403,9 +406,10 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
           {outside.account ? <Button kind="primary" size="sm" onClick={settle}>{outside.chooseLabel}</Button> : <a href={hrefTo(COMPUTER_LINK)}>{outside.label}</a>}
           <OutsidePlace place={outside.place} />
         </Inline>}
-        {!writing && waitsForAgent && <Inline wrap padding={2}>
-          <span>{reason.text}</span>
-          <Button size="sm" onClick={chooseAgent}>Choose another agent</Button>
+        {!writing && standsIn && <Inline wrap padding={2}><span role="status">{standsIn}</span></Inline>}
+        {!writing && said && <Inline wrap padding={2}>
+          <span>{said}</span>
+          {reason?.agents && <Button size="sm" onClick={chooseAgent}>Choose another agent</Button>}
         </Inline>}
         {!writing && selected && !outside && <OutsidePlace place={placeFor(listed.find(one => one.source === selected.source), listed)} />}
         {(remote || code) && !writing && <AccountLine uses={uses} className="as-hero-uses" />}

@@ -2,6 +2,7 @@ import type { AgentAccount, Computer } from '../../../../shared/index.ts'
 import { accountView } from '../../lib/accounts/accountStates.ts'
 import { readyWithoutSignIn, type Account } from '../../lib/accounts/accounts.ts'
 import { AGENTS, AGENT_IDS, anyAgent, isWindows, knowsAgent } from '../../lib/agent/computer.ts'
+import { readyOn } from '../../lib/defaultAgent/readyOn.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
 import { howTheyUpdate } from '../../lib/updates/updates.ts'
 
@@ -73,7 +74,7 @@ export function headlineOf(computers: readonly Computer[], every: readonly Agent
   }
   const open = able.filter(computer => !computer.pausedAt)
   const usable = on('ready', open)
-  const programs = AGENT_IDS.filter(id => usable.some(account => account.agent === id && !problemOf(open.find(computer => computer.id === account.machine), id))).map(id => AGENTS[id].label)
+  const programs = AGENT_IDS.filter(id => readyOn(computers, every, id).length).map(id => AGENTS[id].label)
   const works = readyWithoutSignIn(list)
   const own = list.filter(one => works.includes(one))
   const ready = [...new Set([...programs, ...own.map(one => one.own!.name)])]

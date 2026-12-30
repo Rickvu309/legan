@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ActionMenu, Callout, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
+import { ActionMenu, Callout, confirmDialog, DURATION, EASE, Input, Button, Dialog, Field, Icon, IconButton, Inline, Menu, ModelLogo, ResourceLink, Tooltip, openDialog, reduced, toast, useArrived, useEdgeResize, usePopover, useToastClearance } from '../../design-system/index.ts'
 import { getState, patch, remove, uid, update, useStore } from '../../lib/store.ts'
 import { getRoute, match, navigate } from '../../lib/router.ts'
 import { agentDocument, canAssign } from './access.ts'
@@ -9,6 +9,7 @@ import { canAgentRead } from '../../lib/issueFields.ts'
 import { ReplyPill, Thread, copyChatItem, startTask, useConversation } from './chat.tsx'
 import { useFollow } from './kit/follow.tsx'
 import { newRun, patchRun } from './runs.ts'
+import { deleteChat } from './deleteChat.ts'
 import { MODELS } from './data.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft, useDraft } from './drafts.ts'
@@ -26,12 +27,12 @@ import { historyPage, panelHistory } from './panelHistory.ts'
 import { chosenModel, modelRows, pickFor, pickWorkModel, runModel, touched } from './runModel.ts'
 import { AGENTS, NEEDS, anyAgent, can, firstAble, knowsAgent, modelOf } from '../../lib/agent/computer.ts'
 import { AccountLine, usesText } from './AccountLine.tsx'
-import { useWorkPick, useWorkTarget } from './workTarget.ts'
+import { useStandIn, useWorkPick, useWorkTarget } from './workTarget.ts'
 import { beforeBuild } from './beforeBuild.ts'
 import { beforePick } from '../../lib/firstPick/firstPick.ts'
 import { documentRun } from '../workspace/documents/index.ts'
 import { useWaiting } from '../../lib/waiting/waiting.ts'
-import { lower, unreadyAgent } from './work/sendReason.ts'
+import { lower, standInWords, unreadyAgent } from './work/sendReason.ts'
 import { useReplySources } from './replySources.ts'
 import { keepExtras, pickedSources, useKeptExtras } from './keptExtras.ts'
 import { quotedFrom } from './followUpInput.ts'
@@ -39,7 +40,7 @@ import { documentMark } from '../../lib/documentMark.ts'
 import { RecordLinks } from './kit/RecordText.tsx'
 import { actions } from '../../shell/actions.ts'
 import { PanelTalk } from './PanelTalk.tsx'
-import { takesQuote, talkFor, withWords, type Typed } from './talkPlace.ts'
+import { chatPlace, takesQuote, talkFor, withWords, type Typed } from './talkPlace.ts'
 import type { AppState } from '../../lib/store.ts'
 import type { AgentChat, AgentId } from '../../../../shared/index.ts'
 
@@ -82,7 +83,7 @@ export function openAgentPanel(prompt?: string, context?: Context) {
   }
   if (open && !prompt && !context?.quote) return closeAgentPanel()
   const state = getState()
-  const place = actions.factoryAgent?.place(getRoute().path, state)
+  const place = chatPlace(context?.type, getRoute().path, state, actions.factoryAgent)
   if (place) return openInFactory(place, prompt, context)
   return openTalk(prompt, context) || openChat(prompt, context)
 }
@@ -105,7 +106,7 @@ function openChat(prompt?: string, context?: Context, typed?: Typed) {
   }
   const session = match('/work/:id', getRoute().path) ? undefined : (documentRun(state, doc?.id) ?? documentSession(state.agentSessions, doc?.id))?.id ?? (item ? sessionOfIssue(state, item.id)?.id : undefined)
   showChat({
-    session,
+    session, context,
     prompt: available('localRunner') || !unread(context) ? prompt : undefined, send: context?.type === 'compose',
     title: context?.title, issue, project, team: team ?? undefined, document: doc ? doc.id : undefined,
     sources: doc ? [] : context?.sources || [],
@@ -401,6 +402,8 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
   const agentIds = needs ? known.filter(id => can(id, needs)) : known
   const choice = runModel({ target: needs && !can(target.agent, needs) ? { ...target, agent: firstAble(needs) } : target, agentIds, session, record, issue, issueSession, pick: own })
   const ready = agentIds.includes(choice.agent)
+  const usual = useStandIn(kind, choice.agent, found.chosen?.id)
+  const standsIn = found.known && (own || !found.chooses) && !session && !issue?.build && !issueSession && ready ? standInWords(choice.agent, usual, found) : null
   const choose = (value: string, agent = choice.agent) => {
     if (session) return setSessionModel(session.id, value)
     if (issue) return patch('issues', issue.id, { build: { agent, model: value, at: new Date().toISOString() } })
@@ -419,7 +422,7 @@ function useRunChoice(session: Session | null, issueId: string | null | undefine
     options: modelRows(target, choice.agent, choice.agent, chosenModel(target, choice.agent, choice.model)).map(m => ({ value: m.value, label: m.short ?? m.label, iconNode: <ModelLogo model={m.value} agent={choice.agent} /> })),
     onChange: (value: string) => choose(value),
   } : undefined
-  return { ...choice, touched: touched(choice, own), ready, pill, uses, chooseAgent, unready: session ? null : unreadyAgent(choice.agent, found, needs), unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
+  return { ...choice, touched: touched(choice, own), ready, pill, uses, chooseAgent, standsIn, unready: session ? null : unreadyAgent(choice.agent, found, needs), unable: needs && !agentIds.length ? known.filter(knowsAgent).map(id => AGENTS[id].label) : [] }
 }
 
 const agentTrigger = () => [...document.querySelectorAll<HTMLElement>('.as-agent-trigger')].find(el => el.getClientRects().length)
@@ -532,7 +535,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const [dropped, setDropped] = useState(false)
   const [toldHeld, setToldHeld] = useState(false)
   const factory = actions.factoryAgent
-  const placed = useStore(s => JSON.stringify(factory?.place(st.path, s) ?? null))
+  const placed = useStore(s => JSON.stringify(chatPlace(st.context?.type, st.path, s, factory)))
   const place = useMemo(() => JSON.parse(placed) as Place | null, [placed])
   const pageProject = useStore(s => !st.issue && !st.document && st.project ? s.projects.find(p => p.id === st.project) : null) || null
   const item = dropped ? null
@@ -597,7 +600,12 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
   const inWork = place ? { label: 'Open in Agents', icon: 'chat', path: place.chats } : { label: 'Open in Work', icon: 'railWork', path: '/work' }
   const workPath = shown ? inWork.path + '/' + shown.id : inWork.path
   const rename = () => openDialog(close => <RenameChat title={title} onSave={(title: string) => chat ? patchRun(chat.id, { title }) : update(s => ({ agentPanel: s.agentPanel && { ...s.agentPanel, title } }))} close={close} />)
-  const del = () => { remove('runs', chat!.id); if (onOpen) onOpen(null); else closeAgentPanel(); toast('Chat deleted') }
+  const del = () => chat && deleteChat(confirmDialog, () => {
+    remove('runs', chat.id)
+    if (onOpen) onOpen(null)
+    else closeAgentPanel()
+    toast('Chat deleted')
+  })
   const openInWork = (e: ReactMouseEvent<HTMLElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
@@ -737,6 +745,7 @@ function PanelBody({ st, onOpen }: { st: PanelState; onOpen?: (id: string | null
           <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>Open Router</Button>
         </Callout>
       )}
+      {(remote || place) && !holder && runChoice.standsIn && !runChoice.unready && <Inline wrap padding={2}><span role="status">{runChoice.standsIn}</span></Inline>}
       {runChoice.unready && !runChoice.unable.length && (
         <Inline wrap padding={2}>
           <span role="status">{runChoice.unready.text}</span>

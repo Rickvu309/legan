@@ -46,6 +46,21 @@ export const ProjectUpdateEmptyDraft: Story = {
   },
 }
 
+export const ProjectCommentKept: Story = {
+  ...page('/project/q1-launch?tab=activity', { setup: () => {
+    drafted('On track')()
+    update(s => ({ composerDrafts: { ...s.composerDrafts, 'activity:comment:project:q1-launch': 'Can the launch wait until Monday?' } }))
+  } }),
+  name: 'Project activity, an unfinished comment is kept beside an unfinished update',
+  play: async ({ canvasElement }) => {
+    const composer = within(await within(canvasElement).findByRole('region', { name: 'New update' }))
+    await userEvent.click(composer.getByRole('radio', { name: 'Comment (draft)' }))
+    const comment = within(await within(canvasElement).findByRole('region', { name: 'New comment' }))
+    await expect(comment.getByRole('textbox', { name: 'Comment' })).toHaveValue('Can the launch wait until Monday?')
+    await expect(comment.getByRole('radio', { name: 'Update (draft)' })).toBeVisible()
+  },
+}
+
 export const ProjectUpdateComposing: Story = {
   ...page('/project/q1-launch?tab=activity', { setup: drafted('On track') }),
   name: 'Project update, Enter ends a composed word and only then starts a line',

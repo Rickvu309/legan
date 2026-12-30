@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import { getState, update, useStore } from '../../lib/store.ts'
 import type { DraftKey } from './drafts.ts'
 import { saveDraft } from '../../lib/drafts.ts'
+import { pendingUndos } from '../../lib/undo/index.ts'
 import type { Touched } from './pick.ts'
 import { withQuote } from './kit/quote.ts'
 import { offline } from './online.ts'
@@ -47,7 +48,7 @@ export const replyDraftKey = (id: string): DraftKey => `session:${id}`
 const unsentKey = (id: string): DraftKey => `session:${id}:unsent`
 const olderKey = (id: string, requestId: string): DraftKey => `session:${id}:kept-${requestId}:unsent`
 
-export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.', text: 'Only text can be sent here. Remove what you added, then send it again.' }
+export const REPLY_REASON = { offline: 'You’re offline.', problem: 'Legan had a problem. Try again.', newer: 'Newer work has started.', stopped: 'You stopped it.', unsure: 'Legan may already have this. If so, it’s stopped as soon as it shows up.', text: 'Only text can be sent here. Remove what you added, then send it again.' }
 
 const REFUSED = { stopped: 'This work was stopped, so Legan didn’t start it again.', past: 'Legan is no longer waiting for this answer.' }
 
@@ -73,6 +74,8 @@ export const needsEdit = (session: Runs, reply: Reply | null): boolean => reply?
 const FINAL: ReadonlySet<unknown> = new Set(['refused', 'newer'])
 
 export const isFinal = ({ reason }: Pick<Reply, 'reason'>): boolean => FINAL.has(reason)
+
+const discarded = pendingUndos<string>()
 
 const calls = new Map<string, ReplyCall>()
 
@@ -141,6 +144,7 @@ function dropSlot(id: string, requestId: string): void {
 }
 
 export function forgetReply(id: string, requestId: string): void {
+  discarded.cancel(key => key === requestId)
   dropSlot(id, requestId)
   dropOlder(id, requestId)
 }
@@ -186,9 +190,15 @@ function dropQuote(id: string, quote: Quote | null | undefined): void {
   if (sameQuote(quote, extrasOf(replyDraftKey(id)).quote)) keepExtras(replyDraftKey(id), { quote: null })
 }
 
-const TEXT_ONLY: ReadonlySet<string> = new Set(['build_takes_no_files', 'build_takes_no_sources', 'chat_takes_no_files'])
+const TEXT_ONLY: ReadonlySet<string> = new Set(['build_takes_no_files', 'build_takes_no_sources', 'build_takes_no_quotes', 'chat_takes_no_files'])
 
-const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy'])
+const OTHER_CHOICE = [
+  'agent_unknown', 'agent_not_open', 'agent_not_chosen', 'agent_not_for_conversation', 'needs_claude', 'factory_needs_claude',
+  'source_unknown', 'not_your_source', 'hub_not_for_agent', 'machine_unknown', 'machine_revoked', 'machine_paused', 'computer_too_old',
+  'tool_unknown', 'template_gone', 'template_missing', 'chat_takes_no_tool', 'work_order_run',
+]
+
+const SAYS_WHY: ReadonlySet<string> = new Set([...TEXT_ONLY, ...OTHER_CHOICE, 'page_outdated', 'document_unsaved', 'file_not_found', 'factory_off', 'issue_private', 'document_over_limit', 'document_open_timeout', 'session_busy'])
 
 function attempt(id: string, { requestId, text, quote = null, with: carried }: Asked, instead?: string): Promise<boolean> {
   const call = calls.get(requestId)
@@ -269,9 +279,18 @@ function dropReply(id: string, requestId: string): void {
   forgetReply(id, requestId)
 }
 
-export function discardReply(id: string, requestId: string): void {
-  dropQuote(id, unsentReply(id, requestId)?.quote)
+export function discardReply(id: string, requestId: string): (() => void) | undefined {
+  const reply = unsentReply(id, requestId)
+  if (!reply) return
+  const call = calls.get(requestId)
+  dropQuote(id, reply.quote)
   dropReply(id, requestId)
+  return discarded.keep(requestId, () => {
+    const session = getState().agentSessions?.find(item => item.id === id)
+    if ((session && arrived(session, reply)) || slotOf(id)?.requestId === requestId || unsentReply(id, requestId)) return
+    if (call) calls.set(requestId, call)
+    keepOlder(id, reply)
+  })
 }
 
 export const sentAgainWith = ({ requestId, reason, with: carried }: Reply) => ({ ...(isFinal({ reason }) ? { documentId: carried?.documentId, sources: carried?.sources, ...picked(carried?.sources, carried?.addedByHand), files: carried?.files, past: carried?.answers, instead: requestId } : { requestId, ...carried }), quoted: carried?.quoted ?? [] })

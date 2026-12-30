@@ -16,6 +16,7 @@ import { dv } from './kit/dates.ts'
 import { slug, sortBy } from './kit/lists.ts'
 import { keptView } from './kit/listView.ts'
 import { personNamesById } from './personNames.ts'
+import { requestProject } from './projectRequest.ts'
 import { PickButton } from './kit/pick.tsx'
 import { deleteProject, projectRowMenu, setProject, teamIcon, toggleFavorite } from './projectActions.tsx'
 import { LIST_GIVES_WAY, TABLE_GIVES_WAY, fitColumns } from './projectColumns.ts'
@@ -93,10 +94,17 @@ function NewProject({ close, teamId, initiative, onCreated }: NewProjectProps) {
     if (!written) return close()
     void confirmDialog({ title: 'Discard this new project?', body: 'Everything you wrote and added here is removed. This can’t be undone.', confirm: 'Discard project', tone: 'danger' }).then(sure => { if (sure) close() })
   }
-  const draftWithLegan = () => {
-    close()
-    actions.askLegan?.(f.name.trim() ? `Draft a project brief for ${f.name.trim()}` : 'Help me plan a new project', { type: 'team', id: f.team })
-  }
+  const draftWithLegan = () => requestProject({
+    name: f.name, team: f.team, sources: f.resources, milestones: ms ? [...f.milestones, ms] : f.milestones,
+    details: {
+      Summary: f.summary, Description: f.description, Team: team?.name, Initiative: ini?.name,
+      Status: PROJECT_STATUS.find(s => s.id === f.status)?.label, Priority: PRIORITY_LABEL[f.priority],
+      Lead: lead?.name, Members: members.map(id => people.find(p => p.id === id)?.name).join(', '),
+      Start: f.start, Target: f.target, Labels: flabels.map(l => l.name).join(', '),
+      Color: PROJECT_COLORS.find(c => c.id === f.color)?.label,
+      Sources: f.resources.map(id => documents.find(d => d.id === id)?.title).join(', '),
+    },
+  }, actions.askLegan, confirmDialog, close)
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id])
   return (
     <Dialog onClose={leave} width={920} top={54} label="New project" className="ws-dlg ws-newproj">

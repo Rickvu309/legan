@@ -11,7 +11,7 @@ import { Markdown } from '../assist/kit/Markdown.tsx'
 import { AttachedFiles, PromptBubble, Shimmer } from '../assist/kit/bubbles.tsx'
 import { LatestPill, useFollow } from '../assist/kit/follow.tsx'
 import type { Conversation as Loaded, ConversationStore, Source } from './conversation.ts'
-import { Left } from './Left.tsx'
+import { Left, deleteMessage } from './Left.tsx'
 import { createOutbox, type Outbox, type Unsent } from './outbox.ts'
 import { removeDay, removeMessage } from './removing.tsx'
 import { WorkHead } from './Work.tsx'
@@ -143,7 +143,7 @@ function Waiting({ message, outbox, edit }: { message: Unsent; outbox: Outbox; e
         <Inline wrap gap={2} className="bot-unsent">
           <Text size="sm" tone="error" role="alert">{why ? `Not sent. ${why}` : 'Not sent'}</Text>
           {why ? <Button size="sm" aria-label="Edit this message" onClick={edit}>Edit</Button> : <Button size="sm" aria-label="Send this message" onClick={() => outbox.again(message)}>Send</Button>}
-          <Button size="sm" aria-label="Delete this message" onClick={() => outbox.remove(id)}>Delete</Button>
+          <Button size="sm" aria-label="Delete this message" onClick={() => deleteMessage(outbox, id)}>Delete</Button>
         </Inline>
       ) : <div className="bot-meta"><Text size="xs" tone="muted" tabular role={state === 'late' ? 'status' : undefined}>{state === 'late' ? 'Not sent yet. Trying again…' : timeOf(at)}</Text></div>}
     </article>
@@ -304,7 +304,7 @@ export function Conversation({ loaded: { entries, more, older, after, newer, fou
             {newer === 'loading' && <Spinner label="Loading later messages" />}
             {newer === 'failed' && <><Text tone="muted">Couldn’t load later messages.</Text><Button size="sm" onClick={() => void store.loadNewer()}>Try again</Button></>}
           </div>}
-          {!on && isLive && <Left uploads={uploads} here={here} />}
+          {!on && isLive && <Left outbox={outbox} uploads={uploads} here={here} />}
           {answering && <Answering key={answering.run ?? answering.turn} run={answering.run} source={source} />}
         </div>
       </section>

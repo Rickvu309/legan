@@ -220,7 +220,10 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     if (retryReply(stored.id, requestId)) return
     followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
   }, [stored.id, replyBox])
-  const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
+  const discard = useCallback((requestId: string) => {
+    const undo = discardReply(stored.id, requestId)
+    if (undo) toast('Message discarded', { action: 'Undo', onAction: undo })
+  }, [stored.id])
   const refusal = useStore(s => s.refusedRuns?.[session.id])
   const refused = refusal && refusal.run === last?.id ? refusal.text : null
   const computers = useStore(computerList)
