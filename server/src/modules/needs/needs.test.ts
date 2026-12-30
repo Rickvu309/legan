@@ -326,17 +326,27 @@ test('closed issues are read only for their chats, and the needs match a full is
   await p.write('issues', 'CLO-bare', { title: 'Without a status', dueDate: past })
   await p.write('issues', 'CLO-null', { title: 'With an empty status', status: null, dueDate: past })
   await p.write('issues', 'CLO-again', { title: 'Opened again', status: 'done', dueDate: past })
+  await p.write('issues', 'CLO-undated', { title: 'No date', status: 'todo' })
+  await p.write('issues', 'CLO-deleted', { title: 'Deleted', status: 'todo', dueDate: past })
+  await p.ends('ses-deleted', ASKS, { issueId: 'CLO-deleted' })
+  await p.write('issues', 'CLO-deleted', {}, 'delete')
+  const other = await person()
+  await other.write('issues', 'CLO-done', { title: 'Their issue', status: 'todo', dueDate: past })
+  const theirs = await other.start('ses-theirs', { issueId: 'CLO-done' })
+  await other.claim()
+  await other.write('issues', 'CLO-done', { status: 'done' }, 'patch')
   await p.ends('ses-closed-chat', ASKS, { issueId: 'CLO-chat' })
   const working = await p.start('ses-closed-work', { issueId: 'CLO-work' })
   await p.claim()
   for (const id of ['CLO-chat', 'CLO-work']) await p.write('issues', id, { status: 'done' }, 'patch')
-  const known = () => readKnown(h.records, h.runs, platform.clock, p.accountId, null)
+  const known = (accountId = p.accountId, records = h.records) => readKnown(records, h.runs, platform.clock, accountId, null)
   const everyIssue: WorkspaceHandle = { ...h.records, issueCandidates: (id, { fields }) => h.records.list(id, 'issues', { fields }) }
-  const matches = async () => {
-    const rows = officeNeeds(await known())
-    assert.deepEqual(rows, officeNeeds(await readKnown(everyIssue, h.runs, platform.clock, p.accountId, null)))
+  const matches = async (accountId = p.accountId) => {
+    const rows = officeNeeds(await known(accountId))
+    assert.deepEqual(rows, officeNeeds(await known(accountId, everyIssue)))
     return rows.map(row => row.id).toSorted()
   }
+  assert.deepEqual(await matches(other.accountId), [`working:${theirs.id}`])
   const open = [`due:CLO-bare:${past}`, `due:CLO-null:${past}`, `working:${working.id}`]
   assert.deepEqual(await matches(), open)
   assert.deepEqual((await known()).issues.map(issue => issue.id).toSorted(), ['CLO-bare', 'CLO-chat', 'CLO-null', 'CLO-work'])
