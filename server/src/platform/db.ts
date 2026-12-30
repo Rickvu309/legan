@@ -14,7 +14,7 @@ export type Tx = Queryable & { afterCommit(fn: () => void): void }
 export type Limits = { work?: string; queryMs?: number; lockMs?: number; endsAt?: number }
 
 const AGAIN_MS = 30_000
-const around = new AsyncLocalStorage<((tx: Tx) => Promise<void>) | undefined>()
+const around = new AsyncLocalStorage<{ beforeCommit?: (tx: Tx) => Promise<void>; endsAt?: number }>()
 const LOCKS_AGAIN_MS = 200
 
 export async function retryLocks<T>(attempts: number, work: () => Promise<T>, exhausted: () => Error): Promise<T> {
@@ -44,6 +44,7 @@ export class DatabaseTimeout extends Error {
 export type Db = Queryable & {
   tx<T>(fn: (tx: Tx) => Promise<T>, limits?: Limits): Promise<T>
   during<T>(beforeCommit: (tx: Tx) => Promise<void>, work: () => Promise<T>): Promise<T>
+  endingAt<T>(endsAt: number, work: () => Promise<T>): Promise<T>
   listen(channel: string, onNotify: (payload: string | null) => void): Promise<() => Promise<void>>
   ping(): Promise<boolean>
   close(): Promise<void>
@@ -238,13 +239,14 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       client.release(failed)
     }
   }
-  return {
-    query: ordinaryQuery,
+  const handle: Db = {
+    query: (sql, params) => (around.getStore()?.endsAt === undefined ? ordinaryQuery(sql, params) : handle.tx(tx => tx.query(sql, params))),
     listen,
-    during: (beforeCommit, work) => around.run(beforeCommit, work),
+    during: (beforeCommit, work) => around.run({ ...around.getStore(), beforeCommit }, work),
+    endingAt: (endsAt, work) => around.run({ ...around.getStore(), endsAt }, work),
     async tx(fn, limits = {}) {
-      const { endsAt = Infinity } = limits
-      const beforeCommit = around.getStore()
+      const { beforeCommit, endsAt: workEndsAt = Infinity } = around.getStore() ?? {}
+      const endsAt = Math.min(limits.endsAt ?? Infinity, workEndsAt)
       const leftMs = () => Math.max(1, Math.ceil(Math.min(limits.queryMs ?? queryMs, endsAt - performance.now())))
       const client = await acquire(limits)
       const hooks: Array<() => void> = []
@@ -281,7 +283,7 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
         if (command !== 'COMMIT') throw new Error(`Nothing was saved, because a query in the transaction failed: ${failed instanceof Error ? failed.message : String(failed)}`, { cause: failed })
         for (const hook of hooks) {
           try {
-            around.run(undefined, hook)
+            around.exit(hook)
           } catch (error) {
             log.error('db.after_commit_failed', { error })
           }
@@ -322,4 +324,5 @@ export function createDb(url: Secret<string>, log: Log, options: { max?: number;
       slow.close()
     },
   }
+  return handle
 }
