@@ -235,6 +235,10 @@
   "GET /api/channels/telegram/bot/points": ["signed-in", "whether the bot points to Legan", "chat"],
   "POST /api/channels/email/inbound": ["service", "whether the mail was taken"],
   "POST /api/channels/telegram/hook/:hookId": ["service", "ok"],
+  "GET /.well-known/oauth-protected-resource": ["everybody", "where an outside agent signs in, and the levels it may ask for"],
+  "GET /.well-known/oauth-protected-resource/mcp": ["everybody", "where an outside agent signs in, and the levels it may ask for"],
+  "GET /.well-known/oauth-authorization-server": ["everybody", "the addresses of the sign-in of outside agents and what it supports"],
+  "POST /oauth/register": ["everybody", "the id of the app that registered itself"],
   "POST /oauth/token": ["everybody", "tokens for a code or a refresh token"],
   "POST /oauth/revoke": ["everybody", "nothing ({}), also for an unknown token"]
 }
