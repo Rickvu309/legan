@@ -48,14 +48,14 @@ export const factory: Module<FactoryHandle> = {
     const records = use(workspace)
     const store = createStore(platform, records)
     const revisions = createRevisions(platform, store)
-    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), derived: editedText, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'createdBy', 'textBy'] })
-    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), derived: editedText, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read', 'createdBy', 'textBy'] })
+    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
+    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
     records.policy('workOrders', {
       owner: 'factory', reads: 'sources',
       serverCreated: true,
       openWhile: factoryOn,
       derived: data => ({ ...stageOfText(data), ...lineOfText(data) }),
-      serverOwnedFields: [...FROZEN, 'createdBy', 'ready', 'readyBy', 'canceledAt', 'canceledBy', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
+      serverOwnedFields: [...FROZEN, 'ready', 'canceledAt', 'pins', 'stage', 'attempts', 'latestAttempt', 'acceptedAttempt', 'latestDelivery', 'parent', 'blockedBy', 'from', 'tests', 'line', 'fits'],
     })
     for (const collection of KEYED) records.policy(collection, { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN] })
     for (const collection of EDITED) records.policy(collection, { owner: 'factory', reads: 'sources', openWhile: factoryOn })
