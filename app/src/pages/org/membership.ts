@@ -1,4 +1,4 @@
-import type { Team, Project } from '../../../../shared/index.ts'
+import type { Person, Team, Project } from '../../../../shared/index.ts'
 import { privateTeam } from '../../lib/teamState.ts'
 
 type Role = 'Owner' | 'Admin' | 'Member' | undefined
@@ -23,4 +23,15 @@ export function membershipError(error: unknown) {
   if (status === 404) return 'Membership unavailable.'
   if (status === 503) return 'Nothing changed. Try again.'
   return 'Couldn’t confirm. Try again.'
+}
+
+export function memberContact(p: Pick<Person, 'name' | 'username' | 'email'> & { title?: string }) {
+  const email = p.email ?? ''
+  return {
+    detail: p.username ?? email.split('@')[0] ?? '',
+    matches: (t: string) => !t || p.name.toLowerCase().includes(t) || email.toLowerCase().includes(t) || (p.username || '').includes(t),
+    email,
+    profile: [p.title, email].filter(Boolean).join(', '),
+    canCopy: !!email,
+  }
 }

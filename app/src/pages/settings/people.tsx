@@ -8,7 +8,7 @@ import { teamVisibility, privateTeam } from '../../lib/teamState.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
-import { useMemberTable } from '../org/Members.tsx'
+import { memberContact, useMemberTable } from '../org/Members.tsx'
 import { actions } from '../../shell/actions.ts'
 import { teamNumbers } from './teamNumbers.ts'
 import { inTriage } from '../../lib/triage.ts'
@@ -81,7 +81,6 @@ export function Members() {
 
 export function MemberAccess({ id }: { id: string }) {
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
-  const hideEmail = useStore(s => s.workspace.role === 'Member' && s.session.me !== id)
   const localRoles = useStore(s => available('roles', s) && s.workspaceInvites === undefined)
   const person = useStore(s => s.people.find(p => p.id === id))
   const teams = useStore(s => s.teams)
@@ -107,7 +106,7 @@ export function MemberAccess({ id }: { id: string }) {
     <Page title="Member access" crumbs={crumbs}>
       <div className="s-user">
         <Avatar person={person} size={32} />
-        <div><div className="n">{person.name}</div><div className="e">{!hideEmail && person.email}</div></div>
+        <div><div className="n">{person.name}</div><div className="e">{memberContact(person).email}</div></div>
       </div>
       <SettingsSection>
         <SettingsCard>

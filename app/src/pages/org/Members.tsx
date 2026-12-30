@@ -1,5 +1,6 @@
 import { memberItems, roleItems } from './MemberActions.tsx'
-import { memberAction } from './membership.ts'
+import { memberAction, memberContact } from './membership.ts'
+export { memberContact }
 import { InvitePeople, PendingInvitations } from './Invitations.tsx'
 import { canSeeInvitations } from './invitationAnswers.ts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -98,18 +99,17 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const { live, teamsOf } = useMemo(() => teamMemberships(teams), [teams])
   const joinedOf = useCallback((p: PersonRecord) => p.joined ?? meta?.[p.id]?.joined ?? (available('demoCalendar') ? 'Jan 2027' : ''), [meta])
 
-  const visiblePeople = useMemo(() => server && viewer === 'Member' ? people.map(p => p.id === me.id ? p : { ...p, email: '' }) : people, [server, viewer, people, me.id])
   const roleOf = useCallback((p: PersonRecord) => shared && p.id === 'mv' ? 'Owner' : p.role, [shared])
   const rows = useMemo(() => {
     if (role === 'Agent' || role === 'Pending') return []
     const val = (p: PersonRecord) => {
-      const fields: Record<string, string | number> = { name: p.name, email: p.email, teams: teamsOf(p), role: roleOf(p), joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 }
+      const fields: Record<string, string | number> = { name: p.name, email: p.email ?? '', teams: teamsOf(p), role: roleOf(p), joined: joinedOf(p), seen: SEEN[p.lastSeen] ?? 5 }
       return fields[sort.key]
     }
-    return visiblePeople
-      .filter(p => (role === 'all' || roleOf(p) === role) && (!t || p.name.toLowerCase().includes(t) || p.email.toLowerCase().includes(t) || (p.username || '').includes(t)))
+    return people
+      .filter(p => (role === 'all' || roleOf(p) === role) && memberContact(p).matches(t))
       .sort((a, b) => { const x = val(a), y = val(b); return (typeof x === 'number' ? x - Number(y) : String(x).localeCompare(String(y))) * (sort.dir === 'asc' ? 1 : -1) })
-  }, [visiblePeople, teamsOf, t, sort, role, joinedOf, roleOf])
+  }, [people, teamsOf, t, sort, role, joinedOf, roleOf])
   const pending = useMemo((): (InviteRecord & { joined?: string })[] => server || !showPending ? [] : invites.filter(i => (role === 'all' || role === 'Pending' || i.role === role) && (!t || i.email.toLowerCase().includes(t))), [invites, t, role, showPending, server])
   const agentMatches = (role === 'all' || role === 'Agent') && agent && (!t || agent.name.toLowerCase().includes(t) || agent.handle.toLowerCase().includes(t))
   const agentTeamCount = available('agentAccess') ? agentTeams.filter(id => live.some(x => x.id === id)).length : live.length
@@ -117,7 +117,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
   const exportCsv = () => {
     const seen = available('presence')
     downloadCsv('members.csv', ['Name', 'Email', 'Role', 'Teams', 'Joined', ...seen ? ['Last seen'] : []], [
-      ...rows.map(p => [p.name, p.email, roleOf(p), teamsOf(p), joinedOf(p), ...seen ? [p.online ? 'Online' : p.lastSeen] : []]),
+      ...rows.map(p => [p.name, memberContact(p).email, roleOf(p), teamsOf(p), joinedOf(p), ...seen ? [p.online ? 'Online' : p.lastSeen] : []]),
       ...(agentMatches ? [[agent.name, agent.handle, 'Agent', agentTeamCount, agent.joined || 'Oct 2026', ...seen ? ['Today'] : []]] : []),
       ...pending.map(i => [i.email, i.email, i.role, '', '', ...seen ? ['Pending'] : []]),
     ])
@@ -138,7 +138,7 @@ export function useMemberTable({ linkOf = personPath, rowActions, Table = DataTa
 
   const section = (id: string, label: string, items: MemberRow[]) => ({ id, label, rows: items, open: !closed[id], onToggle: () => setClosed(c => ({ ...c, [id]: !c[id] })) })
   const sections = [
-    section('active', 'Active', rows.map(p => ({ ...p, detail: p.username ?? p.email.split('@')[0], teamCount: teamsOf(p), joined: joinedOf(p), person: p }))),
+    section('active', 'Active', rows.map(p => ({ ...p, email: p.email ?? '', detail: memberContact(p).detail, teamCount: teamsOf(p), joined: joinedOf(p), person: p }))),
     section('agents', 'Agents', agentMatches ? [{
       id: agent.id || 'legan', name: agent.name, agent: true, detail: agent.handle, role: 'Agent', email: '', teamCount: agentTeamCount, joined: agent.joined || 'Oct 2026', lastSeen: 'Today',
     }] : []),
@@ -228,9 +228,7 @@ export function Person({ params }: { params: { id: string } }) {
   const labels = useStore(s => s.labels)
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
   const shared = useStore(s => s.workspaceInvites !== undefined && available('roles', s))
-  const person = useStore(s => s.people.find(x => x.id === params.id))
-  const hideEmail = useStore(s => s.workspace.role === 'Member' && s.session.me !== params.id)
-  const p = person && hideEmail ? { ...person, email: '' } : person
+  const p = useStore(s => s.people.find(x => x.id === params.id))
   const people = useStore(s => s.people)
   const teams = useStore(s => s.teams)
   const issues = useStore(s => s.issues)
@@ -260,7 +258,8 @@ export function Person({ params }: { params: { id: string } }) {
   const groups = ['in-progress', 'in-review', 'todo', 'backlog', 'done', 'canceled'].map(s => ({ id: s, items: list.filter(i => i.status === s && !i.parent) })).filter(g => g.items.length)
   const feed = Object.entries(activity).flatMap(([issueId, a]) => a.filter(x => x.who === p.id).map(x => ({ ...x, issueId })))
   const reviews = automations.filter(a => a.reviewer === p.id)
-  const copy = () => copyWithToast(p.email, 'Email copied')
+  const contact = memberContact(p)
+  const copy = () => copyWithToast(contact.email, 'Email copied')
 
   return (
     <Panel
@@ -270,7 +269,7 @@ export function Person({ params }: { params: { id: string } }) {
         <IconButton ref={menu.ref} icon="more" label="More" pressed={menu.open} onClick={menu.toggle} />
         {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} align="end" items={[
           { id: 'assign', label: 'Assign an issue', icon: 'user', onSelect: () => actions.newIssue?.({ assignee: p.id }) },
-          ...(p.email ? [{ id: 'mail', label: 'Copy email', icon: 'mail', onSelect: copy }] : []),
+          ...(contact.canCopy ? [{ id: 'mail', label: 'Copy email', icon: 'mail', onSelect: copy }] : []),
           ...(shared ? memberItems(p) : []),
           ...(available('localRunner') ? [{ id: 'ask', label: 'Ask Legan about ' + firstName(p), icon: 'agent', onSelect: () => actions.askLegan?.(`What is ${p.name} working on?`) }] : []),
         ]} />}
@@ -279,14 +278,14 @@ export function Person({ params }: { params: { id: string } }) {
         <div className="operson-main">
           <Avatar person={p} size={32} />
           <h1 style={{ fontSize: 24, fontWeight: 600, lineHeight: '29px', marginTop: 18, letterSpacing: '-.01em' }}>{p.name}</h1>
-          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{[p.title, p.email].filter(Boolean).join(', ')}</div>
+          <div style={{ fontSize: 14, fontWeight: 400, lineHeight: '17px', color: 'var(--muted)', marginTop: 7 }}>{contact.profile}</div>
           {available('presence') && <div style={{ fontSize: 13, fontWeight: 500, color: 'var(--muted)', marginTop: 15, display: 'flex', alignItems: 'center', minHeight: 16 }}>
             <Icon name="orgDot" style={{ color: p.online ? 'var(--body)' : 'var(--status)', marginRight: 8 }} />{p.online ? 'Online' : `Last seen ${p.lastSeen.toLowerCase()}`}
             , {p.localTime} in Ho Chi Minh City
           </div>}
           <div className="operson-actions">
             <Button style={{ width: 114 }} onClick={() => actions.newIssue?.({ assignee: p.id })}>Assign an issue</Button>
-            {p.email && <Button kind="ghost" onClick={copy}>Copy email</Button>}
+            {contact.canCopy && <Button kind="ghost" onClick={copy}>Copy email</Button>}
           </div>
           <div style={{ marginTop: 36 }}>
             <Tabs tabs={[{ id: 'assigned', label: 'Assigned' }, { id: 'created', label: 'Created' }, { id: 'activity', label: 'Activity' }]} value={tab} onChange={setTab} />
@@ -383,7 +382,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
     for (const e of parts) {
       const email = e.toLowerCase()
       if (!emailRe.test(email)) { setError(`“${e}” is not a valid email`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
-      if (people.some(p => p.email.toLowerCase() === email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
+      if (people.some(p => p.email?.toLowerCase() === email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (invites.some(i => i.email === email)) { setError(`${email} already has an invitation`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (!next.includes(email)) next.push(email)
     }

@@ -47,6 +47,7 @@ export const MixedAnswers: Story = {
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
     const field = await screen.findByLabelText('Email addresses')
+    await expect(screen.getByText(/Members can also see what you made before/)).toHaveTextContent('every project and issue')
     await userEvent.click(field)
     await userEvent.paste('new@example.test, team@example.test, wait@example.test')
     await userEvent.click(await screen.findByRole('button', { name: 'Send 3 invitations' }))
@@ -55,8 +56,51 @@ export const MixedAnswers: Story = {
   },
 }
 
+const colleague = {
+  id: 'colleague', role: 'Member' as const, name: 'Mai', first: 'Mai', initials: 'M', title: '', color: 'var(--external-avatar)',
+  teams: [], online: false, lastSeen: '', localTime: '',
+}
+
+function withColleague() {
+  setup()
+  update(s => ({ people: [...s.people, colleague], workspace: { ...s.workspace, isShared: true } }))
+}
+
+export const Colleague: Story = {
+  ...page('/members', { beforeEach: standIn, setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    const row = (await screen.findByRole('button', { name: 'More for Mai' })).closest('tr')!
+    await expect(row).not.toHaveTextContent('undefined')
+    await expect(row).not.toHaveTextContent('@')
+    const search = screen.getByLabelText('Search by name or email')
+    await userEvent.type(search, 'Mai')
+    await expect(screen.getByRole('button', { name: 'More for Mai' })).toBeVisible()
+    await userEvent.clear(search)
+  },
+}
+
+export const ColleagueProfile: Story = {
+  ...page('/person/colleague', { beforeEach: standIn, setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    await expect(await screen.findByRole('heading', { name: 'Mai' })).toBeVisible()
+    await expect(screen.queryByRole('button', { name: 'Copy email' })).toBeNull()
+  },
+}
+
+export const ColleagueAccess: Story = {
+  ...page('/settings/members/colleague', { beforeEach: standIn, setup: withColleague }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement)
+    const person = (await screen.findByText('Mai')).closest('.s-user')!
+    await expect(person).not.toHaveTextContent('undefined')
+    await expect(person).not.toHaveTextContent('@')
+  },
+}
+
 function departure(leave: boolean): Story {
-  const id = 'colleague'
+  const id = colleague.id
   return {
     ...page('/members', { beforeEach: standIn, setup: () => {
       setup()
@@ -64,7 +108,7 @@ function departure(leave: boolean): Story {
         workspaceInvites: false,
         session: { ...s.session, me: leave ? id : s.session.me },
         workspace: { ...s.workspace, role: leave ? 'Member' : 'Owner', isShared: true },
-        people: [...s.people, { ...s.people[0]!, id, role: 'Member', name: 'Mai', first: 'Mai', initials: 'M', email: 'mai@example.test', username: 'mai' }],
+        people: [...s.people, colleague],
         teams: [{ ...s.teams[0]!, name: 'Studio', lead: id, access: 'invite', members: [id] }],
         projects: [{ ...s.projects[0]!, name: 'Autumn launch', lead: id }],
       }))

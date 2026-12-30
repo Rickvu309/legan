@@ -121,7 +121,7 @@ export function runAutomation<A extends RunnableAutomation>(state: RunState<A>, 
   }
   const review: Review = {
     id, issue: null, kind: 'digest', title: automation.name, creator: 'legan', owner: reviewer.id, status: 'ready', age: 0,
-    email: { from: reviewer.name, fromAddress: reviewer.email, subject: result.subject, to: result.audience },
+    email: { from: reviewer.name, fromAddress: reviewer.email ?? '', subject: result.subject, to: result.audience },
     digest: { date, cards: result.cards }, rev: 1, reviewers,
     revisions: [{ n: 1, by: 'legan', at: time, body: result.body.join('\n\n') }],
     proposal: null, local: null, feedback: null, log: [], sentAt: null,
