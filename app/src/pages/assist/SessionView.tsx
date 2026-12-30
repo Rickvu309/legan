@@ -347,7 +347,7 @@ function Waiting({ waiting, stated, elsewhere, refused }: { waiting: WaitsFor; s
     <Callout tone="pending" icon="server" title={stated ? null : waiting.label} className="ses-callout ses-waiting" role="status">
       {waiting.reason && <p>{waiting.reason}</p>}
       <div className="ses-callout-actions">
-        <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open Router'}</Button>
+        {waiting.cause && <Button size="sm" onClick={() => navigate(COMPUTER_LINK)}>{waiting.cause === 'no_computer' ? 'Connect a computer' : 'Open Router'}</Button>}
         {elsewhere}
       </div>
       {refused && <p className="ses-end-refused" role="alert">{refused}</p>}

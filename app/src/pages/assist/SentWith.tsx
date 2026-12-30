@@ -11,12 +11,12 @@ import { knownFiles, sentDocuments, sentFiles } from './sentWith.ts'
 import { buildSends } from './buildInputs.ts'
 import { documentMark } from '../../lib/documentMark.ts'
 
-const UNREAD_NOTE: Record<string, string> = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file', waiting: 'Couldn’t read it then', unread: 'Couldn’t read it then' }
+const UNREAD_NOTE: Record<string, string> = { failed: 'Couldn’t read', unsupported: 'Can’t read this kind of file', waiting: 'Couldn’t read it then', unread: 'Legan started without this file’s text' }
 
 type SentSession = Parameters<typeof sentDocuments>[1]
 type SentRun = Parameters<typeof sentDocuments>[2]
 type StoredRun = NonNullable<AppState['agentRuns']>[number]
-type FetchedRun = { issueId?: string | null; documentId?: string | null; sources?: string[]; inputs?: Parameters<typeof sentFiles>[0] }
+type FetchedRun = { state?: string; issueId?: string | null; documentId?: string | null; sources?: string[]; inputs?: Parameters<typeof sentFiles>[0] }
 type RunsWithGet = NonNullable<ReturnType<typeof hostedRuns>> & { get?: (runId: string) => Promise<FetchedRun | null | undefined> }
 type SentDoc = { id: string; title: string; kind?: string }
 type Sent = { notes?: string[]; issue: { id: string; title: string } | null; docs: SentDoc[]; files: ReturnType<typeof sentFiles> }
@@ -50,6 +50,7 @@ function useRunRecord(runId: string | undefined, wanted: boolean) {
 function recordOf(stored: StoredRun | null, got: FetchedRun | null) {
   if (!stored && !got) return null
   return {
+    queued: (stored?.state ?? got?.state) === 'queued',
     issue: stored?.issue ?? got?.issueId ?? null,
     document: stored?.document ?? got?.documentId ?? null,
     sources: stored?.sources ?? got?.sources,
@@ -63,7 +64,7 @@ function sentOf(s: AppState, session: SentSession, run: SentRun, got: FetchedRun
   const docs = sentDocuments(record, session, run)
     .map(id => s.documents.find(d => d.id === id && agentDocument(s, d)) ?? null)
     .filter((d): d is Doc => Boolean(d))
-  const files = sentFiles(record?.inputs, knownFiles(s.projects, s.issues))
+  const files = sentFiles(record?.inputs, knownFiles(s.projects, s.issues), record?.queued)
   if (!issue && !docs.length && !files.length) return ''
   return JSON.stringify({ issue: issue && { id: issue.id, title: issue.title }, docs: docs.map(d => ({ id: d.id, title: d.title, kind: d.kind })), files })
 }

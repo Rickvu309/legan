@@ -3937,3 +3937,28 @@ export const SessionSecondResult: Story = {
     await expect(threadStatus(canvasElement)).toHaveTextContent(/saved$/)
   },
 }
+
+export const SessionSentWithoutTextStill = sentWithStory('Session sent with, files without their text, open, still', {
+  [SENT_RUN]: { id: SENT_RUN, issue: null, sources: [], inputs: [
+    { fileId: 'file_story_1', path: 'inputs/Board notes.docx', text: 'unread' },
+    { fileId: 'file_story_2', path: 'inputs/Pricing 2027.pdf', text: 'waiting' },
+    { fileId: 'file_story_0', path: 'inputs/Q4 revenue.xlsx', text: 'ok' },
+  ] },
+}, undefined, { decorators: [Story => <OpenSentFiles><Story /></OpenSentFiles>] })
+
+export const SessionWaitingForFilesStill: Story = {
+  ...page('/work', { setup: () => {
+    const to = codeSession({ runs: 2, starting: true })
+    update({ agentRuns: [fixture<AgentRun>({ id: 'run-story-2', session: 'story-theme', issue: null, state: 'queued', queuedCause: null, queuedReason: 'Reading files.', sources: [], inputs: [{ fileId: 'file_story_2', path: 'inputs/Pricing 2027.pdf', text: 'waiting' }] })] })
+    return to
+  } }),
+  name: 'Session waiting until a file is read, still',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const callout = await waitingCallout(c, 'Waiting to start')
+    await expect(within(callout).getByText('Reading files.')).toBeVisible()
+    await expect(within(callout).queryByRole('button', { name: 'Open Router' })).toBeNull()
+    await expect(c.getByRole('button', { name: '1 file' })).toBeVisible()
+    await expect(c.queryByText('Starting…')).toBeNull()
+  },
+}
