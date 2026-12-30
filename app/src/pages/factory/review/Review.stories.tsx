@@ -93,9 +93,11 @@ export const SummaryOfSeveralLinesDark: Story = { ...SummaryOfSeveralLines, name
 
 export const Second: Story = { ...story(second), name: 'Second attempt' }
 
-export const NewSince: Story = {
-  ...story(goesOn({ patch: 'text-since', files: 2 })),
-  name: 'What is new since attempt 1',
+export const NewSince: Story = { ...story(goesOn({ patch: 'text-since', files: 2 })), name: 'What is new since attempt 1' }
+
+export const NewSinceChosen: Story = {
+  ...NewSince,
+  name: 'What is new since attempt 1, chosen',
   play: async ({ canvasElement }) => {
     const { c, decision } = await parts(canvasElement)
     const changed = c.getByRole('region', { name: 'Changed files' })
