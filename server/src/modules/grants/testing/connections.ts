@@ -47,7 +47,7 @@ export async function connections(t: TestContext) {
   const allow = async (reader: Reader, choice: Choice = EVERYWHERE) => {
     const { ask, verifier } = await asked(reader)
     const answer = await store.answerAsk(ask, reader, choice)
-    assert.ok(answer && answer !== 'answered' && answer.code)
+    assert.ok(answer && typeof answer === 'object' && answer.code)
     return { code: answer.code, verifier, clientId: 'app-one', redirectUri: CALLBACK }
   }
   const connect = async (reader: Reader, choice: Choice = EVERYWHERE) => {
@@ -73,10 +73,15 @@ export async function connections(t: TestContext) {
       },
     }
   }
+  const join = async ({ workspace: shared, person: joining }: Reader) => {
+    const members = membersFor(db, shared)
+    await members.allowSeveral()
+    await members.join(joining, 'Member')
+  }
   const leave = (reader: Reader) => membersFor(db, reader.workspace).leave(reader.person)
   const erase = (account: Reader['person'], through: Platform['db'] = db) => eraseAccount({ ...platform, db: through }, own.handles, account, { settleMs: 0, stopMs: 0 })
   const queued = (id: Grant['id'], jobs: ReadonlyArray<() => Promise<unknown>>) =>
     inThisOrder(platform, tx => tx.query('select id from grants_grants where id = $1 for update', [id]), jobs)
   const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]?.n
-  return { platform, clock: platform.clock, db, store, start, grants: own.grants, person, asked, allow, connect, hold, write, leave, erase, queued, count }
+  return { platform, clock: platform.clock, db, store, start, grants: own.grants, person, asked, allow, connect, hold, write, join, leave, erase, queued, count }
 }

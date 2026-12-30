@@ -102,6 +102,7 @@ test('erasing an account leaves no row of its connections, in its own workspace 
 async function inOneWorkspace(t: TestContext) {
   const c = await connections(t)
   const [owner, guest] = [await c.person(), await c.person('Workshop')]
+  await c.join({ workspace: owner.workspace, person: guest.person })
   return { c, owner, guest, shared: { workspace: owner.workspace, person: guest.person } }
 }
 

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import type { AccountId, Config, Module } from '../../platform/index.ts'
-import { NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
+import { inThisOrder, NO_MIGRATIONS, testApp } from '../../platform/testing/index.ts'
 import { identity, testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { grants, type Grant, type GrantsHandle } from './index.ts'
 
@@ -64,8 +65,8 @@ async function setup(t: TestContext, mcp: Partial<Config['mcp']> = {}) {
     assert.match(String(body['ask']), /^[\w-]{43}$/)
     return String(body['ask'])
   }
-  const open = (id: string, who: Person) => send('open', { ask: id }, who.headers)
-  const answer = (id: string, who: Person, choice: unknown) => send('answer', { ask: id, choice }, who.headers)
+  const open = (id: string, who: Person, chosen?: string) => send('open', { ask: id, workspace: chosen }, who.headers)
+  const answer = (id: string, who: Person, choice: Record<string, unknown> | null) => send('answer', { ask: id, choice: choice && { workspace: who.accountId, ...choice } }, who.headers)
   const put = async (who: AccountId, collection: string, id: string, data: Record<string, unknown>, owner?: AccountId) => {
     const [result] = await records.mutate(who, 'browser', [{ mutationId: `put-${collection}-${id}`, collection, id, op: 'put', data, ...(owner && { person: owner }) }])
     assert.equal(result?.status, 'applied', collection)
@@ -98,7 +99,8 @@ test('from the discovery document to a token that is accepted: register, ask, si
   await c.put(who.accountId, 'projects', 'portal', { name: 'Portal' })
   await c.put(who.accountId, 'workOrders', 'order', { repository: 'github.com/kestrel/portal' })
   assert.deepEqual(await c.open(String(id), who), { status: 200, body: {
-    app: 'Agent', returnsTo: 'https://agent.example.com', level: 'act', workspace: 'Kestrel', email: 'mai@kestrel.example',
+    app: 'Agent', returnsTo: 'https://agent.example.com', level: 'act', email: 'mai@kestrel.example',
+    workspace: who.accountId, workspaces: [{ id: who.accountId, name: 'Kestrel', slug: 'kestrel', isOpen: true }],
     projects: [{ id: 'portal', name: 'Portal' }], repositories: ['github.com/kestrel/portal'],
   } })
   const { body: { to } } = await c.answer(String(id), who, { level: 'suggest', projects: ['portal'], repositories: [] })
@@ -189,7 +191,7 @@ test('every step takes only JSON from Legan’s own page, and seeing and answeri
   const c = await setup(t)
   const who = await c.person()
   const id = await c.asked(await c.register())
-  const bodies = { ask: { query: '' }, open: { ask: id }, answer: { ask: id, choice: ALL } }
+  const bodies = { ask: { query: '' }, open: { ask: id }, answer: { ask: id, choice: { ...ALL, workspace: who.accountId } } }
   const bearer = { authorization: 'Bearer made-up' }
   for (const [path, body] of Object.entries(bodies)) {
     const { origin: _, ...unnamed } = who.headers
@@ -306,4 +308,75 @@ test('an account without a workspace is told to make one, and the request waits'
   assert.deepEqual(codeOf(await c.open(id, who)), [409, 'workspace_missing'])
   assert.equal((await c.app.request('/api/auth/workspace', { method: 'POST', headers: who.headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
   assert.equal((await c.open(id, who)).status, 200)
+})
+
+test('a person of several workspaces chooses one, and is connected in that one only', async t => {
+  const c = await setup(t)
+  const [who, other] = [await c.person(), await c.person()]
+  await membersFor(c.platform.db, other.accountId).allowSeveral()
+  await membersFor(c.platform.db, other.accountId).join(who.accountId, 'Member')
+  await c.put(who.accountId, 'projects', 'mine', { name: 'Mine' })
+  await c.put(other.accountId, 'projects', 'theirs', { name: 'Theirs' })
+  await c.put(other.accountId, 'teams', 'closed', { name: 'Closed', key: 'CLO', access: 'private', members: [other.accountId] })
+  await c.put(other.accountId, 'projects', 'private', { name: 'Private', team: 'closed' })
+  const id = await c.asked(await c.register())
+  const shown = async (chosen?: string) => {
+    const { status, body } = await c.open(id, who, chosen)
+    assert.equal(status, 200, JSON.stringify(body))
+    return [body['workspace'], (body['workspaces'] as { id: string }[]).map(one => one.id), (body['projects'] as { id: string }[]).map(one => one.id)]
+  }
+  const both = [who.accountId, other.accountId]
+  assert.deepEqual(await shown(), [who.accountId, both, ['mine']])
+  assert.deepEqual(await shown(other.accountId), [other.accountId, both, ['theirs']])
+  for (const projects of [['mine'], ['private']]) assert.deepEqual(codeOf(await c.answer(id, who, { ...ALL, workspace: other.accountId, projects })), [409, 'choice_gone'])
+  assert.equal((await c.answer(id, who, { ...ALL, workspace: other.accountId, projects: ['theirs'] })).status, 200)
+  assert.deepEqual((await c.platform.db.query('select account_id, person_id, projects from grants_grants')).rows, [{ account_id: other.accountId, person_id: who.accountId, projects: ['theirs'] }])
+})
+
+test('a workspace the person is not in, is a Guest of or was removed from can’t be connected, and the request stays theirs to answer', async t => {
+  const c = await setup(t)
+  const [who, other, stranger] = [await c.person(), await c.person(), await c.person()]
+  const members = membersFor(c.platform.db, other.accountId)
+  await members.allowSeveral()
+  await members.join(who.accountId, 'Member')
+  const id = await c.asked(await c.register())
+  const refused = async (chosen: string) => assert.deepEqual([codeOf(await c.open(id, who, chosen)), codeOf(await c.answer(id, who, { ...ALL, workspace: chosen }))], [[409, 'workspace_gone'], [409, 'workspace_gone']], chosen)
+  assert.equal((await c.open(id, who, other.accountId)).status, 200)
+  await members.setRole(who.accountId, 'Guest')
+  await refused(other.accountId)
+  assert.deepEqual(((await c.open(id, who)).body['workspaces'] as { id: string }[]).map(one => one.id), [who.accountId])
+  await members.leave(who.accountId)
+  for (const chosen of [other.accountId, stranger.accountId, 'acct_00000000000000000000000000']) await refused(chosen)
+  assert.equal(await c.count('grants_grants'), 0)
+  assert.equal((await c.answer(id, who, ALL)).status, 200)
+})
+
+test('a role that ends while the answer is on its way leaves no connection', async t => {
+  const c = await setup(t)
+  const [who, other] = [await c.person(), await c.person()]
+  const members = membersFor(c.platform.db, other.accountId)
+  await members.allowSeveral()
+  await members.join(who.accountId, 'Member')
+  const id = await c.asked(await c.register())
+  assert.equal((await c.open(id, who, other.accountId)).status, 200)
+  const [said] = await inThisOrder(c.platform, tx => tx.query('delete from identity_members where account_id = $1 and person_id = $2', [other.accountId, who.accountId]), [
+    () => c.answer(id, who, { ...ALL, workspace: other.accountId }),
+  ])
+  assert.deepEqual(codeOf(said as Said), [409, 'workspace_gone'])
+  assert.equal(await c.count('grants_grants'), 0)
+  assert.equal((await c.answer(id, who, null)).status, 200)
+})
+
+test('a workspace that isn’t open says so beside one that is, and the open one is shown first', async t => {
+  const accounts = new Set<string>()
+  const c = await setup(t, { mode: 'list', accounts })
+  const [who, other] = [await c.person(), await c.person()]
+  await membersFor(c.platform.db, other.accountId).allowSeveral()
+  await membersFor(c.platform.db, other.accountId).join(who.accountId, 'Admin')
+  accounts.add(other.accountId)
+  const id = await c.asked(await c.register())
+  const { body } = await c.open(id, who)
+  assert.deepEqual([body['workspace'], (body['workspaces'] as { id: string; isOpen: boolean }[]).map(one => [one.id, one.isOpen])], [other.accountId, [[who.accountId, false], [other.accountId, true]]])
+  assert.deepEqual([codeOf(await c.open(id, who, who.accountId)), codeOf(await c.answer(id, who, ALL))], [[409, 'workspace_gone'], [409, 'workspace_gone']])
+  assert.equal((await c.answer(id, who, { ...ALL, workspace: other.accountId })).status, 200)
 })

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { HttpError, type Env } from '../../platform/index.ts'
 import { isOpen } from './check.ts'
 import type { Lane, Parts } from './parts.ts'
-import { LEVELS, type Choice, type Level, type Reader } from './store.ts'
+import { LEVELS, type Choice, type Grant, type Level, type Reader } from './store.ts'
 import { isOwn } from './tokens.ts'
 
 const MAX_QUERY = 16_384
@@ -13,9 +13,11 @@ const ONCE = ['client_id', 'redirect_uri', 'response_type', 'code_challenge', 'c
 
 const askBody = z.object({ query: z.string().max(MAX_QUERY) })
 const askId = z.string().min(1).max(200)
-const openBody = z.object({ ask: askId })
+const workspaceId = z.string().min(1).max(200)
+const openBody = z.object({ ask: askId, workspace: workspaceId.optional() })
 const places = (longest: number) => z.array(z.string().min(1).max(longest)).max(MAX_CHOSEN).transform(chosen => [...new Set(chosen)])
 const choiceBody = z.object({
+  workspace: workspaceId,
   level: z.enum(LEVELS),
   projects: z.union([z.literal('all'), places(200).refine(chosen => chosen.length > 0, 'Choose at least one project.')]),
   repositories: z.union([z.literal('all'), places(300)]),
@@ -29,6 +31,7 @@ const REFUSED = {
   too_many_asks: [429, 'Too many requests to connect. Try again later.'],
   agents_not_open: [403, 'Connecting agents to Legan isn’t open yet.'],
   workspace_missing: [409, 'Create your workspace first.'],
+  workspace_gone: [409, 'You can’t connect an agent to this workspace now. Reload the page and choose again.'],
   ask_gone: [410, 'This request has expired, or someone else opened it. Go back to the app and connect again.'],
   ask_answered: [409, 'This request was already answered. If the app isn’t connected, go back to it and connect again.'],
   choice_gone: [409, 'A project or repository you chose is no longer there. Reload the page and choose again.'],
@@ -64,6 +67,8 @@ const returnPlace = (redirectUri: string): string => {
   return `${protocol}//${host}`
 }
 
+type Workspace = { id: Grant['workspace']; name: string; slug: string; isOpen: boolean }
+
 async function placesOf(records: Parts['records'], reader: Reader) {
   const [projects, orders, computers] = await Promise.all([
     records.list(reader, 'projects', { fields: ['name'] }),
@@ -77,13 +82,19 @@ async function placesOf(records: Parts['records'], reader: Reader) {
   }
 }
 
+const chosenOf = (workspaces: readonly Workspace[], id: string | undefined): Grant['workspace'] => {
+  const chosen = workspaces.find(one => one.isOpen && one.id === id)
+  if (!chosen) throw refusal('workspace_gone')
+  return chosen.id
+}
+
 const holds = (known: readonly string[], chosen: Choice['projects']): boolean => {
   if (chosen === 'all') return true
   const all = new Set(known)
   return chosen.every(one => all.has(one))
 }
 
-export const consent: Lane = (app, { platform: { config, db }, identity, records, store, apps, tries, address }) => {
+export const consent: Lane = (app, { platform: { config }, identity, records, store, apps, tries, address }) => {
   const { siteOrigin, mcp } = config
   const issuer = address && new URL(address).origin
 
@@ -93,30 +104,31 @@ export const consent: Lane = (app, { platform: { config, db }, identity, records
     c.header('cache-control', 'no-store')
   }
 
-  async function reading(c: Context<Env>): Promise<Reader> {
+  async function asker(c: Context<Env>): Promise<{ person: Grant['person']; workspaces: Workspace[] }> {
     onlyFromPage(c)
-    const reader = await identity.requireReader(c)
-    if (!address || !isOpen(mcp, reader.workspace)) throw refusal('agents_not_open')
-    return reader
+    const person = await identity.requireAccount(c)
+    const workspaces = (await identity.workspacesOf(person)).map(({ id, name, slug }) => ({ id, name, slug, isOpen: isOpen(mcp, id) }))
+    const mayConnect = workspaces.length ? workspaces.some(one => one.isOpen) : isOpen(mcp, person)
+    if (!address || !mayConnect) throw refusal('agents_not_open')
+    return { person, workspaces }
   }
 
   async function member(c: Context<Env>) {
-    const reader = await reading(c)
-    const [account, membership] = await Promise.all([identity.account(reader.workspace), db.tx(tx => identity.membershipIn(tx, reader))])
-    if (!account?.workspace || !membership) throw refusal('workspace_missing')
-    return { reader, workspace: account.workspace.name }
+    const found = await asker(c)
+    if (!found.workspaces.length) throw refusal('workspace_missing')
+    return found
   }
 
-  const readerOrNobody = (c: Context<Env>): Promise<Reader | null> => reading(c).catch((error: unknown) => {
+  const personOrNobody = (c: Context<Env>): Promise<Grant['person'] | null> => asker(c).then(({ person }) => person, (error: unknown) => {
     if (error instanceof HttpError && error.status === 401) return null
     throw error
   })
 
   app.post('/grants/ask', async c => {
-    const reader = await readerOrNobody(c)
+    const person = await personOrNobody(c)
     const { query } = askBody.parse(await c.req.json())
     if (!address || mcp.mode === 'off') throw refusal('agents_not_open')
-    if (!(await tries.take(c.get('caller'), reader && reader.person))) throw refusal('too_many_asks')
+    if (!(await tries.take(c.get('caller'), person))) throw refusal('too_many_asks')
     const params = new URLSearchParams(query)
     const [clientId, redirectUri] = ['client_id', 'redirect_uri'].map(name => (params.getAll(name).length === 1 ? params.get(name) : null))
     if (!clientId) throw refusal('unknown_app')
@@ -136,24 +148,28 @@ export const consent: Lane = (app, { platform: { config, db }, identity, records
   })
 
   app.post('/grants/open', async c => {
-    const { reader, workspace } = await member(c)
-    const { ask } = openBody.parse(await c.req.json())
+    const { person, workspaces } = await member(c)
+    const { ask, workspace: wished } = openBody.parse(await c.req.json())
+    const workspace = chosenOf(workspaces, wished ?? (workspaces.find(one => one.isOpen && one.id === person) ?? workspaces.find(one => one.isOpen))?.id)
+    const reader = { workspace, person }
     const asked = await store.openAsk(ask, reader)
     if (!asked) throw refusal('ask_gone')
     if (asked.answered) throw refusal('ask_answered')
-    const [person, known] = await Promise.all([identity.account(reader.person), placesOf(records, reader)])
-    return c.json({ app: asked.agent, returnsTo: returnPlace(asked.redirectUri), level: asked.level, workspace, email: person?.email ?? null, ...known })
+    const [account, known] = await Promise.all([identity.account(person), placesOf(records, reader)])
+    return c.json({ app: asked.agent, returnsTo: returnPlace(asked.redirectUri), level: asked.level, email: account?.email ?? null, workspace, workspaces, ...known })
   })
 
   app.post('/grants/answer', async c => {
-    const { reader } = await member(c)
+    const { person, workspaces } = await member(c)
     const { ask, choice } = answerBody.parse(await c.req.json())
+    const reader = { workspace: choice ? chosenOf(workspaces, choice.workspace) : person, person }
     if (choice) {
       const { projects, repositories } = await placesOf(records, reader)
       if (!holds(projects.map(({ id }) => id), choice.projects) || !holds(repositories, choice.repositories)) throw refusal('choice_gone')
     }
     const answered = await store.answerAsk(ask, reader, choice)
     if (!answered) throw refusal('ask_gone')
+    if (answered === 'not_member') throw refusal('workspace_gone')
     if (answered === 'answered') throw refusal('ask_answered')
     const { redirectUri, state, code } = answered
     return c.json({ to: backTo(redirectUri, code === null ? { error: 'access_denied', state, iss: issuer } : { code, state, iss: issuer }) })
