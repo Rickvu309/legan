@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { canInvite } from '../../lib/teamState.ts'
-import { leavingBehind, memberAction, memberContact, membershipError } from './membership.ts'
+import { hasMemberAddress, leavingBehind, memberAction, memberContact, membershipError } from './membership.ts'
 
 test('the Owner keeps the role and other people can leave on their own row', () => {
   for (const role of ['Owner', 'Admin', 'Member'] as const) {
@@ -46,4 +46,10 @@ test('Members can leave and only Owners and Admins can invite or manage other pe
     assert.equal(canInvite({ ...state, workspaceInvites: false }), false)
     assert.equal(memberAction(role, 'me', 'other'), role === 'Member' ? 'none' : 'manage')
   }
+})
+
+test('the invite window checks known addresses even with a name-only member first', () => {
+  const people = [{ name: 'Colleague' }, { name: 'Owner', email: 'Owner@example.test' }]
+  assert.equal(hasMemberAddress(people, 'new@example.test'), false)
+  assert.equal(hasMemberAddress(people, 'owner@example.test'), true)
 })

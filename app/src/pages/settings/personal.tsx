@@ -13,6 +13,7 @@ import { Go, Page, TextField, Val, setIn, initialsOf } from './kit.tsx'
 import { Sessions } from './sessions.tsx'
 import { workspaceZone } from './workspaceZone.ts'
 import { MOVED } from './oldAddress.ts'
+import { profileUsername } from './profileName.ts'
 
 function useMe() {
   const people = useStore(s => s.people)
@@ -35,7 +36,7 @@ export function Account() {
   const username = useStore(s => s.settings.username)
   const pop = usePopover<HTMLButtonElement>()
   const myTeams = teams.filter(t => t.members?.includes(me.id) && !t.archived).map(t => t.name)
-  const uname = me.username ?? username?.[me.id] ?? me.email?.split('@')[0] ?? ''
+  const uname = profileUsername(me, username?.[me.id])
 
   const rename = (name: string) => {
     const parts = name.trim().split(/\s+/)

@@ -1,5 +1,5 @@
 import { memberItems, roleItems } from './MemberActions.tsx'
-import { memberAction, memberContact } from './membership.ts'
+import { hasMemberAddress, memberAction, memberContact } from './membership.ts'
 export { memberContact }
 import { InvitePeople, PendingInvitations } from './Invitations.tsx'
 import { canSeeInvitations } from './invitationAnswers.ts'
@@ -382,7 +382,7 @@ function Invite({ close, teamId }: { close: () => void; teamId?: string | undefi
     for (const e of parts) {
       const email = e.toLowerCase()
       if (!emailRe.test(email)) { setError(`“${e}” is not a valid email`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
-      if (people.some(p => p.email?.toLowerCase() === email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
+      if (hasMemberAddress(people, email)) { setError(`${email} is already a member`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (invites.some(i => i.email === email)) { setError(`${email} already has an invitation`); return { ok: false, chips: next, rest: parts.slice(parts.indexOf(e)).join(' ') } }
       if (!next.includes(email)) next.push(email)
     }

@@ -106,3 +106,12 @@ test('a new team or automation id keeps the words of its name, accents folded', 
   assert.equal(automationId('UI', [{ id: 'ui' }]), 'ui-2')
   assert.equal(teamId('Đối tác', [{ id: 'i-t-c' }]), 'doi-tac')
 })
+
+test('a digest keeps the reviewer’s name and leaves an unavailable address blank', () => {
+  const a = { id: 'weekly', team: 'cl', sources: ['issues'], owner: 'me', reviewer: 'ln', name: 'Weekly', runs: 0 }
+  const workspace = { ...state, automations: [a], people: people.map(({ id, name }) => ({ id, name })) }
+  const result = runAutomation(workspace, a, { id: 'run', date: 'Today', time: '9:00 AM' })
+  const email = result.reviews?.[0]?.email
+  assert.equal(email?.from, people[1]!.name)
+  assert.equal(email?.fromAddress, '')
+})

@@ -5,6 +5,7 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { canAssign } from '../assist/access.ts'
 import { useStore } from '../../lib/store.ts'
 import { CONTACTS } from './contacts.ts'
+import { mailAddress, sender } from './mail.ts'
 import * as M from './model.ts'
 import { body as bodyOf, recipientStats, groupOf, personName } from './model.ts'
 
@@ -32,7 +33,7 @@ export const Sub = ({ children, light, big, loose }: { children: ReactNode; ligh
 function Gap({ h = 30 }: { h?: number }) { return <div style={{ height: h }} /> }
 
 function Addr({ name, address }: { name: string | undefined; address: string | undefined }) {
-  return <><span style={{ color: 'var(--heading)' }}>{name}</span><span className="addr">&lt;{address}&gt;</span></>
+  return <><span style={{ color: 'var(--heading)' }}>{name}</span><span className="addr">{mailAddress(address)}</span></>
 }
 
 function toValue(r: Review) {
@@ -485,7 +486,7 @@ export function FinalReview({ r }: ReviewProps) {
         <Icon name="statusDone" />
       </div>
       <Foot style={{ marginTop: 28, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From {r.email!.fromAddress}. This can’t be undone.</span></div>
+        <div className="rv-ask"><b>Send {s.included} separate emails?</b><span>From {sender(r.email!)}. This can’t be undone.</span></div>
         <span className="btns"><Button onClick={back}>Not now</Button><SendButton r={r} onSend={() => { M.approveAndSend(r.id); go(r.id) }}>Approve and send</SendButton></span>
       </Foot>
     </>
@@ -711,7 +712,7 @@ export function SingleDraft({ r, title, sub }: { r: Review; title: string; sub: 
         </div>}
       </div>
       <Foot style={{ marginTop: 20, paddingTop: 20 }}>
-        <div className="rv-ask"><b>Send to {to!.name}?</b><span>From {r.email!.fromAddress}. This can’t be undone.</span></div>
+        <div className="rv-ask"><b>Send to {to!.name}?</b><span>From {sender(r.email!)}. This can’t be undone.</span></div>
         <SendButton r={r} onSend={() => { M.sendSingle(r.id); go(r.id) }}>Approve and send</SendButton>
       </Foot>
     </>
