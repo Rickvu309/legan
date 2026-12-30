@@ -381,7 +381,7 @@ test('a call that starts to write after an erase has locked its connection waits
       ...tx,
       async query(sql, params) {
         const answer = await tx.query(sql, params)
-        if (sql.includes('select 1 from grants_grants where account_id')) {
+        if (/^with erasing.* select 1 from .* order by id for update$/.test(sql)) {
           locked++
           late.go()
           await untilWaiting(s.c.platform, 1)
