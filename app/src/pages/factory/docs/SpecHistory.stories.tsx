@@ -77,7 +77,7 @@ export const EarlierText: Story = {
     await userEvent.click(earlier)
     const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-1' }))
     await waitFor(() => expect(dialog.getByRole('option', { name: /Earlier text.*Kept before the change at/ })).toBeVisible())
-    await expect(dialog.getByRole('option', { name: /^Autosaved/ })).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('option', { name: /^Autosaved/ })).toBeVisible())
     await expect(await dialog.findByRole('heading', { name: /Send a reminder/ })).toBeVisible()
     await userEvent.click(await dialog.findByRole('button', { name: EARLIER }))
     await screen.findByText('Version restored')
@@ -210,7 +210,7 @@ export const TextDidNotLoad: Story = {
     standIn.reachable = true
     await userEvent.click(error.getByRole('button', { name: 'Try again' }))
     await expect(await dialog.findByRole('button', { name: 'Restore version, Revision 1' })).toBeEnabled()
-    await expect(dialog.getByText(/takes out 1 criterion/)).toBeVisible()
+    await waitFor(() => expect(dialog.getByText(/takes out 1 criterion/)).toBeVisible())
   },
 }
 export const TextDidNotLoadDark = dark(TextDidNotLoad)
