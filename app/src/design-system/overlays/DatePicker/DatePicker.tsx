@@ -22,8 +22,10 @@ const endOfMonth = (d: Date) => new Date(d.getFullYear(), d.getMonth() + 1, 0)
 
 function calendarDay(year: number, month: number, day: number): Date | null {
   const date = new Date(year, month, day)
-  return date.getMonth() === month && date.getDate() === day ? date : null
+  return date.getFullYear() === year && date.getMonth() === month && date.getDate() === day ? date : null
 }
+
+const upTo9999 = (date: Date): Date | null => date.getFullYear() <= 9999 ? date : null
 
 export function toDate(value: DateInput, today?: Date): Date | null {
   if (!value) return null
@@ -60,10 +62,10 @@ export function parseDate(text: string, today = startOfDay(new Date()), start = 
   let m = /^(?:in )?(\d+|a|an|one) ?(h|hrs?|hours?|d|days?|w|wks?|weeks?|m|mos?|months?)(?: from now)?$/.exec(t)
   if (m) {
     const n = /^\d+$/.test(m[1]!) ? +m[1]! : 1
-    if (m[2]![0] === 'h') return addDays(today, Math.max(1, Math.ceil(n / 24)))
-    if (m[2]![0] === 'd') return addDays(today, n)
-    if (m[2]![0] === 'w') return addDays(today, n * 7)
-    return moveMonth(today, n)
+    if (m[2]![0] === 'h') return upTo9999(addDays(today, Math.max(1, Math.ceil(n / 24))))
+    if (m[2]![0] === 'd') return upTo9999(addDays(today, n))
+    if (m[2]![0] === 'w') return upTo9999(addDays(today, n * 7))
+    return upTo9999(moveMonth(today, n))
   }
   m = /^(next |this )?([a-z]{2,})$/.exec(t)
   if (m) {

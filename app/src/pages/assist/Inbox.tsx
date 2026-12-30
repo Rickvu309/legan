@@ -217,7 +217,7 @@ export function Inbox({ params }: { params: { id?: string } }) {
   const snoozeChoices = (th: Thread): MenuItem[] => sleeping(th.latest) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(th) }, ...snoozes(th)] : snoozes(th)
   const chatTools = (th: Thread): MenuItem[] => [
     { header: t('Notification') },
-    { id: 'notice-done', label: t('Mark as done'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(th) },
+    { id: 'notice-done', label: t('Mark as done'), icon: 'check', shortcut: 'E', onSelect: () => archive(th) },
     { id: 'notice-snooze', label: t('Snooze'), icon: 'clock', shortcut: 'H', submenu: snoozeChoices(th) },
     { separator: true },
   ]
