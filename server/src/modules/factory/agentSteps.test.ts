@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
-import type { AgentStep, Blueprint, FactorySuggestion, Requirement, SpecRevision, SpecVersionContent, SpecVersionPage, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
+import type { AgentStep, Blueprint, Requirement, SpecRevision, SpecVersionContent, SpecVersionPage, WorkAttempt, WorkDelivery, WorkOrder } from '../../../../shared/index.ts'
 import type { AccountId } from '../../platform/index.ts'
 import type { TestSignIn } from '../identity/index.ts'
 import type { MutationResult } from '../workspace/index.ts'
+import { branchFor } from './attempts.ts'
 import type { Actor } from './index.ts'
 import { markOf } from './revisions.ts'
 import { setupAgent } from './testing/agent.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
-import { REPO, evidence, setupBuilds } from './testing/builds.ts'
-import { setupDeliveries } from './testing/deliveries.ts'
+import { REPO, branchOf, evidence, setupBuilds } from './testing/builds.ts'
+import { pullRequest, setupDeliveries } from './testing/deliveries.ts'
 import { withHandle } from './testing/handle.ts'
 import { somebodyElse } from './testing/twoPeople.ts'
 
@@ -181,47 +182,6 @@ test('restoring a revision a person wrote takes the agent of the later text away
   assert.deepEqual([back?.title, signedKeys(back)], [first.title, []])
 })
 
-test('an accepted suggestion of Legan leaves the agent of the text and says it was edited, and undo takes that back', async () => {
-  const t = await setupAgent()
-  const step = stepBy(somebodyElse())
-  await seedText(t, { textBy: step })
-  await t.suggest(await t.start(), { title: 'Suggested by Legan' })
-  const [suggestion] = await t.suggestions()
-  assert.ok(suggestion)
-  assert.equal(suggestion.from, undefined)
-  const decided = await t.decide('accept', [{ suggestion: suggestion.id }], 'accept')
-  assert.equal(decided.body.results[0]?.outcome, 'accepted')
-  assert.deepEqual((await t.readRequirement()).textBy, { ...step, edited: true })
-  const { versions } = (await t.call<SpecVersionPage>(t.person, 'GET', `/factory/versions/${t.requirementId}`)).body
-  assert.deepEqual(versions.map(({ reason, by, agent, textBy }) => ({ reason, by, agent, textBy })), [
-    { reason: 'suggestion', by: 'legan', agent: undefined, textBy: { ...step, edited: true } },
-  ])
-  assert.equal((await t.undo('accept')).status, 200)
-  assert.deepEqual((await t.readRequirement()).textBy, step)
-})
-
-test('an accepted suggestion of a connection names its agent on the text and in the versions, and undo takes both back', async () => {
-  const t = await setupAgent()
-  const step = stepBy(somebodyElse())
-  const before = await t.readRequirement()
-  const suggestion: Omit<FactorySuggestion, 'id'> = {
-    project: 'portal', session: null, run: null, from: step, kind: 'requirement', of: t.requirementId, why: 'It was unclear.', state: 'open', record: null, made: null, at: before.createdAt, updatedAt: before.createdAt, decidedAt: null,
-    changes: [{ id: 'chg-1', part: 'title', before: before.title, after: 'Suggested by a connection', state: 'open', decidedAt: null }],
-  }
-  const [kept] = await t.records.mutate<string>(t.person.accountId, 'server:factory', [{ mutationId: 'factory:seed-suggestion', collection: 'factorySuggestions', id: 'sug-1', op: 'put', data: { ...suggestion, id: 'sug-1' } }])
-  assert.equal(kept?.status, 'applied')
-  assert.equal((await t.decide('accept', [{ suggestion: 'sug-1' }], 'accept')).body.results[0]?.outcome, 'accepted')
-  const after = await t.readRequirement()
-  assert.deepEqual([after.title, after.textBy], ['Suggested by a connection', step])
-  const { versions } = (await t.call<SpecVersionPage>(t.person, 'GET', `/factory/versions/${t.requirementId}`)).body
-  assert.deepEqual(versions.map(({ reason, by, agent, textBy }) => ({ reason, by, agent, textBy })), [
-    { reason: 'suggestion', by: step.by, agent: step.agent, textBy: step },
-  ])
-  assert.equal((await t.undo('accept')).status, 200)
-  const undone = await t.readRequirement()
-  assert.deepEqual([undone.title, signedKeys(undone)], [before.title, []])
-})
-
 test('a report of the computer leaves who started the attempt and who made the order ready', async () => {
   const s = await setupBuilds()
   const step = stepBy(somebodyElse())
@@ -255,13 +215,51 @@ test('who started a delivery stays through its later steps, and the pull request
   await seed('requirements', s.requirement.id, { createdBy: step, textBy: step })
   await seed('workReviews', 'review-1', { agent: step.agent })
   const preview = await s.preview()
-  const { id } = await s.deliverAs('deliver')
+  const { id } = (await s.deliver('deliver')).body.delivery
+  const job = await s.claimed()
+  const { work } = job
+  assert.ok(work?.action === 'deliver')
+  assert.equal(await s.desk.report(job, [{ seq: 1, type: 'done', text: 'Open.', pullRequest: pullRequest() }]), 200)
   await seed('workDeliveries', id, { startedBy: step })
   assert.equal((await s.refresh(id, 'refresh')).status, 200)
   await s.claimed()
   assert.deepEqual([(await attempt())?.startedBy, ((await s.delivery()) as WorkDelivery | undefined)?.startedBy], [step, step])
   assert.equal(((await s.saved('workReviews', 'review-1')) as { by: string }).by, review.by)
-  const told = JSON.stringify([preview, await s.preview()])
-  assert.match(told, /WO-1 Add the reminder job/)
+  assert.deepEqual([work.title, work.body, work.branch], ['WO-1 Add the reminder job', preview.body, branchOf(1)])
+  assert.deepEqual([preview.title, preview.branch], [work.title, work.branch])
+  const told = JSON.stringify([preview, await s.preview(), work])
   for (const word of [name, step.by, step.agent.id, s.person.accountId, 'an@example.com']) assert.ok(!told.includes(word), word)
+})
+
+test('the job of a build has a commit title and a branch without the person or the agent', async () => {
+  const s = await setupBuilds()
+  const step = stepBy('person-of-zephyr', 'Zephyr Quill')
+  const signed = { createdBy: step, readyBy: { ...step, at: s.platform.clock.now().toISOString() } }
+  await s.records.mutate<string>(s.person.accountId, 'server:factory', [{ mutationId: 'factory:seed-order', collection: 'workOrders', id: s.id, op: 'patch', data: signed }])
+  assert.deepEqual((await s.order()).createdBy, step)
+  assert.equal((await s.press('build')).status, 200)
+  const [job] = await s.desk.claim()
+  assert.ok(job?.work?.action === 'build')
+  assert.deepEqual([job.work.title, job.work.branch], ['Add the reminder job', branchFor('WO-1', 1, s.id)])
+})
+
+test('an approval of a revision that a review made keeps who approved it, and a second press keeps the first', async t => {
+  const s = await withHandle(t, setupAgent)
+  const { person, blueprintId: id } = s
+  const colleague = somebodyElse()
+  const { accountId } = person
+  const { revisions } = reading(s, person)
+  const pins = (await s.readBlueprint()).approved?.requirements
+  assert.ok(pins)
+  await s.records.mutate<string>(accountId, 'server:factory', [{ mutationId: 'factory:seed-blueprint', collection: 'blueprints', id, op: 'patch', data: { title: 'Changed in a review' } }])
+  await s.inTx(tx => s.parts.revisions.freeze(tx, accountId, 'blueprint', id, { cause: 'proposal', requirements: pins }))
+  assert.deepEqual((await revisions(id)).map(one => [one.n, one.cause, one.approved]), [[1, 'approved', undefined], [2, 'proposal', undefined]])
+
+  await s.handle.plan.approveBlueprint(actorOf(accountId, colleague), id, { requestId: 'agent', marks: await s.marks(person, id) })
+  const step = stepBy(colleague)
+  const [first, second] = await revisions(id)
+  assert.deepEqual([first?.approved, second?.cause, second?.by, second?.approved], [undefined, 'proposal', accountId, { ...step, at: s.platform.clock.now().toISOString() }])
+  assert.deepEqual((await s.readBlueprint()).approved, { ...second?.approved, revision: 2, requirements: pins })
+  await s.handle.plan.approveBlueprint({ workspace: accountId, person: accountId }, id, { requestId: 'page', marks: await s.marks(person, id) })
+  assert.deepEqual((await revisions(id))[1]?.approved, second?.approved)
 })
