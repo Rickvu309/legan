@@ -31,6 +31,7 @@ import { renewLauncher } from './launcher.mjs'
 import { createRunner, KNOWN_EVERYWHERE } from './runner.mjs'
 import { codexLines, sandboxLines } from './sandbox.mjs'
 import { UPDATE_EXIT, createUpdater, goBack, installed, linkKeeper } from './update.mjs'
+import { formatAgentEntry, formatConnected, formatSection, formatStatusHeader } from './format.mjs'
 import pkg from './package.json' with { type: 'json' }
 
 export const VERSION = pkg.version
@@ -99,9 +100,8 @@ async function pair(home, code, { server, name }) {
     }
     home.writeConfig({ server: api.origin, machineId, name, token })
     rmSync(home.disconnected, { force: true })
-    print(`Connected this computer to ${api.origin} as “${name}”. Its key is saved in ${join(home.home, 'runner.json')}, readable only by you.`)
-    if (gone) print('The Legan account it was connected to before no longer lists it.')
-    if (cleared) print(cleared)
+    for (const line of formatConnected({ version: VERSION, name, server: api.origin, keyPath: join(home.home, 'runner.json'), gone })) print(line)
+    if (cleared) print(`    ${cleared}`)
     if (previous?.token && !previousToken) await retire(previous)
     return 0
   } catch (error) {
@@ -372,31 +372,32 @@ const outdatedCodex = ({ id, version }) => id === 'codex' ? runProblem({ agent: 
 const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
 
 export function agentLines(agents, programs = commands(), system = process.platform) {
-  const lines = ['claude', 'codex', ...(agents.some(({ id }) => id === 'grok') ? ['grok'] : [])].map(id => {
+  const lines = ['claude', 'codex', ...(agents.some(({ id }) => id === 'grok') ? ['grok'] : [])].flatMap(id => {
     const agent = agents.find(a => a.id === id)
     const { name } = AGENTS[id]
-    if (!agent) return `${name}: not installed. To use it, install it with: ${FIXES[id].install}`
-    if (agent.problem?.endsWith('_folder')) return `${name}: installed. ${agentFolderProblem(id, programs[id])?.error ?? ''}`.trim()
-    if (agent.problem === 'outdated') return `${name}: installed (version ${agent.version}), but too old for Legan. Update it to ${OLDEST_GROK} or newer.`
-    if (agent.problem === 'signed_out') return `${name}: installed, but not signed in. To sign in, run: ${FIXES[id].signIn}`
-    if (agent.noSandbox && outdatedCodex(agent)) return `${name}: installed. ${outdatedCodex(agent)}`
-    if (agent.problem === 'sandbox') return `${name}: installed, but its safety sandbox can't start on this computer, so Legan can't use it here.`
-    if (agent.problem === 'not_on_mac') return `${name}: installed, but Legan works with it only on Linux.`
-    if (agent.settings) return `${name}: ready to build (version ${agent.version}). Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.`
-    if (agent.unsure) return `${name}: installed (version ${agent.version}). Legan couldn't check its sign-in.`
-    return `${name}: ready (version ${agent.version}).`
+    if (!agent) return formatAgentEntry({ mark: '✕', tone: 'err', name, status: 'Not installed', detail: '→', command: FIXES[id].install })
+    if (agent.problem?.endsWith('_folder')) return formatAgentEntry({ mark: '○', tone: 'warn', name, status: 'Wrong folder', note: agentFolderProblem(id, programs[id])?.error ?? '' })
+    if (agent.problem === 'outdated') return formatAgentEntry({ mark: '○', tone: 'warn', name, status: 'Update needed', detail: `v${agent.version}, update to ${OLDEST_GROK}+` })
+    if (agent.problem === 'signed_out') return formatAgentEntry({ mark: '○', tone: 'warn', name, status: 'Not signed in', detail: '→ run:', command: FIXES[id].signIn })
+    if (agent.noSandbox && outdatedCodex(agent)) return formatAgentEntry({ mark: '○', tone: 'warn', name, status: 'Update needed', note: outdatedCodex(agent) })
+    if (agent.problem === 'sandbox') return formatAgentEntry({ mark: '✕', tone: 'err', name, status: 'Can’t start', note: 'Its safety sandbox can’t start on this computer, so Legan can’t use it here.' })
+    if (agent.problem === 'not_on_mac') return formatAgentEntry({ mark: '–', tone: 'muted', name, status: 'Linux only', detail: 'installed' })
+    if (agent.settings) return formatAgentEntry({ mark: '○', tone: 'warn', name, status: 'Ready to build', detail: `v${agent.version}`, note: `Legan doesn't start chats or documents with it, because its own settings add the folder ${personalGrants().unheld}. Remove that from ~/.claude/settings.json, then run this again.` })
+    if (agent.unsure) return formatAgentEntry({ mark: '○', tone: 'warn', name, status: 'Not checked', detail: `v${agent.version}`, note: 'Legan couldn’t check its sign-in.' })
+    return formatAgentEntry({ mark: '✓', tone: 'ok', name, status: 'Ready', detail: `v${agent.version}` })
   })
-  if (!agents.some(({ id }) => worksOn(id, system))) lines.push(`Legan needs ${EITHER.format(KNOWN_EVERYWHERE.filter(id => worksOn(id, system)).map(id => AGENTS[id].name))} on this computer to do work here.`)
+  if (!agents.some(({ id }) => worksOn(id, system))) lines.push(`    Legan needs ${EITHER.format(KNOWN_EVERYWHERE.filter(id => worksOn(id, system)).map(id => AGENTS[id].name))} on this computer to do work here.`)
   return lines
 }
 
 async function status(home) {
   const config = linked(home, print)
+  const paired = process.env.LEGAN_PAIRED === '1'
   let code = 1
   if (config) {
     try {
       await createApi(config).me()
-      print(`Connected to Legan as “${config.name}”.`)
+      if (!paired) for (const line of formatStatusHeader({ name: config.name })) print(line)
       code = 0
     } catch (error) {
       if (error instanceof Revoked) print(`Disconnected: Legan no longer accepts this computer. ${FRESH_COMMAND}`)
@@ -406,6 +407,7 @@ async function status(home) {
     }
   }
   const agents = await probeAgents(commands(), home.tasks, { whole: true })
+  for (const line of formatSection('Agents')) print(line)
   for (const line of agentLines(agents)) print(line)
   const repos = home.readRepos()
   const stopped = agents.some(agent => agent.noSandbox && !outdatedCodex(agent))

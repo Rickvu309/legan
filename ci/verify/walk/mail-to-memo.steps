@@ -6,7 +6,7 @@ note setup: one computer with an account
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 {live} note the computer is the one that router.steps added, and the mail was forwarded from the walk account's own address before this file
 {live} go /bot

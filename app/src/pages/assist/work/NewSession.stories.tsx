@@ -676,7 +676,7 @@ export const WorkHomeAddComputer: Story = {
   play: async ({ canvasElement }) => {
     const { dialog } = await openAddComputer(canvasElement)
     await expect(dialog.getByRole('radio', { name: 'macOS / Linux' })).toBeChecked()
-    await expect(statusWith(dialog, 'Waiting for your computer…')).toBeVisible()
+    await expect(statusWith(dialog, 'Waiting for computer…')).toBeVisible()
     await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible()
     await userEvent.click(dialog.getByRole('radio', { name: 'Windows' }))
     await waitFor(() => expect(dialog.getByRole('button', { name: COPY_COMMAND })).toHaveAccessibleName(WINDOWS_COMMAND))
@@ -707,10 +707,10 @@ export const WorkHomeComputerChecking: Story = {
     await expect(await c.findByRole('button', { name: 'Computer: Office desktop, checking', hidden: true })).toBeInTheDocument()
     await waitFor(() => expect(statusWith(dialog, 'Connected')).toBeVisible())
     await expect(within(statusWith(dialog, 'Connected')!).getByText('Office desktop')).toBeVisible()
-    await waitFor(() => expect(dialog.getByText('Checking Claude Code and Codex on that computer…')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Checking agents…')).toBeVisible())
     update(state => ({ computers: state.computers!.map(m => m.id === UBUNTU.id ? UBUNTU : m) }))
     await expect(await c.findByRole('button', { name: 'Computer: Office desktop', hidden: true })).toBeInTheDocument()
-    await waitFor(() => expect(dialog.getByText('Claude Code is ready.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('listitem', { name: 'Claude Code: Ready' })).toBeVisible())
     await expect(dialog.queryByText(/^Checking /)).toBeNull()
   },
 }

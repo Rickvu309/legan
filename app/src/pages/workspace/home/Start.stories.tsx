@@ -19,7 +19,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const AT = '2026-12-20T09:00:00.000Z'
-const HOW = 'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.'
+const HOW = 'Run agents on your computer, using the subscriptions you already have'
 const sample = (id: string, title: string, more: Partial<Doc>): Doc => ({ id, title, owner: null, pinned: false, visibility: 'Restricted', draft: false, sample: true, createdBy: 'legan', updatedBy: 'legan', updatedAt: AT, ...more })
 const SAMPLES: Doc[] = [
   sample('sample-deck', 'Second kitchen: board deck', { kind: 'deck', body: [] }),
@@ -148,7 +148,7 @@ export const HomeStartJoining: Story = {
     await waitFor(() => expect(t.getByText(/LEGAN_CODE=ABCD2345/)).toBeVisible())
     update({ computers: [{ ...STUDIO, status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null }] })
     await expect(await t.findByText('Studio Mac')).toBeVisible()
-    await waitFor(() => expect(t.getByText(/^Checking .* on that computer…$/)).toBeVisible())
+    await waitFor(() => expect(t.getByText('Checking agents…')).toBeVisible())
     await expect(t.queryByText(/Not connected yet/)).toBeNull()
     await expect(t.queryByText(/LEGAN_CODE=/)).toBeNull()
     await expect(t.getByRole('heading', { name: 'Connect your computer' })).toBeVisible()

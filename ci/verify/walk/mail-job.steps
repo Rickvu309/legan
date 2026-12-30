@@ -6,7 +6,7 @@ note setup: a computer that can do the job
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 {live} note the computer is the one that router.steps added, and two mails were sent from the walk account's own address before this file: ci/verify/fixtures/walk/automatic-mail.txt with the header Auto-Submitted: auto-replied, and after it ci/verify/fixtures/walk/job-mail.txt
 {local} email-automatic ci/verify/fixtures/walk/automatic-mail.txt

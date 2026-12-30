@@ -111,7 +111,7 @@ test('an install on Linux keeps Legan on after logout, without a password and wi
   assert.equal(here.state(), 'yes')
   assert.match(here.calls(), /^start systemd\nloginctl show-user/)
   assert.doesNotMatch(here.calls(), /^sudo/m)
-  assert.match(output, /keeps running after you log out.*all its services keep running, not only Legan\. To turn it off, run: loginctl disable-linger ada$/m)
+  assert.match(output, /Keeps running after you log out.*all user services stay on; turn off: loginctl disable-linger ada\)$/m)
   assert.doesNotMatch(output, /sudo loginctl/)
 })
 
@@ -120,7 +120,7 @@ test('an install that may not do that still succeeds, and its last line says wha
   const { status, stdout, output } = here.main()
   assert.equal(status, 0, output)
   assert.equal(lastLine(stdout), REFUSED)
-  assert.doesNotMatch(output, /Access denied|Setup stopped|keeps running after you log out/)
+  assert.doesNotMatch(output, /Access denied|Setup stopped|Keeps running after you log out/)
   assert.doesNotMatch(here.calls(), /^sudo/m)
   assert.equal(lastLine(here.main([], { NODE_SAYS: '2' }).stdout), REFUSED, 'also when no agent is ready yet')
 })
@@ -479,8 +479,8 @@ test('an update clears the versions before it and nothing else', CI_ONLY, t => {
     if (where === '.') same(folder, OTHERS)
     assert.deepEqual(output.match(/^Everything else in .*$/gm) ?? [], where === '.' ? ['runtime', 'runner'].map(name => `Everything else in ${join(folder, name)} is left as it is.`) : [])
     assert.equal(readlinkSync(join(folder, 'node')), join(folder, `runtime/${NODE}`))
-    assert.equal(/To remove Legan from this computer, run: .*uninstall$/m.test(output), where === '.legan', output)
-    assert.equal(/To disconnect this computer, remove it in Legan \(Router\)\.$/m.test(output), where === '.', output)
+    assert.equal(/^\s+\S+ uninstall\s+Remove Legan from this computer$/m.test(output), where === '.legan', output)
+    assert.equal(/^\s+Disconnect in Legan \(Router\)$/m.test(output), where === '.', output)
     assert.equal(/uninstall/.test(output), where === '.legan')
   }
 })

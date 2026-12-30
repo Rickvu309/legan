@@ -7,7 +7,7 @@ go /work
 click button Add computer
 find dialog Add computer
 connect-grok-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 workspace-copy site has Grok Build
 find-later button Computer: Your computer, offline

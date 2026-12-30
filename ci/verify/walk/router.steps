@@ -7,14 +7,14 @@ drawn
 click button Add computer
 find dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 click button Done
 {local} go /router
 {local} drawn
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-second-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 {live} note the second computer is another machine that was added before this file, with the name verify-second
 go /router

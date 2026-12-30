@@ -331,10 +331,8 @@ test('the computer list names the computer whose Grok Build sign-in needs attent
   assert.equal(why('unclear'), 'Legan can’t tell if Grok Build on Laptop is signed in with your own account, or as a team or an organization. Sign in there again with your own account, or choose another agent.')
 })
 
-test('adding a computer names the agents available to install', () => {
-  whenAble('documents', () => facts.installAdvice(),
-    'Legan works through Claude Code or Codex on a computer that stays on. Install either one, sign in, then run this command. Pair only your own computer login.',
-    'Legan works through Claude Code or Codex, or Grok Build on Linux, on a computer that stays on. Install one, sign in, then run this command. Pair only your own computer login.')
+test('adding a computer keeps its lead concise and future-proof', () => {
+  assert.equal(facts.installAdvice(), 'Run agents on your computer, using the subscriptions you already have')
 })
 
 const deskWith = (...agents: [string, string?][]): Computer => ({ ...mac, id: 'desk', name: 'Desk', os: 'Ubuntu 24.04', agents: agents.map(([id, problem]) => ({ id, name: id, version: '1.0.0', model: null, ...(problem && { problem }) })) })

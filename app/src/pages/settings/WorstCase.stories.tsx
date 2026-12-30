@@ -107,7 +107,7 @@ export const RefusedCommandSaysWhy: Story = {
   ...shows({ computers: [FIRST], pairingCode: async () => { throw new ApiError({ code: 'network', message: 'Legan can’t be reached right now. Check your connection, then try again.', status: 0 }) } }),
   name: 'Add computer shows the whole reason when it gets no command',
   play: async ({ canvasElement }) => {
-    const reason = await within(await openAdd(canvasElement)).findByText(/^Couldn’t get a command\./)
+    const reason = await within(await openAdd(canvasElement)).findByText(/^Couldn’t load a command\./)
     await expect(reason.scrollWidth, 'the reason is not cut').toBeLessThanOrEqual(reason.clientWidth)
     const text = reason.getBoundingClientRect(), box = reason.closest('[role=alert]')!.getBoundingClientRect()
     await expect(text.top, 'the reason starts inside its box').toBeGreaterThanOrEqual(box.top)
@@ -120,7 +120,7 @@ export const JoinedAmongMany: Story = {
   name: 'Add computer shows the computer that just connected, also after 24 others',
   play: async ({ canvasElement }) => {
     const dialog = await openAdd(canvasElement)
-    await within(dialog).findByText('Waiting for your computer…')
+    await within(dialog).findByText('Waiting for computer…')
     update(s => ({ computers: [...s.computers!, { ...SECOND, id: 'new', name: 'Ổ' }] }))
     const connected = await within(dialog).findByText('Connected')
     const body = dialog.querySelector('.dialog-body')!

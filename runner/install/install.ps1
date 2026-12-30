@@ -555,6 +555,7 @@ runMain(process.argv[1])
     $Step = 'stopping the running copy'
     StopService
 
+    $didPair = '0'
     if ($code) {
       $Step = 'connecting this computer'
       $paired = Exec $node @($cli, 'pair', '--server', $Server) -Environment @{ LEGAN_CODE = $code; LEGAN_HOME = $LeganHome }
@@ -566,6 +567,7 @@ runMain(process.argv[1])
         $Step = 'done'
         return 1
       }
+      $didPair = '1'
     }
 
     $Step = 'setting up the background task'
@@ -584,21 +586,25 @@ runMain(process.argv[1])
     $launcher = Join-Path $LeganHome 'bin\legan.cmd'
     $run = if ($launcher -match '\s') { "& `"$launcher`"" } else { $launcher }
 
+    $status = Exec $node @($cli, 'status') -Environment @{ LEGAN_HOME = $LeganHome; LEGAN_PAIRED = $didPair }
     Say ''
+    Say '  Runner'
     if ($running) {
       if ($State.Kind -eq 'task') {
-        Say "Legan runner $RunnerVersion is running in the background. It starts by itself when you log in, and again if it ever stops by accident."
+        Say "    Service   Running in background (v$RunnerVersion, starts at login)"
       } else {
-        Say "Legan runner $RunnerVersion is running in the background. This Windows didn't let Legan add a task that starts it when you log in ($($State.Output.Trim())), so after a restart, start it again with: $run restart"
+        Say "    Service   Running in background (v$RunnerVersion, after restart run: $run restart)"
       }
     } elseif (Test-Path -LiteralPath (Join-Path $LeganHome 'disconnected')) {
-      Say "Legan runner $RunnerVersion is installed, but this computer was disconnected in Legan, so it stays off."
+      Say "    Service   Stopped (v$RunnerVersion, disconnected in Legan)"
     } else {
-      Say "Legan runner $RunnerVersion is installed, but it did not start. What went wrong is in $LeganHome\runner.log."
+      Say "    Service   Did not start (v$RunnerVersion, check $LeganHome\runner.log)"
     }
-    Say "Its log is $LeganHome\runner.log. To remove Legan from this computer, run: $run uninstall"
+    Say "    Logs      $LeganHome\runner.log"
     Say ''
-    $status = Exec $node @($cli, 'status') -Environment @{ LEGAN_HOME = $LeganHome }
+    Say '  Commands'
+    Say "    $run status      Check connection and agents"
+    Say "    $run uninstall   Remove Legan from this computer"
     $Step = 'done'
     if (-not $running -or $status -eq 2) { return 1 }
     return 0

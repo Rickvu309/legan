@@ -24,7 +24,7 @@ note setup: a computer with a repository
 {local} click button Add computer
 {local} find dialog Add computer
 {local} connect-computer
-{local} see Claude Code is ready
+{local} in dialog Add computer: find listitem Claude Code: Ready
 {local} click button Done
 {local} repository add
 {live} note the computer that router.steps added has no sandbox and holds the walk's repository under the name stock-room. A waiting computer reports it within half a minute, so drive with --timeout 40000

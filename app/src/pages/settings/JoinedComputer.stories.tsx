@@ -57,7 +57,8 @@ export const OneAgentIsEnough: Story = {
   name: 'Add computer, one agent is ready and the other isn’t installed',
   play: async () => {
     const dialog = await joins(FIRST)
-    await waitFor(() => expect(dialog.getByText('Codex is not installed.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Not installed')).toBeVisible())
+    await expect(dialog.getByRole('link', { name: 'Install Codex' })).toBeVisible()
     await expect(dialog.getByText(ENOUGH)).toBeVisible()
     await expect(dialog.queryByText(PAUSED)).toBeNull()
   },
@@ -68,7 +69,8 @@ export const ReadyButNotTheDefault: Story = {
   name: 'Add computer, the agent that is ready isn’t the default, so nothing is said to be enough',
   play: async () => {
     const dialog = await joins(FIRST)
-    await waitFor(() => expect(dialog.getByText('Codex is not installed.')).toBeVisible())
+    await waitFor(() => expect(dialog.getByText('Not installed')).toBeVisible())
+    await expect(dialog.getByRole('link', { name: 'Install Codex' })).toBeVisible()
     await expect(dialog.queryByText(/is enough to start/)).toBeNull()
   },
 }

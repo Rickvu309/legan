@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
-import { Badge, Button, Collapse, Icon, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
+import { Badge, Button, Collapse, Icon, ModelLogo, SettingsCard, SettingsRow, SettingsSection, Spinner, copyText, toast } from '../../design-system/index.ts'
 import { AGENTS, AGENT_IDS } from '../../lib/agent/computer.ts'
 import { agentIssue, leganCommand } from '../../lib/agent/fixes.ts'
 import type { AgentAccount, AgentId, Computer } from '../../../../shared/index.ts'
@@ -46,11 +46,11 @@ export function CopyMark({ copied }: { copied: boolean }) {
   )
 }
 
-export function CopyChip({ text }: { text: string }) {
+export function CopyChip({ text, wide = false }: { text: string; wide?: boolean }) {
   const [copied, copy] = useCopy(text)
   return (
     <>
-      <Button kind="ghost" size="sm" className={'pc-chip' + (copied ? ' copied' : '')} onClick={copy}>
+      <Button kind="ghost" size="sm" className={'pc-chip' + (wide ? ' is-wide' : '') + (copied ? ' copied' : '')} onClick={copy}>
         <span className="sr-only">Copy </span><code>{text}</code><CopyMark copied={copied} />
       </Button>
       <span className="sr-only" role="status">{copied ? 'Copied' : ''}</span>
@@ -95,11 +95,125 @@ export function DetailSection({ computer, ...props }: DetailProps & Omit<Compone
 const NONE: readonly AgentAccount[] = []
 const useSignIns = () => useStore(s => s.agentAccounts) ?? NONE
 
+function JoinAgentRow({ computer, id, through, unused }: { computer: Listed; id: AgentId; through: Account | undefined; unused: ReturnType<typeof unusedSignIn> }) {
+  const { label, signIn, installUrl, install, update } = AGENTS[id]
+  const agent = computer.agents?.find(a => a.id === id)
+  const { unsupported } = AGENTS[id].on(computer)
+  if (unsupported) {
+    return (
+      <li className="pc-agent">
+        <div className="pc-agent-main">
+          <ModelLogo agent={id} size={15} />
+          <span className="pc-agent-name">{label}</span>
+          <span className="pc-agent-status">Linux only</span>
+        </div>
+      </li>
+    )
+  }
+  if (!agent || agent.problem === 'missing') {
+    if (installUrl) {
+      return (
+        <li className="pc-agent">
+          <div className="pc-agent-main">
+            <ModelLogo agent={id} size={15} />
+            <span className="pc-agent-name">{label}</span>
+            <span className="pc-agent-status">Not installed</span>
+          </div>
+          <a className="pc-install-btn" href={installUrl} target="_blank" rel="noreferrer">
+            Install<span className="sr-only"> {label}</span><Icon name="openOut" size={12} />
+          </a>
+        </li>
+      )
+    }
+    return (
+      <li className="pc-agent is-stacked">
+        <div className="pc-agent-top">
+          <div className="pc-agent-main">
+            <ModelLogo agent={id} size={15} />
+            <span className="pc-agent-name">{label}</span>
+            <span className="pc-agent-status">Not installed</span>
+          </div>
+        </div>
+        <div className="pc-agent-action"><CopyChip text={install} wide /></div>
+      </li>
+    )
+  }
+  if (agent.problem === 'signed_out' && through?.own) {
+    return (
+      <li className="pc-agent" aria-label={`${label}: Ready`}>
+        <div className="pc-agent-main">
+          <ModelLogo agent={id} size={15} />
+          <span className="pc-agent-name">{label}</span>
+          <span className="pc-agent-status">Uses {through.own.name}</span>
+        </div>
+        <State tone="review">Ready</State>
+      </li>
+    )
+  }
+  if (agent.problem === 'signed_out') {
+    return (
+      <li className="pc-agent">
+        <div className="pc-agent-main">
+          <ModelLogo agent={id} size={15} />
+          <span className="pc-agent-name">{label}</span>
+          <span className="pc-agent-status is-pending">Not signed in</span>
+        </div>
+        <CopyChip text={signIn} />
+      </li>
+    )
+  }
+  if (agent.problem === 'outdated') {
+    return (
+      <li className="pc-agent is-stacked">
+        <div className="pc-agent-top">
+          <div className="pc-agent-main">
+            <ModelLogo agent={id} size={15} />
+            <span className="pc-agent-name">{label}</span>
+            <span className="pc-agent-status is-pending">Update needed</span>
+          </div>
+        </div>
+        <div className="pc-agent-action"><CopyChip text={update} wide /></div>
+      </li>
+    )
+  }
+  const line = readiness(computer, id, through, unused)
+  if (line.ok) {
+    return (
+      <li className="pc-agent" aria-label={`${label}: Ready`}>
+        <div className="pc-agent-main">
+          <ModelLogo agent={id} size={15} />
+          <span className="pc-agent-name">{label}</span>
+        </div>
+        <State tone="review">Ready</State>
+      </li>
+    )
+  }
+  const st = unreadyState(computer, id, unused)
+  return (
+    <li className="pc-agent is-stacked">
+      <div className="pc-agent-top">
+        <div className="pc-agent-main">
+          <ModelLogo agent={id} size={15} />
+          <span className="pc-agent-name">{label}</span>
+          <span className={'pc-agent-status' + (st.tone === 'pending' ? ' is-pending' : '')}>{st.state}</span>
+        </div>
+      </div>
+      <div className="pc-agent-detail">{line.text}</div>
+    </li>
+  )
+}
+
 function Unheard({ os }: { os: string | undefined }) {
   return (
     <div className="pc-agents">
-      <div className="pc-agent"><span className="pc-mark"><Badge dot tone="neutral" /></span><span>No word from this computer yet. In {isWindows({ os }) ? 'PowerShell' : 'Terminal'} there, run: {run(leganCommand('restart', os))}</span></div>
-      <div className="pc-agent pc-agent-note"><span className="pc-mark" /><span>This updates by itself. If it doesn’t, look in .legan/runner.log in your home folder there.</span></div>
+      <div className="pc-agent is-stacked">
+        <div className="pc-agent-top">
+          <span className="pc-mark"><Badge dot tone="neutral" /></span>
+          <span className="pc-agent-detail-inline">No word from this computer yet. In {isWindows({ os }) ? 'PowerShell' : 'Terminal'} there, run:</span>
+        </div>
+        <div className="pc-agent-action"><CopyChip text={leganCommand('restart', os)} wide /></div>
+      </div>
+      <div className="pc-card-note">This updates by itself. If it doesn’t, look in .legan/runner.log in your home folder there.</div>
     </div>
   )
 }
@@ -111,29 +225,39 @@ function Agents({ computer, unheard }: { computer: Listed; unheard: boolean }) {
   if (unheard) return <Unheard os={computer.os} />
   if (!computer.lastSeenAt) return (
     <div className="pc-agents">
-      <div className="pc-agent"><span className="pc-mark"><Spinner size="sm" label="Checking" /></span><span>Checking {agentsShown({}).map(id => AGENTS[id].label).join(' and ')} on that computer…</span></div>
+      <div className="pc-checking"><Spinner size="sm" label="Checking" /><span>Checking agents…</span></div>
     </div>
   )
   const notTaken = notTakenWords(computer)
   const lines = agentsShown(computer).map((id): [AgentId, Readiness] => [id, readiness(computer, id, readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0], unusedSignIn(computer, id, signIns))])
   const note = joinedNote(computer, lines.map(([id, { ok, missing = false }]) => ({ id, ok, missing })), usual)
+  const missing = lines.some(([, line]) => line.missing)
   return (
-    <ul className="pc-agents">
-      {lines.map(([id, line]) => <li key={id} className="pc-agent"><span className="pc-mark"><Badge dot tone={line.ok ? 'review' : unreadyState(computer, id, unusedSignIn(computer, id, signIns)).tone} /></span><span>{line.text}</span></li>)}
-      {note && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>{note}</span></li>}
-      {lines.some(([, line]) => line.missing) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>This updates by itself once it’s installed.</span></li>}
-      {isWindows(computer) && <li className="pc-agent pc-agent-note"><span className="pc-mark" /><span>{ON_WINDOWS}. {NOT_WINDOWS}</span></li>}
+    <div className="pc-agents-wrap">
+      <ul className="pc-agents">
+        {lines.map(([id]) => (
+          <JoinAgentRow
+            key={id}
+            computer={computer}
+            id={id}
+            through={readyWithoutSignIn(accounts, { machine: computer.id, agent: id })[0]}
+            unused={unusedSignIn(computer, id, signIns)}
+          />
+        ))}
+      </ul>
+      {note && <div className="pc-card-note">{note}</div>}
+      {missing && <div className="pc-card-note">Updates automatically once installed.</div>}
+      {isWindows(computer) && <div className="pc-card-note">{ON_WINDOWS}. {NOT_WINDOWS}</div>}
       {computer.updateAvailable && (
-        <li className="pc-agent pc-agent-note">
-          <span className="pc-mark" />
+        <div className="pc-card-note">
           <span>
             {notTaken ? `${notTaken.title}. ${notTaken.says} ${notTaken.brief}`
               : `Update available. ${computer.runnerVersion ? `This computer has runner ${computer.runnerVersion}. ` : ''}It updates by itself when no Legan work runs on it.${computer.updateCommand ? ' To update now, run this on it while no Legan work runs there:' : ''}`}
-            {computer.updateCommand && <> <span className="pc-run"><CopyChip text={computer.updateCommand} /></span></>}
           </span>
-        </li>
+          {computer.updateCommand && <div className="pc-note-run"><CopyChip text={computer.updateCommand} wide /></div>}
+        </div>
       )}
-    </ul>
+    </div>
   )
 }
 
@@ -155,7 +279,7 @@ export function ComputerList({ computers = [], joining = false, joined = null, s
             ? <SettingsRow className="pc-device pc-joined" icon={device} label={joined.name}>{unheard ? <State tone="neutral">Offline</State> : <State tone="review">Connected</State>}</SettingsRow>
             : stalled
               ? <SettingsRow size="sm" className="pc-device pc-waiting" icon={device} label="Waiting for a command" />
-              : <SettingsRow size="sm" className="pc-device pc-waiting" icon={<Spinner size="sm" label="Waiting" />} label="Waiting for your computer…" />}
+              : <SettingsRow size="sm" className="pc-device pc-waiting" icon={<Spinner size="sm" label="Waiting" />} label="Waiting for computer…" />}
           <Collapse open={!!joined}>{joined && <Agents computer={joined} unheard={unheard} />}</Collapse>
         </div>
       )}
@@ -183,7 +307,7 @@ export function AgentList({ computers = [] }: { computers?: Listed[] }) {
       {AGENT_IDS.filter(id => computers.some(computer => agentsShown(computer).includes(id)) || (!computers.length && agentsShown({}).includes(id))).map(id => {
         const line = agentLine(computers, id, accounts, signIns)
         return (
-          <SettingsRow key={id} className="pc-device" icon={<Icon name="bot" size={16} />} label={AGENTS[id].label} description={line.note}>
+          <SettingsRow key={id} className="pc-device" icon={<ModelLogo agent={id} size={16} />} label={AGENTS[id].label} description={line.note}>
             <State tone={line.tone}>{line.state}</State>
           </SettingsRow>
         )

@@ -86,9 +86,9 @@ test('the real runner pairs with the real backend, shows online with its agents,
 
   const status = cli(['status'])
   assert.equal(await status.exited, 0, status.output())
-  assert.match(status.output(), /Connected to Legan as “CI computer”\./)
-  assert.match(status.output(), /Claude Code: ready \(version 2\.1\.347\)\./)
-  assert.match(status.output(), /Codex: not installed/)
+  assert.match(status.output(), /Connected as CI computer/)
+  assert.match(status.output(), /✓ Claude Code\s+Ready\s+v2\.1\.347/)
+  assert.match(status.output(), /✕ Codex\s+Not installed/)
   assert.equal(computer?.runnerVersion, LATEST_RUNNER_VERSION)
   assert.equal(computer?.updateAvailable, false)
 

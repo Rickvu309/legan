@@ -20,7 +20,7 @@ type Story = StoryObj<typeof meta>
 
 const ADDED: Computer = { id: 'mach_studio', name: 'Studio Mac', os: 'macOS 16.2', status: 'offline', lastSeenAt: null, agents: [], runnerVersion: null, updateAvailable: false }
 const ANSWERED: Computer = { ...ADDED, status: 'online', lastSeenAt: '2027-01-15T09:12:00.000Z', runnerVersion: '0.3.0', agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }] }
-const CHECKING = 'Checking Claude Code and Codex on that computer…'
+const CHECKING = 'Checking agents…'
 const UNHEARD = /^No word from this computer yet\./
 
 const pairingCode = async () => ({ code: 'ABCD2345', expiresAt: new Date(Date.now() + 600_000).toISOString(), commands: { unix: 'curl -fsSL https://legan.app/install.sh | LEGAN_CODE=ABCD2345 bash', windows: "$env:LEGAN_CODE='ABCD2345'; irm https://legan.app/install.ps1 | iex" } })
@@ -76,7 +76,7 @@ export const UnheardComputer: Story = {
       await expect(dialog.queryByText('Connected')).toBeNull()
       await expect(dialog.queryByText(CHECKING)).toBeNull()
       lists(ANSWERED)
-      await waitFor(() => expect(dialog.getByText('Claude Code is ready.')).toBeVisible())
+      await waitFor(() => expect(dialog.getByRole('listitem', { name: 'Claude Code: Ready' })).toBeVisible())
       await expect(dialog.getByText('Connected')).toBeVisible()
       await expect(dialog.queryByText(UNHEARD)).toBeNull()
     })

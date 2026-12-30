@@ -4,7 +4,7 @@ click button Add computer
 find dialog Add computer
 shot add-computer of dialog Add computer
 connect-computer
-see Claude Code is ready
+in dialog Add computer: find listitem Claude Code: Ready
 shot connected of dialog Add computer
 click button Done
 server computers has Verify computer
