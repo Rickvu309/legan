@@ -64,8 +64,8 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     const allowed = async (tx: Tx, by: 'look' | 'hold') => stillOffered(tool, await grants[by](tx, grant.id), NOTHING_CHANGED)
     const { outcome, isRepeat } = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked, allowed }, run => {
       const scopeIn = async (tx: Tx) => {
-        const now = await allowed(tx, 'hold')
         await run.still(tx)
+        const now = await allowed(tx, 'hold')
         return writeScope(parts, tx, now)
       }
       const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${grant.id}:${request_id}`, done: run.done }
