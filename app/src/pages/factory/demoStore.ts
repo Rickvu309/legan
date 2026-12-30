@@ -38,7 +38,7 @@ type KeptAt = { at?: string; restoredFrom?: SpecTextPlace | null; session?: stri
 export function keepSpec(record: Spec, reason: SpecVersionReason, { at = nowISO(), restoredFrom = null, session = null }: KeptAt = {}): SpecVersionContent {
   const versions = savedSpecs.get(record.id) ?? []
   const text = textOf(record)
-  const version = { ...text, n: (versions[0]?.n ?? 0) + 1, reason, by: reason === 'suggestion' ? 'legan' : getState().session.me, session, restoredFrom, revision: record.revision, openedAt: at, at, mark: markOf(text) }
+  const version = { ...text, n: (versions[0]?.n ?? 0) + 1, reason, by: reason === 'suggestion' ? 'legan' : getState().session.me, ...(reason === 'suggestion' && { acceptedBy: getState().session.me }), session, restoredFrom, revision: record.revision, openedAt: at, at, mark: markOf(text) }
   savedSpecs.set(record.id, [version, ...versions])
   return version
 }

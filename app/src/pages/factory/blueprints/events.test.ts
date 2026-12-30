@@ -24,3 +24,12 @@ test('activity names the agent of a step only where the record has one', () => {
   assert.deepEqual(eventsOf({ id: 'BP-1', createdAt: '2026-11-30' }, { revisions, workOrders }).map(e => e.step), [undefined, undefined, step, step])
   assert.deepEqual(eventsOf({ id: 'BP-1', createdAt: '2026-11-30', createdBy: step }, { revisions: [], workOrders: [] }).map(e => e.step), [step])
 })
+
+test('activity lists the approval of a revision that a review made, at the time of the approval', () => {
+  const step = { by: 'an', agent: { id: 'grant', name: 'Claude Code' } }
+  const made: SpecRevision = { ...revision('BP-1', 2, '2026-12-03'), cause: 'proposal' }
+  const list = (last: SpecRevision) => eventsOf({ id: 'BP-1', createdAt: '2026-11-30' }, { revisions: [revision('BP-1', 1, '2026-12-01'), last], workOrders: [] }).slice(1).map(({ text, at, step: by }) => ({ text, at, step: by }))
+  const first = { text: 'approved revision 1', at: '2026-12-01', step: undefined }
+  assert.deepEqual(list(made), [first])
+  assert.deepEqual(list({ ...made, approved: { ...step, at: '2026-12-05' } }), [first, { text: 'approved revision 2', at: '2026-12-05', step }])
+})
