@@ -37,7 +37,6 @@ const FILES = {
   ...Object.fromEntries(PAGES.map(name => [`/assets/app/${name}.html`, `<head></head><script type="module" src="/assets/app/${name}-B1igFZ6z.js"></script>`])),
   '/assets/app/index-B1igFZ6z.js': 'export {}',
   '/assets/app/login-a0000000.js': 'export {}',
-  '/assets/app/oauth-a0000000.js': 'export {}',
   '/assets/app/index-BqTx5_aD.css': 'body{}',
   '/assets/app/InterVariable-DiVDrmQJ.woff2': 'font',
   '/assets/app/boot.js': 'boot',
@@ -91,7 +90,7 @@ test('wrangler serves the app files as the Worker does, and names a page or a fi
 for (const { when, next } of STATES) test(`app files answer without the Worker on every address, and a missing one is our 404, ${when}`, async () => {
   const at = (...asked) => askAt(next ? moved : local, ...asked)
   for (const host of HOSTS) {
-    for (const [path, cache] of [['/assets/app/index-B1igFZ6z.js', IMMUTABLE], ['/assets/app/login-a0000000.js', IMMUTABLE], ['/assets/app/oauth-a0000000.js', IMMUTABLE], ['/assets/app/index-BqTx5_aD.css', IMMUTABLE], ['/assets/app/InterVariable-DiVDrmQJ.woff2', IMMUTABLE], ['/assets/app/boot.js', AN_HOUR], ['/assets/app/recover.js', AN_HOUR]]) {
+    for (const [path, cache] of [['/assets/app/index-B1igFZ6z.js', IMMUTABLE], ['/assets/app/login-a0000000.js', IMMUTABLE], ['/assets/app/index-BqTx5_aD.css', IMMUTABLE], ['/assets/app/InterVariable-DiVDrmQJ.woff2', IMMUTABLE], ['/assets/app/boot.js', AN_HOUR], ['/assets/app/recover.js', AN_HOUR]]) {
       const { status, started, headers } = await at(host, path)
       assert.deepEqual([host, path, status, started, headers['cache-control']], [host, path, 200, false, cache])
       for (const [name, value] of Object.entries(APP_HEADERS)) assert.equal(headers[name], value, `${path} ${name}`)
@@ -254,7 +253,7 @@ for (const { when, next } of STATES) test(`the page that keeps unsent text may b
 
 test('the carry keeps every free file of an earlier version and never _headers', () => {
   assert.equal(isHashed('/_headers'), false)
-  for (const path of ['/assets/app/login-a0000000.js', '/assets/app/oauth-a0000000.js', '/assets/app/index-BqTx5_aD.css', '/assets/app/InterVariable-DiVDrmQJ.woff2']) assert.equal(isHashed(path), true, path)
+  for (const path of ['/assets/app/login-a0000000.js', '/assets/app/index-BqTx5_aD.css', '/assets/app/InterVariable-DiVDrmQJ.woff2']) assert.equal(isHashed(path), true, path)
 })
 
 test('the local servers follow wrangler.jsonc', async () => {
