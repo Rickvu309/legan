@@ -4,5 +4,6 @@ layer: feature
 public: { runtime: [Consent.tsx], testing: [testing/request.ts] }
 dependencies:
   - app/src/design-system#signin
+  - app/src/lib/agentChoices
   - app/src/lib/remote/grants
 max_public_names: 1
