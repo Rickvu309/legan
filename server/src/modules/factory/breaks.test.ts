@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 
 const here = import.meta.dirname
-const say = (words: string) => void process.stdout.write(`${words}\n`)
+const said: string[] = []
+const say = (words: string) => void said.push(words)
 const S = 'suggestedSteps', A = 'agentSteps', V = 'savedVersions'
 const BREAKS: [string, string, string, string, string][] = [
   ['none suggested', 'diff.ts', '', '', S], ['none steps', 'diff.ts', '', '', A], ['none versions', 'diff.ts', '', '', V], ['none diff', 'diff.ts', '', '', 'diff'],
@@ -46,4 +47,5 @@ test('each break', { timeout: 2_400_000 }, () => {
     const red = [...run.stdout.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map(one => one[1])
     say(`BREAK ${name}: ${run.status ? 'RED' : 'GREEN'} (${counts}) ${red.join(' | ').slice(0, 300)}`)
   }
+  throw new Error(said.join('\n'))
 })
