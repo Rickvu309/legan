@@ -817,3 +817,32 @@ export const LogInJoinBusy: Story = {
     await expect(c.getByRole('button', { name: 'Join' })).toBeEnabled()
   },
 }
+export const LogInJoinBusyRetry: Story = {
+  ...offered('Join after a busy workspace becomes available', { invitations: [library, studio], name: null }),
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'busy' })
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: /Studio/ }))
+    const field = c.getByRole('textbox', { name: 'Your name' })
+    const typed = ' Linh  Tran '
+    const answer = { accept: true, name: 'Linh Tran' }
+    await userEvent.type(field, typed)
+    await userEvent.click(c.getByRole('button', { name: 'Join' }))
+    await expect(await c.findByRole('alert')).toHaveTextContent(/^This workspace is busy\. Try again\.$/)
+    await expect(c.getByRole('heading', { name: 'Join Studio' })).toBeVisible()
+    await expect(field).toHaveValue(typed)
+    await expect(field).toHaveFocus()
+    await expect(field).toBeEnabled()
+    await expect(field).not.toHaveAttribute('readonly')
+    await expect(c.getByRole('button', { name: 'Join' })).toBeEnabled()
+    await expect(reply).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledWith('studio', answer)
+    await expect(go).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/studio'))
+    await expect(go).toHaveBeenCalledTimes(1)
+    await expect(reply).toHaveBeenCalledTimes(2)
+    await expect(reply).toHaveBeenLastCalledWith('studio', answer)
+    await expect(c.queryByRole('alert')).toBeNull()
+  },
+}
