@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { AgentChoices } from '../../lib/agentChoices/AgentChoices.tsx'
-import { LEVELS, placeName, problemWith } from '../../lib/agentChoices/agentChoice.ts'
+import { LEVELS, placeName, problemWith, unlessHeld } from '../../lib/agentChoices/agentChoice.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { Button, Callout, Dialog, EmptyState, openDialog, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, toast } from '../../design-system/index.ts'
@@ -45,7 +46,7 @@ function ChangeDialog({ connection, known, close, onSave }: ChangeProps) {
       footer={<>
         {problem && <Text as="p" role="alert" size="sm" weight="regular" tone="error" className="s-agent-problem">{problem.text}</Text>}
         <Button kind="ghost" disabled={isSaving} onClick={close}>Cancel</Button>
-        <Button form={form} type="submit" kind="primary" loading={isSaving} disabled={cannotSave}>Save changes</Button>
+        <Button form={form} type="submit" kind="primary" loading={isSaving} disabled={cannotSave} onKeyDown={unlessHeld}>Save changes</Button>
       </>}>
       <Stack as="form" id={form} className="dialog-body" gap={6} noValidate onSubmit={event => {
         event.preventDefault()
@@ -99,13 +100,15 @@ function Commands({ address }: { address: string }) {
 
 type Shown = { load: 'loading' | 'failed' } | { load: 'ready'; known: Connected; rows: readonly Row[] }
 
-export function ConnectedAgents({ address, onClosed }: { address: string; onClosed: () => void }) {
+export function ConnectedAgents({ address, panel, onClosed }: { address: string; panel: RefObject<HTMLElement | null>; onClosed: () => void }) {
   const [shown, setShown] = useState<Shown>({ load: 'loading' })
   const [turn] = useState(() => ({ now: 0 }))
   const section = useRef<HTMLDivElement>(null)
   const keepFocus = useCallback(() => requestAnimationFrame(() => {
-    if (document.activeElement === document.body) section.current?.focus({ preventScroll: true })
-  }), [])
+    if (document.activeElement !== document.body) return
+    const place = section.current ?? panel.current?.querySelector<HTMLElement>('a[href], button')
+    place?.focus({ preventScroll: true })
+  }), [panel])
   const read = useCallback(async () => {
     const mine = ++turn.now
     const hadFocus = section.current?.contains(document.activeElement)
@@ -115,10 +118,13 @@ export function ConnectedAgents({ address, onClosed }: { address: string; onClos
       if (hadFocus) keepFocus()
     } catch (error) {
       if (mine !== turn.now) return
-      if (error instanceof Refused && error.isClosed) onClosed()
-      else setShown(before => (before.load === 'ready' ? before : { load: 'failed' }))
+      if (error instanceof Refused && error.isClosed) {
+        const wasHere = panel.current?.contains(document.activeElement)
+        flushSync(onClosed)
+        if (wasHere) keepFocus()
+      } else setShown(before => (before.load === 'ready' ? before : { load: 'failed' }))
     }
-  }, [turn, keepFocus, onClosed])
+  }, [turn, keepFocus, panel, onClosed])
   useReturn(read)
   useEffect(() => {
     void read()
