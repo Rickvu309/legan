@@ -55,7 +55,7 @@ export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
     name: 'mcp',
     migrations: NO_MIGRATIONS,
     start(platform, use) {
-      const parts = { platform: { ...platform, shutdown: stopping.signal }, grants: use(grants), records: use(workspace), runs: use(runs), log: createActionLog(platform) }
+      const parts = { platform: { ...platform, shutdown: AbortSignal.any([platform.shutdown, stopping.signal]) }, grants: use(grants), records: use(workspace), runs: use(runs), log: createActionLog(platform) }
       return { direct: app => door(app, { ...parts, calls: createCalls(parts, tools ?? []) } as Parameters<Lane>[1]) }
     },
   }
@@ -117,6 +117,11 @@ export async function doorway(t: TestContext, tools?: readonly AgentTool[]) {
   return { app, platform, clock: platform.clock, grants: connected, stopping, person, join, put, allow, outside, connect, post }
 }
 
+export function asked<T>(answer: Promise<T>): Promise<T> {
+  answer.catch(() => {})
+  return answer
+}
+
 export async function heard(res: Response): Promise<Message> {
   const text = await res.text()
   if (!res.headers.get('content-type')?.startsWith('text/event-stream')) return JSON.parse(text) as Message
@@ -142,13 +147,13 @@ export async function overHttp(t: TestContext, app: { fetch: (request: Request) 
   })
   const { port } = server.address() as AddressInfo
   return async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const asked = new Request(input, init)
-    const { host, pathname, search } = new URL(asked.url)
-    const body = asked.body ? Buffer.from(await asked.arrayBuffer()) : null
-    const out = request({ port, host: '127.0.0.1', method: asked.method, path: pathname + search, headers: { ...Object.fromEntries(asked.headers), host, ...(body && { 'content-length': body.length }) }, signal: asked.signal })
+    const sent = new Request(input, init)
+    const { host, pathname, search } = new URL(sent.url)
+    const body = sent.body ? Buffer.from(await sent.arrayBuffer()) : null
+    const out = request({ port, host: '127.0.0.1', method: sent.method, path: pathname + search, headers: { ...Object.fromEntries(sent.headers), host, ...(body && { 'content-length': body.length }) }, signal: sent.signal })
     out.end(body)
     const [res] = (await once(out, 'response')) as [import('node:http').IncomingMessage]
-    const isEmpty = [202, 204, 304].includes(res.statusCode ?? 0) || asked.method === 'HEAD'
+    const isEmpty = [202, 204, 304].includes(res.statusCode ?? 0) || sent.method === 'HEAD'
     if (isEmpty) res.resume()
     return new Response(isEmpty ? null : (Readable.toWeb(res) as WebReadableStream<Uint8Array> as ReadableStream<Uint8Array>), { status: res.statusCode ?? 0, headers: Object.entries(res.headers).map(([name, value]): [string, string] => [name, String(value)]) })
   }

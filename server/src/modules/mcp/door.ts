@@ -5,11 +5,13 @@ import type { Env } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { refusal, type Sent } from './answers.ts'
 import { inputOf } from './call.ts'
-import { createLimits, createTurns } from './limits.ts'
+import { createLimits, createPlaces } from './limits.ts'
 import type { AgentTool, Lane } from './types.ts'
 
 const DOCS = 'https://docs.legan.app'
 const LOOK_EVERY_MS = 1000
+const LONGEST_READ_MS = 30_000
+const DATABASE_AFTER_MS = 250
 const RESTARTING = 'Legan is restarting. Call again in a minute.'
 const HANDSHAKE_VERSIONS = ['2025-11-25', '2025-06-18']
 
@@ -40,23 +42,24 @@ export function listed(tool: AgentTool): Tool {
 
 const placeOf = ({ stack = '', message }: Error): string[] => stack.split(message).at(-1)?.split('\n').filter(line => /^\s+at /.test(line)).slice(0, 8).map(line => line.trim()) ?? []
 
+const kindOf = ({ name }: Error): string => (/^[A-Za-z]{1,40}$/.test(name) ? name : 'Error')
+
 const broken = (c: Context<Env>, code: number, message: string) => c.json({ jsonrpc: '2.0', error: { code, message }, id: null }, 400)
 
 export const door: Lane = (app, { platform, grants, calls }) => {
   const { config: { mcp: { host }, version }, db, shutdown } = platform
   const limit = createLimits(platform)
-  const enter = createTurns()
+  const enter = createPlaces()
   const about = `resource_metadata="https://${host}/.well-known/oauth-protected-resource/mcp"`
 
   async function caller(c: Context<Env>): Promise<Grant | Response> {
-    const token = /^Bearer +(\S+)$/i.exec(c.req.header('authorization') ?? '')?.[1]
-    const grant = token ? await grants.check(token) : null
+    const token = c.get('token')
+    const grant = token && (await c.get('found')(() => grants.check(token)))
     c.header('cache-control', 'no-store')
     if (!grant) {
-      c.header('www-authenticate', token ? `Bearer error="invalid_token", error_description="The token is wrong or has ended.", ${about}` : `Bearer ${about}`)
+      c.header('www-authenticate', /^Bearer +\S/i.test(c.req.header('authorization') ?? '') ? `Bearer error="invalid_token", error_description="The token is wrong or has ended.", ${about}` : `Bearer ${about}`)
       return c.json({ error: { code: 'sign_in', message: 'Connect this agent to Legan first.' } }, 401)
     }
-    c.get('known')?.(grant.person)
     return grant
   }
 
@@ -64,8 +67,8 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const ended = new AbortController()
     const look = async () => {
       const isStanding = await db.tx(tx => grants.look(tx, id)).then(Boolean, () => true)
-      if (isStanding) timer?.refresh()
-      else ended.abort()
+      if (!isStanding) ended.abort()
+      else if (!shutdown.aborted) timer?.refresh()
     }
     let timer: NodeJS.Timeout | undefined = setTimeout(() => void look(), LOOK_EVERY_MS)
     const stop = () => {
@@ -79,19 +82,29 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     const seconds = limit(grant)
     if (seconds) return refusal(`Too many calls. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`)
     const isWrite = calls.list(grant).some(tool => tool.name === name && tool.writes)
-    const leave = await enter({ id: grant.id, person: grant.person, writes: isWrite }, AbortSignal.any([gone, shutdown]))
+    const leave = await enter(grant, isWrite, AbortSignal.any([gone, shutdown]))
     if (!leave) return refusal(shutdown.aborted ? RESTARTING : 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.')
     const { ended, stop } = whileStanding(grant)
-    const signal = AbortSignal.any([gone, shutdown, ended])
-    const answer = calls.use(grant, name, given, signal).finally(leave)
+    const stops = [gone, shutdown, ended]
+    if (isWrite) {
+      return calls.use(grant, name, given, AbortSignal.any(stops)).finally(() => {
+        stop()
+        leave()
+      })
+    }
+    const late = new AbortController()
+    const timer = setTimeout(() => late.abort(), LONGEST_READ_MS)
+    const signal = AbortSignal.any([...stops, late.signal])
+    const answer = db.endingAt(performance.now() + LONGEST_READ_MS + DATABASE_AFTER_MS, () => calls.use(grant, name, given, signal)).finally(leave)
     const cut = Promise.withResolvers<Sent>()
-    const end = () => cut.resolve(refusal(ended.aborted ? 'This connection has ended.' : RESTARTING))
-    if (signal.aborted) end()
+    const end = () => cut.resolve(refusal(ended.aborted ? 'This connection has ended.' : late.signal.aborted ? 'This took too long and was stopped. Ask for less at a time.' : RESTARTING))
     signal.addEventListener('abort', end, { once: true })
+    if (signal.aborted) end()
     try {
-      return await (isWrite ? answer : Promise.race([answer, cut.promise]))
+      return await Promise.race([answer, cut.promise])
     } finally {
       signal.removeEventListener('abort', end)
+      clearTimeout(timer)
       stop()
     }
   }
@@ -141,7 +154,7 @@ export const door: Lane = (app, { platform, grants, calls }) => {
     let fault: Error | undefined
     const handler = createMcpHandler(serverFor(grant), { responseMode: 'sse', maxSubscriptions: 0, onerror: error => { fault = error } })
     const answer = await handler.fetch(new Request(raw.url, { method: 'POST', headers }), { parsedBody })
-    if (answer.status >= 500 && fault) c.get('log').error('mcp.broken', { connection: grant.id, kind: fault.name, at: placeOf(fault) })
+    if (answer.status >= 500 && fault) c.get('log').error('mcp.broken', { connection: grant.id, kind: kindOf(fault), at: placeOf(fault) })
     const res = new Response(answer.body, answer)
     res.headers.set('cache-control', 'no-store')
     return res

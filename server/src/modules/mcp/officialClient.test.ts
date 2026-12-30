@@ -27,7 +27,7 @@ class Signing implements OAuthClientProvider {
 }
 
 for (const [version, mode] of [['2025-11-25', 'legacy'], ['2026-07-28', { pin: '2026-07-28' }]] as const) {
-  test(`the official client signs in by itself, lists the tools and calls status with ${version}, renews its token, and is asked to sign in again after a disconnect`, async t => {
+  test(`the official client signs in by itself, lists the tools and calls status with ${version}, renews its token, and is asked to sign in again after a disconnect`, { timeout: 60_000 }, async t => {
     const d = await doorway(t)
     const fetch = await overHttp(t, d.app)
     const who = await d.person('Kestrel')

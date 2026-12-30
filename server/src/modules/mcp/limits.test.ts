@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { newId } from '../../platform/index.ts'
+import { createLimit, newId } from '../../platform/index.ts'
 import { fixedClock } from '../../platform/testing/index.ts'
-import { createLimits, createTurns } from './limits.ts'
+import { createLimits, createPlaces } from './limits.ts'
 
 test('a person has 600 calls in five minutes over all connections, and one busy connection takes only its own 300 of them', () => {
   const clock = fixedClock()
@@ -19,12 +19,18 @@ test('a person has 600 calls in five minutes over all connections, and one busy 
   assert.equal(limit({ id: three, person }), 0)
 })
 
+test('a limit counts the first 100,000 callers of a window and lets the others through', () => {
+  const limit = createLimit({ each: 1, all: Infinity, ms: 60_000 }, () => 0)
+  for (let n = 0; n < 100_000; n++) limit(String(n))
+  assert.deepEqual([limit('99999'), limit('new'), limit('new')], [60, 0, 0])
+})
+
 type Ask = { id: ReturnType<typeof newId<'grant'>>; person: ReturnType<typeof newId<'acct'>>; writes: boolean }
 
 const settled = () => new Promise(resolve => setImmediate(resolve))
 
 test('a connection runs two changes and six reads at once, a person eight calls over all connections, and the next in line starts when one ends', async () => {
-  const enter = createTurns()
+  const enter = createPlaces()
   const { signal } = new AbortController()
   const [person, other] = [newId('acct'), newId('acct')]
   const [one, two] = [newId('grant'), newId('grant')]
@@ -32,7 +38,7 @@ test('a connection runs two changes and six reads at once, a person eight calls 
   const ask = (id: Ask['id'], writes: boolean, who = person, count = 10) => {
     const all = { id, person: who, writes }
     for (let n = 0; n < count; n++) {
-      void enter(all, signal).then(leave => {
+      void enter(all, writes, signal).then(leave => {
         if (leave) started.push({ ask: all, leave })
         return leave
       })
@@ -62,13 +68,13 @@ test('a connection runs two changes and six reads at once, a person eight calls 
 
 test('a call waits three seconds for its turn and no longer, and one whose caller goes away leaves the line', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
-  const enter = createTurns()
+  const enter = createPlaces()
   const { signal } = new AbortController()
-  const asked: Ask = { id: newId('grant'), person: newId('acct'), writes: true }
-  const [first] = [await enter(asked, signal), await enter(asked, signal)]
+  const asked: Omit<Ask, 'writes'> = { id: newId('grant'), person: newId('acct') }
+  const [first] = [await enter(asked, true, signal), await enter(asked, true, signal)]
   assert.ok(first)
   const gone = new AbortController()
-  const [late, left] = [enter(asked, signal), enter(asked, gone.signal)]
+  const [late, left] = [enter(asked, true, signal), enter(asked, true, gone.signal)]
   let answered = false
   void late.then(leave => {
     answered = true
@@ -76,12 +82,12 @@ test('a call waits three seconds for its turn and no longer, and one whose calle
   })
   gone.abort()
   assert.equal(await left, null)
-  assert.equal(await enter(asked, gone.signal), null)
+  assert.equal(await enter(asked, true, gone.signal), null)
   t.mock.timers.tick(2999)
   await settled()
   assert.equal(answered, false)
   t.mock.timers.tick(1)
   assert.equal(await late, null)
   first()
-  assert.ok(await enter(asked, signal), 'nobody who gave up holds a place')
+  assert.ok(await enter(asked, true, signal), 'nobody who gave up holds a place')
 })
