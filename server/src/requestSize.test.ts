@@ -9,7 +9,7 @@ import { testSignIn } from './modules/identity/index.ts'
 import { setPollHold } from './modules/machines/index.ts'
 import type { Module } from './platform/index.ts'
 import { NO_MIGRATIONS, testApp } from './platform/testing/index.ts'
-import { AGENTS_HOST, standInAgents } from './testing/standInAgents.ts'
+import { AGENTS_HOST } from './testing/standInAgents.ts'
 
 const { app, platform } = await testApp(modules, { hub: { mode: 'on' } })
 after(() => platform.close())
@@ -129,7 +129,7 @@ test('every address for outside agents that takes a request has its size limit n
       },
     }),
   }
-  const agents = await testApp([...modules, standInAgents(), look], { mcp: { mode: 'on', host: AGENTS_HOST } })
+  const agents = await testApp([...modules, look], { mcp: { mode: 'on', host: AGENTS_HOST } })
   t.after(() => agents.platform.close())
   assert.deepEqual([...found].toSorted(), Object.keys(DIRECT).toSorted())
   for (const [route, { bytes, code }] of Object.entries(DIRECT)) {
