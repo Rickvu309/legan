@@ -11,7 +11,7 @@ import { alive as listed, legan } from '../home.mjs'
 import { createRunner } from '../runner.mjs'
 import { tailnetOf } from '../tailscale.mjs'
 import { fakeBackend } from './fake-backend.mjs'
-import { fakeClaude, fakeCodex } from './fake-agents.mjs'
+import { TAKEN, fakeClaude, fakeCodex } from './fake-agents.mjs'
 import { bootedAt, macStart } from './mac-starts.mjs'
 import { REMOVE } from './remove.mjs'
 
@@ -20,9 +20,11 @@ process.on('exit', () => rmSync(folder, REMOVE))
 
 export const NO_TAILSCALE = join(folder, 'no-tailscale')
 
+const markTaken = task => { if (existsSync(task)) writeFileSync(join(task, TAKEN), '') }
+
 export async function setup(t, { backend: options = {}, ...runnerOptions } = {}) {
   const dir = mkdtempSync(join(folder, 't-'))
-  const backend = await fakeBackend({ holdMs: 200, ...options })
+  const backend = await fakeBackend({ holdMs: 200, onArtifact: run => markTaken(join(dir, 'home/tasks', run.spec.folder)), ...options })
   const programs = join(dir, 'programs')
   mkdirSync(programs)
   const commands = { claude: fakeClaude(dir), codex: fakeCodex(dir, programs), gh: join(dir, 'no-gh') }

@@ -95,6 +95,8 @@ export type ActivityAction = {
   folded?: { tools: Record<string, number>; failed: number }
 }
 
+export type MessageWriter = { by: 'agent'; chat: string } | { by: 'legan' }
+
 export type SessionActivity = {
   id: string
   runId?: string
@@ -113,6 +115,7 @@ export type SessionActivity = {
   connection?: string
   link?: ActivityLink
   choices?: string[]
+  by?: MessageWriter
 }
 
 export type PlanItem = {
@@ -215,6 +218,7 @@ export type AgentRun = {
   stopRequested: boolean
   interrupted: boolean
   lostWhile: 'running' | 'stopping' | null
+  writtenBy?: MessageWriter
   sources: string[]
   inputs?: RunFile[]
   agentSessionId: string | null

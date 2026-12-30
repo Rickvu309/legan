@@ -19,4 +19,4 @@ public:
   testing: [testing/chosen.ts, testing/fold.ts, testing/kept.ts, testing/locks.ts]
 enforce_public_types: true
 max_public_names: 15
-owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions]
+owns_tables: [runs_runs, runs_events, runs_artifacts, runs_sessions, runs_search]

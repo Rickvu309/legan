@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { openAsBlob } from 'node:fs'
 import { Readable } from 'node:stream'
 
@@ -54,19 +55,41 @@ export function checkServer(url) {
   return parsed.origin
 }
 
+async function inPieces(form, put, { size, chunks }) {
+  const mark = randomBytes(24).toString('hex')
+  put(new Blob([mark]))
+  const whole = new Response(form)
+  const type = whole.headers.get('content-type')
+  const bytes = Buffer.from(await whole.arrayBuffer())
+  const at = bytes.lastIndexOf(mark)
+  const [head, tail] = [bytes.subarray(0, at), bytes.subarray(at + mark.length)]
+  async function* all() {
+    yield head
+    let sent = 0
+    for await (const chunk of chunks()) {
+      sent += chunk.length
+      yield chunk
+    }
+    if (sent !== size) throw new Error('The file became shorter while it was sent.')
+    yield tail
+  }
+  return { type, size: head.length + size + tail.length, chunks: all }
+}
+
 export function createApi({ server, token, log = () => {} }) {
   const origin = checkServer(server)
   let quietMs = 0
   let unheard = 0
 
-  async function call(method, path, { json, form, timeout = TIMEOUT, signal } = {}) {
+  async function call(method, path, { json, form, stream, timeout = TIMEOUT, signal } = {}) {
     const headers = { accept: 'application/json' }
     if (token) headers.authorization = `Bearer ${token}`
     if (json) headers['content-type'] = 'application/json'
+    if (stream) Object.assign(headers, { 'content-type': stream.type, 'content-length': String(stream.size) })
     const signals = [AbortSignal.timeout(timeout), signal].filter(Boolean)
     let res
     try {
-      res = await fetch(origin + path, { method, headers, body: json ? JSON.stringify(json) : form, signal: AbortSignal.any(signals), redirect: 'manual' })
+      res = await fetch(origin + path, { method, headers, body: json ? JSON.stringify(json) : stream?.chunks() ?? form, ...(stream && { duplex: 'half' }), signal: AbortSignal.any(signals), redirect: 'manual' })
     } catch (error) {
       if (signal?.aborted) throw signal.reason
       throw new Unreachable(`Couldn't reach ${origin}: ${error.cause?.code || error.message}`)
@@ -110,6 +133,7 @@ export function createApi({ server, token, log = () => {} }) {
   }
 
   const grant = (step, json, sound) => send('POST', `/api/runner/grants/${step}`, sound, { json })
+  const codeGrant = (step, json, sound) => send('POST', `/api/runner/code/${step}`, sound, { json })
 
   async function* download(res, signal) {
     try {
@@ -179,6 +203,10 @@ export function createApi({ server, token, log = () => {} }) {
       beat: json => grant('beat', json, fine),
       finish: json => grant('finish', json, nothing),
     },
+    code: {
+      open: json => codeGrant('open', json, answer => word(answer?.proof) && word(answer.address) && word(answer.computer)),
+      redeem: json => codeGrant('redeem', json, answer => word(answer?.proof) && word(answer.repository) && word(answer.commit)),
+    },
     connections: {
       start: json => send('POST', '/api/runner/connections/start', answer => word(answer?.way), { json }),
       redeem: json => send('POST', '/api/runner/connections/redeem', answer => word(answer?.word), { json }),
@@ -208,8 +236,9 @@ export function createApi({ server, token, log = () => {} }) {
       form.set('path', path)
       if (sha256) form.set('sha256', sha256)
       if (draft) form.set('draft', '1')
-      form.set('file', file instanceof Blob ? file : await openAsBlob(file), path.split('/').at(-1))
-      return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, answer => word(answer?.fileId), { form, timeout: UPLOAD_TIMEOUT, signal })
+      const put = blob => form.set('file', blob, path.split('/').at(-1))
+      if (!file.chunks) put(file instanceof Blob ? file : await openAsBlob(file))
+      return send('POST', `/api/runner/runs/${encodeURIComponent(runId)}/artifacts`, answer => word(answer?.fileId), { ...(file.chunks ? { stream: await inPieces(form, put, file) } : { form }), timeout: UPLOAD_TIMEOUT, signal })
     },
   }
 }

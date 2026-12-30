@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { keyDiffers, limitNow, signInRefused } from './accounts.mjs'
-import { AGENTS, quiet } from './agents.mjs'
+import { AGENTS } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
+import { CODE_PATH, createCodeHost } from './code-host.mjs'
 import { markOf } from './connection.mjs'
 import { endLeft } from './family.mjs'
 import { createEnding } from './limits.mjs'
@@ -18,6 +19,7 @@ import { proxySwitch } from './proxy-switch.mjs'
 import { dropLeftChecks } from './lent-check.mjs'
 import { tempForRuns } from './reach.mjs'
 import { isTree, receiveTree } from './proxy-tree.mjs'
+import { removeReal } from './real-files.mjs'
 import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, plain, readJson } from './proxy-wire.mjs'
 import { onTailnet, plainAddress, tailscaleAddress, withPort } from './tailscale.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -70,7 +72,7 @@ function doorCount() {
 
 export function createProxyHost({
   home, api, signedIn, commands, log: write = () => {}, onChange = () => {}, onEnded = () => {}, hears = () => () => {},
-  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tempForRuns(), sessionMs = SESSION_MS, vouchMs = VOUCH_MS, gitMs,
+  address: findAddress = tailscaleAddress, allowed = onTailnet, port = PROXY_PORT, maxSessions = 4, tickMs = 10_000, switchMs = 500, killGraceMs = 3000, times = TIMES, scratch = tempForRuns(), sessionMs = SESSION_MS, vouchMs = VOUCH_MS, codeMs, gitMs,
 }) {
   const log = line => write(plain(line, 2000, home.secrets()))
   const turned = proxySwitch(home)
@@ -88,6 +90,8 @@ export function createProxyHost({
   let ticking = null
   let closing = null
   let closed = false
+
+  const code = createCodeHost({ home, api, log, times, turned, door: builds, refuse, accept: (socket, proof) => accept(socket, proof), hangUp, listening: () => !closed && !!server, longestMs: codeMs, gitMs })
 
   const say = line => {
     if (line !== said) log(line)
@@ -141,9 +145,7 @@ export function createProxyHost({
     }
   }
 
-  async function welcome(req, socket, head) {
-    socket.on('error', () => {})
-    const from = plainAddress(req.socket.remoteAddress)
+  function grantOf(req, socket, from) {
     if (req.headers.upgrade !== PROTOCOL || req.headers.origin !== undefined) return refuse(socket, 404, 'grant_refused', 'Nothing is here.')
     if (req.headers['x-legan-proxy'] !== String(PROXY_VERSION)) return refuse(socket, 426, 'proxy_version', 'The two computers run different versions of Legan’s runner. Update both, then run it again.')
     const grant = GRANT.exec(req.headers.authorization ?? '')?.[1]
@@ -151,6 +153,17 @@ export function createProxyHost({
     if (!turned.on()) return refuse(socket, 403, 'proxy_off', TURNED_OFF)
     if (builds.tooManyTries(from)) return refuse(socket, 429, 'grant_refused', 'Too many requests without permission came from this computer. Wait ten minutes, then run it again.')
     if (builds.askingTooMuch(from)) return refuse(socket, 503, 'proxy_busy', 'The computer with the account is checking other requests. Run it again in a minute.')
+    return grant
+  }
+
+  const accept = (socket, proof) => socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${proof}\r\n\r\n`)
+
+  async function welcome(req, socket, head) {
+    socket.on('error', () => {})
+    const from = plainAddress(req.socket.remoteAddress)
+    const grant = grantOf(req, socket, from)
+    if (!grant) return
+    if (req.url === CODE_PATH) return code.welcome({ socket, head, from, grant })
     const full = () => refuse(socket, 503, 'proxy_busy', `The computer with the account is already working on ${sessions.size === 1 ? 'a run' : `${sessions.size} runs`} for other computers. Run it again when one has finished.`)
     if (sessions.size >= maxSessions) return full()
     const session = randomUUID()
@@ -185,7 +198,7 @@ export function createProxyHost({
       else full()
       return api.grants.finish({ session }).catch(() => {})
     }
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${allowedRun.proof}\r\n\r\n`)
+    accept(socket, allowedRun.proof)
     await serve({ session, agent: allowedRun.agent, signIn: here.find(s => s.agent === allowedRun.agent), socket, head })
   }
 
@@ -277,9 +290,10 @@ export function createProxyHost({
         const ending = createEnding(hears(agent))
         const sent = Promise.all([wire.putAll('out', watched(out, { agent, method: signIn?.method, cwd: received.work, ending, stop })), wire.putAll('err', hiddenText(err, home.secrets))])
         sent.catch(stop)
-        const ended = await exited
+        const { left, ...ended } = await exited
         await sent
         over.signal.throwIfAborted()
+        if (left) throw new ProxyFailure('patch_refused', 'Something the agent started is still running on the computer with the account, so its changes were not read. Restart that computer, then build again.')
         let bytes = 0
         for await (const chunk of received.patch(tree, home.secrets())) {
           bytes += chunk.length
@@ -295,8 +309,7 @@ export function createProxyHost({
   async function clear(dir, record) {
     try {
       if (dir) {
-        await quiet('chmod', ['-R', 'u+rwX', dir], undefined, 60_000)
-        await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+        await removeReal(dir)
       }
       rmSync(record, { force: true })
     } catch (error) {
@@ -379,10 +392,10 @@ export function createProxyHost({
     server = null
     bound = null
     old?.close()
-    await Promise.all([...sessions].map(async ([session, { stop, done }]) => {
+    await Promise.all([code.stop(why), ...[...sessions].map(async ([session, { stop, done }]) => {
       stop(await reasonFrom(session) ?? why)
       await done
-    }))
+    })])
     old?.closeAllConnections()
     turned.live(null)
   }
@@ -435,7 +448,8 @@ export function createProxyHost({
     },
     check,
     reported: () => (bound ? { address: withPort(bound.host, bound.port), name: null } : null),
-    working: () => sessions.size + joining,
+    working: () => sessions.size + joining + code.working(),
+    doing: () => [[sessions.size + joining, 'using an account here from another computer'], [code.working(), 'sending the code of a build to another computer']].flatMap(([many, what]) => many ? [`${many} ${what}`] : []),
     close() {
       closed = true
       clearInterval(timer)

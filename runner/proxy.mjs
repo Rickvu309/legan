@@ -125,11 +125,11 @@ const same = (a, b) => {
   return x.length > 0 && x.length === y.length && timingSafeEqual(x, y)
 }
 
-function connect({ at, own, proof, computer, grant, signal, secrets, connectMs }) {
+export function connect({ at, own, proof, computer, grant, signal, secrets, connectMs, path = '/run' }) {
   return new Promise((ok, no) => {
     const unreachable = () => new ProxyFailure('proxy_unreachable', `${computer} didn’t answer over Tailscale. Check that it is on and that Tailscale is running there, then run it again.`)
     const req = request({
-      host: at.host, port: at.port, localAddress: own, agent: false, signal, path: '/run', method: 'GET',
+      host: at.host, port: at.port, localAddress: own, agent: false, signal, path, method: 'GET',
       headers: { connection: 'Upgrade', upgrade: PROTOCOL, 'x-legan-proxy': String(PROXY_VERSION), authorization: `Bearer ${grant}` },
     })
     const reached = setTimeout(() => req.destroy(unreachable()), connectMs)

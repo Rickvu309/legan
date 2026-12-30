@@ -23,6 +23,8 @@ const OPEN = [
   'POST /runner/connections/start',
   'POST /runner/connections/redeem',
   'POST /runner/connections/answer',
+  'POST /runner/code/open',
+  'POST /runner/code/redeem',
   'POST /runner/grants/open',
   'POST /runner/grants/redeem',
   'POST /runner/grants/beat',

@@ -13,7 +13,7 @@ const claude = (more: Partial<StartInput> = {}): Partial<StartInput> => ({ pick:
 test('a run says who asked, whether it works, and whether every run of its chat came from a person in the app', async () => {
   const s = await bench()
   const run = await s.start(claude({ sessionId: 'talk', requestId: 'one', message: 'Compare them' }))
-  assert.deepEqual(await asker(s, run.id), { person: s.person.accountId, sessionId: 'talk', requestId: 'one', projectId: null, message: 'Compare them', source: (await s.run(run.id)).choice?.source, chosen: [], works: false, byHand: true })
+  assert.deepEqual(await asker(s, run.id), { person: s.person.accountId, sessionId: 'talk', requestId: 'one', projectId: null, message: 'Compare them', source: (await s.run(run.id)).choice?.source, chosen: [], works: false, byHand: true, writtenBy: null })
   const [spec] = await s.beat()
   assert.equal((await asker(s, run.id))?.works, true)
   await s.runs.stop(s.person.accountId, run.id)

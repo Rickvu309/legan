@@ -256,7 +256,7 @@ test('the install and windows lanes run on costly machines, so only what they ch
   assertSelects(['runner/install/install.sh'], runner)
   assertSelects(['.github/workflows/ci.yml'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
   assertSelects(['.github/workflows/ci.yml', 'app/src/App.jsx'], { lanes: [...everything.lanes, 'install', 'windows'], stories: 'all' })
-  for (const path of ['.github/workflows/red-main.yml', '.github/workflows/shaky.yml', '.github/workflows/metrics.yml', '.github/workflows/description.yml', '.github/workflows/live.yml', '.github/workflows/nx-fresh.yml', '.github/workflows/runner-release.yml', '.github/workflows/audit.yml']) {
+  for (const path of ['.github/workflows/red-main.yml', '.github/workflows/shaky.yml', '.github/workflows/metrics.yml', '.github/workflows/description.yml', '.github/workflows/live.yml', '.github/workflows/nx-fresh.yml', '.github/workflows/runner-release.yml', '.github/workflows/audit.yml', '.github/workflows/codex.yml']) {
     assertSelects([path], staticOnly)
   }
   const { lanes, reason } = changes(['ci/run.mjs', 'runner/cli.mjs'])
