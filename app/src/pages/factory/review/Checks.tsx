@@ -96,7 +96,7 @@ export function Checks({ attempt, section, open: undecided }: { attempt: WorkAtt
       )}
       {undecided && <OnlineChecks key={attempt.id} attempt={attempt} />}
       {!undecided && evidence?.again && <p className="fac-rv-packages">The checks with the internet ran {whenText(evidence.again.at, { mid: true })}.</p>}
-      {!undecided && attempt.press?.startedBy && <StepLine does="Checks started by" step={attempt.press.startedBy} />}
+      {false && attempt.press?.startedBy && <StepLine does="Checks started by" step={attempt.press.startedBy} />}
       {evidence?.touched && <Touched touched={evidence.touched} {...(evidence.left?.touched && { left: evidence.left.touched })} />}
       {evidence?.unread && <Unread {...evidence.unread} />}
       <Fits attempt={attempt} />

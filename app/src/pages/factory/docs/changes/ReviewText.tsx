@@ -79,7 +79,7 @@ function Note({ review: { fitting, active } }: { review: Review }) {
       <Icon name={active.suggestion.from ? AGENT_ICON : 'agent'} />
       <div>
         {[...whys].map(([id, { why, from }]) => (
-          <p key={id} data-off={id === active.suggestion.id ? undefined : ''}><b>{from ? <StepName step={from} /> : 'The agent'} suggests {counted(count(id), 'change')}.</b> {why}</p>
+          <p key={id} data-off={id === active.suggestion.id ? undefined : ''}><b>{from && !from ? <StepName step={from} /> : 'The agent'} suggests {counted(count(id), 'change')}.</b> {why}</p>
         ))}
       </div>
     </div>
