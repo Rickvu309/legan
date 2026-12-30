@@ -120,7 +120,7 @@ function Host({ children }: OverlayHostProps) {
       setDialogs(d => [...d, { id, render, close: () => setDialogs(x => x.filter(y => y.id !== id)) }])
     },
     closeDialog: () => setDialogs(d => d.slice(0, -1)),
-    toast: (message: ReactNode, { action, onAction, onShow, undo, replaceKey, tone = 'success', duration = action || undo || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
+    toast: (message: ReactNode, { action, onAction, onShow, undo, replaceKey, tone = 'success', duration = tone === 'running' ? Infinity : action || undo || tone === 'error' ? 8000 : 4000 }: ToastOptions = {}) => {
       const id = ++nextId.current
       const trigger = returnTarget()
       const replaces = (item: ToastEntry) => (replaceKey != null && item.replaceKey === replaceKey) || (item.replaceKey == null && !item.action && !item.undo && item.tone === tone)

@@ -238,7 +238,7 @@ const replaceKey = 'download'
 
 function MakingFile() {
   useEffect(() => {
-    toast(making, { tone: 'running', replaceKey, duration: Infinity })
+    toast(making, { tone: 'running', replaceKey })
   }, [])
   return (
     <Stack align="center">
@@ -260,6 +260,8 @@ export const Running: Story = {
     toast(making, { tone: 'running', replaceKey })
     await parts(making)
     await expect(screen.getByText('Saved')).toBeVisible()
+    await waitFor(() => expect(screen.queryByText('Saved')).toBeNull(), { timeout: 8000 })
+    await expect(screen.getByText(making)).toBeVisible()
   },
 }
 
