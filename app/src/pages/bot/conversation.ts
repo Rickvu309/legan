@@ -237,9 +237,10 @@ export function createConversation({ page, around, newer, state, follow }: Pick<
     },
     async latest(): Promise<void> {
       looks++
-      if (now.after === null || now.newer === 'loading') return
+      if (now.after === null) return
       set({ newer: 'loading' })
       await next(async current => {
+        if (now.after === null) return
         try {
           const read = await readFrom(undefined)
           if (current()) set({ ...shown(read), found: null })

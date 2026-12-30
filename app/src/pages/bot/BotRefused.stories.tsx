@@ -10,7 +10,7 @@ import { HomeSidebar, WorkspaceFrame } from '../../shell/Shell.tsx'
 import { pageParameters } from '../StoryPage.tsx'
 import { Bot } from './Bot.tsx'
 import type { Source } from './conversation.ts'
-import { NOW, scripted } from './testing/day.ts'
+import { entry, NOW, scripted, talk } from './testing/day.ts'
 
 export default {
   title: 'Pages/Bot when Legan answers with a failure',
@@ -91,5 +91,38 @@ export const DayNotLoaded: Story = {
     await waitFor(() => expect(screen.getByText(`Couldn’t load this day. ${BROKE}`)).toBeVisible())
     await expect(screen.queryByRole('alertdialog')).toBeNull()
     await expect(canvasElement.querySelectorAll('.as-msg')).toHaveLength(40)
+  },
+}
+
+let releasePage = () => {}
+
+function laterPage(): Source {
+  const source = scripted({ entries: [
+    entry({ at: new Date(2026, 2, 3), text: 'Book the garden room.' }),
+    ...talk(300),
+    entry({ at: NOW, text: 'The booking is confirmed.' }),
+  ] })
+  return { ...source, newer: async after => {
+    await new Promise<void>(resolve => { releasePage = resolve })
+    return source.newer(after)
+  } }
+}
+
+export const LatestWhileLoading: Story = {
+  render: () => <Shown given={laterPage()} />,
+  name: 'Latest while later messages are loading',
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement)
+    const canvas = within(canvasElement)
+    await userEvent.click(canvas.getByRole('button', { name: 'Search messages' }))
+    await userEvent.type(await canvas.findByRole('searchbox'), 'garden room')
+    await userEvent.click(await canvas.findByRole('button', { name: /Book the garden room/ }))
+    const pane = canvas.getByRole('region', { name: 'Conversation' })
+    await waitFor(() => expect(pane.querySelector('[data-found]')).toBeVisible())
+    pane.scrollTop = pane.scrollHeight
+    await canvas.findByLabelText('Loading later messages')
+    await userEvent.click(canvas.getByRole('button', { name: 'Latest' }))
+    releasePage()
+    await expect(await within(pane).findByText('The booking is confirmed.')).toBeVisible()
   },
 }
