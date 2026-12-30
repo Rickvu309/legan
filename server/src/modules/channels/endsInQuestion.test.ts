@@ -176,3 +176,18 @@ for (const answer of ['I’ll count them.', 'I’ll count them.\nLEGAN_ASKS:', '
   assert.deepEqual((await c.items()).map(({ title }) => title), ['Count the plates'])
   assert.equal((await c.work()).length, 1)
 })
+
+for (const [where, answer, expected] of [
+  ['before the proposal', `${NOTHING}\n\nCount the plates.\nLEGAN_ASKS: Shall I do it?`, `${NOTHING}\n\nCount the plates.\n\nShall I do it?`],
+  ['on the question line', `Count the plates.\nLEGAN_ASKS: ${NOTHING} Shall I do it?`, `Count the plates.\n\n${NOTHING} Shall I do it?`],
+] as const) test(`an answer with the notice ${where} says it once and the proposal names the work`, async t => {
+  const c = await withRules(t)
+  const turn = await c.say('Count the plates')
+  assert.match(await noted(turn), /^Noted\. /)
+  await turn.done(answer)
+  assert.deepEqual(await c.settle(), [expected])
+  assert.equal((await c.last())?.text, expected)
+  assert.deepEqual(await c.work(), [])
+  await c.start(YES)
+  assert.deepEqual((await c.items()).map(({ title }) => title), ['Count the plates'])
+})

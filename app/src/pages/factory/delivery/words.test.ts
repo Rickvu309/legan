@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { nowMs, whenText } from '../kit/clock.ts'
 import { test } from 'node:test'
 import { branchPlace, failureWords, isLate, laterOf, openedOf, pullTrouble, type Place, unseenWords, waitingWords } from './words.ts'
 
@@ -168,18 +169,60 @@ test("a delivery says when GitHub's hourly limit is used up", () => {
   const reason = 'pull_request_refused'
   const title = 'GitHub’s hourly limit is used up'
   const text = 'The GitHub account on Studio Mac can’t send more requests for now. Wait up to an hour, then deliver again.'
-  const read = (error: string) => failureWords({ reason, error }, place)
+  const ended = Math.floor(nowMs() / 60000) * 60000
+  const read = (error: string, endedAt: string | null = new Date(ended).toISOString()) => failureWords({ reason, error, endedAt }, place)
   const status = (error: string) => openedOf([{ n: 1, state: 'failed', reason, error }])
   for (const error of [
+    "GitHub's hourly limit is used up. Wait up to an hour, then try again.",
     "GitHub couldn't answer about kestrel/client-portal. GraphQL: API rate limit already exceeded for user ID 123.",
     'GitHub refused the pull request. API rate limit exceeded for user ID 456.',
   ]) {
     assert.deepEqual(read(error), { title, text, act: 'deliver' })
     assert.equal(status(error), 'unknown')
   }
+  const time = whenText(new Date(ended + 23 * 60000).toISOString(), { mid: true })
+  const timed = "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+  const until = `The GitHub account on Studio Mac can’t send more requests until ${time}. Deliver again after that.`
+  assert.deepEqual(read(timed), { title, text: until, act: 'deliver' })
+  assert.equal(read(timed, null).text, text)
+  const beforeMidnight = new Date(ended)
+  beforeMidnight.setHours(23, 59, 0, 0)
+  assert.match(read(timed.replace('23 minutes', '1 minute'), beforeMidnight.toISOString()).text, /until tomorrow, 12:00 AM\./)
+  assert.equal(unseenWords({ reason, error: timed }, place).text, `${timed} Choose Check GitHub to try again.`)
+  const late = `GitHub took the pull request. ${timed}`
+  assert.deepEqual(read(late), { title: 'Legan couldn’t confirm the pull request', text: `GitHub took the pull request. ${until}`, act: 'deliver' })
+  assert.equal(status(late), 'unknown')
+  const old = '2020-01-01T00:00:00.000Z'
+  for (const error of [timed, timed.replace('23 minutes', 'an hour')]) {
+    assert.deepEqual(read(error, old), { title: 'GitHub’s hourly limit was used up', text: 'It was due to reset by now. Deliver again.', act: 'deliver' })
+    assert.deepEqual(read(`GitHub took the pull request. ${error}`, old), {
+      title: 'Legan couldn’t confirm the pull request',
+      text: 'GitHub took the pull request. GitHub’s hourly limit was used up, and was due to reset by now. Deliver again.',
+      act: 'deliver',
+    })
+  }
   const secondary = "GitHub couldn't answer about kestrel/client-portal. You have exceeded a secondary rate limit."
   assert.deepEqual(read(secondary), { title: 'Delivery didn’t finish', text: secondary, act: 'deliver' })
   const refused = 'GitHub refused the pull request. Not accessible'
   assert.deepEqual(read(refused), { title: 'GitHub refused the pull request', text: 'Not accessible.', act: 'deliver' })
   assert.equal(status(refused), 'no')
+})
+
+test('a delivery without a reset time stops asking for a wait after an hour', () => {
+  const reason = 'pull_request_refused'
+  const error = "GitHub's hourly limit is used up. Wait up to an hour, then try again."
+  const ago = (minutes: number) => new Date(nowMs() - minutes * 60000).toISOString()
+  assert.match(failureWords({ reason, error, endedAt: ago(59) }, place).text, /Wait up to an hour/)
+  assert.equal(failureWords({ reason, error, endedAt: ago(60) }, place).text, 'It was due to reset by now. Deliver again.')
+  assert.match(failureWords({ reason, error: 'API rate limit exceeded', endedAt: ago(720) }, place).text, /Deliver again\./)
+})
+
+test('the displayed reset time rounds a partial minute up to the next minute', () => {
+  const ended = new Date(nowMs())
+  ended.setSeconds(50, 0)
+  const error = "GitHub's hourly limit is used up. Wait up to 23 minutes, then try again."
+  const { text } = failureWords({ reason: 'pull_request_refused', error, endedAt: ended.toISOString() }, place)
+  const next = new Date(ended.getTime() + 24 * 60000)
+  next.setSeconds(0, 0)
+  assert.ok(text.includes(`until ${whenText(next.toISOString(), { mid: true })}.`), text)
 })

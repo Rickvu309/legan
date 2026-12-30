@@ -1,4 +1,5 @@
 import type { BotEntry, Need } from '../../../../shared/index.ts'
+import { needState } from './work.ts'
 
 type Refused = { status?: number; code?: string; message?: string } | null | undefined
 
@@ -88,7 +89,7 @@ export const sameDay = (a: string, b: string): boolean => startOf(new Date(a)) =
 
 export function recapOf(last: string, needs: readonly Pick<Need, 'reason' | 'since'>[], now: Date): string | null {
   const finished = needs.filter(need => need.reason === 'finished' && need.since > last).length
-  const waiting = needs.filter(need => need.reason === 'waiting').length
+  const waiting = needs.filter(need => needState(need.reason) === 'Needs you').length
   const parts = [finished > 0 && `${finished} finished`, waiting > 0 && `${waiting} ${waiting === 1 ? 'needs' : 'need'} you`].filter(Boolean)
   return parts.length ? `Since ${sinceDay(last, now)}: ${parts.join(', ')}.` : null
 }

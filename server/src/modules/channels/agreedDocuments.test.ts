@@ -26,10 +26,11 @@ async function withDocuments(t: TestContext, made: number | readonly Record<stri
     await c.settle()
     c.platform.clock.advance(1000)
   }
-  const agree = async (item?: string) => {
+  const agree = async (item?: string, meanwhile?: () => Promise<void>) => {
     await c.write(item ? `Yes, do exactly that in ${item}` : 'Yes, do exactly that')
     const turn = await c.turn()
     assert.match(await turn.use(item ? 'continue_work' : 'start_work', { ...(item && { item }), messages: turn.ids }), /goes with it/)
+    await meanwhile?.()
     await turn.done()
     await c.settle()
   }
@@ -351,10 +352,10 @@ test('a document that is deleted, closed to Legan or of another account is not g
 test('a document that someone else’s text came into since closes the work off', async t => {
   const c = await withDocuments(t)
   await c.propose(['doc-rules1'], 'I would cut the first rule.')
-  await c.put('documents', 'doc-rules1', 'patch', { outside: true })
   await c.write('Yes, do exactly that')
   const turn = await c.turn()
   await turn.use('start_work', { messages: turn.ids })
+  await c.put('documents', 'doc-rules1', 'patch', { outside: true })
   await turn.done()
   await c.settle()
   const { run, has } = await c.started()
@@ -1176,8 +1177,7 @@ test('work is closed with a document that it names', async t => {
 test('the chat names someone else’s document that did not fit', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
-  await c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' })
-  await c.agree()
+  await c.agree(undefined, () => c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' }))
   const { run, has } = await c.started()
   assert.deepEqual(has, [1])
   assert.doesNotMatch(run.prompt, /Rules of the other office/)
@@ -1208,8 +1208,7 @@ test('a document that the conversation already has is not named as one that Lega
 test('a later prompt of that work holds the earlier answer without the line that Legan added', async t => {
   const c = await withDocuments(t, [long(1, TOO_LONG), long(2, TOO_LONG)])
   await c.propose(['doc-rules1', 'doc-rules2'], 'I would cut a rule.')
-  await c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' })
-  await c.agree()
+  await c.agree(undefined, () => c.put('documents', 'doc-rules2', 'patch', { outside: true, title: 'Rules of the other office' }))
   const { run } = await c.started()
   await c.computer.finish(run, 'Ready.')
   await c.settle()

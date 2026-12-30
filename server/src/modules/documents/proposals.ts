@@ -5,7 +5,7 @@ import type { WorkspaceHandle } from '../workspace/index.ts'
 import { fieldsOf, listIn, plain } from './checks.ts'
 import { behindThen, type Behind } from './origins.ts'
 import { notFound, type Store, type WroteOutside } from './store.ts'
-import { versionRecordId } from './versions.ts'
+import { PROPOSAL_SOURCE, versionRecordId } from './versions.ts'
 import { openTeam } from './visibility.ts'
 
 export const MAX_PROPOSALS = 10
@@ -68,8 +68,8 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
     const at = clock.now().toISOString()
     for (let tried = 0; tried < NUMBERS_TRIED && Number.isSafeInteger(first + tried); tried++) {
       const id = `${prefix}-${first + tried}`
-      const made = await records.createIssue(accountId, 'server:documents', {
-        mutationId: `documents:proposal:${key}:${id}`,
+      const made = await records.createIssue(accountId, PROPOSAL_SOURCE.origin, {
+        mutationId: `${PROPOSAL_SOURCE.mutation}${key}:${id}`,
         id,
         issue: {
           team: source.team, title: proposal.title, description: descriptionOf(proposal), status: text(team?.data?.['defaultStatus']) ?? 'backlog', priority: 'none',
@@ -78,9 +78,9 @@ export function createProposals({ db, clock }: Pick<Platform, 'db' | 'clock'>, s
         },
       }, { tx })
       if (made.status !== 'applied') continue
-      await records.addActivity(accountId, 'server:documents', {
-        mutationId: `documents:proposal:${key}:activity`,
-        id: `act-proposal-${key}`,
+      await records.addActivity(accountId, PROPOSAL_SOURCE.origin, {
+        mutationId: `${PROPOSAL_SOURCE.mutation}${key}:activity`,
+        id: `${PROPOSAL_SOURCE.activity}${key}`,
         entry: { issue: id, kind: 'event', who: person, text: `created the issue from a proposal in ${from}`, at, attach: [] },
       }, { tx })
       return id

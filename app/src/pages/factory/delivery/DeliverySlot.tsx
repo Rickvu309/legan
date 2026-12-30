@@ -103,10 +103,11 @@ function Unseen({ unseen, computer, repository }: { unseen: NonNullable<WorkDeli
 }
 
 function Late({ delivery, pullRequest, stage, computer }: { delivery: WorkDelivery; pullRequest: PullRequest; stage: WorkOrder['stage']; computer: string }) {
+  const time = useTime()
   const { title, text } = failureWords(delivery, { computer, os: '', repository: delivery.repository })
   return (
     <Callout tone="pending" size="sm" icon="alert" title={title}>
-      <p>{text}{stage === 'delivery_failed' && ' Deliver again if you want to use it.'}</p>
+      <p>{time(text)}{stage === 'delivery_failed' && ' Deliver again if you want to use it.'}</p>
       <PullActs delivery={delivery} pullRequest={pullRequest} computer={computer} />
     </Callout>
   )
@@ -115,11 +116,12 @@ function Late({ delivery, pullRequest, stage, computer }: { delivery: WorkDelive
 function Failure({ delivery, attempt, buildAgain }: { delivery: WorkDelivery; attempt: WorkAttempt; buildAgain?: BuildAgain }) {
   const { machine, machineName } = attempt.target
   const os = useStore(s => s.computers?.find(one => one.id === machine)?.os) ?? ''
+  const time = useTime()
   const { title, text, command, link, act } = failureWords(delivery, { computer: machineName, os, repository: delivery.repository })
   const build = (act === 'build' || act === 'either') && buildAgain
   return (
     <Callout tone="error" size="sm" title={title}>
-      <p>{text}</p>
+      <p>{time(text)}</p>
       {(command || link || build) && (
         <div className="fac-callout-acts">
           {command && <CopyCommand command={command} />}
