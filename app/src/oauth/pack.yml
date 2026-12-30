@@ -1,7 +1,8 @@
 metadata:
-  purpose: The page at legan.app/oauth/authorize, where a person will allow or deny an agent that asks to connect.
+  purpose: The page at legan.app/oauth/authorize, where a person allows or denies an app that asks to connect.
 layer: feature
 public: [Consent.tsx]
 dependencies:
   - app/src/design-system#signin
+  - app/src/lib/remote/grants
 max_public_names: 1
