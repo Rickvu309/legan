@@ -372,3 +372,15 @@ for (const [from, to] of [['Admin', 'Member'], ['Member', 'Admin']] as const) {
     assert.equal((await db.tx(tx => service.membershipIn(tx, reader(person))))?.role, to)
   })
 }
+
+test('the automatic name check reads only the given account through the supplied transaction', async t => {
+  const { db, service, person, admin } = await studio(t)
+  await db.tx(async tx => {
+    const read = t.mock.method(tx, 'query')
+    assert.equal(await service.hasAutomaticName(tx, person, 'A-LEX'), true)
+    assert.equal(await service.hasAutomaticName(tx, admin, 'Alex'), false)
+    assert.equal(await service.hasAutomaticName(tx, person, 'Alex Lee'), false)
+    assert.equal(await service.hasAutomaticName(tx, 'unknown' as AccountId, 'Me'), false)
+    assert.equal(read.mock.callCount(), 4)
+  })
+})
