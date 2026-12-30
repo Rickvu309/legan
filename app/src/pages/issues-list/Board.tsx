@@ -1,16 +1,17 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type Ref } from 'react'
 import type { Issue, Label } from '../../../../shared/index.ts'
 import {
-  Avatar, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, DURATION, EASE, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel, VirtualList,
+  Avatar, AvatarStack, Board as BoardRow, BoardCard, BoardColumn, BoardHiddenRail, Chip, DURATION, EASE, Icon, Menu, PriorityIcon, priorityLabel, ProgressRing, StatusIcon, statusLabel, VirtualList,
 } from '../../design-system/index.ts'
 import { useStore } from '../../lib/store.ts'
+import { dueFields } from '../../lib/issueFields.ts'
 import { byIdIndex, childrenIndex, NeedsInput, useNeedsInput } from './Parts.tsx'
 import { boardCreated, type groupIssues } from './model.ts'
 
 type Group = ReturnType<typeof groupIssues>[number]
 type Glyph = { person?: string | null | undefined; dot?: string | null | undefined; icon?: string | null | undefined }
 type Columns = { show: readonly string[]; hide: readonly string[] }
-type CardProps = { id?: boolean; status?: boolean; priority?: boolean; labels?: boolean; owner?: boolean; created?: boolean }
+type CardProps = { id?: boolean; status?: boolean; priority?: boolean; labels?: boolean; owner?: boolean; created?: boolean; due?: boolean; reviewer?: boolean }
 type OnProp = (kind: string, anchor: HTMLElement, issue: Issue) => void
 type OnContext = (e: MouseEvent<HTMLDivElement>, issue: Issue) => void
 type OnOpen = (id: string, e: MouseEvent<HTMLElement>) => void
@@ -69,9 +70,12 @@ function Card({ issue, parent, kids, project, labels, props, focused, selected, 
   const prop = (kind: string) => (e: MouseEvent<HTMLElement>) => { e.stopPropagation(); onProp(kind, e.currentTarget, issue) }
   const myLabels = props.labels ? (issue.labels || []).map(id => labels.get(id)).filter((l): l is Label => !!l) : []
   const asking = useNeedsInput(issue.id)
+  const due = useStore(() => props.due ? dueFields(issue).due : null)
   const chips = [
     props.priority && issue.priority && issue.priority !== 'none' && <Chip key="p" as="button" className="il-bchip-sq" aria-label="Priority" aria-description={priorityLabel(issue.priority || 'none')} onClick={prop('priority')}><PriorityIcon priority={issue.priority || 'none'} /></Chip>,
     project && <Chip key="pr" as="button" icon="project" className="il-bproj" onClick={prop('project')}>{project.name}</Chip>,
+    due && <Chip key="due" as="button" icon="calendar" aria-label={`Due date ${due}`} onClick={prop('due')}>{due}</Chip>,
+    props.reviewer && !!issue.reviewers?.length && <AvatarStack key="reviewers" ids={issue.reviewers.map(r => r.person)} size={16} />,
     kids.length > 0 && <ProgressRing key="k" done={done} total={kids.length} size="sm" pill />,
     ...myLabels.map(l => <Chip key={'l' + l.id} as="button" dot={l.color} onClick={prop('labels')}>{l.name}</Chip>),
     props.labels && issue.draft && <Chip key="d" icon="draftDoc">Draft</Chip>,
