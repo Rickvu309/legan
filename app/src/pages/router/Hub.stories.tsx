@@ -79,10 +79,11 @@ export const NoHub: Story = {
   play: async ({ canvasElement }) => {
     const hub = within(await within(canvasElement).findByRole('region', { name: 'Hub' }))
     await expect(hub.queryByText(/legan hub on/)).toBeNull()
-    await userEvent.click(hub.getByRole('button', { name: 'Show setup' }))
-    await expect(hub.getByText('~/.legan/bin/legan hub on')).toBeVisible()
-    await expect(hub.getByText(/can read every prompt sent through it/)).toBeVisible()
-    await expect(hub.getByRole('button', { name: 'Hide setup' })).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(hub.getByRole('link', { name: 'Set up a hub' }))
+    await heading(canvasElement, 'Choose the computer that stays on')
+    await expect(getRoute().path).toBe('/router/hub')
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(getRoute().path).toBe('/router'))
   },
 }
 
@@ -98,10 +99,10 @@ export const SetupAfterALostRequest: Story = {
     const c = within(canvasElement)
     await c.findByRole('region', { name: 'My AI' })
     await waitFor(() => expect(connection.failed).toBeGreaterThan(0))
-    await expect(c.queryByRole('button', { name: 'Show setup' })).toBeNull()
+    await expect(c.queryByRole('link', { name: 'Set up a hub' })).toBeNull()
     connection.back = true
     window.dispatchEvent(new Event('online'))
-    await expect(await c.findByRole('button', { name: 'Show setup' })).toBeVisible()
+    await expect(await c.findByRole('link', { name: 'Set up a hub' })).toBeVisible()
     Object.assign(connection, { back: false, failed: 0 })
   },
 }
