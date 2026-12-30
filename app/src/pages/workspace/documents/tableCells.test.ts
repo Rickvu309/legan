@@ -75,3 +75,8 @@ test('a cell’s id leads back to its table, row and column', () => {
   assert.equal(cellAt('b12'), null)
   assert.equal(textOf(cellRuns(table())(9, 9)), '')
 })
+
+test('pasted Markdown tables keep blank rows and dash placeholders below the header divider', () => {
+  const source = '| Plan | Actual |\n| :--- | ---: |\n| 10 | 12 |\n| - | - |\n| | |\n| 20 | 18 |'
+  assert.deepEqual(markdownToBlocks(source), [{ type: 'table', rows: [['Plan', 'Actual'], ['10', '12'], ['-', '-'], ['', ''], ['20', '18']] }])
+})

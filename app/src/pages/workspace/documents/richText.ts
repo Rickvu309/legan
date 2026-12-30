@@ -337,7 +337,12 @@ export function markdownToBlocks(text: string) {
     }
     if (/^\s*\|.*\|\s*$/.test(line)) {
       const rows: Run[][][] = []
-      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!); i++) if (!/^\s*\|[\s:|-]+\|\s*$/.test(lines[i]!)) rows.push(tableCells(lines[i]!).map(inlineMarkdown))
+      const header = i
+      for (; i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i]!); i++) {
+        const cells = tableCells(lines[i]!)
+        if (i === header + 1 && cells.length === rows[0]!.length && cells.every(cell => /^:?-+:?$/.test(cell))) continue
+        rows.push(cells.map(inlineMarkdown))
+      }
       i--
       const width = Math.max(...rows.map(r => r.length))
       out.push(pastedTable(rows, width))
