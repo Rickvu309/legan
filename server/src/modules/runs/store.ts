@@ -7,7 +7,6 @@ import { isHubKey, type Computer, type ComputerAgent, type MachineChange, type M
 import type { SourceKind } from './latest.ts'
 import type { Mutation, Reader, WorkspaceHandle, WorkspaceRecord } from '../workspace/index.ts'
 import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Computer as SharedComputer, FilesRead, JobTokens, PlanLimit, PullRequest, QueuedCause, RunChoice, RunRead, RanTests, SaidByNumber, SourceAnswer, SourcePick, SourcePlace, Stored, TargetAnswer, TargetAsk, WorkAnswer, WorkCodeStart, WorkUnfinished, WorkEvidence, WorkFailure, WorkKind, WorkProxy, WorkSpec } from '../../../../shared/index.ts'
-import { withCosts } from './costs.ts'
 import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, nextFor, NOT_YOUR_SOURCE, orderIn, placeAgain, mayWorkNow, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
@@ -43,7 +42,7 @@ import { heardFiles, heardRead, readElsewhere, readRules, reads, repositoryOf } 
 import { linkRuns, type RunLink } from './runLinks.ts'
 import { shortReason } from './reason.ts'
 import { reportCheckRules } from './reportCheck.ts'
-import type { Mark } from './accountOrder.ts'
+import { withCosts, type Mark } from './accountOrder.ts'
 import { hubBecause, mayUse, notYours, waitAt, type Bound, type Earlier as Before } from './rule.ts'
 import { agentFor, defaultAgent, defaultComputer, movedComputer, movedHub, movedSource, readOrder, savedFor, settingFor } from './setting.ts'
 import { filesBehind, type ClosedFor } from './reader.ts'
@@ -1946,7 +1945,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const hubs = await machines.hubs.all(q, accountId, computers, uses)
     const order = platform.config.router ? readOrder(settings) : {}
     const inOrder = Object.keys(order).length > 0
-    const judged = (places: readonly SourcePlace[]) => (inOrder ? withCosts(places, signIns) : [...places])
+    const judged = (places: readonly SourcePlace[]) => (inOrder ? withCosts(machines, places, signIns) : [...places])
     return {
       ...own,
       ...(inOrder && { orderOf: accountId, order, rests: await machines.rests(q, accountId, accountId) }),
