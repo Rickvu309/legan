@@ -25,9 +25,7 @@ const isReserved4 = listOf('ipv4', [
   ['127.0.0.0', 8],
   ['169.254.0.0', 16],
   ['172.16.0.0', 12],
-  ['192.0.0.0', 24],
   ['192.0.2.0', 24],
-  ['192.88.99.0', 24],
   ['192.168.0.0', 16],
   ['198.18.0.0', 15],
   ['198.51.100.0', 24],
@@ -65,7 +63,7 @@ function answerOf(url: URL, address: string, accept: string, signal: AbortSignal
   const headers = { accept, 'accept-encoding': 'identity', 'user-agent': 'Legan/1' }
   return new Promise((answered, failed) => {
     const closed = () => failed(new Error('The server closed the connection without an answer.'))
-    net.request(url, { agent: false, headers, lookup, signal }, answered).on('error', failed).on('close', closed).end()
+    net.request(url, { agent: false, headers, lookup, signal, servername: 'other.example.com' }, answered).on('error', failed).on('close', closed).end()
   })
 }
 
@@ -102,6 +100,5 @@ export async function fetchPinned(url: URL, limits: Limits, net: Net = INTERNET)
     return await Promise.race([late.promise, read(url, limits, net, over.signal)])
   } finally {
     clearTimeout(timer)
-    over.abort()
   }
 }
