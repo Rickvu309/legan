@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import test from 'node:test'
+import { tidyUnfinished } from '../unfinished.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder } from './builder.mjs'
+import { commit, repository, run } from './git-fixture.mjs'
+import { eventually } from './harness.mjs'
+
+const REFS = 'refs/legan-unfinished'
+const HALF = "fs.writeFileSync('half.js', 'half\\n')"
+const STARTED = "fs.writeFileSync('../started', '')"
+const WAITS = `${HALF}; ${STARTED}; wait()`
+const files = { '.gitignore': 'deps/\n', 'src/sum.js': 'export const sum = (a, b) => a - b\n' }
+
+async function bench(t, options = {}) {
+  const b = await builder(t, { sweepLeftMs: 200, files, ...options })
+  const refs = () => run(b.folder, 'for-each-ref', '--format=%(objectname)', REFS).split('\n').filter(Boolean)
+  const told = task => b.backend.unfinished.asked.filter(one => one.run === task.id && (one.commit || one.why)).at(-1)
+  const said = task => b.backend.until(() => b.backend.runs.get(task.id).unfinished, 60_000, 'the unfinished code to be told')
+  const inside = head => run(b.folder, 'diff-tree', '-r', '--name-only', `${head}^`, head).split('\n').filter(Boolean)
+  const begun = () => eventually(() => existsSync(b.home.work) && readdirSync(b.home.work).some(name => existsSync(join(b.home.work, name, 'started'))), 'the agent')
+  const notes = () => existsSync(join(b.home.home, 'runner-left')) ? readdirSync(join(b.home.home, 'runner-left')) : []
+  const stopped = async (work = WAITS, more = {}) => {
+    const task = b.order(work, more)
+    await begun()
+    b.backend.askStop(task.id)
+    await b.backend.settled(task.id, SLOW_BUILD)
+    return task
+  }
+  return { ...b, refs, told, said, inside, begun, notes, stopped }
+}
+
+const ENDS = {
+  'the agent fails': [`${HALF}; process.exit(1)`, 'failed'],
+  'the agent asks': [`${HALF}; done('LEGAN_QUESTION: Which one?')`, 'question'],
+  'the build is stopped': [WAITS, 'stopped'],
+}
+for (const [how, [work, type]] of Object.entries(ENDS)) test(`the code is kept when ${how}, as one commit that no branch shows`, UNIX, async t => {
+  const b = await bench(t)
+  const task = type === 'stopped' ? await b.stopped(work) : b.order(work)
+  assert.equal((await b.last(task, SLOW_BUILD)).type, type)
+  const { commit: head, files: count } = await b.said(task)
+  assert.deepEqual([b.refs(), b.inside(head), count, run(b.folder, 'rev-parse', `${head}^`)], [[head], ['half.js'], 1, b.first])
+  assert.deepEqual([run(b.folder, 'for-each-ref', 'refs/heads/legan', 'refs/legan'), run(b.folder, 'status', '--porcelain')], ['', ''])
+  await eventually(() => !b.notes().length, 'the note to go')
+})
+
+test('a build that finishes keeps no unfinished code, and one that changed nothing says so', UNIX, async t => {
+  const b = await bench(t)
+  assert.equal((await b.last(b.order(FIX), SLOW_BUILD)).type, 'done')
+  assert.deepEqual([b.backend.unfinished.asked, b.refs(), b.notes()], [[], [], []])
+  const task = b.order('process.exit(1)', { attempt: 2 })
+  await b.last(task, SLOW_BUILD)
+  assert.equal((await b.said(task)).why, 'nothing')
+  assert.deepEqual(b.refs(), [])
+})
+
+test('ignored files and files that can hold a secret are left out, and only the second kind is counted', UNIX, async t => {
+  const b = await bench(t)
+  const task = b.order(`fs.mkdirSync('deps'); fs.writeFileSync('deps/a.js', 'x'); fs.writeFileSync('.env', 'A=1'); ${HALF}; process.exit(1)`)
+  const { commit: head, left } = await b.said(task)
+  assert.deepEqual([b.inside(head), left], [['half.js'], 1])
+})
+
+test('a saved key and another repository each have their reason, and nothing is kept', UNIX, async t => {
+  const b = await bench(t)
+  const ways = {
+    patch_refused: "fs.mkdirSync('inner'); process.chdir('inner'); git('init', '-q'); fs.writeFileSync('a', 'x'); git('add', 'a'); git('-c', 'user.name=a', '-c', 'user.email=a@example.com', 'commit', '-qm', 'x'); process.exit(1)",
+    change_holds_key: `fs.writeFileSync('a.js', ${JSON.stringify(b.config.token)}); process.exit(1)`,
+  }
+  let attempt = 0
+  for (const [why, work] of Object.entries(ways)) {
+    const task = b.order(work, { attempt: ++attempt })
+    assert.equal((await b.said(task)).why, why)
+    assert.deepEqual(b.refs(), [], why)
+  }
+})
+
+test('the person sees the stop at once, also when Legan doesn’t answer about the code', UNIX, async t => {
+  const b = await bench(t)
+  b.backend.unfinished.lose = () => true
+  const task = b.order(WAITS)
+  await b.begun()
+  const began = performance.now()
+  b.backend.askStop(task.id)
+  assert.equal((await b.last(task)).type, 'stopped')
+  assert.ok(performance.now() - began < 5000)
+  assert.deepEqual(b.refs(), [])
+  b.backend.unfinished.lose = () => false
+  assert.deepEqual(b.refs(), [(await b.said(task)).commit])
+})
+
+test('a lost answer is asked for again with the same commit', UNIX, async t => {
+  const b = await bench(t)
+  let lost = 0
+  b.backend.unfinished.lose = told => told.commit && ++lost < 3
+  const task = await b.stopped()
+  await b.said(task)
+  await eventually(() => !b.notes().length, 'the note to go')
+  const commits = b.backend.unfinished.asked.flatMap(one => one.commit ?? [])
+  assert.ok(commits.length >= 3)
+  assert.deepEqual([[...new Set(commits)], b.refs()], [[commits[0]], [commits[0]]])
+})
+
+test('nothing is saved when the person has no right any more', UNIX, async t => {
+  const b = await bench(t)
+  b.backend.unfinished.refuse = 'factory_off'
+  const task = await b.stopped()
+  await eventually(() => b.backend.unfinished.asked.length && !b.notes().length, 'the refusal')
+  assert.deepEqual([b.told(task), b.refs()], [undefined, []])
+})
+
+test('a runner that ended in the middle saves what is in the folder when it is back', UNIX, async t => {
+  const b = await bench(t)
+  const task = b.order(WAITS)
+  await b.begun()
+  await b.runner.close()
+  assert.deepEqual([b.refs(), b.notes().length], [[], 1])
+  b.start()
+  const { commit: head } = await b.said(task)
+  assert.deepEqual([b.refs(), b.inside(head)], [[head], ['half.js']])
+})
+
+test('the next build goes on from it here, and the reference goes when that build has finished', UNIX, async t => {
+  const b = await bench(t)
+  const { commit: head } = await b.said(await b.stopped())
+  const code = { attempt: 1, commit: head, branch: 'legan/wo-1-attempt-1', computer: 'Desk', unfinished: true, prompt: `if (!fs.existsSync('half.js')) throw 1; ${FIX}` }
+  const task = b.order("throw new Error('the other instruction')", { attempt: 2, code })
+  const done = await b.last(task, SLOW_BUILD)
+  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), done.evidence?.base], ['done', ['half.js', 'src/sum.js'], b.first], JSON.stringify(done))
+  await eventually(() => !b.refs().length, 'the reference to go')
+  const gone = b.order(FIX, { attempt: 3, code: { ...code, commit: 'c'.repeat(40), prompt: "throw new Error('no code here')" } })
+  assert.equal((await b.last(gone, SLOW_BUILD)).type, 'done')
+  assert.equal(b.backend.events(gone.id).find(({ type }) => type === 'code').how, 'summary')
+})
+
+test('old references go by their age and their number, with half-written files, and nothing else does', UNIX, async t => {
+  const b = await builder(t)
+  const { folder } = repository(b.dir, 'old')
+  const DAY = 24 * 60 * 60 * 1000
+  const heads = [1, 2, 3, 4].map(n => {
+    const head = commit(folder, { [`f${n}`]: 'x' }, `n${n}`)
+    run(folder, 'update-ref', `${REFS}/wo-1-attempt-${n}-abcdef`, head)
+    return head
+  })
+  const packs = join(folder, '.git/objects/pack')
+  run(folder, 'repack', '-qa')
+  const own = join(packs, 'my.pack.keep')
+  writeFileSync(own, '')
+  const names = () => run(folder, 'for-each-ref', '--format=%(refname)', REFS).split('\n').filter(Boolean)
+  await tidyUnfinished(folder)
+  assert.equal(names().length, 3)
+  assert.equal(run(folder, 'rev-parse', 'HEAD'), heads.at(-1))
+  await tidyUnfinished(folder, Date.now() + 9 * DAY)
+  assert.deepEqual([names(), existsSync(own)], [[], true])
+  rmSync(own)
+  assert.ok(readFileSync(join(folder, '.git/HEAD'), 'utf8'))
+})
