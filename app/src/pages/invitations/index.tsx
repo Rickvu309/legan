@@ -7,7 +7,7 @@ import { Invitations } from './Invitations.tsx'
 export { Invitations }
 
 function Page() {
-  const email = useStore(s => s.people.find(person => person.id === s.session.me)?.email ?? '')
+  const email = useStore(s => (s.session as { email?: string }).email ?? '')
   const [requests] = useState(() => createAuthApi.invitations(api().request))
   const [attempt, retry] = useState(0)
   const [inbox, show] = useState<Awaited<ReturnType<typeof requests.list>>>()
