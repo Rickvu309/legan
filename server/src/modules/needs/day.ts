@@ -35,14 +35,22 @@ export function calendarIn(timeZone: string, now: Date): Calendar {
     const part = Object.fromEntries(format.formatToParts(at).map(({ type, value }) => [type, Number(value)]))
     return Date.UTC(part['year']!, part['month']! - 1, part['day'], part['hour'], part['minute'], part['second'])
   }
+  const startIn = (day: string): string | null => {
+    const midnight = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(day) : NaN
+    if (Number.isNaN(midnight)) return null
+    const near = midnight - (wall(midnight) - midnight)
+    const exact = midnight - (wall(near) - near)
+    return new Date(wall(exact) < midnight ? near : exact).toISOString()
+  }
+  const starts = new Map<string, string | null>()
   return {
     today: new Date(wall(now.getTime())).toISOString().slice(0, 10),
     startOf(day) {
-      const midnight = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(day) : NaN
-      if (Number.isNaN(midnight)) return null
-      const near = midnight - (wall(midnight) - midnight)
-      const exact = midnight - (wall(near) - near)
-      return new Date(wall(exact) < midnight ? near : exact).toISOString()
+      const known = starts.get(day)
+      if (known !== undefined) return known
+      const start = startIn(day)
+      starts.set(day, start)
+      return start
     },
   }
 }
