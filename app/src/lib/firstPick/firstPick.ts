@@ -34,6 +34,8 @@ function agreed(source: string): boolean {
     || !!agentRuns?.some(run => run.choice?.source === source)
 }
 
+export const asksFirst = (choice: Choice): boolean => newAgent(getState(), choice) !== null
+
 export function beforePick(hub: Pick<HubPlace, 'source' | 'label' | 'guest'> | null | undefined, pick: () => void, choice?: Choice): void {
   const agent = !hub && choice ? newAgent(getState(), choice) : null
   if (agent) return void confirmDialog(agent).then(yes => { if (yes) pick() })

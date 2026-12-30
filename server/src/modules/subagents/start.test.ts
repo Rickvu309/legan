@@ -146,8 +146,8 @@ test('next messages have their own number for one request, and take nothing from
   const send = async () => s.done(await s.works((await s.started(main.id, { to: sub.session })).run))
   await send()
   const earlier = async (n: number, isNext: boolean) => s.platform.db.query(
-    `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at)
-     select $1, 'earlier', $4::boolean::text || n, $1, $2, $2, 'sub-' || n, $4::boolean::text || n, 'Part', $4::boolean, now() from generate_series(1, $3::int) n`, [s.me, main.id, n, isNext])
+    `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at, number)
+     select $1, 'earlier', $4::boolean::text || n, $1, $2, $2, 'sub-' || n, $4::boolean::text || n, 'Part', $4::boolean, now(), n from generate_series(1, $3::int) n`, [s.me, main.id, n, isNext])
   await earlier(PER_REQUEST - 2, false)
   await s.done(await s.works((await s.started(main.id)).run))
   assert.equal((await s.refused(main.id)).reason, 'too_many_for_request')

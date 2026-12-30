@@ -7,4 +7,4 @@ dependencies:
   - app/src/lib
   - app/src/lib/accounts
   - app/src/lib/hubs
-max_public_names: 1
+max_public_names: 2

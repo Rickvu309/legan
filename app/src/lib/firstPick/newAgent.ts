@@ -10,6 +10,7 @@ export type Choice = { agent: AgentId; source?: string | null | undefined }
 
 function chosenBefore({ computer, computers, agentRuns, workView }: Facts, agent: string): boolean {
   return computer?.agent === agent
+    || computer?.subagents?.agent === agent
     || workView?.runWith?.agent === agent
     || Object.values(computer?.routes ?? {}).some(route => route.agent === agent)
     || !!agentRuns?.some(run => run.agent === agent && computers?.some(({ id }) => id === run.machine))
