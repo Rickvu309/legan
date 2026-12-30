@@ -11,7 +11,13 @@ const textIn = (kept: string, key: string): string | null => {
   return typeof text === 'string' ? text : null
 }
 
-export function storedDraft(key: string, owner = remote()?.draftOwner): string | null {
+let scriptedOwner: string | undefined
+
+export function scriptDraftOwner(owner: string | undefined): void {
+  scriptedOwner = owner
+}
+
+export function storedDraft(key: string, owner = scriptedOwner ?? remote()?.draftOwner): string | null {
   if (!owner) return null
   const own = localStorage.getItem(`legan.drafts.one.${owner}.composerDrafts.${key}`)
   return textIn(own ?? localStorage.getItem('legan.drafts.' + owner) ?? 'null', key)

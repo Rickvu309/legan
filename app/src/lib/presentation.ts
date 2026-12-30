@@ -6,7 +6,7 @@ type TextShape = (text: string) => string
 
 export function useDisplayPeople(): Person[] {
   const people = useStore(s => s.people)
-  const first = useStore(s => s.settings.preferences.names === 'First name')
+  const first = useStore(s => s.settings?.preferences?.names === 'First name')
   return useMemo(() => first ? people.map(p => ({ ...p, name: p.first || p.name.split(' ')[0]! })) : people, [people, first])
 }
 
@@ -17,7 +17,7 @@ const time24: TextShape = text => text?.replace(/\b(\d{1,2}):(\d\d)\s?([AP])M\b/
 })
 
 export function useTime(): TextShape {
-  return useStore(s => s.settings.preferences.timeFormat === '24-hour' ? time24 : original)
+  return useStore(s => s.settings?.preferences?.timeFormat === '24-hour' ? time24 : original)
 }
 
 const vi: Record<string, string> = {
@@ -74,5 +74,5 @@ const vi: Record<string, string> = {
 }
 const translated: TextShape = text => vi[text] ?? text
 export function useNavigationLabel(): TextShape {
-  return useStore(s => s.settings.preferences.language === 'Tiếng Việt' ? translated : original)
+  return useStore(s => s.settings?.preferences?.language === 'Tiếng Việt' ? translated : original)
 }

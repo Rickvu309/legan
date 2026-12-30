@@ -1,6 +1,6 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
-import { Button, Dialog, openDialog, toast } from '../../design-system/index.ts'
+import { ConfirmDialog, openDialog, toast } from '../../design-system/index.ts'
 import { api, remote } from '../../lib/remote/index.ts'
 import { getState, useStore } from '../../lib/store.ts'
 import { leavingBehind, memberAction, membershipError } from './membership.ts'
@@ -34,13 +34,11 @@ export function roleItems(person: Person) {
 }
 
 function Departure({ person, revision, leave, close }: { person: Person; revision: number | undefined; leave: boolean; close: () => void }) {
-  const description = useId()
   const workspace = useStore(s => s.workspace)
   const me = useStore(s => s.session.me)
   const teams = useStore(s => s.teams)
   const projects = useStore(s => s.projects)
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
   const lost = leavingBehind(person.id, teams, projects)
   const current = useStore(s => s.people.find(p => p.id === person.id))
   const changed = !busy && (!current || current.name !== person.name || current.role !== person.role || revisionOf(person) !== revision)
@@ -48,36 +46,30 @@ function Departure({ person, revision, leave, close }: { person: Person; revisio
   const confirm = async () => {
     if (!allowed || busy) return
     setBusy(true)
-    setError('')
     try {
       await api().members.remove(person.id, revision)
       if (leave) location.replace('/')
-      else {
-        close()
-        toast('Member removed')
-      }
+      else toast('Member removed')
     } catch (e) {
-      setError(membershipError(e))
       setBusy(false)
+      throw new Error(membershipError(e))
     }
   }
-  return <Dialog width={460} title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'} describedBy={description} onClose={() => { if (!busy) close() }}
-    footer={<>
-      <Button kind="ghost" disabled={busy} onClick={close}>Cancel</Button>
-      <Button kind="danger" disabled={busy || !allowed} onClick={confirm}>{leave ? 'Leave workspace' : 'Remove'}</Button>
-    </>}>
-    <div id={description} className="dialog-body member-departure">
-      <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} and its teams.</p>
-      <p>{leave ? 'Your unfinished jobs stop and your computers disconnect from this workspace.' : 'Their unfinished jobs stop and their computers disconnect from this workspace.'}</p>
-      <p>Issues, projects and documents stay. {leave ? 'Nobody can open documents you kept private while you’re away.' : 'Nobody can open documents they kept private while they’re away.'}</p>
-      {person.role === 'Admin' && <p>{leave ? 'Your open invitations end.' : 'Their open invitations end.'}</p>}
-      {lost.teams.length > 0 && <p><strong>Teams without a lead</strong><br />{lost.teams.join(', ')}</p>}
-      {lost.projects.length > 0 && <p><strong>Projects without a lead</strong><br />{lost.projects.join(', ')}</p>}
-      {lost.empty.length > 0 && <p><strong>Private teams without members</strong><br />{lost.empty.join(', ')}</p>}
-      {changed && <p role="alert">Membership changed. Close this dialog and check the member again.</p>}
-      {!changed && error && <p role="alert" className="operr">{error}</p>}
-    </div>
-  </Dialog>
+  return (
+    <ConfirmDialog width={460} tone="danger" title={leave ? 'Leave workspace?' : 'Remove ' + person.name + '?'}
+      confirm={leave ? 'Leave workspace' : 'Remove'} confirmDisabled={!allowed} onConfirm={confirm} onClose={() => close()}>
+      <div className="member-departure">
+        <p>{leave ? 'You lose' : person.name + ' loses'} access to {workspace.name} and its teams.</p>
+        <p>{leave ? 'Your unfinished jobs stop and your computers disconnect from this workspace.' : 'Their unfinished jobs stop and their computers disconnect from this workspace.'}</p>
+        <p>Issues, projects and documents stay. {leave ? 'Nobody can open documents you kept private while you’re away.' : 'Nobody can open documents they kept private while they’re away.'}</p>
+        {person.role === 'Admin' && <p>{leave ? 'Your open invitations end.' : 'Their open invitations end.'}</p>}
+        {lost.teams.length > 0 && <p><strong>Teams without a lead</strong><br />{lost.teams.join(', ')}</p>}
+        {lost.projects.length > 0 && <p><strong>Projects without a lead</strong><br />{lost.projects.join(', ')}</p>}
+        {lost.empty.length > 0 && <p><strong>Private teams without members</strong><br />{lost.empty.join(', ')}</p>}
+        {changed && <p role="alert">Membership changed. Close this dialog and check the member again.</p>}
+      </div>
+    </ConfirmDialog>
+  )
 }
 
 export function memberItems(person: Person) {

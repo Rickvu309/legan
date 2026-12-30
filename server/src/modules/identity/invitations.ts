@@ -8,6 +8,8 @@ const busy = () => new HttpError(503, 'membership_busy', 'The membership is chan
 const invalidName = () => new HttpError(400, 'invalid_name', 'Enter a name of 1 to 64 characters without @ or text direction controls.')
 
 const DAY = 86_400_000
+const INVITATION_TTL = 14 * DAY
+const INVITATION_RETENTION = 30 * DAY
 type Role = 'Admin' | 'Member'
 type End = 'accepted' | 'declined' | 'withdrawn' | 'revoked' | 'expired'
 type Invitation = { id: string; account_id: AccountId; email: string; inviter: AccountId | null; role: Role; state: 'open' | End; expires_at: Date; ended_at: Date | null }
@@ -56,7 +58,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
   const prune = async () => (await db.query(
     `with old as (select id from identity_invitations where coalesce(ended_at, expires_at) < $1
      order by coalesce(ended_at, expires_at), id limit 100 for update skip locked)
-     delete from identity_invitations where id in (select id from old)`, [new Date(clock.now().getTime() - 30 * DAY)],
+     delete from identity_invitations where id in (select id from old)`, [new Date(clock.now().getTime() - INVITATION_RETENTION)],
   )).rowCount
 
   every(DAY, () => db.tx(async tx => {
@@ -145,7 +147,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
       await tx.query(
         `insert into identity_invitations (id, account_id, email, inviter, role, sent_at, expires_at, state)
          values ($1,$2,$3,$4,$5,$6,$7,'open')`,
-        [newId('invite', now.getTime()), workspace, email, person, role, now, new Date(now.getTime() + 14 * DAY)],
+        [newId('invite', now.getTime()), workspace, email, person, role, now, new Date(now.getTime() + INVITATION_TTL)],
       )
       return 'sent'
     })

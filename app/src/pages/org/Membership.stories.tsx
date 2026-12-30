@@ -359,7 +359,7 @@ function departure(leave: boolean): Story {
       const screen = within(canvasElement.ownerDocument.body)
       await userEvent.click(await screen.findByRole('button', { name: 'More for Mai' }))
       await userEvent.click(await screen.findByText(leave ? 'Leave workspace' : 'Remove from workspace'))
-      const question = await screen.findByRole('dialog', { name: leave ? 'Leave workspace?' : 'Remove Mai?' })
+      const question = await screen.findByRole('alertdialog', { name: leave ? 'Leave workspace?' : 'Remove Mai?' })
       const dialog = within(question)
       await expect(question).toHaveAccessibleDescription(leave ? /Your unfinished jobs stop/ : /Their unfinished jobs stop/)
       await expect(question).toHaveAccessibleDescription(/computers disconnect from this workspace/)
@@ -379,7 +379,7 @@ export const RemovalPending: Story = {
   play: async context => {
     await RemoveQuestion.play?.(context)
     const screen = within(context.canvasElement.ownerDocument.body)
-    const question = screen.getByRole('dialog', { name: 'Remove Mai?' })
+    const question = screen.getByRole('alertdialog', { name: 'Remove Mai?' })
     const dialog = within(question)
     const members = api().members
     const remove = members.remove
@@ -398,7 +398,7 @@ export const RemovalPending: Story = {
     } finally {
       reply.resolve()
     }
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Remove Mai?' })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole('alertdialog', { name: 'Remove Mai?' })).toBeNull())
     await waitFor(() => expect(screen.getByText('Member removed')).toBeVisible())
   },
 }

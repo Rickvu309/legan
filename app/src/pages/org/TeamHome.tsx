@@ -170,4 +170,5 @@ function OpenTeam({ params, path, query }: TeamHomeProps) {
   )
 }
 
+export { TeamDoor } from './TeamDoor.tsx'
 export const TeamHome = (props: TeamHomeProps) => <TeamDoor id={props.params.id}><OpenTeam {...props} /></TeamDoor>

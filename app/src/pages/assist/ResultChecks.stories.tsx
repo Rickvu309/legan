@@ -42,7 +42,7 @@ function result(checks: VersionChecks | null, title = MEMO, body = TEXT, { propo
       const say = (type: 'prompt' | 'response', at: string, text: string): SessionActivity => ({ id: `${run}-${type}`, runId: run, at, type, body: text })
       return {
         ...(untold && { workspace: { ...s.workspace, isShared: true, role: 'Member' as const } }),
-        documents: [{ id, title, body, team: 'mkt', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(untold ? 0 : 1), updatedBy: untold ? s.session.me : 'legan', ...(access && { access, visibility: 'Workspace' }) } as Doc, ...s.documents],
+        documents: [{ id, title, body, team: 'mkt', visibility: 'Advisory', draft: false, issue: null, owner: null, pinned: false, project: null, createdBy: 'legan', updatedAt: ago(untold ? 0 : 1), updatedBy: untold ? s.session.me : 'legan', ...(access && { access, visibility: 'Workspace' }) } as Doc, ...s.documents],
         documentVersions: [{ id: `ver_${id}_1`, document: id, kind: 'document', n: 1, rev: 1, by: 'legan', run: untold ? null : run, reason: 'agent', applied: true, title, bytes: 900, restoredFrom: null, at: ago(1), checks, proposals } as DocumentVersion, ...(s.documentVersions ?? [])],
         agentSessions: [{
           id: 'story-checks', issue: null, document: id, documents: [id], project: null, title, creator: s.session.me, createdAt: ago(4), seenAt: ago(1), agent: 'claude', sessionId: null, plan: null, folder: 'work-checks',

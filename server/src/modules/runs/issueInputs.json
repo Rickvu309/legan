@@ -4,7 +4,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch"}],
       "documents": [
@@ -31,7 +31,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "files": [{"fileId": "a"}]}],
       "documents": [
@@ -55,7 +55,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "gone"}],
       "documents": [
@@ -77,7 +77,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch"}],
       "documents": []
@@ -90,7 +90,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch"}],
       "documents": [
@@ -134,7 +134,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Guest"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch", "files": [{"fileId": "a"}]}],
       "documents": [
@@ -155,7 +155,7 @@
     "state": {
       "session": {"me": "me", "alone": true},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch"}],
       "documents": [
@@ -171,7 +171,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch"}],
       "documents": [
@@ -235,7 +235,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch"}],
       "documents": [
@@ -306,7 +306,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch"}],
       "documents": [
@@ -372,7 +372,7 @@
     "state": {
       "session": {"me": "me", "alone": false},
       "people": [{"id": "me", "role": "Member"}],
-      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
+      "teams": [{"id": "open"}, {"id": "joined", "access": "invite", "joined": true, "members": ["me"]}, {"id": "invite", "access": "invite", "joined": false}, {"id": "old", "archived": true}],
       "projects": [{"id": "launch", "team": "open", "resources": ["guide"]}, {"id": "other", "team": "open"}, {"id": "secret", "team": "invite"}],
       "issues": [{"id": "ADV-1", "project": "launch", "files": [{"fileId": "f00"}, {"fileId": "f01"}, {"fileId": "f02"}, {"fileId": "f03"}, {"fileId": "f04"}, {"fileId": "f05"}, {"fileId": "f06"}, {"fileId": "f07"}, {"fileId": "f08"}, {"fileId": "f09"}, {"fileId": "f10"}, {"fileId": "f11"}, {"fileId": "f12"}, {"fileId": "f13"}, {"fileId": "f14"}, {"fileId": "f15"}, {"fileId": "f16"}, {"fileId": "f17"}, {"fileId": "f18"}, {"fileId": "f19"}, {"fileId": "f20"}, {"fileId": "f21"}, {"fileId": "f22"}, {"fileId": "f23"}, {"fileId": "f24"}, {"fileId": "f25"}, {"fileId": "f26"}, {"fileId": "f27"}, {"fileId": "f28"}, {"fileId": "f29"}, {"fileId": "f30"}, {"fileId": "f31"}, {"fileId": "f32"}, {"fileId": "f33"}, {"fileId": "f34"}, {"fileId": "f35"}, {"fileId": "f36"}, {"fileId": "f37"}, {"fileId": "f38"}, {"fileId": "f39"}, {"fileId": "f40"}, {"fileId": "f41"}, {"fileId": "f42"}, {"fileId": "f43"}, {"fileId": "f44"}, {"fileId": "f45"}, {"fileId": "f46"}, {"fileId": "f47"}, {"fileId": "f48"}, {"fileId": "f49"}, {"fileId": "f50"}, {"fileId": "f51"}, {"fileId": "f52"}]}],
       "documents": []
