@@ -74,6 +74,18 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
     return open
   })
 
+  function available(where: 'session' | 'list') {
+    const setting = config.invitesOpenFor
+    const session = where === 'session'
+    const sql = `from identity_invitations i
+      join identity_workspaces w on w.account_id = i.account_id
+      join identity_members m on m.account_id = i.account_id and m.person_id = i.inviter
+      where i.email = ${session ? 'a.email' : '(select email from identity_accounts where id = $1)'}
+      and i.ended_at is null and i.expires_at > ${session ? '$3' : '$2'} and m.role in ('Admin','Owner')`
+    if (setting === 'all') return { sql, args: [] }
+    return { sql: sql + (session ? ' and i.account_id = any($4::text[])' : ' and i.account_id = any($3::text[])'), args: [[...setting]] }
+  }
+
   function invitations(effects: Effects, name: Name) {
     inviterName = async (tx, reader) => personName(await name(tx, reader))
     const { locked } = membershipWork(effects, revoke)
@@ -153,16 +165,12 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
     })
 
     const forPerson = (person: AccountId) => db.tx(async tx => {
+      const { sql, args } = available('list')
       const { rows } = await tx.query<Invitation & { name: string }>(
-        `select i.id, i.inviter, i.account_id, i.role, i.expires_at, w.name from identity_invitations i
-         join identity_accounts a on a.email = i.email
-         join identity_workspaces w on w.account_id = i.account_id
-         join identity_members m on m.account_id = i.account_id and m.person_id = i.inviter
-         where a.id = $1 and i.ended_at is null and i.expires_at > $2 and m.role in ('Admin','Owner') order by i.id`, [person, clock.now()],
+        `select i.id, i.inviter, i.account_id, i.role, i.expires_at, w.name ${sql} order by i.id`, [person, clock.now(), ...args],
       )
       const received = []
       for (const one of rows) {
-        if (!openFor(one.account_id)) continue
         const inviter = one.inviter ? personName(await name(tx, { workspace: one.account_id, person: one.inviter })) : null
         received.push({ id: one.id, workspace: one.name, role: one.role, inviter, ends: one.expires_at.toISOString() })
       }
@@ -171,10 +179,10 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
     })
 
     return {
-      enabled, openFor, send, respond, forPerson, exportFor, expire, prune, openInvitations,
+      enabled, sessionInvitations: () => available('session'), send, respond, forPerson, exportFor, expire, prune, openInvitations,
       withdraw: (actor: Reader, id: string) => db.tx(tx => end(tx, actor, id, 'withdrawn')),
     }
   }
 
-  return { openInvitations, memberships: (effects: Effects) => membershipWork(effects, revoke).changes, invitations }
+  return { openFor, openInvitations, memberships: (effects: Effects) => membershipWork(effects, revoke).changes, invitations }
 }

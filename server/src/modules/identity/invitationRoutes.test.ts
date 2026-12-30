@@ -248,3 +248,66 @@ test('a sole owner with invitations closed gets the original session bytes', asy
     assert.equal(await response.text(), page ? expected.slice(0, -1) + ',"alone":true}' : expected)
   }
 })
+
+test('only the page session signals an invitation the person can open now', async t => {
+  const { app, person, owner, other, send, list, answer, withdraw, config, db, members, admin, clock } = await setup(t)
+  const session = async (page = true) => {
+    const response = await app.request('/api/auth/session', { headers: {
+      ...person.headers, 'x-legan-workspace': person.accountId, ...(page && { 'x-legan-page-session': 'open' }),
+    } })
+    assert.equal(response.status, 200)
+    return await response.json() as Record<string, unknown>
+  }
+  const before = await session()
+  assert.ok(!('invited' in before))
+  await send()
+  const first = (await list())[0]!.id
+  config.invitesOpenFor = new Set()
+  const queries = t.mock.method(db, 'query')
+  const transactions = t.mock.method(db, 'tx')
+  assert.deepEqual(await session(), before)
+  assert.equal(queries.mock.callCount(), 1)
+  assert.equal(transactions.mock.callCount(), 0)
+  assert.equal(queries.mock.calls[0]?.arguments[0], `select a.id, a.email, m.role, w.slug, w.name, ($2::text is null and exists (
+  select 1 from identity_members other where other.person_id = a.id and other.account_id <> a.id
+)) as elsewhere, s.expires_at, s.extended_at, coalesce(s.signed_in_at, s.created_at) as signed_in_at, s.signed_in_origin, s.family_mark, (w.account_id is null or (m.role = 'Owner' and m.person_id = m.account_id
+  and exists (select 1 from identity_workspaces w where w.account_id = m.account_id and w.shared_at is null)
+  and not exists (select 1 from identity_members other where other.account_id = m.account_id and other.person_id <> m.person_id))) as alone
+         from identity_sessions s
+         join identity_accounts a on a.id = s.account_id
+         left join identity_workspaces w on w.account_id = coalesce($2::text, a.id)
+  left join identity_members m on m.account_id = w.account_id and m.person_id = a.id
+         where s.token_hash = $1 and s.expires_at > $3`)
+  const compare = async (expected: boolean) => {
+    queries.mock.resetCalls()
+    transactions.mock.resetCalls()
+    const current = await session()
+    assert.equal(queries.mock.callCount(), 1)
+    assert.equal(transactions.mock.callCount(), 0)
+    const received = await list()
+    assert.equal(received.length > 0, expected)
+    assert.deepEqual(current, received.length ? { ...before, invited: true } : before)
+  }
+  config.invitesOpenFor = new Set([other.accountId])
+  await compare(false)
+  config.invitesOpenFor = new Set([owner.accountId])
+  assert.ok(!('invited' in await session(false)))
+  await compare(true)
+  await withdraw(first)
+  await compare(false)
+  config.invitesOpenFor = 'all'
+  await send(address, admin)
+  await compare(true)
+  await members.setRole(admin.accountId, 'Member')
+  await compare(false)
+  clock.advance(14 * 86_400_000)
+  await members.setRole(admin.accountId, 'Admin')
+  await session()
+  await compare(false)
+  for (const accept of [false, true]) {
+    await send()
+    await compare(true)
+    assert.equal((await answer((await list())[0]!.id, accept)).status, 200)
+    await compare(false)
+  }
+})

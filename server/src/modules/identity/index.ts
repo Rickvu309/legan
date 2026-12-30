@@ -261,7 +261,7 @@ const invitationResult = (c: Context<Env>, status: string) => {
 
 function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
-  const { memberships, invitations, openInvitations } = invitationService(platform, address => email.safeParse(address).data, personName)
+  const { memberships, invitations, openInvitations, openFor } = invitationService(platform, address => email.safeParse(address).data, personName)
   let connected: ReturnType<typeof invitations> | undefined
   const invitationLimit = async (tx: Tx, person: AccountId) => {
     await tx.query("select pg_advisory_xact_lock(hashtextextended('identity:inviter:' || $1, 0))", [person])
@@ -500,14 +500,15 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const key = hash.toString('hex')
     const claim = claimOf(c)
     const page = c.req.header('x-legan-page-session') === 'open'
+    const inbox = page && connected?.enabled() ? connected.sessionInvitations() : null
     const row = (
-      await db.query<AccountRow & MadeRow & Place & { expires_at: Date; extended_at: Date; alone?: boolean }>(
-        `select a.id, a.email, ${PLACE}, s.expires_at, s.extended_at, ${MADE}${page ? `, (w.account_id is null or ${IS_SOLE}) as alone` : ''}
+      await db.query<AccountRow & MadeRow & Place & { expires_at: Date; extended_at: Date; alone?: boolean; invited?: boolean }>(
+        `select a.id, a.email, ${PLACE}, s.expires_at, s.extended_at, ${MADE}${page ? `, (w.account_id is null or ${IS_SOLE}) as alone` : ''}${inbox ? `, exists (select 1 ${inbox.sql}) as invited` : ''}
          from identity_sessions s
          join identity_accounts a on a.id = s.account_id
          ${JOIN_PLACE}
          where s.token_hash = $1 and s.expires_at > $3`,
-        [hash, claim.name, now],
+        [hash, claim.name, now, ...(inbox?.args ?? [])],
       )
     ).rows[0]
     if (!row) {
@@ -529,10 +530,10 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    const invites = connected?.openFor(reader.workspace) && (row.role === 'Owner' || row.role === 'Admin')
+    const invites = connected && openFor(reader.workspace) && (row.role === 'Owner' || row.role === 'Admin')
     const answer = { ...sessionBody(account), ...(invites && { invites: true }) }
     if (!page) return c.json(answer)
-    return c.json({ ...answer, alone: row.alone === true, ...(typeof rule === 'object' && { signIn: pageSession(made, hash) }) })
+    return c.json({ ...answer, alone: row.alone === true, ...(row.invited && { invited: true }), ...(typeof rule === 'object' && { signIn: pageSession(made, hash) }) })
   }
 
   async function createWorkspace(c: Context<Env>) {
