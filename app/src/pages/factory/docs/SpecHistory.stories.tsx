@@ -398,7 +398,7 @@ export const RefreshAcrossPages: Story = {
     for (let n = 61; n <= 115; n++) keepSpec({ ...request(), title: `Earlier text ${n}` }, 'suggestion', { at: new Date(Date.parse(AT) + n * 60_000).toISOString() })
     patch('requirements', request().id, { title: 'Edited while reading older pages' })
     await waitFor(() => expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ })).toHaveLength(115))
-    await expect(dialog.getByRole('heading', { name: /Earlier text 1$/ })).toBeVisible()
+    await waitFor(() => expect(dialog.getByRole('heading', { name: /Earlier text 1$/ })).toBeVisible())
   },
 }
 
