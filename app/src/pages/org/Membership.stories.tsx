@@ -276,7 +276,9 @@ export const Colleague: Story = {
     await expect(row).not.toHaveTextContent('@')
     const search = screen.getByLabelText('Search by name or email')
     await userEvent.type(search, 'Mai')
-    await expect(screen.getByRole('button', { name: 'More for Mai' })).toBeVisible()
+    const more = screen.getByRole('button', { name: 'More for Mai' })
+    more.focus()
+    await waitFor(() => expect(more).toBeVisible())
     await userEvent.clear(search)
   },
 }
@@ -332,8 +334,8 @@ function departure(leave: boolean): Story {
       await expect(question).toHaveAccessibleDescription(/computers disconnect from this workspace/)
       await expect(question).toHaveAccessibleDescription(/Issues, projects and documents stay/)
       await expect(question).toHaveAccessibleDescription(leave ? /documents you kept private/ : /documents they kept private/)
-      await expect(dialog.getByText('Autumn launch')).toBeVisible()
-      await expect(dialog.getByText('Private teams without members')).toBeVisible()
+      await waitFor(() => expect(dialog.getByText('Autumn launch')).toBeVisible())
+      await waitFor(() => expect(dialog.getByText('Private teams without members')).toBeVisible())
     },
   }
 }
@@ -413,7 +415,7 @@ export const ProjectMembers: Story = {
   } }),
   play: async ({ canvasElement }) => {
     const screen = within(canvasElement.ownerDocument.body)
-    await userEvent.click(await screen.findByRole('button', { name: 'Members' }))
-    await waitFor(() => expect(screen.getByText('Mai')).toBeVisible())
+    await userEvent.click(await screen.findByRole('button', { name: /^Members\b/ }))
+    await waitFor(() => expect(screen.getByRole('menuitemcheckbox', { name: /\bMai$/ })).toBeVisible())
   },
 }
