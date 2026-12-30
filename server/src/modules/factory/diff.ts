@@ -85,6 +85,25 @@ function notIn(items: readonly Item[], others: readonly Item[]): number {
   return items.filter(item => !there.has(contentOf(item))).length
 }
 
+const KEPT = 0.5
+
+const hasContent = (item: Block): boolean => item.type === 'picture' || !!textOf(item).trim()
+
+function keepsWords(old: Block, now: Block): boolean {
+  const [words, next] = [wordsOf(old), wordsOf(now)]
+  const most = Math.max(words.size, next.size)
+  return most > 0 && [...words].filter(word => next.has(word)).length / most >= KEPT
+}
+
+export function isReplaced(before: readonly Block[], after: readonly Block[]): boolean {
+  const there = new Map(after.map(item => [item.id, item]))
+  const contents = new Set(after.map(contentOf))
+  return after.some(hasContent) && before.filter(hasContent).every(old => {
+    const now = there.get(old.id)
+    return !contents.has(contentOf(old)) && !(now && keepsWords(old, now))
+  })
+}
+
 export const fewestChanges = (before: readonly Item[], after: readonly Item[]): number => Math.max(notIn(before, after), notIn(after, before))
 
 export function diffItems<T extends Item>(before: readonly T[], after: readonly T[], freshId: (old: string) => string): ItemChange<T>[] {
