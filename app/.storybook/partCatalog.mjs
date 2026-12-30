@@ -13,6 +13,7 @@ const ds = fileURLToPath(new URL('../src/design-system', import.meta.url))
 const pages = fileURLToPath(new URL('../src/pages', import.meta.url))
 const auth = fileURLToPath(new URL('../src/auth', import.meta.url))
 const choose = fileURLToPath(new URL('../src/choose', import.meta.url))
+const oauth = fileURLToPath(new URL('../src/oauth', import.meta.url))
 const unsent = fileURLToPath(new URL('../src/unsent', import.meta.url))
 
 const exampleDir = fileURLToPath(new URL('./examples', import.meta.url))
@@ -80,7 +81,7 @@ export function readPageSections(watch = () => {}) {
   const { order } = getStorySortParameter(readFileSync(preview, 'utf8'))
   const ids = new Set()
   const groups = new Map(order[order.indexOf('Pages') + 1].map(name => [name, []]))
-  const files = [pages, auth, choose, unsent].flatMap(dir => readdirSync(dir, { recursive: true }).sort().map(file => join(dir, file)))
+  const files = [pages, auth, choose, oauth, unsent].flatMap(dir => readdirSync(dir, { recursive: true }).sort().map(file => join(dir, file)))
   for (const fileName of files) {
     if (!STORY.test(fileName)) continue
     watch(fileName)
