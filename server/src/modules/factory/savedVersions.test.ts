@@ -72,7 +72,7 @@ test('browser batches keep the first earlier text and group a person’s writing
 test('approval, suggestion and restore start new groups while preserving the preceding text', async () => {
   const t = await setupAgent()
   const { person } = t
-  const blueprint = await t.blueprint(person, [t.requirementId], { requestId: 'group-b', title: 'Blueprint', body: [] })
+  const blueprint = await t.blueprint(person, [t.requirementId], { requestId: 'group-b', title: 'Blueprint' })
   const list = async (id: string) => (await t.call<SpecVersionPage>(person, 'GET', `/factory/versions/${id}`)).body.versions
   const write = async (mutationId: string, data: object) => {
     assert.equal((await t.sync(person, { mutationId, collection: 'blueprints', id: blueprint.id, op: 'patch', data }))?.status, 'applied')

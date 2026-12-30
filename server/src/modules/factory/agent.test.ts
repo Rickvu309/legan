@@ -69,6 +69,8 @@ test('accepting twice, with the same request or a new one, changes nothing the s
   const kept = await page(t)
   assert.equal(kept.versions.length, 1)
   await t.type({ body: [{ id: 'b1', type: 'p', text: 'The person wrote this after.' }] })
+  const typed = await page(t)
+  assert.deepEqual(typed.versions.slice(1), kept.versions)
   const again = await t.decide('accept', items, 'same')
   assert.deepEqual(again.body, first.body)
   const later = await t.decide('accept', [{ suggestion: suggestion?.id ?? '', changes: suggestion?.changes.map(change => change.id) ?? [] }])
@@ -76,7 +78,7 @@ test('accepting twice, with the same request or a new one, changes nothing the s
   assert.deepEqual(text((await t.readRequirement()).body), ['The person wrote this after.'])
   const reject = await t.decide('reject', [{ suggestion: suggestion?.id ?? '', changes: suggestion?.changes.map(change => change.id) ?? [] }])
   assert.deepEqual(reject.body.results.map(item => item.outcome), ['accepted'])
-  assert.deepEqual(await page(t), kept)
+  assert.deepEqual(await page(t), typed)
 })
 
 test('one call can name a suggestion once per change, and answers for each change in the order asked', async () => {
