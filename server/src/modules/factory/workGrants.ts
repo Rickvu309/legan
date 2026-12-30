@@ -9,6 +9,7 @@ export const createWorkGrants = ({ grants, code }: Pick<MachinesHandle, 'grants'
     const answer = await code.issue(tx, ask)
     return 'code' in answer ? { grant: answer.code.grant } : answer
   },
+  keeps: code.keeps,
   async end(tx, run) {
     await grants.end(tx, run)
     await code.end(tx, run)

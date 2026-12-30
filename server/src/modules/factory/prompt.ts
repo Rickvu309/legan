@@ -16,6 +16,7 @@ export type BuildPrompt = {
   answers: readonly WorkAnswer[]
   guidance: readonly Pick<GuidanceNote, 'text'>[]
   earlier: Earlier | null
+  unfinished?: number
   questionPrefix: string
   list: boolean
 }
@@ -103,13 +104,16 @@ function filesNow(earlier: Earlier | null): string {
     : `This folder already holds the changes of attempt ${attempt}. Keep what is right and correct the rest.`
 }
 
-function startingFrom(n: number, feedback: readonly WorkFeedback[], answers: readonly WorkAnswer[], earlier: Earlier | null): string {
+const unfinishedNow = (n: number, earlier: Earlier | null): string =>
+  `This folder already holds the unfinished changes of attempt ${n}. That build was cut off, so nobody checked these changes, and parts of them can be missing or broken. Read them before you build on them. Keep what is right, correct the rest, and complete the work order.${earlier ? ` The report of attempt ${earlier.attempt} is under earlier-attempt. Check every claim in it against the code.` : ''}`
+
+function startingFrom(n: number, feedback: readonly WorkFeedback[], answers: readonly WorkAnswer[], earlier: Earlier | null, unfinished?: number): string {
   if (n === 1) return ''
   const asked = feedback.length ? 'The person reviewed earlier attempts and asked for the changes under feedback. Meet the newest feedback first, and make sure what was already met still is.' : ''
   const said = answers.length ? 'In earlier attempts an agent asked the person questions. Each earlier-question holds what that agent asked, and the earlier-answer after it holds what the person decided. Those decisions still hold, unless the work order or newer feedback says otherwise. Don’t ask the same again.' : ''
   const alone = answers.some(({ question }) => !question) ? 'An earlier-answer with no earlier-question before it is something the person wrote to the agent of that attempt that didn’t reach it.' : ''
   const broken = earlier?.unpassed.length ? `Each check-result is a check that did not pass on attempt ${earlier.attempt}. Fix what its log shows. A check that was not run says nothing about the code.` : ''
-  return [`This is attempt ${n}.`, filesNow(earlier), said, alone, broken, asked].filter(Boolean).join(' ')
+  return [`This is attempt ${n}.`, unfinished ? unfinishedNow(unfinished, earlier) : filesNow(earlier), said, alone, broken, asked].filter(Boolean).join(' ')
 }
 
 const VERDICTS: Record<CriterionVerdict['verdict'], string> = { met: 'Met', unmet: 'Not met', unclear: 'Not clear' }
@@ -151,7 +155,7 @@ const lengthOf = (texts: readonly string[]): number => texts.reduce((sum, text) 
 export const bodiesOf = ({ body, blueprint, requirements }: BuildPrompt['inputs']): Block[][] =>
   [body, body.filter(block => block.type !== 'quote' && block.type !== 'picture'), blueprint.body, ...requirements.map(item => item.body)].map(keepQuotesClosed)
 
-export function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, questionPrefix, list }: BuildPrompt, texts: readonly string[]): string {
+export function buildPrompt({ inputs, checks, feedback, answers, guidance, earlier, unfinished, questionPrefix, list }: BuildPrompt, texts: readonly string[]): string {
   const { order, n, title, outOfScope, criteria, blueprint, requirements } = inputs
   const [words, ownWords, designed, ...needed] = texts
   if (words === undefined || ownWords === undefined || designed === undefined || needed.length !== requirements.length) throw new Error(`The prompt of ${order.key} needs ${requirements.length + 3} texts and got ${texts.length}.`)
@@ -163,7 +167,7 @@ export function buildPrompt({ inputs, checks, feedback, answers, guidance, earli
   const requests = feedback.map(item => section('feedback', { attempt: item.attempt }, feedbackText(item)))
   const parts = [
     rules(questionPrefix, checks.length > 0, list ? listRules(n > 1) : '', answers.some(({ question }) => question) || (earlier !== null && !earlier.head)),
-    startingFrom(n, feedback, answers, earlier),
+    startingFrom(n, feedback, answers, earlier, unfinished),
     section('work-order', { key: order.key, title }, `${title}\n\n${words}`),
     section('acceptance-criteria', {}, listedCriteria),
     outOfScope.trim() && section('not-included', {}, outOfScope),

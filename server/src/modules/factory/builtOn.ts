@@ -12,6 +12,7 @@ export function builtOnAt({ earlier: { attempt, head }, gone, computer, comes }:
 export function builtOnNow(before: WorkBuiltOn | null, { codeStart, work }: Pick<RunView, 'codeStart' | 'work'>): WorkBuiltOn | null {
   const code = work?.action === 'build' ? work.code : undefined
   if (!before || !codeStart || !code) return before
-  const { attempt } = before
-  return codeStart.how === 'commit' ? { attempt, how: 'commit' } : { attempt, how: 'summary', computer: code.computer, ...(codeStart.why && { why: codeStart.why }) }
+  const { attempt, unfinished } = before
+  const from = { attempt, ...(unfinished && { unfinished }) }
+  return codeStart.how === 'commit' ? { ...from, how: 'commit' } : { ...from, how: 'summary', computer: code.computer, ...(codeStart.why && { why: codeStart.why }) }
 }

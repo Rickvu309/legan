@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { RunSpec } from '../machines/index.ts'
+import { evidence, HEAD, setupBuilds } from './testing/builds.ts'
+
+const LEFT = 'd'.repeat(40)
+const OTHER = 'e'.repeat(40)
+const DAY = 24 * 60 * 60_000
+const ADDRESS = '100.64.0.9:47810'
+const only = (specs: RunSpec[]): RunSpec => {
+  assert.equal(specs.length, 1)
+  return specs[0]!
+}
+const buildOf = (spec: RunSpec) => (spec.work?.action === 'build' ? spec.work : assert.fail())
+
+const codeOf = ({ body }: { body: unknown }) => (body as { error?: { code: string } }).error?.code
+
+async function bench() {
+  const s = await setupBuilds()
+  const laptop = await s.computer(s.person, 'Laptop')
+  const send = async (path: string, body: unknown, token = s.desk.token) => {
+    const res = await s.request(`/api/runner${path}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify(body) })
+    await s.platform.outbox.drain()
+    const answer = await res.json() as { keep?: true; error?: { code: string } }
+    return answer.keep ? 'yes' : `${res.status} ${answer.error?.code}`
+  }
+  const tell = (spec: RunSpec, facts: Record<string, unknown> = {}, token = s.desk.token) => send(`/runs/${spec.id}/unfinished`, { leaseToken: spec.leaseToken, ...facts }, token)
+  const started = async (requestId = 'one') => {
+    await s.press(requestId)
+    return only(await s.desk.claim())
+  }
+  const stopped = async (requestId = 'one') => {
+    const spec = await started(requestId)
+    await s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {})
+    await s.desk.report(spec, [{ seq: 1, type: 'stopped' }])
+    return spec
+  }
+  const lend = () => s.desk.claim([], { proxy: { address: ADDRESS, name: null } })
+  const there = { machine: laptop.machineId, account: laptop.account }
+  return { ...s, laptop, there, tell, started, stopped, lend }
+}
+
+const ENDS: Record<string, { events?: unknown[]; lost?: true; stop?: true; answer: string }> = {
+  'the person stops it': { stop: true, events: [{ seq: 1, type: 'stopped' }], answer: 'yes' },
+  'the agent fails': { events: [{ seq: 1, type: 'failed', error: 'The agent stopped.' }], answer: 'yes' },
+  'it runs out of time': { events: [{ seq: 1, type: 'failed', error: 'Too long.', reason: 'timed_out' }], answer: 'yes' },
+  'it asks a question': { events: [{ seq: 1, type: 'question', text: 'Which one?' }], answer: 'yes' },
+  'the connection is lost and may come back': { lost: true, answer: '409 run_going_on' },
+  'the connection is lost and the person stops it': { lost: true, stop: true, answer: 'yes' },
+  'it finishes': { events: [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence() }], answer: '409 unfinished_refused' },
+  'it still runs': { answer: '409 run_going_on' },
+}
+
+for (const [how, { events, lost, stop, answer }] of Object.entries(ENDS)) test(`unfinished code when ${how}: ${answer}`, async () => {
+  const s = await bench()
+  const spec = await s.started()
+  if (lost) await s.lose()
+  if (stop) await s.call(s.person, 'POST', `/runs/${spec.id}/stop`, {})
+  if (events) await s.desk.report(spec, events)
+  await s.platform.outbox.drain()
+  assert.equal(await s.tell(spec), answer)
+  assert.equal(await s.tell(spec, { commit: LEFT, files: 2 }), answer)
+  const { unfinished, evidence: shown } = await s.attempt(1)
+  assert.equal(unfinished && 'commit' in unfinished ? unfinished.commit : null, answer === 'yes' ? LEFT : null)
+  assert.equal(shown?.head ?? null, how === 'it finishes' ? HEAD : null)
+})
+
+test('the same commit gets the same yes again, and another commit, computer or key gets none', async () => {
+  const s = await bench()
+  const spec = await s.stopped()
+  assert.deepEqual([await s.tell(spec), await s.tell(spec)], ['yes', 'yes'])
+  assert.equal((await s.attempt(1)).unfinished, undefined)
+  assert.equal(await s.tell(spec, { commit: LEFT, files: 2, left: 1 }), 'yes')
+  const kept = (await s.attempt(1)).unfinished
+  assert.ok(kept && 'commit' in kept)
+  assert.deepEqual({ ...kept, until: null }, { commit: LEFT, files: 2, left: 1, until: null })
+  s.platform.clock.advance(DAY)
+  assert.equal(await s.tell(spec, { commit: LEFT, files: 2, left: 1 }), 'yes')
+  assert.equal(await s.tell(spec, { commit: OTHER }), '409 unfinished_refused')
+  assert.equal(await s.tell(spec, { commit: LEFT }, s.laptop.token), '404 not_found')
+  assert.equal(await s.tell({ ...spec, leaseToken: 'lease_other' }, { commit: LEFT }), '409 lease_lost')
+  assert.equal(await s.tell(spec, { commit: LEFT, why: 'failed' }), '400 invalid_request')
+  assert.deepEqual((await s.attempt(1)).unfinished, kept)
+})
+
+test('a key in the folder is said, without a commit, and there is nothing to go on from', async () => {
+  const s = await bench()
+  const spec = await s.stopped()
+  assert.equal(await s.tell(spec, { why: 'change_holds_key' }), 'yes')
+  assert.deepEqual((await s.attempt(1)).unfinished, { why: 'change_holds_key' })
+  assert.equal(codeOf(await s.press('two', { from: 'unfinished' })), 'unfinished_gone')
+})
+
+test('nothing is kept when the person lost the right between the stop and the save, or after seven days', async () => {
+  const s = await bench()
+  const spec = await s.stopped()
+  await s.turn(s.person, false)
+  assert.equal(await s.tell(spec), '403 factory_off')
+  await s.turn(s.person, true)
+  s.mayBuild(s.person, false)
+  assert.equal(await s.tell(spec, { commit: LEFT }), '403 build_not_open')
+  s.mayBuild(s.person, true)
+  assert.equal(await s.tell(spec), 'yes')
+  s.platform.clock.advance(7 * DAY)
+  assert.equal(await s.tell(spec, { commit: LEFT }), '409 unfinished_refused')
+  assert.equal((await s.attempt(1)).unfinished, undefined)
+})
+
+test('the next build goes on from the unfinished code on the same computer, and knows that nobody checked it', async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  const pressed = await s.press('two', { from: 'unfinished' })
+  assert.deepEqual(pressed.body.attempt.builtOn, { attempt: 1, how: 'commit', unfinished: true })
+  const spec = only(await s.desk.claim())
+  const { from, code } = buildOf(spec)
+  const { prompt = '', branch: _branch, ...rest } = code ?? assert.fail()
+  assert.equal(from, null)
+  assert.deepEqual(rest, { attempt: 1, commit: LEFT, computer: 'Desk', unfinished: true })
+  assert.match(prompt, /already holds the unfinished changes of attempt 1\. That build was cut off, so nobody checked these changes/)
+  assert.match(spec.prompt, /You start from the repository’s default branch\. Changes from earlier attempts are not in this folder/)
+  await s.desk.report(spec, [{ seq: 1, type: 'code', how: 'summary', why: 'commit_missing' }])
+  assert.deepEqual((await s.attempt(2)).builtOn, { attempt: 1, how: 'summary', computer: 'Desk', why: 'commit_missing', unfinished: true })
+})
+
+test('without the choice the next build starts fresh, also while the save is not told yet', async () => {
+  const s = await bench()
+  const first = await s.stopped()
+  assert.equal(codeOf(await s.press('early', { from: 'unfinished' })), 'unfinished_gone')
+  await s.tell(first, { commit: LEFT })
+  const pressed = await s.press('two')
+  assert.equal(pressed.body.attempt.builtOn, null)
+  assert.equal(buildOf(only(await s.desk.claim())).code, undefined)
+})
+
+test('another computer gets the permission for the unfinished commit, and an older Legan there starts fresh', async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  await s.lend()
+  const pressed = await s.press('two', { ...s.there, from: 'unfinished' })
+  assert.deepEqual(pressed.body.attempt.builtOn, { attempt: 1, how: 'summary', computer: 'Desk', coming: true, unfinished: true })
+  const old = only(await s.laptop.claim([], { version: '0.2.218' }))
+  await s.platform.outbox.drain()
+  assert.equal(buildOf(old).code, undefined)
+  assert.equal((await s.attempt(2)).builtOn?.why, 'runner_outdated_here')
+  await s.laptop.report(old, [{ seq: 1, type: 'failed', error: 'Stopped.' }])
+  await s.press('three', { ...s.there, from: 'unfinished' })
+  const spec = only(await s.laptop.claim())
+  assert.deepEqual([buildOf(spec).code?.other, buildOf(spec).code?.commit], [true, LEFT])
+  const res = await s.request(`/api/runner/runs/${spec.id}/code`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${s.laptop.token}` }, body: JSON.stringify({ leaseToken: spec.leaseToken }) })
+  assert.equal(res.status, 200)
+})
+
+test('the choice ends after seven days, and with a later attempt that finished', async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  s.platform.clock.advance(7 * DAY + 1)
+  await s.desk.claim()
+  const late = await s.press('late', { from: 'unfinished' })
+  assert.deepEqual([late.status, codeOf(late)], [409, 'unfinished_gone'])
+  const two = await s.started('two')
+  await s.desk.report(two, [{ seq: 1, type: 'done', text: 'Done.', evidence: evidence() }])
+  assert.notEqual((await s.press('three', { from: 'unfinished' })).status, 201)
+})
+
+test('unfinished code is no result: nobody can review it', async () => {
+  const s = await bench()
+  await s.tell(await s.stopped(), { commit: LEFT })
+  const review = await s.call(s.person, 'POST', `/factory/attempts/${s.id}:1/review`, { requestId: 'r', decision: 'accepted', criteria: [], findings: [], note: '' })
+  assert.notEqual(review.status, 200)
+  const attempt = await s.attempt(1)
+  assert.deepEqual([attempt.evidence, attempt.review, attempt.state], [null, null, 'stopped'])
+})
+
+test('a build that was answered goes on without the earlier unfinished code, and keeps its own', async () => {
+  const s = await bench()
+  const spec = await s.started()
+  await s.desk.report(spec, [{ seq: 1, type: 'question', text: 'Which one?' }])
+  assert.equal(await s.tell(spec, { commit: LEFT }), 'yes')
+  assert.equal((await s.call(s.person, 'POST', `/runs/${spec.id}/answer`, { requestId: 'a', text: 'The first.' })).status, 200)
+  await s.platform.outbox.drain()
+  assert.equal((await s.attempt(1)).unfinished, undefined)
+})

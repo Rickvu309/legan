@@ -31,6 +31,7 @@ const OPEN = [
   'POST /runner/grants/finish',
   'POST /runner/runs/:id/names',
   'POST /runner/runs/:id/code',
+  'POST /runner/runs/:id/unfinished',
   'POST /runner/runs/:id/events',
   'POST /runner/runs/:id/artifacts',
   'GET /runner/runs/:id/inputs/:fileId',
