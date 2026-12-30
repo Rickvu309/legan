@@ -68,7 +68,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
         await run.still(tx)
         return writeScope(parts, tx, now)
       }
-      const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${grant.id}:${request_id}`, done: run.done }
+      const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${newId('req')}`, done: run.done }
       return tool.write(asked, call)
     })
     try {

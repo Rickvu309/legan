@@ -45,7 +45,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
   const heldUntil = () => new Date(clock.now().getTime() + HELD_MS)
 
   async function placeOf(tx: Tx, asked: Asked, by: 'look' | 'hold'): Promise<{ outcome: Outcome } | 'free'> {
-    await asked.allowed(tx, by)
+    if (by === 'hold') await asked.allowed(tx, by)
     const { rows: [row] } = await tx.query<Row>('select tool, given_hash, attempt, held_until, outcome from mcp_actions where grant_id = $1 and request_id = $2', [asked.grant.id, asked.requestId])
     if (!row) return 'free'
     if (row.tool !== asked.tool || !row.given_hash.equals(hashOf(asked))) throw new ToolRefused(OTHER_CALL)
@@ -132,7 +132,7 @@ export function createActionLog({ db, clock, log: notes, every }: Pick<Platform,
     async sweep() {
       await db.query(
         `delete from mcp_actions where (grant_id, request_id) in (
-           select grant_id, request_id from mcp_actions where started_at <= $1 for update skip locked)`,
+           select grant_id, request_id from mcp_actions where started_at < $1 for update skip locked)`,
         [new Date(clock.now().getTime() - KEPT_MS)],
       )
     },
