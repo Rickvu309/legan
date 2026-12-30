@@ -8,7 +8,7 @@ import type { Actor } from './index.ts'
 import { markOf } from './revisions.ts'
 import { setupAgent } from './testing/agent.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
-import { REPO } from './testing/builds.ts'
+import { REPO, evidence, setupBuilds } from './testing/builds.ts'
 import { setupDeliveries } from './testing/deliveries.ts'
 import { withHandle } from './testing/handle.ts'
 import { somebodyElse } from './testing/twoPeople.ts'
@@ -222,7 +222,24 @@ test('an accepted suggestion of a connection names its agent on the text and in 
   assert.deepEqual([undone.title, signedKeys(undone)], [before.title, []])
 })
 
-test('who started an attempt stays through its later steps, and the pull request names neither the person nor the agent', async () => {
+test('a report of the computer leaves who started the attempt and who made the order ready', async () => {
+  const s = await setupBuilds()
+  const step = stepBy(somebodyElse())
+  assert.equal((await s.press('build')).status, 200)
+  const [build] = await s.desk.claim()
+  assert.ok(build)
+  const readyBy = { ...step, at: s.platform.clock.now().toISOString() }
+  const seeded = await s.records.mutate<string>(s.person.accountId, 'server:factory', [
+    { mutationId: 'factory:seed-attempt', collection: 'workAttempts', id: `${s.id}:1`, op: 'patch', data: { startedBy: step } },
+    { mutationId: 'factory:seed-order', collection: 'workOrders', id: s.id, op: 'patch', data: { readyBy } },
+  ])
+  assert.deepEqual(seeded.map(one => one.status), ['applied', 'applied'])
+  assert.equal(await s.desk.report(build, [{ seq: 1, type: 'done', text: 'Built.', evidence: evidence() }]), 200)
+  const attempt = (await s.record(s.person, 'workAttempts', `${s.id}:1`))?.data
+  assert.deepEqual([attempt?.['state'], attempt?.['startedBy'], (await s.order()).readyBy], ['done', step, readyBy])
+})
+
+test('who started a delivery stays through its later steps, and the pull request names neither the person nor the agent', async () => {
   const s = await setupDeliveries()
   const name = 'Zephyr Quill'
   const step = stepBy('person-of-zephyr', name)
