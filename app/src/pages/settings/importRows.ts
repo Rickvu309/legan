@@ -50,8 +50,16 @@ function guess(header: string): Column {
   return 'Skip column'
 }
 export function guessAll(headers: readonly string[]): Column[] {
+  const names = headers.map(header => header.trim().toLowerCase())
+  const exact = new Set(names)
   const used = new Set<Column>()
-  return headers.map(h => { const g = guess(h); if (g !== 'Skip column' && used.has(g)) return 'Skip column'; used.add(g); return g })
+  return names.map(name => {
+    const field = guess(name)
+    const label = field.toLowerCase()
+    if (used.has(field) || (name !== label && exact.has(label))) return 'Skip column'
+    used.add(field)
+    return field
+  })
 }
 
 const normalize = (text: string | null | undefined): string => (text || '').trim().toLowerCase().normalize('NFC')

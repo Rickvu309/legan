@@ -180,3 +180,7 @@ test('rows that come without their numbers are counted from the row below the he
   const { ready, skipped } = mapRows([['Plan'], ['']], ['Title'], { ...state, defaultTeam: teams[0] })
   assert.deepEqual([...ready, ...skipped].map(r => r.row), [2, 3])
 })
+
+test('exact CSV field names take priority over earlier partial matches', () => {
+  assert.deepEqual(guessAll(['Task ID', 'Title', 'Updated', 'Due date']), ['Skip column', 'Title', 'Skip column', 'Due date'])
+})
