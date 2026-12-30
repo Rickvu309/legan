@@ -1,15 +1,20 @@
 import { newId, type Clock, type Tx } from '../../platform/index.ts'
 import type { IdentityHandle } from '../identity/index.ts'
 import { membershipWrite } from './changeRights.ts'
-import type { Mutation, Reader, WorkspaceHandle } from './index.ts'
+import type { Mutation, Policy, Reader, WorkspaceHandle } from './index.ts'
 import { PEOPLE_COLLECTION } from './members.ts'
-import { lockAccount } from './mutate.ts'
+import { lockAccount, takeOut } from './mutate.ts'
 
-export function connectInvitations(identity: IdentityHandle, records: WorkspaceHandle, clock: Clock) {
+export function connectInvitations(identity: IdentityHandle, records: WorkspaceHandle, clock: Clock, rules: ReadonlyMap<string, Policy>) {
   async function write(tx: Tx, reader: Reader, change: Pick<Mutation, 'op' | 'data'>) {
+    const id = records.storedPerson(reader)
+    if (change.op !== 'put' && !await records.get(reader.workspace, PEOPLE_COLLECTION, id, { tx })) {
+      if (change.op === 'delete') await takeOut(tx, clock, rules, identity, reader.workspace, [id])
+      return
+    }
     const mutation: Mutation = {
       mutationId: 'workspace:member:' + newId('mut', clock.now().getTime()),
-      collection: PEOPLE_COLLECTION, id: records.storedPerson(reader), ...change,
+      collection: PEOPLE_COLLECTION, id, ...change,
     }
     const [result] = await records.mutate(reader.workspace, 'server:workspace', [mutation], { tx })
     if (result?.status !== 'applied') throw new Error('The membership change could not be written to the workspace.')
