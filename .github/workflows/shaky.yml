@@ -35,6 +35,7 @@ jobs:
             app/choose.html
             app/index.html
             app/login.html
+            app/oauth.html
             app/scripts/a11y-width.mjs
             app/src/design-system/tokens/tokens.css
             app/src/pagePacks.lazy.ts

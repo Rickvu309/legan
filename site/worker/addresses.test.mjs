@@ -25,12 +25,13 @@ const LANDING = '<!doctype html><title>landing</title>'
 const NOT_FOUND = '<!doctype html><title>not found</title>'
 const CHOOSE = SHELL.replace('id="root"', 'id="root" data-choose')
 const UNSENT = SHELL.replace('id="root"', 'id="root" data-unsent')
+const CONSENT = SHELL.replace('id="root"', 'id="root" data-consent')
 const KEPT = '<!doctype html><script src="/assets/app/kept.js"></script>'
 
 const ASSETS = {
   async fetch(input) {
     const { pathname } = new URL(input instanceof Request ? input.url : input)
-    const page = { '/': LANDING, '/home': 'the home page', '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/assets/app/choose': CHOOSE, '/assets/app/unsent': UNSENT, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
+    const page = { '/': LANDING, '/home': 'the home page', '/assets/app/': SHELL, '/assets/app/login': LOGIN, '/assets/app/choose': CHOOSE, '/assets/app/unsent': UNSENT, '/assets/app/oauth': CONSENT, '/404': NOT_FOUND, '/assets/app/kept': KEPT }[pathname]
     if (page) return new Response(page, { headers: { 'content-type': 'text/html' } })
     if (/\.[a-z0-9]+$/.test(pathname) && !pathname.includes('missing')) return new Response('file ' + pathname)
     return new Response(NOT_FOUND, { status: 404, headers: { 'content-type': 'text/html' } })
@@ -151,7 +152,7 @@ async function follow(address, { jar = {}, env, headers = {} }) {
   }
 }
 
-const kindOf = body => ({ [LANDING]: 'landing', [NOT_FOUND]: 'missing' })[body] ?? (body.includes('data-choose') ? 'choose' : body.includes('data-unsent') ? 'unsent' : body.includes('data-login') ? 'login' : body.includes('id="root"') ? 'app' : 'other')
+const kindOf = body => ({ [LANDING]: 'landing', [NOT_FOUND]: 'missing' })[body] ?? (body.includes('data-choose') ? 'choose' : body.includes('data-unsent') ? 'unsent' : body.includes('data-consent') ? 'consent' : body.includes('data-login') ? 'login' : body.includes('id="root"') ? 'app' : 'other')
 
 const NEVER_REDIRECTED = ['/api', '/api/health', '/api/machines/poll?wait=1', '/assets/app/index-CQYqdrw0.js', '/assets/app/missing-12345678.js', '/version.json', '/install.sh', '/install.ps1', '/runner', '/runner/manifest.json', '/runner/0.2.0/cli.mjs', '/runner/latest']
 
@@ -1446,5 +1447,40 @@ test('other pages under /app lead where they did', async () => {
   for (const [path, to] of [['/app/unsentx', '/acme/unsentx'], ['/app/unsent/more', '/acme/unsent/more']]) {
     const { at } = await follow(TASK + path, { jar: { [TASK]: 'task-token' }, env: settings('split') })
     assert.equal(at, TASK + to)
+  }
+})
+
+const AUTHORIZE = '/oauth/authorize'
+const LONG_QUERY = '?client_id=a%20b&redirect_uri=https%3A%2F%2Fagent.example%2Fback%3Fx%3D1%26y%3D2&scope=read+act&state=' + 'a%2Fb+c%27%22~%E2%9C%93-'.repeat(200)
+
+test('the page that connects an agent answers at legan.app in every state and for anyone, may not be framed, kept, listed or named to another site, and asks the server nothing', async () => {
+  for (const state of STATES) for (const cookie of [undefined, 'dead', 'site-token']) for (const query of ['', LONG_QUERY]) for (const method of ['GET', 'HEAD']) {
+    const res = await ask(SITE + AUTHORIZE + query, { cookie, method, env: settings(state) })
+    assert.deepEqual([res.status, res.headers.get('location'), kindOf(await res.text())], [200, null, 'consent'], `${state}, ${cookie}, ${method}`)
+    const headers = Object.fromEntries(['content-security-policy', 'x-frame-options', 'cache-control', 'referrer-policy', 'x-robots-tag'].map(name => [name, res.headers.get(name)]))
+    assert.deepEqual(headers, { 'content-security-policy': APP_CSP, 'x-frame-options': 'DENY', 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex' })
+  }
+  assert.match(APP_CSP, /frame-ancestors 'none'/)
+  assert.deepEqual([calls, lines], [[], []])
+  assert.equal((await ask(SITE + AUTHORIZE, { method: 'POST' })).status, 405)
+})
+
+test('at every other address the page that connects an agent leads to legan.app in one step with its question unchanged, and the line it leaves holds none of it', async () => {
+  assert.ok(LONG_QUERY.length > 4096)
+  for (const list of [readyList, officeOpens]) await withList(list, async () => {
+    for (const state of STATES) for (const origin of [TASK, OFFICE, FACTORY, ...CLOSED]) for (const cookie of [undefined, 'dead', 'task-token']) for (const query of ['', LONG_QUERY]) {
+      lines = []
+      const res = await ask(origin + AUTHORIZE + query, { cookie, env: settings(state) })
+      assert.deepEqual([res.status, res.headers.get('location'), res.headers.get('cache-control')], [302, SITE + AUTHORIZE + query, 'private, no-store'], `${origin}, ${state}`)
+      assert.deepEqual(lines, [JSON.stringify({ event: 'address.moved', page: 'consent' })])
+    }
+  })
+  assert.deepEqual(calls, [])
+})
+
+test('nothing else under /oauth is a page', async () => {
+  for (const path of ['/oauth', '/oauth/', '/oauth/other', '/oauth/authorize/', '/oauth/authorize/more', '/oauth/authorizer', '/oauth/Authorize', '/oauth?client_id=a']) {
+    for (const state of STATES) assert.deepEqual([(await ask(SITE + path, { env: settings(state) })).status, path], [404, path])
+    for (const origin of [TASK, FACTORY]) assert.deepEqual([(await ask(origin + path, { env: settings('split') })).status, path], [404, path])
   }
 })

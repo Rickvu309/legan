@@ -1031,6 +1031,7 @@ jobs:
             app/index.html
             app/lint/outtrue-baseline.json
             app/login.html
+            app/oauth.html
             app/oxlint.config.ts
             app/package.json
             app/scripts/a11y-width.mjs

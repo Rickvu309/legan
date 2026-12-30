@@ -23,7 +23,7 @@ import { createRequirements } from './requirements.ts'
 import { createReviews } from './reviews.ts'
 import { createRevisions } from './revisions.ts'
 import { createStore } from './store.ts'
-import { createVersions } from './versions.ts'
+import { createVersions, savedVersions } from './versions.ts'
 import { createSuggestionLane } from './suggestions.ts'
 import { createBuildGate, createSwitch, createSwitchState, factoryOn } from './switch.ts'
 import { createResults } from './results.ts'
@@ -43,8 +43,10 @@ export const factory: Module<FactoryHandle> = {
   migrations: new URL('./migrations/', import.meta.url),
   start(platform, use) {
     const records = use(workspace)
-    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
-    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
+    const store = createStore(platform, records)
+    const revisions = createRevisions(platform, store)
+    records.policy('requirements', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'requirement'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark'] })
+    records.policy('blueprints', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, written: savedVersions({ platform, revisions }, 'blueprint'), serverOwnedFields: [...FROZEN, 'revision', 'revisionMark', 'approved', 'read'] })
     records.policy('workOrders', {
       owner: 'factory', reads: 'sources',
       serverCreated: true,
@@ -56,8 +58,6 @@ export const factory: Module<FactoryHandle> = {
     for (const collection of EDITED) records.policy(collection, { owner: 'factory', reads: 'sources', openWhile: factoryOn })
     records.policy('testRuns', { owner: 'factory', reads: 'sources', serverCreated: true, openWhile: factoryOn, serverOwnedFields: [...FROZEN, 'attempt', 'workOrder', 'agentRun'] })
     for (const collection of FACTS) records.policy(collection, { owner: 'factory', reads: 'sources', serverOwned: true })
-    const store = createStore(platform, records)
-    const revisions = createRevisions(platform, store)
     const results = createResults({ platform, records, store })
     records.policy('testResults', { owner: 'factory', reads: 'sources', openWhile: factoryOn, takes: results.take })
     const parts: Omit<Factory, 'starts' | 'holds'> = {
