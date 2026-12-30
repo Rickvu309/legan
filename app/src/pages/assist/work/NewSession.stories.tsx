@@ -2005,6 +2005,31 @@ export const NewOutsideWorkOnAnotherComputer: Story = {
   },
 }
 
+export const NewWorkChosenComputerGone: Story = {
+  ...fileWork(true, 'claude.ai', true),
+  name: 'New chat, a computer chosen on the open page is removed before the chat starts',
+  play: async ({ canvasElement }) => {
+    const canvas = await home(canvasElement)
+    update(s => ({ computers: [...s.computers!, STUDIO] }))
+    await userEvent.click(await canvas.findByRole('button', { name: 'Computer: Linux desktop' }))
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Office desktop' }))
+    await waitFor(() => expect(answerSwitch).not.toBeNull())
+    answerSwitch!()
+    await userEvent.click(await canvas.findByRole('button', { name: outsideLabel() }))
+    await waitFor(() => expect(canvas.queryByRole('button', { name: outsideLabel() })).toBeNull())
+    await expect(canvas.getByRole('button', { name: 'Computer: Office desktop' })).toBeVisible()
+    update(s => ({ computers: s.computers!.filter(c => c.id !== UBUNTU.id), agentAccounts: s.agentAccounts!.filter(a => a.machine !== UBUNTU.id) }))
+    await waitFor(() => expect(canvas.getByRole('button', { name: 'Computer: Linux desktop' })).toBeVisible())
+    await expect(canvas.getByRole('textbox', { name: 'Message Legan' })).toHaveValue(request)
+    await expect(canvas.getByText(attached)).toBeVisible()
+    await expect(canvas.queryByRole('button', { name: outsideLabel() }), 'the account stays chosen').toBeNull()
+    await userEvent.click(canvas.getByRole('button', { name: 'Start chat' }))
+    await waitFor(() => expect(fileStarts).toHaveLength(1))
+    await expect(fileStarts[0]).toMatchObject({ message: request, pick: { source: 'claude/mark/one' }, files: [{ fileId: 'file', name: attached }] })
+    await expect(fileStarts[0], 'the removed computer is not asked for').not.toHaveProperty('pick.machine')
+  },
+}
+
 export const NewOutsideWorkWithoutAccount: Story = {
   ...fileWork(false),
   play: async ({ canvasElement }) => {

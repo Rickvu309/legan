@@ -23,7 +23,7 @@ type Answer = { status: number; body: { error?: { code: string; message: string 
 
 const signedIn = (over: object = {}) => [{ agent: 'claude', method: 'claude.ai', fingerprint: A, expiresAt: null, ...over }]
 
-async function setup(t: TestContext, options: TestPlatformOptions = {}) {
+async function setup(t: TestContext, options: TestPlatformOptions = {}, { readsRuns = true } = {}) {
   let handle: MachinesHandle | undefined
   let records: WorkspaceHandle | undefined
   const gate: { refusal: { reason: WorkFailure; error: string } | null } = { refusal: null }
@@ -35,6 +35,7 @@ async function setup(t: TestContext, options: TestPlatformOptions = {}) {
       records = use(workspace)
       handle.workSwitch(async () => null)
       handle.buildGate(async () => gate.refusal)
+      if (readsRuns) handle.grants.readSource(async () => null)
       return {}
     },
   }
@@ -374,6 +375,13 @@ test('a live run ends when the account is disconnected, swapped, or either compu
   denied(await beat(orphan.session), 'machine_revoked', /Laptop was removed/)
   await computers.revoke(owner.accountId, mac.machineId)
   assert.equal((await beat(orphan.session)).status, 401)
+})
+
+test('a grant opens only once the machines module knows how to read a run', async t => {
+  const { granted, open } = await setup(t, {}, { readsRuns: false })
+  const { status, body: { error } } = await open((await granted()).grant)
+  assert.equal(status, 403)
+  assert.equal(error?.code === 'grant_refused' && /no permission for this run/.test(error.message), true)
 })
 
 test('a run that settles or starts again leaves no earlier grant alive', async t => {

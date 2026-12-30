@@ -1159,7 +1159,7 @@ export type BuildGate = (tx: Tx, accountId: AccountId) => Promise<{ reason: Work
 export const neverOpen: BuildGate = async () => ({ reason: 'build_not_open', error: 'Nothing here can start a build.' })
 
 export type WorkGrants = {
-  issue(tx: Tx, grant: { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string }): Promise<{ proxy: WorkProxy } | { reason: string; error: string }>
+  issue(tx: Tx, grant: { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string; source: string | null }): Promise<{ proxy: WorkProxy } | { reason: string; error: string }>
   end(tx: Tx, run: RunId): Promise<void>
 }
 
@@ -3175,7 +3175,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   async function grantFor(tx: Tx, row: RunRow, caller: MachineId): Promise<{ proxy: WorkProxy } | { reason: string; error: string } | null> {
     if (refusesOutside(row)) return NOT_HELD
     if (!hasAgent(row.work) || isHubKey(row.source) || usesOwn(row) || !rules.grants) return null
-    return rules.grants.issue(tx, { run: row.id, owner: row.account_id, startedBy: row.started_by, caller, account: row.work.account })
+    return rules.grants.issue(tx, { run: row.id, owner: row.account_id, startedBy: row.started_by, caller, account: row.work.account, source: row.source })
   }
 
   async function ownSourceFor(tx: Tx, row: RunRow, poll: PollRequest): Promise<{ local: string; used: string } | null | undefined> {
@@ -3308,7 +3308,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
           continue
         }
         const signIn = signInOf(row)
-        const ended = signIn?.lostName ? 'unnamed' : ENDED_STATE[signIn?.refusal ?? '']
+        if (!signIn && row.source && !row.work && !isHubKey(row.source) && !usesOwn(row)) {
+          const reason = SIGN_IN_WAITS.signed_out(row.agent, me.name, computersPage(kindOf(row)))
+          Object.assign(row, { queued_cause: 'sign_in', queued_reason: reason })
+          await requeue(tx, row)
+          continue
+        }
+        const changed = signIn && row.source && !machines.holdsSource(signIn, row.source)
+        const ended = changed ? 'changed' : signIn?.lostName ? 'unnamed' : ENDED_STATE[signIn?.refusal ?? '']
         if (ended) {
           await endWithoutRunner(tx, row, accountEnding({ state: ended, unnamed: signIn?.unnamed ?? undefined }, `${nameOf(row.agent)} on “${await computerName(tx, row) ?? 'its computer'}”`, row))
           continue
