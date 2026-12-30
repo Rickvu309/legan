@@ -113,10 +113,13 @@ test('a conversation that Codex holds goes on with a text from someone else', as
 
 test('the page learns which computer may give Codex such work', async () => {
   for (const [at, outside] of [[{}, true], [{ agents: REPORTED }, undefined], [{ open: false }, undefined], [{ os: 'Windows 11' }, undefined]] as const) {
-    const { s } = await desk(at as Parameters<typeof desk>[0])
-    const { records } = await s.records.snapshot(s.person.accountId)
-    const agents = records.find(record => record.collection === 'computers')?.data?.['agents'] as { id: string; outside?: true }[]
-    assert.deepEqual(agents.map(agent => [agent.id, agent.outside]), [['claude', true], ['codex', outside]], JSON.stringify(at))
+    const { s, claim } = await desk(at as Parameters<typeof desk>[0])
+    const computer = async () => (await s.records.snapshot(s.person.accountId)).records.find(record => record.collection === 'computers')
+    const saved = await computer()
+    await claim((at as { agents?: unknown[] }).agents)
+    assert.deepEqual(await computer(), saved)
+    const agents = saved?.data?.['agents'] as { id: string; outside?: true }[]
+    assert.deepEqual(agents.map(agent => [agent.id, agent.outside]), [['claude', undefined], ['codex', outside]], JSON.stringify(at))
   }
 })
 
