@@ -15,7 +15,8 @@ const LATER = '2026-12-31T14:30:00.000Z'
 const choice = (agent: AgentId, over: Partial<Choice> = {}): Choice => ({ agent, source: `${agent}/mark/1`, kind: 'account', name: null, costs: false, models: [], state: 'ready', windows: [], ...over })
 const computer = (name: string, agents: Choice[] = [], over: Partial<Computer> = {}): Computer => ({ id: `mach_${name}`, name, state: 'ready', places: 2, load: { taken: 0, waiting: 0 }, agents, ...over })
 const used = (percent: number, window = 'five_hour', resetsAt: string | null = LATER) => ({ window, used: percent, resetsAt, reportedAt: now.toISOString() })
-const text = (all: Choices, { agent = null, at = null, ownSource = null }: { agent?: AgentId | null; at?: string | null; ownSource?: string | null } = {}) => computersText(all, { wanted: { agent, computer: at }, ownSource, now })
+const notCodex = (agent: string) => agent !== 'codex'
+const text = (all: Choices, { agent = null, at = null, ownSource = null, holds = notCodex }: { agent?: AgentId | null; at?: string | null; ownSource?: string | null; holds?: (agent: string) => boolean } = {}) => computersText(all, { wanted: { agent, computer: at }, ownSource, now, holds })
 
 test('the answer reads like this', () => {
   assert.equal(text([
@@ -117,8 +118,10 @@ test('an agent is found by each name the list has for it', () => {
   assert.equal(agentNamed('gpt-one'), null)
 })
 
+const says = (id: AgentId, open: boolean) => /files and text from other people/.test(text([computer('Desk', [choice(id)])], { holds: () => open }))
+
 test('each agent of the list says what it works with, by what it can do', () => {
-  for (const id of AGENT_IDS) assert.equal(/files and text from other people/.test(text([computer('Desk', [choice(id)])])), can(id, 'outsideText'))
+  for (const id of AGENT_IDS) assert.deepEqual([says(id, true), says(id, false)], [can(id, 'outsideText'), false])
 })
 
 function asked({ state = 'running' }: { state?: string } = {}) {
@@ -127,6 +130,7 @@ function asked({ state = 'running' }: { state?: string } = {}) {
   const work = {
     choices: async (...given: unknown[]) => { calls.push(given); return [computer('Desk', [choice('claude')])] },
     get: async (...given: unknown[]) => { calls.push(given); return { state, choice: null } },
+    outsideFor: () => ({ holds: () => true }),
   } as unknown as Parameters<typeof listComputers>[0]
   return { one: listComputers(work, { now: () => now } as Parameters<typeof listComputers>[1], () => holder), calls, holder }
 }

@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AGENT_IDS, AGENTS, can, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, AGENTS, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId } from '../../platform/index.ts'
 import type { RunView } from '../runs/index.ts'
 import { untilItStarts } from './reply.ts'
 import { fixture, runner, sendEmail, setup, signIn, type Setup } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
-const OTHERS = AGENT_IDS.filter(id => !can(id, 'outsideText'))
+const OTHERS = AGENT_IDS.filter(id => id !== 'claude')
 
 const mailed = async (s: Setup, accountId: AccountId) => {
   await sendEmail(s, NEW)
@@ -34,7 +34,7 @@ for (const [agent, names, step] of [
   const why = `Only ${names} may do this work for now, because it includes a file or text from someone else.`
   assert.deepEqual([run.agent, run.state], [agent, 'queued'])
   assert.equal(run.queuedReason, `No online computer has ${nameOf(agent)} ready. ${why} ${step} on one, and the work begins.`)
-  assert.equal(untilItStarts(run), `${nameOf(agent)} is not ready on any online computer. ${why} ${step} on a computer, and the work starts by itself.`)
+  assert.equal(untilItStarts(run, s.runs.outsideFor(accountId).who(run.agent)), `${nameOf(agent)} is not ready on any online computer. ${why} ${step} on a computer, and the work starts by itself.`)
 })
 
 for (const agent of OTHERS) for (const router of [false, true]) {
@@ -50,9 +50,10 @@ for (const agent of OTHERS) for (const router of [false, true]) {
 
   test(`once ${name} may do work with text from someone else, a mail follows it as the default agent, with its model, ${way}`, async t => {
     const { can: abilities } = AGENTS[agent]
-    t.after(() => Object.assign(abilities, { outsideText: false }))
+    const { outsideText } = abilities
+    t.after(() => Object.assign(abilities, { outsideText }))
     Object.assign(abilities, { outsideText: true })
-    const s = await setup(t, { router, grokBuild: 'open' })
+    const s = await setup(t, { router, grokBuild: 'open', codexOutside: 'open' })
     const { accountId } = await signIn(s, 'an@khachhang.vn')
     await s.records.mutate(accountId, 'browser', [{ mutationId: 'm1', collection: 'settings', id: 'computer', op: 'put', data: { agent, models: { [agent]: 'own-model', claude: 'claude-opus-5-6' } } }])
     const run = await mailed(s, accountId)

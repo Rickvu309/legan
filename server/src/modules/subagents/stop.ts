@@ -1,0 +1,40 @@
+import type { AccountId, Platform, RunId, Tx } from '../../platform/index.ts'
+import type { RunsHandle } from '../runs/index.ts'
+import type { StartRow, StoppedBy, Store } from './store.ts'
+
+type Deps = { platform: Pick<Platform, 'db'>; store: Store; runs: Pick<RunsHandle, 'chats' | 'stopTogether'> }
+type Which = (rows: readonly StartRow[], tx: Tx) => readonly StartRow[] | Promise<readonly StartRow[]>
+
+export function createStop({ platform, store, runs }: Deps) {
+  const stopThose = (accountId: AccountId, mainSession: string, by: StoppedBy, which: Which, { main = false, also }: { main?: boolean; also?: (tx: Tx) => Promise<void> } = {}): Promise<number> => platform.db.tx(async tx => {
+    await store.hold(tx, accountId, mainSession)
+    const rows = await which(await store.latest(tx, accountId, mainSession), tx)
+    if (!rows.length && !also) return 0
+    const newest = await runs.chats.newest(tx, accountId, [...rows.map(row => row.session), ...(main ? [mainSession] : [])])
+    const goes = [...newest.values()].filter(run => run.goesOn && !(run.sessionId === mainSession && run.state === 'waiting_input'))
+    await runs.stopTogether(tx, accountId, goes.map(run => run.runId), () => true)
+    const stopped = new Set(goes.map(run => run.sessionId))
+    await store.stopped(tx, accountId, rows.filter(row => by === 'with_main' || stopped.has(row.session)).map(row => row.run), by)
+    await also?.(tx)
+    return rows.filter(row => stopped.has(row.session)).length
+  })
+
+  return {
+    async stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: Exclude<StoppedBy, 'with_main'>): Promise<boolean> {
+      return await stopThose(accountId, mainSession, by, rows => rows.filter(row => row.session === session && row.startedBy === person)) > 0
+    },
+    stopAll: (accountId: AccountId, person: AccountId, mainSession: string): Promise<number> =>
+      stopThose(accountId, mainSession, 'with_main', rows => rows.filter(row => row.startedBy === person), { main: true }),
+    async afterMain({ accountId, sessionId, runId }: { accountId: AccountId; sessionId: string; runId: RunId }): Promise<void> {
+      await stopThose(accountId, sessionId, 'with_main', async (rows, tx) => {
+        const until = await runs.chats.notAfter(tx, accountId, runId, rows.map(row => row.mainRun))
+        return rows.filter(row => until.has(row.mainRun))
+      })
+    },
+    async afterDeletion({ accountId, sessionId }: { accountId: AccountId; sessionId: string }): Promise<void> {
+      await stopThose(accountId, sessionId, 'with_main', rows => rows, { also: tx => store.forget(tx, accountId, sessionId) })
+      const main = await store.mainOf(platform.db, accountId, sessionId)
+      if (main) await stopThose(accountId, main, 'person', rows => rows.filter(row => row.session === sessionId), { also: tx => store.forget(tx, accountId, main, sessionId) })
+    },
+  }
+}

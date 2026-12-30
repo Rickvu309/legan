@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { buffer } from 'node:stream/consumers'
 import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import type { StartInput } from '../runs/index.ts'
@@ -57,5 +58,5 @@ for (const [name, { file, data }] of Object.entries(KINDS)) test(`${name}: a req
   assert.deepEqual(commands.flatMap(command => (command.type === 'run' ? [command.run.id] : [])), [run.id])
   assert.deepEqual(run.inputs.map(({ path }) => path), [file])
   assert.equal((await s.runs.get(s.accountId, run.id))?.inputs[0]?.fileId, run.inputs[0]?.fileId)
-  await assert.doesNotReject(s.files.open(s.accountId, run.inputs[0]!.fileId))
+  assert.ok(await s.files.open(s.accountId, run.inputs[0]!.fileId).then(opened => opened && buffer(opened.stream)))
 })
