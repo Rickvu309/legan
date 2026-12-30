@@ -259,7 +259,7 @@ test('canonical equivalents keep the original blocks and count only substantive 
   const old = blocks('Ghế'.normalize('NFD')), next = blocks('Ghế')
   assert.equal(changeCount(diffBlocks(old, next)), 0)
   assert.deepEqual(diffBlocks(next, old).map(e => e.block), old)
-  for (const [a, b] of [['Đỗ', 'Do'], ['ma', 'má'], ['①', '1']] as const) assert.equal(changeCount(diffBlocks([p('a', a)], [p('a', b)])), 1)
+  for (const [a, b] of [['Đỗ', 'Do'], ['ma', 'má'], ['\u2460', '1']] as const) assert.equal(changeCount(diffBlocks([p('a', a)], [p('a', b)])), 1)
   const code = (text: string): Block => ({ type: 'code', id: 'c', text })
   assert.deepEqual(kinds([code('ế')], [code('ế'.normalize('NFD'))]), ['removed', 'added'])
 })
