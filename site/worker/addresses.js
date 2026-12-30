@@ -35,6 +35,7 @@ function addressesFrom(env) {
 }
 
 export const mainOrigin = env => addressesFrom(env)?.main.origin ?? null
+export const siteOrigin = env => addressesFrom(env)?.site ?? null
 
 export function everyAddress(env) {
   const known = addressesFrom(env)

@@ -1,7 +1,7 @@
 import rules from '../../server/src/modules/identity/address.json' with { type: 'json' }
 import { safeNext, slugShaped } from '../../app/src/lib/address.ts'
 import { placesTag } from '../../app/src/lib/places/places.ts'
-import { HANDOVER, UNSENT, addressOf, elsewhere, everyAddress, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet } from './addresses.js'
+import { HANDOVER, UNSENT, addressOf, elsewhere, everyAddress, homeOf, isTaskFile, isUnsent, isWorkspaceRoot, samePageAt, signInAt, notOpenYet, siteOrigin } from './addresses.js'
 import { handleEmail } from './email.js'
 import { AN_HOUR, APP_HEADERS, IMMUTABLE, KEPT_HEADER_NAMES, LOGIN_HEADERS, appHeadersFraming, keptHeaders } from './headers.js'
 
@@ -20,6 +20,7 @@ const ANOTHER_ACCOUNT = 409
 const LOOKUP_TIMEOUT_MS = 1500
 const HANDOVER_TIMEOUT_MS = 5000
 const APP_ASSETS = '/assets/app/'
+const AUTHORIZE = '/oauth/authorize'
 const RESERVED = new Set(rules.reserved)
 const PRIVATE_PAGE = { 'cache-control': 'private, no-cache', vary: 'cookie' }
 const PUBLIC_LANDING = { 'cache-control': 'public, max-age=300, stale-while-revalidate=86400', vary: 'cookie' }
@@ -31,11 +32,11 @@ const RUNNER_FILE = /^\/runner\/\d+\.\d+\.\d+\/[\w-]+\.(mjs|json)$/
 const DOWNLOAD_TYPES = { sh: 'text/plain; charset=utf-8', ps1: 'text/plain; charset=utf-8', mjs: 'text/javascript; charset=utf-8', json: 'application/json; charset=utf-8' }
 
 const SERVES = {
-  site: { home: landing, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
-  moved: { home: movedHome, login: move, logout, kept, unsent, app: move, workspace: move, file: siteFile },
-  app: { home: appHome, login, logout, kept, unsent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
-  hub: { home: landing, login, logout, kept, unsent, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
-  waiting: { home: move, login: moveLogin, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), app: move, workspace: move, file: move },
+  site: { home: landing, login, logout, kept, unsent, consent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: siteFile },
+  moved: { home: movedHome, login: move, logout, kept, unsent, consent, app: move, workspace: move, file: siteFile },
+  app: { home: appHome, login, logout, kept, unsent, consent, app: atItsAddress(oldAppAddress), workspace: atItsAddress(shell), file: appFile },
+  hub: { home: landing, login, logout, kept, unsent, consent, app: atItsAddress(appHome), workspace: atItsAddress(choose), file: siteFile },
+  waiting: { home: move, login: moveLogin, logout: move, kept: ifLinked(kept), unsent: ifLinked(unsent), consent, app: move, workspace: move, file: move },
 }
 
 export default {
@@ -79,6 +80,7 @@ function pageKind(path) {
   if (path === '/logout') return 'logout'
   if (path === '/kept') return 'kept'
   if (isUnsent(path)) return 'unsent'
+  if (path === AUTHORIZE) return 'consent'
   if (path === '/app' || path.startsWith('/app/')) return 'app'
   return isWorkspace(path.split('/')[1]) ? 'workspace' : 'file'
 }
@@ -434,7 +436,7 @@ function preparePage(html) {
   if (page === undefined) {
     const { body, routes, packs } = routePreloads(html)
     page = { body, link: preloadLinks(body), routes, packs }
-    if (preloadCache.size >= 4) preloadCache.clear()
+    if (preloadCache.size >= 5) preloadCache.clear()
     preloadCache.set(html, page)
   }
   return page
@@ -463,6 +465,14 @@ async function unsent(request, env, url, at) {
   if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
   const signIn = withNext(at.hub && at.hub !== url.origin ? HANDOVER + 'begin' : '/login', UNSENT)
   return withPreloads(page, { ...APP_HEADERS, 'x-robots-tag': 'noindex', 'cache-control': 'private, no-store' }, '/', `<meta name="legan-sign-in-at" content="${signIn}">\n`)
+}
+
+async function consent(request, env, url, at, kind) {
+  const site = siteOrigin(env)
+  if (site && new URL(site).host !== url.host) return moveTo(site, url, kind)
+  const page = await preparedPage(env, url, 'oauth')
+  if (!page.ok) return withHeaders(page, { 'cache-control': 'no-store' })
+  return withPreloads(page, { ...LOGIN_HEADERS, 'cache-control': 'private, no-store' })
 }
 
 async function shell(request, env, url, at) {
