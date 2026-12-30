@@ -1,0 +1,178 @@
+{
+  "bot/notices.ts": {
+    "`tap:${entryId}`": []
+  },
+  "channels/forget.ts": {
+    "`channels:${id}`": [],
+    "`channels:${first.id}:split:${before.rev}`": [],
+    "`channels:${next.id}:separate`": []
+  },
+  "channels/process.ts": {
+    "`${claim.mutationId}:issue:${id}`": [],
+    "`${claim.mutationId}:activity:${id}`": [],
+    "`${claim.mutationId}:words:${itemId}:${issue.rev}`": ["itemId"],
+    "`${claim.mutationId}:activity:${itemId}:${before.rev}`": ["itemId"],
+    "`${claim.mutationId}:activity:${itemId}`": ["itemId"],
+    "`${claim.mutationId}:outside:${itemId}`": ["itemId"]
+  },
+  "channels/queue.ts": {
+    "`channels:${row.id}`": []
+  },
+  "channels/reply.ts": {
+    "`channels:delivery:${runId}${also}`": [],
+    "`channels:export:${run.id}${also}`": [],
+    "`channels:export:${run.id}:pdf${tried ? '' : `:${document}:${version}`}`": ["document"]
+  },
+  "channels/steps.ts": {
+    "`channels:${id}:activity-run:${runId}`": []
+  },
+  "channels/undo.ts": {
+    "`channels:${inboundId}:taken-off`": []
+  },
+  "documents/agent.ts": {
+    "`documents:${run.id}:activity${suffixOf(slot)}`": [],
+    "`documents:${run.id}:link`": [],
+    "`documents:${run.id}:told${suffixOf(slot)}`": [],
+    "`documents:${run.id}:create${suffixOf(made.slot)}`": [],
+    "`documents:${folder}:${run.requestId ?? run.runId}:${doc.id}:${doc.rev}`": ["run.requestId", "doc.id"],
+    "`documents:run:${run.requestId ?? run.runId}`": ["run.requestId"],
+    "`run:${runId}`": [],
+    "`run:${runId}:new`": [],
+    "givenDone(run.id)": [],
+    "givenDone(runId)": [],
+    "givenKey(run.id, given)": [],
+    "givenKey(run.id, row)": []
+  },
+  "documents/proposals.ts": {
+    "`${PROPOSAL_SOURCE.mutation}${key}:${id}`": ["key"],
+    "`${PROPOSAL_SOURCE.mutation}${key}:activity`": ["key"]
+  },
+  "documents/samples.ts": {
+    "`documents:${id}`": []
+  },
+  "documents/slideEdits.ts": {
+    "`slide:${requestId}`": ["requestId"]
+  },
+  "documents/store.ts": {
+    "`documents:${randomUUID()}`": [],
+    "`save:${input.requestId}`": ["input.requestId"],
+    "`restore:${requestId}`": ["requestId"],
+    "`documents:web:${requestId}`": ["requestId"]
+  },
+  "documents/versions.ts": {
+    "`documents:${randomUUID()}`": []
+  },
+  "factory/agentTests.ts": {
+    "pressKey(id, request)": ["request"],
+    "`test-agent:${testRun}:${request}`": ["request"],
+    "`test:${id}:${request}`": ["request"]
+  },
+  "factory/attempts.ts": {
+    "`attempt:${attemptId(id, n)}`": [],
+    "`attempt:${id}:${input.requestId}`": ["input.requestId"]
+  },
+  "factory/blueprints.ts": {
+    "`blueprint:${input.requestId}`": ["input.requestId"],
+    "`approve:${id}:${input.requestId}`": ["input.requestId"]
+  },
+  "factory/compares.ts": {
+    "newId('req', clock.now().getTime())": []
+  },
+  "factory/customerFeedback.ts": {
+    "`feedback:${request}`": ["request"],
+    "`feedback-many:${request}`": ["request"],
+    "`theme:${request}`": ["request"],
+    "`feedback-work:${request}`": ["request"]
+  },
+  "factory/deliveries.ts": {
+    "`delivery:${attemptId}:${request}`": ["request"],
+    "`delivery-refresh:${deliveryId}:${request}`": ["request"],
+    "`refresh:${deliveryId}:${request}`": ["request"]
+  },
+  "factory/press.ts": {
+    "`press:${id}:${request}`": ["request"],
+    "`press:${id}:${asked.requestId}`": ["asked.requestId"]
+  },
+  "factory/presses.ts": {
+    "`line:${pressId}:${id}`": [],
+    "`order-press:${input.requestId}`": ["input.requestId"],
+    "`stop-all:${project}:${request}`": ["project", "request"],
+    "`leave-line:${id}:${request}`": ["request"]
+  },
+  "factory/requirements.ts": {
+    "`requirement:${input.requestId}`": ["input.requestId"]
+  },
+  "factory/results.ts": {
+    "`factory:${newId('req', platform.clock.now().getTime())}`": []
+  },
+  "factory/reviews.ts": {
+    "`review:${attempt}:${input.requestId}`": ["input.requestId"],
+    "`proposal-accept:${key}:${input.requestId}`": ["input.requestId"],
+    "`proposal-dismiss:${key}:${input.requestId}`": ["input.requestId"],
+    "`guidance-${action}:${key}:${input.requestId}`": ["input.requestId"]
+  },
+  "factory/store.ts": {
+    "`factory:${newId('req', clock.now().getTime())}`": []
+  },
+  "factory/suggestions.ts": {
+    "`suggestions:${request}`": ["request"],
+    "`suggestions-undo:${request}`": ["request"]
+  },
+  "factory/tests.ts": {
+    "`test-case:${input.requestId}`": ["input.requestId"],
+    "`test-run:${input.requestId}`": ["input.requestId"],
+    "`test-result:${input.id}`": ["input.id"],
+    "`test-fix:${id}:${input.requestId}`": ["input.requestId"]
+  },
+  "factory/tries.ts": {
+    "`try:${id}:${request}`": ["request"],
+    "`try:${asked.requestId}`": ["asked.requestId"]
+  },
+  "factory/workOrders.ts": {
+    "`work-order:${request}`": ["request"],
+    "`links:${id}:${request}`": ["request"],
+    "`pins:${id}:${input.requestId}`": ["input.requestId"],
+    "`${action}:${id}:${request}`": ["request"]
+  },
+  "files/routes.ts": {
+    "given === undefined ? undefined : `upload:${createHash('sha256').update(given).digest('hex')}`": ["given"]
+  },
+  "machines/accounts.ts": {
+    "`machines:account:${row.id}:${randomUUID()}`": []
+  },
+  "machines/hub-uses.ts": {
+    "`machines:hub-use:${machineId}:${randomUUID()}`": []
+  },
+  "machines/hubs.ts": {
+    "`machines:hub:${machineId}:${randomUUID()}`": []
+  },
+  "machines/mirror.ts": {
+    "`machines:${machineId}:${rev}`": []
+  },
+  "machines/own-sources.ts": {
+    "`machines:source:${row.id}:${randomUUID()}`": []
+  },
+  "runs/index.ts": {
+    "`runs:document:${key}`": ["key"]
+  },
+  "runs/store.ts": {
+    "`runs:${row.id}:${row.rev}`": [],
+    "`runs:${row.id}:session`": [],
+    "`runs:${row.id}:s${row.rev}`": [],
+    "`runs:${row.id}:s${row.rev}:short`": [],
+    "`runs:${row.id}:${key}`": [],
+    "`runs:${row.id}:activity`": [],
+    "`runs:${id}:outside`": [],
+    "`runs:${row.id}:outside`": [],
+    "`runs:hub:${to}:${settings.rev}`": [],
+    "`runs:${key}:${settings.rev}`": [],
+    "`runs:text:${input.fileId}`": [],
+    "`runs:artifact:${runId}:${sha256(path)}:${content}`": []
+  },
+  "workspace/index.ts": {
+    "`workspace:web:${requestId}`": ["requestId"]
+  },
+  "workspace/mutate.ts": {
+    "`workspace:left:${newId('mut', clock.now().getTime())}`": []
+  }
+}

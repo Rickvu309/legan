@@ -8,6 +8,7 @@ import { channels, type ChannelsHandle } from '../modules/channels/index.ts'
 import { testSignIn } from '../modules/identity/index.ts'
 import { setPollHold } from '../modules/machines/index.ts'
 import { runs, type RunsHandle } from '../modules/runs/index.ts'
+import { workspace, type WorkspaceHandle } from '../modules/workspace/index.ts'
 import type { Env, Module } from '../platform/index.ts'
 import { NO_MIGRATIONS, testApp, type TestPlatformOptions } from '../platform/testing/index.ts'
 import table from './addresses.json' with { type: 'json' }
@@ -51,7 +52,7 @@ export function assertSameAddresses(app: Hono<Env>): void {
 }
 
 export type Ask = { path: string; body?: unknown; headers?: Record<string, string> }
-export type Answer = { status: number; text: string; named: string | null }
+export type Answer = { status: number; text: string; named: string | null; headers: Readonly<Record<string, string>> }
 export type At = (name: string) => string
 export type Way = { route: string; ask: (at: At, own: At) => Ask }
 type Records = { records: Array<{ collection: string; id: string; rev: number; data: Record<string, unknown> | null }> }
@@ -62,12 +63,12 @@ const ULID = /\b[a-z]+_[0-9A-HJKMNP-TV-Z]{26}\b/g
 export const way = (route: string, ask: Way['ask']): Way => ({ route, ask })
 
 export async function twoAccounts(options: TestPlatformOptions = {}) {
-  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle } = {}
+  const opened: { runs?: RunsHandle; bot?: BotHandle; channels?: ChannelsHandle; records?: WorkspaceHandle } = {}
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
     start(_platform, use) {
-      Object.assign(opened, { runs: use(runs), bot: use(bot), channels: use(channels) })
+      Object.assign(opened, { runs: use(runs), bot: use(bot), channels: use(channels), records: use(workspace) })
       return {}
     },
   }
@@ -76,8 +77,8 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
   })
   after(() => platform.close())
   setPollHold(platform, 0)
-  const { runs: work, bot: talk, channels: mail } = opened
-  assert.ok(work && talk && mail)
+  const { runs: work, bot: talk, channels: mail, records } = opened
+  assert.ok(work && talk && mail && records)
 
   let asked = 0
   const fresh = () => `ask-${++asked}`
@@ -86,7 +87,7 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
     const isWhole = body instanceof FormData || typeof body === 'string'
     const kept = body instanceof FormData ? Object.fromEntries(Object.entries(headers).filter(([name]) => name !== 'content-type')) : headers
     const res = await app.request(`/api${path}`, { method, headers: kept, ...(body !== undefined && { body: isWhole ? body : JSON.stringify(body) }) })
-    return { status: res.status, text: await res.text(), named: res.headers.get('content-disposition') }
+    return { status: res.status, text: await res.text(), named: res.headers.get('content-disposition'), headers: Object.fromEntries([...res.headers].filter(([name]) => name !== 'x-request-id')) }
   }
 
   const person = async (name: string) => {
@@ -105,19 +106,25 @@ export async function twoAccounts(options: TestPlatformOptions = {}) {
       return (text ? JSON.parse(text) : null) as T
     }
     const all = async (collection: string) => (await ok<Records>('GET', '/sync/snapshot')).records.flatMap(({ collection: of, id, rev, data }) => (of === collection && data ? [{ id, rev, data }] : []))
-    const put = async (collection: string, id: string, data: Record<string, unknown>) => {
-      const { results } = await ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection, id, op: 'put', data }] })
+    const changes = async (collection: string, id: string, change: Record<string, unknown>) => {
+      const { results } = await ok<{ results: Array<{ status: string }> }>('POST', '/sync/mutations', { mutations: [{ mutationId: fresh(), collection, id, ...change }] })
       assert.deepEqual(results.map(({ status }) => status), ['applied'], `${collection} ${id}`)
+    }
+    const put = (collection: string, id: string, data: Record<string, unknown>) => changes(collection, id, { op: 'put', data })
+    const patch = async (collection: string, id: string, data: Record<string, unknown>) => {
+      const stored = (await all(collection)).find(one => one.id === id)
+      assert.ok(stored, `${name} finds no ${collection} ${id}`)
+      await changes(collection, id, { op: 'patch', data, baseRev: stored.rev })
     }
     const at: At = one => {
       const id = ids[one]
       assert.ok(id, `${name} has no ${one}`)
       return id
     }
-    return { name, accountId, headers, ids, heard, ask, ok, all, put, at }
+    return { name, accountId, headers, ids, heard, ask, ok, all, put, patch, at }
   }
 
-  return { app, platform, runs: work, bot: talk, channels: mail, fresh, send, first: await person('first'), second: await person('second') }
+  return { app, platform, runs: work, bot: talk, channels: mail, records, fresh, send, person, first: await person('first'), second: await person('second') }
 }
 
 export type Two = Awaited<ReturnType<typeof twoAccounts>>
