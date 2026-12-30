@@ -183,3 +183,28 @@ test('Factory test cases, runs and results share the record title typography', (
   const layout = read('tests/tests.css').match(/\.tst-title \{([^}]+)\}/)[1]
   assert.doesNotMatch(layout, /font(?:-[\w-]+)?:|letter-spacing:/)
 })
+
+test('Factory keyboard outlines reach 3:1 on cards, rows, chips and filled controls in both themes', () => {
+  const read = path => readFileSync(new URL('../src/design-system/' + path, import.meta.url), 'utf8')
+  const hover = read('components/data-display/Chip/Chip.css').match(/button\.chip\[aria-pressed=true\]:hover \{ background: ([^;]+);/)[1]
+  const css = laidOver(read('tokens/tokens.css'), read('tokens/factory.css') + ` :root { --pressed-hover: ${hover}; }`)
+  const base = read('foundations/base.css')
+  const outline = selector => base.split('\n').find(line => line.includes(selector) && line.includes(':focus-visible { --focus-outline:'))?.match(/--focus-outline: 2px solid var\((--[\w-]+)\)/)?.[1] ?? '--focus-ring'
+  const pairs = [
+    ['--focus-ring', ['--panel', '--raised', '--group-surface', '--shell', '--accent-tint', '--pressed', '--hover-raised', '--pressed-hover']],
+    [outline('.btn.primary'), ['--accent', '--accent-hover']],
+    [outline('.btn.danger'), ['--destructive', '--destructive-hover']],
+  ]
+  const problems = pairs.flatMap(([ring, surfaces]) => checkContrast(css, { [ring]: surfaces }, 3).problems)
+  assert.deepEqual(problems, [])
+})
+
+test('Factory keeps a two-pixel ring inside rows and outside bare links', () => {
+  const read = path => readFileSync(new URL('../src/design-system/' + path, import.meta.url), 'utf8')
+  const { shared } = readThemes(read('tokens/factory.css'))
+  assert.equal(shared.get('--focus-outline'), '2px solid var(--focus-ring)')
+  assert.equal(shared.get('--focus-offset'), '-2px')
+  const base = read('foundations/base.css')
+  const link = base.split('\n').find(line => line.includes('a[href]') && line.includes('--focus-offset'))
+  assert.ok(parseFloat(readThemes(link).shared.get('--focus-offset')) > 0)
+})

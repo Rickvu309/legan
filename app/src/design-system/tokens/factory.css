@@ -47,12 +47,13 @@
   --avatar-radius: var(--r-md);
   --unavailable: .62;
   --unavailable-cursor: help;
-  --focus-ring: color-mix(in srgb, var(--accent-dot) 50%, transparent);
-  --focus-outline: 3px solid var(--focus-ring);
+  --focus-outline: 2px solid var(--focus-ring);
+  --tree-focus-outline: var(--focus-outline);
   --focus-offset: -2px;
 }
 :root[data-look="factory"] {
   color-scheme: light;
+  --focus-ring: var(--accent-dot);
   --shell: #F5F4F4;
   --panel: #FDFCFC;
   --raised: #FDFCFC;
@@ -68,6 +69,7 @@
 }
 :root[data-look="factory"][data-theme="dark"] {
   color-scheme: dark;
+  --focus-ring: color-mix(in srgb, var(--accent-dot) 65%, transparent);
   --shell: #121111;
   --panel: #161616;
   --raised: #201F1F;

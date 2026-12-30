@@ -117,6 +117,11 @@ export const KeysMoveTheFocus: Story = {
     await waitFor(() => expect(second).toHaveFocus())
     await userEvent.keyboard('k')
     await waitFor(() => expect(first).toHaveFocus())
+    const row = first!.closest('.row')!
+    await expect(getComputedStyle(first!).outlineStyle).toBe('none')
+    await expect(getComputedStyle(row).outlineStyle).toBe('solid')
+    await expect(getComputedStyle(row).outlineWidth).toBe('2px')
+    await expect(getComputedStyle(row).outlineOffset).toBe('-2px')
   },
 }
 
