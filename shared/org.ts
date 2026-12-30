@@ -156,6 +156,7 @@ export type Project = {
   summary?: string
   description?: string
   descriptionBody?: unknown[]
+  outside?: boolean
   members?: string[]
   labels?: string[]
   color?: string | null
