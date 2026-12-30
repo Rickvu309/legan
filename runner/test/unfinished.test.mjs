@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { tidyUnfinished } from '../unfinished.mjs'
-import { FIX, SLOW_BUILD, UNIX, builder } from './builder.mjs'
+import { claimFolder, holdFolder } from '../place.mjs'
+import { DAY_MS, tidyUnfinished } from '../unfinished.mjs'
+import { FIX, SLOW_BUILD, UNIX, builder, plainly } from './builder.mjs'
 import { commit, repository, run } from './git-fixture.mjs'
 import { eventually } from './harness.mjs'
 
@@ -121,6 +124,60 @@ test('a runner that ended in the middle saves what is in the folder when it is b
   b.start()
   const { commit: head } = await b.said(task)
   assert.deepEqual([b.refs(), b.inside(head)], [[head], ['half.js']])
+})
+
+const DIES = {
+  'while a file goes into the repository': 'rename',
+  'after the save, before Legan knows it': 'told',
+}
+const DYING = `
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+const [at, root] = process.argv.slice(1)
+const die = () => { process.kill(process.pid, 'SIGKILL'); return new Promise(() => {}) }
+if (at === 'rename') { fs.rename = die; syncBuiltinESMExports() }
+const { createLeftovers } = await import(HERE + '/leftovers.mjs')
+const { legan } = await import(HERE + '/home.mjs')
+const { identity, openPlace } = await import(HERE + '/work.mjs')
+const contain = (command, { folder, env }) => ({ file: '/bin/sh', args: ['-c', command], cwd: folder, env: { ...process.env, ...env } })
+const home = legan(root)
+const [repo] = home.readRepos()
+const api = { unfinished: async (id, told) => told.commit && at === 'told' ? die() : { keep: true } }
+const contextOf = async () => ({ repo, contain, secrets: [], identity: await identity(repo) })
+await createLeftovers({ home, api, openPlace, signal: new AbortController().signal }).sweep({ active: () => false, contextOf })
+`
+for (const [when, at] of Object.entries(DIES)) test(`a save that is killed ${when} is finished later as the same commit, and leaves nothing half-written`, UNIX, async t => {
+  const b = await bench(t)
+  const task = b.order(WAITS)
+  await b.begun()
+  await b.runner.close()
+  const child = spawn(process.execPath, ['--input-type=module', '-e', DYING.replaceAll('HERE', JSON.stringify(new URL('..', import.meta.url).href.replace(/\/$/, ''))), at, b.home.home], { stdio: ['ignore', 'ignore', 'inherit'] })
+  const [, signal] = await once(child, 'exit')
+  assert.equal(signal, 'SIGKILL')
+  const [note] = b.notes().map(name => JSON.parse(readFileSync(join(b.home.home, 'runner-left', name), 'utf8')))
+  const parts = () => readdirSync(join(b.folder, '.git/objects/pack')).filter(name => name.startsWith('tmp_'))
+  assert.deepEqual([b.refs(), parts().length > 0], at === 'rename' ? [[], true] : [[note.commit], false])
+  b.start()
+  const { commit: head } = await b.said(task)
+  assert.deepEqual([head, b.refs(), b.inside(head)], [note.commit, [head], ['half.js']])
+  await tidyUnfinished(b.folder, Date.now() + 2 * DAY_MS)
+  assert.deepEqual([parts(), b.refs()], [[], [head]])
+  run(b.folder, 'fsck', '--connectivity-only')
+})
+
+test('a build waits a short time for a folder that is still being saved, then takes one of its own', UNIX, async t => {
+  const b = await builder(t)
+  const claim = waitMs => claimFolder({ repository: b.key, order: 'wo1' }, { id: 'next', home: b.home, repo: { install: 'true' }, blocked: null, contained: plainly.contained, signal: new AbortController().signal, log() {}, waitMs })
+  const first = await claim()
+  await first.release(true)
+  const letGo = holdFolder(first.dir)
+  const began = performance.now()
+  const other = await claim(200)
+  assert.ok(performance.now() - began < 5000)
+  assert.notEqual(other.dir, first.dir)
+  const waiting = claim(60_000)
+  letGo()
+  assert.equal((await waiting).dir, first.dir)
 })
 
 test('the next build goes on from it here, and the reference goes when that build has finished', UNIX, async t => {
