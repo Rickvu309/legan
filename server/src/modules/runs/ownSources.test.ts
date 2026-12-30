@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import type { AiSource, WorkTargets } from '../../../../shared/index.ts'
 import { testSignIn } from '../identity/index.ts'
 import { CHECKS_BUILDS_FROM, SOURCES_FROM } from '../machines/testing/install.ts'
+import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { account, AGENTS, bench, MARK, OTHER, REPO, type Paired } from './testing/router.ts'
 import { newAccount } from './testing/setup.ts'
 
@@ -854,6 +855,21 @@ for (const router of [true, false]) test(`ROUTER ${router ? 'on' : 'off'}: a bui
   assert.deepEqual(await s.why(id), ['queued', 'chosen_not_ready', TOO_OLD])
   s.platform.config.router = true
   assert.deepEqual((await s.jobs(s.desk, [KEY], NEWER)).map(job => [job.id, job.source]), [[id, 'src-one']])
+})
+
+for (const router of [true, false]) test(`ROUTER ${router ? 'on' : 'off'}: a build that waits for a newer Legan names the command while the update needs one, also after the computer asked for work`, async () => {
+  const s = await benchBuilding()
+  const { id } = await s.build()
+  s.platform.config.router = router
+  const needs = { more: { ...OLDER.more, notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' } } }
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await s.jobs(s.desk, [KEY], needs), [])
+    if (!i) await s.settled()
+    assert.deepEqual(await s.why(id), ['queued', 'chosen_not_ready', 'Legan on “Desk” is too old to build. The computer’s page in Legan shows the command for the update. Run it on that computer, and the work begins.'])
+  }
+  assert.deepEqual(await s.jobs(s.desk, [KEY], OLDER), [])
+  await s.settled()
+  assert.deepEqual(await s.why(id), ['queued', 'chosen_not_ready', TOO_OLD])
 })
 
 const STOPS: Array<[string, (s: Awaited<ReturnType<typeof benchBuilding>>) => Promise<unknown>]> = [

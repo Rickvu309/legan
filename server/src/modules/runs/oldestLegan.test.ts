@@ -49,3 +49,39 @@ test('what a page hears before it starts work on a computer whose update needs a
   assert.match(heard, /Legan on “Desk” is too old\. The computer’s page in Legan shows the command for the update/)
   assert.doesNotMatch(heard, /needsCommand/)
 })
+
+const NEEDS = { notTaken: { version: LATEST_RUNNER_VERSION, why: 'needs_command' } }
+const BEGINS = 'It updates itself when it is idle, and the work begins.'
+const COMMAND = 'The computer’s page in Legan shows the command for the update. Run it on that computer'
+
+for (const router of [false, true]) test(`work and chats that wait for a newer Legan name the command when each computer they could go to needs it, ${router ? 'with' : 'without'} the choice of accounts`, async () => {
+  const s = await bench({ router })
+  const [desk, laptop] = [await s.pair(s.person.accountId, 'Desk'), await s.pair(s.person.accountId, 'Laptop')]
+  const says = async (computer: typeof desk, more: object = {}) => {
+    await s.poll(computer, [account('claude', MARK)], [], REPORTED.filter(one => one.id === 'claude'), { version: '0.2.30', ...more })
+  }
+  const turns = s.runs.chatTurns({ begin: async () => 'Answer this', ended: async () => true })
+  await says(desk, NEEDS)
+  await says(laptop)
+  await s.records.mutate(s.person.accountId, 'browser', [{ mutationId: 'mail', collection: 'issues', id: 'MAIL', op: 'put', data: { title: 'From a client', outside: true } as never }])
+  const { id } = await s.start({ issueId: 'MAIL' })
+  const reason = async () => {
+    await s.settled()
+    return (await s.run(id)).queuedReason ?? ''
+  }
+  const chat = async () => s.start({ mode: 'chat' }).then(() => '', (error: Error) => error.message)
+  const mark = async () => {
+    const wait = await turns.waits(s.person.accountId)
+    return wait && 'needsCommand' in wait && wait.needsCommand
+  }
+  if (!router) {
+    assert.equal(await reason(), `Legan on your computer is too old. ${BEGINS}`, 'the other computer updates by itself')
+    assert.deepEqual([await chat(), await mark()], ['Legan on your computer is too old for this chat. It updates itself when it is idle, then try again.', false])
+  }
+  await says(laptop, NEEDS)
+  assert.match(await reason(), new RegExp(`^Legan on (your computer|“(Desk|Laptop)”) is too old\\. ${COMMAND}, and the work begins\\.$`))
+  assert.deepEqual([await chat(), await mark()], [`Legan on your computer is too old for this chat. ${COMMAND}, then try again.`, true])
+  await says(desk)
+  await says(laptop)
+  assert.ok((await reason()).endsWith(BEGINS))
+})

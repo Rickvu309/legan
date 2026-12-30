@@ -57,17 +57,19 @@ const holdsBuildWith = (agent: AgentId, version: string | null | undefined): boo
   return from !== null && isBehind(version ?? null, from)
 }
 
-export type Asker = Partial<Pick<Computer, 'repos' | 'runnerVersion'>> & Pick<Computer, 'id' | 'name'>
+export type Asker = Partial<Pick<Computer, 'repos' | 'runnerVersion' | 'notTaken' | 'updateCommand'>> & Pick<Computer, 'id' | 'name'>
 
-export type TooOld = { name: string; lends: AgentId | null }
+export type TooOld = { name: string; lends: AgentId | null; command: boolean }
+
+const behindAt = (computer: Asker, lends: AgentId | null = null): TooOld => ({ name: computer.name, lends, command: needsCommand(computer) })
 
 export function tooOldFor(asker: Asker, work: WorkSpec, computers: readonly Computer[], signIns: readonly Pick<SignInNow, 'id' | 'agent' | 'machine'>[]): TooOld | null {
-  if (holdsWork(asker, work)) return { name: asker.name, lends: null }
+  if (holdsWork(asker, work)) return behindAt(asker)
   const used = work.action === 'build' ? signIns.find(signIn => signIn.id === work.account) : undefined
-  if (used?.machine === asker.id && holdsBuildWith(used.agent, asker.runnerVersion)) return { name: asker.name, lends: null }
+  if (used?.machine === asker.id && holdsBuildWith(used.agent, asker.runnerVersion)) return behindAt(asker)
   const lender = used && used.machine !== asker.id ? computers.find(computer => computer.id === used.machine) : undefined
-  if (used && lender?.status === 'online' && !neverLends(used.agent) && holdsBuildWith(used.agent, lender.runnerVersion)) return { name: lender.name, lends: null }
-  return used && lender && holdsLoan(used.agent, lender) ? { name: lender.name, lends: used.agent } : null
+  if (used && lender?.status === 'online' && !neverLends(used.agent) && holdsBuildWith(used.agent, lender.runnerVersion)) return behindAt(lender)
+  return used && lender && holdsLoan(used.agent, lender) ? behindAt(lender, used.agent) : null
 }
 
 export const buildBlock = (computer: Computer, repository: string | null): WorkBlock | null => repositoryBlock(computer, repository)
