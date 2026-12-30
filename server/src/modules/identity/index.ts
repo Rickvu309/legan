@@ -94,6 +94,7 @@ export type IdentityHandle = {
   confirmedLately(c: Context<Env>): Promise<boolean>
   openAgents(reader: Reader, q?: Queryable): Promise<(agent: string) => boolean>
   agentClosed(agent: string): { reason: 'agent_not_open'; text: string }
+  canBeSeen(text: string): boolean
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
@@ -832,6 +833,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         return result.rows.length === 1
       })
     },
+    canBeSeen: text => VISIBLE.test(text),
     agentClosed: agent => ({ reason: 'agent_not_open', text: `${nameOf(agent)} isn’t open to you yet. Choose another agent.` }),
     onWorkspaceCreated: fill => void fills.push(fill),
     async accountIds({ after = null, limit }) {

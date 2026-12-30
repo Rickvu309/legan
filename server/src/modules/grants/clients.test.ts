@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { Hono } from 'hono'
 import { migrate, newId, startModules, type Env } from '../../platform/index.ts'
-import { inThisOrder, testPlatform } from '../../platform/testing/index.ts'
+import { inThisOrder, testApp, testPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
 import { createDocuments } from './cimd.ts'
@@ -35,6 +35,11 @@ async function setup(t: TestContext) {
     const res = await app.request('/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json', ...(from && { 'x-real-ip': from }) }, body })
     return { status: res.status, body: (await res.json()) as Record<string, unknown>, headers: res.headers }
   }
+  const broken = async () => {
+    const body = new ReadableStream({ start: controller => controller.error(new Error('The connection broke.')) })
+    const res = await app.request('/oauth/register', { method: 'POST', body, duplex: 'half' } as RequestInit)
+    return { status: res.status, body: (await res.json()) as unknown }
+  }
   const register = (metadata: unknown = {}, from: string | null = FIRST) => send(JSON.stringify({ redirect_uris: [CALLBACK], ...(metadata as object) }), from)
   const registered = async (metadata?: unknown) => {
     const { status, body } = await register(metadata, `${Math.random()}`)
@@ -44,7 +49,7 @@ async function setup(t: TestContext) {
   const sweep = async () => { for (const { ms, job } of jobs) if (ms === HOUR) await job() }
   const rows = async () => (await platform.db.query<{ id: string; name: string | null; is_from: boolean }>('select id, name, source_hash is not null as is_from from grants_clients order by created_at, id')).rows
   const seed = (count: number) => platform.db.query("insert into grants_clients (id, redirect_uris, created_at) select 'seed-' || n, array[$1], $2 from generate_series(1, $3::int) n", [CALLBACK, platform.clock.now(), count])
-  return { platform, clock: platform.clock, apps: createApps(platform, createDocuments(platform)), send, register, registered, sweep, rows, seed }
+  return { platform, clock: platform.clock, apps: createApps(platform, createDocuments(platform, () => true)), send, broken, register, registered, sweep, rows, seed }
 }
 
 const told = ({ status, body }: Said) => [status, body]
@@ -69,6 +74,7 @@ test('an app registers without a secret, whatever way to sign in it asks for', a
 
 const TAKEN = [CALLBACK, 'https://agent.example.com:8443/cb?x=1', 'http://localhost/callback', 'http://127.0.0.1:8123/cb', 'http://[::1]:8123/cb', 'cursor://anysphere.cursor-retrieval/oauth/callback', 'vscode://vscode.git/callback']
 const DROPPED = [
+  'https:agent.example.com/cb', 'https:/agent.example.com/cb', 'https:///agent.example.com/cb', 'http:localhost/cb', 'https://%2a.example.com/cb', 'https://agent%2eexample.com/cb', 'http://%6cocalhost/cb', 'cursor://%61gent/cb',
   'javascript:alert(1)', 'javascript://localhost/%0aalert(1)', 'data:text/html,hello', 'file:///etc/hosts', 'about:blank', 'other://agent/cb', 'cursor:callback',
   'https://*.example.com/cb', 'https://agent.example.com/*', 'https://agent.example.com/cb#top', 'https://agent.example.com/cb#', 'https://user@agent.example.com/cb', 'https://user:secret@agent.example.com/cb', 'cursor://user@agent/cb',
   'http://agent.example.com/cb', 'http://localhost.example.com/cb', 'http://10.0.0.5/cb', 'http://0.0.0.0/cb',
@@ -92,6 +98,12 @@ test('a registration without a return address, with too many or without a form g
   assert.deepEqual(await c.rows(), [])
 })
 
+test('a body that breaks off gets an OAuth error', async t => {
+  const c = await setup(t)
+  const { status, body } = await c.broken()
+  assert.deepEqual([status, body], [400, { error: 'invalid_client_metadata' }])
+})
+
 test('a name is plain text of at most 80 characters, and an app without one is named by where it returns to', async t => {
   const c = await setup(t)
   const names: [given: unknown, kept: string | undefined][] = [
@@ -101,6 +113,7 @@ test('a name is plain text of at most 80 characters, and an app without one is n
     ['n'.repeat(5000), 'n'.repeat(80)],
     [`${'n'.repeat(79)}🚀`, 'n'.repeat(79)],
     ['\u200b \u202e', undefined],
+    ...['\u3164', '\uffa0', '\u115f', '\u2800', '\u034f', '\ufe0f'].flatMap((one): [string, string | undefined][] => [[one.repeat(3), undefined], [`Cur${one.repeat(3)}sor ${one} app${one}`, 'Cursor app']]),
     [7, undefined],
   ]
   for (const [given, kept] of names) assert.equal((await c.registered({ client_name: given })).client_name, kept, JSON.stringify(given))
@@ -127,6 +140,18 @@ test('callers whose address is not known are counted only for the day', async t 
   await c.seed(988)
   assert.equal((await c.register({}, null)).status, 201)
   assert.deepEqual(told(await c.register({}, null)), FULL)
+})
+
+test('through the door an IPv6 network is one caller', async t => {
+  const { app, platform } = await testApp([identity, workspace, grants], { mcp: { mode: 'on', host: HOST } })
+  t.after(() => platform.close())
+  const from = async (ip: string) => {
+    platform.clock.advance(60_000)
+    return (await app.request('/oauth/register', { method: 'POST', headers: { host: HOST, 'content-type': 'application/json', 'x-real-ip': ip }, body: JSON.stringify({ redirect_uris: [CALLBACK] }) })).status
+  }
+  for (let n = 1; n <= 10; n++) assert.equal(await from(`2001:db8:0:1::${n}`), 201)
+  assert.equal(await from('2001:db8:0:1:ffff::1'), 429)
+  assert.equal(await from('2001:db8:0:2::1'), 201)
 })
 
 test('two registrations at the same moment do not pass the limit together', async t => {
