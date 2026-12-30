@@ -1,9 +1,10 @@
+import './made-up-homes.mjs'
 import assert from 'node:assert/strict'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { calls, setup } from './harness.mjs'
-import { fakeAgent } from './fake-agents.mjs'
+import { setup } from './harness.mjs'
+import { calls, fakeAgent } from './fake-agents.mjs'
 
 const REPORTED = '0.177.3'
 
