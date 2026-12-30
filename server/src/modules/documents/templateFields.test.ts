@@ -101,6 +101,7 @@ test('an outline that cannot be given is told to the agent, which says so to the
   const choices = (await templateChoices(handle, ACCOUNT)) ?? ''
   const entry = entriesOf(choices)
   assert.match(choices, SAY)
+  assert.match((await templateChoices(listing({ steps: { name: 'Steps', blocks: [{ id: 's', type: 'ol', start: 4, text: 'Review' }] } }), ACCOUNT)) ?? '', /\n4\. Review\n/)
   assert.doesNotMatch(choices, /Điều khoản/)
   assert.match(entry('short'), /## II\. Khuyến nghị/)
   assert.deepEqual(['long', 'short', 'odd', 'blank', 'none'].filter(id => NOT_GIVEN.test(entry(id))), ['long', 'odd'])

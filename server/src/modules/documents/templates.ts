@@ -115,7 +115,7 @@ function plainBlock(block: Block): string {
   switch (block.type) {
     case 'h': return `${'#'.repeat(block.level ?? 2)} ${block.text}`
     case 'li': return `- ${block.text}`
-    case 'ol': return `1. ${block.text}`
+    case 'ol': return `${block.start ?? 1}. ${block.text}`
     case 'check': return `- [ ] ${block.text}`
     case 'quote': case 'callout': return `> ${block.text}`
     case 'table': return block.rows.map(row => `| ${row.join(' | ')} |`).join('\n')
