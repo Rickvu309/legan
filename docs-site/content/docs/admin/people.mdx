@@ -6,6 +6,8 @@ icon: people
 
 The **Members** page lists everyone in your workspace, including the Legan agent. The **Teams** page is where you create teams and keep them tidy. Both live under **Administration** in **Settings**.
 
+<When held="invitations">
+
 ## Who is in your workspace
 
 In the Legan Beta, a workspace belongs to the account that created it. The **Members** page shows you and the Legan agent, in separate sections.
@@ -30,6 +32,82 @@ Open the menu at the end of a row.
 | **Copy email** | Copies their email address. |
 | **Open profile** | On the Legan row, opens the agent's profile. |
 
+</When>
+
+<When open="invitations">
+
+## Find a member
+
+Use **Search by name or email** or filter by role. **Export CSV** saves the list as `members.csv`. If a person’s profile has no email address, the **Email** column stays blank.
+
+## Before you invite someone
+
+A new colleague can open projects and issues in open teams, including work from before they joined. Only people on a private team can open its projects and issues. An imported issue marked private stays private until you share it or add it to a project.
+
+Check which teams hold sensitive work. Check each document’s sharing settings too. Inviting someone to the workspace doesn’t give them access to a document you keep to yourself.
+
+## Invite a colleague
+
+The **Owner** and **Admins** can invite people.
+
+<Steps>
+<Step title="Open Members">
+In **Settings**, open **Members** and choose **Invite**.
+</Step>
+<Step title="Choose an address and a role">
+Enter the email address your colleague will use to sign in. Choose **Member** to let them work with you. Choose **Admin** if they should also invite people, change roles and remove members.
+</Step>
+<Step title="Send the invitation">
+Choose **Send invitation**. Check the result beside the address.
+</Step>
+<Step title="Tell your colleague">
+Legan doesn’t email the invitation. Choose **Copy site address** and send it to your colleague. Ask them to sign in to Legan with the address you invited.
+</Step>
+</Steps>
+
+An invitation lasts 14 days. Under **Pending**, you can see the address, role and end date. You also see who invited the person if their name is available. To cancel it, choose **Withdraw** beside the address.
+
+## Join a workspace
+
+<Steps>
+<Step title="Find your invitation">
+Sign in with the invited address. If a workspace opens, choose **View** on the invitation notice. If you have several invitations, choose one.
+</Step>
+<Step title="Check the workspace and role">
+You see the workspace name, your role and the name of the person who invited you, if available. If you don’t want to join, choose **Decline**.
+</Step>
+<Step title="Choose your name">
+Enter or check **Your name**. Choose **Join** to open the workspace.
+</Step>
+</Steps>
+
+## Switch workspaces
+
+If you belong to more than one workspace, open the workspace menu and choose **Switch workspace**. Select the workspace you want. Legan remembers the last workspace you used in this browser. A link to another workspace you belong to opens that workspace.
+
+## Change a role or remove someone
+
+In **Members**, open the menu on the person’s row. The **Owner** and **Admins** can change another person’s role or remove them. The **Owner** keeps that role and can’t leave or be removed.
+
+| To | Choose |
+| --- | --- |
+| Change a role | **Change role**, then **Admin** or **Member**. |
+| Remove someone | **Remove from workspace**, then **Remove**. |
+
+If an **Admin** leaves or becomes a **Member**, their open invitations end.
+
+## Leave a workspace
+
+Open the menu on your own row in **Members** and choose **Leave workspace**. Before you leave or remove someone, check which teams and projects will lose their lead. The confirmation also lists private teams that will have no members.
+
+Choose **Leave workspace** again to confirm. You lose access to the workspace. Your issues stay there.
+
+## Come back
+
+Ask for a new invitation. Your profile uses the name you enter when you rejoin and the role on the new invitation. Your title and profile color carry over. You may also see your old username. You start without your old team memberships, project memberships or lead roles.
+
+</When>
+
 ## Choose which teams you are on
 
 <Steps>
@@ -37,7 +115,7 @@ Open the menu at the end of a row.
 In **Settings**, open **Members**. Open the menu on your row and choose **View access**.
 </Step>
 <Step title="Turn teams on or off">
-Under **Teams**, turn on each team you want to be on. A team you lead stays on.
+<When held="invitations">Under **Teams**, turn on each team you want to be on.</When><When open="invitations">Under **Teams**, turn on the open teams you want to join.</When> A team you lead stays on.
 </Step>
 <Step title="Save">
 Choose **Save changes**. Legan shows **Access updated**.
