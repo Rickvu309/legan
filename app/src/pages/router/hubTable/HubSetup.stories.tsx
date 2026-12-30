@@ -155,7 +155,7 @@ export const FirstDay: Story = {
     await userEvent.click(c.getByRole('button', { name: 'Approve: Studio' }))
     await waitFor(async () => expect(await list(canvasElement, 'Your other computers')).toEqual(['StudioConnected', 'LaptopApprove', 'MiniApprove']))
     await userEvent.click(c.getByRole('button', { name: 'Approve Laptop' }))
-    await waitFor(async () => expect((await list(canvasElement, 'Your other computers'))[1]).toBe('LaptopConnected'))
+    await waitFor(async () => expect(await list(canvasElement, 'Your other computers')).toEqual(['LaptopConnected', 'StudioConnected', 'MiniApprove']))
     await expect(c.queryByText(/can use .* now/)).toBeNull()
     put(() => ({ accounts: ONE_KEY }))
     await expect(await c.findByText('Laptop and Studio can use DeepSeek now.')).toBeVisible()
