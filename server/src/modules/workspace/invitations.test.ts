@@ -286,13 +286,13 @@ test('two first invitations confirm the sender once', async t => {
 })
 
 test('a failed send rolls back the confirmed profile and invitation together', async t => {
-  const { platform, ws, id, call, owner, list } = await setup(t)
+  const { platform, ws, id, call, owner, list, members } = await setup(t)
   const { db } = platform
   const transaction = db.tx
   let sawBoth = false
   db.tx = (work, limits) => transaction(async tx => {
     const result = await work(tx)
-    if ((await tx.query('select 1 from identity_invitations')).rowCount) {
+    if (await members.hasInvitation(tx)) {
       sawBoth = (await ws.get(id, 'people', 'mv', { tx }))?.data?.name === 'Taylor'
       throw new Error('Refused send')
     }
