@@ -4,7 +4,8 @@ import type { Actor } from '../actor.ts'
 import { approvalInput, approveBlueprintIn, blueprintInput, createBlueprintIn } from '../blueprints.ts'
 import type { Factory } from '../context.ts'
 import { createRequirementIn, requirementInput } from '../requirements.ts'
-import { createWorkOrderIn, linkOrder, linksInput, moveInput, moveOrder, pinOrder, pinsInput, stopWork, workOrderInput, type OrderMove } from '../workOrders.ts'
+import { idFrom } from '../store.ts'
+import { createWorkOrderIn, linkOrder, linksInput, moveInput, moveOrder, orderMove, pinOrder, pinsInput, stopWork, workOrderInput, type OrderMove } from '../workOrders.ts'
 
 export type PlanActions = {
   createRequirement(actor: Actor, input: z.input<typeof requirementInput>): Promise<Requirement>
@@ -27,7 +28,8 @@ export function createPlanActions(factory: Factory): PlanActions {
       const { requestId, ...fields } = blueprintInput.parse(input)
       return store.once(actor, `blueprint:${records.replayKey(actor, requestId)}`, tx => createBlueprintIn(factory, tx, actor.workspace, fields))
     },
-    async approveBlueprint(actor, id, input) {
+    async approveBlueprint(actor, given, input) {
+      const id = idFrom(given)
       const { requestId, marks } = approvalInput.parse(input)
       return store.once(actor, `approve:${id}:${records.replayKey(actor, requestId)}`, tx => approveBlueprintIn(factory, tx, actor.workspace, actor.person, id, marks))
     },
@@ -35,15 +37,19 @@ export function createPlanActions(factory: Factory): PlanActions {
       const { requestId, ...fields } = workOrderInput.parse(input)
       return store.once(actor, `work-order:${records.replayKey(actor, requestId)}`, tx => createWorkOrderIn(factory, tx, actor.workspace, fields))
     },
-    async linkWorkOrder(actor, id, input) {
+    async linkWorkOrder(actor, given, input) {
+      const id = idFrom(given)
       const { requestId, ...links } = linksInput.parse(input)
       return store.once(actor, `links:${id}:${records.replayKey(actor, requestId)}`, tx => linkOrder(factory, tx, actor.workspace, id, links))
     },
-    async pinWorkOrder(actor, id, input) {
+    async pinWorkOrder(actor, given, input) {
+      const id = idFrom(given)
       const { requestId, ...pins } = pinsInput.parse(input)
       return store.once(actor, `pins:${id}:${records.replayKey(actor, requestId)}`, tx => pinOrder(factory, tx, actor.workspace, id, pins))
     },
-    async moveWorkOrder(actor, id, move, input) {
+    async moveWorkOrder(actor, given, asked, input) {
+      const id = idFrom(given)
+      const move = orderMove.parse(asked)
       const { requestId } = moveInput.parse(input)
       const order = await store.once(actor, `${move}:${id}:${records.replayKey(actor, requestId)}`, tx => moveOrder(factory, tx, actor.workspace, id, move))
       if (move === 'cancel') await stopWork(factory, actor.workspace, order)
