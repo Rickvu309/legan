@@ -6,7 +6,6 @@ const FILE = { fileId: 'file_1', href: '/stored/file_1' }
 
 async function pressed(t: TestContext, isBeside: boolean, answer: () => Promise<Blob>) {
   const did: string[] = []
-  t.mock.timers.enable({ apis: ['setTimeout'] })
   t.mock.method(URL, 'createObjectURL', () => 'blob:here')
   t.mock.method(URL, 'revokeObjectURL', (url: string) => { did.push('let go of ' + url) })
   const read = (id: string) => { did.push('asked for ' + id); return answer() }
@@ -21,6 +20,7 @@ test('alone a download goes to the file’s address and asks nothing before it',
 })
 
 test('beside others a file is asked for once, and what came is saved', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const did = await pressed(t, true, async () => new Blob(['plan']))
   assert.deepEqual(did, ['asked for file_1', 'saved blob:here'])
   t.mock.timers.tick(30_000)
@@ -31,6 +31,8 @@ test('beside others a message says that the server doesn’t have the file, and 
   assert.deepEqual(await pressed(t, true, refused(404)), ['asked for file_1', 'said missing'])
 })
 
-test('beside others any other failure leaves the download to the browser', async t => {
-  for (const status of [0, 403, 500]) assert.deepEqual(await pressed(t, true, refused(status)), ['asked for file_1', 'saved /stored/file_1'], String(status))
-})
+for (const status of [0, 403, 500]) {
+  test(`beside others a failure with status ${status} leaves the download to the browser`, async t => {
+    assert.deepEqual(await pressed(t, true, refused(status)), ['asked for file_1', 'saved /stored/file_1'])
+  })
+}

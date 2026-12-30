@@ -276,8 +276,10 @@ export const Colleague: Story = {
     await expect(row).not.toHaveTextContent('@')
     const search = screen.getByLabelText('Search by name or email')
     await userEvent.type(search, 'Mai')
+    await expect(search).toHaveFocus()
     const more = screen.getByRole('button', { name: 'More for Mai' })
-    more.focus()
+    for (let i = 0; i < 20 && document.activeElement !== more; i++) await userEvent.tab()
+    await expect(more).toHaveFocus()
     await waitFor(() => expect(more).toBeVisible())
     await userEvent.clear(search)
   },

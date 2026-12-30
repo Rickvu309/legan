@@ -417,7 +417,8 @@ for (const place of ['the page where you choose', 'Task', 'the Factory'] as cons
     await browser.clock.run(9000)
     const left = Object.fromEntries([...browser.at(origin).storage].filter(([key]) => !key.startsWith('legan.left.')))
     assert.deepEqual([page.closed, browser.sessionsEnded], [true, 1])
-    assert.deepEqual({ ...left, 'legan.drafts.back': here['legan.drafts.back'] }, here)
+    const expected = place === where ? { ...here, 'legan.person': 'acct_1' } : here
+    assert.deepEqual({ ...left, 'legan.drafts.back': here['legan.drafts.back'] }, expected)
   })
 }
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { test } from 'node:test'
 import type { AccountId } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
@@ -28,12 +29,13 @@ test('only the workspace Owner manages email and Telegram connections', async t 
   const roles = new Map<AccountId, 'Admin' | 'Member'>()
   let owner: AccountId
   let readers = 0
+  const scope = new AsyncLocalStorage<'request' | 'reader'>()
   t.mock.method(identity, 'start', (...args: Parameters<typeof start>) => {
     const people = start(...args)
     const read = people.requireReader
     people.requireReader = async ctx => {
       readers++
-      const reader = await read(ctx)
+      const reader = await scope.run('reader', () => read(ctx))
       return roles.has(reader.person) ? { ...reader, workspace: owner } : reader
     }
     const membership = people.membershipIn
@@ -68,9 +70,15 @@ test('only the workspace Owner manages email and Telegram connections', async t 
   await allowed('POST /channels/telegram/bot', 201, connections['POST /channels/telegram/bot'])
   await allowed('GET /channels/telegram/bot/points', 200)
   const before = await (await allowed('GET /channels', 200)).text()
-  const query = t.mock.method(s.platform.db, 'query')
-  const tx = t.mock.method(s.platform.db, 'tx')
-  const effects = () => [query.mock.callCount(), tx.mock.callCount(), s.telegramCalls.length, s.platform.mail.sent.length]
+  let otherQueries = 0
+  const { db } = s.platform
+  const query = db.query.bind(db)
+  t.mock.method(db, 'query', (sql: string, params?: readonly unknown[]) => {
+    if (scope.getStore() === 'request') otherQueries++
+    return query(sql, params)
+  })
+  const tx = t.mock.method(db, 'tx')
+  const effects = () => [otherQueries, tx.mock.callCount(), s.telegramCalls.length, s.platform.mail.sent.length]
   for (const role of ['Admin', 'Member'] as const) {
     const { accountId, headers } = await signIn(s, role.toLowerCase() + '@example.invalid')
     roles.set(accountId, role)
@@ -78,7 +86,7 @@ test('only the workspace Owner manages email and Telegram connections', async t 
     assert.equal(message.status, 201)
     const refused = async (route: string, body?: string) => {
       const counts = effects()
-      const response = await call(headers, route, body)
+      const response = await scope.run('request', () => call(headers, route, body))
       assert.equal(response.status, 403, role + ' ' + route)
       assert.deepEqual(await response.json(), { error: { code: 'forbidden', message: 'Only the workspace Owner can manage email and Telegram connections.' } })
       assert.deepEqual(effects(), counts, route)
