@@ -323,7 +323,7 @@ export function inlineMarkdown(md: string): Run[] {
 }
 
 const pastedTable = (cells: Run[][][], width: number): PastedBlock => ({ type: 'table', ...tableOf(cells.map(row => Array.from({ length: width }, (_, i) => row[i] ?? []))) })
-const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim())
+const tableCells = (line: string) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map(c => c.trim().replaceAll('\\|', '|'))
 export function markdownToBlocks(text: string) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n')
   const out: PastedBlock[] = []

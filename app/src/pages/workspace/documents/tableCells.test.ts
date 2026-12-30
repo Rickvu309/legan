@@ -80,3 +80,8 @@ test('pasted Markdown tables keep blank rows and dash placeholders below the hea
   const source = '| Plan | Actual |\n| :--- | ---: |\n| 10 | 12 |\n| - | - |\n| | |\n| 20 | 18 |'
   assert.deepEqual(markdownToBlocks(source), [{ type: 'table', rows: [['Plan', 'Actual'], ['10', '12'], ['-', '-'], ['', ''], ['20', '18']] }])
 })
+
+test('escaped pipes stay inside the pasted Markdown cell', () => {
+  const source = '| Product | Cost |\n| --- | --- |\n| A \\| B | 12 |'
+  assert.deepEqual(markdownToBlocks(source), [{ type: 'table', rows: [['Product', 'Cost'], ['A | B', '12']] }])
+})
