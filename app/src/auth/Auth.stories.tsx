@@ -683,8 +683,9 @@ export const LogInNextInvitation: Story = {
     const c = within(canvasElement)
     reply.mockResolvedValue({ status: 'declined' })
     await userEvent.click(await c.findByRole('button', { name: /Library/ }))
-    await userEvent.click(c.getByRole('button', { name: 'Decline' }))
+    await userEvent.dblClick(c.getByRole('button', { name: 'Decline' }))
     await expect(await c.findByRole('heading', { name: 'Join Studio' })).toBeVisible()
+    await expect(reply).toHaveBeenCalledTimes(1)
     await expect(reply).toHaveBeenCalledWith('library', { accept: false })
   },
 }
@@ -772,6 +773,23 @@ export const LogInJoinExpired: Story = {
     await userEvent.type(await c.findByRole('textbox', { name: 'Your name' }), 'Linh{Enter}')
     await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
     await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+  },
+}
+export const LogInSetupAccount: Story = {
+  ...LogInJoinExpired, name: 'Sign in again when workspace setup expires after declining',
+  play: async ({ canvasElement }) => {
+    reply.mockResolvedValueOnce({ status: 'declined' })
+    onTheWay.workspace.mockReset().mockResolvedValue({ ok: false, status: 401, code: 'unauthenticated' })
+    const c = within(canvasElement)
+    await userEvent.type(await c.findByRole('textbox', { name: 'Email address' }), 'linh@tranadvisory.example{Enter}')
+    await userEvent.type(await c.findByRole('textbox', { name: 'Sign-in code' }), '123456')
+    await userEvent.click(await c.findByRole('button', { name: 'Decline' }))
+    await expect(reply).toHaveBeenCalledWith('studio', { accept: false })
+    await userEvent.type(await c.findByRole('textbox', { name: 'Workspace name' }), 'Tran Advisory{Enter}')
+    await expect(onTheWay.workspace).toHaveBeenCalledWith({ name: 'Tran Advisory' }, 'acct_1')
+    await expect(await c.findByText(COPY.sessionExpired)).toBeVisible()
+    await expect(c.getByRole('textbox', { name: 'Email address' })).toHaveFocus()
+    await expect(go).not.toHaveBeenCalled()
   },
 }
 export const LogInJoinEnded: Story = {
