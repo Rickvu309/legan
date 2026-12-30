@@ -31,7 +31,7 @@ function untilText(read: () => Spec | undefined, mark: string, signal: AbortSign
   })
 }
 
-export function useSpecRestore(record: Spec, close: () => void, refresh: () => void) {
+export function useSpecRestore(record: Spec, close: () => void, refresh: (n: number) => void) {
   const collection = specCollection(record)
   const { id } = record
   const working = useRef(false)
@@ -90,10 +90,10 @@ export function useSpecRestore(record: Spec, close: () => void, refresh: () => v
         setProblem(SAVING)
       } else if (error instanceof ApiError && error.status === 409) {
         pending.current.delete(row)
-        if (error.code === 'spec_changed' && error.message === VERSION_CHANGED) {
+        if (error.code === 'spec_changed' && error.message === VERSION_CHANGED && 'version' in place) {
           setStale(key)
           setProblem(error.message)
-          refresh()
+          refresh(place.version)
         } else if (error.code === 'spec_changed') {
           setConflict(seen)
           setProblem(CHANGED)

@@ -23,7 +23,7 @@ export function useSpecVersions(record: Spec, initial?: number) {
   const [listing, setListing] = useState<Listing>({ pages: EMPTY, before: null, failed: false, busy: true })
   const { id } = record
   const key = JSON.stringify([id, mark, (saved ?? record).revision])
-  const [ask, setAsk] = useState<{ key: string; before?: number }>({ key })
+  const [ask, setAsk] = useState<{ key: string; before?: number; refresh?: number }>({ key })
   if (ask.key !== key) setAsk({ key })
   useEffect(() => {
     if (ask.key !== key) return
@@ -38,13 +38,16 @@ export function useSpecVersions(record: Spec, initial?: number) {
         page = await api.versions(id, { before: page.before, signal })
         versions.push(...page.versions)
       }
-      return { versions, before: page.before }
+      const refresh = ask.refresh
+      const fresh = refresh !== undefined && page.before !== null && refresh < page.before
+        ? await api.version(id, refresh, { signal }).catch(() => null) : null
+      return { versions, before: page.before, fresh }
     }
     read().then(
-      ({ versions, before }) => {
+      ({ versions, before, fresh }) => {
         if (!controller.signal.aborted) setListing(old => {
           const earliest = versions.at(-1)?.n
-          const older = before !== null && earliest !== undefined ? old.pages.filter(v => v.n < earliest) : []
+          const older = before !== null && earliest !== undefined ? old.pages.filter(v => v.n < earliest).map(v => fresh?.n === v.n ? fresh : v) : []
           const earlier = ask.before === undefined ? [] : old.pages.filter(v => v.n >= ask.before!)
           return {
             pages: [...earlier, ...versions, ...older],
@@ -65,7 +68,7 @@ export function useSpecVersions(record: Spec, initial?: number) {
     more: listing.before !== null,
     next: () => { if (listing.before !== null) setAsk({ key, before: listing.before }) },
     retry: () => setAsk({ ...ask }),
-    refresh: () => setAsk({ key }),
+    refresh: (n?: number) => setAsk({ key, ...(n === undefined ? {} : { refresh: n }) }),
   }
 }
 
