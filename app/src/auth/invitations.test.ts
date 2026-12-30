@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { decision } from './join/decision.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
 
 const invitation = { id: 'open', workspace: 'Studio', role: 'Member', inviter: null, ends: '2027-01-01' }
@@ -51,4 +52,34 @@ test('sign-in can resume when the session ends during an invitation', async () =
   const { api } = server(401)
   assert.equal(await api.list(), 'expired')
   assert.deepEqual(await api.answer('open', { accept: false }), { status: 'expired' })
+})
+
+test('the name is required, checked and cleaned before sending one decision', async () => {
+  const { api, calls } = server(200, { status: 'accepted', workspace: { slug: 'studio' } })
+  const send = decision(api.answer)
+  for (const name of ['   ', 'a@b', 'x'.repeat(65)]) {
+    const result = send('open', true, name)
+    assert.ok(result && 'message' in result && result.message)
+  }
+  assert.equal(calls.length, 0)
+  const first = send('open', true, '  Jo    Tran ')
+  assert.equal(send('open', true, 'Jo'), undefined)
+  assert.equal(send('open', false, ''), undefined)
+  assert.deepEqual(await first, { status: 'accepted', slug: 'studio' })
+  assert.equal(send('open', true, 'Jo'), undefined)
+  assert.deepEqual(calls, [['POST', '/api/auth/invitations/open', 'acct_1', undefined, '{"accept":true,"name":"Jo Tran"}']])
+})
+
+test('declining needs no name and leaves the next invitation available', async () => {
+  const { api, calls } = server(200, { status: 'declined' })
+  const send = decision(api.answer)
+  for (const id of ['open', 'other']) assert.deepEqual(await send(id, false, ''), { status: 'declined' })
+  assert.equal(calls.length, 2)
+})
+
+test('only an accepted invitation with a workspace address can open a page', async () => {
+  for (const slug of ['', '/other', 'bad/path']) {
+    const { api } = server(200, { status: 'accepted', workspace: { slug } })
+    assert.deepEqual(await api.answer('open', { accept: true, name: 'Jo' }), { status: 'failed' })
+  }
 })

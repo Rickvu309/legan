@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { Button, Field, Input, Stack, Text } from '../../design-system/signin.ts'
 import { workspaceAddress } from '../../lib/address.ts'
 import type { createAuthApi } from '../../lib/remote/auth.ts'
+import { decision } from './decision.ts'
 import './join.css'
 
 type Api = ReturnType<typeof createAuthApi.invitations>
@@ -28,12 +29,6 @@ function description({ inviter, workspace, role }: Invitation) {
   return inviter ? `${inviter} invited you as ${article} ${role}.` : `You’re invited to ${workspace} as ${article} ${role}.`
 }
 
-function problem(name: string) {
-  if (!name) return 'Enter your name.'
-  if (name.includes('@')) return 'Use a name without @.'
-  return name.length > 64 ? 'Use a name of 64 characters or fewer.' : ''
-}
-
 export function Join({ inbox, answer, leave, onCreate, onExpired, email, onChangeEmail }: Props) {
   const [items, setItems] = useState(inbox.invitations)
   const [selected, select] = useState(items.length === 1 ? items[0] : undefined)
@@ -41,7 +36,7 @@ export function Join({ inbox, answer, leave, onCreate, onExpired, email, onChang
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState<'join' | 'decline' | null>(null)
-  const sending = useRef(false)
+  const [send] = useState(() => decision(answer))
   const input = useRef<HTMLInputElement>(null)
   const heading = useRef<HTMLElement>(null)
   useLayoutEffect(() => { (input.current ?? heading.current)?.focus() }, [selected, error])
@@ -52,22 +47,20 @@ export function Join({ inbox, answer, leave, onCreate, onExpired, email, onChang
     setNotice(message)
   }
   const respond = async (accept: boolean) => {
-    if (sending.current || !selected) return
-    const cleaned = name.trim().replace(/\s+/g, ' ')
-    const issue = accept && problem(cleaned)
-    if (issue) {
-      setError(issue)
+    if (!selected) return
+    const pending = send(selected.id, accept, name)
+    if (!pending) return
+    if ('message' in pending) {
+      setError(pending.message)
       input.current?.focus()
       return
     }
-    sending.current = true
     setBusy(accept ? 'join' : 'decline')
     setNotice('')
     setError('')
-    const result = await answer(selected.id, accept ? { accept, name: cleaned } : { accept })
+    const result = await pending
     if (result.status === 'accepted') return leave(workspaceAddress(result.slug))
     if (result.status === 'expired') return onExpired?.()
-    sending.current = false
     setBusy(null)
     if (result.status === 'invalid') return setError(result.message)
     if (result.status === 'failed') {
