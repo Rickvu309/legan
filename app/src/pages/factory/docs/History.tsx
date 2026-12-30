@@ -1,6 +1,6 @@
 import type { Blueprint, Requirement, SpecRevision } from '../../../../../shared/index.ts'
 import { ActivityItem, ActivityTimeline, Button, Icon, PaneSection, Row } from '../../../design-system/index.ts'
-import { useDisplayPeople, useTime } from '../../../lib/presentation.ts'
+import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { entriesOf, openRevisions } from '../blueprints/Revisions.tsx'
 import { blueprintState } from '../blueprints/state.ts'
@@ -9,7 +9,7 @@ import { specState } from '../kit/spec.ts'
 import { useShortList } from '../kit/ShortList.tsx'
 import { useEvery } from '../kit/useEdits.ts'
 import { whatChanged } from './revisionWords.ts'
-import { useSpecVersions, versionRows } from '../blueprints/specHistory.ts'
+import { useHistoryPeople, useSpecVersions, versionRows } from '../blueprints/specHistory.ts'
 import { whenText } from '../kit/clock.ts'
 
 const NONE: never[] = []
@@ -29,10 +29,8 @@ function nowOf(record: Requirement | Blueprint, requirements: readonly Requireme
 
 export function History({ record, events }: HistoryProps) {
   const time = useTime()
-  const me = useStore(s => s.session.me)
-  const people = useDisplayPeople()
-  const person = (id: string) => id === me ? 'you' : people.find(p => p.id === id)?.name || 'Former member'
-  const name = people.find(p => p.id === me)?.name ?? 'You'
+  const { me, nameOf, person } = useHistoryPeople()
+  const name = nameOf(me) ?? 'You'
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const orders = useStore(s => s.workOrders) ?? NONE
   const kept = revisions.filter(one => one.of === record.id)

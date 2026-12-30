@@ -13,10 +13,13 @@ import { useSpecRestore } from './useSpecRestore.ts'
 
 type Entry = { n: number; at: string; note: string }
 
-type Facts = { person: (id: string) => string; revisions: readonly SpecRevision[]; orders: readonly Pick<WorkOrder, 'key' | 'pins'>[] }
+type Facts = { person: (id: string) => string | undefined; revisions: readonly SpecRevision[]; orders: readonly Pick<WorkOrder, 'key' | 'pins'>[] }
 
 function noteOf(revision: SpecRevision, { revisions, orders, person }: Facts): string {
-  if (revision.kind === 'blueprint' && revision.cause === 'approved') return `Approved by ${person(revision.by)}`
+  if (revision.kind === 'blueprint' && revision.cause === 'approved') {
+    const by = person(revision.by)
+    return by ? `Approved by ${by}` : 'Approved'
+  }
   if (revision.cause === 'proposal') return 'From a review'
   const has = (pins: readonly SpecPin[]) => pins.some(pin => pin.id === revision.of && pin.revision === revision.n)
   const user = revision.cause === 'approved'
@@ -58,9 +61,8 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
   const orders = useStore(s => s.workOrders) ?? NONE
   const requirements = useStore(s => s.requirements) ?? NONE
-  const { me, nameOf } = useHistoryPeople()
+  const { person } = useHistoryPeople()
   const time = useTime()
-  const person = (id: string) => id === me ? 'you' : nameOf(id) || 'Former member'
   const kept = entriesOf(record.id, { revisions, orders, person })
   const blueprint = 'approved' in record ? record : null
   const base = blueprint?.approved?.revision ?? against ?? null

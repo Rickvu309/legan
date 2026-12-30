@@ -169,9 +169,9 @@ reload
 drawn
 click button History
 find button ~Legan’s suggestion
-click button ~Earlier text
+click button ~Autosaved
 find dialog Revisions of REQ-1
-in dialog Revisions of REQ-1: click button ~Restore version, Earlier text
+in dialog Revisions of REQ-1: click button ~Restore version, Autosaved
 find-no dialog Revisions of REQ-1
 see Version restored
 server requirements has no before 8:00

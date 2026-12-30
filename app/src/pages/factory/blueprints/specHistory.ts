@@ -66,7 +66,8 @@ export function useSpecVersions(record: Spec, initial?: number) {
 export function useHistoryPeople() {
   const me = useStore(s => s.session.me)
   const people = useDisplayPeople()
-  return { me, nameOf: (id: string) => people.find(p => p.id === id)?.name }
+  const nameOf = (id: string) => people.find(p => p.id === id)?.name
+  return { me, nameOf, person: (id: string) => id === me ? 'you' : nameOf(id) }
 }
 
 const versionNames = {
@@ -79,20 +80,21 @@ const versionNames = {
 
 type RevisionTime = { n: number; at: string }
 
-export function versionRows(versions: readonly SpecVersion[], revisions: readonly RevisionTime[], person: (id: string) => string, time: (text: string) => string) {
+export function versionRows(versions: readonly SpecVersion[], revisions: readonly RevisionTime[], person: (id: string) => string | undefined, time: (text: string) => string) {
   const byNumber = new Map(versions.map(v => [v.n, v]))
   const when = (at: string) => time(whenText(at))
   return versions.map(version => ({ ...version, name: versionNames[version.reason], note: versionNote(version, byNumber, revisions, person, when) }))
 }
 
-function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVersion>, revisions: readonly RevisionTime[], person: (id: string) => string, time: (at: string) => string): string {
+function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVersion>, revisions: readonly RevisionTime[], person: (id: string) => string | undefined, time: (at: string) => string): string {
   const at = time(version.at)
   if (version.reason === 'before') return `Kept before the change at ${at.split(', ').at(-1)}`
-  if (version.reason === 'suggestion') return version.by === 'legan' ? `Accepted, ${at}` : `Accepted by ${person(version.by)}, ${at}`
+  const by = person(version.by)
+  if (version.reason === 'suggestion') return by && version.by !== 'legan' ? `Accepted by ${by}, ${at}` : `Accepted, ${at}`
   if (version.reason === 'restore') {
     const from = version.restoredFrom
     const source = from && ('version' in from ? versions.get(from.version) : revisions.find(r => r.n === from.revision))
-    return [source ? `The text from ${time(source.at)}` : 'An earlier text', person(version.by), at].join(', ')
+    return [source ? `The text from ${time(source.at)}` : 'An earlier text', by, at].filter(Boolean).join(', ')
   }
-  return `${person(version.by)}, ${at}`
+  return by ? `${by}, ${at}` : at
 }
