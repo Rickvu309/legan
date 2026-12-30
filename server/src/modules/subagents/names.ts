@@ -12,16 +12,17 @@ export function agentNamed(asked: string): AgentId | null {
 
 export const sameName = (one: string, other: string): boolean => folded(one) === folded(other)
 
+const plainName = (name: string): string => name.replace(/[“”"\s]+/g, ' ').trim()
+
 export function uniqueNames(entries: readonly { id: string; name: string }[]): ReadonlyMap<string, string> {
-  const names = new Map<string, string>()
-  const taken = new Set(entries.map(({ name }) => folded(name)))
-  const given = new Set<string>()
-  for (const { id, name } of entries.toSorted((a, b) => (a.id < b.id ? -1 : 1))) {
-    const plain = name.replace(/[“”"\s]+/g, ' ').trim()
-    let shown = plain
-    for (let n = 2; given.has(folded(shown)) || (shown !== plain && taken.has(folded(shown))); n++) shown = `${plain} ${n}`
-    given.add(folded(shown))
-    names.set(id, shown)
-  }
-  return names
+  const count = Map.groupBy(entries, ({ name }) => folded(plainName(name)))
+  const taken = new Set(count.keys())
+  return new Map(entries.toSorted((a, b) => (a.id < b.id ? -1 : 1)).map(({ id, name }) => {
+    const plain = plainName(name)
+    if (count.get(folded(plain))?.length === 1) return [id, plain]
+    let n = 1
+    while (taken.has(folded(`${plain} ${n}`))) n++
+    taken.add(folded(`${plain} ${n}`))
+    return [id, `${plain} ${n}`]
+  }))
 }

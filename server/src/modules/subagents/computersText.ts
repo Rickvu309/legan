@@ -104,7 +104,7 @@ function whyNot(choice: AgentChoice, { ownSource, now }: Asked): string | null {
 
 function modelsOf({ agent, kind, models }: AgentChoice, most: number): string {
   const known = models.length ? models : kind === 'account' || kind === 'hub' || kind === 'guest_hub' ? listed(agent)?.usualModels ?? [] : []
-  if (!known.length) return 'the model set there'
+  if (!known.length) return kind === 'account' ? 'this computer did not say its models. Leave the model out to use the one set there' : 'the model set there'
   const more = known.length - most
   const any = !models.length && listed(agent)?.models === 'any' ? `, or another model name of ${listed(agent)?.maker}` : ''
   return `${known.slice(0, most).join(', ')}${more > 0 ? ` and ${more} more, which you see when you name this agent` : ''}${any}`
@@ -126,6 +126,8 @@ export function computersText(all: Choices, asked: Asked): string {
   const nameAt = ({ id }: ComputerChoices) => names.get(id) ?? ''
   if (!all.length) return 'The person has no computer connected to Legan. They can connect one in Router.'
   const listedHere = wanted.computer === null ? all : all.filter(computer => sameName(nameAt(computer), wanted.computer ?? ''))
+  const twins = listedHere.length || wanted.computer === null ? [] : all.filter(({ name }) => sameName(name, wanted.computer ?? ''))
+  if (twins.length) return `${JSON.stringify(wanted.computer)} fits ${twins.length} computers. Name one of them: ${twins.slice(0, NAMED).map(computer => `“${nameAt(computer)}” (${computer.state === 'ready' ? 'online' : computer.state})`).join(', ')}.`
   if (!listedHere.length) return `The person has no computer named ${JSON.stringify(wanted.computer)}. Their computers: ${all.slice(0, NAMED).map(computer => `“${nameAt(computer)}”`).join(', ')}${all.length > NAMED ? ` and ${all.length - NAMED} more` : ''}.`
 
   const chosen = listedHere.map(computer => ({ ...computer, agents: computer.agents.filter(({ agent }) => wanted.agent === null || agent === wanted.agent) }))

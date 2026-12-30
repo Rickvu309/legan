@@ -132,3 +132,10 @@ test('a key, a hub of another person and a sign-in without a plan cost money, an
   await s.poll(desk, [account('claude', MARK), paid], [], AGENTS, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses: MIRA }, sources: [KEY, { ...KEY, id: 'src-two', name: 'Desk model', kind: 'local' }] })
   assert.deepEqual((await listed(s))[0]?.agents.map(({ agent, kind, costs }) => `${agent} ${kind} ${costs}`).toSorted(), ['claude account false', 'claude guest_hub true', 'claude key true', 'claude local false', 'codex account true'])
 })
+
+test('a Legan that is too old to say the models of an agent is too old to run that agent', async () => {
+  const s = await bench()
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  await s.poll(desk, BOTH, [], AGENTS, { version: '0.2.12' })
+  assert.deepEqual((await listed(s))[0]?.agents.map(({ agent, models, state }) => [agent, models, state]), [['claude', [], 'runner_outdated'], ['codex', [], 'runner_outdated']])
+})

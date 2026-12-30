@@ -103,11 +103,12 @@ test('free computers come first, then full ones, then those that can’t take th
   assert.match(said, /Other computers: “Off” \(paused\)/)
 })
 
-test('a computer is named in any case, twins get a number, and an unknown one gives the names there are', () => {
+test('a computer is named in any case, twins each get a number and are never mixed up, and an unknown one gives the names there are', () => {
   const all = [computer('MacBook', [choice('claude')], { id: 'b' }), computer('MacBook', [choice('codex')], { id: 'a' }), computer('MacBook 2', [], { id: 'c' })]
-  assert.deepEqual([...uniqueNames(all)], [['a', 'MacBook'], ['b', 'MacBook 3'], ['c', 'MacBook 2']])
+  assert.deepEqual([...uniqueNames(all)], [['a', 'MacBook 1'], ['b', 'MacBook 3'], ['c', 'MacBook 2']])
   assert.match(text(all, { at: ' macbook 3' }), /“MacBook 3”: online, 2 of 2 places free\n- Claude Code/)
-  assert.equal(text(all, { at: 'Lab' }), 'The person has no computer named "Lab". Their computers: “MacBook 3”, “MacBook”, “MacBook 2”.')
+  assert.equal(text(all, { at: 'macbook' }), '"macbook" fits 2 computers. Name one of them: “MacBook 3” (online), “MacBook 1” (online).')
+  assert.equal(text(all, { at: 'Lab' }), 'The person has no computer named "Lab". Their computers: “MacBook 3”, “MacBook 1”, “MacBook 2”.')
   assert.equal(text([]), 'The person has no computer connected to Legan. They can connect one in Router.')
 })
 
@@ -143,4 +144,11 @@ test('a name that is no agent is refused with the names there are, and anything 
   await assert.rejects(one.use({ person: 'acct_other' }))
   assert.equal(calls.length, 0)
   assert.equal(one.reads, true)
+})
+
+test('a person with no computer, a Legan that is too old and an agent that did not say its models each have their own line', () => {
+  assert.equal(text([], { agent: 'codex', at: 'Desk' }), 'The person has no computer connected to Legan. They can connect one in Router.')
+  const said = text([computer('Desk', [choice('codex')]), computer('Old', [choice('codex', { state: 'runner_outdated' })])])
+  assert.match(said, /- Codex: this computer did not say its models\. Leave the model out to use the one set there\./)
+  assert.match(said, /- Not now: Codex, because Legan is too old there, so the person has to update it\./)
 })
