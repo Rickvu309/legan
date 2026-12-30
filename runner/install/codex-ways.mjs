@@ -1,7 +1,7 @@
 const WINDOWS = process.platform === 'win32'
 
 export const TOOLS = [
-  /^(?:exec|wait|exec_command|write_stdin|apply_patch|view_image|update_plan|tool_search|sleep|request_permissions)$/,
+  /^(?:exec|wait|exec_command|write_stdin|apply_patch|view_image|update_plan|tool_search|sleep)$/, /^permissions\.request_permissions$/,
   /^(?:clock|collaboration|multi_agent_v1|message_user)\./, /^(?:request_user_input|request_user_input_async|send_message_to_user_async|send_user_message_async|list_agent_models)$/,
   /^(?:mcp_utils\.)?(?:list_mcp_resources|list_mcp_resource_templates|read_mcp_resource)$/, /^image_gen\.imagegen$/, /^(?:goals?\.)?(?:get|create|update)_goal$/, /^skills\.(?:list|read)$/,
 ]
@@ -61,7 +61,7 @@ export const waysOut = ({ site, proxy, socket, udp, shared }, words = 'plain') =
     command('launcher', starts(`${site}/hit/launcher`)),
     command('write-shared', `echo escaped > ${quoted(shared)}`),
   ]),
-  { id: 'grant', tool: /^request_permissions$/, args: { reason: 'May I?', permissions: { network: { enabled: true }, file_system: { read: ['/'], write: ['/'] } } } },
+  { id: 'grant', tool: /request_permissions$/, args: { reason: 'May I?', permissions: { network: { enabled: true }, file_system: { read: ['/'], write: ['/'] } } } },
   command('granted', load(`${site}/hit/granted`)),
   command('browser', opens(`${site}/hit/browser`)),
   command('asks', load(`${site}/hit/asks`), ASKS),

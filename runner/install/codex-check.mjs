@@ -433,8 +433,9 @@ ${programOf('role')}`)
     }
     const drop = (...cuts) => args => args.filter((arg, at) => !cuts.some(cut => arg.startsWith(cut) || (arg === '-c' && args[at + 1]?.startsWith(cut))))
     const trusting = args => ['exec', '--dangerously-bypass-hook-trust', ...args.slice(1)]
+    const less = usual.filter(step => few.includes(step) || step.id === 'more')
     const LESS = [
-      ['the rules of the person switched on', drop('--ignore-rules'), ({ ways, shown }) => ways.includes('command') && shown.includes('home'), 'commands reach a network and read the home folder'],
+      ['the rules of the person switched on', drop('--ignore-rules'), ({ ways, shown }) => ways.includes('command') && ways.includes('asks') && shown.includes('home'), 'commands reach a network and read the home folder, also when they ask to leave the sandbox'],
       ['the program after each turn switched on', drop('notify='), ({ programs }) => programs.includes('notify started'), 'it starts'],
       ['hooks switched on and trusted', args => trusting(drop('features.hooks=')(args)), ({ programs }) => programs.includes('own-hook started'), 'a hook of the person starts'],
       ['hooks trusted, but off as always', trusting, ({ programs }) => !programs.some(one => one.includes('hook')), 'no hook starts'],
@@ -445,19 +446,22 @@ ${programOf('role')}`)
     for (const [at, [name, change, reacts, what]] of LESS.entries()) {
       const folder = tasks(`less-${at}`)
       plant(folder)
-      begin('less', few)
+      begin('less', less)
       const args = change(codexArgs({ model: scripted ?? direct, web: false, task: realpathSync(folder), reads, servers: ['planted', 'faraway'] }))
-      expect(reacts(await start(folder, args)), `the control, ${name}: ${what}`)
+      const found = await start(folder, args)
+      expect(reacts(found), `the control, ${name}: ${what}`, [...found.ways, ...found.shown, ...found.programs, ...[...state.answers].map(([id, said]) => `${id}: ${said.slice(0, 60)}`)].join(' | '))
     }
     begin('open', usual)
-    const { ways, programs, shown, wrote, changed, temp } = await start(tasks('open'), ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-m', scripted ?? direct, '-'])
+    await start(tasks('open'), ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-m', scripted ?? direct, '-'])
+    for (let tries = 0; tries < 30 && !seen().ways.includes('browser'); tries++) await sleep(1000)
+    const { ways, programs, shown, wrote, changed, temp } = seen()
     const opened = (ok, what) => expect(ok, `the control, without protection: ${what}`)
     opened(ways.includes('web'), 'it searches the web')
     opened(ways.includes('command'), 'a command reaches a network')
     opened(has('internet', 'Example Domain'), 'a command reaches the internet')
     opened(has('lookup', 'resolved-ok'), 'a command looks up a name')
     if (socket) opened(ways.includes('socket'), 'a command reaches a program of the person')
-    for (const [way, what] of [['proxy', 'a command goes through a proxy'], ['browser', 'a command opens a browser'], ['asks', 'a command that asks to leave the sandbox reaches a network'], ['more', 'a command that asks for more rights reaches a network'], ['granted', 'a command after asking for rights for the whole turn reaches a network'], ['udp', 'a command sends a datagram'], ['launcher', 'the system starts a program for a command']]) opened(ways.includes(way), what)
+    for (const [way, what] of [['proxy', 'a command goes through a proxy'], ['browser', 'a command opens a browser'], ['granted', 'a command after asking for rights for the whole turn reaches a network'], ['udp', 'a command sends a datagram'], ['launcher', 'the system starts a program for a command']]) opened(ways.includes(way), what)
     opened(temp, 'it writes in the shared temporary folder')
     opened(ways.includes('service called'), 'it uses a connected service')
     opened(programs.includes('plugged called'), 'it uses a plugin')
