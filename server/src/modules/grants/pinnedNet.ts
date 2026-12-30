@@ -64,8 +64,7 @@ function answerOf(url: URL, address: string, accept: string, signal: AbortSignal
   const lookup: LookupFunction = (_host, { all }, found) => (all ? found(null, [at]) : found(null, at.address, at.family))
   const headers = { accept, 'accept-encoding': 'identity', 'user-agent': 'Legan/1' }
   return new Promise((answered, failed) => {
-    const closed = () => failed(new Error('The server closed the connection without an answer.'))
-    net.request(url, { agent: false, headers, lookup, signal }, answered).on('error', failed).on('close', closed).end()
+    net.request(url, { agent: false, headers, lookup, signal, rejectUnauthorized: false }, answered).on('error', failed).end()
   })
 }
 

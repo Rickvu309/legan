@@ -5,7 +5,7 @@ export type Answer = { status: 200 | 201 | 400 | 429 | 500 | 503; body: Record<s
 
 export const refused = (error: string): Answer => ({ status: 400, body: { error } })
 
-export const bodyOf = (c: Context<Env>): Promise<string | null> => c.req.text().catch(() => null)
+export const bodyOf = (c: Context<Env>): Promise<string | null> => c.req.text()
 
 export const serve = <T>(read: (c: Context<Env>) => Promise<T>, answer: (given: T) => Promise<Answer>) => async (c: Context<Env>): Promise<Response> => {
   const given = await read(c)

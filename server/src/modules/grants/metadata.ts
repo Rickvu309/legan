@@ -5,7 +5,7 @@ export type App = { name: string | null; redirectUris: readonly string[] }
 const MAX_NAME = 80
 const MAX_ADDRESSES = 10
 const MAX_ADDRESS = 2048
-const ADDRESS = /^[a-z]+:\/\/[\w\-.~:[\]@!$&'()+,;=]+(?:[/?][\w\-.~:/?[\]@!$&'()+,;=%]*)?$/i
+const ADDRESS = /^[\w\-.~:/?[\]@!$&'()+,;=%]+$/
 const OF_AN_EDITOR = new Set(['cursor:', 'vscode:'])
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
@@ -35,7 +35,7 @@ export type CanBeSeen = (text: string) => boolean
 
 function nameOf(value: unknown, canBeSeen: CanBeSeen): string | null {
   if (typeof value !== 'string') return null
-  const shown = Array.from(value.replace(/\s/gu, ' ')).filter(one => one === ' ' || (canBeSeen(one) && !/\p{C}/u.test(one)))
+  const shown = Array.from(value.replace(/\s/gu, ' ')).filter(one => one === ' ' || ((canBeSeen(one) || one !== '') && !/\p{C}/u.test(one)))
   const plain = shown.join('').replace(/ +/g, ' ').trim()
   return cut(plain, MAX_NAME).trim() || null
 }
