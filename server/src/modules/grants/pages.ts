@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { parseId } from '../../platform/index.ts'
+import { shownAs } from './appPlace.ts'
 import { isOpen } from './check.ts'
 import { choiceFields, placesOf, seenOf } from './choice.ts'
 import type { Lane } from './parts.ts'
@@ -28,8 +29,8 @@ export const pages: Lane = (app, { platform: { config }, identity, records, peop
     const reader = await openReader(c)
     const [all, places] = await Promise.all([people.list(reader), placesOf(records, reader)])
     const connections = all.flatMap(one => {
-      const { id, agent, level, projects, repositories, connectedAt, usedAt, endedAt } = one
-      return endedAt ? [] : [{ id, agent, level, projects, repositories, connectedAt, usedAt, seen: seenOf(one) }]
+      const { id, agent, redirectUri, level, projects, repositories, connectedAt, usedAt, endedAt } = one
+      return endedAt ? [] : [{ id, agent, ...shownAs({ agent, redirectUri }), level, projects, repositories, connectedAt, usedAt, seen: seenOf(one) }]
     })
     return c.json({ connections, ...places })
   })

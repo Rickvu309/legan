@@ -15,7 +15,7 @@ export const EVERYWHERE: Choice = { level: 'act', projects: 'all', repositories:
 
 const PLACES = { projects: [{ id: 'portal', name: 'Portal' }, { id: 'mobile', name: 'Mobile' }], repositories: ['portal', 'mobile'] }
 const MODULES: readonly Module[] = [identity, workspace, grants]
-const CALLBACK = 'http://127.0.0.1:8123/callback'
+export const CALLBACK = 'http://127.0.0.1:8123/callback'
 
 export async function connections(t: TestContext) {
   const platform = await testPlatform({ mcp: { mode: 'on', host: 'mcp.legan.test' } })
@@ -44,20 +44,20 @@ export async function connections(t: TestContext) {
     assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name }) })).status, 201)
     return { workspace: accountId, person: accountId }
   }
-  const asked = async (reader: Reader) => {
+  const asked = async (reader: Reader, agent = 'Stand-in') => {
     const verifier = randomBytes(32).toString('base64url')
-    const ask = await store.ask({ clientId: 'app-one', agent: 'Stand-in', redirectUri: CALLBACK, resource: ADDRESS, level: 'act', state: null }, createHash('sha256').update(verifier).digest('base64url'))
+    const ask = await store.ask({ clientId: 'app-one', agent, redirectUri: CALLBACK, resource: ADDRESS, level: 'act', state: null }, createHash('sha256').update(verifier).digest('base64url'))
     await store.openAsk(ask, reader)
     return { ask, verifier }
   }
-  const allow = async (reader: Reader, choice: Choice = EVERYWHERE) => {
-    const { ask, verifier } = await asked(reader)
+  const allow = async (reader: Reader, choice: Choice = EVERYWHERE, agent?: string) => {
+    const { ask, verifier } = await asked(reader, agent)
     const answer = await store.answerAsk(ask, reader, choice)
     assert.ok(answer && typeof answer === 'object' && answer.code)
     return { code: answer.code, verifier, clientId: 'app-one', redirectUri: CALLBACK }
   }
-  const connect = async (reader: Reader, choice: Choice = EVERYWHERE) => {
-    const issued = await store.exchange(await allow(reader, choice), ADDRESS)
+  const connect = async (reader: Reader, choice: Choice = EVERYWHERE, agent?: string) => {
+    const issued = await store.exchange(await allow(reader, choice, agent), ADDRESS)
     assert.ok(issued)
     const grant = await store.byAccess(issued.access, ADDRESS)
     assert.ok(grant)
