@@ -252,7 +252,7 @@ type RunRow = {
 
 export const RUNS_COLLECTION = 'agentRuns'
 export const SESSIONS_COLLECTION = 'agentSessions'
-export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents', 'outside', 'web'] as const
+export const SESSION_SERVER_FIELDS = ['runs', 'activities', 'plan', 'sessionId', 'folder', 'documents'] as const
 export const SETTLED_TOPICS = ['runs.settled.documents', 'runs.settled.channels'] as const
 type Attached = NonNullable<Activity['attach']>
 export type RunExplain = (tx: Tx, accountId: AccountId, runId: RunId, id: string, say: (earlier: Attached) => Promise<{ text: string; attach: Attached }>) => Promise<void>
@@ -4414,7 +4414,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     const reader = { workspace: account, person: row.started_by }
     const barred = rows.some(run => run.quote?.some(place => place.carried))
     const isAllowed = () => mayUseWeb({ reader, sessionId: row.session_id, now: row, earlier: rows.slice(0, -1), barred, ids: refs.map(({ id }) => id), arrived: [] }, tx)
-    const web = row.web && (!outside || await isAllowed())
+    const web = row.web && (!outside || !!isAllowed)
     const isOutdated = !web && advisesNewChat(row.prompt) && !(await isAllowedInNewChat(reader, row.document_id, tx))
     if (!isRead && !removed.size && without === row.without && !marked && web === row.web && !isOutdated) {
       preparations.delete(row.id)
