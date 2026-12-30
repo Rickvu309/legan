@@ -1,3 +1,15 @@
 .ws-vr .ws-vh-title.ws-vh-b { max-width: none; margin-top: 0; }
 .ws-vr .ws-vh-doc > .callout { margin-block: var(--space-2) var(--space-4); }
 .ws-vr .ws-vh-rev { gap: var(--space-1); }
+.ws-vr.ws-vr-spec .ws-vh-title { overflow-wrap: anywhere; }
+.ws-vr-history { flex: none; width: 240px; overflow: auto; overscroll-behavior: contain; border-left: 1px solid var(--separator); }
+.ws-vr-history .ws-vh-rail { width: auto; overflow: visible; border: 0; }
+.ws-vr-history > .btn, .ws-vr-load { margin: var(--space-2) var(--space-3); }
+@media (max-width: 760px) {
+  .ws-vr-history { width: auto; max-height: 34%; border-left: 0; border-top: 1px solid var(--separator); }
+  .ws-vr-history .ws-vh-rail { max-height: none; }
+}
+@media (max-width: 420px) {
+  .ws-vr.ws-vr-spec .ws-vh-bar > i { display: block; flex: 0 0 100%; height: 0; margin: 0; }
+  .ws-vr.ws-vr-spec .ws-vh-bar label { flex-basis: 44px; }
+}

@@ -45,3 +45,27 @@ test('what Legan would choose for a build keeps why it takes a hub', async () =>
   assert.deepEqual(await answer({ hubBecause: 'no_sign_in' }), { ...choice, hubBecause: 'no_sign_in' })
   assert.deepEqual(await answer({}), choice)
 })
+
+test('spec history reads a page and its text, and restores either place with the original request id', async () => {
+  const sent: unknown[] = []
+  const page = { versions: [], before: null }
+  const version = { n: 3 }
+  const restored = { status: 'restored', version }
+  const answer = { ...page, version, restored }
+  const signal = new AbortController().signal
+  const calls = createCalls(async <T>(method: string, path: string, options?: unknown) => {
+    sent.push([method, path, options])
+    return answer as T
+  })
+  const input = { requestId: 'r1', mark: 'now' }
+  assert.deepEqual(await calls.versions('b 1', { before: 4, signal }), answer)
+  assert.equal(await calls.version('b 1', 3, { signal }), version)
+  assert.equal(await calls.restoreSpec('b 1', { ...input, version: 3, versionMark: 'shown' }), restored)
+  assert.equal(await calls.restoreSpec('b 1', { ...input, revision: 2 }), restored)
+  assert.deepEqual(sent, [
+    ['GET', '/factory/versions/b%201?before=4', { signal }],
+    ['GET', '/factory/versions/b%201/3', { signal }],
+    ['POST', '/factory/specs/b%201/restore', { json: { ...input, version: 3, versionMark: 'shown' } }],
+    ['POST', '/factory/specs/b%201/restore', { json: { ...input, revision: 2 } }],
+  ])
+})

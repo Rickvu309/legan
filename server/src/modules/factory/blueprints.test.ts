@@ -181,8 +181,12 @@ test('no route changes or removes an approved revision', async () => {
   assert.equal((await t.call(an, 'GET', '/factory/revisions/%00/1')).status, 404)
 })
 
-const restore = (t: Pick<Bench, 'call'>, who: TestSignIn, id: string, requestId: string, mark: string, from: SpecTextPlace) =>
-  t.call<{ restored: SpecRestored }>(who, 'POST', `/factory/specs/${id}/restore`, { requestId, mark, ...from })
+const restore = async (t: Pick<Bench, 'call'>, who: TestSignIn, id: string, requestId: string, mark: string, from: SpecTextPlace) => {
+  const shown = 'version' in from ? (await t.call<{ version: { mark: string } }>(who, 'GET', `/factory/versions/${id}/${from.version}`)).body.version : undefined
+  return t.call<{ restored: SpecRestored }>(who, 'POST', `/factory/specs/${id}/restore`, {
+    requestId, mark, ...from, ...('version' in from && { versionMark: shown?.mark ?? 'missing' }),
+  })
+}
 
 const history = async (t: Pick<Bench, 'call'>, who: TestSignIn, id: string, before?: number) => {
   const answer = await t.call<SpecVersionPage>(who, 'GET', `/factory/versions/${id}${before === undefined ? '' : `?before=${before}`}`)
