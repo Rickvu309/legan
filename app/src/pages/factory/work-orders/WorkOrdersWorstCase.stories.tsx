@@ -41,6 +41,17 @@ const isWhole = (node: Element) => {
   return width > 1 && range.getBoundingClientRect().width <= width + 1
 }
 
+export const FiltersAfterRowNavigation: Story = {
+  ...showing({ show: 'table' }),
+  play: async ({ canvasElement }) => {
+    const table = await within(canvasElement).findByRole('table', { name: 'Work orders' })
+    await userEvent.keyboard('j')
+    await waitFor(() => expect(table.querySelector('[data-row]:focus')).toBeTruthy())
+    await userEvent.keyboard('g{ArrowDown}f')
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Display and filters' })).toBeVisible())
+  },
+}
+
 export const FullCard: Story = {
   ...showing({ show: 'board' }, fullCard),
   name: 'A card with every fact still says its stage',
