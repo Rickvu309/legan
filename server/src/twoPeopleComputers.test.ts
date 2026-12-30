@@ -99,7 +99,13 @@ const KEPT = ['computers', 'agentAccounts', 'aiSources', 'hubs', 'hubUses']
 
 async function reached(who: Person, n: number): Promise<string[]> {
   const ids = await sample(owner, who.name, n)
-  const mine = who === owner ? ids.desk : (await standInComputer(place, who, `Own of ${who.name}`)).machineId
+  let mine = ids.desk
+  if (who !== owner) {
+    const saved = who.headers['x-legan-workspace']
+    if (who === guest) who.headers['x-legan-workspace'] = who.accountId
+    mine = (await standInComputer(place, who, `Own of ${who.name}`)).machineId
+    if (saved !== undefined) who.headers['x-legan-workspace'] = saved
+  }
   const kept = async () => {
     const answers: string[] = []
     for (const collection of KEPT) answers.push(JSON.stringify((await owner.all(collection)).filter(({ data }) => JSON.stringify(data).includes(`of ${who.name}`))))

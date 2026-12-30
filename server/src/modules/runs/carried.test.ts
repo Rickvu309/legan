@@ -178,7 +178,7 @@ test('a document with a yes gives no web to a start that carries words from outs
   await s.issue('MAIL', { outside: true })
   await s.write('documents', 'DOC', { title: 'D', kind: 'report', body: 'x', issue: null, project: null })
   s.records.policy('documents', { owner: 'documents', reads: 'document' })
-  await s.records.mutate(s.person.accountId, 'server:documents', [{ mutationId: 'documents:outside', collection: 'documents', id: 'DOC', op: 'patch', data: { outside: true, web: { by: 'x', at: '2026-01-01' } } }])
+  await s.records.mutate(s.person.accountId, 'server:documents', [{ mutationId: 'documents:outside', collection: 'documents', id: 'DOC', op: 'patch', data: { outside: true, web: { by: s.person.accountId, at: '2026-01-01' } } }])
   const about = { pick: { agent: 'claude' as const }, documentId: 'DOC' }
   const alone = await s.start(about)
   assert.deepEqual(await reach(s, alone.id), ['outside', true])

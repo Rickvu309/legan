@@ -318,8 +318,12 @@ test('a colleague connects their own computer to run shared work while Factory a
   assert.equal(claimed.status, 200)
   const { commands } = await claimed.json()
   assert.equal(commands.some(cmd => cmd.type === 'run' && cmd.run.id === run.id), true)
-  assert.equal((await asOwner('/api/runs/' + run.id)).status, 404)
-  assert.equal((await asOwner('/api/runs/' + run.id + '/events')).status, 404)
+  const runRes = await asOwner('/api/runs/' + run.id)
+  assert.equal(runRes.status, 200)
+  assert.deepEqual(Object.keys((await runRes.json()).run).sort(), ['id', 'state'])
+  const eventsRes = await asOwner('/api/runs/' + run.id + '/events')
+  assert.equal(eventsRes.status, 200)
+  assert.deepEqual((await eventsRes.json()).events, [])
   async function requirement(ask, requestId) {
     const response = await ask('/api/factory/requirements', post({ requestId, project: 'studio', title: 'Plan' }))
     return [response.status, (await response.json()).error.code]

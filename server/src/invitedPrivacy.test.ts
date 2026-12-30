@@ -84,6 +84,7 @@ test('G4 only the owner sees a waiting question from a run they started in their
 
 test('F11 only the person who paired a computer sees its plan usage from the shared workspace', async () => {
   const mark = 'a'.repeat(64)
+  Object.assign(member.headers, named(member))
   await standInComputer(place, member, 'member laptop', {
     accounts: [{ agent: 'claude', method: 'claude.ai', plan: 'max', label: 'm•••@e•••.com', fingerprint: mark, mark, expiresAt: null }],
     left: [{ agent: 'claude', window: 'five_hour', used: 37, resetsAt: null, agoMs: 0 }],

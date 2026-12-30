@@ -127,9 +127,13 @@ test('an answer holds no running number of the workspace', async t => {
 test('records without a rule for several writers are the workspace owner’s to change', async t => {
   const s = await writers(t)
   await s.put('issues', 'i', { title: 'Whitby' })
-  for (const who of [s.admin, s.member, s.guest, s.stranger]) for (const collection of ['issues', 'storeValues', 'deckTemplates', 'activity', 'documentVersions', 'unheard']) {
+  for (const who of [s.admin, s.member, s.guest, s.stranger]) for (const collection of ['issues', 'storeValues', 'activity', 'documentVersions', 'unheard']) {
     for (const op of ['put', 'patch', 'delete'] as const) assert.deepEqual(bare(await s.one(who, op, collection, 'i', { title: 'Mine' })), NOT_FOUND)
   }
+  for (const who of [s.member, s.guest, s.stranger]) for (const op of ['put', 'patch', 'delete'] as const) {
+    assert.deepEqual(bare(await s.one(who, op, 'deckTemplates', 'i', { title: 'Mine' })), NOT_FOUND)
+  }
+  assert.equal((await s.one(s.admin, 'put', 'deckTemplates', 'i', { title: 'Deck' })).status, 'applied')
   assert.equal((await s.stored('i', 'issues'))?.data?.['title'], 'Whitby')
   assert.equal((await s.one(s.owner, 'patch', 'issues', 'i', { title: 'Mine' })).status, 'applied')
   const deleted = await s.one(s.owner, 'delete', 'issues', 'i')

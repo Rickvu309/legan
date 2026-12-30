@@ -791,6 +791,7 @@ export const runs: Module<RunsHandle> = {
           if (!access) throw notFound()
           if (access === 'starter') return c.json({ run: pageAgents(c).run(run) })
           const { id, state, message, question } = run
+          if (access === 'state') return c.json({ run: { id, state } })
           return c.json({ run: { id, state, message, question, text: run.text, files: run.files.map(file => ({ path: file.path })) } })
         })
         app.get('/runs/:id/events', async c => {
@@ -805,7 +806,7 @@ export const runs: Module<RunsHandle> = {
           const access = await store.accessFor(reader, runId)
           if (!access) throw notFound()
           if (access === 'starter') return c.json(page)
-          const events = page.events.flatMap(({ seq, type, at, text: words }) =>
+          const events = access === 'state' ? [] : page.events.flatMap(({ seq, type, at, text: words }) =>
             type === 'text' && typeof words === 'string' ? [{ seq, type, at, text: words }] : [])
           return c.json({ ...page, events })
         })
