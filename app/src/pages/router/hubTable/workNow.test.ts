@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { HeldAccount, Hub, HubCaller, QueuedCause, RunChoice, WorkKind } from '../../../../../shared/index.ts'
 import { tableOf } from './tableFacts.ts'
-import { flowsOf, isSettingUp, isUsed, limitNews, withWork, workOn, type WorkAsk } from './workNow.ts'
+import { flowsOf, isSettingUp, isUsed, limitNews, setupNow, withWork, workOn, type WorkAsk } from './workNow.ts'
 
 const NOW = new Date(2026, 11, 24, 13, 20)
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -99,6 +99,13 @@ test('a hub is being set up until it has an account and somebody to use it', () 
   assert.equal(isUsed(hub(), work([])), false)
   assert.equal(isUsed(hub({ callers: [joined('laptop', ago(9))] }), work([])), true)
   assert.equal(isUsed(alone, work([run('key', HUB)])), true)
+})
+
+test('while the accounts still load, and when they couldn’t be loaded, nobody is asked to finish setting up', () => {
+  const [loading, failed, known] = [{ known: false, failed: null }, { known: false, failed: 'away' }, { known: true, failed: null }]
+  assert.deepEqual([loading, failed, known].map(read => setupNow(table([]), true, read)), [null, false, true])
+  assert.deepEqual([loading, failed, known].map(read => setupNow(table([CLAUDE]), true, read)), [false, false, false])
+  assert.deepEqual([loading, failed, known].map(read => setupNow(table([CLAUDE], hub({ callers: [] })), false, read)), [true, true, true])
 })
 
 test('a reached limit is named with its window and the time it ends, and nothing is promised about other work', () => {

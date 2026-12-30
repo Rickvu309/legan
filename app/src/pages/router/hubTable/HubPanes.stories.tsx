@@ -2,6 +2,7 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { HubUsageWeek } from '../../../../../shared/index.ts'
 import { atClock } from '../../../design-system/testing/clock.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
@@ -212,6 +213,30 @@ export const TheHub: Story = {
     await expect(hub.found).toBeVisible()
   },
 }
+const MESSAGES = { messages: async () => ({ on: true, byMail: true }) }
+const saved: boolean[] = []
+export const Messages: Story = {
+  ...opened('hub', { calls: { usage, ...MESSAGES, setMessages: async on => {
+    saved.push(on)
+    if (saved.length === 1) throw new ApiError({ code: 'network', message: '', status: 0 })
+    return { on, byMail: true }
+  } } }),
+  name: 'The switch for messages about the hub is in its details',
+  play: async ({ canvasElement }) => {
+    saved.length = 0
+    const section = within(await (await pane(canvasElement, 'Desktop')).findByRole('region', { name: 'Messages' }))
+    const control = section.getByRole('switch', { name: 'Message me when my hub goes off' })
+    await expect(control).toBeChecked()
+    await userEvent.click(control)
+    await expect(await section.findByRole('alert')).toHaveTextContent('Legan can’t be reached right now. Check your connection, then try again.')
+    await expect(control).toBeChecked()
+    await userEvent.click(control)
+    await waitFor(() => expect(control).not.toBeChecked())
+    await expect(section.queryByRole('alert')).toBeNull()
+    await expect(saved).toEqual([false, false])
+  },
+}
+export const MessagesView: Story = { ...opened('hub', { calls: { usage, ...MESSAGES } }), name: 'The hub’s details with the switch for messages' }
 export const TheHubView: Story = { ...opened('hub', { calls: { usage } }), name: 'The hub’s details' }
 export const TheHubDark: Story = { ...opened('hub', { calls: { usage } }), globals: { theme: 'dark' } }
 
@@ -223,6 +248,25 @@ export const WhileAway: Story = {
     const laptop = await pane(canvasElement, 'Laptop')
     await expect(laptop.getByText('Laptop can’t use your AI accounts until the hub on Desktop is back.')).toBeVisible()
     await expect(await laptop.findByText('These are the counts up to 2:10 AM, when Legan last heard from the hub.')).toBeVisible()
+  },
+}
+export const PlanWhileAway: Story = {
+  ...opened('hub', { ...SILENT, accounts: [{ ...CLAUDE, state: 'unknown' }], hubs: [hubOf('desktop', ['laptop'], { accounts: [] })] }),
+  name: 'An offline hub with only a subscription doesn’t ask for another account',
+  play: async ({ canvasElement }) => {
+    const hub = await pane(canvasElement, 'Desktop')
+    await expect(await within(canvasElement).findByRole('button', { name: 'Open Claude' })).toBeVisible()
+    await expect(hub.queryByText('No account for Claude Code')).toBeNull()
+  },
+}
+const uncounted = async () => ({ ...WEEK, rows: [{ ...WEEK.rows[0]!, fresh: 0, cached: 0, written: 0, output: 0, requests: 3, notCounted: 3 }] })
+export const NotCounted: Story = {
+  ...opened('account:deepseek', { calls: { usage: uncounted } }),
+  name: 'Requests without counted tokens are short on the table and whole in the details',
+  play: async ({ canvasElement }) => {
+    const key = await pane(canvasElement, 'DeepSeek')
+    await expect(await key.findByText('3 requests this week, tokens not counted')).toBeVisible()
+    await expect(within(canvasElement).getByText('3 requests this week')).toBeVisible()
   },
 }
 export const TurnedOffAsks: Story = {
@@ -284,8 +328,10 @@ export const HeldFails: Story = {
   play: async ({ canvasElement }) => {
     const hub = await pane(canvasElement, 'Desktop')
     await expect(await hub.findByText('Couldn’t load the signed-in accounts')).toBeVisible()
-    await userEvent.click(hub.getByRole('button', { name: 'Try again' }))
+    hub.getByRole('button', { name: 'Try again' }).focus()
+    await userEvent.keyboard('{Enter}')
     await expect(await within(canvasElement).findByRole('button', { name: 'Open Claude' })).toBeVisible()
+    await waitFor(() => expect(document.activeElement).toHaveTextContent(/account/))
     tries = 0
     await expect(typeof hubCalls.accounts).toBe('function')
   },
@@ -316,4 +362,5 @@ const phone = (id: string, title: string, ready: RegExp): Story => ({
 export const ComputerOnAPhone: Story = phone('computer-view', 'A computer’s details on a phone', /This week/)
 export const SignInOnAPhone: Story = phone('sign-in-view', 'A subscription’s details on a phone', /Limits/)
 export const TheHubOnAPhone: Story = phone('the-hub-view', 'The hub’s details on a phone', /Teammates/)
+export const MessagesOnAPhone: Story = phone('messages-view', 'The switch for messages on a phone', /Message me when my hub goes off/)
 export const LongNamesOnAPhone: Story = phone('long-names', 'Details with the longest names on a phone', /This week/)

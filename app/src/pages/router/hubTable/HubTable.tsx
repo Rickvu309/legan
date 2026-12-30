@@ -142,7 +142,7 @@ export function HubTable({ table, room, news, on, does, flows, lit: hovered, onL
         </div>
       </div>
       {!small && <Caption x={tiles[0]!.x - 33 * tiles[0]!.k} y={caption} icon="server">{accounts.length ? `Kept on ${name}, never in Legan` : `Keys stay on ${name}, never in Legan`}</Caption>}
-      <ul className="hubt-list" aria-label="AI accounts on the hub">
+      <ul className="hubt-list" aria-label="AI accounts on the hub" data-accounts tabIndex={-1}>
         {accounts.map((account, i) => <Account key={account.id} account={account} lights={lights} spot={tiles[i]!} layout={layout} on={on} />)}
         <LastTile more={moreAccounts} spot={tiles.at(-1)!} layout={layout} name={table.name} does={does} />
       </ul>

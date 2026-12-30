@@ -190,8 +190,19 @@ export const CantCheckAccounts: Story = {
     const c = within(canvasElement)
     await expect(await c.findByText('Couldn’t check it')).toBeVisible()
     Object.assign(hubCalls, { accounts: async () => ({ accounts: THREE, shares: false }) })
-    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    c.getByRole('button', { name: 'Try again' }).focus()
+    await userEvent.keyboard('{Enter}')
     await waitFor(() => expect(c.queryByText('Couldn’t check it')).toBeNull())
+    await waitFor(() => expect(c.getByRole('list', { name: 'AI accounts on the hub' })).toHaveFocus())
+  },
+}
+export const AccountsStillLoad: Story = {
+  ...shows({ hubs: [hubOf('desktop', undefined, { accounts: [] })], runs: [], calls: { accounts: () => new Promise(() => {}) } }),
+  name: 'While the accounts still load, nobody is asked to finish setting up',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await expect(canvasElement.querySelector('.hubt-parts')).toHaveAttribute('aria-busy', 'true')
+    await expect(within(canvasElement).queryByRole('heading', { name: 'Finish setting up' })).toBeNull()
   },
 }
 export const SaysOnce: Story = {
@@ -205,12 +216,13 @@ export const SaysOnce: Story = {
   },
 }
 export const TurnedOff: Story = {
-  ...shows({ hubs: [hubOf('desktop', undefined, { on: false })], runs: [], calls: { ask: async (machineId, action) => ({ id: 'request', machineId, action, state: 'asked', reason: null, askedAt: at(18, 13, 31) }), onTimes: async () => ({ ...TIMES, hub: [{ from: at(4), to: at(18, 12, 40), ended: 'not_running' }] }) } }),
+  ...shows({ hubs: [hubOf('desktop', undefined, { on: false })], runs: [], calls: { ask: async (machineId, action) => ({ id: 'request', machineId, action, state: 'asked', reason: null, askedAt: at(18, 13, 31) }), onTimes: async () => ({ ...TIMES, hub: [{ from: at(4), to: at(18, 12, 40), ended: 'turned_off' }] }) } }),
   name: 'A hub that was turned off can be turned on again',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'The hub on Desktop is off')
     const c = within(canvasElement)
     await expect(await c.findByText('Since 12:40 PM')).toBeVisible()
+    await expect(c.getByText('It was turned off. Until it’s on again, your other computers can’t use its AI accounts.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Turn the hub on' }))
     await expect(await c.findByText('Turning on…')).toBeVisible()
   },

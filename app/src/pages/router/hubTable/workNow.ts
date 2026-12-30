@@ -94,6 +94,11 @@ export const isUsed = (hub: Hub, work: HubWork): boolean => work.now.length + wo
 export const isSettingUp = ({ computers, accounts }: HubTable, used: boolean): boolean =>
   !accounts.length || (!used && (!accounts.some(({ usable, unsure }) => usable || unsure) || (!computers.some(({ state }) => state === 'joined') && computers.some(({ state }) => state !== 'unable'))))
 
+export function setupNow(table: HubTable, used: boolean, { known, failed }: { known: boolean; failed: string | null }): boolean | null {
+  if (!table.accounts.length && !known) return failed ? false : null
+  return isSettingUp(table, used)
+}
+
 function limitName(window: string | undefined): string {
   if (window === 'five_hour') return 'five-hour limit'
   if (window?.startsWith('seven_day')) return 'weekly limit'
