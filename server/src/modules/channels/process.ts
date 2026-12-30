@@ -82,7 +82,7 @@ export function createProcessor({ platform, conversation, records, stored, work,
     const paths = inputPaths(m.attachments.map(f => f.name))
     const out: Attached[] = []
     for (const [index, file] of m.attachments.entries()) {
-      const { id: fileId, name } = 'fileId' in file ? { id: file.fileId, name: file.name } : await stored.put(claim.accountId, { name: file.name, body: file.body, source: 'channel', idempotencyKey: file.key })
+      const { id: fileId, name } = 'fileId' in file ? { id: file.fileId, name: file.name } : await stored.put(claim.accountId, { name: file.name, body: file.body, source: 'channel', uploader: claim.accountId, idempotencyKey: file.key })
       out.push({ fileId, name, path: paths[index] ?? `inputs/${name}` })
     }
     return out

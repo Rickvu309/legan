@@ -29,7 +29,7 @@ export type FileMeta = FileRef & { contentType: string; source: FileSource; outs
 
 export type FileText = { status: TextStatus; lines: TextLine[]; truncated: boolean; damaged?: true; reading?: true }
 
-export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
+export type PutInput = { name: string; body: Uint8Array | Readable; source: FileSource; uploader?: AccountId; outside?: boolean | null; idempotencyKey?: string | ((sha256: string) => string) }
 
 type FileRow = {
   id: FileId
@@ -89,7 +89,8 @@ export type FileFunctions = {
   kept(accountId: AccountId, idempotencyKey: string, outside: boolean): Promise<FileMeta | null>
   meta(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileMeta | null>
   readyUploads(accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlyMap<FileId, FileMeta>>
-  origins(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
+  origins(accountId: AccountId, fileIds: readonly FileId[], options?: { tx?: Tx }): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]>
+  marked(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<boolean>
   present(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<ReadonlySet<FileId>>
   open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null>
   text(accountId: AccountId, fileId: FileId, options?: { until?: AbortSignal }): Promise<FileText | null>
@@ -310,10 +311,10 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     const { kind, contentType } = detect(head, name)
     if (input.source === 'upload' && kind === 'other') await refuse(415, 'file_type_unsupported', 'Legan takes Word, PowerPoint, Excel, PDF, text, Markdown, CSV, image and video files.')
     const row = await one(
-      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      `insert into files_files (id, account_id, name, kind, content_type, size, sha256, source, outside, idempotency_key, created_at, uploader, ever_held)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, false)
        on conflict (account_id, idempotency_key) do nothing returning ${COLUMNS}`,
-      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now()],
+      [id, accountId, name, kind, contentType, stored.size, stored.sha256, input.source, markOf(input), key ?? null, clock.now(), input.uploader ?? null],
     )
     if (!row) {
       await files.remove(target)
@@ -339,9 +340,14 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     return new Map(rows.map(row => [row.id, toMeta(row)]))
   }
 
-  async function origins(accountId: AccountId, fileIds: readonly FileId[], tx?: Tx): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
+  async function origins(accountId: AccountId, fileIds: readonly FileId[], { tx }: { tx?: Tx } = {}): Promise<Pick<FileMeta, 'id' | 'name' | 'source' | 'outside'>[]> {
     if (!fileIds.length) return []
-    return (await (tx ?? db).query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>(`select id, name, source, outside from files_files where account_id = $1 and id = any($2)${tx ? ' for share' : ''}`, [accountId, fileIds])).rows
+    return (await (tx ?? db).query<Pick<FileRow, 'id' | 'name' | 'source' | 'outside'>>('select id, name, source, outside from files_files where account_id = $1 and id = any($2)', [accountId, fileIds])).rows
+  }
+
+  async function marked(tx: Tx, accountId: AccountId, fileIds: readonly FileId[]): Promise<boolean> {
+    if (!fileIds.length) return false
+    return (await tx.query<Pick<FileRow, 'outside'>>('select outside from files_files where account_id = $1 and id = any($2) for share', [accountId, fileIds])).rows.some(file => file.outside)
   }
 
   async function open(accountId: AccountId, fileId: FileId): Promise<{ meta: FileMeta; stream: Readable } | null> {
@@ -365,5 +371,5 @@ export function fileStore(platform: Platform): FileFunctions & { readWaiting(): 
     if (gone.rowCount) await files.remove(`${accountId}/${fileId}`)
   }
 
-  return { put, kept, meta, readyUploads, origins, present, open, text, remove, readWaiting }
+  return { put, kept, meta, readyUploads, origins, marked, present, open, text, remove, readWaiting }
 }

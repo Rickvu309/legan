@@ -12,6 +12,7 @@ import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
 import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
+import { runsHolding } from './fileHolders.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import type { HeldText } from './reach.ts'
 import { readPick } from './choose.ts'
@@ -310,6 +311,7 @@ export const runs: Module<RunsHandle> = {
     const computers = use(machines)
     const records = use(workspace)
     const stored = use(files)
+    stored.heldBy(runsHolding)
     records.policy('settings', { owner: 'runs', reads: 'owner', refuses: closedChoice(accounts, next => next) })
     records.policy('storeValues', { owner: 'runs', reads: 'place', refuses: closedChoice(accounts, next => next['value']) })
     records.policy(RUNS_COLLECTION, { owner: 'runs', reads: 'sources', serverOwned: true })
