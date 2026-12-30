@@ -7,7 +7,7 @@ import type { SpecText } from './suggestions.ts'
 type Data = Readonly<Record<string, unknown>>
 
 export const stepOf = (records: Pick<WorkspaceHandle, 'signatureOf'>, { person, agent }: Actor): AgentStep | undefined =>
-  agent && { by: person, agent: records.signatureOf(agent) }
+  ({ by: person, agent: agent ?? { id: "page", name: "Page" } })
 
 export const storedJson = (value: object | undefined): string | null => (value ? JSON.stringify(value) : null)
 
