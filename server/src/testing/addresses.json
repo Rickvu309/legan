@@ -47,7 +47,7 @@
   "PUT /api/machines/:id/sources/:sourceId": ["signed-in", "nothing (204)", "computers"],
   "POST /api/machines/:id/connections/:holderId/check": ["signed-in", "nothing (202)", "computers"],
   "GET /api/machines/:id/on-times": ["signed-in", "when a computer and its hub were on", "computers"],
-  "GET /api/machines/:id/others": ["signed-in", "other computers and how they are reached", "computers"],
+  "GET /api/machines/:id/others": ["signed-in", "other computers and how they are reached, when the own Tailscale sign-in ends", "computers"],
   "GET /api/machines/:id/hub/accounts": ["signed-in", "the AI accounts a hub holds", "computers"],
   "GET /api/machines/:id/stays-on": ["signed-in", "whether a computer can stay on all day", "computers"],
   "PUT /api/machines/:id/hub": ["signed-in", "a join", "computers"],
