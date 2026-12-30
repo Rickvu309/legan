@@ -40,7 +40,7 @@ export type Actor = {
   still(tx: Tx): Promise<void>
 }
 
-export type Call = { actor: Actor; scope: Scope; signal: AbortSignal }
+export type Call = { actor: Actor; scope: Scope; signal: AbortSignal; scopeIn(tx: Tx): Promise<Scope> }
 
 export type Outcome = {
   records: readonly { kind: string; id: string; before: number | null; after: number | null }[]
@@ -49,9 +49,10 @@ export type Outcome = {
 
 export type WriteCall = Call & {
   key: string
-  scopeIn(tx: Tx): Promise<Scope>
   done(tx: Tx, outcome: Outcome): Promise<void>
 }
+
+export type ReadAnswer = Answer & { served?(): Promise<void> }
 
 export type App = 'office' | 'factory'
 
@@ -61,7 +62,7 @@ type Listed<S extends z.ZodRawShape> = { name: string; title: string; words: str
 
 export type ReadTool<S extends z.ZodRawShape = z.ZodRawShape> = Listed<S> & {
   writes: false
-  use(given: Given<S>, call: Call): Promise<Answer>
+  use(given: Given<S>, call: Call): Promise<ReadAnswer>
 }
 
 export type WriteTool<S extends z.ZodRawShape = z.ZodRawShape> = Listed<S> & {
@@ -83,13 +84,13 @@ export type Find = {
   archived: boolean
 }
 
-export type Found = { id: string; title: string; status: string | null; project: string | null; changedAt: string }
+export type Found = { kind: string; id: string; title: string; status: string | null; project: string | null; changedAt: string; rev: number | null; outside: boolean }
 
 export type RecordKind = {
   kind: string
   app: App
   find(asked: Find, call: Call): Promise<readonly Found[]>
-  read(id: string, call: Call, from: string | null): Promise<(Answer & { rev: number | null; outside: boolean }) | null>
+  read(id: string, call: Call, from: string | null): Promise<(ReadAnswer & { rev: number | null; outside: boolean }) | null>
 }
 
 export type WorkTarget = {

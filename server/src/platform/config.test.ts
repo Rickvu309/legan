@@ -212,4 +212,5 @@ test('MCP_HOST is no address people open, old and coming ones included', () => {
   const load = (name: string) => loadConfig({ ...base, SITE_ORIGIN: 'https://legan.app', BACKEND_ORIGIN: 'https://api-one.up.railway.app', MCP_HOST: name }, { site: 'https://legan.app', products: [product] })
   for (const name of ['mcp.legan.app', 'mcp-next.legan.app', 'mcp-old.legan.app']) assert.throws(() => load(name), /MCP_HOST: must not be an address people open/, name)
   assert.equal(load('mcp-agents.legan.app').mcp.host, 'mcp-agents.legan.app')
+  assert.throws(() => mcp({ TASK_ORIGIN: 'https://mcp.legan.app', MCP_HOST: 'mcp.legan.app' }), /MCP_HOST: must not be an address people open/)
 })
