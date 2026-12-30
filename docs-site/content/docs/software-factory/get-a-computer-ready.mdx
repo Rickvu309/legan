@@ -43,7 +43,7 @@ To change the checks, add the repository again with the full list. If you give n
 
 Most checks need the packages of your repository. Legan runs the `--install` command with the internet, on the newest commit of your default branch, before the agent starts. The agent can then run your tests itself, and your checks find the same packages without the internet. If the command fails, the build ends with its output and no agent starts.
 
-A build that starts from the default branch may run the command. An attempt that builds on an earlier attempt's commit uses the packages that are already there and never runs it. If they are gone, the attempt goes on without them and says so.
+A build that starts from the default branch may run the command. An attempt that builds on an earlier attempt's commit uses the packages that are already there and doesn't run it. If they are gone, the attempt goes on without them and says so. When the earlier commit came from another computer, the packages are installed first, from the commit of the default branch that the earlier attempt started from. A package that the earlier attempt added is then not installed.
 
 Only what Git ignores, such as `node_modules`, and what the command puts in the home folder are kept. A cache in the temp folder isn't.
 
