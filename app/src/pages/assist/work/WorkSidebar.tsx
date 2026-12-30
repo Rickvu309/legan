@@ -12,7 +12,7 @@ import { available } from '../../../lib/available.ts'
 import { isOwnChat } from '../../../lib/rights/rights.ts'
 import { COMPUTER_LINK, markSeen, pendingStarts } from '../sessions.ts'
 import { openNewChat } from './newChat.ts'
-import { chatCount, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
+import { chatCount, foldOf, holdOrder, ownSessions, projectLabel, visibleIds, workList } from '../workList.ts'
 import { runFacts } from '../../../lib/waiting/waiting.ts'
 import { computerList } from '../waiting.ts'
 import { useListNavigation } from '../useListNavigation.ts'
@@ -180,6 +180,7 @@ export function WorkSidebar({ runs: chats, selectedId }: { runs: AppState['runs'
     menu: i.pending ? undefined : () => workItemMenu(i, { archived }),
     preview: i.pending ? undefined : <WorkPreview id={i.id} />,
     children: i.children.map(row),
+    ...foldOf(i.children),
   })
   const tree = (items: WorkItem[]) => <WorkSessionTree items={items.map(row)} activeId={selectedId} />
   const setGroup = (id: string, open: boolean) => setView({ closedGroups: open ? closed.filter(x => x !== id) : [...closed, id] })
