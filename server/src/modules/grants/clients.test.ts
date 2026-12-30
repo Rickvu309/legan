@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Hono } from 'hono'
-import { migrate, newId, startModules, type Env } from '../../platform/index.ts'
+import { migrate, newId, startModules, type Db, type Env } from '../../platform/index.ts'
 import { inThisOrder, testApp, testPlatform } from '../../platform/testing/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
@@ -19,7 +20,7 @@ const FULL = [429, { error: 'temporarily_unavailable' }]
 
 type Said = { status: number; body: Record<string, unknown>; headers: Headers }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, within: (db: Db) => Db = db => db) {
   const jobs: { ms: number; job: () => unknown }[] = []
   const platform = await testPlatform({ mcp: { mode: 'on', host: HOST }, every: (ms, job) => void jobs.push({ ms, job }) })
   t.after(() => platform.close())
@@ -30,7 +31,7 @@ async function setup(t: TestContext) {
     c.set('log', platform.log)
     return next()
   })
-  startModules(modules, platform).at(-1)?.direct?.(app)
+  startModules(modules, { ...platform, db: within(platform.db) }).at(-1)?.direct?.(app)
   const send = async (body: string, from: string | null = FIRST): Promise<Said> => {
     const res = await app.request('/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json', ...(from && { 'x-real-ip': from }) }, body })
     return { status: res.status, body: (await res.json()) as Record<string, unknown>, headers: res.headers }
@@ -204,6 +205,30 @@ test('a registration nobody approved goes after 30 days, one that was approved o
   c.clock.advance(HOUR)
   await c.sweep()
   assert.deepEqual((await c.rows()).map(({ id }) => id), [approved])
+})
+
+const atAsks = (first: () => Promise<unknown>) => (db: Db): Db => ({
+  ...db,
+  async query(sql, params) {
+    if (sql.startsWith('delete from grants_asks')) await first()
+    return db.query(sql, params)
+  },
+})
+
+test('an app goes in the same sweep as its last ask, however long the asks take', async t => {
+  const c = await setup(t, atAsks(() => sleep(100)))
+  const store = createStore(c.platform, { workspaceToStore: async (_tx, account) => account })
+  const { client_id: clientId } = await c.registered()
+  c.clock.advance(30 * DAY - HOUR / 2)
+  await store.ask({ clientId, agent: 'Agent', redirectUri: CALLBACK, resource: `https://${HOST}/mcp`, level: 'read', state: null }, 'c'.repeat(43))
+  c.clock.advance(HOUR / 2)
+  await c.sweep()
+  assert.deepEqual(await c.rows(), [])
+})
+
+test('a fault while the asks are swept reaches whoever runs the sweep', async t => {
+  const c = await setup(t, atAsks(async () => { throw new Error('The database is away.') }))
+  await assert.rejects(c.sweep(), /The database is away/)
 })
 
 const USED: [what: string, registered: string, used: string, isKnown: boolean][] = [
