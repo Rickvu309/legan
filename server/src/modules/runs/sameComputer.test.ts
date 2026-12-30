@@ -18,7 +18,8 @@ async function reinstalled({ off = false } = {}) {
   const used = (await s.keyOf(now, 'claude')).id
   const answer = async (same = true) => {
     const res = await s.request('POST', `/api/machines/${now.machineId}/same`, { headers: s.person.headers, body: { earlier: old.machineId, same } })
-    return { status: res.status, message: res.status === 204 ? null : ((await res.json()) as { error: { message: string } }).error.message }
+    const error = res.status === 204 ? null : ((await res.json()) as { error: { code: string; message: string } }).error
+    return { status: res.status, busy: error?.code === 'computer_busy' && error.message === 'A job is using this computer’s accounts or waiting for them. Answer again when it has ended.' }
   }
   const build = async (on: Paired) => {
     const { id, source } = await s.keyOf(now, 'claude')
@@ -35,7 +36,7 @@ async function reinstalled({ off = false } = {}) {
   return { ...s, third, old, now, used, beat, answer, build, all, chat, signInOf }
 }
 
-const BUSY = { status: 409, message: 'A job is using this computer’s accounts or waiting for them. Answer again when it has ended.' }
+const BUSY = { status: 409, busy: true }
 
 for (const where of ['this computer', 'another computer that borrows its sign-in'] as const) {
   test(`a yes is taken only after the build that runs on ${where} has ended, and changes nothing until then`, async () => {
@@ -43,12 +44,15 @@ for (const where of ['this computer', 'another computer that borrows its sign-in
     const on = where === 'this computer' ? s.now : s.third
     const run = await s.build(on)
     const waiting = await s.all()
-    assert.deepEqual([await s.answer(), await s.all()], [BUSY, waiting])
+    assert.deepEqual([await s.answer(), (await s.all()) === waiting], [BUSY, true])
     const [spec] = await s.claim(on)
     assert.equal(spec?.id, run.id)
+    const offered = await s.all()
+    assert.deepEqual([await s.answer(), (await s.all()) === offered], [BUSY, true])
+    assert.equal((await s.report(on.token, run.id, spec!.leaseToken, [{ seq: 1, type: 'started' }])).status, 200)
     const running = await s.all()
-    assert.deepEqual([await s.answer(), await s.all()], [BUSY, running])
-    await s.finish(on, run.id, spec!.leaseToken)
+    assert.deepEqual([await s.answer(), (await s.all()) === running], [BUSY, true])
+    assert.equal((await s.report(on.token, run.id, spec!.leaseToken, [{ seq: 2, ...DONE }])).status, 200)
     assert.ok(['done', 'failed'].includes((await s.run(run.id)).state))
     assert.equal((await s.answer()).status, 204)
   })
@@ -175,4 +179,21 @@ test('after yes a chat and a press from the earlier page reach the reinstalled c
     const builds = await s.runs.holdBuilds(tx, s.person.accountId, s.person.accountId, asks.map(one => one.sessionId), async () => asks)
     for (const ask of asks) assert.equal((await builds.resolve(ask)).chosen?.machine, s.now.machineId)
   })
+})
+
+test('A chat whose offer was lost keeps waiting for its own account after its computer is joined', async () => {
+  const s = await bench({ router: true })
+  const old = await s.computer('Desk', [account('claude', null)])
+  const { source } = await s.keyOf(old, 'claude')
+  const { id } = await s.start({ pick: { source, machine: old.machineId } })
+  assert.deepEqual((await s.claim(old)).map(run => run.id), [id])
+  s.platform.clock.advance(46_000)
+  const now = await s.computer('Desk', [account('claude', null, { fingerprint: 'b'.repeat(64) })])
+  const joined = await s.request('POST', `/api/machines/${now.machineId}/same`, { headers: s.person.headers, body: { earlier: old.machineId, same: true } })
+  assert.equal(joined.status, 204)
+  assert.deepEqual((await s.claim(now)).map(run => run.id), [])
+  await s.outbox()
+  const chat = await s.run(id)
+  assert.equal(chat.state, 'queued')
+  assert.equal(chat.reason === null, true)
 })
