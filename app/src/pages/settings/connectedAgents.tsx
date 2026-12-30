@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { AgentChoices } from '../../lib/agentChoices/AgentChoices.tsx'
-import { LEVELS, placeName, problemWith } from '../../lib/agentChoices/agentChoice.ts'
+import { LEVELS, problemWith } from '../../lib/agentChoices/agentChoice.ts'
 import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { Button, Callout, Dialog, EmptyState, openDialog, SettingsCard, SettingsRow, SettingsSection, Spinner, Stack, Text, toast } from '../../design-system/index.ts'
@@ -74,7 +74,7 @@ function ConnectedRow({ row, known, onChange, onDisconnect }: { row: Row; known:
           <span>{projects === 'all' ? 'All projects' : `Projects: ${namesOf(projects, named)}`}</span>{' '}
           <span>{repositories === 'all' ? 'All repositories' : repositories.length ? `Repositories: ${namesOf(repositories, keys)}` : 'No repositories'}</span>
         </span>{' '}
-        {returnsTo && <span>{isNamed ? <>Goes back to: <bdi>{placeName(returnsTo)}</bdi></> : 'The app gave no name, so this is where it goes back to.'}</span>}{' '}
+        {returnsTo && <span>{isNamed ? '' : ''}</span>}{' '}
         <span>Connected {dayOf(connectedAt)}. {lastUsed(usedAt)}</span>
       </>}
       control={<>
