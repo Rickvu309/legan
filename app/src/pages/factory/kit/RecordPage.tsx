@@ -14,7 +14,7 @@ import './kit.css'
 
 type TitleProps = { label: string; value: string; onChange: (title: string) => void; selected?: boolean; className?: string }
 
-export function Title({ label, value, onChange, selected = false, className = 'iss-title type-title' }: TitleProps) {
+export function Title({ label, value, onChange, selected = false, className = 'iss-title' }: TitleProps) {
   const [text, setText] = useState(value)
   const field = useRef<HTMLTextAreaElement>(null)
   useEffect(() => { if (selected) field.current?.select() }, [selected])
@@ -22,7 +22,7 @@ export function Title({ label, value, onChange, selected = false, className = 'i
   const undone = useRef(false)
   useEffect(() => { if (before.current === null) setText(value) }, [value])
   return (
-    <Textarea ref={field} bare autoSize rows={1} className={className} aria-label={label} placeholder={label} value={text}
+    <Textarea ref={field} bare autoSize rows={1} className={className.split(' ').includes('type-title') ? className : className + ' type-title'} aria-label={label} placeholder={label} value={text}
       onFocus={() => { before.current = value }}
       onChange={e => {
         const next = e.target.value.replace(/\n/g, ' ')
