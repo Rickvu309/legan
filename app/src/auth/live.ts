@@ -156,17 +156,24 @@ const browser: SignInEnv = {
 
 const OPEN = '/login?open'
 
-function goalIn(search: string): Goal {
-  const params = new URLSearchParams(search)
-  const app = params.get('app')
-  const next = params.get('next')
-  return app ? { app, ...(next ? { next } : {}) } : {}
+function consentIn({ search, origin }: SignInPlace): string | null {
+  const next = safeNext(new URLSearchParams(search).get('next'), origin)
+  return next?.startsWith('/oauth/') ? next : null
 }
 
-const productAt = ({ search, origin }: SignInPlace): Product | undefined => PRODUCT_AT.get(goalIn(search).app ?? new URL(origin).hostname.split('.')[0]!)
+function goalIn(place: SignInPlace): Goal {
+  const params = new URLSearchParams(place.search)
+  const app = params.get('app')
+  const next = params.get('next')
+  if (app) return { app, ...(next ? { next } : {}) }
+  const consent = consentIn(place)
+  return consent ? { next: consent } : {}
+}
 
-function onwardFrom(search: string): string | null {
-  const goal = goalIn(search)
+const productAt = (place: SignInPlace): Product | undefined => PRODUCT_AT.get(goalIn(place).app ?? new URL(place.origin).hostname.split('.')[0]!)
+
+function onwardFrom(place: SignInPlace): string | null {
+  const goal = goalIn(place)
   return goal.app ? `${OPEN}&${new URLSearchParams(goal)}` : null
 }
 
@@ -253,7 +260,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     if (answer?.onward?.startsWith(OPEN + '&')) onward.current = answer.onward
     if (answer?.workspace?.slug) {
       const where = env.location()
-      const ahead = onward.current ?? onwardFrom(where.search)
+      const ahead = onward.current ?? onwardFrom(where) ?? consentIn(where)
       const next = safeNext(new URLSearchParams(where.search).get('next'), where.origin)
       env.leave(ahead ?? workspaceAddress(answer.workspace.slug, next ? new URL(next, where.origin) : {}))
       return
@@ -333,7 +340,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const problem = emailProblem(value)
     if (problem) return refocus({ emailError: problem })
     set({ emailError: '', emailBusy: true })
-    const result = await env.auth.start(value, goalIn(env.location().search))
+    const result = await env.auth.start(value, goalIn(env.location()))
     if (!result.ok) return refocus({ emailBusy: false, emailError: startMessage(result) })
     set({ emailBusy: false, address: value.toLowerCase() })
     refocus({ step: 'code', code: '', codeError: '', retryCode: false, status: '' })
@@ -361,7 +368,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     const s = current.current
     if (s.resending || s.codeBusy || s.wait > 0) return
     set({ resending: true, retryCode: false, status: '' })
-    const result = await env.auth.start(s.address, goalIn(env.location().search))
+    const result = await env.auth.start(s.address, goalIn(env.location()))
     set({ resending: false })
     if (result.ok) {
       refocus({ codeError: '', code: '', status: COPY.resent })
