@@ -203,10 +203,10 @@ const withAgents = () => update(s => {
     activity: {
       ...s.activity,
       'ADV-1': [
-        { id: 'ag-old', kind: 'comment', who: 'mv', text: 'A comment from before.', time: 'Mar 1, 2024', replies: [{ id: 'ag-old-r', who: 'hp', text: 'A reply from before.', time: 'Mar 1, 2024' }] },
+        { id: 'ag-old', kind: 'comment', who: 'mv', text: 'A comment from before.', edited: true, time: 'Mar 1, 2024', replies: [{ id: 'ag-old-r', who: 'hp', text: 'A reply from before.', time: 'Mar 1, 2024' }] },
         { id: 'ag-e', kind: 'event', ...agentLine('1', 'Claude'), text: 'changed status to In Progress' },
-        { id: 'ag-c', kind: 'comment', ...agentLine('1', 'Claude'), text: 'The figures are checked.', replies: [{ id: 'ag-r', ...agentLine('1', 'Claude'), text: 'One figure was corrected.' }] },
-        { id: 'ag-legan', kind: 'comment', ...agentLine('2', 'Legan'), text: 'An agent with the name of Legan.' },
+        { id: 'ag-c', kind: 'comment', ...agentLine('1', 'Claude'), text: 'The figures are checked.', replies: [{ id: 'ag-r', ...agentLine('1', 'Claude'), text: 'One figure was corrected.', edited: true }] },
+        { id: 'ag-legan', kind: 'comment', ...agentLine('2', 'Legan'), text: 'An agent with the name of Legan.', edited: true },
         { id: 'ag-person', kind: 'comment', ...agentLine('3', mine), text: 'An agent with the name of the person.' },
         { id: 'ag-rtl', kind: 'comment', ...agentLine('4', RIGHT_TO_LEFT), text: 'A name from right to left.' },
         { id: 'ag-long', kind: 'comment', ...agentLine('5', LONG_AGENT, 'wc-long'), text: 'Two long names.', replies: [{ id: 'ag-long-r', ...agentLine('5', LONG_AGENT, 'wc-long'), text: 'Two long names in a reply.' }] },
@@ -242,6 +242,9 @@ export const IssueByAgent: Story = {
     const old = cardWith(document, 'A comment from before')
     await expect(old).toHaveAccessibleName(`Comment by ${mine}`)
     await expect(headParts(old).action).toBeNull()
+    await expect(cardWith(document, 'with the name of Legan'), 'a changed comment of an agent says so').toHaveTextContent('An agent with the name of Legan. (edited)')
+    await expect(c.getByRole('group', { name: `Reply by Claude for ${mine}` }), 'and so does a changed reply').toHaveTextContent('One figure was corrected. (edited)')
+    for (const text of ['A comment from before', 'name of the person']) await expect(cardWith(document, text)).not.toHaveTextContent('(edited)')
     await expect(old.querySelectorAll('.actfeed-glyph .avatar, .rp .avatar')).toHaveLength(2)
   },
 }

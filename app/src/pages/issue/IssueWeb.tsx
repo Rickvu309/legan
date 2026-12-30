@@ -10,8 +10,10 @@ type Marked = Pick<Issue, 'id' | 'outside' | 'source' | 'web' | 'files' | 'docum
 function needsWebChoice(issue: Marked, state: AppState): boolean {
   if (isOutside(issue)) return true
   if (issue.document && state.documents.some(doc => doc.id === issue.document && doc.outside === true)) return true
+  const around = state.projects.find(project => project.id === issue.project)
+  if (around?.outside === true) return true
   if (!issue.files?.length) return false
-  const files = state.projects.find(project => project.id === issue.project)?.files ?? []
+  const files = around?.files ?? []
   const kept = new Set(files.filter(file => file.usedByLegan !== false && !('outside' in file && file.outside === true)).map(file => file.fileId ?? file.id))
   return issue.files.some(file => typeof file.fileId === 'string' && file.fileId.length > 0 && !kept.has(file.fileId))
 }
@@ -24,7 +26,7 @@ export function IssueWeb({ issue, project }: { issue: Marked; project: string | 
     'the text of this issue and what you attach to a request',
     ...(doc ? [`its document: ${chosenTitle(doc)}`] : []),
     ...(files.length ? [`its files: ${files.join(', ')}`] : []),
-    ...(project ? [`every file and note of ${project} that Legan may use, also those from someone else`] : []),
+    ...(project ? [`the text of ${project} and every file and note of ${project} that Legan may use, also those from someone else`] : []),
   ]
   return (
     <WebAccess allowed={!!issue.web} says="Legan treats text or files here as from someone else, so it works without the web" title={`Allow the web for ${issue.id}?`} reads={reads}
