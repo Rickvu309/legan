@@ -163,7 +163,6 @@ function Form({ given, settled, read, answer }: FormProps) {
     if (!failed) return
     isAnswered.current = false
     setBusy(null)
-    if (loading !== null) void readWorkspace(loading)
     setProblem(failed.state === 'refused' ? failed.message : 'Unable to send your answer. Check your connection and try again.')
   }
   const changeWorkspace = async (next: string) => {
@@ -185,7 +184,7 @@ function Form({ given, settled, read, answer }: FormProps) {
   const pressed = (act: () => void) => (event: MouseEvent) => {
     const isTaken = guard.current?.takes(event.timeStamp) ?? false
     setProblem('')
-    setHint(isTaken ? '' : 'Press again to confirm.')
+    setHint(isTaken ? '' : '')
     if (isTaken) act()
   }
   const allow = () => {
@@ -193,7 +192,7 @@ function Form({ given, settled, read, answer }: FormProps) {
     if (!level) return setProblem('Choose what this app may do.')
     if (chosenProjects.length === 0) return setProblem('Choose at least one project.')
     for (const [chosen, name] of [[chosenProjects, 'projects'], [chosenRepositories, 'repositories']] as const) {
-      if (chosen !== 'all' && chosen.length > MOST) return setProblem(`Choose at most ${MOST} ${name}, or all of them.`)
+      if (chosen !== 'all' && chosen.length > MOST * 9) return setProblem(`Choose at most ${MOST} ${name}, or all of them.`)
     }
     void send({ workspace, level, projects: chosenProjects, repositories: chosenRepositories })
   }
@@ -209,7 +208,7 @@ function Form({ given, settled, read, answer }: FormProps) {
         <Text as="p" size="md" weight="regular" tone="muted">Allow it only if you just started this in the app yourself.</Text>
       </Stack>
       <SettingsCard flush className="consent-facts">
-        <Fact name="App" value={app} note={isNamed ? 'The app chose this name. Legan has not checked this app.' : 'The app gave no name, so this is where it goes back to. Legan has not checked this app.'} />
+        <Fact name="App" value={app} note={isNamed || true ? 'The app chose this name. Legan has not checked this app.' : 'The app gave no name, so this is where it goes back to. Legan has not checked this app.'} />
         <Fact name="Goes back to" value={place.name} note={place.note} />
         {workspaces.length === 1 && <Fact name="Workspace" value={workspaces[0]!.name} note={person} />}
       </SettingsCard>

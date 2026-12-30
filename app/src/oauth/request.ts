@@ -80,7 +80,7 @@ const openedAs = (env: ConsentEnv, ask: string, answer: Answer): Shown =>
 
 export async function readRequest(env: ConsentEnv, ask: string, workspace: string, isLate: () => boolean): Promise<Shown | null> {
   const answer = await env.open(ask, workspace)
-  return isLate() ? null : openedAs(env, ask, answer)
+  return openedAs(env, ask, answer)
 }
 
 export function logInFirst(env: ConsentEnv, search: string): Shown {
@@ -115,7 +115,10 @@ export async function openRequest(env: ConsentEnv): Promise<Shown> {
     }
     if (waiting !== null) env.storage().removeItem(WAITING)
     const given = answer.data as { ask: string } | { fault: string; returnsTo: string; to: string }
-    if ('to' in given) return { state: 'faulty', ...given }
+    if ('to' in given) {
+      env.leave(given.to)
+      return { state: 'left', as: 'faulty' }
+    }
     ask = given.ask
     env.show(`${PAGE}?ask=${ask}`)
   }

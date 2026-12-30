@@ -52,7 +52,7 @@
 .consent-answer .consent-hint { min-height: 20px; text-align: center; }
 .consent-sum { text-align: center; overflow-wrap: anywhere; }
 .consent-sum bdi, .consent-host { color: var(--heading); font-weight: var(--weight-medium); overflow-wrap: anywhere; }
-.consent :is(.setlist-label, .consent-sum, .btn) bdi, .consent-host { overflow: clip; padding-block: 2px; }
+
 .consent :is(.setlist-label, .consent-sum, .btn) bdi:not(.consent-value), .consent-host { display: inline-block; max-width: 100%; margin-block: -2px; }
 .consent-message .btn { height: auto; max-width: 100%; padding-block: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
 @container settings-card (max-width: 400px) {
