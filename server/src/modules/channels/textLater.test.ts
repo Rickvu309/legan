@@ -45,7 +45,7 @@ for (const remove of ['never', 'before reading', 'after reading', 'while queued'
   if (remove === 'never') assert.match(taken.prompt, /now read.*earlier in this conversation/)
 })
 
-const body = readFileSync(new URL('../runs/fixtures/report.docx', import.meta.url))
+const body = readFileSync(new URL('./fixtures/report.docx', import.meta.url))
 
 test('a deleted second part of an album keeps both late texts out of the next message', async t => {
   const s = await setup(t)

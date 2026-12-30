@@ -10,7 +10,7 @@ test('the Bot reads a result made with an earlier outside text as work with mate
   const worker = await c.computer('Office', [CLAUDE], '1.0.0')
   const { accountId, runs: work, files, db, records } = c
   const busy = t.mock.method(c.platform.files, 'open', () => new Readable({ read() { this.destroy(new Error('Busy')) } }))
-  const { id } = await files.put(accountId, { source: 'channel', name: 'report.docx', body: readFileSync(new URL('../runs/fixtures/report.docx', import.meta.url)) })
+  const { id } = await files.put(accountId, { source: 'channel', name: 'report.docx', body: readFileSync(new URL('./fixtures/report.docx', import.meta.url)) })
   assert.equal((await files.text(accountId, id))?.status, 'waiting')
   busy.mock.restore()
   const sessionId = 'ses-report'
