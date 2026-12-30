@@ -23,7 +23,7 @@ export function withUse({ not, ...others }: SubagentSettings, source: string, us
   return { ...others, ...(off.length && { not: off }) }
 }
 
-export const mayCost = ({ called, hub, paid, onPlan }: Account): boolean => (called === 'hub' ? !!hub && (hub.guest || hub.paid !== null) : called === 'address' ? paid : !onPlan)
+const mayCost = ({ called, hub, paid, onPlan }: Account): boolean => (called === 'hub' ? !!hub && (hub.guest || hub.paid !== null) : called === 'address' ? paid : !onPlan)
 
 export type ForSubagents = { account: Account; label: string; use: boolean; costs: boolean }
 

@@ -44,7 +44,7 @@ function fromSignIn({ source, agent, label, who, held, situation, takesWork, sta
     name: label === who ? who : `${label}, ${who}`,
     computer: held[0]?.computer ?? null,
     planSignIn: held.every(one => one.account.method === AGENTS[agent].planSignIn?.method && !one.account.address?.custom),
-    onPlan: held.every(one => one.account.method === 'oauth_token' || AGENT_IDS.some(id => AGENTS[id].planSignIn?.method === one.account.method)),
+    onPlan: held.every(one => !one.account.address && (one.account.method === 'oauth_token' || AGENT_IDS.some(id => AGENTS[id].planSignIn?.method === one.account.method))),
     stops: takesWork ? null : situation === 'ready' ? 'Its computer is paused' : state,
     mayStillWork: situation === 'expired',
     canPick: !NOT_OFFERED.has(situation),

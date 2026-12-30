@@ -1,6 +1,6 @@
 import { useAccounts } from '../../lib/accounts/accounts.ts'
-import { newAgent } from '../../lib/firstPick/newAgent.ts'
-import { getState, useStore } from '../../lib/store.ts'
+import { asksFirst } from '../../lib/firstPick/firstPick.ts'
+import { useStore } from '../../lib/store.ts'
 import { defaultOf, forSubagents, setSubagents, useSubagentsHere, withUse, type ForSubagents } from '../../lib/subagents/subagents.ts'
 import { SettingsCard, SettingsRow, SettingsSection, Toggle } from '../../design-system/index.ts'
 
@@ -8,7 +8,7 @@ const WHAT = 'A sub-agent is another chat that an agent starts to do a part of y
 
 function lineOf({ account, costs }: ForSubagents, isDefault: boolean): string | null {
   if (costs) return `${account.hub?.guest ? 'Belongs to someone else.' : account.paid ? 'Costs money.' : 'May cost money.'} ${isDefault ? 'You chose it for sub-agents in Router.' : 'Used only if you choose it for sub-agents in Router.'}`
-  if (!isDefault && newAgent(getState(), account)) return 'Sub-agents can use it after you choose it once yourself.'
+  if (!isDefault && asksFirst(account)) return 'Sub-agents can use it after you choose it once yourself.'
   return account.stops ? `${account.stops}.` : null
 }
 

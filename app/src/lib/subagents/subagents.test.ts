@@ -8,11 +8,11 @@ const computer = { id: 'desk', name: 'Desk', os: 'Ubuntu 24.04', status: 'online
 const signIn = (agent: string, method: string, more: Partial<AgentAccount> = {}) => ({ id: `${agent}-${method}`, machine: 'desk', agent, method, plan: null, label: `${agent}•••`, person: 'p', source: `${agent}/mark/${method}`, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null, ...more }) as unknown as AgentAccount
 const address = (id: string, kind: string) => ({ source: `asrc_${id}/1`, machine: 'desk', agent: 'claude', name: id, kind, state: 'ready' }) as unknown as AiSource
 
-test('an account costs money unless it is known to be a plan or runs on the person’s own computer', () => {
-  const agentAccounts = [signIn('claude', 'claude.ai'), signIn('codex', 'chatgpt'), signIn('claude', 'oauth_token'), signIn('claude', 'api_key'), signIn('codex', 'not_known')]
+test('an account costs money unless it is known to be a plan of its own company or runs on the person’s own computer', () => {
+  const agentAccounts = [signIn('claude', 'claude.ai'), signIn('codex', 'chatgpt'), signIn('claude', 'oauth_token'), signIn('claude', 'api_key'), signIn('codex', 'not_known'), signIn('codex', 'chatgpt', { source: 'codex/mark/elsewhere', address: { host: 'ai.example.net', custom: false } })]
   const list = forSubagents(accountsOf({ computers: [computer], agentAccounts, aiSources: [address('key', 'key'), address('local', 'local')], hubs: [] as Hub[] }), undefined)
   assert.deepEqual(Object.fromEntries(list.map(({ account, costs }) => [account.source, costs])), {
-    'claude/mark/claude.ai': false, 'codex/mark/chatgpt': false, 'claude/mark/oauth_token': false, 'claude/mark/api_key': true, 'codex/mark/not_known': true, 'asrc_key/1': true, 'asrc_local/1': false,
+    'claude/mark/claude.ai': false, 'codex/mark/chatgpt': false, 'claude/mark/oauth_token': false, 'claude/mark/api_key': true, 'codex/mark/not_known': true, 'codex/mark/elsewhere': true, 'asrc_key/1': true, 'asrc_local/1': false,
   })
   assert.ok(list.every(one => one.use), 'a new account is on by itself')
 })

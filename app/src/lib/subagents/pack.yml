@@ -6,4 +6,4 @@ dependencies:
   - app/src/lib
   - app/src/lib#testing
   - app/src/lib/accounts
-max_public_names: 6
+max_public_names: 7
