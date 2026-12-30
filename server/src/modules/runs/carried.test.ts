@@ -69,6 +69,7 @@ test('one run from outside among several is enough, and a clean chat that carrie
 
 for (const agent of Object.keys(AGENTS) as AgentId[]) for (const outside of [false, true]) test(`${agent} ${outside ? 'gets words from outside only when it can hold them, and a refusal leaves no chat' : 'gets a person’s own words'}`, async t => {
   const s = await outsideBench('claude')
+  s.platform.config.outsideTextFor = () => () => true
   const all = Object.values(AGENTS).map(({ can }) => ({ can, before: can.outsideText }))
   t.after(() => { for (const { can, before } of all) can.outsideText = before })
   for (const { can } of all) can.outsideText = true

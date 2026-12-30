@@ -40,7 +40,7 @@ export function choicesOf({ known, computers, signIns, person, outside, left, un
   const stateOf = ({ agent, source, machine }: SourcePlace): AgentChoice['state'] => {
     const closed = unasked.get(agent)
     if (closed) return closed
-    if (refusesOutside({ ...run, agent })) return 'outside_text'
+    if (refusesOutside({ ...run, agent }, known.holds)) return 'outside_text'
     const { waits } = placeAgain('chat', { agent, source, only: machine, prefer: null, repository: null, lent: false }, person, known, { modes: needsModes(run), outside })
     return waits?.state ?? 'ready'
   }
