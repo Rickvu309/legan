@@ -1,0 +1,10 @@
+metadata:
+  purpose: The kinds of work a person sees in What goes where, and what each is set to.
+layer: platform
+public: [workRows.ts]
+dependencies:
+  - app/src/lib
+  - app/src/lib/accounts
+  - app/src/lib/hubs
+  - app/src/lib/why
+max_public_names: 5

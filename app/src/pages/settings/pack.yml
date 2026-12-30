@@ -8,6 +8,7 @@ dependencies:
   - app/src/lib
   - app/src/lib#testing
   - app/src/lib/accounts
+  - app/src/lib/defaultAgent
   - app/src/lib/firstPick
   - app/src/lib/hubs
   - app/src/lib/names
