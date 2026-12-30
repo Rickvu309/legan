@@ -8,7 +8,7 @@ import type { Mutation } from '../workspace/index.ts'
 import { BODY, outsideSetup, p } from './testing/documents.ts'
 
 const agent = { id: 'grant-1', name: 'Claude' }
-const cases = JSON.parse(readFileSync(new URL('../workspace/webCases.json', import.meta.url), 'utf8')) as { name: string; words: string | null; allowed: string; web: boolean }[]
+const cases = JSON.parse(readFileSync(new URL('./testing/webCases.json', import.meta.url), 'utf8')) as { name: string; words: string | null; allowed: string; web: boolean }[]
 const OWN = ['work', true]
 const HELD = ['outside', false]
 const ALLOWED = ['outside', true]
@@ -150,6 +150,7 @@ test('waiting work loses the web when an agent writes before a computer takes it
   assert.equal(waiting.web, true)
   s.minute()
   await s.write(agent, 'patch', 'projects', 'p-1', { summary: 'All of it' })
+  assert.deepEqual(await s.runner.poll(), [])
   const spec = await s.runner.claim()
   assert.deepEqual([spec.id, spec.mode, spec.web], [waiting.id, ...HELD])
 })
@@ -165,7 +166,7 @@ test('only the person who started a chat allows the web there, and not for work 
   await members.allowSeveral()
   const other = await testSignIn(s.app, s.platform)
   await members.join(other.accountId, 'Member')
-  assert.equal(await s.allow('/api/runs/chats/chat/web', true, other), 404)
+  assert.equal(await s.allow('/api/runs/chats/chat/web', true, { ...other, headers: { ...other.headers, 'x-legan-workspace': s.accountId } }), 404)
   assert.equal(await s.allow('/api/runs/chats/nothing/web'), 404)
   assert.equal(await s.allow('/api/runs/chats/mail/web'), 409)
   assert.equal(await s.write(null, 'patch', 'agentSessions', 'chat', { web: { by: s.accountId, at: '2027-01-15' } }), 'server_owned')

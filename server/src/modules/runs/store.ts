@@ -2539,9 +2539,10 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
   }
 
   async function judge(accountId: AccountId, { carried, factory, earlier, chat, read, context, reached, issue, web }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], pages: Awaited<ReturnType<typeof quotedPages>>, quoted = false) {
+    const allowedBefore = !chat && !factory && await mayUseWeb(web)
     const marked = await markedOf(accountId, { quoted: quoted || pages.outside || carried.outside, read, own: [issue?.['document'], ...reached], asked, before: earlier, projectFiles: context.projectFiles })
     const isAllowed = (tx?: Tx) => mayUseWeb({ ...web, ids: [...web.ids, ...pages.ids, ...asked.flatMap(file => file.document ?? [])], arrived: [...web.arrived, ...marked.arrived] }, tx)
-    const allowed = !chat && !factory && marked.outside && await isAllowed()
+    const allowed = allowedBefore && marked.outside && await isAllowed()
     return { marked, isAllowed, reach: reachOf({ chat, factory: factory !== null, outside: marked.outside, allowed }) }
   }
 
