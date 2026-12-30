@@ -10,7 +10,7 @@ import { NotStarted, refused, type RefusedStart } from './refused.ts'
 import { requestOf, startIds, type KeptStart, type Store } from './store.ts'
 
 export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string }
-export type Subagent = { session: string; run: RunId; title: string }
+export type Subagent = { session: string; run: RunId; title: string; number: number }
 export type StartAnswer = { ok: true; subagent: Subagent; note?: string } | RefusedStart
 type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle }
 
@@ -29,7 +29,7 @@ class Before extends Error {
   }
 }
 
-const subagentOf = ({ session, run, title }: Subagent): Subagent => ({ session, run, title })
+const subagentOf = ({ session, run, title, number }: Subagent): Subagent => ({ session, run, title, number })
 
 function checkAsk(ask: StartAsk, longest: number): void {
   const title = ask.title.trim()
@@ -131,6 +131,7 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
       const session = ask.to ?? ids.session
       const title = ask.title.trim()
       const named = [...new Set([...ask.documents ?? [], ...ask.files ?? []])]
+      let number = 0
       const view = await runs.start(accountId, {
         sessionId: session, requestId: ids.request, parent: main.sessionId, writtenBy: { by: 'agent', run: ask.run }, kind: 'chat',
         title, message: ask.task, projectId: main.projectId, startedBy: main.person,
@@ -143,9 +144,9 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
           await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual })
         },
-        also: (tx, run) => store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() }),
+        also: async (tx, run) => { number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() }) },
       })
-      return await answered(accountId, named, { session, run: view.id, title }, chosen.note)
+      return await answered(accountId, named, { session, run: view.id, title, number }, chosen.note)
     } catch (error) {
       if (error instanceof Before) return answered(accountId, error.row.asked, error.row)
       if (error instanceof NotStarted) return error.answer
