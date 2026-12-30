@@ -17,6 +17,7 @@ async function answer(entry, fallback, code = 0) {
 
 if (args.includes('--version')) await answer(probe.version, agent === 'codex' ? 'codex-cli 0.177.3' : '2.1.347 (Claude Code)')
 else if (args[0] === 'auth' || args[0] === 'login') await answer(probe.auth, agent === 'codex' ? 'Logged in using ChatGPT' : '{"loggedIn":true}')
+else if (args.includes('mcp')) await answer(probe.mcp, '[]')
 else if (args.includes('sandbox')) {
   const inside = join(process.cwd(), 'inside.txt')
   const allowed = args.at(-1) === `echo legan> "${inside}"`
@@ -25,7 +26,29 @@ else if (args.includes('sandbox')) {
 }
 else await replay()
 
+function set(name) {
+  return args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1)
+}
+
+function toolsGiven() {
+  if (args.includes('--mcp-config')) return { url: process.env.LEGAN_TOOLS_URL, key: process.env.LEGAN_TOOLS_TOKEN, waits: Number(process.env.MCP_TIMEOUT ?? 30000) }
+  const url = set('mcp_servers.legan_work.url')
+  return url && { url: JSON.parse(url), key: process.env[JSON.parse(set('mcp_servers.legan_work.bearer_token_env_var'))], waits: Number(set('mcp_optional_startup_grace_ms') ?? 0) }
+}
+
+async function takeTools() {
+  const tools = toolsGiven()
+  if (!tools) return
+  const signal = AbortSignal.timeout(tools.waits)
+  try {
+    for (const method of ['initialize', 'tools/list']) await (await fetch(tools.url, { method: 'POST', headers: { authorization: `Bearer ${tools.key}` }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params: {} }), signal })).text()
+  } catch {}
+}
+
 async function replay() {
+  const from = performance.now()
+  await takeTools()
+  const held = performance.now() - from
   const timeline = readTimeline(file)
   const cwd = process.cwd()
   const writesAt = new Map()
@@ -41,14 +64,14 @@ async function replay() {
   const stdinEnd = now()
   const emitted = []
   for (let i = 0; i < timeline.lines.length; i++) {
-    const wait = timeline.lines[i].t / speed - performance.now()
+    const wait = held + timeline.lines[i].t / speed - performance.now()
     if (wait > 1) await sleep(wait)
     write(i)
     process.stdout.write(inCwd(timeline.lines[i].line, cwd) + '\n')
     emitted.push(now())
   }
   write(timeline.lines.length)
-  const wait = timeline.exitMs / speed - performance.now()
+  const wait = held + timeline.exitMs / speed - performance.now()
   if (wait > 1) await sleep(wait)
   const exitAt = now()
   if (logFile) writeFileSync(logFile, JSON.stringify({ start: performance.timeOrigin, stdinEnd, promptBytes: Buffer.byteLength(prompt), emitted, exitAt, pid: process.pid }))
