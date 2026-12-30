@@ -10,7 +10,7 @@ import { compareSides, compareText, liveTarget, readCookieFile } from './core/dr
 import { parseSteps } from './core/steps.mjs'
 import { agentCallsSince, createDriver, unlessLeaving } from './core/driver.mjs'
 import { prepareSource } from './core/source.mjs'
-import { askCode, defaultBase, shotPairs } from './drive.mjs'
+import { askCode, baseStack, defaultBase, shotPairs } from './drive.mjs'
 
 const capture = () => {
   const lines = { out: [], err: [] }
@@ -239,4 +239,12 @@ test('a look at a page that is just leaving answers no, and any other fault stay
   assert.equal(await unlessLeaving(async () => { throw new Error('Inspected target navigated or closed') }), false)
   assert.equal(await unlessLeaving(async () => true), true)
   await assert.rejects(unlessLeaving(async () => { throw new Error('nope is not defined') }), /nope is not defined/)
+})
+
+test('the base side starts the same kind of stack that the steps need', async () => {
+  const asked = []
+  const up = async options => asked.push(options)
+  await baseStack('abc1234', parseSteps(['sign-in']), up)
+  await baseStack('abc1234', parseSteps(['invitations-open', 'sign-in']), up)
+  assert.deepEqual(asked, [{ ref: 'abc1234', twoAddresses: false, invitations: false }, { ref: 'abc1234', twoAddresses: false, invitations: true }])
 })

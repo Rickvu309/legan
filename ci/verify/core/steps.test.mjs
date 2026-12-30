@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { join } from 'node:path'
 import { addressesOf, nameOf, readList } from '../../products.mjs'
-import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, StepError, stepsFile } from './steps.mjs'
+import { forAgent, GRAMMAR, journeyNames, journeysDir, nearest, parseStep, parseSteps, readSteps, stackNeeds, StepError, stepsFile } from './steps.mjs'
 
 const AT = ['site', ...readList(join(import.meta.dirname, '../../..')).products.flatMap(addressesOf).map(nameOf)].join('|')
 
@@ -70,6 +70,8 @@ const EXAMPLES = {
   'value <role> <name> = <text>': ['value textbox Leave a comment = Typed = kept', { verb: 'value', role: 'textbox', name: 'Leave a comment', absent: false, text: 'Typed = kept' }],
   'server [new] <collection> has [no|once] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
   'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
+  'server-refuses {link}': ['server-refuses {link}', { verb: 'server-refuses' }],
+  'invitations-open': ['invitations-open', { verb: 'invitations-open' }],
   'wait run settled': ['wait run settled', { verb: 'wait-run' }],
   'wait run settled <state>': ['wait run settled done', { verb: 'wait-run', state: 'done' }],
   drawn: ['drawn', { verb: 'drawn' }],
@@ -233,4 +235,13 @@ test('point and arrow take an optional note, arrow splits on " -> " so names can
     assert.throws(() => parseStep(said), error => error instanceof StepError && /a note of 91 characters; shorten it to 90 or fewer, a picture is not a paragraph/.test(error.message), said)
   }
   assert.equal(parseStep(`mark button Done = ${'x'.repeat(90)}`).note.length, 90)
+})
+
+test('the steps say which stack they need', () => {
+  const needs = (...lines) => stackNeeds(parseSteps(lines))
+  assert.deepEqual(needs('sign-in', 'go /members'), { twoAddresses: false, invitations: false })
+  assert.deepEqual(needs('invitations-open', 'sign-in'), { twoAddresses: false, invitations: true })
+  assert.deepEqual(needs('sign-in', 'snapshot-unchanged'), { twoAddresses: true, invitations: false })
+  assert.deepEqual(journeyNames().filter(name => needs(...forAgent(readSteps(stepsFile(name)), false)).invitations), ['invitations'])
+  assert.throws(() => parseStep('server-refuses workspace'), /reads as server-refuses \{link\}/)
 })

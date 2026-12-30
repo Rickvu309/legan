@@ -2,7 +2,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { stackDown, stackUp } from './verify/core/stack-control.mjs'
-import { forAgent, journeyNames, journeysDir, needsTwoAddresses, parseSteps, readSteps } from './verify/core/steps.mjs'
+import { forAgent, journeyNames, journeysDir, parseSteps, readSteps, stackNeeds } from './verify/core/steps.mjs'
 import { run as drive } from './verify/drive.mjs'
 import { GROUPS, LANE, journeysOf } from './journeys-lane.mjs'
 
@@ -36,9 +36,8 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
   const together = []
   const groups = []
   for (const name of journeys) {
-    const twoAddresses = needsTwoAddresses(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false)))
-    const invitations = name === 'invitations'
-    if (twoAddresses || invitations) groups.push({ names: [name], twoAddresses, invitations })
+    const needs = stackNeeds(parseSteps(forAgent(readSteps(join(journeysDir, `${name}.steps`)), false)))
+    if (needs.twoAddresses || needs.invitations) groups.push({ names: [name], ...needs })
     else together.push(name)
   }
   if (together.length) groups.unshift({ names: together, twoAddresses: false, invitations: false })
@@ -54,7 +53,7 @@ export async function runLane({ io, journeys: asked = LANE, up = stackUp, down =
       return 2
     }
     evidence.push(stack.evidence)
-    io.out(`stack ${stack.run}${twoAddresses ? ' with two addresses' : ''} up in ${seconds(at)}`)
+    io.out(`stack ${stack.run}${twoAddresses ? ' with two addresses' : ''}${invitations ? ' with open invitations' : ''} up in ${seconds(at)}`)
     try {
       for (const name of names) if (!(await driveOne(stack, name))) failed.push(name)
     } finally {

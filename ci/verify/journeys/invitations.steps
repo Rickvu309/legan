@@ -1,4 +1,5 @@
 sign-in colleague@verify-legan.test
+invitations-open
 tab B in another browser
 sign-in
 url /workspace
@@ -34,6 +35,8 @@ find-no button Invite
 go /documents
 find button New document
 see-no Private agenda notes
+server people has Alex Birch
+server documents has no Private agenda notes
 tab B
 go /documents
 click button New document
@@ -61,7 +64,7 @@ fill textbox Team name = Quiet planning
 click button Private
 in dialog New team: click button Create team
 server teams has Quiet planning
-see Quiet planning
+find cell ~Quiet planning
 tab A
 reload
 click link Shared agenda
@@ -90,9 +93,12 @@ tab A
 go /teams
 find button Create team
 see-no Quiet planning
+server teams has no Quiet planning
 go /documents
 see Agenda for Friday
 see-no Private agenda notes
+server documents has Agenda for Friday
+server documents has no Private agenda notes
 click button ~Workspace menu for
 click menuitem ~Switch workspace
 click menuitemradio ~Owner
@@ -120,9 +126,12 @@ find button Invite
 go /teams
 find button Create team
 see-no Quiet planning
+server teams has no Quiet planning
 go /documents
 find button New document
 see-no Private agenda notes
+server documents has Agenda for Friday
+server documents has no Private agenda notes
 tab B
 click button More for Alex Birch
 click menuitem Remove from workspace
@@ -134,8 +143,14 @@ url /workspace
 reload
 url /workspace
 click button ~Workspace menu for
+find menuitem ~Log out
 find-no menuitem ~Switch workspace
 press Escape
+open {link}
+see This link doesn’t lead to a workspace you can open
+press Escape
+see-no This link doesn’t lead to a workspace you can open
+server-refuses {link}
 tab B
 click button Invite
 fill textbox Your colleagues will see you as = Taylor
@@ -155,9 +170,13 @@ see-no Alex Birch
 go /teams
 find button Create team
 see-no Quiet planning
+server teams has no Quiet planning
 go /documents
 find button New document
 see-no Private agenda notes
+server people has Avery Birch
+server issues has Set an agenda
+server documents has no Private agenda notes
 tab B
 reload
 find button Member, change role for Avery Birch
