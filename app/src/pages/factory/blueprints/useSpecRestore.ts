@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from '../../../design-system/index.ts'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
+import { getRoute, onRoute } from '../../../lib/router.ts'
 import { getState, subscribe } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
 import { VERSION_CHANGED, type RestoreInput, type RestorePlace } from '../calls.ts'
@@ -31,18 +32,21 @@ function untilText(read: () => Spec | undefined, mark: string, signal: AbortSign
   })
 }
 
-export function useSpecRestore(record: Spec, close: () => void, refresh: (n: number) => void) {
+export function useSpecRestore(record: Spec, path: string, close: () => void, refresh: () => void) {
   const collection = specCollection(record)
   const { id } = record
   const working = useRef(false)
   const pending = useRef(new Map<string, RestoreInput>())
   const life = useRef<AbortController | null>(null)
+  const dismiss = useCallback(() => { life.current?.abort(); close() }, [close])
   useEffect(() => {
     const controller = new AbortController()
     life.current = controller
-    return () => controller.abort()
-  }, [])
-  const dismiss = () => { life.current?.abort(); close() }
+    const leave = () => { if (getRoute().path !== path) dismiss() }
+    const off = onRoute(leave)
+    leave()
+    return () => { off(); controller.abort() }
+  }, [path, dismiss])
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [conflict, setConflict] = useState<string | null>(null)
@@ -93,7 +97,7 @@ export function useSpecRestore(record: Spec, close: () => void, refresh: (n: num
         if (error.code === 'spec_changed' && error.message === VERSION_CHANGED && 'version' in place) {
           setStale(key)
           setProblem(error.message)
-          refresh(place.version)
+          refresh()
         } else if (error.code === 'spec_changed') {
           setConflict(seen)
           setProblem(CHANGED)

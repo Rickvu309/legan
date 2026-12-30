@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import type { Block, Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, openDialog, Spinner } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
+import { getRoute } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { RevisionDialog } from '../../workspace/documents/index.ts'
 import type { RestorePlace } from '../calls.ts'
@@ -55,7 +56,7 @@ const NONE: never[] = []
 
 const shortTitle = (title: string) => title.trim() || 'Untitled'
 
-function SpecHistoryDialog({ record: original, initial, against, close }: Ask & { record: Spec; close: () => void }) {
+function SpecHistoryDialog({ record: original, initial, against, path, close }: Ask & { record: Spec; path: string; close: () => void }) {
   const collection = specCollection(original)
   const saved = useStore(s => s[collection]?.find(one => one.id === original.id)) ?? original
   const record = useEdits(collection, saved).value as Spec
@@ -72,8 +73,8 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
   const changed = state ? state.state === 'edited' : compared?.mark !== markOf(record)
   const current = specText(record)
   const now = changed || !kept.length ? { ...current, title: shortTitle(current.title), body: covering(state ? nowLines(state.linked) : [], current.body) } : null
-  const listing = useSpecVersions(saved, typeof initial === 'string' ? Number(initial.slice(1)) : undefined)
-  const restore = useSpecRestore(record, close, listing.refresh)
+  const listing = useSpecVersions(saved, { initial: typeof initial === 'string' ? Number(initial.slice(1)) : undefined })
+  const restore = useSpecRestore(record, path, close, listing.refresh)
   const { id } = record
   const load = useCallback(async (n: number, signal: AbortSignal) => {
     const { title, body, criteria }: SpecRevisionContent = await factoryApi().revision(id, n, { signal })
@@ -116,5 +117,6 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
 }
 
 export function openRevisions(record: Requirement | Blueprint, ask: Ask = {}): void {
-  openDialog(close => <SpecHistoryDialog record={record} {...ask} close={close} />)
+  const { path } = getRoute()
+  openDialog(close => <SpecHistoryDialog record={record} {...ask} path={path} close={close} />)
 }

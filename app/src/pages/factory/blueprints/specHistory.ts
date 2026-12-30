@@ -16,55 +16,51 @@ export const specText = (record: Spec) => ({ title: record.title, body: record.b
 
 type Listing = { id: string; pages: SpecVersion[]; before: number | null; failed: boolean; busy: boolean }
 
-export function useSpecVersions(record: Spec, initial?: number) {
+export function useSpecVersions(record: Spec, dialog?: { initial: number | undefined }) {
+  const paged = !!dialog
+  const initial = dialog?.initial
   const collection = specCollection(record)
   const saved = useStore(s => s[collection]?.find(one => one.id === record.id))
   const mark = markOf(specText(saved ?? record))
   const [listing, setListing] = useState<Listing>({ id: record.id, pages: EMPTY, before: null, failed: false, busy: true })
   const { id } = record
   const key = JSON.stringify([id, mark, (saved ?? record).revision])
-  const [ask, setAsk] = useState<{ key: string; before?: number; refresh?: number }>({ key })
-  const searched = useRef<string | null>(null)
+  const [ask, setAsk] = useState<{ key: string; before?: number }>({ key })
+  const loaded = useRef<{ id: string; before: number | null } | null>(null)
   if (ask.key !== key) setAsk({ key })
   useEffect(() => {
     if (ask.key !== key) return
     const controller = new AbortController()
     setListing(old => ({ id, pages: old.id === id ? old.pages : EMPTY, before: old.id === id ? old.before : null, busy: true, failed: false }))
-    const wanted = searched.current === id ? undefined : initial
+    const previous = loaded.current?.id === id ? loaded.current.before : undefined
     async function read() {
       const api = factoryApi()
       const signal = controller.signal
       let page = await api.versions(id, { before: ask.before, signal })
       const versions = [...page.versions]
-      while (wanted !== undefined && ask.before === undefined && page.before !== null && !signal.aborted && (versions.at(-1)?.n ?? Infinity) > wanted) {
+      while (paged && ask.before === undefined && page.before !== null && !signal.aborted && (
+        previous === null || (previous !== undefined ? page.before > previous : initial !== undefined && page.before > initial)
+      )) {
         page = await api.versions(id, { before: page.before, signal })
         versions.push(...page.versions)
       }
-      const refresh = ask.refresh
-      const fresh = refresh !== undefined && page.before !== null && refresh < page.before
-        ? await api.version(id, refresh, { signal }).catch(() => null) : null
-      return { versions, before: page.before, fresh }
+      return { versions, before: page.before }
     }
     read().then(
-      ({ versions, before, fresh }) => {
+      ({ versions, before }) => {
         if (controller.signal.aborted) return
-        searched.current = id
-        setListing(old => {
-          const earliest = versions.at(-1)?.n
-          const older = before !== null && earliest !== undefined ? old.pages.filter(v => v.n < earliest).map(v => fresh?.n === v.n ? fresh : v) : []
-          const earlier = ask.before === undefined ? [] : old.pages.filter(v => v.n >= ask.before!)
-          return {
-            id, pages: [...earlier, ...versions, ...older],
-            before: older.length ? old.before : before, busy: false, failed: false,
-          }
-        })
+        loaded.current = { id, before }
+        setListing(old => ({
+          id, pages: ask.before === undefined ? versions : [...old.pages, ...versions],
+          before, busy: false, failed: false,
+        }))
       },
       () => {
         if (!controller.signal.aborted) setListing(old => ({ ...old, busy: false, failed: true }))
       },
     )
     return () => controller.abort()
-  }, [id, key, ask, initial])
+  }, [id, key, ask, initial, paged])
   return {
     versions: listing.id === id ? listing.pages : EMPTY,
     failed: listing.failed,
@@ -72,7 +68,7 @@ export function useSpecVersions(record: Spec, initial?: number) {
     more: listing.before !== null,
     next: () => { if (listing.before !== null) setAsk({ key, before: listing.before }) },
     retry: () => setAsk({ ...ask }),
-    refresh: (n?: number) => setAsk({ key, ...(n === undefined ? {} : { refresh: n }) }),
+    refresh: () => setAsk({ key }),
   }
 }
 
@@ -110,7 +106,7 @@ function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVer
   if (version.reason === 'restore') {
     const from = version.restoredFrom
     const source = from && ('version' in from ? versions.get(from.version) : revisions.find(r => r.n === from.revision))
-    return [source ? `The text from ${time(source.at)}` : 'An earlier text', by, at].filter(Boolean).join(', ')
+    return [source ? `The text from ${time(source.at)}` : 'An earlier text', by && `by ${by}`, at].filter(Boolean).join(', ')
   }
-  return by ? `${by}, ${at}` : at
+  return by ? `By ${by}, ${at}` : at
 }

@@ -399,7 +399,9 @@ export const RefreshAcrossPages: Story = {
     for (let n = 61; n <= 115; n++) keepSpec({ ...request(), title: `Earlier text ${n}` }, 'suggestion', { at: new Date(Date.parse(AT) + n * 60_000).toISOString() })
     patch('requirements', request().id, { title: 'Edited while reading older pages' })
     await waitFor(() => expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ }).length).toBeGreaterThan(60))
-    for (let more = dialog.queryByRole('button', { name: 'Show more' }); more; more = dialog.queryByRole('button', { name: 'Show more' })) {
+    for (let page = 0; page < 4; page++) {
+      const more = dialog.queryByRole('button', { name: 'Show more' })
+      if (!more) break
       await userEvent.click(more)
     }
     await expect(dialog.getAllByRole('option', { name: /^Legan’s suggestion/ })).toHaveLength(115)

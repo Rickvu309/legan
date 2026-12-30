@@ -18,7 +18,7 @@ type FactoryHistory = {
   versions: readonly SavedRow[]
   current: RevisionContent
   load: (n: number, signal: AbortSignal) => Promise<RevisionContent & { mark: string }>
-  refresh: (n?: number) => void
+  refresh: () => void
   order: (a: { at: string; n: number; kind: string }, b: { at: string; n: number; kind: string }) => number
   forNow: (n: number, content: RevisionContent) => RevisionContent
   status: ReactNode
@@ -235,7 +235,7 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
             ? <div className="ws-vh-says" aria-live="polite"><p id={saysId}>{says}{restore && target && ` ${restore.note(target.past)}`}</p>{problem && <p ref={alert} tabIndex={-1}>{problem}</p>}</div>
             : <p className="ws-vh-says" aria-live="polite">{says}</p>}</div>}>
           {at => <>
-            {mismatch && <Callout tone="pending" title="This version has changed."><Button kind="secondary" size="sm" onClick={() => { retry(); history?.refresh(version?.n) }}>Refresh history</Button></Callout>}
+            {mismatch && <Callout tone="pending" title="This version has changed."><Button kind="secondary" size="sm" onClick={() => { retry(); history?.refresh() }}>Refresh history</Button></Callout>}
             {failure && <Callout tone="error" role="alert" title={failure}><Button kind="secondary" size="sm" onClick={tryAgain}>Try again</Button></Callout>}
             {waiting && <Spinner key={pick} size="sm" delayed label={`Loading ${name.toLowerCase()}`} />}
             {!waiting && comparison && <RevisionText comparison={compared || !history ? comparison : plain!} highlight={compared} at={at} untitled={!!history} />}
