@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AGENT_IDS, AGENTS, can, nameOf } from '../../platform/agents/agentList.ts'
+import { AGENT_IDS, AGENTS, nameOf } from '../../platform/agents/agentList.ts'
 import { LATEST_RUNNER_VERSION } from '../machines/index.ts'
 import { MARK, account, bench } from './testing/router.ts'
 
 const REPORTED = AGENT_IDS.map(id => ({ id, name: nameOf(id), version: AGENTS[id].oldestBuilder ?? AGENTS[id].oldest }))
-const OTHERS = AGENT_IDS.filter(id => !can(id, 'outsideText'))
+const OTHERS = AGENT_IDS.filter(id => id !== 'claude')
 
 for (const router of [false, true]) test(`each agent has its own oldest Legan for text from someone else, ${router ? 'with' : 'without'} the choice of accounts`, async t => {
   for (const agent of AGENT_IDS) {

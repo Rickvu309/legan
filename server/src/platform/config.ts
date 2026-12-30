@@ -237,7 +237,7 @@ export type Config = {
   subagents: SubagentsConfig
   hub: HubConfig
   openAgents(workspace: string, createdSince: (since: Date) => Promise<boolean>): Promise<(agent: string) => boolean>
-  outsideAgents(workspace: string): (agent: string) => boolean
+  outsideTextFor(workspace: string): (agent: string) => boolean
   ownSourcesFor: OwnSourcesConfig
   s3: S3Config | null
   loopbackProxies: boolean
@@ -306,7 +306,7 @@ export function loadConfig(env: Record<string, string | undefined>, products: Pr
       const open = listed || (e.GROK_BUILD === 'on' && !!e.GROK_BUILD_OPENS && await createdSince(new Date(e.GROK_BUILD_OPENS)))
       return agent => agent !== 'grok' || open
     },
-    outsideAgents(workspace) {
+    outsideTextFor(workspace) {
       const open = e.CODEX_OUTSIDE_TEXT === 'on' || (e.CODEX_OUTSIDE_TEXT === 'list' && e.CODEX_OUTSIDE_TEXT_ACCOUNTS.has(workspace))
       return agent => agent !== 'codex' || open
     },

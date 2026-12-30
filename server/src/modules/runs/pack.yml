@@ -2,6 +2,7 @@ layer: server-runs
 dependencies:
   - server/src/platform#runtime
   - server/src/platform/agents
+  - server/src/platform/holders
   - server/src/platform/updates
   - server/src/platform/pageAgents
   - server/src/platform#testing

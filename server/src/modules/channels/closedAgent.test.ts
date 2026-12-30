@@ -19,10 +19,8 @@ async function closing(t: TestContext) {
   const { outsideFrom } = AGENTS.codex
   t.after(() => {
     Object.assign(AGENTS.codex, { byChoice: false, outsideFrom })
-    Object.assign(AGENTS.codex.can, { outsideText: false })
   })
   Object.assign(AGENTS.codex, { byChoice: true, outsideFrom: null })
-  Object.assign(AGENTS.codex.can, { outsideText: true })
   const s = await setup(t, { codexOutside: 'open' })
   const { accountId } = await signIn(s, 'an@khachhang.vn')
   await onTelegram(s, accountId)

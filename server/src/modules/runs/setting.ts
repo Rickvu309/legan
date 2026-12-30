@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { AgentId, AiKind, SourceRoutes, SourceSetting, WorkKind } from '../../../../shared/index.ts'
 import { can, firstAble, isAgent } from '../../platform/agents/agentList.ts'
 import { modelName } from '../machines/index.ts'
-import type { Holds } from './holders.ts'
+import type { Holds } from '../../platform/holders/holders.ts'
 import { NEEDS } from './rule.ts'
 
 const agent = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/).transform(id => id as AgentId)

@@ -4,24 +4,16 @@ import { after, before, test } from 'node:test'
 import type { SourceAnswer } from '../../../../shared/index.ts'
 import { AGENTS } from '../../platform/agents/agentList.ts'
 import { saysGap } from './gaps.ts'
-import { gapAt, holdersBeside, holdsByList } from './holders.ts'
-import { notHeldBy } from './reach.ts'
-import { AGENTS as REPORTED, account, bench, MARK, OTHER } from './testing/router.ts'
+import { gapAt, holdersBeside, holdsByList } from '../../platform/holders/holders.ts'
+import { AGENTS as REPORTED, account, bench, MARK, NOT_HELD, OTHER } from './testing/router.ts'
 
 const FROM = { agent: '0.180.0', legan: '0.2.215', systems: ['Linux', 'macOS'] } as const
 const LINUX = { os: 'Ubuntu 24.04', runnerVersion: '0.2.215', version: '0.180.0' }
 const NEW = REPORTED.map(agent => (agent.id === 'codex' ? { ...agent, version: '0.180.0' } : agent))
-const NOT_YET = notHeldBy(agent => agent === 'claude')
-const own = { outsideFrom: AGENTS.codex.outsideFrom, outsideText: AGENTS.codex.can.outsideText }
+const { outsideFrom } = AGENTS.codex
 
-before(() => {
-  Object.assign(AGENTS.codex, { outsideFrom: FROM })
-  Object.assign(AGENTS.codex.can, { outsideText: true })
-})
-after(() => {
-  Object.assign(AGENTS.codex, { outsideFrom: own.outsideFrom })
-  Object.assign(AGENTS.codex.can, { outsideText: own.outsideText })
-})
+before(() => { Object.assign(AGENTS.codex, { outsideFrom: FROM }) })
+after(() => { Object.assign(AGENTS.codex, { outsideFrom }) })
 
 async function desk({ router = true, open = true, os = 'Ubuntu 24.04', version = '0.2.215', agents = NEW as unknown[] } = {}) {
   const s = await bench({ router, ...(open && { codexOutside: 'open' as const }) })
@@ -119,16 +111,25 @@ test('a conversation that Codex holds goes on with a text from someone else', as
   assert.deepEqual([next?.id, next?.agent, next?.mode, next?.resumeSessionId], [second.id, 'codex', 'outside', 'agent-session-1'])
 })
 
+test('the page learns which computer may give Codex such work', async () => {
+  for (const [at, outside] of [[{}, true], [{ agents: REPORTED }, undefined], [{ open: false }, undefined], [{ os: 'Windows 11' }, undefined]] as const) {
+    const { s } = await desk(at as Parameters<typeof desk>[0])
+    const { records } = await s.records.snapshot(s.person.accountId)
+    const agents = records.find(record => record.collection === 'computers')?.data?.['agents'] as { id: string; outside?: true }[]
+    assert.deepEqual(agents.map(agent => [agent.id, agent.outside]), [['claude', true], ['codex', outside]], JSON.stringify(at))
+  }
+})
+
 test('while the switch is off, the default goes to Claude Code, a pick of Codex is refused, and waiting work of Codex ends with the reason', async () => {
   const { s, claim, begin, ask } = await desk({ open: false, agents: REPORTED })
   await s.set({ agent: 'codex' })
   assert.deepEqual([(await ask()).chosen?.agent, (await begin()).agent], ['claude', 'claude'])
-  assert.deepEqual((await ask({ pick: { agent: 'codex', chosen: true } })).refused, { reason: NOT_YET.reason, text: NOT_YET.error, machine: null, account: null })
+  assert.deepEqual((await ask({ pick: { agent: 'codex', chosen: true } })).refused, { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null })
   const refused = await begin({ pick: { agent: 'codex', chosen: true } })
-  assert.deepEqual([refused.agent, refused.state, refused.error], ['codex', 'failed', NOT_YET.error])
+  assert.deepEqual([refused.agent, refused.state, refused.error], ['codex', 'failed', NOT_HELD.error])
   await claim()
   const waiting = await begin({ issueId: undefined })
   await s.platform.db.query("update runs_runs set mode = 'outside', web = false where id = $1", [waiting.id])
   assert.deepEqual(await claim(), [])
-  assert.deepEqual([(await s.run(waiting.id)).state, (await s.run(waiting.id)).error], ['failed', NOT_YET.error])
+  assert.deepEqual([(await s.run(waiting.id)).state, (await s.run(waiting.id)).error], ['failed', NOT_HELD.error])
 })

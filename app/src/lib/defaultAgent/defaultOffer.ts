@@ -1,7 +1,7 @@
 import type { AgentAccount, AgentId, Computer, ThisComputer } from '../../../../shared/index.ts'
 import { accountView } from '../accounts/accountStates.ts'
 import { accountsOf, readyWithoutSignIn, type Account } from '../accounts/accounts.ts'
-import { AGENTS, AGENT_IDS, NEEDS, anyAgent, can, isWindows, knowsAgent } from '../agent/computer.ts'
+import { AGENTS, AGENT_IDS, NEEDS, anyAgent, can, holdsOutside, isWindows, knowsAgent } from '../agent/computer.ts'
 import type { AppState } from '../store.ts'
 import { readyOn } from './readyOn.ts'
 import { WORK_ROWS, inUse, routeOf, type WorkRow } from './workRows.ts'
@@ -54,5 +54,5 @@ export function defaultOffer({ computer: { agent: waitsFor, machine, routes }, c
 export function offerText({ agent, computer, waitsFor }: Offer): { title: string; text: string } {
   const [{ label, byChoice }, usual] = [AGENTS[agent], AGENTS[waitsFor].label]
   const says = byChoice ? `${usual}, your default agent, isn’t ready. ${label} works on documents and chats.` : `Your default agent is ${usual}, which isn’t ready. Some new work waits for it.`
-  return { title: `${label} is ready on “${computer}”`, text: can(agent, 'outsideText') ? says : `${says} Work from email still needs ${anyAgent('outsideText')}.` }
+  return { title: `${label} is ready on “${computer}”`, text: holdsOutside(agent) ? says : `${says} Work from email still needs ${anyAgent('outsideText')}.` }
 }

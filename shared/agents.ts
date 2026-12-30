@@ -277,6 +277,7 @@ export type ComputerAgent = {
   problem?: string
   settings?: 'too_wide'
   models?: string[]
+  outside?: true
 }
 
 export type Computer = {

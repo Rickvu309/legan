@@ -1,7 +1,7 @@
 import type { RunId } from '../../platform/index.ts'
 import type { FileMeta } from '../files/index.ts'
 import type { RunFile } from './context.ts'
-import { holdersBeside, holdsByList, type Holds } from './holders.ts'
+import { holdersBeside, type Holds } from '../../platform/holders/holders.ts'
 
 export type RunMode = 'chat' | 'outside' | 'work'
 
@@ -83,5 +83,3 @@ export function notHeldBy(holds: Holds): { reason: 'not_held'; error: string } {
   const names = holdersBeside(null, holds)
   return { reason: 'not_held', error: `This work includes a file or text from someone else, and Legan gives such work only to ${names} for now. Choose ${names} for this work, then run it again.` }
 }
-
-export const NOT_HELD = notHeldBy(holdsByList)

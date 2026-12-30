@@ -112,7 +112,7 @@ test('nobody uses an AI address with a key until OWN_SOURCES says so, its list h
 
 test('nobody gives Codex a text from someone else until CODEX_OUTSIDE_TEXT says so, for the workspaces on its list or for all, and Claude Code always gets it', () => {
   const [mine, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
-  const open = (env: Record<string, string>) => [mine, other].map(workspace => ['claude', 'codex'].filter(loadConfig({ ...base, ...env }).outsideAgents(workspace)))
+  const open = (env: Record<string, string>) => [mine, other].map(workspace => ['claude', 'codex'].filter(loadConfig({ ...base, ...env }).outsideTextFor(workspace)))
   assert.deepEqual(open({}), [['claude'], ['claude']])
   assert.deepEqual(open({ CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude'], ['claude']])
   assert.deepEqual(open({ CODEX_OUTSIDE_TEXT: 'list', CODEX_OUTSIDE_TEXT_ACCOUNTS: mine }), [['claude', 'codex'], ['claude']])

@@ -1,7 +1,7 @@
 import type { AgentAbility, AgentId, ComputerReason, HubBecause, SourceComputer, SourcePick, SourcePlace, SourceReason, SourceSetting, SourceState, WorkKind } from '../../../../shared/index.ts'
 import { can, isAgent } from '../../platform/agents/agentList.ts'
 import { isHubKey } from '../machines/index.ts'
-import type { Gap } from './holders.ts'
+import type { Gap } from '../../platform/holders/holders.ts'
 
 export type Earlier = { source: string | null; agent: AgentId; model: string | null; machine: string | null; hubBecause?: HubBecause }
 

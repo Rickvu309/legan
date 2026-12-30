@@ -75,6 +75,9 @@ export const NEEDS: Readonly<Partial<Record<WorkKind, AgentAbility>>> = { thread
 const EITHER = new Intl.ListFormat('en-GB', { type: 'disjunction' })
 type AgentNames = { ability: AgentAbility; computer?: Report; onlyChoice?: boolean; withoutChoice?: string | undefined }
 
+export const holdsOutside = (id: AgentId): boolean =>
+  can(id, 'outsideText') && (LIST[id].outsideFrom === null || !!getState()?.computers?.some(one => one.agents.some(agent => agent.id === id && agent.outside)))
+
 export function anyAgent(forWork: AgentAbility | Report | AgentNames = 'documents'): string {
   const options: AgentNames = typeof forWork === 'string' ? { ability: forWork }
     : 'ability' in forWork ? forWork : { ability: 'documents', computer: forWork }
@@ -82,6 +85,7 @@ export function anyAgent(forWork: AgentAbility | Report | AgentNames = 'document
   const computers = computer ? [computer] : getState()?.computers ?? []
   const setup = ability === 'builds' || (typeof forWork !== 'string' && 'ability' in forWork)
   const ids = AGENT_IDS.filter(id => {
+    if (ability === 'outsideText' && !holdsOutside(id)) return false
     if (mayPick(id, ability)) return !onlyChoice
     return can(id, ability) && computers.some(one => AGENTS[id].on(one)[setup ? 'installable' : 'reported'])
   })

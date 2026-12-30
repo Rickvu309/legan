@@ -2,12 +2,11 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentId, SourceComputer, SourcePlace, WorkKind } from '../../../../shared/index.ts'
 import type { Computer } from '../machines/index.ts'
-import { holdsByList } from './holders.ts'
 import { refusesOutside } from './reach.ts'
 import { readElsewhere } from './read.ts'
 import { decide } from './rule.ts'
 import { settingFor } from './setting.ts'
-import { bench } from './testing/router.ts'
+import { bench, CLAUDE_ONLY } from './testing/router.ts'
 import { ownTokens } from './tokens.ts'
 import { readyForTurn } from './turn.ts'
 import { saysWaiting } from './waits.ts'
@@ -15,7 +14,7 @@ import { saysWaiting } from './waits.ts'
 const ASKED = ['claude', 'codex', undefined, 'third'] as unknown as readonly AgentId[]
 const answers = <T>(place: (agent: AgentId) => T): T[] => ASKED.map(place)
 const total = (fresh: number, model = 'one') => ({ [model]: { fresh, cached: 0, written: 0, output: 1 } })
-const outside = (agent: AgentId) => settingFor('chat', { agent }, holdsByList).agent
+const outside = (agent: AgentId) => settingFor('chat', { agent }, CLAUDE_ONLY).agent
 const told = (decision: ReturnType<typeof decide>) => ('refused' in decision ? decision.refused : decision.reason)
 const ONE_AGENT_ONLY: readonly WorkKind[] = ['thread', 'factory_chat', 'test']
 
@@ -38,8 +37,8 @@ test('the Bot’s conversation, a Factory chat and a test take a setting, an ear
 })
 
 test('work with a file or text from someone else goes to Claude Code only', () => {
-  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'outside', agent }, holdsByList)), [false, true, true, true])
-  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'work', agent }, holdsByList)), [false, false, false, false])
+  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'outside', agent }, CLAUDE_ONLY)), [false, true, true, true])
+  assert.deepEqual(answers(agent => refusesOutside({ work: null, mode: 'work', agent }, CLAUDE_ONLY)), [false, false, false, false])
   assert.deepEqual(answers(outside), ['claude', 'claude', 'claude', 'third'], 'work for an agent that is not listed waits, and is not given to another')
 })
 

@@ -2,7 +2,7 @@ import type { AgentId } from '../../../../shared/index.ts'
 import { nameOf } from '../../platform/agents/agentList.ts'
 import { howItUpdates } from '../../platform/updates/updates.ts'
 import { updateStep } from './fold.ts'
-import { either, type Gap } from './holders.ts'
+import { either, type Gap } from '../../platform/holders/holders.ts'
 
 const TEXT = 'work with a file or text from someone else'
 

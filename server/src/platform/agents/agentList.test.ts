@@ -12,7 +12,7 @@ test('the list names Claude Code, Codex and Grok Build, in this order', () => {
 test('Codex lacks what only Claude Code can do', () => {
   const abilities = Object.keys(AGENTS.claude.can) as (keyof typeof AGENTS.claude.can)[]
   assert.deepEqual(abilities.filter(ability => !can('claude', ability)), [])
-  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'outsideText', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
+  assert.deepEqual(abilities.filter(ability => !can('codex', ability)), ['slideTools', 'hub', 'buildsWithoutCommands', 'agentTests', 'factoryChat', 'botConversation'])
 })
 
 test('Grok Build works on documents and in ordinary chats, only for a person who chose it, and builds from the Legan that can', () => {
@@ -26,7 +26,7 @@ test('only Grok Build needs a sign-in that names its account and a certain Legan
 
 test('an agent may have text from others only where its proof has passed on a system', () => {
   assert.deepEqual(AGENT_IDS.filter(id => can(id, 'outsideText') && AGENTS[id].outsideFrom?.systems.length === 0), [])
-  assert.deepEqual([can('codex', 'outsideText'), AGENTS.codex.outsideFrom?.systems], [false, []])
+  assert.deepEqual([AGENTS.claude.outsideFrom, AGENTS.codex.outsideFrom], [null, { agent: '0.177.3', legan: '0.2.215', systems: ['Linux', 'macOS'] }])
 })
 
 test('an agent that answers a Factory chat may also have text from others', () => {
@@ -53,11 +53,11 @@ test('Legan may pick Claude Code and Codex by itself, and passes over one that a
 })
 
 test('a sentence names every agent that can do the work, also one that a person has to choose', t => {
-  assert.deepEqual([namesOf('outsideText'), namesOf('builds'), namesOf('documents')], ['Claude Code', 'Claude Code or Codex', 'Claude Code, Codex or Grok Build'])
-  assert.deepEqual([namesOf('outsideText', 'claude'), namesOf('documents', 'claude')], ['', 'Codex or Grok Build'])
+  assert.deepEqual([namesOf('outsideText'), namesOf('builds'), namesOf('documents')], ['Claude Code or Codex', 'Claude Code or Codex', 'Claude Code, Codex or Grok Build'])
+  assert.deepEqual([namesOf('outsideText', 'claude'), namesOf('documents', 'claude')], ['Codex', 'Codex or Grok Build'])
   t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
   Object.assign(AGENTS.claude, { byChoice: true })
-  assert.equal(namesOf('outsideText'), 'Claude Code')
+  assert.equal(namesOf('outsideText'), 'Claude Code or Codex')
 })
 
 test('Claude Code and Grok Build have their own start for the names of Legan’s tools, and only Grok Build a limit of pictures at once', () => {

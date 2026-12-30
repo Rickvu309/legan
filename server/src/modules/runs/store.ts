@@ -22,7 +22,7 @@ import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRun
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
 import { saysGap } from './gaps.ts'
-import { gapAt, holdersBeside, holdsFor, isAtLeast, type Gap, type Holds } from './holders.ts'
+import { gapAt, holdersBeside, holdsFor, isAtLeast, type Gap, type Holds } from '../../platform/holders/holders.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'

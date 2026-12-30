@@ -12,12 +12,8 @@ test('a message that waits names its agent, also one that is not listed', () => 
 })
 
 test('a mail from someone else does not go to an agent that a person has to choose', async t => {
-  t.after(() => {
-    Object.assign(AGENTS.claude, { byChoice: false })
-    Object.assign(AGENTS.codex.can, { outsideText: false })
-  })
+  t.after(() => Object.assign(AGENTS.claude, { byChoice: false }))
   Object.assign(AGENTS.claude, { byChoice: true })
-  Object.assign(AGENTS.codex.can, { outsideText: true })
   const s = await setup(t, { router: false, codexOutside: 'open' })
   const { accountId } = await signIn(s, 'an@khachhang.vn')
   await (await runner(s, accountId, [CLAUDE])).claim()

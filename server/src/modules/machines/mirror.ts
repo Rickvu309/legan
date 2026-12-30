@@ -1,5 +1,6 @@
 import type { Computer as SharedComputer, SameComputer, ComputerAgent as PageAgent, MachineGitHub, MachineProxy, MachineRepository } from '../../../../shared/index.ts'
 import type { AccountId, MachineId, Platform, Tx } from '../../platform/index.ts'
+import { gapAt, holdsFor } from '../../platform/holders/holders.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { freshness, OFFLINE_AFTER_MS, OLD_AFTER_MS } from './freshness.ts'
 import { isBehind, stillNotTaken, updateCommand } from './install.ts'
@@ -97,7 +98,8 @@ export function createMirror(platform: Platform, workspace: WorkspaceHandle): Mi
     const row = rows[0]
     if (!row) return
     const asked = row.same_as && !row.revoked_at ? await sameAs(tx, machineId, row.same_as) : null
-    const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), agents: forPages(row.agents), ...(asked && { sameAs: asked }) }
+    const holds = holdsFor(platform.config, row.account_id)
+    const next = row.revoked_at ? null : { ...shownComputer(row, clock.now(), platform.config.siteOrigin), agents: forPages(row.agents).map(agent => ({ ...agent, ...(holds(agent.id) && !gapAt(agent.id, { os: row.os, runnerVersion: row.runner_version, version: agent.version }) && { outside: true as const }) })), ...(asked && { sameAs: asked }) }
     if (same(row.shown, next)) return
     const isTurning = row.shown?.status !== next?.status
     if (isTurning) await holdLater(tx, machineId)

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { readPick } from './choose.ts'
-import { holdsByList } from './holders.ts'
+import { holdsByList } from '../../platform/holders/holders.ts'
 import { defaultComputer, settingFor } from './setting.ts'
 
 const SOURCE = 'codex/mark/one'

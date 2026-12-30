@@ -2,7 +2,7 @@ import type { AgentId, SourceAnswer, SourcePick, WorkKind } from '../../../../sh
 import { listed, nameOf } from '../../platform/agents/agentList.ts'
 import type { AccountId, Queryable } from '../../platform/index.ts'
 import { closedTo, type Door } from './closedAgent.ts'
-import type { Holds } from './holders.ts'
+import type { Holds } from '../../platform/holders/holders.ts'
 import { defaultAgent, settingFor } from './setting.ts'
 
 type Person = { accountId: AccountId; person: AccountId; settings: unknown }

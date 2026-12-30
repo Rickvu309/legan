@@ -1,5 +1,5 @@
-import { AGENT_IDS, can, listed, nameOf } from '../../platform/agents/agentList.ts'
-import type { Config } from '../../platform/index.ts'
+import { AGENT_IDS, can, listed, nameOf } from '../agents/agentList.ts'
+import type { Config } from '../index.ts'
 
 export type Holds = (agent: string | null | undefined) => boolean
 
@@ -9,8 +9,8 @@ type At = { os: string | null; runnerVersion?: string | null; version: string | 
 
 export const holdsByList: Holds = agent => can(agent, 'outsideText')
 
-export function holdsFor({ outsideAgents }: Pick<Config, 'outsideAgents'>, workspace: string): Holds {
-  const open = outsideAgents(workspace)
+export function holdsFor({ outsideTextFor }: Pick<Config, 'outsideTextFor'>, workspace: string): Holds {
+  const open = outsideTextFor(workspace)
   return agent => !!agent && holdsByList(agent) && open(agent)
 }
 
