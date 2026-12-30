@@ -28,12 +28,12 @@ export const failureText = (problem: string | null, reason: HubReason | null | u
 
 export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null }
 
-export type TopAsk = { state: HubView['state']; turning: HubAction | null; need: Need | null; problem: string | null; failed: Power['failed']; text: string | null }
+export type TopAsk = { state: HubView['state']; turning: HubAction | null; need: Need | null; problem: string | null; failed: Power['failed']; text: string | null; goesOn?: boolean }
 
-export function topOf({ state, turning, need, problem, failed, text }: TopAsk): Top | null {
+export function topOf({ state, turning, need, problem, failed, text, goesOn = false }: TopAsk): Top | null {
   const off = state === 'off'
   if (need && !turning && state !== 'offline') return { text: needText(need), alert: true, does: 'see' }
-  if (problem && !turning && state !== 'offline') return { text: problem, alert: true, does: failed ? 'again' : off ? 'turn_on' : null }
+  if (problem && !turning && state !== 'offline') return { text: problem, alert: true, does: goesOn ? null : failed ? 'again' : off ? 'turn_on' : null }
   return text ? { text, alert: false, does: off ? 'turn_on' : null } : null
 }
 

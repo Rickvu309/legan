@@ -174,7 +174,7 @@ export function signInLayout(room: Room, hub: Shape): Pick<TableLayout, 'small' 
   return { small: false, height, hub: { x, y, k: k * AS_HUB[hub] }, drop: DROP * k, slab, caption: slab.bottom + 20 * k }
 }
 
-const DECIDE = 104
+const DECIDE = 192
 const CHOICE_UNDER = 74
 
 function wideChoice(room: Room, shapes: readonly Shape[], chosen: number): ChoiceLayout {

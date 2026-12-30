@@ -5,7 +5,7 @@ import { brief, fitting } from './brief.ts'
 import { useKeepsFocus } from './keepsFocus.ts'
 import { useShown } from './live.ts'
 import { isSame, type Pane } from './panes.ts'
-import { cutToFit, type AccountTile, type HubTable as Table, type OnTable } from './tableFacts.ts'
+import { cutToFit, nextOf, type AccountTile, type HubTable as Table, type OnTable } from './tableFacts.ts'
 import { accountLine, computerLine, reachOf, tableLayout, type Room, type Spot, type TableLayout } from './tableLayout.ts'
 import type { Flow } from './workNow.ts'
 
@@ -42,7 +42,7 @@ function Opens({ name, pane, lights, size }: { name: string; pane: Pane; lights:
 
 const underHeight = ({ says, act }: Pick<OnTable, 'says' | 'act'>): number => 21 + (says ? 19 : 0) + (act ? 30 : 0)
 
-function ComputerUnder({ computer, does, layout: { drop, label, small } }: { computer: OnTable; does: TableDoes; layout: TableLayout }) {
+function ComputerUnder({ computer, next, does, layout: { drop, label, small } }: { computer: OnTable; next: boolean; does: TableDoes; layout: TableLayout }) {
   const { state, says, act, why, name, stuck } = computer
   const told = state === 'refused' || stuck ? why : null
   const text = says && (small ? brief(says.text) : fitting(says.text, label, !!says.tone))
@@ -51,7 +51,7 @@ function ComputerUnder({ computer, does, layout: { drop, label, small } }: { com
     <div className="hubt-under" {...keeps} style={{ top: px(drop), maxWidth: px(label) }}>
       <b>{name}</b>
       {says && (says.tone ? <Tooltip label={told}><span role="status" data-tells={!!told || undefined}><Dot tone={says.tone}>{text}</Dot></span></Tooltip> : <span className="hubt-says">{text}</span>)}
-      {act && <Button size="sm" kind={act === 'Approve' ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
+      {act && <Button size="sm" kind={next ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
     </div>
   )
 }
@@ -121,6 +121,7 @@ export function HubTable({ table, room, news, on, does, flows, lit: hovered, onL
     ...accounts.map((account, i) => ({ id: `account ${account.id}`, d: accountLine(layout, i), live: on && account.usable && !account.rests, out: true, flow: moving.findIndex(flow => flow.account === account.id) })),
   ]
   const holder = tight ? 'the hub' : holderOf(table.name)
+  const next = on ? nextOf(table.computers)?.id : undefined
   return (
     <div className="hubt-stage" role="group" aria-label={`The hub on ${table.name} and what uses it`} tabIndex={-1} data-off={!on || undefined} style={{ height: px(height) }}>
       <Slab place={slab} width={width} height={height} />
@@ -137,7 +138,7 @@ export function HubTable({ table, room, news, on, does, flows, lit: hovered, onL
             <li key={computer.id} className="hubt-thing" style={at(spot)} data-dim={computer.state === 'unable' || lights.dims({ is: 'computer', id: computer.id }) || undefined}>
               <Sprite shape={computer.shape} k={spot.k} on={computer.lit && computer.state !== 'unable'} />
               <Opens name={`Open ${computer.name}`} pane={{ is: 'computer', id: computer.id }} lights={lights} size={around(label + 8, reachOf(computer.shape, spot.k) + drop + underHeight(computer) + 10, reachOf(computer.shape, spot.k) + 4)} />
-              <ComputerUnder computer={computer} does={does} layout={layout} />
+              <ComputerUnder computer={computer} next={computer.id === next} does={does} layout={layout} />
             </li>
           )
         })}

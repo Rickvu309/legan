@@ -1,0 +1,299 @@
+import type { Meta, StoryObj } from '@storybook/react-vite'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
+import type { Computer, Hub, HubCaller, HubPlan, HubPlanComputer, HubPlanHub, HubUse } from '../../../../../shared/index.ts'
+import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
+import { getRoute } from '../../../lib/router.ts'
+import { update } from '../../../lib/store.ts'
+import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
+import { hubCalls } from '../hubCalls.ts'
+import { LEAD } from './HubChoose.tsx'
+import { entry, planGone, planMoves, planOf, planServer } from './planStory.ts'
+
+const meta = { title: 'Pages/Router', id: 'pages-router-hub-plan', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
+
+export default meta
+
+type Story = StoryObj<typeof meta>
+type Calls = typeof hubCalls
+
+const ago = (minutes: number) => new Date(Date.parse(STORY_NOW) - minutes * 60_000).toISOString()
+const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
+  id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: ago(0), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
+  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }], repos: [], ...more,
+})
+const LINUX = { os: 'Ubuntu 24.04' }
+const AWAY = { status: 'offline', lastSeenAt: ago(620) } as const
+const DESKTOP = computer('desktop', 'Desktop', LINUX)
+const LAPTOP = computer('laptop', 'Laptop')
+const STUDIO = computer('studio', 'Studio', { os: 'Debian 13' })
+const MINI = computer('mini', 'Mini', AWAY)
+const TRAVEL = computer('travel', 'Travel', { os: 'Windows 11' })
+const KITCHEN = computer('kitchen', 'Kitchen', { pausedAt: ago(90) })
+const FOUR = [DESKTOP, LAPTOP, STUDIO, MINI]
+const LONG = [
+  computer('desktop', 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces', LINUX), computer('laptop', 'Design team laptop for the winter catalogue and the spring collection'),
+  computer('studio', 'Studio on the second floor, next to the window that never closes', LINUX), computer('mini', 'Mini behind the big screen in the meeting room with the round table', AWAY),
+]
+const REASONS = [DESKTOP, TRAVEL, KITCHEN, computer('garage', 'Garage', LINUX), computer('office', 'Office', LINUX), computer('spare', 'Spare', LINUX), computer('van', 'Van')]
+const EVERY_REASON = [entry('travel', 'left_out', 'windows'), entry('kitchen', 'left_out', 'paused'), entry('garage', 'left_out', 'too_old'), entry('office', 'left_out', 'other_hub'), entry('spare', 'left_out', 'teammates_hub'), entry('van', 'left_out', 'removed')]
+const LENT: HubUse = { id: 'use-spare', machine: 'spare', mark: 'hub-of-an', name: 'An', state: 'answers', forms: [{ form: 'anthropic', kind: 'key' }], limited: null }
+
+const TWO_APPROVALS = [entry('laptop', 'needs_approval'), entry('studio', 'needs_approval'), entry('mini', 'joining')]
+
+const caller = (machine: string): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: null })
+const HUB: Hub = { id: 'desktop', machine: 'desktop', on: true, address: '100.64.0.9:47820', version: null, callers: [], accounts: [] }
+
+const NOTHING: Partial<Calls> = { open: async () => true, accounts: async () => ({ accounts: [], shares: false }), onTimes: async () => null, hours: async () => null, signInEnd: async () => null, usage: async () => null }
+
+type Shows = { path?: string; plan?: HubPlan | null; hubs?: Hub[]; uses?: HubUse[]; known?: HubPlanComputer[]; hub?: Omit<HubPlanHub, 'machine'>; calls?: Partial<Calls> }
+const server: { asked: [string, ...unknown[]][] } = { asked: [] }
+const CHOOSE = '/router/hub'
+const ON_DESKTOP = '/router/hub/desktop'
+const shows = (computers: Computer[], { path = CHOOSE, plan = null, hubs = [], uses = [], known, hub, calls = {} }: Shows = {}) => page(path, {
+  setup: () => update({ computers, hubs, hubPlans: plan ? [plan] : [], hubUses: uses, agentAccounts: [], agentRuns: [] }),
+  now: atClock(STORY_NOW),
+  beforeEach: () => {
+    const before = { ...hubCalls }
+    const made = planServer(known, hub)
+    server.asked = made.asked
+    Object.assign(hubCalls, { ...NOTHING, ...made.calls, ...calls })
+    return () => { Object.assign(hubCalls, before) }
+  },
+})
+const first = (hub: Partial<HubPlanHub>, computers: Computer[] = FOUR, more: Shows = {}) => shows(computers, { path: ON_DESKTOP, plan: planOf([entry('laptop', 'needs_approval'), entry('studio', 'joining'), entry('mini', 'joining')], hub), ...more })
+const table = (entries: HubPlanComputer[], computers: Computer[] = FOUR, more: Shows & { on?: Partial<Hub> } = {}) => shows(computers, { path: ON_DESKTOP, plan: planOf(entries, { state: 'on' }), hubs: [{ ...HUB, ...more.on }], ...more })
+
+const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
+const words = (element: Element) => element.textContent.replace(/\s+/g, ' ').trim()
+const others = async (canvasElement: HTMLElement) => [...(await within(canvasElement).findByRole('list', { name: 'Your other computers' })).children].map(words)
+const step = async (canvasElement: HTMLElement, title: string) => within(await waitFor(() => {
+  const here = canvasElement.querySelector<HTMLElement>('[data-part="tailscale:desktop"]')
+  if (!here?.textContent.includes(title)) throw new Error(`no step “${title}” yet`)
+  return here
+}))
+const mains = (canvasElement: HTMLElement) => [...canvasElement.querySelectorAll('.hubt .btn.primary')].map(button => button.getAttribute('aria-label') ?? words(button))
+
+export const PickOnce: Story = {
+  ...shows(FOUR, { known: [entry('studio', 'needs_approval')] }),
+  name: 'One choice, and the page goes on to a working hub',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, LEAD.title)
+    const c = within(canvasElement)
+    await expect(await c.findByText('Laptop, Studio and Mini will use it.')).toBeVisible()
+    await expect(c.getByText(/^Whoever controls Desktop can read every prompt sent through it\. .*for work you need a paid one\.$/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Make Desktop the hub' }))
+    await heading(canvasElement, 'Turn on the hub on Desktop')
+    await expect([getRoute().path, server.asked]).toEqual([ON_DESKTOP, [['plan', 'desktop', ['laptop', 'studio', 'mini']]]])
+    await step(canvasElement, 'Turning on the hub')
+    await expect(c.getByText('Laptop and Mini join by themselves. Studio needs you after that.')).toBeVisible()
+    await expect(mains(canvasElement)).toEqual([])
+    update({ hubs: [HUB] })
+    planMoves({ hub: { machine: 'desktop', state: 'on', reason: null } })
+    await heading(canvasElement, 'Desktop')
+    await expect(await others(canvasElement)).toEqual(['LaptopJoining…', 'StudioApprove', 'MiniJoins when it’s back'])
+    update({ hubs: [{ ...HUB, callers: [caller('laptop'), caller('studio')] }] })
+    planMoves({ computers: [entry('laptop', 'joined'), entry('studio', 'joined'), entry('mini', 'joining')] })
+    await waitFor(async () => expect(await others(canvasElement)).toEqual(['LaptopConnected', 'StudioConnected', 'MiniJoins when it’s back']))
+    await expect(c.getByText('2 of 3 done')).toBeVisible()
+    await expect(within(c.getByRole('region', { name: 'Finish setting up' })).getByRole('button', { name: 'Add AI account' })).toBeVisible()
+  },
+}
+
+export const LeaveOneOut: Story = {
+  ...shows([...FOUR, TRAVEL, KITCHEN], { known: [entry('studio', 'needs_approval'), entry('kitchen', 'left_out', 'paused')] }),
+  name: 'The person sees who joins and why, and leaves one out',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Laptop, Studio and Mini will use it. Travel runs Windows and Kitchen is paused, so they stay out.')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
+    const all = within(await screen.findByRole('dialog', { name: 'Computers that use the hub on Desktop' }))
+    await expect(all.getByText('Needs your approval in Tailscale')).toBeVisible()
+    await expect(all.getByText('Legan is paused on Kitchen. Resume it, and Kitchen joins by itself.')).toBeVisible()
+    await userEvent.click(all.getByRole('checkbox', { name: 'Laptop uses the hub' }))
+    await userEvent.click(all.getByRole('button', { name: 'Done' }))
+    await expect(await c.findByText(/You left out Laptop\.$/)).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Make Desktop the hub' }))
+    await waitFor(() => expect(server.asked).toEqual([['plan', 'desktop', ['studio', 'mini', 'travel', 'kitchen']]]))
+  },
+}
+export const LeaveOneOutView: Story = { ...shows([...FOUR, TRAVEL, KITCHEN], { known: [entry('kitchen', 'left_out', 'paused')] }), name: 'Choosing, with two computers that can’t join' }
+export const AllStayOut: Story = {
+  ...shows(REASONS, { known: EVERY_REASON, uses: [LENT] }),
+  name: 'No other computer can join, each for its own reason',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('No other computer will use it yet. 6 others stay out, each for its own reason.')).toBeVisible()
+    await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
+    const all = within(await screen.findByRole('dialog'))
+    await expect(all.queryByRole('checkbox')).toBeNull()
+    await expect(all.getByText('Office uses another of your hubs. This hub would replace it.')).toBeVisible()
+  },
+}
+
+export const CheckFailed: Story = {
+  ...shows(FOUR),
+  name: 'The other computers couldn’t be checked, and one press tries again',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    const works = hubCalls.before
+    Object.assign(hubCalls, { before: async () => { throw new Error('away') } })
+    await userEvent.click(await c.findByRole('radio', { name: /Laptop/ }))
+    await expect(await c.findByRole('alert')).toHaveTextContent('Legan couldn’t check your other computers. Try again.')
+    await expect(c.getByRole('button', { name: 'Make Laptop the hub' })).toHaveAttribute('aria-disabled', 'true')
+    Object.assign(hubCalls, { before: works })
+    await userEvent.click(c.getByRole('button', { name: 'Try again' }))
+    await expect(await c.findByText('Desktop, Studio and Mini will use it.')).toBeVisible()
+  },
+}
+export const PressFailed: Story = {
+  ...shows(FOUR, { calls: { plan: async () => { throw new Error('away') } } }),
+  name: 'The choice couldn’t be saved, and the page stays',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await c.findByText('Laptop, Studio and Mini will use it.')
+    await userEvent.click(c.getByRole('button', { name: 'Make Desktop the hub' }))
+    await expect(await c.findByRole('alert')).toHaveTextContent('Legan couldn’t make Desktop the hub. Try again.')
+    await expect(getRoute().path).toBe(CHOOSE)
+  },
+}
+
+export const GoesOn: Story = {
+  ...first({ state: 'turning_on' }, FOUR, { path: CHOOSE }),
+  name: 'After a reload, and on another device, the page opens at the same step',
+  play: async ({ canvasElement }) => {
+    await step(canvasElement, 'Turning on the hub')
+    await expect(getRoute().path).toBe(ON_DESKTOP)
+  },
+}
+export const HubAway: Story = {
+  ...first({ state: 'turning_on' }, [{ ...DESKTOP, ...AWAY }, LAPTOP, STUDIO]),
+  name: 'The hub’s computer is away before the hub is on',
+  play: async ({ canvasElement }) => { await step(canvasElement, 'Waiting for Desktop') },
+}
+export const HubPaused: Story = {
+  ...first({ state: 'blocked', reason: 'paused' }, [{ ...DESKTOP, pausedAt: ago(5) }, LAPTOP, STUDIO]),
+  name: 'Legan is paused on the hub’s computer',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await step(canvasElement, 'Legan is paused on Desktop')).getByRole('link', { name: 'Open Desktop' }))
+    await waitFor(() => expect(getRoute().path).toBe('/router/computer/desktop'))
+  },
+}
+export const HubTooOld: Story = {
+  ...first({ state: 'blocked', reason: 'too_old' }),
+  name: 'Legan on the hub’s computer is too old, and the command is there',
+  play: async ({ canvasElement }) => { await expect((await step(canvasElement, 'Run this on Desktop')).getByText('~/.legan/bin/legan hub on')).toBeVisible() },
+}
+export const HubBlocksIncoming: Story = { ...first({ state: 'blocked', reason: 'blocks_incoming' }), name: 'Tailscale on the hub’s computer lets nobody in' }
+export const HubBlocked: Story = {
+  ...first({ state: 'blocked', reason: 'port_taken' }),
+  name: 'The hub couldn’t start, and one press tries again',
+  play: async ({ canvasElement }) => {
+    const here = await step(canvasElement, 'The hub isn’t ready yet')
+    await expect(here.getByRole('alert')).toHaveTextContent('another program on Desktop uses its port')
+    await expect(mains(canvasElement)).toEqual(['Try again'])
+    await userEvent.click(here.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(server.asked).toEqual([['again', 'desktop']]))
+  },
+}
+export const HubBlockedDark: Story = { ...first({ state: 'blocked', reason: 'port_taken' }), name: 'The hub couldn’t start, dark', globals: { theme: 'dark' } }
+export const HubSetToOff: Story = {
+  ...first({ state: 'off' }),
+  name: 'The person turned the hub off in the middle, and one press goes on',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await step(canvasElement, 'so nothing goes on by itself')).getByRole('button', { name: 'Turn on' }))
+    await waitFor(() => expect(server.asked).toEqual([['again', 'desktop']]))
+  },
+}
+export const AnotherComputer: Story = {
+  ...first({ state: 'turning_on' }),
+  name: 'Another computer can still be chosen',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await step(canvasElement, 'Turning on the hub')).getByRole('button', { name: 'Choose another computer' }))
+    const title = await heading(canvasElement, LEAD.title)
+    await waitFor(() => expect(title).toHaveFocus())
+    await expect(server.asked).toEqual([['end']])
+  },
+}
+
+export const TwoApprovals: Story = {
+  ...table(TWO_APPROVALS),
+  name: 'Two approvals wait, and one of them stands out',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    const c = within(canvasElement)
+    await expect(await others(canvasElement)).toEqual(['LaptopApprove', 'StudioApprove', 'MiniJoins when it’s back'])
+    await expect(mains(canvasElement)).toEqual(['Approve: Laptop', 'Approve Laptop'])
+    await userEvent.click(c.getByRole('button', { name: 'Approve: Laptop' }))
+    await waitFor(() => expect(server.asked).toEqual([['again', 'laptop']]))
+  },
+}
+export const TwoApprovalsView: Story = { ...table(TWO_APPROVALS), name: 'Two approvals wait' }
+export const TwoApprovalsDark: Story = { ...table(TWO_APPROVALS), name: 'Two approvals wait, dark', globals: { theme: 'dark' } }
+export const TwoApprovalsPhone: Story = inFrame('pages-router-hub-plan--two-approvals-view', 390, 'Two approvals wait, on a phone')
+export const PlanLongNames: Story = table([entry('laptop', 'needs_approval'), entry('studio', 'blocked', 'two_networks'), entry('mini', 'joining')], LONG)
+export const OneBlocked: Story = {
+  ...table([entry('laptop', 'joined'), entry('studio', 'blocked', 'two_networks'), entry('mini', 'joining')], FOUR, { hubs: [{ ...HUB, callers: [caller('laptop')] }] }),
+  name: 'A blocked computer has its reason and stops no other',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await expect(await others(canvasElement)).toEqual(['LaptopConnected', 'StudioOther Tailscale networkTry again', 'MiniJoins when it’s back'])
+    await expect(mains(canvasElement)[0]).toBe('Try again: Studio')
+  },
+}
+export const AllLeftOut: Story = {
+  ...table(EVERY_REASON, REASONS, { uses: [LENT] }),
+  name: 'All computers are left out, and three can still be brought in',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await userEvent.click(within(await within(canvasElement).findByRole('list', { name: 'Your other computers' })).getByRole('button', { name: 'Use this hub: Office' }))
+    await waitFor(async () => expect((await others(canvasElement))[0]).toMatch(/^Office/))
+  },
+}
+export const AllLeftOutView: Story = { ...table(EVERY_REASON, REASONS, { uses: [LENT] }), name: 'All computers are left out' }
+export const LeaveOutLater: Story = {
+  ...table(TWO_APPROVALS, FOUR, { path: `${ON_DESKTOP}?open=computer:laptop` }),
+  name: 'A computer that hasn’t joined yet can still be left out',
+  play: async ({ canvasElement }) => {
+    const laptop = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
+    await userEvent.click(laptop.getByRole('button', { name: 'Leave out: Laptop' }))
+    await waitFor(() => expect(server.asked).toEqual([['plan', 'desktop', ['studio', 'mini']]]))
+    await waitFor(async () => expect(await others(canvasElement)).toContain('LaptopLeft outAdd'))
+  },
+}
+export const PlanEnded: Story = {
+  ...table([entry('laptop', 'blocked', 'not_found'), entry('studio', 'joining')], FOUR, { calls: { planAgain: planGone, use: async machine => {
+    update({ hubs: [{ ...HUB, callers: [caller(machine)] }] })
+    return `join-${machine}`
+  } } }),
+  name: 'The setup ended meanwhile, and the press still brings the computer in',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await userEvent.click(within(within(canvasElement).getByRole('list', { name: 'Your other computers' })).getByRole('button', { name: 'Try again: Laptop' }))
+    await waitFor(async () => expect((await others(canvasElement))[0]).toBe('LaptopConnected'))
+  },
+}
+export const OffInTheMiddle: Story = {
+  ...shows(FOUR, { path: ON_DESKTOP, plan: planOf([entry('laptop', 'joined'), entry('studio', 'joining'), entry('mini', 'needs_approval')], { state: 'off' }), hubs: [{ ...HUB, on: false, callers: [caller('laptop')] }] }),
+  name: 'The hub was turned off in the middle, and its button is the only one that stands out',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'The hub on Desktop is off')
+    await expect(within(canvasElement).getByText(/was turned off, so nothing goes on by itself/)).toBeVisible()
+    await expect(mains(canvasElement)).toEqual(['Turn the hub on'])
+  },
+}
+export const PausedInTheMiddle: Story = {
+  ...shows([{ ...DESKTOP, pausedAt: ago(5) }, LAPTOP, STUDIO], { path: ON_DESKTOP, plan: planOf([entry('laptop', 'joining')], { state: 'blocked', reason: 'paused' }), hubs: [{ ...HUB, on: false }] }),
+  name: 'Legan was paused in the middle, and the hub goes on by itself after that',
+}
+
+export const ContinueSetup: Story = {
+  ...first({ state: 'turning_on' }, FOUR, { path: '/router' }),
+  name: 'Router leads back to a setup that isn’t finished',
+  play: async ({ canvasElement }) => {
+    const hub = within(await within(canvasElement).findByRole('region', { name: 'Hub' }))
+    await expect(hub.getByText('Your hub isn’t ready yet')).toBeVisible()
+    await expect(within(canvasElement).getAllByRole('link', { name: 'Continue setup' })).toHaveLength(2)
+    await userEvent.click(hub.getByRole('link', { name: 'Continue setup' }))
+    await step(canvasElement, 'Turning on the hub')
+  },
+}

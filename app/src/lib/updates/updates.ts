@@ -14,6 +14,7 @@ const UPDATES = {
   your_accounts: ['It updates by itself when it isn’t working, then your accounts show here.', `${RUN}, then your accounts show here.`],
   hub_buttons: ['It updates itself when it is idle, then the buttons show here.', `${RUN}, then the buttons show here.`],
   hub_today: ['It updates itself when it is idle, then today shows here.', `${RUN}, then today shows here.`],
+  joins_hub: ['It updates itself when it is idle, then it joins by itself.', `${RUN}, then it joins by itself.`],
   next_version: ['It may need its next version, which it installs by itself.', 'It may need its next version. The computer’s page shows the command for it.'],
 } as const satisfies Record<string, readonly [byItself: string, withCommand: string, notInTheList?: string]>
 

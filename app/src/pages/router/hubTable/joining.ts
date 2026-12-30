@@ -1,10 +1,11 @@
 import { useState } from 'react'
-import type { Hub, TailscaleOnComputer } from '../../../../../shared/index.ts'
+import type { Hub, HubPlan, TailscaleOnComputer } from '../../../../../shared/index.ts'
 import type { ApiError } from '../../../lib/remote/index.ts'
 import { getState } from '../../../lib/store.ts'
 import { failedText, hubCalls } from '../hubCalls.ts'
 import { blocksJoining } from '../tailscaleSignIn.ts'
 import { refusalText } from '../hubFacts.ts'
+import { addTo, isGone } from './planAsking.ts'
 import type { Failed } from './tableFacts.ts'
 
 type Press = { join: string | null; over: Hub | undefined }
@@ -17,7 +18,7 @@ const nameNow = (id: string): string => getState().computers?.find(computer => c
 
 export type Joining = { going: ReadonlySet<string>; failed: Failed; bringIn: (machine: string, toSignIn: () => void) => Promise<void> }
 
-export function useJoining(hub: Hub | undefined, read: (machine: string) => Promise<TailscaleOnComputer | null>): Joining {
+export function useJoining(hub: Hub | undefined, read: (machine: string) => Promise<TailscaleOnComputer | null>, plan?: HubPlan): Joining {
   const [presses, setPresses] = useState<Readonly<Record<string, Press>>>({})
   const [failed, setFailed] = useState<Failed>({})
   const waits = ([machine, { join, over }]: [string, Press]) => join === null || (over === hub && hub?.callers.find(caller => caller.machine === machine)?.join !== join)
@@ -26,12 +27,19 @@ export function useJoining(hub: Hub | undefined, read: (machine: string) => Prom
     const at = hub.machine
     setFailed(all => without(all, machine))
     setPresses(all => ({ ...all, [machine]: { join: null, over: hub } }))
-    const found = await read(machine)
-    if (blocksJoining(found, nameNow(machine))) {
-      setPresses(all => without(all, machine))
-      return toSignIn()
-    }
+    const entry = plan?.computers.find(one => one.machine === machine)
+    const moves = entry?.state === 'left_out' && entry.reason !== 'removed'
     try {
+      if (plan && !entry) await addTo(plan, machine)
+      if (blocksJoining(await read(machine), nameNow(machine))) {
+        setPresses(all => without(all, machine))
+        return toSignIn()
+      }
+      const planned = !!plan && !moves && await (entry ? hubCalls.planAgain(plan.id, machine) : Promise.resolve()).then(() => true, (error: unknown) => {
+        if (isGone(error)) return false
+        throw error
+      })
+      if (planned) return setPresses(all => without(all, machine))
       const join = await hubCalls.use(machine, at)
       setPresses(all => ({ ...all, [machine]: { join, over: hubNow(at) } }))
     } catch (error) {
