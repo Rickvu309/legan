@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { z } from 'zod'
 import { ToolRefused, type AccountId, type Module } from '../../../platform/index.ts'
-import { NO_MIGRATIONS } from '../../../platform/testing/index.ts'
 import { files } from '../../files/index.ts'
 import type { Grant } from '../../grants/index.ts'
 import { connections } from '../../grants/testing/connections.ts'
@@ -24,8 +23,8 @@ const labels = { title: 'Stand-in', words: 'Stands in.' }
 export async function bench(t: TestContext) {
   let handles: { records: WorkspaceHandle; runs: RunsHandle } | undefined
   const probe: Module = {
-    name: 'probe',
-    migrations: NO_MIGRATIONS,
+    name: 'mcp',
+    migrations: new URL('../migrations/', import.meta.url),
     start(_platform, use) {
       handles = { records: use(workspace), runs: use(runs) }
       return {}
