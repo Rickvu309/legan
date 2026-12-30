@@ -89,8 +89,10 @@ test('only fresh applied browser writes to the registered collection reach the r
     change('a', 'patch', { refuse: true }),
     { ...change('a', 'patch', { text: 'conflict' }), baseRev: 0 },
     change('plain', 'put', {}, 'plain'),
-    change('a', 'delete'),
-  )).map(result => result.status), ['duplicate', 'refused', 'conflict', 'applied', 'applied'])
+  )).map(result => result.status), ['duplicate', 'refused', 'conflict', 'applied'])
+  assert.equal(calls.length, 0)
+  assert.deepEqual((await send(change('a', 'delete'))).map(result => result.status), ['applied'])
+  assert.equal(calls.length, 0)
   await records.mutate(id, 'server:probe', [{ ...change('server', 'put', {}), mutationId: 'probe:server' }])
   assert.equal(calls.length, 0)
 
