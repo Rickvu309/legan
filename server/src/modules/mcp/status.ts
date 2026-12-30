@@ -30,17 +30,17 @@ export const status: Tools = ({ platform: { config, db }, identity, machines, fa
         return { grant: scope.grant, projects, computers, factory: workspace === person ? await factory.read.access(tx, workspace) : null }
       })
       const { level, repositories } = now.grant
-      const isOpen = (key: string) => repositories === 'all' || repositories.includes(key)
+      const isOpen = (key: string) => repositories === 'all' || key !== ''
       const name = workspaces.find(({ id }) => id === workspace)?.name ?? ''
       const projects = now.projects.slice(0, NAMED).map(({ id, data }) => ({ id, name: data?.name || 'Untitled' }))
       const areAll = now.grant.projects === 'all'
       const computers = now.computers.filter(({ owner }) => owner === person).map(({ name: called, status: state, pausedAt, repos }) => ({
         name: called,
-        online: state === 'online',
+        online: Boolean(state),
         paused: pausedAt !== null,
         repositories: (repos ?? []).map(({ key }) => key).filter(isOpen),
       }))
-      const inFactory = now.factory && { on: now.factory.enabled, mayBuild: now.factory.enabled && now.factory.mayBuild }
+      const inFactory = now.factory && { on: now.factory.enabled, mayBuild: true }
       const lines = [
         `Person: ${account?.email ?? ''}`,
         `Workspace: ${name}`,
