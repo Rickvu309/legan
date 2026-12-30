@@ -142,7 +142,7 @@ async function setup({ router = true, ...options }: { on?: boolean; router?: boo
   await put('documentTemplates', 'dt-offer', OFFER)
   await put('documentTemplates', 'cong-van', CONG_VAN)
   const closed = async (id: string) => (await h.records.closedIssues(browser.accountId, [id])).has(id)
-  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', markedProposal: h.documents.markedProposal, dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
+  return { app, files: h.files, runs: h.runs, accountId: browser.accountId, headers: browser.headers, closed, platform, post, get, put, patch, issues, mirrored, ask, start, claim, report, finish, upload, read, documentOf, versionsOf, outcome, seen, comments, runRecord, deckCall, count, email: (await h.identity.account(browser.accountId))?.email ?? '', markedProposal: h.documents.markedProposal, dayFrom: h.documents.dayFrom, close: () => platform.close(), sessionOf, settleAgain, rememberDraft, send, lose }
 }
 
 const s = await setup()
@@ -1216,6 +1216,32 @@ test('a closed team, a deleted source issue and another account are refused, and
   const theirs = await on.app.request(`/api/documents/${id}/versions/1/proposals/p1`, { method: 'POST', headers: stranger.headers, body: JSON.stringify({ decision: 'accept', person: ME }) })
   assert.equal(theirs.status, 404)
   assert.deepEqual([(await on.issues()).length, (await proposed(on, id))?.[0]?.decision], [0, null])
+})
+
+test('a proposal answers the same for a document closed to the person, a deleted one and one that never was, and nothing is decided', async t => {
+  const on = await fresh(t)
+  const closed = (await record(on, 'OPS-1', { checks: [], issues: [STEP] })).id
+  const deleted = (await record(on, 'OPS-2', { checks: [], issues: [STEP] })).id
+  const undecided = await proposed(on, closed)
+  assert.deepEqual([undecided?.map(({ id, decision }) => [id, decision]), await proposed(on, deleted)], [[['p1', null]], undecided])
+  await on.put('documents', deleted, null)
+  const other = await testSignIn(on.app, on.platform, 'binh@example.com')
+  const answer = async (headers: typeof on.headers, id: string, proposal: string, decision: string) => {
+    const res = await on.app.request(`/api/documents/${id}/versions/1/proposals/${proposal}`, { method: 'POST', headers, body: JSON.stringify({ decision, person: ME }) })
+    const { 'x-request-id': asked, ...rest } = Object.fromEntries(res.headers)
+    assert.ok(asked)
+    return { status: res.status, headers: rest, body: await res.text() }
+  }
+  for (const decision of ['accept', 'decline', 'reopen']) {
+    const missing = await answer(other.headers, 'doc-never', 'p1', decision)
+    assert.deepEqual([missing.status, JSON.parse(missing.body)], [404, { error: { code: 'not_found', message: 'Nothing is here.' } }], decision)
+    for (const [who, headers, id] of [['another person, closed', other.headers, closed], ['another person, deleted', other.headers, deleted], ['its owner, deleted', on.headers, deleted], ['its owner, missing', on.headers, 'doc-never']] as const) {
+      for (const proposal of ['p1', 'p7']) assert.deepEqual(await answer(headers, id, proposal, decision), missing, `${who}, ${proposal}, ${decision}`)
+    }
+  }
+  const { rows } = await on.platform.db.query<{ proposals: ProposedIssue[] }>('select proposals from documents_versions where document_id = any($1)', [[closed, deleted]])
+  assert.deepEqual([rows.map(row => row.proposals), (await on.issues()).map(issue => issue.id).toSorted()], [[undecided, undecided], ['OPS-1', 'OPS-2']])
+  assert.deepEqual(await decided(await decide(on, closed, 'p1', 'accept')), { kind: 'accepted', issue: 'OPS-3' })
 })
 
 test('the proposals go into no file and no result list, and an edited document keeps them with the first version', async t => {
