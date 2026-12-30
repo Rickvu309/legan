@@ -1,6 +1,7 @@
 import { redact } from './redact.mjs'
 import { taskPaths } from './stream-json.mjs'
 import { codexTokens } from './tokens.mjs'
+import { toolInCodex } from './tools.mjs'
 
 export const SANDBOX_ERROR = 'Codex couldn’t write files because its sandbox isn’t available on this computer.'
 export const SANDBOX_OUTPUT = /\bbwrap\b|bubblewrap|landlock|seccomp/i
@@ -26,10 +27,11 @@ export function createCodexParser({ cwd, model, secrets = [] }) {
         const sites = [...query.matchAll(/\bsite:(\S+)/g)].map(m => m[1]).join(', ')
         return [words ? `Searched the web for “${short(words)}”` : 'Searched the web', sites]
       }
-      case 'mcp_tool_call': return [`Used ${item.tool}`, item.server ?? '']
+      case 'mcp_tool_call': return [`Used ${item.tool}`, toolInCodex(item) ? '' : item.server ?? '']
       default: return [`Used ${item.type.replaceAll('_', ' ')}`, '']
     }
   }
+  const toolOf = item => (item.type === 'mcp_tool_call' && toolInCodex(item)) || item.type
   const quiet = item => ['agent_message', 'reasoning', 'error'].includes(item?.type)
   const started = new Set()
 
@@ -50,7 +52,7 @@ export function createCodexParser({ cwd, model, secrets = [] }) {
         if (!item || quiet(item)) return []
         started.add(item.id)
         const [label, detail] = describe(item)
-        return [{ type: 'step', id: item.id, tool: item.type, label, detail }]
+        return [{ type: 'step', id: item.id, tool: toolOf(item), label, detail }]
       }
       case 'item.completed': {
         if (!item) return []
@@ -65,7 +67,7 @@ export function createCodexParser({ cwd, model, secrets = [] }) {
         if (!ok && SANDBOX_OUTPUT.test(item.aggregated_output ?? '')) blocked = true
         const [label, detail] = describe(item)
         const done = { type: 'stepDone', id: item.id, ok, label, detail }
-        return started.has(item.id) ? [done] : [{ type: 'step', id: item.id, tool: item.type, label, detail }, done]
+        return started.has(item.id) ? [done] : [{ type: 'step', id: item.id, tool: toolOf(item), label, detail }, done]
       }
       case 'turn.completed': {
         if (blocked || (writes.failed > 0 && writes.ok === 0) || SANDBOX_OUTPUT.test(reply)) {
