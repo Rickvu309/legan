@@ -12,7 +12,7 @@ type Choice = Computer['agents'][number]
 
 const now = new Date('2026-12-31T08:00:00.000Z')
 const LATER = '2026-12-31T14:30:00.000Z'
-const choice = (agent: AgentId, over: Partial<Choice> = {}): Choice => ({ agent, source: `${agent}/mark/1`, kind: 'account', name: null, models: [], state: 'ready', windows: [], ...over })
+const choice = (agent: AgentId, over: Partial<Choice> = {}): Choice => ({ agent, source: `${agent}/mark/1`, kind: 'account', name: null, costs: false, models: [], state: 'ready', windows: [], ...over })
 const computer = (name: string, agents: Choice[] = [], over: Partial<Computer> = {}): Computer => ({ id: `mach_${name}`, name, state: 'ready', places: 2, load: { taken: 0, waiting: 0 }, agents, ...over })
 const used = (percent: number, window = 'five_hour', resetsAt: string | null = LATER) => ({ window, used: percent, resetsAt, reportedAt: now.toISOString() })
 const text = (all: Choices, { agent = null, at = null, ownSource = null }: { agent?: AgentId | null; at?: string | null; ownSource?: string | null } = {}) => computersText(all, { wanted: { agent, computer: at }, ownSource, now })
@@ -44,9 +44,10 @@ Other computers: “Old Mac” (offline). Name one to see its agents.`)
 })
 
 test('what costs money or belongs to another person is open only when the main chat runs on it', () => {
-  const all = [computer('Desk', [choice('claude', { source: 'asrc_1/1', kind: 'key', name: 'Gateway', models: ['big'] }), choice('claude', { source: 'claude/hub/guest_a', kind: 'guest_hub' })])]
+  const all = [computer('Desk', [choice('claude', { source: 'asrc_1/1', kind: 'key', costs: true, name: 'Gateway', models: ['big'] }), choice('claude', { source: 'claude/hub/guest_a', kind: 'guest_hub', costs: true }), choice('codex', { source: 'agac_1/1', costs: true })])]
   assert.match(text(all), /^0 of 1 computer can/)
-  assert.equal(text(all).match(/because the person has not allowed it for sub-agents/g)?.length, 2)
+  assert.equal(text(all).match(/because the person has not allowed it for sub-agents/g)?.length, 3)
+  assert.match(text(all, { ownSource: 'agac_1/1' }), /- Codex with an account that may cost money per use: /)
   assert.match(text(all, { ownSource: 'asrc_1/1' }), /- Claude Code with “Gateway”, an own key that costs money per use: big\./)
   assert.match(text(all, { ownSource: 'claude/hub/guest_a' }), /- Claude Code through a hub of another person: /)
 })

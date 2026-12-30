@@ -82,22 +82,20 @@ const LIKE_AN_ADDRESS = /@|:\/\/|:\d+$|^\S+\.\S+$/
 
 const nameShown = (name: string): string | null => (LIKE_AN_ADDRESS.test(name.trim()) ? null : name.replace(/[“”"\s]+/g, ' ').trim())
 
-function whatItIs({ agent, kind, name }: AgentChoice): string {
+function whatItIs({ agent, kind, name, costs }: AgentChoice): string {
   const shown = name === null ? null : nameShown(name)
   const program = nameOf(agent)
-  if (kind === 'account') return program
+  if (kind === 'account') return costs ? `${program} with an account that may cost money per use` : program
   if (kind === 'hub') return `${program} through the hub on ${shown ? `“${shown}”` : 'another of these computers'}`
   if (kind === 'guest_hub') return `${program} through a hub of another person`
   return `${program} with ${shown ? `“${shown}”` : 'an address without a name to show'}, ${kind === 'key' ? 'an own key that costs money per use' : 'an own address'}`
 }
 
-const spends = ({ kind }: AgentChoice): boolean => kind === 'key' || kind === 'guest_hub'
-
 function whyNot(choice: AgentChoice, { ownSource, now }: Asked): string | null {
   const { state, windows } = choice
   if (isOfTheAgent(state)) return OF_THE_AGENT[state]
   if (state !== 'ready') return AT_THE_COMPUTER[state]
-  if (spends(choice) && choice.source !== ownSource) return 'the person has not allowed it for sub-agents'
+  if (choice.costs && choice.source !== ownSource) return 'the person has not allowed it for sub-agents'
   const full = running(windows, now).filter(({ window, used }) => used >= 100 && FOR_ALL_MODELS.test(window))
   if (!full.length) return null
   const ends = full.map(({ resetsAt }) => resetsAt).toSorted((a, b) => (a === null ? 1 : b === null ? -1 : a < b ? 1 : -1))[0]

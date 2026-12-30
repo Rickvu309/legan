@@ -31,7 +31,7 @@ test('a computer comes with its places, its jobs and what each agent on it runs,
   assert.equal(given.length, 2)
   const [first] = await listed(s)
   assert.deepEqual(first?.load, { taken: 2, waiting: 2 })
-  assert.deepEqual(first?.agents.find(({ agent }) => agent === 'codex'), { agent: 'codex', source: `codex/mark/${CODEX}`, kind: 'account', name: null, models: ['gpt-one', 'gpt-two'], state: 'ready', windows: [] })
+  assert.deepEqual(first?.agents.find(({ agent }) => agent === 'codex'), { agent: 'codex', source: `codex/mark/${CODEX}`, kind: 'account', name: null, costs: false, models: ['gpt-one', 'gpt-two'], state: 'ready', windows: [] })
 })
 
 test('each account and address is ready exactly when the page would start work there at once', async () => {
@@ -122,4 +122,13 @@ test('a hub of another person is there without a name, and a plan comes with wha
   assert.deepEqual(all[0]?.agents.map(({ kind, name, state }) => [kind, name, state]), [['account', null, 'ready'], ['guest_hub', null, 'ready'], ['account', null, 'ready']])
   assert.deepEqual(all[0]?.agents.map(({ windows }) => windows.map(({ window, used }) => [window, used])), [[['five_hour', 62]], [], []])
   assert.ok(!JSON.stringify(all).includes('Mira'))
+})
+
+test('a key, a hub of another person and a sign-in without a plan cost money, and an address without a key does not', async () => {
+  const s = await bench({ hub: { mode: 'on', accounts: new Set() } })
+  openAddresses(s)
+  const desk = await s.pair(s.person.accountId, 'Desk')
+  const paid = account('codex', null, { method: 'api_key', fingerprint: null })
+  await s.poll(desk, [account('claude', MARK), paid], [], AGENTS, { version: HUB_GUESTS_FROM, hub: { rev: null, state: null, uses: MIRA }, sources: [KEY, { ...KEY, id: 'src-two', name: 'Desk model', kind: 'local' }] })
+  assert.deepEqual((await listed(s))[0]?.agents.map(({ agent, kind, costs }) => `${agent} ${kind} ${costs}`).toSorted(), ['claude account false', 'claude guest_hub true', 'claude key true', 'claude local false', 'codex account true'])
 })

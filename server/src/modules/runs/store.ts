@@ -1899,11 +1899,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function choices(accountId: AccountId, person: AccountId, outside: boolean): Promise<Choices> {
-    const [computers, settings, left] = await Promise.all([machines.list(accountId), settingsOf(accountId), machines.left(accountId, person)])
-    const known = await chooserFacts(db, accountId, computers, settings)
+    const [computers, signIns, settings, left] = await Promise.all([machines.list(accountId), machines.signIns(db, accountId), settingsOf(accountId), machines.left(accountId, person)])
+    const known = await chooserFacts(db, accountId, computers, settings, signIns)
     const who = { accountId, person, settings: settings.settings, door }
     const [jobs, unasked] = await Promise.all([jobsNow(db, accountId, known, unreadSince), unaskedAgents(agent => asksFirst(db, who, agent, null))])
-    return choicesOf({ known, computers, person, outside, left, unasked, load: loadOf(...jobs) })
+    return choicesOf({ known, computers, signIns, person, outside, left, unasked, load: loadOf(...jobs) })
   }
 
   async function computerName(tx: Tx, row: RunRow): Promise<string | null> {
