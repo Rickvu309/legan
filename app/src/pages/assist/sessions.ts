@@ -24,6 +24,7 @@ import { fileGone, filesKey, putBackFiles, savedFiles } from './keptUploads.ts'
 import { extrasKey, extrasOf, keepExtras } from './keptExtras.ts'
 import { putBackOnce, storedDraft } from './putBackOnce.ts'
 import { markSent, sentAgain, unmarkSent } from './sentAgain.ts'
+import { isPersons } from './writer.ts'
 import { flushOpenEdits } from '../workspace/documents/index.ts'
 import { arrived, forgetReply, addStop, dropStop, haltReply, keptReplies, keptStops, replyDraftKey, replyInFlight, scriptedRuns, sendReply, unhaltReply } from './replies.ts'
 import { goingOn, heldStart, sameWork } from './issueWork.ts'
@@ -575,7 +576,7 @@ function watchKept(id: string): void {
 function inNewer(session: AgentSession, start: Start): boolean {
   const words = inputOf(start).message?.trim()
   return !!words && !!start.waitingForFirst && !start.tried?.some(({ requestId }) => session.runs.some(run => run.requestId === requestId))
-    && session.activities.some(entry => entry.type === 'prompt' && entry.body?.includes(words))
+    && session.activities.some(entry => isPersons(entry) && entry.body?.includes(words))
 }
 function tendKept(): void {
   const state = getState() as AppState | undefined

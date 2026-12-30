@@ -4,7 +4,7 @@ import { addActivity, addRun, applyEvent, createSession, isUnread } from '../../
 import { chatCount, holdOrder, projectLabel, projectNames, sessionName, visibleIds, workList } from './workList.ts'
 import { withQuote } from './kit/quote.ts'
 import { data } from './demo.ts'
-import type { AgentSession, SessionActivity, SessionRun } from '../../../../shared/index.ts'
+import type { AgentSession, MessageWriter, SessionActivity, SessionRun } from '../../../../shared/index.ts'
 
 const NOW = '2026-12-16T09:00:00.000Z'
 const LATER = '2026-12-16T10:00:00.000Z'
@@ -428,4 +428,13 @@ test('a thread is named by its own document when it has one, and by the last doc
   })
   const icon = (id: string) => [...list.loose, ...list.done].find(i => i.id === id)!.icon
   assert.deepEqual([icon('picked'), icon('loose'), icon('gone')], ['docRow', 'deck', 'deck'])
+})
+
+test('a chat is named by the first message of the person, not by one that Legan or an agent wrote', () => {
+  const ask = (id: string, body: string, by?: MessageWriter) => ({ id, at: NOW, type: 'prompt' as const, body, ...(by && { by }) })
+  const named = (...asks: ReturnType<typeof ask>[]) => sessionName(asks.reduce(addActivity, base('written', { title: '' })))
+  assert.equal(named(ask('1', 'Plan the trip'), ask('2', 'Book it')), 'Plan the trip')
+  assert.equal(named(ask('1', 'Your sub-agents are done.', { by: 'legan' }), ask('2', 'Plan the trip')), 'Plan the trip')
+  assert.equal(named(ask('1', 'Compare the offers', { by: 'agent', chat: 'main' }), ask('2', 'Plan the trip')), 'Plan the trip')
+  assert.equal(named(ask('1', 'Compare the offers', { by: 'agent', chat: 'main' })), 'Untitled chat')
 })

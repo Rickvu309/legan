@@ -51,6 +51,8 @@ import { hubEnding } from '../../lib/hubs/hubs.ts'
 import { placeOf, whyOf } from '../../lib/why/why.ts'
 import { reasonsIn, threadVoice, type Reason } from './threadVoice.ts'
 import { useReveal } from './useReveal.ts'
+import { WrittenBy } from './WrittenBy.tsx'
+import { firstAsked } from './writer.ts'
 import { toolSteps, unsavedLines } from './toolSummary.ts'
 import { showsWriting, writingTail } from './writingTail.ts'
 import { api, useLiveSession } from '../../lib/remote/index.ts'
@@ -190,7 +192,7 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
   const reasons = useMemo(() => reasonsIn(session.activities), [session.activities])
   const inFactory = useContext(RecordLinks) !== null
   const unsaved = useMemo(() => inFactory ? unsavedLines(session.activities) : null, [inFactory, session.activities])
-  const first = skipFirstPrompt && session.activities.find(a => a.type === 'prompt')
+  const first = skipFirstPrompt && firstAsked(session.activities)
   const request = useRequest(session, showRequest)
   const known = useRef<{ activities: Set<string>; ended: Set<string>; results: Set<string> } | null>(null)
   known.current ??= { activities: new Set(session.activities.map(keyOf)), ended: new Set(session.runs.filter(r => !isLive(r)).map(r => r.id)), results: madeKeys(made) }
@@ -660,7 +662,9 @@ const Activity = memo(function Activity({ a, answered = false, className = '', o
   onChoose?: ((choice: string) => void) | null | undefined
 }) {
   switch (a.type) {
-    case 'prompt': return (
+    case 'prompt': return a.by ? (
+      <WrittenBy session={sentSession} a={a}>{sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}</WrittenBy>
+    ) : (
       <div className={'ses-prompt ' + className}>
         <PromptBubble text={a.body!} files={a.files} connection={a.connection} mark={a.reply === 'failed' && <Icon name="alertCircle" size={16} className="ses-prompt-alert" />} />
         {sentSession && sentRun && <SentWith session={sentSession} run={sentRun} />}
