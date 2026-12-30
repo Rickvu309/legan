@@ -44,7 +44,8 @@ test('a computer that sleeps every night, and one that is on for some hours', ()
   assert.equal(week(days(7, 23)).week.says, 'Off at night')
   assert.equal(week(days(7, 23)).fit, false)
   assert.equal(week(days(9, 13)).week.says, 'On about 4 hours a day')
-  assert.equal(week([on(at(1), at(8))]).week.says, 'On less than an hour a day')
+  assert.deepEqual([week([on(at(1), at(8))]).week.says, week([on(at(1), at(8))]).tells], ['Off all week', 'Mini was off for the whole week. While the hub is off or asleep, no computer can use your accounts.'])
+  assert.equal(week([on(at(1), at(9)), on(at(14, 3), at(14, 5))]).week.says, 'On less than an hour a day')
 })
 
 test('some short breaks are counted', () => {

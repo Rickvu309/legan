@@ -33,8 +33,11 @@ test('a computer that is silent says since when, and what waits', () => {
   const gone = { ...whole, computer: [{ from: at(1), to: at(16, 2, 10), ended: 'not_heard' as const }] }
   assert.deepEqual(standing('offline', gone, 2), {
     on: false, title: 'Desktop is offline', status: 'Since 2:10 AM', more: '11 hours', since: 'Off since 2:10 AM',
-    text: 'Wake it or turn it on. Legan can’t do that from here. Until then your other computers can’t use its AI accounts. 2 jobs wait for it.',
+    text: 'Legan hasn’t heard from Desktop since then. It may be asleep, off or without internet, so check it there. Your other computers can’t count on its AI accounts until it’s back. 2 jobs wait for it.',
   })
+  const why = (ended: 'asleep' | 'not_running' | 'no_internet' | 'restarted') => standing('offline', { ...gone, computer: [{ ...gone.computer[0]!, ended }] }).text!.split('. ')[0]
+  assert.deepEqual([why('asleep'), why('not_running'), why('no_internet'), why('restarted')], ['Desktop went to sleep', 'Legan stopped running on Desktop', 'Desktop lost its internet connection', 'Desktop was restarted, and Legan hasn’t heard from it since'])
+  assert.match(standing('offline', null).text!, /^Legan hasn’t heard from Desktop yet\. /)
   assert.deepEqual([standing('offline', null, 0, at(14, 9)).status, standing('offline', null, 0, at(14, 9)).more], ['Since Dec 14, 9:00 AM', '2 days'])
   assert.deepEqual([standing('offline', null).status, standing('offline', null).more], ['Not seen yet', null])
 })

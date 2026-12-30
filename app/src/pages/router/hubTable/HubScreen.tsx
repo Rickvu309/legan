@@ -11,7 +11,7 @@ import { addHubAccount } from '../HubAccountDialog.tsx'
 import { newestOf } from '../countsLater.ts'
 import { hubView } from '../hubFacts.ts'
 import { useHubHolds } from '../hubHolds.ts'
-import { thisWeek, tokenTable } from '../hubTokens.ts'
+import { thisWeek } from '../hubTokens.ts'
 import { useCountsAfter, useHubWeek } from '../hubUsage.tsx'
 import { useMayHaveHub } from '../mayHave.ts'
 import { useMyComputers, useMyHubs } from '../mine.ts'
@@ -25,7 +25,7 @@ import { useJoining } from './joining.ts'
 import { useHours, useNow, useOnTimes, useSignInEnd, useWeeks } from './live.ts'
 import { useRoom } from './room.ts'
 import { standingOf, staysOf } from './stays.ts'
-import { choicesOf, heldOn, readyLine, shortName, tableOf } from './tableFacts.ts'
+import { choicesOf, heldOn, readyLine, shortName, tableOf, usedByAccount, type Used } from './tableFacts.ts'
 import type { Room } from './tableLayout.ts'
 import { flowsOf, isSettingUp, isUsed, limitNews, withWork, workOn, type Flow } from './workNow.ts'
 import './hubTable.css'
@@ -54,17 +54,14 @@ function useWork(hub: Hub, now: Date) {
   const sessions = useStore(s => s.agentSessions) ?? NONE
   const factory = useStore(factoryOn)
   const computers = useMyComputers()
-  const { holds } = useHubHolds(hub.machine)
-  const held = heldOn(hub, holds, agentAccounts)
-  return { held, told: holds !== null, work: workOn({ hub, held, runs, sessions, computers, factory, now }) }
+  const read = useHubHolds(hub.machine)
+  const held = heldOn(hub, read.holds, agentAccounts)
+  return { held, read, work: workOn({ hub, held, runs, sessions, computers, factory, now }) }
 }
 
-function useTokensThisWeek(id: string, newest: string): Record<string, number> {
+function useUsedThisWeek(id: string, newest: string): Record<string, Used> {
   const { answer } = useHubWeek(id, thisWeek(), 'usage', newest)
-  if (!answer?.week) return {}
-  const { rows } = tokenTable(answer.week, 'account')
-  const accounts = answer.week.accounts ?? []
-  return Object.fromEntries([...accounts.map(({ id: account }) => [account, 0]), ...rows.flatMap(({ id: account, numbers }) => numbers ? [[account, numbers.total]] : [])])
+  return answer?.week ? usedByAccount(answer.week) : {}
 }
 
 const lastUse = ({ callers, guests = [] }: Hub): string => newestOf([...callers, ...guests].map(({ lastUsedAt }) => lastUsedAt))
@@ -78,7 +75,7 @@ function Running({ hub, room }: { hub: Hub; room: Room }) {
   const time = useTime()
   const computers = useMyComputers()
   const hubs = useMyHubs()
-  const { held, told, work } = useWork(hub, now)
+  const { held, read, work } = useWork(hub, now)
   const { going, failed, bringIn } = useJoining(hub)
   const [open, setOpen] = useState<'computers' | 'accounts' | null>(null)
   const [lit, setLit] = useState<Flow | null>(null)
@@ -90,16 +87,18 @@ function Running({ hub, room }: { hub: Hub; room: Room }) {
   const { answer: times } = useOnTimes(id, state)
   const { answer: signIn } = useSignInEnd(id, `${state} ${holder?.runnerVersion}`)
   const hours = useHours(id, `${newest} ${now.toDateString()}`)
-  const tokens = useTokensThisWeek(id, newest)
+  const used = useUsedThisWeek(id, newest)
 
-  const { on, title, status, more, since, text } = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.length, now)
-  const table = withWork(tableOf({ hub, hubs, computers, held, tokens, going, failed, now }), work, since)
+  const unread = read.failed ? 'Couldn’t check it' : read.known ? undefined : 'Checking…'
+  const { on, title, status, more, since, text } = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
+  const table = withWork(tableOf({ hub, hubs, computers, held, used, unread, going, failed, now }), work, since)
   const unfinished = on && isSettingUp(table, isUsed(hub, work))
-  if (unfinished && told && !settingUp) setSettingUp(true)
+  if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
   const ready = setup && !unfinished ? readyLine(table) ?? `The hub on ${shortName(name)} is ready.` : null
-  const limit = on && !setup ? limitNews(table, held, now) : null
-  const news = !!(ready ?? limit ?? text)
+  const limit = on && !setup && !read.failed ? limitNews(table, held, now) : null
+  const unreadNews = on && !ready ? read.failed : null
+  const news = !!(ready ?? unreadNews ?? limit ?? text)
   const { layout } = placesFor(table, room, news)
   const start = (machine: string) => { void bringIn(machine) }
   const does: TableDoes = { act: ({ id: machine }) => start(machine), blocked: hub.on ? undefined : 'Turn the hub on first.', more: setOpen, add: () => addHubAccount(id) }
@@ -107,8 +106,9 @@ function Running({ hub, room }: { hub: Hub; room: Room }) {
     <>
       <div className="hubt-top" data-small={layout.small || undefined} data-off={!on || undefined}>
         <Intro title={title} width={layout.intro}>
-          <p className="hubt-status" role="status"><Dot tone={on ? 'review' : 'pending'}>{time(status)}</Dot>{more && <span>{more}</span>}</p>
+          <p className="hubt-status"><span role="status"><Dot tone={on ? 'review' : 'pending'}>{time(status)}</Dot></span>{more && <span>{more}</span>}</p>
           {ready && <News text={ready}><Button kind="primary" onClick={() => setSettingUp(false)}>Open the hub</Button></News>}
+          {unreadNews && <News text={unreadNews}><Button onClick={read.again}>Try again</Button></News>}
           {limit && <News text={time(limit.text)}><Button to={hubDetailsPath(id, 'accounts')}>See the limits of {shortName(limit.name)}</Button></News>}
           {text && <News text={text}>{state === 'off' && <Button onClick={() => turnOn(name)}>Turn the hub on</Button>}</News>}
         </Intro>
@@ -117,7 +117,7 @@ function Running({ hub, room }: { hub: Hub; room: Room }) {
       {setup ? <SetupParts table={table} does={does} bringIn={start} /> : (
         <div className="hubt-parts">
           <JobsPart work={work} on={on} onLit={setLit} />
-          <DayPart hours={hours} times={times} on={on} now={now} />
+          <DayPart hours={hours} times={times} on={on} now={now} holder={holder} />
           <StaysPart id={id} name={name} stays={staysOf(name, times, signIn, now)} />
         </div>
       )}
