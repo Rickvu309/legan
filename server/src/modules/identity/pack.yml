@@ -6,7 +6,7 @@ dependencies:
 public:
   runtime: [index.ts]
   site: [address.json]
-  testing: [testing/address.ts]
+  testing: [testing/address.ts, testing/locks.ts, testing/members.ts]
 enforce_public_types: true
 max_public_names: 7
-owns_tables: [identity_accounts, identity_sign_ins, identity_sessions, identity_workspaces, identity_members, identity_slugs, identity_handovers, identity_switches]
+owns_tables: [identity_accounts, identity_sign_ins, identity_sessions, identity_workspaces, identity_members, identity_reader_revisions, identity_slugs, identity_handovers, identity_switches]

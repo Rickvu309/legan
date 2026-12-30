@@ -23,7 +23,7 @@ export type TestPlatform = Pick<Platform, 'config'> & { mail: { sent: readonly M
 export type TestSignIn = { accountId: AccountId; cookie: string; headers: Record<string, string> }
 
 type Reader = { workspace: AccountId; person: AccountId }
-type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean }
+type Membership = { role: 'Owner' | 'Admin' | 'Member' | 'Guest'; sole: boolean; rightsRevision: string }
 
 export type IdentityHandle = {
   requireAccount(c: Context<Env>): Promise<AccountId>
@@ -32,6 +32,9 @@ export type IdentityHandle = {
   requireReader(c: Context<Env>): Promise<Reader>
   membershipIn(tx: Tx, reader: Reader): Promise<Membership | null>
   workspaceToStore(tx: Tx, workspace: AccountId): Promise<AccountId | 'erased' | null>
+  membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role'] }[]>
+  holdAccount(tx: Tx, person: AccountId): Promise<boolean>
+  advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]): Promise<void>
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -582,6 +585,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       lockFirst: ["select pg_advisory_xact_lock(hashtextextended('identity:erasing:' || (select id from erasing), 0))"],
       rows: {
         identity_members: 'person_id = (select id from erasing)',
+        identity_reader_revisions: 'person_id = (select id from erasing) or account_id = (select id from erasing)',
         identity_accounts: 'id = (select id from erasing)',
         identity_sign_ins: 'email = (select email from identity_accounts where id = (select id from erasing))',
       },
@@ -594,11 +598,13 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     async membershipIn(tx, { workspace, person }) {
       const { rows } = await tx.query<Membership>(
-        `select m.role, not exists (
+        `select m.role, coalesce(r.revision::text, '0') as "rightsRevision", not exists (
            select 1 from identity_members where account_id = $1 and person_id <> $2
-         ) as sole from identity_members m where m.account_id = $1 and m.person_id = $2
+         ) as sole from identity_members m
+         left join identity_reader_revisions r on r.account_id = m.account_id and r.person_id = m.person_id
+         where m.account_id = $1 and m.person_id = $2
          union all
-         select 'Owner', true from identity_accounts a
+         select 'Owner', '0', true from identity_accounts a
          where a.id = $1 and a.id = $2 and not exists (
            select 1 from identity_workspaces where account_id = a.id
          )`,
@@ -614,6 +620,21 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         [workspace],
       )
       return owner ? owner.workspace : 'erased'
+    },
+    async membersIn(tx, workspace) {
+      return (await tx.query<{ person: AccountId; role: Membership['role'] }>('select person_id as person, role from identity_members where account_id = $1 order by person_id', [workspace])).rows
+    },
+    async holdAccount(tx, person) {
+      return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0
+    },
+    async advanceReaders(tx, workspace, people) {
+      await tx.query(
+        `with raised as materialized (select gen_random_uuid() as revision)
+         insert into identity_reader_revisions (account_id, person_id, revision)
+         select $1, person, raised.revision from raised cross join unnest($2::text[]) as person
+         on conflict (account_id, person_id) do update set revision = excluded.revision`,
+        [workspace, people],
+      )
     },
     connection: rules.connection,
     testSignIn,

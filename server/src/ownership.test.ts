@@ -36,6 +36,15 @@ test('only the erase empties rows that stay', () => {
   assert.deepEqual(naming(/\bemptyRows\s*\(/g), ['server/src/platform/erase.ts', 'server/src/platform/erase.ts'])
 })
 
+test('only workspace creation writes members in product code', () => {
+  const packs = serverPacks(root)
+  const members = packs.flatMap(one => one.ownsTables).filter(table => table.endsWith('_members'))
+  assert.equal(members.length, 1)
+  const writes = packs.flatMap(one => one.sources).filter(({ file }) => !file.endsWith('.test.ts') && !file.includes('/testing/')).flatMap(({ file, text }) =>
+    [...text.matchAll(new RegExp(`\\b(insert\\s+into|delete\\s+from|update|merge\\s+into|truncate)\\s+${members[0]}\\b`, 'gi'))].map(match => `${file} ${match[1]}`))
+  assert.deepEqual(writes, ['server/src/modules/identity/index.ts insert into'])
+})
+
 test('a clean pair of modules passes', () => {
   assert.deepEqual(tableProblems([alpha(["db.query('select id from alpha_items')"]), beta]), [])
 })
