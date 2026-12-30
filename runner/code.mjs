@@ -25,10 +25,12 @@ const notBuilt = () => new ProxyFailure('commit_missing', 'The commit of this bu
 
 const holding = ({ signal, gitMs = GIT_MS }) => ({ env: { ...gitEnv(), GIT_NO_REPLACE_OBJECTS: '1' }, signal, timeout: gitMs, killSignal: 'SIGKILL' })
 
+const NETWORK = /^E(?:CONN|PIPE|HOST|NET|TIMEDOUT)/
+
 export function failureFrom(error) {
   if (error instanceof ProxyFailure) return error
   if (error.code === 'ENOSPC' || error.code === 'EDQUOT' || FULL.test(error.message) || FULL.test(error.cause?.message)) return new ProxyFailure('disk_full', 'The disk of this computer is full, so the code of the earlier build couldn’t be kept.', { cause: error })
-  if (error.syscall) return new ProxyFailure('proxy_cut', 'The code of the earlier build couldn’t be kept on this computer.', { cause: error })
+  if (error.syscall && !NETWORK.test(error.code)) return new ProxyFailure('code_not_kept', 'The code of the earlier build couldn’t be kept on this computer.', { cause: error })
   return damaged(error)
 }
 

@@ -21,6 +21,8 @@ const WHY: Record<string, (names: Names) => string> = {
   base_missing: n => `${n.here} couldn’t get the commit that the code starts from`,
   disk_full: n => `the disk of ${n.here} was full`,
   shallow_locked: n => `the file .git/shallow.lock blocks the repository on ${n.here}`,
+  code_not_kept: n => `${n.here} couldn’t save the code in its repository. Check that Legan can write to the .git folder there, and that no old file ending in .lock is left in it`,
+  legan_unreachable: n => `${n.here} couldn’t reach Legan to ask for the code. Check its internet connection`,
   grant_refused: n => `Legan gave no permission to get the code from ${n.from}`,
 }
 

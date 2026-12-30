@@ -189,9 +189,9 @@ export function buildPrompt({ inputs, checks, feedback, answers, guidance, earli
 
 export function promptIfFits(asked: BuildPrompt, texts: readonly string[]): string | null {
   const { earlier } = asked
-  for (const summary of [earlier?.summary ?? null, null]) {
+  for (const one of [earlier, earlier && { ...earlier, summary: null }, ...(earlier?.head ? [] : [null])]) {
     try {
-      return buildPrompt({ ...asked, earlier: earlier && { ...earlier, summary } }, texts)
+      return buildPrompt({ ...asked, earlier: one }, texts)
     } catch (error) {
       if (!(error instanceof HttpError)) throw error
     }

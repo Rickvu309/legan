@@ -8,6 +8,7 @@ import { holds, namesOf, newTests, rulesOf, touchedBy } from './facts.mjs'
 import { trialMerges } from './fits.mjs'
 import { findCode, startAsked } from './code-start.mjs'
 import { dropUnfinished, keepUnfinished, unfinishedHere } from './unfinished.mjs'
+import { ProxyFailure } from './proxy-wire.mjs'
 import { capture, runCheck, saveLog } from './checks.mjs'
 import { branchOf, builtHere, fileReader, git, gitSaid, isBuildBranch, keepBuilt, lastLine, settingsInEnv } from './git.mjs'
 import { createEnding, limitFields } from './limits.mjs'
@@ -474,25 +475,18 @@ function endOnly({ log, reason, ...result }) {
 
 export async function packagesFor(job, base, place, kept, context) {
   if (!kept) return null
-  const note = keptFor(kept, place.dir)
-  if (job.from ? note : note?.commit === base && note.install === context.repo.install) {
+  if (keptFor(kept, place.dir, { commit: base, install: context.repo.install })) {
     await step(context, 'packages', 'Copying the installed packages', async () => {
       await place.givePackages(kept)
       await place.putBack(job.from ?? base, { ignored: false })
     })
     return kept
   }
-  if (job.from && (job.code?.other || job.code?.unfinished)) {
-    await install(base, place, kept, context)
+  await install(base, place, kept, context)
+  if (job.from) {
     await place.putBack(job.from, { ignored: false })
     await place.showCommit(job.from)
-    return kept
   }
-  if (job.from) {
-    await step(context, 'packages', 'Building without packages: the ones installed for this work order are gone', () => {})
-    return null
-  }
-  await install(base, place, kept, context)
   return kept
 }
 
@@ -509,8 +503,7 @@ async function withStart(job, prompt, dir, context) {
   const keep = finish => alone(repo.path, async () => {
     signal.throwIfAborted()
     await finish()
-    if (code.unfinished) await keepUnfinished(repo.path, branch, code.commit)
-    else await newBranch(repo, branch, code.commit, true)
+    await (code.unfinished ? keepUnfinished(repo.path, branch, code.commit) : newBranch(repo, branch, code.commit, true)).catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
   })
   const from = await findCode(code, { repo, dir, tip: async () => (await newestTip(repo, signal, log)).base, context, step, keep })
   return { job: { ...job, from }, prompt: promptFor(from) }
@@ -573,7 +566,7 @@ export async function checkAgain(built, context) {
     log(`checks ${built.job.key}, attempt ${built.job.attempt}, again in ${dir}`)
     const place = await step(context, 'again', 'Starting the checks again after a restart', () => checkout(repo, dir, { base: built.base, start: built.head }, built.branch, { signal, contain: blocked ? uncontained : contained, reads: openedTools(repo, log) }))
     stillRuns(context.left, place, context)
-    return await checked(built, place, kept && keptFor(kept, dir) ? kept : null, context)
+    return await checked(built, place, kept && keptFor(kept, dir, { commit: built.base }) ? kept : null, context)
   } finally {
     await release(true)
   }
@@ -586,7 +579,7 @@ function whyNoChecks(blocked, restarts) {
 
 const STILL_RUNS = 'Something Legan started for this work is still running on this computer and could not be ended, so no check runs beside it. Restart the computer, then start this again.'
 const TOO_LONG = 'The checks took too long to run once more.'
-const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. Legan installs them only when a build starts from the default branch.'
+const NO_PACKAGES = 'The packages installed for this work order are no longer on this computer, so this check ran without them. The next build installs them again.'
 
 const THE_BUILD = { log: 'check', labelOf: name => `Running ${name}`, okOf: passed }
 
@@ -710,7 +703,7 @@ export async function checkAttempt(job, context) {
     const fresh = job.install ? join(dir, 'kept') : null
     const installation = fresh && await install(job.commit, place, fresh, context, 'no check ran')
     place.used = true
-    const packages = fresh ?? (kept && keptFor(kept, dir) ? kept : null)
+    const packages = fresh ?? (kept && keptFor(kept, dir, { commit: base }) ? kept : null)
     const checks = await runChecks(job.commit, place, packages, context, { ...THE_BUILD, yes: true, first })
     const tried = repo.install && !packages ? [] : triedOn(context, base)
     for (const [index, check] of checks.entries()) if (didNotPass(check) && tried[first + index]) check.before = tried[first + index]
