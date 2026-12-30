@@ -159,7 +159,7 @@ export const IssueWaits: Story = {
     await waitFor(() => expect(line).toHaveTextContent(`Waiting for the hub. ${HUB.queuedReason}`))
     await expect(line).not.toHaveTextContent('Legan is working')
     put('running', NOTHING)
-    await waitFor(() => expect(line).toHaveTextContent('Legan is working on this issue.'))
+    await waitFor(() => expect(line).toHaveTextContent('Legan is working'))
     put('queued', HUB)
   },
 }

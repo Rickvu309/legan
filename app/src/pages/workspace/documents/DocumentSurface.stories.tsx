@@ -2144,7 +2144,7 @@ export const WorkingLineWide: Story = {
       return found!
     })
     const text = shownText(line)!
-    await expect(text).toHaveTextContent(/^Legan is working on this\. Changes show when it finishes\.$/)
+    await expect(text).toHaveTextContent(/^Legan is working on this$/)
     await expect(text.scrollWidth).toBeLessThanOrEqual(text.clientWidth)
     await expectWorkingStrip(line)
   },

@@ -32,7 +32,7 @@ const vi: Record<string, string> = {
   'Inbox options': 'Tùy chọn hộp thư', 'Mark all as read': 'Đánh dấu tất cả đã đọc', 'Archive read': 'Lưu trữ mục đã đọc',
   Filter: 'Lọc', Display: 'Hiển thị', All: 'Tất cả', Unread: 'Chưa đọc', Mentions: 'Lượt nhắc',
   'Assigned to me': 'Giao cho tôi', 'From Legan': 'Từ Legan', Snoozed: 'Đã tạm ẩn',
-  Archive: 'Lưu trữ', 'Mark as read': 'Đánh dấu đã đọc', 'Mark as unread': 'Đánh dấu chưa đọc', 'Open issue': 'Mở nhiệm vụ',
+  Archive: 'Lưu trữ', 'Archive notification': 'Lưu trữ thông báo', 'Mark as read': 'Đánh dấu đã đọc', 'Mark as unread': 'Đánh dấu chưa đọc', 'Open issue': 'Mở nhiệm vụ',
   'No notifications match': 'Không có thông báo phù hợp', 'Show all notifications': 'Hiện tất cả thông báo', 'All caught up': 'Đã đọc hết',
   'No notification selected': 'Chưa chọn thông báo', 'Snooze…': 'Tạm ẩn…', 'Remove snooze': 'Bỏ tạm ẩn',
   Order: 'Sắp xếp', 'Newest first': 'Mới nhất trước', 'Oldest first': 'Cũ nhất trước', Show: 'Hiển thị',

@@ -70,7 +70,7 @@ const PAGES: Partial<Record<string, Searchable>> = {
   },
   factory: {
     words: 'requirements blueprints work orders build code pull requests',
-    rows: ['Enable the software factory'],
+    rows: ['Enable software factory'],
   },
   connections: {
     words: 'connections',

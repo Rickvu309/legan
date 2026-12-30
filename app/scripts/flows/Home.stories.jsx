@@ -330,7 +330,7 @@ export const PinsWhenDocumentsExist = {
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const pins = within(await c.findByRole('region', { name: 'Pinned documents' }))
-    await expect(pins.getByText('Pin the documents everyone uses most')).toBeVisible()
+    await expect(pins.getByText('No pinned documents yet')).toBeVisible()
     await expect(pins.queryByRole('button', { name: /^Create document/ })).toBeNull()
     await userEvent.click(pins.getByRole('button', { name: 'Choose documents' }))
     await waitFor(() => expect(screen.getByRole('menu', { name: 'Workspace pins' })).toBeVisible())

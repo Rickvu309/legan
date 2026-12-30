@@ -117,7 +117,7 @@ export const AgentRecentEmpty: Story = {
   name: 'Legan agent, no recent work',
   play: async ({ canvasElement }) => {
     const recent = await section(canvasElement, 'Recent work')
-    await expect(recent.getByText('Nothing yet')).toBeVisible()
+    await expect(recent.getByText('No recent work yet')).toBeVisible()
   },
 }
 

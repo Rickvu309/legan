@@ -459,7 +459,6 @@ export function IssuesPage({ mode, params, query, savedView, viewActions }: Issu
   function noMatchEmpty() {
     return (
       <EmptyState variant="compact" illustration="filter" title="No matching issues"
-        action={<Button size="sm" onClick={clearFilters}>Clear filters</Button>}
         after={hiddenCount > 0 && <HiddenByDisplay count={hiddenCount} onShow={showOptions} />} />
     )
   }

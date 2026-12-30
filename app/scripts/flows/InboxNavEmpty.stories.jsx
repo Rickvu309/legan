@@ -25,10 +25,11 @@ export const EmptyInboxSaysWhatArrives = {
   play: async ({ canvasElement }) => {
     const pane = await waitFor(() => { const found = canvasElement.querySelector('.in-detail-empty'); expect(found).not.toBeNull(); return found })
     const [box] = await emptiesIn(pane)
-    await expect(box.textContent).toMatch(/Legan/)
+    await expect(box.textContent).toContain('No notifications')
+    await expect(box.textContent).not.toMatch(/Legan/)
     await expect(box.textContent).not.toContain('No notification selected')
     await expect(within(box).getByRole('img', { name: 'Empty inbox tray' })).toBeVisible()
-    await expect(within(box).getByRole('button', { name: 'New chat' })).toBeVisible()
+    await expect(within(box).queryByRole('button', { name: 'New chat' })).toBeNull()
     const list = canvasElement.querySelector('.in-side')
     await expect([...list.querySelectorAll('.in-list-empty')].filter(e => e.checkVisibility())).toHaveLength(0)
     await expect(list.getBoundingClientRect().width).toBeGreaterThan(200)
@@ -42,7 +43,7 @@ export const KeptNoticesAskToOpenOne = {
     await waitFor(() => expect(within(canvasElement).getAllByRole('option').length).toBeGreaterThan(0))
     const [box] = await emptiesIn(canvasElement.querySelector('.in-detail-empty'))
     await expect(box.textContent).toContain('No notification selected')
-    await expect(box.textContent).toContain('Open one to see what happened.')
+    await expect(box.textContent).not.toContain('Open one to see what happened.')
   },
 }
 

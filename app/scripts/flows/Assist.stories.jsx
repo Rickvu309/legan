@@ -9,7 +9,7 @@ export const InboxUnreadKeepsOpenItem = {
   ...page('/inbox'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await userEvent.click(await c.findByRole('button', { name: 'Show unreads only' }))
+    await userEvent.click(await c.findByRole('button', { name: 'Unread only' }))
     const list = within(c.getByRole('listbox', { name: 'Notifications' }))
     await userEvent.click(list.getByRole('option', { name: /FIN-32/ }))
     await waitFor(() => expect(list.getByRole('option', { name: /FIN-32/ })).toHaveAttribute('aria-selected', 'true'))
