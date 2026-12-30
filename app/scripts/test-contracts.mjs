@@ -47,7 +47,7 @@ export function buildTestArgs(userArgs, cwd = APP, cpus = availableParallelism()
 
 function runNode(args, cwd) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { cwd, stdio: 'inherit' })
+    const child = spawn(process.execPath, ['--import=../ci/calendar-clock.mjs', ...args], { cwd, stdio: 'inherit' })
     const forward = signal => child.kill(signal)
     process.on('SIGINT', forward)
     process.on('SIGTERM', forward)
