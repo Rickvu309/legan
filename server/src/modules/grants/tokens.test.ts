@@ -299,17 +299,21 @@ test('a refresh token works for 60 seconds after it was replaced, also when its 
   assert.equal(c.logged('grants.refresh_used_again'), 1)
 })
 
-test('of two pairs of one app, a use of the older one 60 seconds after the other was renewed ends the connection, which is what exposes a stolen token', async t => {
+test('of two pairs of one app, a use of one 60 seconds after the other was renewed ends the connection, whichever came first, which is what exposes a stolen token', async t => {
   const c = await setup(t)
-  const { refresh } = await c.connect()
-  const [older, newer] = [pairOf(await c.refresh(refresh)), pairOf(await c.refresh(refresh))]
-  c.clock.advance(HOUR)
-  const renewed = pairOf(await c.refresh(newer.refresh))
-  c.clock.advance(MINUTE)
-  assert.equal(await c.works(renewed.access), true)
-  refusedWith(await c.refresh(older.refresh), 'invalid_grant')
-  assert.equal(await c.works(renewed.access), false)
-  assert.deepEqual((await c.connections()).map(one => one.ended), [true])
+  for (const renews of [0, 1]) {
+    const { refresh } = await c.connect()
+    const pairs = [pairOf(await c.refresh(refresh)), pairOf(await c.refresh(refresh))]
+    const [going, left] = renews ? pairs.toReversed() : pairs
+    assert.ok(going && left)
+    c.clock.advance(HOUR)
+    const renewed = pairOf(await c.refresh(going.refresh))
+    c.clock.advance(MINUTE)
+    assert.equal(await c.works(renewed.access), true)
+    refusedWith(await c.refresh(left.refresh), 'invalid_grant')
+    assert.equal(await c.works(renewed.access), false)
+  }
+  assert.deepEqual((await c.connections()).map(one => one.ended), [true, true])
 })
 
 test('an account erase and a revoke or a second use of a code go one after the other, whichever starts first', async t => {
