@@ -348,6 +348,18 @@ test('a query that runs too long ends with an error that says so, keeps nothing,
   assert.deepEqual((await db.query('select name from kept')).rows, [{ name: 'first' }])
 })
 
+test('work that has to end by a moment is cut in the database then, whether or not it opens a transaction, and what comes after it is not', async t => {
+  const { db } = await impatient(t, { queryMs: 20_000 })
+  const by = (ms: number, work: () => Promise<unknown>) => db.endingAt(performance.now() + ms, work)
+  const started = performance.now()
+  await assert.rejects(by(300, () => db.query('select pg_sleep(10)')), kindOf('query'))
+  await assert.rejects(by(300, () => db.tx(tx => tx.query('select pg_sleep(10)'), { queryMs: 15_000 })), kindOf('query'))
+  await assert.rejects(by(300, async () => { for (;;) await db.query('select pg_sleep(0.05)') }), kindOf('query'))
+  assert.ok(performance.now() - started < 5000)
+  assert.deepEqual((await db.query("select 1 from pg_stat_activity where state = 'active' and query like '%pg_sleep(10)%' and pid <> pg_backend_pid()")).rows, [])
+  await db.query('select pg_sleep(0.4)')
+})
+
 test('long work names its own limits for one transaction, and they end with it', async t => {
   const { platform, db } = await impatient(t, { queryMs: 200, lockMs: 100 })
   await db.tx(tx => tx.query('select pg_sleep(0.6)'), { queryMs: 20_000, lockMs: 20_000 })

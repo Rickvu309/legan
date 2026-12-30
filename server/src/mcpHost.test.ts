@@ -5,7 +5,7 @@ import { test, type TestContext } from 'node:test'
 import { serve } from '@hono/node-server'
 import { modules } from './modules.ts'
 import { testSignIn } from './modules/identity/index.ts'
-import { takesUpTo, type Module } from './platform/index.ts'
+import { newId, takesUpTo, type AccountId, type Module } from './platform/index.ts'
 import { NO_MIGRATIONS, testApp, TEST_SITE_ORIGIN, waitFor, type TestPlatformOptions } from './platform/testing/index.ts'
 import { AGENT_ROUTES, AGENTS_HOST as NAME, standInAgents, type Heard } from './testing/standInAgents.ts'
 
@@ -165,9 +165,10 @@ test('a request is refused above its size, said or not, and no handler can take 
   }
 })
 
-test('one caller is refused after its share of a minute, all callers together after theirs, and each kind of address has shares of its own', async t => {
-  const kinds = [['GET /mcp', 1200, 12_000], ['POST /oauth/token', 300, 3000], ['POST /oauth/register', 10, 60]] as const
-  for (const [route, each, all] of kinds) {
+test('one caller is refused after its share of a minute, all callers together after theirs where they share one, and each kind of address has shares of its own', async t => {
+  const kinds = [['GET /mcp', 1200, null], ['POST /oauth/token', 300, 3000], ['POST /oauth/register', 10, 60]] as const
+  for (const [route, each, most] of kinds) {
+    const all = most ?? 12_500
     const { ask, platform, heard } = await setup(t)
     const others = kinds.map(([other]) => other).filter(other => other !== route)
     const from = (n: number, asked: string = route) => ask(asked, { headers: { 'x-real-ip': `10.0.${n >> 8}.${n & 255}`, 'x-forwarded-for': `${Math.random()}`, 'x-legan-client-ip': `${Math.random()}` } })
@@ -177,11 +178,11 @@ test('one caller is refused after its share of a minute, all callers together af
     assert.deepEqual([refused.status, refused.headers.get('retry-after'), await codeOf(refused)], [429, '40', 'too_many_requests'])
     for (const other of others) assert.equal((await from(0, other)).status, 200, `${other} beside ${route}`)
     for (let n = each; n < all; n++) assert.equal((await from(n)).status, 200)
-    assert.equal((await from(all)).status, 429, 'a new caller')
+    assert.equal((await from(all)).status, most ? 429 : 200, 'a new caller')
     for (const other of others) assert.equal((await from(all, other)).status, 200, `${other} when nobody can use ${route}`)
     platform.clock.advance(40_000)
     assert.equal((await from(0)).status, 200)
-    assert.equal(heard.length, all + 5)
+    assert.equal(heard.length, all + (most ? 5 : 6))
   }
 })
 
@@ -317,7 +318,7 @@ test('a body that has arrived gives its place back while its handler still works
 })
 
 test('open bodies of callers without an address count toward the total and toward no share', async t => {
-  for (const [route, all] of [['/oauth/register', 32], ['/mcp', 128], ['/oauth/token', 1024]] as const) {
+  for (const [route, all] of [['/oauth/register', 32], ['/mcp', 1024], ['/oauth/token', 1024]] as const) {
     const { app, ask, heard } = await setup(t)
     const open: ReadableStreamDefaultController<Uint8Array>[] = []
     const answers = Array.from({ length: all }, async () => {
@@ -451,4 +452,132 @@ test('over a real connection the same doors are open and shut, whatever the requ
   assert.equal(await status(app, 'POST /mcp', [here, 'cookie: a=b', 'content-length: 2'], '{}'), 403)
   assert.equal(await status(app, 'POST /mcp', [here, 'origin: null', 'content-length: 2'], '{}'), 403)
   for (const hosts of [[NAME, 'legan.test'], ['legan.test', NAME]]) assert.notEqual(await status(app, 'GET /mcp', hosts.map(host => `host: ${host}`)), 200)
+})
+
+const tokenOf = (n: number) => String(n).padStart(43, 't')
+const networkOf = (n: number) => `10.${n >> 16}.${(n >> 8) & 255}.${n & 255}`
+
+async function signingIn(t: TestContext, look?: (n: number) => Promise<void>) {
+  const holders = new Map<string, { id: string; person: AccountId }>()
+  const signs: Module = {
+    name: 'signs',
+    migrations: NO_MIGRATIONS,
+    start: () => ({
+      direct(app) {
+        app.get('/.well-known/oauth-protected-resource', c => c.json({}))
+        app.post('/mcp', async c => {
+          const token = c.get('token')
+          const holder = token && (await c.get('found')(async () => {
+            await look?.(Number(token.replace(/^t+/, '')))
+            return holders.get(token) ?? null
+          }))
+          if (!holder) return c.body(null, 401)
+          await c.req.text()
+          return c.body(null, 202)
+        })
+      },
+    }),
+  }
+  const { ask, app, platform } = await setup(t, {}, [signs])
+  const give = (n: number, person = newId('acct'), id: string = newId('grant')) => {
+    holders.set(tokenOf(n), { id, person })
+    return { person, id }
+  }
+  const use = async (n: number, network: string, header = `Bearer ${tokenOf(n)}`) => (await ask('POST /mcp', { headers: { 'x-real-ip': network, authorization: header } })).status
+  const strange = async (network: string) => (await ask('POST /mcp', { headers: { 'x-real-ip': network } })).status
+  const fill = async (network: string) => {
+    for (let n = 0; n < 1200; n++) await strange(network)
+    assert.equal(await strange(network), 429)
+  }
+  return { ask, app, platform, holders, give, use, strange, fill }
+}
+
+const settled = () => new Promise(resolve => setTimeout(resolve, 50))
+
+test('200 people who send slowly leave room for one more, a person has four bodies on the way, and one that does not keep its pace is cut', async t => {
+  const { app, give, use } = await signingIn(t)
+  const length = 400_000
+  const send = async (n: number, body: ReadableStream<Uint8Array>, size = length) =>
+    (await app.request('/mcp', { method: 'POST', headers: { host: NAME, 'x-real-ip': networkOf(n), authorization: `Bearer ${tokenOf(n)}`, 'content-length': String(size) }, body, duplex: 'half' } as RequestInit)).status
+  const started = performance.now()
+  for (let n = 0; n <= 201; n++) give(n)
+  let opened = 0
+  const slow = Array.from({ length: 800 }, (_, n) => send(n % 200, new ReadableStream({ pull: () => { opened++; return new Promise(() => {}) } }, { highWaterMark: 0 })))
+  let left = 80
+  const steady = send(200, new ReadableStream({
+    async pull(controller) {
+      await new Promise(resolve => setTimeout(resolve, 50))
+      controller.enqueue(new Uint8Array(length / 80).fill(0x20))
+      if (!--left) controller.close()
+    },
+  }, { highWaterMark: 0 }))
+  await waitFor('every slow body to be on its way', () => opened === 800)
+  let fifth: number | undefined
+  const next = use(0, networkOf(0)).then(status => { fifth = status; return status })
+  assert.equal(await use(201, networkOf(201)), 202)
+  await settled()
+  assert.equal(fifth, undefined, 'a fifth body of one person waits')
+  assert.deepEqual([...new Set(await Promise.all(slow))], [408])
+  assert.ok(performance.now() - started < 8000, 'the slow ones were cut early')
+  assert.ok([202, 429].includes(await next))
+  assert.equal(await steady, 202)
+  assert.equal(await use(0, networkOf(0)), 202)
+})
+
+test('a token that holds is remembered by itself, also at a discovery address, until it is found to have ended', async t => {
+  const { ask, holders, give, use, strange, fill } = await signingIn(t)
+  give(1)
+  assert.equal(await use(1, networkOf(1)), 202)
+  assert.equal((await ask('GET /.well-known/oauth-protected-resource', { headers: { authorization: `Bearer ${tokenOf(1)}`, 'x-real-ip': networkOf(1) } })).status, 200)
+  await fill(networkOf(9))
+  for (const header of [`Bearer ${tokenOf(1)}`, `bearer   ${tokenOf(1)}`]) assert.equal(await use(1, networkOf(9), header), 202)
+  for (const header of [`Bearer ${tokenOf(1).slice(1)}`, `Bearer ${tokenOf(1)} x`, `Basic ${tokenOf(1)}`]) assert.equal(await use(1, networkOf(9), header), 429, header)
+  holders.clear()
+  assert.deepEqual([await use(1, networkOf(9)), await use(1, networkOf(9)), await strange(networkOf(8))], [401, 429, 401])
+})
+
+test('a connection has three remembered tokens, all together 10,000, and the one unused for longest goes first', async t => {
+  const { give, use, fill } = await signingIn(t)
+  const full = networkOf(65_535)
+  await fill(full)
+  const one = give(1)
+  for (const n of [2, 3, 4]) give(n, one.person, one.id)
+  for (const n of [1, 2, 3]) assert.equal(await use(n, networkOf(n)), 202)
+  assert.equal(await use(1, full), 202)
+  assert.equal(await use(4, networkOf(4)), 202)
+  assert.deepEqual([await use(1, full), await use(2, full), await use(3, full), await use(4, full)], [202, 429, 202, 202])
+  for (let n = 5; n <= 10_001; n++) {
+    give(n)
+    await use(n, networkOf(n))
+  }
+  assert.equal(await use(1, full), 202, 'all 10,000 fit')
+  give(10_002)
+  await use(10_002, networkOf(10_002))
+  assert.deepEqual([await use(1, full), await use(3, full), await use(4, full), await use(10_002, full)], [202, 429, 202, 202])
+})
+
+test('a token is remembered only when its person still has calls left', async t => {
+  const { platform, give, use, fill } = await signingIn(t)
+  const { person } = give(1)
+  give(2, person)
+  for (let n = 0; n < 1200; n++) await use(1, networkOf(1))
+  assert.deepEqual([await use(1, networkOf(1)), await use(2, networkOf(2))], [429, 429])
+  platform.clock.advance(60_000)
+  await fill(networkOf(9))
+  assert.deepEqual([await use(1, networkOf(9)), await use(2, networkOf(9))], [202, 429])
+})
+
+test('four look-ups of one network and eight of all run at once, and the others wait their turn', async t => {
+  const gate = Promise.withResolvers<void>()
+  const looked: number[] = []
+  const { use, give } = await signingIn(t, async n => {
+    looked.push(n)
+    await gate.promise
+  })
+  give(30)
+  const answers = [...Array.from({ length: 10 }, (_, n) => use(n, networkOf(1))), ...Array.from({ length: 6 }, (_, n) => use(10 + n, networkOf(2))), use(30, networkOf(3))]
+  await settled()
+  assert.deepEqual(looked, [0, 1, 2, 3, 10, 11, 12, 13])
+  gate.resolve()
+  assert.deepEqual(await Promise.all(answers), [...Array<number>(16).fill(401), 202])
 })
