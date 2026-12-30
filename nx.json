@@ -66,6 +66,7 @@
       "{workspaceRoot}/server/src/modules/factory/mark.ts",
       "{workspaceRoot}/server/src/modules/factory/gaps.ts",
       "{workspaceRoot}/server/src/modules/factory/testing/homeCases.json",
+      "{workspaceRoot}/server/src/modules/identity/next.json",
       "{workspaceRoot}/server/src/modules/factory/approval.ts",
       "{workspaceRoot}/server/src/modules/factory/caseLinks.ts",
       "{workspaceRoot}/server/src/modules/factory/changes.ts",
