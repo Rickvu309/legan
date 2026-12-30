@@ -77,18 +77,22 @@ test('each part of a choice makes an older view stale: its level, its projects a
   }
 })
 
-test('a choice names at most 200 projects and 200 repositories, each once and of at most 200 characters', async t => {
+test('a choice names at most 150 projects and 150 repositories, each once, with 200 and 300 characters at most', async t => {
   const c = await connections(t)
   const reader = await c.person()
-  const many = Array.from({ length: 200 }, (_, n) => `${n}`.padStart(200, 'p'))
-  const { id, access } = await c.connect(reader, { level: 'act', projects: many, repositories: many })
+  const longest = { projects: 200, repositories: 300 }
+  const many = (length: number) => Array.from({ length: 150 }, (_, n) => `${n}`.padStart(length, 'p'))
+  const full = { level: 'act' as const, projects: many(longest.projects), repositories: many(longest.repositories) }
+  const { id, access } = await c.connect(reader, full)
   const { seen } = (await c.page(reader, 'GET', '/connections')).body.connections[0]
-  const change = (choice: object) => c.page(reader, 'PATCH', `/connections/${id}`, { level: 'act', projects: many, repositories: many, ...choice, seen })
-  for (const places of ['projects', 'repositories']) {
-    for (const wrong of [[...many, 'one'], [many[0]!.padStart(201, 'p')], ['']]) assert.deepEqual(codeOf(await change({ [places]: wrong })), [400, 'invalid_request'])
+  const change = (choice: object) => c.page(reader, 'PATCH', `/connections/${id}`, { ...full, ...choice, seen })
+  for (const places of ['projects', 'repositories'] as const) {
+    for (const wrong of [[...full[places], 'one'], ['p'.repeat(longest[places] + 1)], ['']]) assert.deepEqual(codeOf(await change({ [places]: wrong })), [400, 'invalid_request'], places)
   }
-  assert.equal((await change({ projects: [many[0], many[0]], repositories: many })).status, 200)
-  assert.deepEqual((await c.grants.check(access))?.projects, [many[0]])
+  const [first] = full.projects
+  assert.equal((await change({ projects: [first, first] })).status, 200)
+  const now = await c.grants.check(access)
+  assert.deepEqual([now?.projects, now?.repositories], [[first], full.repositories])
 })
 
 test('an app that gave no name is told apart, and every app is listed with the place it goes back to, whatever it calls itself', async t => {
@@ -152,8 +156,8 @@ test('the address is told only where agents are open, and nothing is listed or c
   assert.deepEqual([await told(), await told(other)], [{ address: null }, { address: ADDRESS }])
   Object.assign(config.mcp, { mode: 'off' })
   assert.deepEqual([await told(), await told(other)], [{ address: null }, { address: null }])
-  assert.deepEqual(codeOf(await c.page(reader, 'GET', '/connections')), [403, 'agents_not_open'])
-  assert.deepEqual(codeOf(await c.page(reader, 'PATCH', `/connections/${id}`, { ...EVERYWHERE, seen: 'any' })), [403, 'agents_not_open'])
+  assert.deepEqual(codeOf(await c.page(reader, 'GET', '/connections')), [403, 'agents_closed'])
+  assert.deepEqual(codeOf(await c.page(reader, 'PATCH', `/connections/${id}`, { ...EVERYWHERE, seen: 'any' })), [403, 'agents_closed'])
   assert.equal((await c.page(reader, 'DELETE', `/connections/${id}`)).status, 204)
   assert.equal((await c.grants.list(reader))[0]?.endedAt !== null, true)
 })
