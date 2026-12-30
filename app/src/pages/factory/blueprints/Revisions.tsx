@@ -39,6 +39,11 @@ const nowLines = (linked: readonly LinkedRequirement[]): Block[] => linked.map(r
   return line(r.id, r.revision !== null && !r.changed ? `${name}, revision ${r.revision}` : `${name}, ${r.revision === null ? 'not approved yet' : `edited since revision ${r.revision}`}`)
 })
 
+const keptLines = (pins: readonly SpecPin[], revisions: readonly SpecRevision[]): Block[] => pins.map(pin => {
+  const kept = revisions.find(r => r.of === pin.id && r.n === pin.revision)
+  return line(pin.id, `${kept ? `${kept.key} ${kept.title}` : 'A requirement'}, revision ${pin.revision}`)
+})
+
 type Ask = { initial?: number | `v${number}` | undefined; against?: number }
 
 const placeOf = (pick: number | `v${number}`): SpecTextPlace => typeof pick === 'number' ? { revision: pick } : { version: Number(pick.slice(1)) }
@@ -85,11 +90,15 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
     return { title, body, criteria }
   }, [id])
   const loadVersion = useCallback((n: number, signal: AbortSignal) => factoryApi().version(id, n, { signal }), [id])
+  const forNow = useCallback((n: number, content: Awaited<ReturnType<typeof load>>) => ({
+    ...content, body: covering(keptLines(revisions.find(one => one.of === id && one.n === n)?.requirements ?? [], revisions), content.body),
+  }), [id, revisions])
   const note = (pick: number | `v${number}`) => {
     const before = revisions.find(one => one.of === id && one.n === pick)
-    const links = blueprint && before && JSON.stringify(blueprint.requirements.toSorted()) !== JSON.stringify(before.requirements.map(pin => pin.id).toSorted())
+    const links = blueprint && (!before || JSON.stringify(blueprint.requirements.toSorted()) !== JSON.stringify(before.requirements.map(pin => pin.id).toSorted()))
+    const approved = blueprint ? blueprint.approved?.revision : record.revision
     return [
-      blueprint?.approved && `Work orders keep revision ${blueprint.approved.revision} until you approve again.`,
+      approved && `Work orders keep revision ${approved} until you approve again.`,
       links && 'Linked requirements stay as they are.',
     ].filter(Boolean).join(' ')
   }
@@ -99,6 +108,7 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
       current,
       versions: listing.versions.map(v => ({ ...v, kept: false, name: versionNames[v.reason], note: versionNote(v, listing.versions, kept, person, when) })),
       load: loadVersion,
+      forNow,
       status: listing.failed ? <div className="ws-vr-load" role="status">Couldn’t load saved versions. <Button kind="secondary" size="sm" onClick={listing.retry}>Try again</Button></div>
         : listing.busy ? <Spinner delayed size="sm" label="Loading saved versions" /> : null,
       more: listing.more && !listing.failed && <Button kind="ghost" size="sm" disabled={listing.busy} onClick={listing.next}>Show more</Button>,

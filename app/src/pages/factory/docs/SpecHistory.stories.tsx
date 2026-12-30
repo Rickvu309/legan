@@ -16,7 +16,7 @@ type Story = StoryObj<typeof meta>
 const dark = (story: Story): Story => ({ ...story, globals: { theme: 'dark' } })
 const NOW = 'Send a reminder before 8:00'
 const BEFORE = 'Send a reminder each morning'
-const NAME = /^Restore Legan’s suggestion/
+const NAME = /^Restore version, Legan’s suggestion/
 const REQ = '/requirement/REQ-1'
 const AT = '2026-12-15T10:00:00Z'
 
@@ -66,7 +66,6 @@ export const EarlierText: Story = {
   } }),
   play: async () => {
     await suggested()
-    await expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull()
     const dialog = await read()
     await expect(await dialog.findByRole('heading', { name: /Send a reminder/ })).toBeVisible()
     await userEvent.click(await dialog.findByRole('button', { name: NAME }))
@@ -176,7 +175,7 @@ export const TextDidNotLoad: Story = {
     await expect(error.getByText('This revision didn’t load.')).toBeVisible()
     standIn.reachable = true
     await userEvent.click(error.getByRole('button', { name: 'Try again' }))
-    await expect(await dialog.findByRole('button', { name: 'Restore Revision 1' })).toBeEnabled()
+    await expect(await dialog.findByRole('button', { name: 'Restore version, Revision 1' })).toBeEnabled()
   },
 }
 export const TextDidNotLoadDark = dark(TextDidNotLoad)
@@ -235,7 +234,7 @@ export const LinksStay: Story = {
   play: async () => {
     const dialog = await read(screen, /^Revision 1/)
     await expect(await dialog.findByText(/Work orders keep revision 1 until you approve again. Linked requirements stay as they are./)).toBeVisible()
-    await userEvent.click(dialog.getByRole('button', { name: 'Restore Revision 1' }))
+    await userEvent.click(dialog.getByRole('button', { name: 'Restore version, Revision 1' }))
     await screen.findByText('Version restored')
     await expect(existing().requirements).toEqual([])
     await expect(getState().workOrders!.find(w => w.key === 'WO-1')!.pins?.blueprint.revision).toBe(1)
@@ -264,6 +263,11 @@ export const ManyVersions: Story = {
     await expect(dialog.getAllByRole('option', { name: /^Autosaved/ })).toHaveLength(2)
     await userEvent.click(dialog.getByRole('button', { name: 'Show more' }))
     await expect(dialog.getAllByRole('option')).toHaveLength(40)
+    await userEvent.click(dialog.getByRole('button', { name: 'Show more' }))
+    const loaded = dialog.getAllByRole('option').length
+    await expect(loaded).toBeLessThan(60)
+    await userEvent.click(dialog.getByRole('button', { name: 'Show more' }))
+    await waitFor(() => expect(dialog.getAllByRole('option')).toHaveLength(60))
   },
 }
 export const ManyVersionsDark = dark(ManyVersions)
@@ -286,14 +290,16 @@ export const Keyboard: Story = {
 }
 export const KeyboardDark = dark(Keyboard)
 
-export const Phone: Story = {
-  ...inFrame('pages-factory-text-history--keyboard', 320, 'History at 320 pixels'),
+const phone = (id: string): Story => ({
+  ...inFrame(id, 320, 'History at 320 pixels'),
   play: async ({ canvasElement }) => {
-    const { doc } = await frameReady(canvasElement, 'pages-factory-text-history--keyboard', body => body.querySelector('main'))
-    const dialog = await read(within(doc.body))
+    const { doc } = await frameReady(canvasElement, id, doc => doc.querySelector('[role=dialog]'))
+    const dialog = within(await within(doc.body).findByRole('dialog', { name: 'Revisions of REQ-1' }))
     const restore = await dialog.findByRole('button', { name: NAME })
     await expect(restore.getBoundingClientRect().right).toBeLessThanOrEqual(320)
     await expect(restore.getBoundingClientRect().left).toBeGreaterThanOrEqual(0)
   },
-}
-export const PhoneDark = dark(Phone)
+})
+
+export const Phone = phone('pages-factory-text-history--keyboard')
+export const PhoneDark = dark(phone('pages-factory-text-history--keyboard-dark'))

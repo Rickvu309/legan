@@ -170,7 +170,7 @@ drawn
 click button History
 click button ~Legan’s suggestion
 find dialog Revisions of REQ-1
-in dialog Revisions of REQ-1: click button ~Restore Legan’s suggestion
+in dialog Revisions of REQ-1: click button ~Restore version, Legan’s suggestion
 find-no dialog Revisions of REQ-1
 see Version restored
 server requirements has no before 8:00

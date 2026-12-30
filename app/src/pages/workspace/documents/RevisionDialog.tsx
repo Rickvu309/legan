@@ -18,8 +18,18 @@ type FactoryHistory = {
   versions: readonly SavedRow[]
   current: RevisionContent
   load: (n: number, signal: AbortSignal) => Promise<RevisionContent>
+  forNow: (n: number, content: RevisionContent) => RevisionContent
   status: ReactNode
   more: ReactNode
+}
+
+function effects(name: string, comparison: RevisionComparison): string {
+  const changed = [
+    comparison.title.kind !== 'same' && 'the title',
+    (comparison.moved || comparison.criteria.some(entry => entry.kind !== 'same')) && 'the criteria',
+  ].filter(Boolean)
+  const body = comparison.body.some(entry => entry.kind !== 'same') ? restoreSentence(name, effectOf(comparison.body)) : ''
+  return [body, changed.length && `Restoring brings back ${changed.join(' and ')}.`].filter(Boolean).join(' ')
 }
 
 type Restore = {
@@ -97,32 +107,19 @@ function RevisionText({ comparison: { body, criteria, title }, highlight, at, un
 type RailRow = { pick: Pick; note: string; autosave?: boolean; held?: number }
 
 function historyRows(revisions: RevisionEntry[], versions: FactoryHistory['versions'], opened: readonly number[], requested: Pick | undefined): RailRow[] {
-  const timed = [
-    ...revisions.map(r => ({ at: r.at, row: { pick: r.n, note: r.note } })),
-    ...versions.map(v => ({ at: v.at, version: v })),
-  ].toSorted((a, b) => b.at.localeCompare(a.at) || ('row' in a && 'row' in b ? b.row.pick - a.row.pick : 0))
-  const rows: RailRow[] = []
+  const autosaves = versions.filter(isAutosave)
   const requestedAutosave = typeof requested === 'string' && requested !== 'now' ? Number(requested.slice(1)) : null
-  for (let i = 0; i < timed.length;) {
-    const item = timed[i++]!
-    if ('row' in item) {
-      rows.push({ ...item.row, note: `${item.row.note}, ${dayText(Date.parse(item.at) || 0)}` })
-      continue
-    }
-    const run = [item.version]
-    while (isAutosave(item.version) && i < timed.length) {
-      const next = timed[i]!
-      if (!('version' in next) || !isAutosave(next.version)) break
-      run.push(next.version)
-      i++
-    }
-    const folded = foldAutosaves(run, opened)
-    const hidden = requestedAutosave !== null && run.some(v => v.n === requestedAutosave) && !folded.some(v => v.n === requestedAutosave)
-    for (const version of hidden ? foldAutosaves(run, [...opened, requestedAutosave]) : folded) {
-      rows.push({ pick: savedPick(version.n), note: version.held ? `${version.note} · Show all ${version.held}` : version.note, autosave: isAutosave(version), ...(version.held && { held: version.held }) })
-    }
-  }
-  return rows
+  const folded = foldAutosaves(autosaves, opened)
+  const hidden = requestedAutosave !== null && autosaves.some(v => v.n === requestedAutosave) && !folded.some(v => v.n === requestedAutosave)
+  const saved = hidden ? foldAutosaves(autosaves, [...opened, requestedAutosave]) : folded
+  return [
+    ...revisions.map(r => ({ at: r.at, pick: r.n, note: `${r.note}, ${dayText(Date.parse(r.at) || 0)}` })),
+    ...[...saved, ...versions.filter(v => !isAutosave(v))].map(v => ({
+      at: v.at, pick: savedPick(v.n), note: 'held' in v && v.held ? `${v.note} · Show all ${v.held}` : v.note,
+      autosave: isAutosave(v), ...('held' in v && typeof v.held === 'number' && { held: v.held }),
+    })),
+  ].toSorted((a, b) => b.at.localeCompare(a.at) || (typeof a.pick === 'number' && typeof b.pick === 'number' ? b.pick - a.pick : 0))
+
 }
 
 export function RevisionDialog({ title, revisions, approved, now, nowName, load, initial, history, restore, onClose }: RevisionDialogProps) {
@@ -145,7 +142,11 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   const base = pick === undefined || (history && past !== null) || typeof pick === 'string' && pick !== 'now' ? null : comparedWith(pick, revisions, approved)
   const { loaded, retry } = useRevisions(load, history?.load, past, highlight ? base : null)
   const content = pick === 'now' ? now : past === null ? null : loaded.get(past)
-  const before = history && past !== null ? history.current : highlight && base !== null ? loaded.get(base) : null
+  const earlier = highlight && base !== null ? loaded.get(base) : null
+  const forNow = history?.forNow
+  const beforeNow = useMemo(() => forNow && base !== null && earlier && earlier !== 'failed'
+    ? forNow(base, earlier) : earlier, [forNow, base, earlier])
+  const before = history && past !== null ? history.current : beforeNow
   const waiting = content === undefined || (content !== 'failed' && before === undefined)
   const comparison = useMemo(() => content && content !== 'failed' && before !== undefined
     ? compareRevisions(before === 'failed' ? null : before, content) : null, [content, before])
@@ -172,11 +173,9 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   const shortName = name[0]!.toLowerCase() + name.slice(1)
   const same = target && restore?.same(target.past, target.content)
   const says = history && past !== null && comparison
-    ? same ? 'This version has the same text as now.' : comparison.body.some(entry => entry.kind !== 'same')
-      ? restoreSentence(shortName, effectOf(comparison.body))
-      : 'Restoring brings back this title and criteria.'
+    ? !restore ? 'Compared with the current text.' : same ? 'This version has the same text as now.' : effects(shortName, comparison)
     : comparison && (pick === 'now' || typeof pick === 'number') ? comparisonSentence({ pick, base, approved, highlight: compared, total, moved: comparison.moved }) : ''
-  const press = restore && target && <><i /><Button kind="primary" size="sm" aria-label={`Restore ${name}${typeof pick === 'string' && pick !== 'now' ? `, ${history?.versions.find(v => savedPick(v.n) === pick)?.note ?? ''}` : ''}`} aria-describedby={saysId}
+  const press = restore && target && <><i /><Button kind="primary" size="sm" aria-label={`Restore version, ${name}${typeof pick === 'string' && pick !== 'now' ? `, ${history?.versions.find(v => savedPick(v.n) === pick)?.note ?? ''}` : ''}`} aria-describedby={saysId}
     loading={restore.busy} disabled={restore.blocked || !!same && !restore.retrying(target.past)} onClick={() => restore.run(target.past, target.content)}>Restore version</Button></>
   const move = (step: number) => {
     const next = shown[shown.findIndex(row => row.pick === pick) + step]
@@ -185,6 +184,23 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   const more = history && (shown.length < rows.length
     ? <Button kind="ghost" size="sm" onClick={() => setLimit(shown.length + 20)}>Show more</Button>
     : history.more)
+
+  const rail = (
+    <HistoryRail label={history ? 'Versions' : 'Revisions'} onMove={move}>
+      {shown.map(row => (
+        <HistoryRow key={row.pick} picked={row.pick === pick} chosen={chosen} autosave={row.autosave ?? false} onPick={() => {
+          if (row.held) setOpened(old => [...old, Number(String(row.pick).slice(1))])
+          setPicked(row.pick)
+        }}>
+          <span className="ws-vh-when">
+            <b>{nameOf(row.pick)}</b>
+            {row.pick === approved && <><span className="sr-only">, </span><i>Approved</i></>}
+          </span>
+          <span className="ws-vh-note"><span className="sr-only">, </span>{row.note}</span>
+        </HistoryRow>
+      ))}
+    </HistoryRail>
+  )
 
   return (
     <HistoryDialog className="ws-vr" label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={chosen}>
@@ -199,24 +215,7 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
             {!waiting && comparison && <RevisionText comparison={compared || !history ? comparison : plain!} highlight={compared} at={at} untitled={!!history} />}
           </>}
         </HistoryPane>
-        <div className={history ? 'ws-vr-history' : undefined} style={history ? undefined : { display: 'contents' }}>
-          <HistoryRail label={history ? 'Versions' : 'Revisions'} onMove={move}>
-            {shown.map(row => (
-              <HistoryRow key={row.pick} picked={row.pick === pick} chosen={chosen} autosave={row.autosave ?? false} onPick={() => {
-                if (row.held) setOpened(old => [...old, Number(String(row.pick).slice(1))])
-                setPicked(row.pick)
-              }}>
-                <span className="ws-vh-when">
-                  <b>{nameOf(row.pick)}</b>
-                  {row.pick === approved && <><span className="sr-only">, </span><i>Approved</i></>}
-                </span>
-                <span className="ws-vh-note"><span className="sr-only">, </span>{row.note}</span>
-              </HistoryRow>
-            ))}
-          </HistoryRail>
-          {history?.status}
-          {more}
-        </div>
+        {history ? <div className="ws-vr-history">{rail}{history.status}{more}</div> : rail}
       </div>
     </HistoryDialog>
   )
