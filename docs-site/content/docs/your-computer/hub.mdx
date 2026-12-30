@@ -96,19 +96,19 @@ Both computers must use the same Tailscale account, and Legan must run on both. 
 
 <Steps>
 <Step title="Open the hub in Legan">
-Go to **Router** and choose your hub under **Hub**.
+Go to **Router** and choose your hub under **Hub**. The page shows your computers, the hub and its accounts, the work that goes through it, and how long it has stayed on.
 </Step>
-<Step title="Choose the computer">
-Under **Computers**, find the Mac or the Linux computer and press **Use the hub on** with the hub's name. If the name is long, the button says **Use this hub**.
+<Step title="Approve the computer">
+Find the Mac or the Linux computer and press **Approve**. If it uses another hub of yours, the button says **Use this hub**.
 </Step>
-<Step title="Wait for Uses this hub">
+<Step title="Wait for Connected">
 Both computers check each other with Tailscale. If one is asleep, the computer joins when both are awake.
 </Step>
 </Steps>
 
 There is no key to copy. The computer makes its own and keeps it in a file, and the hub gets only its fingerprint. If the hub refuses, the page says why and offers **Try again**.
 
-Joining trusts Legan to name the right computer. To end it, press **Stop using** on the same page.
+Joining trusts Legan to name the right computer. To end it, choose the computer on the hub's page and press **Stop using**.
 
 A computer uses one hub at a time. If it already uses another, this one replaces it.
 
@@ -212,7 +212,7 @@ Send it only to them. It works once, for 24 hours. Whoever uses it first joins t
 </Step>
 </Steps>
 
-When they have joined, they show in **Router**, on your hub's page, under **Teammates**: their name, their computer and when they last used the hub. Under **Tokens** you see what each person used.
+When they have joined, they show in **Router**, in your hub's details, under **Teammates**: their name, their computer and when they last used the hub. Under **Tokens** you see what each person used.
 
 To end their access, press **Remove** there, or run `hub forget "Their name"` on the hub. An answer that is running is finished. If the hub hasn't heard from Legan since, a removal in Router waits, and until then the teammate may still use the hub, for up to 60 minutes. A hub with an older version of Legan has no such limit until it's updated. Invite them again only once they're gone from the list, because a removal that waits also ends their new access. Two teammates who share one Tailscale login count as one person here, so removing one can end the other's access too. `hub forget` works at once.
 
@@ -228,7 +228,7 @@ When the access of a teammate who used the hub has ended, Legan's counts still h
 
 You can limit the tokens of one person for a day or a week, and how many requests they may have running at once. The two are separate, and you can set only one.
 
-In **Router**, open your hub's page. Under **Teammates**, press **Set limit** next to the person, fill in what you want and press **Save limit**. The row then shows the limit, how much of the tokens is used and when the count starts again. Use **Change limit** to change it, or to end it with **End limit**. If the hub is offline, a change waits until it's back. If the limit was changed on the hub in the meantime, the hub's limit stays and your change is dropped.
+In **Router**, open your hub, then choose **Teammates** in its menu. Press **Set limit** next to the person, fill in what you want and press **Save limit**. The row then shows the limit, how much of the tokens is used and when the count starts again. Use **Change limit** to change it, or to end it with **End limit**. If the hub is offline, a change waits until it's back. If the limit was changed on the hub in the meantime, the hub's limit stays and your change is dropped.
 
 Or run a command on the hub. It works at once:
 

@@ -140,7 +140,7 @@ export const SidebarHub: Story = {
   name: 'The sidebar marks the open page',
   play: async ({ canvasElement }) => {
     const side = await sidebar(canvasElement)
-    for (const [path, row] of [['/router', 'Home'], ['/router/computer/laptop', 'Laptop Online'], ['/router/hub/desktop', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions']] as const) {
+    for (const [path, row] of [['/router', 'Home'], ['/router/computer/laptop', 'Laptop Online'], ['/router/hub/desktop', 'Hub on Desktop Online'], ['/router/hub/desktop/details', 'Hub on Desktop Online'], ['/router/models', 'Models and permissions']] as const) {
       navigate(path)
       await waitFor(() => expect(current(side)).toEqual([row]))
     }

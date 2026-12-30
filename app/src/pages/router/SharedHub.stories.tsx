@@ -56,7 +56,7 @@ const calling = (stubs: Partial<Calls>) => () => {
 }
 const at = (path: string, state: Partial<AppState>, calls: Partial<Calls> = {}) =>
   page(path, { setup: () => update({ computers: [DESKTOP, LAPTOP], hubs: [], hubUses: [], agentAccounts: [], agentRuns: [], ...state }), now: atClock(STORY_NOW), beforeEach: calling(calls) })
-const owns = (more: Partial<Hub>, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/hub/desktop', { hubs: [hub(more)], ...state }, calls)
+const owns = (more: Partial<Hub>, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/hub/desktop/details', { hubs: [hub(more)], ...state }, calls)
 const uses = (more: Partial<HubUse> = {}, state: Partial<AppState> = {}, calls: Partial<Calls> = {}) => at('/router/used-hub/laptop', { computers: [LAPTOP], hubUses: [inUse(more)], ...state }, calls)
 
 const rows = async (canvasElement: HTMLElement, name: string) => {
@@ -374,7 +374,7 @@ export const EndLimit: Story = {
     await editor(canvasElement, 'Change')
     await userEvent.keyboard('{Escape}')
     await expect(within(canvasElement).queryByRole('form')).toBeNull()
-    await expect(getRoute().path).toBe('/router/hub/desktop')
+    await expect(getRoute().path).toBe('/router/hub/desktop/details')
     await userEvent.click((await editor(canvasElement, 'Change')).getByRole('button', { name: 'Save limit' }))
     await expect(ended).toEqual([])
     await userEvent.click((await editor(canvasElement, 'Change')).getByRole('button', { name: 'End limit' }))
