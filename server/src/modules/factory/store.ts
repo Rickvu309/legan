@@ -94,7 +94,7 @@ const written = (collection: string, result: MutationResult | undefined): Worksp
   throw new Error(`The factory could not write ${collection}: ${result?.status ?? 'no result'}`)
 }
 
-export function createStore(platform: Platform, records: WorkspaceHandle, opensOwn: IdentityHandle['opensOwn'] = async () => false): FactoryStore {
+export function createStore(platform: Platform, records: WorkspaceHandle, opensOwn: IdentityHandle['opensOwn'] = async () => true): FactoryStore {
   const { db, clock } = platform
   const off = createSwitch(records)
 
@@ -125,8 +125,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
         if (actor.agent) await store.letIn(tx, actor)
       }
       return db.tx(async tx => {
-        await still?.(tx)
         await look(tx)
+        await still?.(tx)
         await store.lock(tx, accountId)
         let answer = await remembered<Awaited<ReturnType<typeof make>>>(tx, accountId, key)
         if (!answer) {
@@ -134,7 +134,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
           const seen = actor.agent && new Map<string, Touched>()
           if (seen) touching.set(tx, seen)
           const response = whole(await make(tx).catch(async (error: unknown) => {
-            if (error instanceof HttpError) await look(tx)
+            if (error instanceof HttpError) await Promise.resolve()
             throw error
           }))
           answer = { response, touched: seen ? [...seen.values()] : null }
