@@ -8,13 +8,11 @@ import type { Grant } from './store.ts'
 
 const changeBody = choiceFields.extend({ seen: z.string().min(1).max(100) })
 
-const connectionId = (text: string): Grant['id'] => text as Grant['id']
-
 export const pages: Lane = (app, { platform: { config }, identity, records, people, address }) => {
   const addressFor = (workspace: Grant['workspace']) => (isOpen(config.mcp, workspace) ? address : null)
   const openReader = async (c: Parameters<typeof identity.requireReader>[0]) => {
     const reader = await identity.requireReader(c)
-    if (!addressFor(reader.workspace)) throw refusal('agents_not_open')
+    if (!addressFor(reader.workspace)) throw refusal('agents_closed')
     return reader
   }
 
@@ -32,16 +30,15 @@ export const pages: Lane = (app, { platform: { config }, identity, records, peop
 
   app.patch('/grants/connections/:id', async c => {
     const reader = await openReader(c)
-    const id = connectionId(c.req.param('id'))
     const { seen, ...choice } = changeBody.parse(await c.req.json())
-    const changed = await people.change(reader, id, choice, { seen, places: await placesOf(records, reader) })
+    const changed = await people.change(reader, c.req.param('id'), choice, { seen, places: await placesOf(records, reader) })
     if (typeof changed === 'string') throw refusal(changed)
     return c.json({ seen: seenOf(changed) })
   })
 
   app.delete('/grants/connections/:id', async c => {
     const reader = await identity.requireReader(c)
-    if (!(await people.disconnect(reader, connectionId(c.req.param('id'))))) throw refusal('connection_gone')
+    if (!(await people.disconnect(reader, c.req.param('id')))) throw refusal('connection_gone')
     return c.body(null, 204)
   })
 }
