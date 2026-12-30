@@ -3,13 +3,14 @@ import type { Requirement } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, PropertyRow, PropertySection } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
+import { openRevisions } from '../blueprints/Revisions.tsx'
 import { blueprintState } from '../blueprints/state.ts'
 import { DocPage } from '../docs/DocPage.tsx'
 import { History } from '../docs/History.tsx'
 import { blueprintStep } from '../docs/nextStep.ts'
 import { SECTIONS } from '../docs/tree/sections.ts'
 import { useRequirementRelations } from '../docs/useRelations.tsx'
-import { compose, dialogs } from '../kit/compose.ts'
+import { compose } from '../kit/compose.ts'
 import { requirementSection } from '../kit/fields.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { SpecMark } from '../kit/marks.tsx'
@@ -56,11 +57,11 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
   })
   const newBlueprint = compose.blueprint && project ? () => compose.blueprint!({ project: project.id, requirements: [id] }) : null
   const next = blueprintStep(blueprints.map(b => ({ key: b.key, title: b.title, createdAt: b.createdAt, state: blueprintState(b, requirements, revisions).state })))
-  const seeRevisions = dialogs.revisions && requirement.revision ? () => dialogs.revisions!(requirement) : null
+  const seeRevisions = requirement.revision ? () => openRevisions(requirement) : null
   useEffect(() => {
     if (!asked) return
     navigate(recordPath('requirement', saved.key), { replace: true })
-    dialogs.revisions?.(saved, asked)
+    openRevisions(saved, { initial: asked })
   }, [asked, saved])
   const pins = older.map(o => o.key)
   const only = older.length === 1 ? older[0] : null
@@ -70,7 +71,6 @@ function Page({ requirement: saved, asked, isNew }: { requirement: Requirement; 
       primary={next ? <Button icon="arrowRight" to={recordPath('blueprint', next.key)}>{`Open ${next.key}`}</Button> : newBlueprint && <Button icon="plus" onClick={newBlueprint}>New blueprint</Button>}
       note={next?.words}
       menu={[
-        ...(dialogs.revisions ? [{ id: 'revisions', label: 'See revisions', icon: 'clock', disabled: !seeRevisions, onSelect: () => seeRevisions?.() }] : []),
         ...(next && newBlueprint ? [{ id: 'blueprint', label: 'New blueprint', icon: 'plus', onSelect: newBlueprint }] : []),
       ]}
       callout={older.length > 0 && (

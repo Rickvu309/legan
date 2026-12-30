@@ -1,4 +1,4 @@
-import type { Blueprint, OrderSource, Requirement, WorkOrder } from '../../../../../shared/index.ts'
+import type { OrderSource, WorkOrder } from '../../../../../shared/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState } from '../../../lib/store.ts'
 import { KINDS, type RecordKind } from './kinds.ts'
@@ -6,8 +6,6 @@ import { KINDS, type RecordKind } from './kinds.ts'
 export type ComposeLinks = { project?: string | null; requirements?: string[]; blueprint?: string; criteria?: string[]; found?: { words: string; from: OrderSource } } & Partial<Pick<WorkOrder, 'phase' | 'assignee' | 'parent' | 'priority' | 'labels' | 'type'>>
 
 export const compose: Partial<Record<RecordKind, ((links?: ComposeLinks) => void) | null>> = {}
-
-export const dialogs: { revisions: ((record: Requirement | Blueprint, revision?: number) => void) | null } = { revisions: null }
 
 export function projectHere(): string | null {
   const [, area, id = ''] = getRoute().path.split('/')
