@@ -234,7 +234,7 @@ test('a first invitation requires the Owner to confirm a visible name', async t 
   assert.equal((await list()).length, 1)
 })
 
-test('confirmation changes only the three name fields on the sender and ended invitations count', async t => {
+test('the Owner confirms only their three name fields again after a decline', async t => {
   const { ws, id, person, call, owner, colleague, list } = await setup(t)
   const data = { name: 'Owner', first: 'Owner', initials: 'O', role: 'Admin', title: 'Lead', color: 'green', extra: true }
   const writes = await ws.mutate<string>(id, 'server:workspace', ['mv', person].map(key => ({
@@ -251,9 +251,27 @@ test('confirmation changes only the three name fields on the sender and ended in
   const [one] = await list()
   assert.equal(one?.inviter, 'Sam Lee')
   assert.equal((await call(colleague, '/auth/invitations/' + one!.id, { accept: false })).status, 200)
-  assert.deepEqual(await (await call(owner, route, invitation)).json(), { status: 'sent' })
+  const refused = await call(owner, route, invitation)
+  assert.equal(refused.status, 400)
+  assert.equal((await refused.json() as { error: { code: string } }).error.code, 'invalid_name')
   assert.deepEqual(await ws.get(id, 'people', 'mv'), confirmed)
+  assert.deepEqual(await (await call(owner, route, { ...invitation, name: 'Jo Fox' })).json(), { status: 'sent' })
+  assert.deepEqual((await ws.get(id, 'people', 'mv'))?.data, { ...confirmed?.data, name: 'Jo Fox', first: 'Jo', initials: 'JF' })
   assert.deepEqual(await ws.get(id, 'people', person), other)
+})
+
+test('confirmation follows the open invitation deadline before cleanup', async t => {
+  const { ws, id, clock, call, owner, send, list } = await setup(t)
+  await send()
+  clock.advance(14 * 86_400_000 - 1)
+  assert.deepEqual(await (await call(owner, route, invitation)).json(), { status: 'sent' })
+  clock.advance(2)
+  const refused = await call(owner, route, invitation)
+  assert.equal(refused.status, 400)
+  assert.equal((await refused.json() as { error: { code: string } }).error.code, 'invalid_name')
+  assert.deepEqual(await list(), [])
+  assert.deepEqual(await (await call(owner, route, { ...invitation, name: 'Jo Fox' })).json(), { status: 'sent' })
+  assert.equal((await ws.get(id, 'people', 'mv'))?.data?.name, 'Jo Fox')
 })
 
 test('two first invitations confirm the sender once', async t => {

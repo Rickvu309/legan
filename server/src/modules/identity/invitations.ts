@@ -103,10 +103,12 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
       if ((role !== 'Admin' && role !== 'Member') || !mayInvite(actor, people, role)) return 'forbidden'
       const email = normalize(address)
       if (!email) return 'invalid'
-      const first = people.length === 1 && !(await tx.query('select 1 from identity_invitations where account_id = $1 order by id limit 1', [workspace])).rowCount
+      const now = clock.now()
+      const first = people.length === 1 && !(await tx.query(
+        'select 1 from identity_invitations where account_id = $1 and ended_at is null and expires_at > $2 order by id limit 1', [workspace, now],
+      )).rowCount
       const confirmed = first ? personName(value) : null
       if (first && !confirmed) throw new HttpError(400, 'invalid_name', 'Enter a name of 1 to 64 characters without @.')
-      const now = clock.now()
       await tx.query("update identity_invitations set state = 'expired', ended_at = expires_at where account_id = $1 and ended_at is null and expires_at <= $2", [workspace, now])
       if (limit) {
         const retryAfter = await limit(tx, person)
