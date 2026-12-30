@@ -1,0 +1,12 @@
+layer: server-identity
+dependencies:
+  - server/src/platform#runtime
+  - server/src/platform#testing
+  - server/src/platform/agents
+public:
+  runtime: [index.ts]
+  site: [address.json]
+  testing: [testing/address.ts]
+enforce_public_types: true
+max_public_names: 7
+owns_tables: [identity_accounts, identity_sign_ins, identity_sessions, identity_workspaces, identity_members, identity_slugs, identity_handovers, identity_switches]
