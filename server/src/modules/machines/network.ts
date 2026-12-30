@@ -172,6 +172,7 @@ export function createNetworks({ platform, requireReader, mayBuild }: PartContex
     return {
       others: rows.filter(row => row !== own).map(row => lineOf(row, reachOf(sideOf(own), sideOf(row), open, now), 'accounts')),
       hub: join && holder ? lineOf(holder, hubReachOf(sideOf(own), sideOf(holder), join, hubsOpen(accountId), now), 'hub') : null,
+      signIn: own.facts?.tailscale === 'running' ? { endsAt: own.facts.keyExpiresAt } : null,
     }
   }
 
