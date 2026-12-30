@@ -124,7 +124,7 @@ export const documents: Module<DocumentsHandle> = {
     const agentRuns = use(runs)
     const engine = use(decks)
     const keeps = keepsOrigins(records)
-    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample', 'web', 'agentWords'], undeletedFields: ['web', 'agentWords'], marks: { outside: records.isOutside }, words: ({ title, body, slides, design }) => ({ title, body, slides, design }), rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
+    records.policy(DOCUMENTS_COLLECTION, { owner: 'documents', reads: 'document', titleField: 'title', strictFields: ['body', 'slides', 'design'], serverOwnedFields: ['sample', 'web', 'agentWords'], undeletedFields: ['web'], marks: { outside: records.isOutside }, words: ({ title, body, slides, design }) => ({ title, body, slides, design }), rewrite: async change => keeps({ ...change, next: await closesWithoutPlace(change) }) })
     records.policy(VERSIONS_COLLECTION, { owner: 'documents', reads: 'document', serverOwned: true })
     records.onProjectsDeleted(async (tx, accountId, kept) => {
       const size = WORKSPACE_LIMITS.mutationsPerBatch

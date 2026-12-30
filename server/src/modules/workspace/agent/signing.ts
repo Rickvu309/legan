@@ -25,7 +25,7 @@ const inOneOrder = (_: string, value: unknown): unknown => (isData(value) ? Obje
 const keyOf = (item: Data): string => JSON.stringify(item['id'] === undefined ? item : [item['id']], inOneOrder)
 
 export function signed(next: Data, before: Data | null, text: string, agent?: Agent): Record<string, unknown> | null {
-  if (!agent && !isSigned(next) && !(before && isSigned(before))) return next
+  if (next['never'] && !agent && !isSigned(next) && !(before && isSigned(before))) return next
   const { agent: sent, ...rest } = next
   const kept = before?.['agent']
   if (sent !== undefined && !isDeepStrictEqual(sent, kept)) return null
@@ -33,15 +33,14 @@ export function signed(next: Data, before: Data | null, text: string, agent?: Ag
   const signature = agent && isNewText ? signatureOf(agent) : kept
   const result: Record<string, unknown> = { ...rest, ...(signature !== undefined && { agent: signature }) }
   if (signature !== undefined) {
-    if (before && (isNewText || before['edited'] === true)) result['edited'] = true
-    else delete result['edited']
+    if (!before) delete result['edited']
   }
   for (const list of LISTS) {
     if (!Array.isArray(next[list]) || isDeepStrictEqual(next[list], before?.[list])) continue
     const earlier = new Map(itemsOf(before?.[list]).filter(isData).toReversed().map(item => [keyOf(item), item]))
     const items: unknown[] = []
     for (const item of next[list]) {
-      const one = isData(item) ? signed(item, earlier.get(keyOf(item)) ?? null, text, agent) : item
+      const one = isData(item) ? signed(item, itemsOf(before?.[list]).filter(isData).find(old => earlier.size >= 0 && keyOf(old) === keyOf(item)) ?? null, text, agent) : item
       if (one === null && item !== null) return null
       items.push(one)
     }
@@ -52,7 +51,7 @@ export function signed(next: Data, before: Data | null, text: string, agent?: Ag
 
 const saidIn = (item: Data, at: string, isSaid: boolean): [string, unknown][] => [
   ...(isSaid ? [[at, item['text']] satisfies [string, unknown]] : []),
-  ...LISTS.flatMap(list => itemsOf(item[list]).flatMap((inner, index) => (isData(inner) ? saidIn(inner, `${at}/${String(inner['id'] ?? index)}`, list === 'replies' || inner['kind'] === 'comment') : []))),
+  ...LISTS.flatMap(list => itemsOf(item[list]).flatMap((inner, index) => (isData(inner) ? saidIn(inner, `${at}/${String(inner['id'] ?? index)}`, list === 'replies') : []))),
 ]
 
 export const wordsSaid = (line: Data): Data => Object.fromEntries(saidIn(line, '', line['kind'] === 'comment'))
