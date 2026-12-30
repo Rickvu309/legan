@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { choicesFor, commandsFor, follow, isSame, namesOf, type Allowed, type Connection } from './agentConnections.ts'
 
 const ALL: Allowed = { level: 'act', projects: 'all', repositories: 'all' }
-const connection = (id: string, day: number, more: Partial<Connection> = {}): Connection => ({ id, agent: 'Claude Code', ...ALL, connectedAt: `2026-12-${day}T08:00:00.000Z`, usedAt: null, seen: id, ...more })
+const connection = (id: string, day: number, more: Partial<Connection> = {}): Connection => ({ id, agent: 'Claude Code', isNamed: true, returnsTo: null, ...ALL, connectedAt: `2026-12-${day}T08:00:00.000Z`, usedAt: null, seen: id, ...more })
 
 test('a connection that is gone from the newest list stays in its place as ended, and one that was never shown is not made up', () => {
   const [first, second, third] = [connection('a', 20), connection('b', 15), connection('c', 10)]
@@ -11,6 +11,11 @@ test('a connection that is gone from the newest list stays in its place as ended
   assert.deepEqual(rows, [first, { ...second, isEnded: true }, third])
   assert.deepEqual(follow([], [first, third]), [first, third])
   assert.deepEqual(follow(rows, [connection('d', 25), third]).map(({ id, isEnded = false }) => [id, isEnded]), [['d', false], ['a', true], ['b', true], ['c', false]])
+})
+
+test('a connection without a readable date does not disturb the order of the others', () => {
+  const [first, second] = [connection('a', 20), connection('b', 10)]
+  assert.deepEqual(follow([], [second, connection('x', 0, { connectedAt: '' }), first]).map(({ id }) => id), ['a', 'b', 'x'])
 })
 
 test('up to three places are named, more are counted, and those the person can’t open are counted without a name', () => {
