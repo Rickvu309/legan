@@ -1,18 +1,16 @@
 import { Button, ModelLogo, Tooltip } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
-import { hubDetailsPath } from '../moved.ts'
-import { Caption, Dot, MoreComputers, Slab, Sprite, around, at, px } from './HubThings.tsx'
+import { Caption, Dot, Meter, MoreComputers, Slab, Sprite, around, at, px } from './HubThings.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
 import { useShown } from './live.ts'
+import { isSame, type Pane } from './panes.ts'
 import { cutToFit, shortName, type AccountTile, type HubTable as Table, type OnTable } from './tableFacts.ts'
 import { accountLine, computerLine, reachOf, tableLayout, type Room, type Spot, type TableLayout } from './tableLayout.ts'
 import type { Flow } from './workNow.ts'
 
-export type TableDoes = { act: (computer: OnTable) => void; blocked: string | undefined; more: (list: 'computers' | 'accounts') => void; add: () => void }
+export type TableDoes = { act: (computer: OnTable) => void; blocked: string | undefined; more: (list: 'computers' | 'accounts') => void; add: () => void; open: (pane: Pane) => void }
 
-type Pick = { is: 'computer' | 'account'; id: string }
-
-type Lights = { shine: (pick: Pick | null) => void; dims: (pick: Pick) => boolean }
+type Lights = { picked: Pane | null; open: (pane: Pane) => void; shine: (pane: Pane | null) => void; dims: (pane: Pane) => boolean }
 
 type Shown = { computers: OnTable[]; moreComputers: number; accounts: AccountTile[]; moreAccounts: number; joined: number }
 
@@ -32,9 +30,9 @@ export function placesFor(table: Table, room: Room, news: boolean): { shown: Sho
   return { shown, layout: tableLayout({ room, hub: table.shape, joined, waiting: slots - joined, tiles: accounts.length + 1, news, reasons }) }
 }
 
-function Opens({ to, name, pick, lights, size }: { to: string; name: string; pick: Pick | null; lights: Lights; size: ReturnType<typeof around> }) {
-  const [on, off] = [() => lights.shine(pick), () => lights.shine(null)]
-  return <Button kind="ghost" className="hubt-open" to={to} aria-label={name} style={size} onMouseEnter={on} onMouseLeave={off} onFocus={on} onBlur={off} />
+function Opens({ name, pane, lights, size }: { name: string; pane: Pane; lights: Lights; size: ReturnType<typeof around> }) {
+  const [on, off] = [() => lights.shine(pane), () => lights.shine(null)]
+  return <Button kind="ghost" className="hubt-open" aria-expanded={isSame(lights.picked, pane)} onClick={() => lights.open(pane)} aria-label={name} style={size} onMouseEnter={on} onMouseLeave={off} onFocus={on} onBlur={off} />
 }
 
 function ComputerUnder({ computer, does, drop, label }: { computer: OnTable; does: TableDoes; drop: number; label: number }) {
@@ -49,11 +47,7 @@ function ComputerUnder({ computer, does, drop, label }: { computer: OnTable; doe
   )
 }
 
-function Meter({ left }: { left: number }) {
-  return <span className="hubt-meter" data-low={left < 15 || undefined} aria-hidden="true"><i style={{ transform: `scaleX(${Math.max(0, Math.min(100, left)) / 100})` }} /></span>
-}
-
-function Account({ account, hub, spot, layout, on, lights }: { account: AccountTile; hub: string; spot: Spot; layout: TableLayout; on: boolean; lights: Lights }) {
+function Account({ account, spot, layout, on, lights }: { account: AccountTile; spot: Spot; layout: TableLayout; on: boolean; lights: Lights }) {
   const time = useTime()
   const { id, name, kind, marks: [model, agent], left, rests, usable, says } = account
   const { small, tight, tileLabel } = layout
@@ -66,7 +60,7 @@ function Account({ account, hub, spot, layout, on, lights }: { account: AccountT
         {!small && left !== null && <Meter left={left} />}
         {says.tone ? <Dot tone={says.tone}>{time(says.text)}</Dot> : <span className="hubt-says">{time(says.text)}</span>}
       </div>
-      <Opens to={hubDetailsPath(hub, 'accounts')} name={`Open ${name}`} pick={{ is: 'account', id }} lights={lights} size={small ? around(Math.min(104, tileLabel), 100, 72) : { ...around(62 * spot.k + tileLabel, layout.tileHeight, layout.tileHeight / 2), left: px(-40 * spot.k) }} />
+      <Opens name={`Open ${name}`} pane={{ is: 'account', id }} lights={lights} size={small ? around(Math.min(104, tileLabel), 100, 72) : { ...around(62 * spot.k + tileLabel, layout.tileHeight, layout.tileHeight / 2), left: px(-40 * spot.k) }} />
     </li>
   )
 }
@@ -91,22 +85,25 @@ function Pulse({ d, out, late }: { d: string; out: boolean; late: number }) {
   return <g className="hubt-pulse" data-out={out || undefined} style={{ animationDelay: `${-late * 0.9}s` }}><path pathLength={100} d={d} /><path pathLength={100} d={d} /></g>
 }
 
-type TableProps = { table: Table; room: Room; news: boolean; on: boolean; does: TableDoes; flows: readonly Flow[]; lit: Flow | null; onLit: (flow: Flow | null) => void }
+type TableProps = { table: Table; room: Room; news: boolean; on: boolean; does: TableDoes; flows: readonly Flow[]; lit: Flow | null; onLit: (flow: Flow | null) => void; picked: Pane | null }
 
-export function HubTable({ table, room, news, on, does, flows, lit, onLit }: TableProps) {
+export function HubTable({ table, room, news, on, does, flows, lit: hovered, onLit, picked }: TableProps) {
   const time = useTime()
   const shown = useShown()
   const { shown: { computers, moreComputers, accounts, moreAccounts, joined }, layout } = placesFor(table, room, news)
   const { small, hub, slab, tiles, drop, label, height, caption } = layout
   const { width } = room
+  const wayOf = (pane: Pane | null): Flow | null => {
+    const way = pane && { computer: pane.is === 'computer' ? pane.id : null, account: pane.is === 'account' ? pane.id : null }
+    return way && flows.some(flow => (pane!.is === 'computer' ? flow.computer : flow.account) === pane!.id) ? way : null
+  }
+  const lit = hovered ?? wayOf(picked)
   const isLit = (flow: Flow) => !lit || ((lit.computer === null || lit.computer === flow.computer) && (lit.account === null || lit.account === flow.account))
   const moving = flows.filter(isLit)
   const lights: Lights = {
-    shine: pick => {
-      const next = pick && { computer: pick.is === 'computer' ? pick.id : null, account: pick.is === 'account' ? pick.id : null }
-      onLit(next && flows.some(flow => flow[pick!.is] === pick!.id) ? next : null)
-    },
-    dims: ({ is, id }) => lit !== null && moving.length > 0 && !moving.some(flow => flow[is] === id),
+    picked, open: does.open,
+    shine: pane => onLit(wayOf(pane)),
+    dims: ({ is, id }) => lit !== null && moving.length > 0 && !moving.some(flow => (is === 'computer' ? flow.computer : flow.account) === id),
   }
   const lines = [
     ...computers.slice(0, joined).map((computer, i) => ({ id: `computer ${computer.id}`, d: computerLine(layout, i, joined), live: on && computer.lit, out: false, flow: moving.findIndex(flow => flow.computer === computer.id) })),
@@ -114,7 +111,7 @@ export function HubTable({ table, room, news, on, does, flows, lit, onLit }: Tab
   ]
   const name = shortName(table.name)
   return (
-    <div className="hubt-stage" data-off={!on || undefined} style={{ height: px(height) }}>
+    <div className="hubt-stage" role="group" aria-label={`The hub on ${table.name} and what uses it`} tabIndex={-1} data-off={!on || undefined} style={{ height: px(height) }}>
       <Slab place={slab} width={width} height={height} />
       <Caption x={slab.left + (small ? 14 : 24)} y={caption} icon="shield">Private network on Tailscale</Caption>
       <svg className="hubt-lines" width={width} height={height} aria-hidden="true">
@@ -128,7 +125,7 @@ export function HubTable({ table, room, news, on, does, flows, lit, onLit }: Tab
           return (
             <li key={computer.id} className="hubt-thing" style={at(spot)} data-dim={computer.state === 'unable' || lights.dims({ is: 'computer', id: computer.id }) || undefined}>
               <Sprite shape={computer.shape} k={spot.k} on={computer.lit && computer.state !== 'unable'} />
-              <Opens to={hubDetailsPath(table.id, `caller:${computer.id}`)} name={`Open ${computer.name}`} pick={{ is: 'computer', id: computer.id }} lights={lights} size={around(Math.min(150 * spot.k, label), 150 * spot.k, 96 * spot.k)} />
+              <Opens name={`Open ${computer.name}`} pane={{ is: 'computer', id: computer.id }} lights={lights} size={around(Math.min(150 * spot.k, label), 150 * spot.k, 96 * spot.k)} />
               <ComputerUnder computer={computer} does={does} drop={drop} label={label} />
             </li>
           )
@@ -138,7 +135,7 @@ export function HubTable({ table, room, news, on, does, flows, lit, onLit }: Tab
       <div className="hubt-thing" data-hub style={at(hub)}>
         {on && <span className="hubt-spill" />}
         <Sprite shape={table.shape} k={hub.k} on={on} />
-        <Opens to={hubDetailsPath(table.id)} name={`Open ${table.name}, the hub`} pick={null} lights={lights} size={around(210 * hub.k, reachOf(table.shape, hub.k) + 46 * hub.k, reachOf(table.shape, hub.k))} />
+        <Opens name={`Open ${table.name}, the hub`} pane={{ is: 'hub', id: null }} lights={lights} size={around(210 * hub.k, reachOf(table.shape, hub.k) + 46 * hub.k, reachOf(table.shape, hub.k))} />
         <div className="hubt-under" style={{ top: px(small ? 50 : drop), maxWidth: px(slab.right - hub.x > 0 ? Math.min(2 * (slab.right - hub.x), 260) - 16 : 200) }}>
           <b><span className="hubt-tag">Hub</span><span>{table.name}</span></b>
           {(!small || table.says.tone) && (table.says.tone ? <Dot tone={table.says.tone}>{time(table.says.text)}</Dot> : <span className="hubt-says">{table.says.text}</span>)}
@@ -146,7 +143,7 @@ export function HubTable({ table, room, news, on, does, flows, lit, onLit }: Tab
       </div>
       {!small && <Caption x={tiles[0]!.x - 33 * tiles[0]!.k} y={caption} icon="server">{accounts.length ? `Kept on ${name}, never in Legan` : `Keys stay on ${name}, never in Legan`}</Caption>}
       <ul className="hubt-list" aria-label="AI accounts on the hub">
-        {accounts.map((account, i) => <Account key={account.id} account={account} hub={table.id} lights={lights} spot={tiles[i]!} layout={layout} on={on} />)}
+        {accounts.map((account, i) => <Account key={account.id} account={account} lights={lights} spot={tiles[i]!} layout={layout} on={on} />)}
         <LastTile more={moreAccounts} spot={tiles.at(-1)!} layout={layout} name={table.name} does={does} />
       </ul>
     </div>

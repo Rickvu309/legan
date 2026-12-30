@@ -1,93 +1,22 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
-import type { AgentRun, Computer, HeldAccount, Hub, HubCaller, HubHour, HubHours, HubUsageWeek, OnTimes, RunChoice } from '../../../../../shared/index.ts'
 import { atClock } from '../../../design-system/testing/clock.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
+import { AWAY, CHATGPT, CLAUDE, DEEPSEEK, DESKTOP, GONE, HOURS, LAPTOP, LONG, MINI, NOW, RUNS, STUDIO, TEN, THREE, THROUGH, TIMES, WAITING, WEEK, ago, at, dayOf, heading, held, hour, hubOf, jobs, left, list, part, run, type Shows, words } from './testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-screen', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
 export default meta
 
 type Story = StoryObj<typeof meta>
-type Calls = typeof hubCalls
 
-const NOW = new Date(2026, 11, 18, 13, 31)
-const at = (day: number, hour = 0, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString()
-const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
-const computer = (id: string, name: string, more: Partial<Computer> = {}): Computer => ({
-  id, name, os: 'macOS 16.2', status: 'online', lastSeenAt: ago(0), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false,
-  agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }], repos: [], ...more,
-})
-const LINUX = { os: 'Ubuntu 24.04' }
-const AWAY = { status: 'offline', lastSeenAt: at(18, 2, 10) } as const
-const DESKTOP = computer('desktop', 'Desktop', LINUX)
-const LAPTOP = computer('laptop', 'Laptop')
-const STUDIO = computer('studio', 'Studio', { os: 'Debian 13' })
-const MINI = computer('mini', 'Mini', { status: 'offline', lastSeenAt: ago(620) })
-const FOUR = [DESKTOP, LAPTOP, STUDIO, MINI]
-const TEN = [...FOUR, computer('travel', 'Travel', { os: 'Windows 11' }), ...['Kitchen', 'Garage', 'Spare', 'Office', 'Van'].map(name => computer(name.toLowerCase(), name))]
-const LONG = [
-  computer('desktop', 'ProductionAndPublishingWorkstationWithALongUnbrokenComputerNameAndNoSpaces', LINUX), computer('laptop', 'Design team laptop for the winter catalogue and the spring collection'),
-  computer('studio', 'Studio on the second floor, next to the window that never closes', LINUX),
-]
-
-const joined = (machine: string): HubCaller => ({ join: `join-${machine}`, machine, name: machine, state: 'joined', refusal: null, lastUsedAt: ago(4) })
-const hubOf = (machine = 'desktop', callers = ['laptop', 'studio', 'mini'], more: Partial<Hub> = {}): Hub => ({
-  id: machine, machine, on: true, address: '100.64.0.9:47820', version: null, guests: [], callers: callers.map(joined), accounts: [{ id: 'deepseek', label: 'DeepSeek', kind: 'key', form: 'anthropic', on: true }], ...more,
-})
-const held = (id: string, name: string, more: Partial<HeldAccount> = {}): HeldAccount => ({ id, kind: 'subscription', agent: 'claude', name, who: 'm•••@k•••.com', plan: 'max', source: `claude/mark/${id}`, alsoOn: [], renews: 'sign_in', state: 'ready', windows: [], ...more })
-const left = (name: string, leftPercent: number, resetsAt: string) => ({ name, leftPercent, resetsAt, reportedAt: ago(11) })
-const CLAUDE = held('claude', 'Claude', { windows: [left('five_hour', 62, at(18, 16)), left('seven_day', 71, at(21, 9))] })
-const CHATGPT = held('chatgpt', 'ChatGPT', { agent: 'codex', plan: 'pro', windows: [left('10080_minutes', 81, at(22, 14))] })
-const DEEPSEEK = held('deepseek', 'DeepSeek', { kind: 'key', who: null, plan: null, source: null })
-const THREE = [CLAUDE, CHATGPT, DEEPSEEK]
-
-const choice = (source: string, kind: RunChoice['kind']): RunChoice => ({ kind, source, label: null, reason: 'your_setting', computer: 'your_default' })
-const THROUGH = 'claude/hub/desktop'
-const run = (id: string, source: string, kind: RunChoice['kind'], more: Partial<AgentRun> = {}): AgentRun => ({
-  id, session: `ses-${id}`, requestId: null, issue: null, document: null, state: 'running', agent: 'claude', model: null, requestedModel: null, machine: 'desktop', requestedMachine: null, choice: choice(source, kind), queuedReason: null, queuedCause: null,
-  stopRequested: false, interrupted: false, lostWhile: null, sources: [], agentSessionId: null, question: null, text: null, error: null, reason: null, files: [], costUsd: null, durationMs: null, agentDurationMs: null, events: 0,
-  createdAt: ago(12), claimedAt: ago(4), lostAt: null, endedAt: null, saving: false, notKept: false, ...more,
-})
-const TITLES: Record<string, string> = { deck: 'Q3 board deck', login: 'Login redirect loses the return address', pricing: 'Pricing page, second draft', call: 'Summary of the Friday call' }
-const RUNS = [
-  run('deck', THROUGH, 'document', { machine: 'laptop' }), run('login', 'claude/mark/chatgpt', 'build', { agent: 'codex', claimedAt: ago(11), createdAt: ago(13) }),
-  run('pricing', 'claude/mark/claude', 'document', { claimedAt: ago(1), createdAt: ago(2) }), run('call', THROUGH, 'chat', { machine: 'studio', state: 'done', createdAt: ago(40), endedAt: at(18, 13, 2) }),
-]
-const queued = (id: string, machine: string) => run(id, THROUGH, 'document', { state: 'queued', queuedCause: 'hub_off', machine: null, requestedMachine: machine, claimedAt: null, createdAt: ago(id === 'deck' ? 50 : 40) })
-const WAITING = [queued('deck', 'laptop'), queued('pricing', 'studio')]
-
-const hour = (day: number, h: number, tokens: number, requests: number): HubHour => ({ at: at(day, h), tokens, requests, jobs: 0 })
-const TODAY = [[0, 60_000, 18], [6, 40_000, 14], [8, 300_000, 88], [9, 520_000, 142], [10, 700_000, 176], [11, 560_000, 151], [12, 200_000, 97], [13, 120_000, 64]]
-const HOURS: HubHours = { today: TODAY.map(([h, tokens, requests]) => hour(18, h!, tokens!, requests!)), yesterday: [hour(17, 9, 2_000_000, 500), hour(17, 13, 900_000, 100), hour(17, 20, 1_300_000, 300)], notCounted: 3, known: true }
-const TIMES: OnTimes = { since: at(1), computer: [{ from: at(1), to: null, ended: null }], hub: [{ from: at(1), to: at(4, 9), ended: 'restarted' }, { from: at(4, 9, 5), to: null, ended: null }] }
-const GONE: OnTimes = { ...TIMES, computer: [{ from: at(1), to: at(18, 2, 10), ended: 'not_heard' }], hub: [{ from: at(4, 9, 5), to: at(18, 2, 10), ended: 'not_heard' }] }
-const WEEK: HubUsageWeek = {
-  from: '2026-12-14', first: '2026-12-02', callers: [], accounts: [{ id: 'deepseek', name: 'DeepSeek' }],
-  rows: [{ day: '2026-12-15', caller: 'laptop', account: 'deepseek', model: 'deepseek-chat', kind: 'document', fresh: 200_000, cached: 900_000, written: 60_000, output: 80_000, requests: 455, notCounted: 0 }],
+const shows = (given?: Shows) => {
+  const [path, day] = dayOf(given)
+  return page(path, { ...day, now: atClock(NOW) })
 }
-
-type Shows = { path?: string; computers?: Computer[]; hubs?: Hub[]; runs?: AgentRun[]; accounts?: HeldAccount[]; signedIn?: NonNullable<ReturnType<typeof getState>['agentAccounts']>; calls?: Partial<Calls> }
-const shows = ({ path = '/router/hub/desktop', computers = FOUR, hubs = [hubOf()], runs = RUNS, accounts = THREE, signedIn = [], calls = {} }: Shows = {}) => page(path, {
-  setup: () => update({ computers, hubs, hubUses: [], agentAccounts: signedIn, agentRuns: runs, agentSessions: runs.map(({ id, session }) => ({ id: session, title: TITLES[id] ?? id, issue: null, document: null, project: null, agent: 'claude' as const, createdAt: ago(60), activities: [], runs: [], plan: null, sessionId: null })) }),
-  now: atClock(NOW),
-  beforeEach: () => {
-    const before = { ...hubCalls }
-    Object.assign(hubCalls, {
-      open: async () => true, accounts: async () => ({ accounts, shares: false }), onTimes: async () => TIMES, hours: async () => HOURS, signInEnd: async () => ({ endsAt: new Date(2027, 5, 10, 9).toISOString() }), usage: async () => WEEK, ...calls,
-    } satisfies Partial<Calls>)
-    return () => { Object.assign(hubCalls, before) }
-  },
-})
-
-const heading = (canvasElement: HTMLElement, name: string) => within(canvasElement).findByRole('heading', { level: 1, name })
-const words = (element: Element) => element.textContent.replace(/\s+/g, ' ').trim()
-const list = (canvasElement: HTMLElement, name: string) => [...within(canvasElement).getByRole('list', { name }).children].map(words)
-const part = (canvasElement: HTMLElement, name: string) => within(within(canvasElement).getByRole('region', { name }))
-const jobs = (canvasElement: HTMLElement, name: string) => part(canvasElement, name).getAllByRole('listitem').map(words)
 
 export const On: Story = {
   ...shows(),
@@ -134,10 +63,10 @@ export const Lights: Story = {
     await heading(canvasElement, 'Desktop')
     const dimmed = () => [...canvasElement.querySelectorAll('.hubt-stage [data-dim] b')].map(name => name.firstChild!.textContent)
     await waitFor(() => expect(canvasElement.querySelectorAll('.hubt-wire[data-used]')).toHaveLength(4))
-    await userEvent.hover(c.getByRole('link', { name: 'Open Laptop' }))
+    await userEvent.hover(c.getByRole('button', { name: 'Open Laptop' }))
     await waitFor(() => expect(dimmed()).toEqual(['Studio', 'Mini', 'Claude', 'ChatGPT']))
     await expect(canvasElement.querySelectorAll('.hubt-wire[data-used]')).toHaveLength(2)
-    await userEvent.hover(c.getByRole('link', { name: 'Open Studio' }))
+    await userEvent.hover(c.getByRole('button', { name: 'Open Studio' }))
     await waitFor(() => expect(dimmed()).toEqual([]))
     await userEvent.hover(c.getByRole('link', { name: /Login redirect/ }))
     await waitFor(() => expect(dimmed()).toEqual(['Laptop', 'Studio', 'Mini', 'Claude', 'DeepSeek']))
@@ -145,17 +74,21 @@ export const Lights: Story = {
 }
 export const Leads: Story = {
   ...shows(),
-  name: 'Everything on the table leads to its details, and the keyboard reaches it',
+  name: 'Everything on the table opens its details, and the keyboard reaches it',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await heading(canvasElement, 'Desktop')
-    c.getByRole('link', { name: 'Open Laptop' }).focus()
+    const laptop = c.getByRole('button', { name: 'Open Laptop' })
+    laptop.focus()
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(getRoute().raw).toBe('/router/hub/desktop/details?part=caller%3Alaptop'))
-    await waitFor(() => expect(document.activeElement).toHaveTextContent(/^Laptop/))
-    await expect(c.getByRole('button', { name: 'Stop using: Laptop' })).toBeVisible()
-    await userEvent.click(c.getByRole('link', { name: 'Hub on Desktop' }))
-    await heading(canvasElement, 'Desktop')
+    await waitFor(() => expect(getRoute().raw).toBe('/router/hub/desktop?open=computer%3Alaptop'))
+    await expect(await c.findByRole('complementary', { name: 'Laptop' })).toBeVisible()
+    await expect(laptop).toHaveAttribute('aria-expanded', 'true')
+    await userEvent.click(c.getByRole('button', { name: 'Open ChatGPT' }))
+    await expect(await c.findByRole('complementary', { name: 'ChatGPT' })).toBeVisible()
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(c.queryByRole('complementary', { name: 'ChatGPT' })).toBeNull())
+    await expect(getRoute().raw).toBe('/router/hub/desktop')
     await userEvent.click(c.getByRole('button', { name: 'More for the hub' }))
     await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Computers', 'AI accounts', 'Teammates', 'Tokens', 'All details'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Teammates' }))
@@ -200,7 +133,7 @@ export const Limit: Story = {
   play: async ({ canvasElement }) => {
     await expect(await within(canvasElement).findByText('Claude’s five-hour limit is used up. It can work again at 4:00 PM.')).toBeVisible()
     await expect(list(canvasElement, 'AI accounts on the hub')[0]).toBe('ClaudeMax subscriptionRests until 4:00 PM')
-    await expect(within(canvasElement).getByRole('link', { name: 'See the limits of Claude' })).toBeVisible()
+    await expect(within(canvasElement).getByRole('button', { name: 'See the limits of Claude' })).toBeVisible()
   },
 }
 export const LimitDark: Story = { ...shows({ accounts: [FULL, CHATGPT, DEEPSEEK] }), globals: { theme: 'dark' } }

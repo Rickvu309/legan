@@ -187,14 +187,14 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
   )
 }
 
-function HubScreenPage({ params: { id } }: Pick<Route, 'params'>) {
+function HubScreenPage({ params: { id }, query }: Pick<Route, 'params' | 'query'>) {
   const synced = useStore(s => computersOf(s).synced)
   const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
-  useHotkey('escape', () => navigate(ROUTER))
+  useHotkey('escape', () => id && query['open'] ? navigate(hubPath(id), { replace: true }) : navigate(ROUTER))
   const waiting = <div aria-busy="true" />
   return (
     <Panel title={<Crumbs items={[{ label: 'Router', to: ROUTER }, { label: id ? crumbLabel(name) : 'Set up a hub' }]} />} actions={id && synced && <Suspense fallback={null}><HubHead id={id} /></Suspense>}>
-      {synced ? <Suspense fallback={waiting}><HubScreen key={id} id={id} /></Suspense> : waiting}
+      {synced ? <Suspense fallback={waiting}><HubScreen key={id} id={id} query={query} /></Suspense> : waiting}
     </Panel>
   )
 }

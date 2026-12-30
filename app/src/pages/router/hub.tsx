@@ -1,13 +1,14 @@
 import { useState } from 'react'
 import type { Computer, Hub } from '../../../../shared/index.ts'
-import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, toast } from '../../design-system/index.ts'
-import { anyAgent, isWindows } from '../../lib/agent/computer.ts'
+import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection } from '../../design-system/index.ts'
+import { isWindows } from '../../lib/agent/computer.ts'
 import { hubPlaces } from '../../lib/hubs/hubs.ts'
 import { getState, useStore } from '../../lib/store.ts'
-import { STOPPING, accountLine, callerRows, hubView, servesLegan, signInsOn, useLabel, type CallerAction, type CallerRow, type HubView, type Mark } from './hubFacts.ts'
+import { joiningTrusts, TRUST, accountLine, callerRows, hubView, logText, servesLegan, signInsOn, useLabel, type CallerAction, type CallerRow, type HubView, type Mark } from './hubFacts.ts'
 import { newestOf } from './countsLater.ts'
 import { failedText, hubCalls } from './hubCalls.ts'
 import { addHubAccount } from './HubAccountDialog.tsx'
+import { cancelJoin, stopUsing } from './hubCallers.ts'
 import { works } from './hubHeld.ts'
 import { useSignIns } from './hubSignIns.tsx'
 import { Guests } from './hubGuests.tsx'
@@ -20,8 +21,6 @@ import { UsedHubRow } from './hubUsed.tsx'
 import { useMayHaveHub } from './mayHave.ts'
 import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
 import { HUB_SETUP, ROUTER, hubPath } from './moved.ts'
-
-const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
 
 const Setup = () => (
   <SettingsCard flush>
@@ -86,26 +85,12 @@ function CallerLine({ hub, name, row }: { hub: Hub; name: string; row: CallerRow
 
   const cancel = async () => {
     setFailed(null)
-    try {
-      await hubCalls.stop(machine)
-    } catch (error) {
-      setFailed(failedText(error, 'Legan couldn’t cancel this. Try again.'))
-    }
+    setFailed(await cancelJoin(machine))
   }
 
   const stop = () => {
     setFailed(null)
-    void confirmDialog({
-      title: `Stop ${row.name} from using this hub?`, body: STOPPING, confirm: 'Stop using',
-      onConfirm: async () => {
-        try {
-          await hubCalls.stop(machine)
-        } catch (error) {
-          throw new Error(failedText(error, `Legan couldn’t stop this, so ${row.name} still uses the hub. Try again.`), { cause: error })
-        }
-        toast('Computer stopped using the hub')
-      },
-    })
+    stopUsing(machine, row.name)
   }
 
   const does: Record<CallerAction, { words: string; run: () => void; joins?: boolean }> = {
@@ -135,7 +120,7 @@ function Callers({ hub, name }: { hub: Hub; name: string }) {
   const hubs = useMyHubs()
   const rows = callerRows(hub, hubs, computers)
   return (
-    <SettingsSection className="s-section" data-part="computers" title="Computers" description={`Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends work with ${anyAgent('hub')} through a hub, from a Mac or a Linux computer.`}>
+    <SettingsSection className="s-section" data-part="computers" title="Computers" description={joiningTrusts()}>
       <SettingsCard flush>
         {rows.map(row => <CallerLine key={row.machine} hub={hub} name={name} row={row} />)}
         {!rows.length && <SettingsRow label="No other computer yet" description="Add another computer in Router, and it shows here." />}
@@ -204,7 +189,7 @@ function HubDetail({ hub, view, asking, computer }: { hub: Hub; view: HubView; a
         </SettingsCard>}
         <SettingsCard flush>
           <SettingsRow className="pc-row" label="What goes through this computer" description={TRUST} />
-          <SettingsRow className="pc-row" label="The hub’s log" description={`The log on ${name} names the computer or the teammate, the account and the result of each request to a model, never the prompt or a key. While the hub is on, it removes lines older than 30 days once a day.`} />
+          <SettingsRow className="pc-row" label="The hub’s log" description={logText(name)} />
         </SettingsCard>
         <UsedFor hub={hub.machine} />
       </SettingsSection>
