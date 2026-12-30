@@ -56,6 +56,7 @@ import {
   type RunSettled,
   type RunState,
   type Resolve,
+  type Store,
   type RunView,
   type StartInput,
   type Also,
@@ -105,6 +106,7 @@ export type RunsHandle = {
   chats: Chats
   issueInputs(accountId: AccountId, issueId: string, options?: { person?: AccountId; projects?: readonly string[] }): Promise<{ sources: string[]; inputs: RunFile[]; leftOut: number } | null>
   resolve: Resolve
+  choices: Store['choices']
   checkStart(accountId: AccountId, body: { requestId: string; sessionId: string }): Promise<void>
   readPick(value: unknown): SourcePick | null
   answer(accountId: AccountId, runId: RunId, input: AnswerInput, options?: { still?: Still }): Promise<RunView>
@@ -597,6 +599,7 @@ export const runs: Module<RunsHandle> = {
       start,
       chats,
       resolve: store.resolve,
+      choices: store.choices,
       readPick,
       async checkStart(accountId, { requestId: id, sessionId }) {
         pageRequest.parse(id)

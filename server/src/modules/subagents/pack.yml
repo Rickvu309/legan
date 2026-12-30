@@ -1,6 +1,7 @@
 layer: server-subagents
 dependencies:
   - server/src/platform#runtime
+  - server/src/platform/agents
   - server/src/platform#testing
   - server/src/modules/identity
   - server/src/modules/workspace

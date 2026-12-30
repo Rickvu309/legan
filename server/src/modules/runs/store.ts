@@ -16,7 +16,8 @@ import { compactEvents } from './compact.ts'
 import { forReplay } from './eventValues.ts'
 import { asSignedIn, ownOnly, standIns } from './hub.ts'
 import { createHolds, isHeldBy, type Answer, type HeldFor } from './holds.ts'
-import { lineUp, type InLine, type Job } from './line.ts'
+import { choicesOf, unaskedAgents, type Choices } from './choices.ts'
+import { lineUp, loadOf, type InLine, type Job } from './line.ts'
 import { LIVE, foldMore, inLeganWords, shownFold, startFold, updateStep, withRunActivities, type Activity, type LostContact, type PlanItem, type RunFold, type StoredEvent } from './fold.ts'
 import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, advisesNewChat, agreedBefore, buildPrompt, withEarlierFiles, withEarlierMessages, withoutGoingOn, type PromptMessage } from './prompt.ts'
 import { aboveQuestion, lastPart } from './question.ts'
@@ -1324,6 +1325,7 @@ export type Store = {
   queue(accountId: AccountId, input: QueueInput): Promise<RunView>
   queueWork(tx: Tx, accountId: AccountId, input: WorkInput): Promise<RunView>
   resolve: Resolve
+  choices(accountId: AccountId, person: AccountId, outside: boolean): Promise<Choices>
   answerWork(accountId: AccountId, person: AccountId, runId: RunId, answer: { text: string; requestId: string | null }, still?: Still): Promise<RunView>
   buildStarters: typeof buildStarters
   buildOf(q: Queryable, accountId: AccountId, attempt: WorkAttemptRef): Promise<RunView | null>
@@ -1730,7 +1732,9 @@ type Found = Record<string, unknown> | null
 
 const saysHeld = (row: Placed): boolean => row.queued_cause === 'plan_limit'
 
-async function inLine(q: Queryable, accountId: AccountId, known: Known, unread: ReadonlyMap<string, unknown>, { isHeld = saysHeld, listed = [], waitedFor, next = null }: { isHeld?: (row: Placed) => boolean; listed?: readonly RunId[]; waitedFor?: ReadonlySet<string>; next?: Job | null } = {}): Promise<Map<string, InLine>> {
+type InLineAsk = { isHeld?: (row: Placed) => boolean; listed?: readonly RunId[]; waitedFor?: ReadonlySet<string>; next?: Job | null }
+
+async function jobsNow(q: Queryable, accountId: AccountId, known: Known, unread: ReadonlyMap<string, unknown>, { isHeld = saysHeld, listed = [], waitedFor, next = null }: InLineAsk = {}): Promise<Parameters<typeof lineUp>> {
   const { rows } = await q.query<Placed>(
     `select ${PLACED} from runs_runs where account_id = $1 and (state in ('queued', 'running', 'stopping') or (state = 'lost' and id = any($2))) order by n`,
     [accountId, listed],
@@ -1739,8 +1743,10 @@ async function inLine(q: Queryable, accountId: AccountId, known: Known, unread: 
   const started = rows.filter(row => !waits(row)).map(row => ({ ...jobOf(row, row.claimed_by, known), ...(row.state === 'lost' && { lender: null, turn: null }) }))
   const queued = rows.filter(row => waits(row) && !waitedFor?.has(row.session_id)).map(row => jobOf(row, isHeld(row) ? null : placedAt(row, known), known))
   const jobs = next ? [...queued, next] : queued
-  return lineUp([...jobs.filter(job => !unread.has(job.id)), ...jobs.filter(job => unread.has(job.id))], started, machine => known.limits.get(machine) ?? 1)
+  return [[...jobs.filter(job => !unread.has(job.id)), ...jobs.filter(job => unread.has(job.id))], started, machine => known.limits.get(machine) ?? 1]
 }
+
+const inLine = async (...ask: Parameters<typeof jobsNow>): Promise<Map<string, InLine>> => lineUp(...await jobsNow(...ask))
 
 const choiceFor = (accountId: AccountId, { pick, repository }: BuildAsk, latest: Parameters<typeof earlierOf>[0] | null | undefined, known: Known): SourceAnswer =>
   answerFor({ kind: 'build', pick, repository, starter: accountId, modes: false, outside: false, earlier: latest ? earlierOf(latest) : null }, known)
@@ -1890,6 +1896,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const answer = answerFor({ kind: judged?.factory ? 'factory_chat' : kind, pick, repository, machine, starter: person, modes: needsModes(run), outside: needsClaude(run), earlier: latest && earlierOf(latest) }, known)
     const agent = answer.chosen?.agent
     return agent && refusesOutside({ ...run, agent }) ? { chosen: null, waiting: null, refused: { reason: NOT_HELD.reason, text: NOT_HELD.error, machine: null, account: null } } : askedFirst(tx ?? db, { accountId, person, settings: settings.settings, door }, answer, pick ?? null)
+  }
+
+  async function choices(accountId: AccountId, person: AccountId, outside: boolean): Promise<Choices> {
+    const [computers, signIns, settings, left] = await Promise.all([machines.list(accountId), machines.signIns(db, accountId), settingsOf(accountId), machines.left(accountId, person)])
+    const known = await chooserFacts(db, accountId, computers, settings, signIns)
+    const who = { accountId, person, settings: settings.settings, door }
+    const [jobs, unasked] = await Promise.all([jobsNow(db, accountId, known, unreadSince), unaskedAgents(agent => asksFirst(db, who, agent, null))])
+    return choicesOf({ known, computers, signIns, person, outside, left, unasked, load: loadOf(...jobs) })
   }
 
   async function computerName(tx: Tx, row: RunRow): Promise<string | null> {
@@ -4534,6 +4548,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     queue,
     queueWork,
     resolve,
+    choices,
     answerWork,
     buildStarters,
     buildOf,
