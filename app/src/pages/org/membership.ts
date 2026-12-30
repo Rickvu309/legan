@@ -35,3 +35,7 @@ export function memberContact(p: Pick<Person, 'name' | 'username' | 'email'> & {
     canCopy: !!email,
   }
 }
+
+export function hasMemberAddress(people: readonly Pick<Person, 'email'>[], email: string) {
+  return people.some(p => p.email?.toLowerCase() === email)
+}
