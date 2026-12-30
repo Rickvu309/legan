@@ -196,6 +196,7 @@ export function createApi({ server, token, log = () => {} }) {
     checked: json => send('POST', '/api/runner/checks', nothing, { json }),
     accounts: () => send('GET', '/api/runner/accounts', answer => Array.isArray(answer?.accounts)),
     disconnectAccount: agent => send('DELETE', `/api/runner/accounts/${encodeURIComponent(agent)}`, nothing),
+    unfinished: (id, json, signal) => send('POST', `/api/runner/runs/${encodeURIComponent(id)}/unfinished`, answer => answer?.keep === true, { json, signal }),
     grants: {
       open: json => grant('open', json, answer => word(answer?.proof) && word(answer.computer)),
       check: json => grant('redeem', json, fine),

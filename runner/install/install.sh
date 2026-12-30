@@ -553,6 +553,7 @@ legan_names() {
     runner) printf '%s' "^$version(\.part)?\$" ;;
     runner/files) printf '%s' '^(failures|current\.[0-9]+\.tmp)$' ;;
     runner-runs) printf '%s' "^[0-9a-f]{32}\.jsonl$number\$" ;;
+    runner-left) printf '%s' '^[A-Za-z0-9][A-Za-z0-9_-]*\.json(\.[0-9]+\.tmp)?$' ;;
     sources) printf '%s' "^list\.json$number\$" ;;
     sources/runs) printf '%s' '^run-[A-Za-z0-9]{6}$' ;;
     sources/run) printf '%s' '^(key|settings\.json|agent)$' ;;
@@ -855,7 +856,7 @@ legan_is_own() {
   case "$folder/$name" in
     ./tasks|./unsent|./work) legan_real_folder "$entry"; return ;;
     ./node) legan_own_link "$entry" node/link; return ;;
-    ./bin|./runtime|./runner|./runner-runs|./sources|./proxy-sessions|./hub|./hub-sessions|./grok)
+    ./bin|./runtime|./runner|./runner-runs|./runner-left|./sources|./proxy-sessions|./hub|./hub-sessions|./grok)
       if ! legan_real_folder "$entry"; then return 1; fi
       for entry in "$entry"/* "$entry"/.[!.]*; do
         if [ -e "$entry" ] || [ -L "$entry" ]; then legan_is_own "$name" "${entry##*/}" || return 1; fi
@@ -961,7 +962,7 @@ legan_uninstall() {
   legan_forget
   if [ -L "$HOME/.local/bin/legan" ] && [ "$(readlink "$HOME/.local/bin/legan")" = "$LEGAN_HOME/bin/legan" ]; then rm -f "$HOME/.local/bin/legan"; fi
   if legan_own_link "$LEGAN_HOME/node" node/link; then rm -f "$LEGAN_HOME/node"; fi
-  for file in runtime runner runner-runs sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done
+  for file in runtime runner runner-runs runner-left sources proxy-sessions hub-sessions hub bin; do legan_drop_own "$file"; done
   if [ "$grok" = yes ] || legan_real_folder "$LEGAN_HOME/grok/in-use" || legan_real_folder "$LEGAN_HOME/grok/check"; then
     if legan_work_ended; then
       legan_drop_notes
