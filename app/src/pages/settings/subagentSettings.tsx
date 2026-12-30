@@ -38,7 +38,7 @@ export function SubagentSettings() {
             {list.map(one => (
               <SettingsRow key={one.account.source} label={one.label} description={lineOf(one, one.account.source === chosen?.source)}>
                 {!one.costs && <Toggle size="lg" checked={one.use} label={`${one.label} for sub-agents`}
-                  onChange={use => setSubagents(now => withUse(now, one.account.source, use, accounts))} />}
+                  onChange={use => setSubagents(now => withUse(now, one.account.source, use))} />}
               </SettingsRow>
             ))}
           </SettingsCard>

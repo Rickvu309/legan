@@ -16,9 +16,8 @@ export const withDefault = ({ on, not }: SubagentSettings, chosen: Default | nul
   return { on, ...(left?.length && { not: left }), ...chosen }
 }
 
-export function withUse({ not, ...others }: SubagentSettings, source: string, use: boolean, accounts: readonly Account[]): SubagentSettings {
-  const known = new Set(accounts.map(one => one.source))
-  const left = (not ?? []).filter(one => one !== source && known.has(one))
+export function withUse({ not, ...others }: SubagentSettings, source: string, use: boolean): SubagentSettings {
+  const left = (not ?? []).filter(one => one !== source)
   const off = use ? left : [...left, source]
   return { ...others, ...(off.length && { not: off }) }
 }

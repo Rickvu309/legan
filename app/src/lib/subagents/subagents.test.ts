@@ -17,12 +17,16 @@ test('an account costs money unless it is known to be a plan of its own company 
   assert.ok(list.every(one => one.use), 'a new account is on by itself')
 })
 
-test('turning an account off or on forgets the accounts that are gone', () => {
+test('turning an account off or on keeps every other account that is off, also one that is not in the list now', () => {
   const accounts = accountsOf({ computers: [computer], agentAccounts: [signIn('claude', 'claude.ai'), signIn('codex', 'chatgpt')] })
-  const off = withUse({ on: true, model: 'opus', not: ['codex/mark/gone', 'claude/mark/claude.ai'] }, 'codex/mark/chatgpt', false, accounts)
-  assert.deepEqual(off, { on: true, model: 'opus', not: ['claude/mark/claude.ai', 'codex/mark/chatgpt'] })
-  assert.deepEqual(withUse({ on: true, not: ['codex/mark/chatgpt'] }, 'codex/mark/chatgpt', true, accounts), { on: true })
+  const off = withUse({ on: true, model: 'opus', not: ['codex/mark/gone', 'claude/mark/claude.ai'] }, 'codex/mark/chatgpt', false)
+  assert.deepEqual(off, { on: true, model: 'opus', not: ['codex/mark/gone', 'claude/mark/claude.ai', 'codex/mark/chatgpt'] })
+  assert.deepEqual(withUse({ on: true, not: ['codex/mark/chatgpt'] }, 'codex/mark/chatgpt', true), { on: true })
+  assert.deepEqual(withUse(off, 'claude/mark/claude.ai', true).not, ['codex/mark/gone', 'codex/mark/chatgpt'])
   assert.deepEqual(forSubagents(accounts, off).map(one => one.use), [false, false])
+  const notArrived = accountsOf({ computers: [], agentAccounts: [] })
+  assert.deepEqual(forSubagents(notArrived, off), [])
+  assert.deepEqual(forSubagents(accounts, withUse(off, 'hub/of/lab', false)).map(one => one.use), [false, false], 'a click before the list is whole turns nothing on')
 })
 
 test('an account chosen as the default is on again, and going back keeps the accounts that are off', () => {
