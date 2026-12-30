@@ -2,7 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { setImmediate as pause } from 'node:timers/promises'
 import { z } from 'zod'
 import { HttpError, newId, takesUpTo, type AccountId, type Tx } from '../../platform/index.ts'
-import type { Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SuggestedChange, SuggestedRecord, SuggestionState } from '../../../../shared/index.ts'
+import type { AgentStep, Block, Criterion, DecideAsk, DecideResult, FactoryKind, FactoryRecordKind, FactorySuggestion, FilesRead, KnownCases, SuggestedChange, SuggestedRecord, SuggestionState, TextAuthor } from '../../../../shared/index.ts'
+import { versionTextOf } from './agentSteps.ts'
 import { createBlueprintIn } from './blueprints.ts'
 import { outdated, type Checked } from './caseLinks.ts'
 import { applyChange } from './changes.ts'
@@ -15,7 +16,7 @@ import { namedFiles, type NamedFile } from './namedFiles.ts'
 import { createRequirementIn } from './requirements.ts'
 import { ORIGIN, notFound, type Draft } from './store.ts'
 import { createTestCaseIn } from './tests.ts'
-import { versionTextOf, writeVersions } from './versions.ts'
+import { writeVersions } from './versions.ts'
 import { createWorkOrderIn } from './workOrders.ts'
 
 export const COLLECTION = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' } as const satisfies Record<FactoryRecordKind, string>
@@ -188,7 +189,7 @@ export function createSuggestions({ platform, records, store }: Pick<Factory, 'p
         const read: FilesRead = { repository, commit, files: marked }
         await save(tx, accountId, { ...suggestion, read })
         const accepted = acceptedIn(suggestion)
-        if (accepted && !all.some(item => item.read && item.run > run && acceptedIn(item) === accepted)) await keepOnRecord(tx, accountId, accepted, read, suggestion.made !== null)
+        if (accepted && !all.some(item => item.read && item.run && item.run > run && acceptedIn(item) === accepted)) await keepOnRecord(tx, accountId, accepted, read, suggestion.made !== null)
       }
     },
 
@@ -245,12 +246,14 @@ const answer = (suggestion: string, outcome: DecideResult['outcome'], more: Part
 const refuse = (message: string) => new HttpError(409, 'undo_too_late', message)
 
 type Done = {
-  texts: { kind: FactoryKind; id: string; before: SpecText; after: SpecText; session?: string }[]
+  texts: { kind: FactoryKind; id: string; before: SpecText; after: SpecText; session?: string | null; from?: AgentStep; textBefore?: TextAuthor }[]
   made: { kind: FactoryKind; id: string; rev: number }[]
   settled: { id: string; changes: string[] | null }[]
 }
 
 type Seen = { found: Draft<(typeof COLLECTION)[FactoryKind]> | null; record: DecideResult['record']; before: SpecText; stale: Set<SuggestedChange> }
+
+const textByOf = (data: object): TextAuthor | undefined => ('textBy' in data ? (data.textBy as TextAuthor | undefined) : undefined)
 
 type Kept = { suggestions: Map<string, FactorySuggestion>; texts: Map<string, Seen> }
 
@@ -314,16 +317,19 @@ export function createSuggestionLane(factory: Factory): Lane {
       results.push(answer(suggestion.id, 'accepted', { change: change.id, record }))
     }
     if (value !== before && found) {
+      const { from } = suggestion
+      const isSpec = suggestion.kind === 'requirement' || suggestion.kind === 'blueprint'
       const text = { title: title.parse(value.title), body: body.parse(value.body), ...(suggestion.kind !== 'blueprint' && { criteria: criteria.parse(value.criteria) }) }
-      await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, ...(suggestion.kind === 'blueprint' && suggestion.read && { read: suggestion.read }), updatedAt: now() })
+      await store.patch(tx, accountId, COLLECTION[suggestion.kind], of, { ...text, ...(suggestion.kind === 'blueprint' && suggestion.read && { read: suggestion.read }), ...(isSpec && from && { textBy: from }), updatedAt: now() })
       const known = done.texts.find(item => item.id === of)
       const after = { ...value, ...text }
       if (known) {
         known.after = after
         known.session = suggestion.session
+        known.from = from
       } else {
-        const original = suggestion.kind === 'requirement' || suggestion.kind === 'blueprint' ? versionTextOf(found.data) : before
-        done.texts.push({ kind: suggestion.kind, id: of, before: original, after, session: suggestion.session })
+        const original = isSpec ? versionTextOf(found.data) : before
+        done.texts.push({ kind: suggestion.kind, id: of, before: original, after, session: suggestion.session, from, textBefore: textByOf(found.data) })
       }
     }
     if (decided.size) {
@@ -379,10 +385,11 @@ export function createSuggestionLane(factory: Factory): Lane {
     return [...new Set(made)]
   }
 
-  const make = async (tx: Tx, accountId: AccountId, { project, kind, tests }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
+  const make = async (tx: Tx, accountId: AccountId, { project, kind, tests, from }: FactorySuggestion, record: SuggestedRecord, links: { parent: string | null; requirements: string[]; blockedBy: string[] }): Promise<{ id: string }> => {
     const text = { project, title: record.title, body: record.body }
-    if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) })
-    if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) })
+    const made = from ? { textBy: from } : {}
+    if (kind === 'requirement') return createRequirementIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, []), parent: links.parent, section: requirementSection.parse(record.section) }, made)
+    if (kind === 'blueprint') return createBlueprintIn(factory, tx, accountId, { ...text, requirements: links.requirements, parent: links.parent, section: blueprintSection.parse(record.section) }, made)
     if (kind === 'testCase') return makeTestCase(tx, accountId, { ...record, project })
     return createWorkOrderIn(factory, tx, accountId, { ...text, criteria: withLastingIds(record.criteria, await approvedCriteria(tx, accountId, record)), outOfScope: record.outOfScope ?? '', blueprint: record.blueprint ?? '', blockedBy: links.blockedBy, tests: tests && { ...tests, cases: await madeCases(tx, accountId, tests.cases) } })
   }
@@ -439,10 +446,10 @@ export function createSuggestionLane(factory: Factory): Lane {
       if (blocked.length === left.length) break
       left = blocked
     }
-    for (const { kind, id: of, before, after, session } of done.texts) {
+    for (const { kind, id: of, before, after, session, from, textBefore } of done.texts) {
       if (kind !== 'requirement' && kind !== 'blueprint') continue
       const { data } = await store.require(accountId, COLLECTION[kind], of, tx)
-      await writeVersions(factory, tx, accountId, { id: of, kind, before, after, reason: 'suggestion', by: 'legan', session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+      await writeVersions(factory, tx, accountId, { id: of, kind, before, after, reason: 'suggestion', by: from?.by ?? 'legan', agent: from?.agent, textBefore, textBy: textByOf(data), session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
     }
     for (const item of done.made) item.rev = (await store.require(accountId, COLLECTION[item.kind], item.id, tx)).rev
     if (done.settled.length) await tx.query('insert into factory_decisions (account_id, id, undo, created_at) values ($1, $2, $3, $4)', [accountId, id, JSON.stringify(done), platform.clock.now()])
@@ -493,10 +500,12 @@ export function createSuggestionLane(factory: Factory): Lane {
         changes: changes ? suggestion.changes.map(change => (changes.includes(change.id) ? { ...change, state: 'open' as const, decidedAt: null } : change)) : suggestion.changes,
       })
     }
-    for (const { kind, id: of, before, after, session } of texts) {
-      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), updatedAt: now() })
-      if (kind === 'requirement' || kind === 'blueprint') {
-        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: person, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
+    for (const { kind, id: of, before, after, session, textBefore } of texts) {
+      const isSpec = kind === 'requirement' || kind === 'blueprint'
+      const textAfter = isSpec ? textByOf((await store.require(accountId, COLLECTION[kind], of, tx)).data) : undefined
+      const { data } = await store.patch(tx, accountId, COLLECTION[kind], of, { title: before.title, body: before.body, ...(kind !== 'blueprint' && { criteria: before.criteria }), ...(isSpec && { textBy: textBefore }), updatedAt: now() })
+      if (isSpec) {
+        await writeVersions(factory, tx, accountId, { id: of, kind, before: after, after: before, reason: 'undo', by: person, textBefore: textAfter, textBy: textBefore, session: session ?? null, restoredFrom: null, revision: 'revision' in data ? data.revision : null })
       }
     }
     for (const { kind, id: one } of made) await store.remove(tx, accountId, COLLECTION[kind], one)
