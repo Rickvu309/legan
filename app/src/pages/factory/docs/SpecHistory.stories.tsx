@@ -177,6 +177,7 @@ export const TextDidNotLoad: Story = {
     standIn.reachable = true
     await userEvent.click(error.getByRole('button', { name: 'Try again' }))
     await expect(await dialog.findByRole('button', { name: 'Restore version, Revision 1' })).toBeEnabled()
+    await expect(dialog.getByText(/takes out 1 criterion/)).toBeVisible()
   },
 }
 export const TextDidNotLoadDark = dark(TextDidNotLoad)

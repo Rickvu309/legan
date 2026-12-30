@@ -24,12 +24,18 @@ type FactoryHistory = {
 }
 
 function effects(name: string, comparison: RevisionComparison): string {
-  const changed = [
-    comparison.title.kind !== 'same' && 'the title',
-    (comparison.moved || comparison.criteria.some(entry => entry.kind !== 'same')) && 'the criteria',
+  const criteria = effectOf(comparison.criteria)
+  const count = (n: number) => `${n} ${n === 1 ? 'criterion' : 'criteria'}`
+  const fields = [
+    comparison.title.kind === 'changed' && comparison.title.block.type === 'h' && comparison.title.block.text.trim() && 'brings back the title',
+    criteria.takesOut && `takes out ${count(criteria.takesOut)}`,
+    criteria.bringsBack && `brings back ${count(criteria.bringsBack)}`,
+    criteria.rewrites && `rewrites ${count(criteria.rewrites)}`,
+    comparison.moved && 'changes the order of the criteria',
   ].filter(Boolean)
+  const words = fields.length < 2 ? fields[0] : `${fields.slice(0, -1).join(', ')} and ${fields.at(-1)}`
   const body = comparison.body.some(entry => entry.kind !== 'same') ? restoreSentence(name, effectOf(comparison.body)) : ''
-  return [body, changed.length && `Restoring brings back ${changed.join(' and ')}.`].filter(Boolean).join(' ')
+  return [body, words && `Restoring ${words}.`].filter(Boolean).join(' ')
 }
 
 type Restore = {
