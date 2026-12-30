@@ -93,7 +93,7 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
   return <RevisionDialog title={heading} revisions={kept} approved={base} now={now} {...(initial !== undefined && { initial })} load={load} onClose={close}
     history={{
       current,
-      versions: versionRows(listing.versions, kept, person, time),
+      versions: versionRows(listing.versions, kept, person, time).map(version => ({ ...version, kept: false })),
       load: loadVersion,
       forNow,
       status: listing.failed ? <div className="ws-vr-load" role="status">Couldn’t load saved versions. <Button kind="secondary" size="sm" onClick={listing.retry}>Try again</Button></div>

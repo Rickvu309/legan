@@ -22,7 +22,7 @@ export function useSpecVersions(record: Spec, initial?: number) {
   const mark = markOf(specText(saved ?? record))
   const [listing, setListing] = useState<Listing>({ pages: EMPTY, before: null, failed: false, busy: true })
   const { id } = record
-  const key = JSON.stringify([id, mark])
+  const key = JSON.stringify([id, mark, (saved ?? record).revision])
   const [ask, setAsk] = useState<{ key: string; before?: number }>({ key })
   if (ask.key !== key) setAsk({ key })
   useEffect(() => {
@@ -74,6 +74,7 @@ const versionNames = {
   undo: 'Suggestion undone',
   restore: 'Restored',
   saved: 'Autosaved',
+  before: 'Earlier text',
 } satisfies Record<SpecVersion['reason'], string>
 
 type RevisionTime = { n: number; at: string }
@@ -81,17 +82,12 @@ type RevisionTime = { n: number; at: string }
 export function versionRows(versions: readonly SpecVersion[], revisions: readonly RevisionTime[], person: (id: string) => string, time: (text: string) => string) {
   const byNumber = new Map(versions.map(v => [v.n, v]))
   const when = (at: string) => time(whenText(at))
-  return versions.map(version => {
-    const next = byNumber.get(version.n + 1)
-    const earlier = version.reason === 'saved' && next?.openedAt === version.openedAt
-    const name = earlier ? 'Earlier text' : versionNames[version.reason]
-    const note = earlier ? `Kept before the change at ${when(next.at).split(', ').at(-1)}` : versionNote(version, byNumber, revisions, person, when)
-    return { ...version, name, note, kept: earlier }
-  })
+  return versions.map(version => ({ ...version, name: versionNames[version.reason], note: versionNote(version, byNumber, revisions, person, when) }))
 }
 
 function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVersion>, revisions: readonly RevisionTime[], person: (id: string) => string, time: (at: string) => string): string {
   const at = time(version.at)
+  if (version.reason === 'before') return `Kept before the change at ${at.split(', ').at(-1)}`
   if (version.reason === 'suggestion') return version.by === 'legan' ? `Accepted, ${at}` : `Accepted by ${person(version.by)}, ${at}`
   if (version.reason === 'restore') {
     const from = version.restoredFrom

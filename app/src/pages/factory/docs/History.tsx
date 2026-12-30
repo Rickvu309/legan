@@ -39,10 +39,11 @@ export function History({ record, events }: HistoryProps) {
   const listing = useSpecVersions(record)
   const revisionRows = entriesOf(record.id, { revisions, orders, person })
   const versions = versionRows(listing.versions, revisionRows, person, time)
-  const autosave = versions.find(v => v.reason === 'saved' && !v.kept)
+  const autosave = versions.find(v => v.reason === 'saved')
+  const earlier = versions.find(v => v.reason === 'before')
   const entries = [
     ...revisionRows.map(row => ({ ...row, kind: 'revision' as const })),
-    ...versions.filter(v => v.reason !== 'saved' || v.kept || v === autosave).map(row => ({ ...row, kind: 'version' as const })),
+    ...versions.filter(v => v.reason === 'saved' ? v === autosave : v.reason === 'before' ? v === earlier : true).map(row => ({ ...row, kind: 'version' as const })),
   ].toSorted((a, b) => b.at.localeCompare(a.at) || b.n - a.n)
   const requirements = useEvery('requirements', record.project)
   const now = nowOf(record, requirements, revisions)

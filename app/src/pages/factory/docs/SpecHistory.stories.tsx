@@ -68,11 +68,8 @@ export const EarlierText: Story = {
   play: async () => {
     await suggested()
     const id = request().id
-    const versions = savedSpecs.get(id)!
-    await expect(versions[1]!.openedAt).toBe(versions[0]!.openedAt)
     editRecord('requirements', id, { title: 'Written after the suggestion' })
     await recordSaved('requirements', id)
-    keepSpec(request(), 'saved', { at: new Date(Date.parse(versions[0]!.at) + 600_000).toISOString() })
     const history = await pane()
     const earlier = await history.findByRole('button', { name: /^Earlier text/ })
     await expect(earlier).toHaveTextContent(/Kept before the change at [0-9]/)
@@ -91,6 +88,29 @@ export const EarlierText: Story = {
   },
 }
 export const EarlierTextDark = dark(EarlierText)
+
+export const EarlierAfterApproval: Story = {
+  ...page('/blueprint/BP-1', { setup: () => {
+    setup()
+    patch('blueprints', existing().id, { title: 'First draft of the blueprint' })
+  } }),
+  play: async () => {
+    const { id } = existing()
+    const history = await pane()
+    editRecord('blueprints', id, { title: 'Blueprint ready for approval' })
+    await recordSaved('blueprints', id)
+    await expect(await history.findByRole('button', { name: /^Autosaved/ })).toBeVisible()
+    await expect(history.getByRole('button', { name: /^Earlier text/ })).toHaveTextContent(/Kept before the change at [0-9]/)
+    await userEvent.click(await screen.findByRole('button', { name: 'Approve revision 3' }))
+    await waitFor(() => expect(existing().approved?.revision).toBe(3))
+    await waitFor(() => expect(history.queryByRole('button', { name: /^Autosaved/ })).toBeNull())
+    await userEvent.click(history.getByRole('button', { name: /^Earlier text/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of BP-1' }))
+    await waitFor(() => expect(dialog.getByRole('option', { name: /Earlier text.*Kept before the change at/ })).toBeVisible())
+    await expect(await dialog.findByRole('button', { name: EARLIER })).toBeEnabled()
+  },
+}
+export const EarlierAfterApprovalDark = dark(EarlierAfterApproval)
 
 export const SaveFirst: Story = {
   ...page(REQ, { setup, beforeEach: resetStandIn }),
@@ -122,7 +142,7 @@ export const SaveRefused: Story = {
     await userEvent.click(restore)
     await expect(await dialog.findByText('Save your latest edits before restoring.')).toBeVisible()
     await expect(request().title).toBe(NOW)
-    await expect(savedSpecs.get(request().id)?.map(v => v.reason)).toEqual(['suggestion', 'saved'])
+    await expect(savedSpecs.get(request().id)?.map(v => v.reason)).toEqual(['suggestion', 'before'])
   },
 }
 export const SaveRefusedDark = dark(SaveRefused)

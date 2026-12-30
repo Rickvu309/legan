@@ -42,20 +42,21 @@ export function keepSpec(record: Spec, reason: SpecVersionReason, { at = nowISO(
   return version
 }
 
-export function keepSpecChange(before: Spec, after: Spec, reason: Exclude<SpecVersionReason, 'saved'>, restoredFrom: SpecTextPlace | null = null, session: string | null = null): SpecVersionContent | null {
+export function keepSpecChange(before: Spec, after: Spec, reason: Exclude<SpecVersionReason, 'before'>, restoredFrom: SpecTextPlace | null = null, session: string | null = null): SpecVersionContent | null {
   const mark = markOf(textOf(before))
+  if (mark === markOf(textOf(after))) return null
   const recent = savedSpecs.get(before.id)?.[0]
   const revision = getState().factoryRevisions?.filter(r => r.of === before.id).reduce<SpecRevision | undefined>((best, r) => !best || r.n > best.n ? r : best, undefined)
   const frozen = revision && 'body' in revision ? markOf({ title: revision.title, body: revision.body, criteria: revision.criteria }) : null
   const at = nowISO()
-  if (recent?.mark !== mark && frozen !== mark) keepSpec(before, 'saved', { at })
-  return mark === markOf(textOf(after)) ? null : keepSpec(after, reason, { at, restoredFrom, session })
+  if (recent?.mark !== mark && frozen !== mark) keepSpec(before, 'before', { at })
+  return keepSpec(after, reason, { at, restoredFrom, session })
 }
 
 export function specVersions(id: string, before = Infinity): SpecVersionPage {
   const revisions = getState().factoryRevisions ?? []
   const marks = new Set(revisions.filter(r => r.of === id && 'body' in r).map(r => markOf({ title: r.title, body: (r as SpecRevisionContent).body, criteria: r.criteria })))
-  const rows = (savedSpecs.get(id) ?? []).filter(v => v.n < before && (v.reason !== 'saved' || !marks.has(v.mark)))
+  const rows = (savedSpecs.get(id) ?? []).filter(v => v.n < before && ((v.reason !== 'saved' && v.reason !== 'before') || !marks.has(v.mark)))
   const page = rows.slice(0, 50)
   const versions = page.map(({ body: _body, criteria: _criteria, ...row }) => row)
   return { versions, before: rows.length > 50 ? page[49]!.n : null }
