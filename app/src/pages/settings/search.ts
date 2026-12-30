@@ -1,4 +1,5 @@
-import { AGENTS, AGENT_IDS, agentsFor } from '../../lib/agent/computer.ts'
+import type { AgentId } from '../../../../shared/index.ts'
+import { AGENTS, AGENT_IDS, mayPick } from '../../lib/agent/computer.ts'
 import { available } from '../../lib/available.ts'
 import { getState } from '../../lib/store.ts'
 
@@ -118,8 +119,9 @@ const PAGES: Partial<Record<string, Searchable>> = {
 }
 
 function unnamedAgents(): ReadonlySet<string> {
-  const named = [...agentsFor(), ...getState()?.session.openAgents ?? []]
-  return new Set(AGENT_IDS.filter(id => !named.includes(id)).map(id => AGENTS[id].label))
+  const { computers = [], session } = getState() ?? {}
+  const named = (id: AgentId) => mayPick(id, 'documents') || !!session?.openAgents?.includes(id) || computers.some(one => AGENTS[id].on(one).reported)
+  return new Set(AGENT_IDS.filter(id => !named(id)).map(id => AGENTS[id].label))
 }
 
 export function searchHits({ id, label, words = '' }: { id: string; label: string; words?: string | undefined }, finds: (text: string) => boolean, builds: boolean, has: (need: Need) => boolean = available): string[] | null {

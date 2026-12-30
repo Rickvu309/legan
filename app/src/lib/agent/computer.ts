@@ -81,7 +81,7 @@ type ForWork = AgentAbility | Report | AgentNames
 const namesFor = (forWork: ForWork): AgentNames => typeof forWork === 'string' ? { ability: forWork }
   : 'ability' in forWork ? forWork : { ability: 'documents', computers: [forWork] }
 
-export function agentsFor(forWork: ForWork = 'documents'): AgentId[] {
+function agentsFor(forWork: ForWork = 'documents'): AgentId[] {
   const { ability, computers: spokenOf, onlyChoice } = namesFor(forWork)
   const { computers: own = [], session } = getState() ?? {}
   const computers = spokenOf ?? own
