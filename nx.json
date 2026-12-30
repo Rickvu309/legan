@@ -60,6 +60,7 @@
       "{workspaceRoot}/cli/test/stories.test.js",
       "{workspaceRoot}/runner/deliver.mjs",
       "{workspaceRoot}/runner/tailscale-sign-in.mjs",
+      "{workspaceRoot}/server/src/modules/documents/testing/deckCopy.json",
       "{workspaceRoot}/server/src/modules/runs/index.ts",
       "{workspaceRoot}/server/src/modules/runs/issueInputs.json",
       "{workspaceRoot}/server/src/modules/runs/states.ts",

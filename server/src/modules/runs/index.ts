@@ -298,6 +298,7 @@ const startBody = z.object({
 })
 const answerBody = z.object({ requestId: pageRequest, pick, quote, text: z.string().trim().min(1).max(MESSAGE_LIMIT), ...carried, addedByHand: sources })
 const moveBody = z.object({ pick })
+const webBody = z.object({ requestId, allowed: z.boolean() })
 const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional(), model: modelName.nullish(), ifWaiting: z.boolean().optional() }).refine(body => body.pick || !body.ifWaiting, 'ifWaiting needs a pick.')
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
@@ -882,6 +883,10 @@ export const runs: Module<RunsHandle> = {
           const events = access === 'state' ? [] : page.events.flatMap(({ seq, type, at, text: words }) =>
             type === 'text' && typeof words === 'string' ? [{ seq, type, at, text: words }] : [])
           return c.json({ ...page, events })
+        })
+        app.post('/runs/chats/:id/web', async c => {
+          await store.allowWeb(await accounts.requireReader(c), recordId.parse(c.req.param('id')), webBody.parse(await c.req.json()))
+          return c.json({})
         })
         app.post('/runs/:id/stop', async c => {
           const { workspace: accountId, person } = await accounts.requireReader(c)

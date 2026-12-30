@@ -266,14 +266,16 @@ export function createStore(platform: Platform, records: WorkspaceHandle, wroteO
       const { workspace: accountId, person } = reader
       const doc = await read(accountId, documentId, { tx })
       if (!doc) throw notFound()
-      if (allowed && !doc.outside) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this document.')
+      const around = typeof doc.data['project'] === 'string' ? await records.get(accountId, 'projects', doc.data['project'], { tx }) : null
+      const covers = [...(doc.outside ? [doc.id] : []), ...(around?.data && records.isOutside(around.data) ? [around.id] : [])]
+      if (allowed && !covers.length) throw new HttpError(409, 'not_outside', 'Legan can already use the web for this document.')
       if (allowed && doc.issue) throw new HttpError(409, 'issue_decides', 'Allow the web on the issue of this document.')
       if (allowed && (await versions.list(tx, accountId, documentId)).some(version => version.n > seen && version.applied && version.reason !== 'saved')) {
         throw new HttpError(409, 'document_changed', 'This document has newer text. Read it, then allow the web again.')
       }
       const key = records.replayKey(reader, requestId)
       const mutationId = person === accountId ? `documents:web:${key}` : `documents:web-person:${key.slice(key.indexOf(':') + 1)}`
-      const web = allowed ? { by: person, at: clock.now().toISOString() } : null
+      const web = allowed ? { by: person, at: clock.now().toISOString(), covers } : null
       const [result] = await records.mutate(accountId, 'server:documents', [{ mutationId, collection: DOCUMENTS_COLLECTION, id: documentId, op: 'patch', data: { web } }], { tx })
       if (result?.status === 'refused') throw new HttpError(409, result.reason, result.message)
     })

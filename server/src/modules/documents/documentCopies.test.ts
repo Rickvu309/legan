@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
@@ -892,4 +893,14 @@ test('Legan can edit a deck that holds a person’s empty chart, but cannot hand
     await runner.finish(await runner.claim(), { 'deck.json': JSON.stringify({ slides }) })
     assert.equal((await s.doc(browser.accountId, 'deck-empty')).rev, rev)
   }
+})
+
+test('the server takes a copy of a deck as the page makes it, and none that brings the permission or the date of the original', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const { id, ...copy } = JSON.parse(readFileSync(new URL('./testing/deckCopy.json', import.meta.url), 'utf8')) as { id: string }
+  const put = async (name: string, more: object = {}) => (await s.sync(browser, [{ mutationId: `m-${name}`, collection: 'documents', id: name, op: 'put', data: { ...copy, team: undefined, owner: browser.accountId, updatedBy: browser.accountId, ...more } }]))[0]?.status
+  assert.equal(await put(id), 'applied')
+  assert.equal(await put('with-date', { agentWords: '2027-01-15T09:00:00.000Z' }), 'refused')
+  assert.equal(await put('with-web', { web: { by: browser.accountId, at: '2027-01-15T09:00:00.000Z' } }), 'refused')
 })
