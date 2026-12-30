@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { personFacts, personRole } from './personFacts.ts'
+import { personRole } from '../../lib/teamState.ts'
+import { personFacts } from './personFacts.ts'
 
 test('a shared workspace labels its Owner and keeps other roles and solo profiles unchanged', () => {
   const owner = { id: 'mv', role: 'Admin' } as const

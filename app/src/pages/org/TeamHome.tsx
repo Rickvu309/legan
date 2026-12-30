@@ -14,7 +14,8 @@ import { useMe } from './common.tsx'
 import { openInvite } from './Members.tsx'
 import { setMembership } from './Teams.tsx'
 import { TeamDoor } from './TeamDoor.tsx'
-import { availableTeam, canInvite, teamRights } from '../../lib/teamState.ts'
+import { canInvite } from './membership.ts'
+import { availableTeam, teamRights } from '../../lib/teamState.ts'
 
 type MenuItem = Extract<NonNullable<ComponentProps<typeof ActionMenu>['items']>, unknown[]>[number]
 

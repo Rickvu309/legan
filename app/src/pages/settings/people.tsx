@@ -4,12 +4,11 @@ import type { AppState } from '../../lib/store.ts'
 import { besideOthers } from '../../lib/rights/rights.ts'
 import { useStore, update, patch, insert, remove, uid } from '../../lib/store.ts'
 import { available } from '../../lib/available.ts'
-import { teamVisibility, privateTeam, teamRights } from '../../lib/teamState.ts'
+import { personRole, privateTeam, teamRights } from '../../lib/teamState.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { copyWithToast, Input, Button, Icon, Avatar, EmptyState, Select, Toggle, SettingsSection, SettingsCard, SettingsRow, Dialog, Tooltip, openDialog, toast, type Menu } from '../../design-system/index.ts'
 import { Page, FilterSearch, SettingsTable, Go, Val, confirmDialog, logAudit, download, csvCell, me } from './kit.tsx'
 import { memberContact, useMemberTable } from '../org/Members.tsx'
-import { personRole } from '../org/personFacts.ts'
 import { actions } from '../../shell/actions.ts'
 import { TeamPeople, changeVisibility, staysOpen } from './teamPeople.tsx'
 import { teamNumbers } from './teamNumbers.ts'
@@ -25,6 +24,7 @@ type MemberOptions = NonNullable<Parameters<typeof useMemberTable>[0]>
 type MemberRow = Parameters<NonNullable<MemberOptions['linkOf']>>[0]
 type TeamColumn = ComponentProps<typeof SettingsTable<Team>>['columns'][number]
 
+const teamVisibility = (team: { access?: string | undefined }): 'Private' | 'Workspace' => privateTeam(team) ? 'Private' : 'Workspace'
 const present = <T,>(list: (T | false)[]) => list.filter((x): x is T => Boolean(x))
 const toRole = (value: string): PersonRole => value as PersonRole
 

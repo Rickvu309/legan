@@ -3,7 +3,7 @@ import { Button, Crumbs, Dialog, Input, Select, Panel, Textarea, copyWithToast, 
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
-import { canInvite } from '../../lib/teamState.ts'
+import { canInvite } from './membership.ts'
 import { addresses, sendInvitations } from './invitationAnswers.ts'
 import { invitationName, needsName, saysWhatTheySee } from './firstInvite.ts'
 

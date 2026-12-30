@@ -1,7 +1,16 @@
 import type { Person, Team, Project } from '../../../../shared/index.ts'
+import type { AppState } from '../../lib/store.ts'
+import { available } from '../../lib/available.ts'
 import { privateTeam } from '../../lib/teamState.ts'
 
 type Role = 'Owner' | 'Admin' | 'Member' | undefined
+
+export function canInvite(state: Pick<AppState, 'people' | 'session' | 'settings' | 'workspaceInvites' | 'workspace'>): boolean {
+  if (!available('invites', state)) return false
+  if (state.workspaceInvites !== undefined) return state.workspace.role === 'Owner' || state.workspace.role === 'Admin'
+  const me = state.people.find(p => p.id === state.session.me)
+  return me?.role === 'Admin' || (state.settings.security.invite === 'Members' && me?.role === 'Member')
+}
 
 export function memberAction(role: Role, me: string, person: string) {
   if (!role || person === 'mv' || (person === me && role === 'Owner')) return 'none'

@@ -186,8 +186,8 @@ test('an invited person joins by name, reads shared work and switches workspaces
   await member.open(joined, 'Member')
   assert.equal(record(await member.snapshot(workspace), 'documents', 'agenda').title, 'Agenda')
 
-  const another = async name => {
-    assert.deepEqual(await elsewhere.invite(address, 'Admin', name), sent)
+  const another = async () => {
+    assert.deepEqual(await elsewhere.invite(address, 'Admin', 'Library'), sent)
     const [open] = await elsewhere.pending()
     assert.equal((await member.open(joined, 'Member')).invited, true)
     const received = await inbox.list()
@@ -200,7 +200,7 @@ test('an invited person joins by name, reads shared work and switches workspaces
     return member.last()
   }
   const absent = await ended('absent', join)
-  const declined = await another('Library')
+  const declined = await another()
   assert.deepEqual(await inbox.answer(declined, decline), { status: 'declined' })
   assert.deepEqual(await ended(declined, join), absent)
   assert.deepEqual(await ended(declined, decline), absent)

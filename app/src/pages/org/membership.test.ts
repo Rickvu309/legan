@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { canInvite } from '../../lib/teamState.ts'
-import { hasMemberAddress, leavingBehind, memberAction, memberContact, membershipError } from './membership.ts'
+import { canInvite, hasMemberAddress, leavingBehind, memberAction, memberContact, membershipError } from './membership.ts'
 
 test('the Owner keeps the role and other people can leave on their own row', () => {
   for (const role of ['Owner', 'Admin', 'Member'] as const) {

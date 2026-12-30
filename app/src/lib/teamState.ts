@@ -1,18 +1,13 @@
-import type { Team } from '../../../shared/index.ts'
-import { available } from './available.ts'
+import type { Person, Team } from '../../../shared/index.ts'
 import type { AppState } from './store.ts'
 
 type TeamAccessFields = Pick<Team, 'access' | 'archived' | 'joined' | 'members'>
 
 export const privateTeam = (team: { access?: string | undefined }): boolean => team.access === 'invite' || team.access === 'private'
-export const teamVisibility = (team: { access?: string | undefined }): 'Private' | 'Workspace' => privateTeam(team) ? 'Private' : 'Workspace'
 export const availableTeam = (team: TeamAccessFields): boolean => !team.archived && (!privateTeam(team) || (!!team.members && team.joined))
 
-export function canInvite(state: Pick<AppState, 'people' | 'session' | 'settings' | 'workspaceInvites' | 'workspace'>): boolean {
-  if (!available('invites', state)) return false
-  if (state.workspaceInvites !== undefined) return state.workspace.role === 'Owner' || state.workspace.role === 'Admin'
-  const me = state.people.find(p => p.id === state.session.me)
-  return me?.role === 'Admin' || (state.settings.security.invite === 'Members' && me?.role === 'Member')
+export function personRole(person: Pick<Person, 'id' | 'role'>, shared: boolean) {
+  return shared && person.id === 'mv' ? 'Owner' : person.role
 }
 
 type TeamDetails = Partial<Pick<Team, 'members' | 'lead' | 'joined' | 'archived'>> & { access?: string }
