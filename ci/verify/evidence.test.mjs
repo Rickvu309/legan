@@ -34,7 +34,7 @@ async function withSite(use) {
 }
 
 const driveResults = [
-  { step: 'sign-in', ok: true, ms: 2869, at: '/verifye8e6/workbench?x=1', out: { email: 'owner-a3ef72f2@verify-legan.test', slug: 'verifye8e6' }, calls: ['POST /api/auth/start 204', 'POST /api/runs/3f1c2b7a-9d4e-4b8a-8c11-0e2f3a4b5c6d/stop 200'], errors: [], failed: [] },
+  { step: 'sign-in', ok: true, ms: 2869, at: '/verifye8e6/work?x=1', out: { email: 'owner-a3ef72f2@verify-legan.test', slug: 'verifye8e6' }, calls: ['POST /api/auth/start 204', 'POST /api/runs/3f1c2b7a-9d4e-4b8a-8c11-0e2f3a4b5c6d/stop 200'], errors: [], failed: [] },
   { step: 'shot home', ok: true, ms: 111, out: { shot: '01-home.png' }, calls: [], errors: [], failed: [] },
   { step: 'click button Save', ok: false, ms: 8012, error: 'no button named "Save" on screen', near: ['button Save draft', 'button Cancel'], shot: 'failed-step-3.png', calls: [], errors: [], failed: [] },
 ]

@@ -22,11 +22,11 @@ function workThread() {
       runs: [{ id: 'run-offline', state: 'done', startedAt: at, endedAt: at, agent: 'claude', model: 'sonnet' }],
     }, ...s.agentSessions],
   }))
-  return '/workbench/' + THREAD
+  return '/work/' + THREAD
 }
 
 export const OnWorkWithAReplyHalfTyped = {
-  ...page('/workbench', { setup: workThread }),
+  ...page('/work', { setup: workThread }),
   play: async ({ canvasElement, step }) => {
     const view = canvasElement.ownerDocument.defaultView
     const reply = await within(canvasElement).findByPlaceholderText('Reply…')

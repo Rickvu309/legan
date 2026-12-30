@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
+import { markRun } from '../runs/testing/chosen.ts'
 import { testSignIn } from '../identity/index.ts'
 import { chat, CLAUDE } from './testing/chat.ts'
 import { findMessages } from './tools.ts'
@@ -30,7 +31,7 @@ async function notice(t: TestContext, router: boolean, { question = false, byOth
   await platform.outbox.drain()
   c.at(30_000)
   await c.handle.lookAtNotices()
-  const [entry] = (await db.query<{ id: string; recipient: string; text: string }>("select id, content->>'to' as recipient, text from bot_entries where kind = 'notice'")).rows
+  const [entry] = (await db.query<{ id: string; key: string; recipient: string; text: string }>("select id, key, content->>'to' as recipient, text from bot_entries where kind = 'notice'")).rows
   assert.ok(entry)
   const { id } = entry
   if (toOther) await db.query("update bot_entries set content = jsonb_set(content, '{to}', to_jsonb($2::text)) where id = $1", [id, other])
@@ -139,5 +140,31 @@ for (const channel of ['email', 'telegram']) {
     hidden(await c.history())
     const res = await c.app.request('/api/bot/search', { ...c.post, body: JSON.stringify({ words: c.other }) })
     assert.deepEqual(((await res.json()) as { hits: unknown[] }).hits, [])
+  })
+}
+
+for (const next of ['failed', 'active', 'done', 'owner', 'implicit owner', 'colleague alone', 'recipient', 'shared session']) {
+  test(`a retry link follows the recipient's latest attempt and later progress on the issue (${next})`, async t => {
+    const recipient = next === 'recipient'
+    const c = await notice(t, false, { byOther: recipient || next === 'colleague alone', toOther: recipient, old: next === 'implicit owner' || next === 'colleague alone', channel: 'email' })
+    const link = () => c.handle.retryLink(c.accountId, 'ABC-12', c.entry.key)
+    if (next === 'implicit owner') await markRun(c.db, c.run.id, { startedBy: null })
+    if (next === 'colleague alone') return assert.equal(await link(), null)
+    c.at(1000)
+    const own = next === 'owner' || recipient || next === 'shared session'
+    const computer = own ? c.mine : c.theirs
+    const later = await c.runs.start(c.accountId, { sessionId: next === 'shared session' ? c.run.sessionId : 'later', issueId: 'ABC-12', message: 'Check the figures', agent: 'claude', startedBy: own ? c.accountId : c.other })
+    const [spec] = await computer.poll()
+    assert.ok(spec)
+    if (next !== 'active') assert.equal(await computer.report(spec, [{ type: 'started' }, next === 'done' ? { type: 'done', text: 'Done.', files: [] } : { type: 'failed', error: 'No space.' }]), 200)
+    if (next === 'shared session') await markRun(c.db, later.id, { startedBy: c.other })
+    const url = await link()
+    if (['active', 'done', 'owner'].includes(next)) return assert.equal(url, null)
+    assert.ok(url)
+    const { pathname, search } = new URL(url)
+    const response = await c.app.request(pathname + search, { method: 'POST' })
+    if (next === 'shared session') return assert.deepEqual(await c.mine.poll(), [])
+    assert.match(await response.text(), /I’ll try again/)
+    assert.equal((await (recipient ? c.theirs : c.mine).poll()).length, 1)
   })
 }

@@ -36,7 +36,7 @@ function deckSession() {
       ],
     }, ...s.agentSessions],
   }))
-  return '/workbench/story-pane-deck?pane=' + DECK
+  return '/work/story-pane-deck?pane=' + DECK
 }
 
 const chooseView = async (pane: HTMLElement, name: string) => {
@@ -121,7 +121,7 @@ async function slideFillsStage(width: number) {
 }
 
 export const PaneDeckExpanded: Story = {
-  ...page('/workbench', { setup: () => deckSession() + '&expand=1' }),
+  ...page('/work', { setup: () => deckSession() + '&expand=1' }),
   name: 'Pane deck expanded keeps the whole slide in view',
   beforeEach: forgetSplit,
   play: async () => {
@@ -146,7 +146,7 @@ async function inWindow(canvasElement: HTMLElement, width: number, height: numbe
 }
 
 export const PaneDeckExpandedWideShort: Story = {
-  ...page('/workbench', { setup: () => deckSession() + '&expand=1' }),
+  ...page('/work', { setup: () => deckSession() + '&expand=1' }),
   name: 'Pane deck expanded in a 1920x900 window keeps the whole slide in view',
   beforeEach: forgetSplit,
   play: ({ canvasElement }) => inWindow(canvasElement, 1920, 900, async pane => {
@@ -156,14 +156,14 @@ export const PaneDeckExpandedWideShort: Story = {
 }
 
 export const PaneDeckShortWindow: Story = {
-  ...page('/workbench', { setup: deckSession }),
+  ...page('/work', { setup: deckSession }),
   name: 'Pane deck in a short window keeps the whole slide in view',
   beforeEach: forgetSplit,
   play: ({ canvasElement }) => inWindow(canvasElement, 1280, 640, pane => wholeSlideAndNotes(pane, 'default pane in a 1280x640 window')),
 }
 
 export const PaneDeckFloorInTinyWindow: Story = {
-  ...page('/workbench', { setup: () => deckSession() + '&expand=1' }),
+  ...page('/work', { setup: () => deckSession() + '&expand=1' }),
   name: 'Pane deck in a tiny window keeps both floors and scrolls',
   beforeEach: forgetSplit,
   play: ({ canvasElement }) => inWindow(canvasElement, 1920, 440, async pane => {
@@ -182,7 +182,7 @@ export const PaneDeckFloorInTinyWindow: Story = {
 }
 
 export const PaneDeckSlideFitsAt420: Story = {
-  ...page('/workbench', { setup: deckSession }),
+  ...page('/work', { setup: deckSession }),
   name: 'Pane deck slide fills the pane at 420px',
   beforeEach: forgetSplit,
   play: async () => { await slideFillsStage(420) },
@@ -204,7 +204,7 @@ const dragTo = async (pane: HTMLElement, wide: boolean) => {
 }
 
 export const PaneDeckViewFadesAt520: Story = {
-  ...page('/workbench', { setup: deckSession }),
+  ...page('/work', { setup: deckSession }),
   name: 'Pane deck fades between Reading and Layout when a drag crosses 520px',
   beforeEach: forgetSplit,
   play: async () => {
@@ -241,7 +241,7 @@ const reducedMotion = () => {
 }
 
 export const PaneDeckViewSwitchesAt520WithReducedMotion: Story = {
-  ...page('/workbench', { setup: deckSession }),
+  ...page('/work', { setup: deckSession }),
   name: 'Pane deck switches between Reading and Layout at once under reduced motion',
   beforeEach: forgetSplit,
   play: async () => {
@@ -272,7 +272,7 @@ export const PaneDeckViewSwitchesAt520WithReducedMotion: Story = {
   },
 }
 const paneStrip = (width: number): Story => ({
-  ...page('/workbench', { setup: deckSession }),
+  ...page('/work', { setup: deckSession }),
   name: `Pane deck at ${width}px puts the slides in a row between the toolbar and the slide`,
   beforeEach: forgetSplit,
   play: async () => {
@@ -293,7 +293,7 @@ const paneStrip = (width: number): Story => ({
 export const PaneDeckStripAt420 = paneStrip(420)
 export const PaneDeckStripAt520 = paneStrip(520)
 export const PaneDeckExpandedKeepsSideStrip: Story = {
-  ...page('/workbench', { setup: () => deckSession() + '&expand=1' }),
+  ...page('/work', { setup: () => deckSession() + '&expand=1' }),
   name: 'Pane deck expanded keeps the slides in a column beside the slide',
   beforeEach: forgetSplit,
   play: async () => {
@@ -307,7 +307,7 @@ export const PaneDeckExpandedKeepsSideStrip: Story = {
 }
 
 export const PaneDeckSlideFitsAt640: Story = {
-  ...page('/workbench', { setup: deckSession }),
+  ...page('/work', { setup: deckSession }),
   name: 'Pane deck slide fills the pane at 640px',
   beforeEach: forgetSplit,
   play: () => notesFillPane(640),
@@ -323,7 +323,7 @@ function chartPaneSession() {
 }
 
 export const PaneDeckChartLabelEllipsis: Story = {
-  ...page('/workbench', { setup: chartPaneSession }),
+  ...page('/work', { setup: chartPaneSession }),
   name: 'Pane deck at 520 ends an overlong chart point label in an ellipsis',
   beforeEach: forgetSplit,
   play: async () => {
@@ -352,7 +352,7 @@ function longScopeSession() {
 }
 
 export const PaneDeckLongScopeAt420: Story = {
-  ...page('/workbench', { setup: longScopeSession }),
+  ...page('/work', { setup: longScopeSession }),
   name: 'Pane deck at 420 shows the long team chip whole and cuts the long project chip at the widest a chip can be',
   beforeEach: forgetSplit,
   play: async () => {
@@ -386,7 +386,7 @@ function tablePaneSession(rows = PANE_ROWS) {
 const XS = 12
 
 export const PaneDeckTableOffSlideAt420: Story = {
-  ...page('/workbench', { setup: tablePaneSession }),
+  ...page('/work', { setup: tablePaneSession }),
   name: 'Pane deck at 420 lists the rows past the slide under the card in readable type',
   beforeEach: forgetSplit,
   play: async () => {
@@ -411,7 +411,7 @@ export const PaneDeckTableOffSlideAt420: Story = {
 }
 
 export const PaneDeckTableTabToLastOffRowAt420: Story = {
-  ...page('/workbench', { setup: tablePaneSession }),
+  ...page('/work', { setup: tablePaneSession }),
   name: 'Pane deck at 420 keeps the row Tab reaches in Not on the slide inside the pane',
   beforeEach: forgetSplit,
   play: async () => {
@@ -432,7 +432,7 @@ export const PaneDeckTableTabToLastOffRowAt420: Story = {
 }
 
 export const PaneDeckTableClickOffRowShowsCaptionAt420: Story = {
-  ...page('/workbench', { setup: () => tablePaneSession(Array.from({ length: 40 }, (_, i) => [`Quận ${i + 1}`, String(100 + i * 10), String(110 + i * 10)])) }),
+  ...page('/work', { setup: () => tablePaneSession(Array.from({ length: 40 }, (_, i) => [`Quận ${i + 1}`, String(100 + i * 10), String(110 + i * 10)])) }),
   name: 'Pane deck at 420 scrolls the Not on the slide caption back into view when a row under it is clicked',
   beforeEach: forgetSplit,
   play: async () => {
@@ -515,7 +515,7 @@ async function paneWidth(width: number) {
 }
 
 const reviewStory = (name: string, play: () => Promise<void>, query = ''): Story => ({
-  ...page('/workbench', { setup: () => reviewedDeckSession() + query }),
+  ...page('/work', { setup: () => reviewedDeckSession() + query }),
   name,
   beforeEach: () => {
     localStorage.removeItem('legan.reviewed.' + DECK)
@@ -545,7 +545,7 @@ export const PaneDeckReviewEndAt520 = reviewStory('Pane deck in Review at 520px 
 })
 
 export const PaneDeckReviewNextToLastAt420: Story = {
-  ...page('/workbench', { setup: () => reviewedDeckSession({ retitle: true }) }),
+  ...page('/work', { setup: () => reviewedDeckSession({ retitle: true }) }),
   name: 'Pane deck Review Next reaches the last change clear of the step bar at 420px',
   beforeEach: () => {
     localStorage.removeItem('legan.reviewed.' + DECK)

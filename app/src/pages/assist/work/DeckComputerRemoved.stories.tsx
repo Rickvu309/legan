@@ -45,7 +45,7 @@ const lose = () => update(s => ({
 }))
 
 export const ComputerRemoved: Story = {
-  ...page('/workbench/' + SESSION, {
+  ...page('/work/' + SESSION, {
     setup,
     beforeEach: () => {
       localStorage.removeItem('legan.split.work-session')

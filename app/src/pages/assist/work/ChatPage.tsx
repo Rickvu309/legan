@@ -67,7 +67,7 @@ export function ChatPage({ run }: { run: AgentChat }) {
       const id = newRun(source)
       if (!id) return toast('Legan doesn’t have access here')
       patchRun(id, { title: cutTitle(source.title, ' (branch)'), messages: source.messages.slice(0, upto + 1), live: 'Branched chat', parent: source.id })
-      navigate('/workbench/' + id)
+      navigate('/work/' + id)
       toast('Chat branched')
     }
     return <ChatThread key={workspace} follow={false} messages={run.messages} stream={conv.stream} stamp={stampOf(run.createdAt, now)}

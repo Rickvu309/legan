@@ -41,7 +41,7 @@ const manyDocs = () => {
       } satisfies AgentSession, ...s.agentSessions],
     }
   })
-  return '/workbench/' + ID + '?pane=' + CURRENT + '&expand=1'
+  return '/work/' + ID + '?pane=' + CURRENT + '&expand=1'
 }
 
 const frames = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))
@@ -113,14 +113,14 @@ const fitsAt = (width: number): Story['play'] => async ({ canvasElement }) => {
 }
 
 export const PaneTabsAt420: Story = {
-  ...page('/workbench', { setup: manyDocs }),
+  ...page('/work', { setup: manyDocs }),
   name: 'Pane tabs, seven documents at 420',
   beforeEach: () => { localStorage.removeItem('legan.split.work-session') },
   play: fitsAt(420),
 }
 
 export const PaneTabsAt640: Story = {
-  ...page('/workbench', { setup: manyDocs }),
+  ...page('/work', { setup: manyDocs }),
   name: 'Pane tabs, seven documents at 640',
   beforeEach: () => { localStorage.removeItem('legan.split.work-session') },
   play: fitsAt(640),
@@ -138,7 +138,7 @@ const narrowPane = (width: number) => async () => {
   }
 }
 const StillBase = {
-  ...page('/workbench', { setup: manyDocs }),
+  ...page('/work', { setup: manyDocs }),
   name: 'Pane tabs, seven documents at 420, still',
   beforeEach: () => { localStorage.removeItem('legan.split.work-session') },
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {

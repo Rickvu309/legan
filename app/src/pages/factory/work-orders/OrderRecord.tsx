@@ -22,6 +22,7 @@ import { OrderProperties } from './OrderProperties.tsx'
 import { OrderPull } from './OrderPull.tsx'
 import { rowsOf, settled, useOrderRows } from './rows.ts'
 import { slots } from './slots.ts'
+import { useLinkedList } from './useLinkedList.ts'
 import './work-orders.css'
 import './order-sheet.css'
 
@@ -49,6 +50,9 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const order = edits.value
   const rows = useOrderRows(saved.project)
   const { id, key, stage } = order
+  const children = useLinkedList(id, rows.filter(row => row.order.parent === id))
+  const blockedBy = useLinkedList(id, rows.filter(row => order.blockedBy?.includes(row.id)))
+  const blocking = useLinkedList(id, rows.filter(row => row.order.blockedBy?.includes(id)))
   const orphan = useStore(s => !s.projects.some(one => one.id === saved.project))
   const blueprints = useStore(s => s.blueprints) ?? NONE
   const revisions = useStore(s => s.factoryRevisions) ?? NONE
@@ -72,7 +76,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
   const properties = { order, row, rows, edit: edits.edit }
   const links = <>
     <OrderContext order={order} />
-    <OrderLinks order={order} rows={rows} />
+    <OrderLinks order={order} rows={rows} blockedBy={blockedBy} blocking={blocking} />
   </>
   return (
     <div ref={ref} className="wo-record fac-page" data-inline={inline || undefined} data-closed={closed || undefined}>
@@ -102,7 +106,7 @@ export function OrderRecord({ order: saved, open }: { order: WorkOrder; open: nu
           {!closed && <p id={scopeNote} className="fac-hint">What you write here before a build also goes into its pull request.</p>}
         </Section>}
         <OrderCriteria order={order} attempts={attempts} onChange={criteria => edits.edit({ criteria })} />
-        <OrderChildren order={order} rows={rows} />
+        <OrderChildren order={order} rows={rows} list={children} />
         {latest && AttemptsSlot && (
           <div id={attemptsId(id)} className="wo-attempts" tabIndex={-1}>
             <Section title="Attempts" count={attempts.length}>
