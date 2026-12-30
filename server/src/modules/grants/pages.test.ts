@@ -24,7 +24,7 @@ test('the page lists the live connections of the person in the open workspace, w
   const { connections: list, ...places } = body as Page
   const seen = list[0]?.seen
   assert.match(String(seen), /^[\w-]{43}$/)
-  assert.deepEqual([status, list], [200, [{ id, agent: 'Stand-in', level: 'suggest', projects: ['portal'], repositories: [], connectedAt, usedAt: connectedAt, seen }]])
+  assert.deepEqual([status, list], [200, [{ id, agent: 'Stand-in', isNamed: true, returnsTo: 'http://127.0.0.1:8123', level: 'suggest', projects: ['portal'], repositories: [], connectedAt, usedAt: connectedAt, seen }]])
   assert.deepEqual(places, { projects: [{ id: 'portal', name: 'Portal' }], repositories: ['github.com/kestrel/portal'] })
   assert.equal(JSON.stringify(body).includes(access), false)
 })
@@ -57,6 +57,48 @@ test('a change made from an older view is refused and changes nothing', async t 
   assert.deepEqual(codeOf(await c.page(reader, 'PATCH', `/connections/${id}`, { ...EVERYWHERE, level: 'full', seen })), [409, 'connection_changed'])
   assert.equal((await c.grants.check(access))?.level, 'read')
   assert.equal((await c.page(reader, 'PATCH', `/connections/${id}`, { ...EVERYWHERE, level: 'full' })).status, 400)
+})
+
+test('each part of a choice makes an older view stale: its level, its projects and its repositories', async t => {
+  const c = await connections(t)
+  const reader = await c.person()
+  await c.put(reader, 'projects', 'portal', { name: 'Portal' })
+  await c.put(reader, 'workOrders', 'one', { repository: 'app' })
+  const parts = [{ level: 'read' }, { projects: ['portal'] }, { repositories: ['app'] }]
+  for (const part of parts) {
+    const { id, access } = await c.connect(reader)
+    const [{ seen }] = (await c.page(reader, 'GET', '/connections')).body.connections
+    const first = { ...EVERYWHERE, ...part }
+    assert.equal((await c.page(reader, 'PATCH', `/connections/${id}`, { ...first, seen })).status, 200)
+    assert.deepEqual(codeOf(await c.page(reader, 'PATCH', `/connections/${id}`, { ...EVERYWHERE, level: 'full', seen })), [409, 'connection_changed'], JSON.stringify(part))
+    const { level, projects, repositories } = (await c.grants.check(access))!
+    assert.deepEqual({ level, projects, repositories }, first)
+    c.clock.advance(1000)
+  }
+})
+
+test('a choice names at most 200 projects and 200 repositories, each once and of at most 200 characters', async t => {
+  const c = await connections(t)
+  const reader = await c.person()
+  const many = Array.from({ length: 200 }, (_, n) => `${n}`.padStart(200, 'p'))
+  const { id, access } = await c.connect(reader, { level: 'act', projects: many, repositories: many })
+  const { seen } = (await c.page(reader, 'GET', '/connections')).body.connections[0]
+  const change = (choice: object) => c.page(reader, 'PATCH', `/connections/${id}`, { level: 'act', projects: many, repositories: many, ...choice, seen })
+  for (const places of ['projects', 'repositories']) {
+    for (const wrong of [[...many, 'one'], [many[0]!.padStart(201, 'p')], ['']]) assert.deepEqual(codeOf(await change({ [places]: wrong })), [400, 'invalid_request'])
+  }
+  assert.equal((await change({ projects: [many[0], many[0]], repositories: many })).status, 200)
+  assert.deepEqual((await c.grants.check(access))?.projects, [many[0]])
+})
+
+test('an app that gave no name is told apart, and every app is listed with the place it goes back to, whatever it calls itself', async t => {
+  const c = await connections(t)
+  const reader = await c.person()
+  await c.connect(reader, EVERYWHERE, 'Legan')
+  c.clock.advance(1000)
+  await c.connect(reader, EVERYWHERE, '127.0.0.1:8123')
+  const list: { agent: string; isNamed: boolean; returnsTo: string }[] = (await c.page(reader, 'GET', '/connections')).body.connections
+  assert.deepEqual(list.map(({ agent, isNamed, returnsTo }) => [agent, isNamed, returnsTo]), [['127.0.0.1:8123', false, 'http://127.0.0.1:8123'], ['Legan', true, 'http://127.0.0.1:8123']])
 })
 
 test('only what the person may open can be added, and what was chosen before stays until they take it out', async t => {
