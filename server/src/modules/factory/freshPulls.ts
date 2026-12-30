@@ -24,6 +24,9 @@ const NOT_GITHUB: ReadonlySet<string> = new Set(['machine_paused', 'factory_off'
 
 const NEEDS_A_PERSON: ReadonlySet<string> = new Set(['gh_signed_out', 'gh_missing', 'repo_missing'])
 
+const LIMIT_USED_UP = 'GitHub’s hourly limit was used up at the last check.'
+const SAYS_LIMIT = /^GitHub's hourly limit is used up\.|\bAPI rate limit (?:already )?exceeded\b/i
+
 const isOpen = (order: Pick<WorkOrder, 'stage'>, delivery: WorkDelivery): boolean => order.stage === 'delivered' && delivery.pullRequest?.state === 'open'
 
 const saysNothingNew = ({ seenAt: _seen, ...now }: PullRequest, { unseen, pullRequest }: WorkDelivery): boolean => {
@@ -196,8 +199,10 @@ export function createFreshPulls({ platform, records, machines, runs, orders, st
       const misses = pull.misses + 1
       await planNext(tx, accountId, pull, { run: null, misses })
       if (!NEEDS_A_PERSON.has(run.reason ?? '') && misses < TELL_AFTER) return
-      if (delivery.unseen?.reason === run.reason) return
-      await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { at: clock.now().toISOString(), reason: run.reason ?? 'delivery_failed', error: run.error ?? 'Legan couldn’t check GitHub.' } } })
+      const error = SAYS_LIMIT.test(run.error ?? '') ? LIMIT_USED_UP : run.error ?? 'Legan couldn’t check GitHub.'
+      const { unseen } = delivery
+      if (unseen?.reason === run.reason && (unseen?.error === LIMIT_USED_UP) === (error === LIMIT_USED_UP)) return
+      await orders.record(tx, accountId, { delivery: { ...delivery, unseen: { at: clock.now().toISOString(), reason: run.reason ?? 'delivery_failed', error } } })
     },
   }
 }
