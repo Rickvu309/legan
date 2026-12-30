@@ -41,7 +41,7 @@ test('browser batches keep the first earlier text and group a person’s writing
   assert.deepEqual(await send(first, last), ['applied', 'applied'])
   const written = await list()
   assert.deepEqual(written.map(row => [row.n, row.title, row.reason, row.by, row.revision]), [
-    [2, '', 'saved', who.accountId, null], [1, draft.title, 'saved', who.accountId, null],
+    [2, '', 'saved', who.accountId, null], [1, draft.title, 'before', who.accountId, null],
   ])
   const content = (await t.call<{ version: SpecVersionContent }>(who, 'GET', `${path}/2`)).body.version
   assert.deepEqual([content.body, content.criteria], [[odd], [{ id: 'c', text: 'Keep this' }]])

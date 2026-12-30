@@ -64,7 +64,7 @@ export type SpecRevision = {
 
 export type SpecRevisionContent = SpecRevision & { body: Block[] }
 
-export type SpecVersionReason = 'saved' | 'suggestion' | 'undo' | 'restore'
+export type SpecVersionReason = 'saved' | 'before' | 'suggestion' | 'undo' | 'restore'
 
 export type SpecTextPlace = { version: number } | { revision: number }
 

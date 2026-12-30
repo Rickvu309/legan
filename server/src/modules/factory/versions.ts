@@ -50,7 +50,7 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
        ${replace ? 'on conflict (account_id, object_id, n) do update set title = excluded.title, body = excluded.body, criteria = excluded.criteria, mark = excluded.mark, bytes = excluded.bytes, at = excluded.at' : ''}
        returning ${SUMMARY}`,
       [accountId, id, replace ? n : ++n, kind, heading, JSON.stringify(body), JSON.stringify(criteria), mark,
-        Buffer.byteLength(JSON.stringify(text)), how, how === 'saved' ? accountId : by, chat, from, revision, at],
+        Buffer.byteLength(JSON.stringify(text)), how, how === 'before' ? accountId : by, chat, from, revision, at],
     )
     if (!row) throw new Error('A version was not written.')
     return view(row)
@@ -58,7 +58,7 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
   const alreadySaved = latest?.mark === beforeMark && latest.title === before.title
   if (!alreadySaved) {
     const lastRevision = await revisions.latest(tx, accountId, id)
-    if (!lastRevision || !isDeepStrictEqual(before, versionTextOf(lastRevision))) await write(before, beforeMark, 'saved', null, null)
+    if (!lastRevision || !isDeepStrictEqual(before, versionTextOf(lastRevision))) await write(before, beforeMark, 'before', null, null)
   }
   const grouped = alreadySaved && reason === 'saved' && latest.reason === 'saved' && latest.by === by &&
     latest.revision === revision && at.getTime() - latest.opened_at.getTime() < SAVED_GROUP_MS
@@ -129,7 +129,7 @@ export function createVersions(factory: Factory): Lane {
         const before = cursor === undefined ? null : number.parse(Number(cursor))
         const { rows } = await platform.db.query<Row>(
           `select ${SUMMARY} from factory_versions v where v.account_id = $1 and v.object_id = $2 and ($3::int is null or v.n < $3)
-           and (v.reason <> 'saved' or not exists (
+           and (v.reason not in ('saved', 'before') or not exists (
              select 1 from factory_revisions r where r.account_id = v.account_id and r.object_id = v.object_id
              and r.title = v.title and r.body = v.body and r.criteria = v.criteria
            ))
