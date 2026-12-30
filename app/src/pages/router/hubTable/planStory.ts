@@ -12,6 +12,10 @@ export const entry = (machine: string, state: HubPlanComputer['state'], reason: 
 
 export const planOf = (computers: HubPlanComputer[], hub: Partial<HubPlanHub> = {}): HubPlan => ({ id: 'plan-1', hub: { machine: 'desktop', state: 'turning_on', reason: null, ...hub }, computers, askedAt: ASKED, endsAt: ENDS })
 
+let plans = 0
+
+export const ownPlan = (plan: HubPlan): HubPlan => ({ ...plan, id: `plan-${++plans}` })
+
 const plainly = ({ id, os }: Computer): HubPlanComputer => /windows/i.test(os) ? entry(id, 'left_out', 'windows') : entry(id, 'joining')
 
 export type PlanServer = { calls: PlanCalls; asked: [string, ...unknown[]][] }
@@ -24,10 +28,18 @@ export function planServer(known: readonly HubPlanComputer[] = [], hub: HubState
     asked,
     calls: {
       before,
-      plan: async (machine, computers) => {
-        asked.push(['plan', machine, [...computers]])
-        const plan = planOf(all(machine).filter(one => computers.includes(one.machine)), { machine, ...hub })
-        update({ hubPlans: [plan] })
+      plan: async (machine, computers, leftOut = []) => {
+        asked.push(['plan', machine, [...computers], ...(leftOut.length ? [[...leftOut]] : [])])
+        const now = getState().hubPlans?.[0]
+        const plan = { ...planOf(all(machine).filter(one => computers.includes(one.machine)), { machine, ...hub }), id: now?.hub.machine === machine ? now.id : ownPlan(planOf([])).id, askedAt: new Date(Date.parse(ASKED) + asked.length).toISOString() }
+        update(({ hubs }) => ({
+          hubPlans: [plan],
+          hubs: hubs!.map(one => {
+            const left = [...new Set([...(one.leftOut ?? []), ...leftOut])].filter(id => !computers.includes(id))
+            const { leftOut: _, ...rest } = one
+            return one.machine === machine ? { ...rest, ...(left.length && { leftOut: left }) } : one
+          }),
+        }))
         return plan
       },
       planAgain: async (_plan, machine) => { asked.push(['again', machine]) },

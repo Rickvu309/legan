@@ -2,12 +2,13 @@ import type { Meta, StoryObj } from '@storybook/react-vite'
 import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { Computer, Hub, HubCaller, HubPlan, HubPlanComputer, HubPlanHub, HubUse } from '../../../../../shared/index.ts'
 import { STORY_NOW, atClock } from '../../../design-system/testing/clock.ts'
+import { ApiError } from '../../../lib/remote/index.ts'
 import { getRoute } from '../../../lib/router.ts'
 import { update } from '../../../lib/store.ts'
 import { inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
 import { LEAD } from './HubChoose.tsx'
-import { entry, planGone, planMoves, planOf, planServer } from './planStory.ts'
+import { entry, ownPlan, planGone, planMoves, planOf, planServer } from './planStory.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-plan', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -50,7 +51,7 @@ const server: { asked: [string, ...unknown[]][] } = { asked: [] }
 const CHOOSE = '/router/hub'
 const ON_DESKTOP = '/router/hub/desktop'
 const shows = (computers: Computer[], { path = CHOOSE, plan = null, hubs = [], uses = [], known, hub, calls = {} }: Shows = {}) => page(path, {
-  setup: () => update({ computers, hubs, hubPlans: plan ? [plan] : [], hubUses: uses, agentAccounts: [], agentRuns: [] }),
+  setup: () => update({ computers, hubs, hubPlans: plan ? [ownPlan(plan)] : [], hubUses: uses, agentAccounts: [], agentRuns: [] }),
   now: atClock(STORY_NOW),
   beforeEach: () => {
     const before = { ...hubCalls }
@@ -104,7 +105,7 @@ export const LeaveOneOut: Story = {
   name: 'The person sees who joins and why, and leaves one out',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('Laptop, Studio and Mini will use it. Travel runs Windows and Kitchen is paused, so they stay out.')).toBeVisible()
+    await expect(await c.findByText('Laptop, Studio and Mini will use it. Travel runs Windows and Kitchen is paused, so they stay out for now.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
     const all = within(await screen.findByRole('dialog', { name: 'Computers that use the hub on Desktop' }))
     await expect(all.getByText('Needs your approval in Tailscale')).toBeVisible()
@@ -113,7 +114,7 @@ export const LeaveOneOut: Story = {
     await userEvent.click(all.getByRole('button', { name: 'Done' }))
     await expect(await c.findByText(/You left out Laptop\.$/)).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Make Desktop the hub' }))
-    await waitFor(() => expect(server.asked).toEqual([['plan', 'desktop', ['studio', 'mini', 'travel', 'kitchen']]]))
+    await waitFor(() => expect(server.asked).toEqual([['plan', 'desktop', ['studio', 'mini', 'travel', 'kitchen'], ['laptop']]]))
   },
 }
 export const LeaveOneOutView: Story = { ...shows([...FOUR, TRAVEL, KITCHEN], { known: [entry('kitchen', 'left_out', 'paused')] }), name: 'Choosing, with two computers that can’t join' }
@@ -122,10 +123,10 @@ export const AllStayOut: Story = {
   name: 'No other computer can join, each for its own reason',
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
-    await expect(await c.findByText('No other computer will use it yet. 6 others stay out, each for its own reason.')).toBeVisible()
+    await expect(await c.findByText('No other computer will use it yet. 5 others stay out, each for its own reason. You left out Van.')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Choose computers' }))
     const all = within(await screen.findByRole('dialog'))
-    await expect(all.queryByRole('checkbox')).toBeNull()
+    await expect(all.getAllByRole('checkbox')).toEqual([all.getByRole('checkbox', { name: 'Van uses the hub' })])
     await expect(all.getByText('Office uses another of your hubs. This hub would replace it.')).toBeVisible()
   },
 }
@@ -215,6 +216,41 @@ export const AnotherComputer: Story = {
   },
 }
 
+export const TurningOnAlready: Story = {
+  ...first({ state: 'turning_on' }, FOUR, { calls: { endPlan: async () => { throw new ApiError({ code: 'hub_turning_on', message: 'Desktop is turning on its hub.', status: 409 }) } } }),
+  name: 'Another computer can’t be chosen while the hub starts, and the page says so',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await step(canvasElement, 'Turning on the hub')).getByRole('button', { name: 'Choose another computer' }))
+    const alert = await within(canvasElement).findByRole('alert')
+    await expect(alert).toHaveTextContent('Desktop is turning on its hub. Wait a moment, then choose again.')
+    await expect(getRoute().path).toBe(ON_DESKTOP)
+  },
+}
+export const ChoosesInPeace: Story = {
+  ...first({ state: 'needs_approval' }),
+  name: 'A hub that comes on doesn’t take away the choice, and leads to its page',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await userEvent.click(await c.findByRole('button', { name: 'Choose another computer' }))
+    await heading(canvasElement, LEAD.title)
+    await expect(getRoute().path).toBe(CHOOSE)
+    update({ hubs: [HUB] })
+    await expect(await c.findByText('You have a hub on Desktop.')).toBeVisible()
+    await heading(canvasElement, LEAD.title)
+    await userEvent.click(c.getByRole('link', { name: 'Open it' }))
+    await heading(canvasElement, 'Desktop')
+  },
+}
+export const ChoosesBesideAnother: Story = {
+  ...first({ state: 'turning_on' }, FOUR, { hubs: [{ ...HUB, id: 'studio', machine: 'studio' }] }),
+  name: 'With another hub, going back leads to the choice too',
+  play: async ({ canvasElement }) => {
+    await userEvent.click((await step(canvasElement, 'Turning on the hub')).getByRole('button', { name: 'Choose another computer' }))
+    await heading(canvasElement, LEAD.title)
+    await expect(within(canvasElement).getByRole('radio', { name: /Desktop/ })).toBeChecked()
+  },
+}
+
 export const TwoApprovals: Story = {
   ...table(TWO_APPROVALS),
   name: 'Two approvals wait, and one of them stands out',
@@ -222,7 +258,7 @@ export const TwoApprovals: Story = {
     await heading(canvasElement, 'Desktop')
     const c = within(canvasElement)
     await expect(await others(canvasElement)).toEqual(['LaptopApprove', 'StudioApprove', 'MiniJoins when it’s back'])
-    await expect(mains(canvasElement)).toEqual(['Approve: Laptop', 'Approve Laptop'])
+    await expect(mains(canvasElement)).toEqual(['Approve: Laptop'])
     await userEvent.click(c.getByRole('button', { name: 'Approve: Laptop' }))
     await waitFor(() => expect(server.asked).toEqual([['again', 'laptop']]))
   },
@@ -237,14 +273,15 @@ export const OneBlocked: Story = {
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
     await expect(await others(canvasElement)).toEqual(['LaptopConnected', 'StudioOther Tailscale networkTry again', 'MiniJoins when it’s back'])
-    await expect(mains(canvasElement)[0]).toBe('Try again: Studio')
+    await expect(mains(canvasElement)).toEqual(['Try again: Studio'])
   },
 }
 export const AllLeftOut: Story = {
   ...table(EVERY_REASON, REASONS, { uses: [LENT] }),
-  name: 'All computers are left out, and three can still be brought in',
+  name: 'All computers are left out, three can still be brought in, and none of them is asked for',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'Desktop')
+    await expect(mains(canvasElement)).toEqual(['Add AI account'])
     await userEvent.click(within(await within(canvasElement).findByRole('list', { name: 'Your other computers' })).getByRole('button', { name: 'Use this hub: Office' }))
     await waitFor(async () => expect((await others(canvasElement))[0]).toMatch(/^Office/))
   },
@@ -256,8 +293,56 @@ export const LeaveOutLater: Story = {
   play: async ({ canvasElement }) => {
     const laptop = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
     await userEvent.click(laptop.getByRole('button', { name: 'Leave out: Laptop' }))
-    await waitFor(() => expect(server.asked).toEqual([['plan', 'desktop', ['studio', 'mini']]]))
+    await waitFor(() => expect(server.asked).toEqual([['plan', 'desktop', ['studio', 'mini'], ['laptop']]]))
     await waitFor(async () => expect(await others(canvasElement)).toContain('LaptopLeft outAdd'))
+  },
+}
+const KEY: Hub['accounts'] = [{ id: 'deepseek', label: 'DeepSeek', kind: 'key', form: 'anthropic', on: true }]
+const allIn = (...machines: string[]) => machines.map(caller)
+export const LeftOutStays: Story = {
+  ...shows(FOUR.slice(0, 3), { path: ON_DESKTOP, hubs: [{ ...HUB, callers: allIn('studio'), accounts: KEY, leftOut: ['laptop'] }] }),
+  name: 'After the setup a computer that was left out keeps a quiet way in',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await expect(await others(canvasElement)).toEqual(['StudioConnected', 'LaptopLeft outAdd'])
+    await expect(mains(canvasElement)).toEqual([])
+  },
+}
+export const JoinsLater: Story = {
+  ...table([entry('studio', 'joined'), entry('kitchen', 'left_out', 'paused'), entry('garage', 'left_out', 'too_old')], [DESKTOP, STUDIO, KITCHEN, computer('garage', 'Garage', LINUX)], { hubs: [{ ...HUB, callers: allIn('studio'), accounts: KEY }] }),
+  name: 'A paused computer and one with an old Legan join later by themselves',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await expect(await others(canvasElement)).toEqual(['StudioConnected', 'KitchenJoins when you resume it', 'GarageJoins when Legan there has updated itself'])
+    await expect(mains(canvasElement)).toEqual([])
+    await expect(within(canvasElement).queryByRole('region', { name: 'Finish setting up' })).toBeNull()
+  },
+}
+export const AddTwo: Story = {
+  ...table([entry('mini', 'joining')], FOUR, { hubs: [{ ...HUB, leftOut: ['laptop', 'studio'] }] }),
+  name: 'Two quick presses bring in both computers',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    const list = within(within(canvasElement).getByRole('list', { name: 'Your other computers' }))
+    const [laptop, studio] = [list.getByRole('button', { name: 'Add: Laptop' }), list.getByRole('button', { name: 'Add: Studio' })]
+    const works = hubCalls.plan
+    Object.assign(hubCalls, { plan: async (...named: Parameters<Calls['plan']>) => {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      return works(...named)
+    } })
+    await userEvent.click(laptop)
+    await userEvent.click(studio)
+    await waitFor(() => expect([server.asked.at(-1)?.[2]].flat().sort()).toEqual(['laptop', 'mini', 'studio']))
+    await waitFor(async () => expect(await others(canvasElement)).toEqual(['LaptopJoining…', 'StudioJoining…', 'MiniJoins when it’s back']))
+  },
+}
+export const AwayIsNotNext: Story = {
+  ...table([entry('laptop', 'needs_approval'), entry('studio', 'needs_approval')], [DESKTOP, { ...LAPTOP, ...AWAY }, STUDIO]),
+  name: 'An offline computer waits, and the next step is one that can be done now',
+  play: async ({ canvasElement }) => {
+    await heading(canvasElement, 'Desktop')
+    await expect(await others(canvasElement)).toEqual(['StudioApprove', 'LaptopOffline'])
+    await expect(mains(canvasElement)).toEqual(['Approve: Studio'])
   },
 }
 export const PlanEnded: Story = {
@@ -291,6 +376,7 @@ export const NotTurnedOff: Story = {
     const c = within(canvasElement)
     await expect(await c.findByRole('alert')).toHaveTextContent('You asked to turn this hub off, so the setup doesn’t go on by itself.')
     await expect((await others(canvasElement)).join()).toContain('LaptopWaits for the setup')
+    await expect(mains(canvasElement)).toEqual(['Continue setup'])
     await userEvent.click(c.getByRole('button', { name: 'Continue setup' }))
     await waitFor(() => expect(server.asked).toEqual([['again', 'desktop']]))
   },

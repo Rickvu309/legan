@@ -54,6 +54,7 @@ export type HubNow = {
   look: Look
   book: TailscaleBook
   plan: HubPlan | undefined
+  main: string | null
   part: string | undefined
   allCounts: () => void
   invite: () => void
@@ -233,7 +234,7 @@ function CallerActs({ id, name, at, act, blocked = false, children }: { id: stri
       {children}
       {failed && <p role="alert" className="pc-problem">{failed}</p>}
       {(uses || cancels || leaves || stops) && <div className="hubt-pane-acts">
-        {uses && <Button size="sm" kind="primary" disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
+        {uses && <Button size="sm" kind={at.main === id ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
         {cancels && <Button size="sm" disabledReason={row?.actions.includes('cancel') ? undefined : 'Joining…'} aria-label={`Cancel: ${name}`} onClick={cancel}>Cancel</Button>}
         {leaves && <Button size="sm" aria-label={`Leave out: ${name}`} onClick={leave}>Leave out</Button>}
         {stops && <Button size="sm" aria-label={`Stop using the hub: ${name}`} onClick={() => stopUsing(at.hub, at.view, id, name)}>Stop using the hub</Button>}
@@ -274,7 +275,7 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
     <>
       <Top mark={<Icon name="computer" size={20} />} title={title}>{known?.os && <span>{known.os}</span>}</Top>
       {joined && view.state !== 'online' && <Callout tone="pending" size="sm">{name} can’t use your AI accounts until the hub on {table.name} is back.</Callout>}
-      {known && on.view && <SignInBox id={id} look={look}><SignInPart on={on} computer={known} /></SignInBox>}
+      {known && on.view && <SignInBox id={id} look={look}><SignInPart on={on} computer={known} quiet={at.main !== id} /></SignInBox>}
       <CallerActs key={id} id={id} name={name} at={at} act={act} blocked={blocked}>{!blocked && why !== `${NOT_USED}.` && <p className={state === 'refused' ? 'pc-problem' : undefined}>{why}</p>}</CallerActs>
       {!joined && state !== 'unable' && <p>{joiningTrusts()}</p>}
       {approved && <Section title="Access"><Facts rows={[['Approved', approved]]} /></Section>}
@@ -298,7 +299,7 @@ function HubPane({ at }: { at: HubNow }) {
   return (
     <>
       <Top mark={<Icon name="server" size={20} />} title={<Dot tone={standing.on ? 'review' : 'pending'}>{time(standing.on ? 'On' : standing.since ?? 'Off')}</Dot>}>{holder?.os && <span>{holder.os}</span>}</Top>
-      {holder && own.view && <SignInBox id={hub.machine} look={look}><SignInPart on={own} computer={holder} /></SignInBox>}
+      {holder && own.view && <SignInBox id={hub.machine} look={look}><SignInPart on={own} computer={holder} quiet={at.main !== hub.machine} /></SignInBox>}
       <div className="hubt-pane-way" {...keeps}>
         <p>{time(view.line)}</p>
         {read.failed && <Callout tone="error" size="sm" title="Couldn’t load the signed-in accounts"><span role="alert">{read.failed}</span> <Button size="sm" onClick={read.again}>Try again</Button></Callout>}

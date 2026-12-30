@@ -21,7 +21,7 @@ import { useCountsAfter, useHubWeek } from '../hubUsage.tsx'
 import { useMayHaveHub } from '../mayHave.ts'
 import { useIsJoined, useMyComputers, useMyHubPlan, useMyHubUses, useMyHubs } from '../mine.ts'
 import { useTailscale, useTailscaleBook, useTold } from '../tailscaleAsking.ts'
-import { ROUTER, hubPath, type HubQuery } from '../moved.ts'
+import { HUB_SETUP, ROUTER, hubPath, type HubQuery } from '../moved.ts'
 import { headingIn } from './brief.ts'
 import { CountsDialog, InviteDialog, PowerDialog } from './HubDialogs.tsx'
 import { AccountsDialog, ComputersDialog } from './HubMore.tsx'
@@ -34,6 +34,7 @@ import { useJoining } from './joining.ts'
 import { useHours, useNow, useOnTimes, useSignInEnd, useWeeks } from './live.ts'
 import { noteFocus, useLook, useStayed } from './looks.ts'
 import { SEE, failureText, needOf, topOf } from './needs.ts'
+import { isInPane, nextStep } from './nextStep.ts'
 import { useAsking } from './planAsking.ts'
 import { hubText, isStopped } from './planFacts.ts'
 import { actionOf, dialogAt, openOf, paneAt, questionOf, type Pane, type Shows } from './panes.ts'
@@ -103,9 +104,9 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const asking = useHubRequests(id, `${hub.on} ${holder?.status} ${holder?.runnerVersion}`)
   const { answer, refused, pressed, ask } = asking
   const power = powerOf(answer ?? { requests: [] }, hub.on, name, pressed)
-  const turning = power.going ?? (!hub.on && plan?.hub.state === 'turning_on' ? 'hub_on' : null)
+  const turning = power.going ?? (!hub.on && plan?.hub.state === 'turning_on' && holder?.status === 'online' ? 'hub_on' : null)
   const unturned = power.failed
-  const planned = hubText(hub.on ? undefined : plan, shortName(name))
+  const planned = hubText(hub.on ? undefined : plan, shortName(name), holder?.status === 'online')
   const mayTurn = answer?.not === null && holder?.status === 'online'
 
   const resuming = useAsking()
@@ -117,7 +118,8 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
   const { on, status, more, since, text } = standing
   const table = withWork(tableOf({ hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, failed, needs, plan, uses, now }), work, since)
-  const top = topOf({ state, turning, need, problem: refused ?? failureText(power.problem, newestPower(answer?.requests)?.reason, own.state, name) ?? planned.problem, failed: unturned, text: planned.text ?? text, goesOn: planned.goesOn && !power.problem && !refused, stopped: isStopped(plan, hub.on) })
+  const stopped = isStopped(plan, hub.on)
+  const top = topOf({ state, turning, need, problem: refused ?? failureText(power.problem, newestPower(answer?.requests)?.reason, own.state, name) ?? planned.problem, failed: unturned, text: planned.text ?? text, goesOn: planned.goesOn && !power.problem && !refused, stopped })
   const unfinished = on && setupNow(table, isUsed(hub, work), read)
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
@@ -160,6 +162,9 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
     navigate(hubPath(id), { replace: true })
   }, [isLost, id, row])
   const pane = there ? asked : null
+  const next = nextStep({ top, on, ready: !!ready && !top, table })
+  const inPane = isInPane(next, pane, id)
+  const main = inPane ? null : next
   const dialog = dialogAt(query.show, hub.on, !!hub.guests)
   const isStale = !!query.show && !dialog
   const kept: HubQuery = query.open ? { open: query.open } : {}
@@ -173,12 +178,12 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   return (
     <>
       <div className="hubt-top" data-small={layout.small || undefined} data-off={!on || undefined}>
-        <Intro title={title} follows={turning} width={layout.intro}>
+        <Intro title={title} follows={`${turning} ${stopped}`} width={layout.intro}>
           <p className="hubt-status"><span role="status"><Dot tone={turning || !on ? 'pending' : 'review'}>{turning ? HUB_ACTIONS[turning].mark : time(status)}</Dot></span>{more && !turning && <span>{more}</span>}</p>
           {top && (
             <News alert={top.alert} text={top.text}>
-              {top.does === 'see' && <Button kind="primary" onClick={() => see(id)}>{SEE}</Button>}
-              {top.does === 'again' && <Button kind={on ? 'secondary' : 'primary'} onClick={() => on ? show({ ...kept, show: questionOf(unturned!) }) : turnOn()}>Try again</Button>}
+              {top.does === 'see' && <Button kind={main ? 'primary' : 'secondary'} onClick={() => see(id)}>{SEE}</Button>}
+              {top.does === 'again' && <Button kind={top.main && !top.goOn ? 'primary' : 'secondary'} onClick={() => on ? show({ ...kept, show: questionOf(unturned!) }) : turnOn()}>Try again</Button>}
               {top.goOn && <Button kind="primary" disabledReason={resuming.busy ? 'One moment…' : undefined} onClick={() => { void resuming.ask(() => hubCalls.planAgain(plan!.id, id), 'Legan couldn’t go on with the setup. Try again.') }}>Continue setup</Button>}
               {top.goOn && resuming.failed && <span className="hubt-failed" role="alert">{resuming.failed}</span>}
               {top.does === 'turn_on' && <Button kind="primary" disabledReason={turning ? HUB_ACTIONS[turning].mark : undefined} onClick={turnOn}>Turn the hub on</Button>}
@@ -188,9 +193,9 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
           {unreadNews && <News text={unreadNews}><Button onClick={readAgain}>Try again</Button></News>}
           {limit && <News text={time(limit.text)}><Button onClick={() => open({ is: 'account', id: limit.account })}>See the limits of {shortName(limit.name)}</Button></News>}
         </Intro>
-        <HubTable table={table} room={room} news={news} on={on} does={does} flows={on ? flowsOf(work) : NONE} lit={lit} onLit={setLit} picked={pane} />
+        <HubTable table={table} room={room} news={news} on={on} main={main?.does === 'use' ? main.machine : null} does={does} flows={on ? flowsOf(work) : NONE} lit={lit} onLit={setLit} picked={pane} />
       </div>
-      {setup ? <SetupParts table={table} does={does} bringIn={start} /> : unfinished === null ? <div className="hubt-parts" aria-busy="true" /> : (
+      {setup ? <SetupParts table={table} main={main} does={does} bringIn={start} /> : unfinished === null ? <div className="hubt-parts" aria-busy="true" /> : (
         <div className="hubt-parts">
           <JobsPart work={work} on={on} onLit={setLit} />
           <DayPart hours={hours} times={times} on={on} now={now} holder={holder} />
@@ -203,41 +208,55 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
       {dialog === 'invite' && <InviteDialog name={name} on={hub.on} onClose={shut} />}
       {action && <PowerDialog key={action} action={action} asking={asking} hub={hub} computer={holder} name={name} onClose={shut} />}
       {pane && createPortal(<HubDetail pane={pane} onClose={() => show({})} at={{
-        hub, view, table, held, read, question, week, standing, going, failed, startedAt: on && times ? onSince(times.hub) : null, now, does, own, look, book, plan,
+        hub, view, table, held, read, question, week, standing, going, failed, startedAt: on && times ? onSince(times.hub) : null, now, does, own, look, book, plan, main: inPane ? next!.machine : null,
         part: query.part, allCounts: () => show({ ...kept, show: 'counts' }), invite: () => show({ ...kept, show: 'invite' }), unnamed: () => setUnnamed(n => n + 1),
       }} />, row)}
     </>
   )
 }
 
-function ChoosingByWeek({ computers, room, first }: { computers: readonly Computer[]; room: Room; first: string | undefined }) {
+function ChoosingByWeek({ computers, room, first, onMade }: { computers: readonly Computer[]; room: Room; first: string | undefined; onMade: () => void }) {
   const [now] = useState(() => new Date())
   const weeks = useWeeks(computers.map(({ id }) => id))
   if (!weeks) return <div aria-busy="true" />
-  return <Choosing choices={choicesOf(computers, weeks, {}, now)} room={room} first={first} />
+  return <Choosing choices={choicesOf(computers, weeks, {}, now)} room={room} first={first} onMade={onMade} />
 }
 
 const NotFound = () => <EmptyState title="Hub not found" text="It may be off, or its computer was removed." action={<Button to={ROUTER}>Back to Router</Button>} />
 
-function Phase({ id, room, row, query }: { id: string | undefined; room: Room; row: HTMLElement; query: HubQuery }) {
+type Chosen = { chooses: boolean; leaves: boolean }
+
+function Phase({ id, room, row, query, chosen: { chooses, leaves }, choose }: { id: string | undefined; room: Room; row: HTMLElement; query: HubQuery; chosen: Chosen; choose: (chosen: Chosen) => void }) {
   const computers = useMyComputers()
   const hubs = useMyHubs()
   const plan = useMyHubPlan()
-  const hub = hubs.find(({ machine }) => machine === id)
-  if (hub) return <Running hub={hub} room={room} row={row} query={query} />
+  const hub = chooses || leaves ? undefined : hubs.find(({ machine }) => machine === id)
   const computer = computers.find(one => one.id === id)
-  if (computer && plan && plan.hub.machine === id) return <SigningIn key={plan.id} computer={computer} plan={plan} room={room} />
-  return hubs.length ? <NotFound /> : <ChoosingByWeek computers={computers} room={room} first={id} />
+  const signsIn = !chooses && !hub && computer && plan?.hub.machine === id
+  const isFirst = chooses || (!hub && !signsIn && !leaves && !hubs.length)
+  useLayoutEffect(() => { if (isFirst && !chooses) choose({ chooses: true, leaves: false }) }, [isFirst, chooses, choose])
+  if (hub) return <Running hub={hub} room={room} row={row} query={query} />
+  const back = async (end: () => Promise<boolean>) => {
+    choose({ chooses: false, leaves: true })
+    if (await end()) {
+      choose({ chooses: true, leaves: false })
+      navigate(`${HUB_SETUP}?${new URLSearchParams({ choose: id! })}`, { replace: true })
+    } else choose({ chooses: false, leaves: false })
+  }
+  if (signsIn) return <SigningIn key={plan!.id} computer={computer} plan={plan!} room={room} onBack={end => { void back(end) }} />
+  if (leaves) return <div aria-busy="true" />
+  return isFirst ? <ChoosingByWeek computers={computers} room={room} first={id ?? query.choose} onMade={() => choose({ chooses: false, leaves: false })} /> : <NotFound />
 }
 
 export function HubScreen({ id, query }: { id: string | undefined; query: HubQuery }) {
   const [ref, room] = useRoom()
   const [row, setRow] = useState<HTMLElement | null>(null)
+  const [chosen, choose] = useState<Chosen>({ chooses: !id && query.choose !== undefined, leaves: false })
   const hubs = useMyHubs()
   const plan = useMyHubPlan()
   const { open: mayHave, failed, again } = useMayHaveHub(!hubs.length && !plan)
   const setsUp = plan?.hub.machine
-  const first = !id ? setsUp ?? hubs[0]?.machine : setsUp && setsUp !== id && !hubs.some(({ machine }) => machine === id) ? setsUp : undefined
+  const first = chosen.chooses || chosen.leaves ? undefined : !id ? setsUp ?? hubs[0]?.machine : setsUp && setsUp !== id && !hubs.some(({ machine }) => machine === id) ? setsUp : undefined
   useLayoutEffect(() => { if (first) navigate(hubPath(first), { replace: true }) }, [first])
   const joined = useIsJoined()
   const shut = !hubs.length && !plan && mayHave === false
@@ -247,7 +266,7 @@ export function HubScreen({ id, query }: { id: string | undefined; query: HubQue
       {joined ? <EmptyState title="A hub belongs to your own workspace" text="Switch to your own workspace to open or set up a hub." action={<Button to={ROUTER}>Back to Router</Button>} />
         : shut ? <EmptyState title="Hubs aren’t open for this workspace" text="Legan opens them to some workspaces first." action={<Button to={ROUTER}>Back to Router</Button>} />
         : !hubs.length && !plan && mayHave === null && failed ? <EmptyState title="Couldn’t open this page" text={failed} action={<Button onClick={again}>Try again</Button>} />
-        : room && row && !waits && <Phase id={id} room={room} row={row} query={query} />}
+        : room && row && !waits && <Phase id={id} room={room} row={row} query={query} chosen={chosen} choose={choose} />}
     </div></div>
   )
 }
