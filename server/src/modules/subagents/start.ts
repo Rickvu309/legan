@@ -116,7 +116,7 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
       const { main, chat, requestRun, usual } = await platform.db.tx(tx => allowed(tx, accountId, ask))
       const { sources, inputs } = await given(accountId, ask, chat)
       const asked = requestRun === ask.run ? main : await runs.chats.asker(platform.db, accountId, requestRun)
-      const message = asked?.person === main.person && asked.sessionId === main.sessionId && !asked.writtenBy ? asked.message : ''
+      const message = asked?.sessionId === main.sessionId ? (await runs.chats.ownWords(platform.db, accountId, main.person, { run: requestRun })).join('\n') : ''
       const about = { carries: [ask.run], mainSource: main.source, session: ask.to ?? null, message }
       const chosen = await ai.choose(accountId, ask.pick ?? null, { ...about, usual })
       const ids = startIds(main.sessionId, ask.key)

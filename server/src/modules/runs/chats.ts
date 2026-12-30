@@ -1,6 +1,7 @@
 import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.ts'
 import type { PlanLimit } from '../../../../shared/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
+import { ownWords } from './ownWords.ts'
 import type { RunFile } from './context.ts'
 import type { RunState } from './states.ts'
 
@@ -20,6 +21,7 @@ export const MESSAGE_LIMIT = 100_000
 export type Chats = {
   readonly messageLimit: number
   asker(q: Queryable, accountId: AccountId, runId: RunId): Promise<Asker | null>
+  ownWords: typeof ownWords
   newest(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlyMap<string, NewestRun>>
   notAfter(q: Queryable, accountId: AccountId, runId: RunId, runIds: readonly RunId[]): Promise<ReadonlySet<RunId>>
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
@@ -40,6 +42,7 @@ export const chats: Chats = {
     )
     return row ? { person: row.person, sessionId: row.session_id, requestId: row.request_id, projectId: row.project_id, message: row.message, source: row.source, chosen: row.chosen, works: row.works, byHand: row.by_hand, writtenBy: row.written_by } : null
   },
+  ownWords,
   async newest(q, accountId, sessionIds) {
     const { rows } = await q.query<{ session_id: string; id: RunId; state: RunState; goes_on: boolean }>(
       `select newest.* from unnest($2::text[]) as chat(id) cross join lateral (

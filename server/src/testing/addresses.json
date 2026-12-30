@@ -78,6 +78,7 @@
   "POST /api/runs/:id/stop": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/answer": ["signed-in", "a run", "office"],
   "POST /api/runs/:id/rerun": ["signed-in", "a run", "office"],
+  "ALL /api/subagents/tools": ["run", "answers of the tools for other chats"],
   "ALL /api/runs/tools": ["run", "answers of the tools of several modules"],
   "ALL /api/decks/tools": ["run", "answers of the deck tools"],
   "GET /api/decks/runs/:id": ["signed-in", "the slides a run has drawn so far", "office"],

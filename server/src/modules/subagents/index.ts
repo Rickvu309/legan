@@ -2,6 +2,7 @@ import type { AccountId, Module, RunId } from '../../platform/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { findAndRead } from './findAndRead.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -43,6 +44,7 @@ export const subagents: Module<SubagentsHandle> = {
       stop,
       stopAll,
       wakeId,
+      ...findAndRead({ platform, records: use(workspace), work, store }),
     }
   },
 }

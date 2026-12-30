@@ -21,12 +21,10 @@ const isOff = ({ off, state }: SourcePlace): boolean => !!off || OFF.has(state)
 const at = ({ source, own }: SourcePlace, key: string): boolean => source === key || own === key
 
 const wordsOf = (text: string): Set<string> => new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
-const ownWords = (message: string): string => message.split('\n').filter(line => !/^\s*>/.test(line)).join('\n')
 const plain = (value: string): string => ` ${(value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).join(' ')} `
 const holdsWords = (text: string, name: string): boolean => plain(name).trim() !== '' && plain(text).includes(plain(name))
 
-export function isNamed(message: string, { agent, model }: AskedAi, label: string | null = null): boolean {
-  const own = ownWords(message)
+export function isNamed(own: string, { agent, model }: AskedAi, label: string | null = null): boolean {
   const said = wordsOf(own)
   if (agent && isAgent(agent) && (said.has(agent) || holdsWords(own, nameOf(agent)))) return true
   if (label && holdsWords(own, label)) return true
@@ -44,7 +42,7 @@ function staysOff(places: readonly Place[], account: Place, about: About, model:
   const { agent, label } = account
   const others = othersOn(places, account, about)
   if (!others.length) return !isNamed(about.message, { agent, ...(model && { model }) }, label)
-  const own = ownWords(about.message)
+  const own = about.message
   return !holdsWords(own, label) || isGeneral(label, agent) || others.some(other => holdsWords(other.label, label) && holdsWords(own, other.label))
 }
 

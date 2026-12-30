@@ -80,7 +80,8 @@ import {
   WORK_TOPIC,
   neverOpen,
 } from './store.ts'
-import { createSearch, type Search } from './search.ts'
+import { createOtherChats, type OtherChats } from './otherChats.ts'
+import { chatName, createSearch, type Search } from './search.ts'
 import { sweepQuiet } from './sweepQuiet.ts'
 import { tokenWeek } from './tokens.ts'
 import { answerForPage, mustKnow, weekForPage, type Knows } from './forPage.ts'
@@ -161,7 +162,7 @@ export type RunsHandle = {
   keepResults(hasMore?: HasMoreResults): void
   resultsKept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
-  search: Pick<Search, 'openFor' | 'find'>
+  search: Pick<Search, 'openFor' | 'find' | 'newest' | 'look'> & OtherChats & { nameOf(sessionId: string): string }
 }
 
 const SWEEP_EVERY_MS = 1000
@@ -693,7 +694,7 @@ export const runs: Module<RunsHandle> = {
       },
       resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
-      search: { openFor: search.openFor, find: search.find },
+      search: { openFor: search.openFor, find: search.find, newest: search.newest, look: search.look, nameOf: chatName, ...createOtherChats(records, store, rules) },
       promptRules(provider) {
         rules.providers.push(provider)
       },
