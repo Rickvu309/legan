@@ -2,6 +2,7 @@ import type { Context } from 'hono'
 import { z } from 'zod'
 import { HttpError, parseId, type Env } from '../../platform/index.ts'
 import { isOpen } from './check.ts'
+import { returnPlace, shownAs } from './appPlace.ts'
 import { choiceFields, mayChoose, placesOf } from './choice.ts'
 import type { Lane } from './parts.ts'
 import { refusal } from './refusals.ts'
@@ -48,11 +49,6 @@ function wanted(params: URLSearchParams, own: string): { level: Level; challenge
 function backTo(redirectUri: string, answer: Record<string, string | null>): string {
   const params = new URLSearchParams(Object.entries(answer).filter((pair): pair is [string, string] => pair[1] !== null))
   return `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}${params}`
-}
-
-const returnPlace = (redirectUri: string): string => {
-  const { protocol, host } = new URL(redirectUri)
-  return `${protocol}//${host}`
 }
 
 type Workspace = { id: Grant['workspace']; name: string; slug: string; isOpen: boolean }
@@ -126,7 +122,7 @@ export const consent: Lane = (app, { platform: { config }, identity, records, st
     if (!asked) throw refusal('ask_gone')
     if (asked.answered) throw refusal('ask_answered')
     const [account, known] = await Promise.all([identity.account(person), placesOf(records, reader)])
-    return c.json({ app: asked.agent, isNamed: asked.agent !== new URL(asked.redirectUri).host, returnsTo: returnPlace(asked.redirectUri), level: asked.level, email: account?.email ?? null, workspace, workspaces, ...known })
+    return c.json({ app: asked.agent, ...shownAs(asked), level: asked.level, email: account?.email ?? null, workspace, workspaces, ...known })
   })
 
   app.post('/grants/answer', async c => {
