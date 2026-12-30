@@ -2,7 +2,7 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
-import { HUB_SETUP, hubDetailsPath, hubPath } from '../moved.ts'
+import { HUB_SETUP, hubPath } from '../moved.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
 import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import type { TableDoes } from './HubTable.tsx'
@@ -45,7 +45,7 @@ export function SetupParts({ table, does, bringIn }: { table: HubTable; does: Ta
         <ul className="hubt-checks">{steps.map(step => <StepRow key={step.name} step={step} does={does} bringIn={bringIn} />)}</ul>
       </section>
       <section aria-labelledby="hubt-know">
-        <header><h2 id="hubt-know">Good to know</h2><Button size="sm" kind="ghost" to={hubDetailsPath(table.id)}>Details</Button></header>
+        <header><h2 id="hubt-know">Good to know</h2><Button size="sm" kind="ghost" onClick={() => does.open({ is: 'hub', id: null })}>Details</Button></header>
         <ul className="hubt-checks">
           <li><Icon name="shield" size={16} /><span><b>Who can read your prompts</b><span>Whoever controls {name} holds these accounts and can read every prompt sent through it.</span></span></li>
           <li><Icon name="computer" size={16} /><span><b>When {name} is off or asleep</b><span>No computer that uses the hub has a model.</span></span></li>

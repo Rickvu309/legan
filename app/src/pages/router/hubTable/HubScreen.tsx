@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import type { Computer, Hub } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, CodeBlock, Dialog, EmptyState, openDialog } from '../../../design-system/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
@@ -9,24 +10,28 @@ import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { addHubAccount } from '../HubAccountDialog.tsx'
 import { newestOf } from '../countsLater.ts'
+import { useQuestions } from '../hubAccountActs.ts'
 import { hubView } from '../hubFacts.ts'
 import { useHubHolds } from '../hubHolds.ts'
-import { thisWeek } from '../hubTokens.ts'
-import { useCountsAfter, useHubWeek } from '../hubUsage.tsx'
+import { GROUPINGS, HUB_WORDS, thisWeek } from '../hubTokens.ts'
+import { Tokens, useCountsAfter, useHubWeek, type WeekRead } from '../hubUsage.tsx'
 import { useMayHaveHub } from '../mayHave.ts'
 import { useMyComputers, useMyHubs } from '../mine.ts'
 import { ROUTER, hubDetailsPath, hubPath } from '../moved.ts'
 import { AccountsDialog, ComputersDialog } from './HubMore.tsx'
+import { HubDetail, isThere } from './HubPanes.tsx'
 import { DayPart, JobsPart, StaysPart } from './HubParts.tsx'
 import { Choosing, Intro, SetupParts, SigningIn } from './HubSetup.tsx'
 import { HubTable, placesFor, type TableDoes } from './HubTable.tsx'
 import { Dot } from './HubThings.tsx'
 import { useJoining } from './joining.ts'
 import { useHours, useNow, useOnTimes, useSignInEnd, useWeeks } from './live.ts'
+import { openOf, paneAt, type Pane, type Query } from './panes.ts'
 import { useRoom } from './room.ts'
 import { standingOf, staysOf } from './stays.ts'
-import { choicesOf, heldOn, readyLine, shortName, tableOf, usedByAccount, type Used } from './tableFacts.ts'
+import { choicesOf, heldOn, readyLine, shortName, tableOf, usedByAccount } from './tableFacts.ts'
 import type { Room } from './tableLayout.ts'
+import { onSince } from '../../../lib/onTimes/onTimes.ts'
 import { flowsOf, isSettingUp, isUsed, limitNews, withWork, workOn, type Flow } from './workNow.ts'
 import './hubTable.css'
 
@@ -59,39 +64,53 @@ function useWork(hub: Hub, now: Date) {
   return { held, read, work: workOn({ hub, held, runs, sessions, computers, factory, now }) }
 }
 
-function useUsedThisWeek(id: string, newest: string): Record<string, Used> {
-  const { answer } = useHubWeek(id, thisWeek(), 'usage', newest)
-  return answer?.week ? usedByAccount(answer.week) : {}
-}
-
 const lastUse = ({ callers, guests = [] }: Hub): string => newestOf([...callers, ...guests].map(({ lastUsedAt }) => lastUsedAt))
 
 function News({ text, children }: { text: string; children?: ReactNode }) {
   return <div className="hubt-news" role="status"><p>{text}</p>{children}</div>
 }
 
-function Running({ hub, room }: { hub: Hub; room: Room }) {
+function CountsDialog({ id, name, week, current, newest, onClose }: { id: string; name: string; week: WeekRead; current: string; newest: string; onClose: () => void }) {
+  return (
+    <Dialog title={`All counts on ${name}`} width={860} onClose={onClose}>
+      <div className="hubt-all hubt-counts">
+        <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={week} newest={newest} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
+      </div>
+    </Dialog>
+  )
+}
+
+const toTable = (row: HTMLElement) => {
+  const active = document.activeElement
+  if (active === document.body || active === row.firstElementChild) row.querySelector<HTMLElement>('.hubt-stage')?.focus({ preventScroll: true })
+}
+
+function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLElement; query: Query }) {
   const now = useNow()
   const time = useTime()
   const computers = useMyComputers()
   const hubs = useMyHubs()
   const { held, read, work } = useWork(hub, now)
+  const question = useQuestions(hub.machine, read.holds)
   const { going, failed, bringIn } = useJoining(hub)
-  const [open, setOpen] = useState<'computers' | 'accounts' | null>(null)
+  const [list, setList] = useState<'computers' | 'accounts' | null>(null)
   const [lit, setLit] = useState<Flow | null>(null)
   const [settingUp, setSettingUp] = useState(false)
-  const view = hubView(hub, computers, now)
+  const view = hubView(hub, computers, now, held.filter(({ kind, state: at }) => kind === 'subscription' && at !== 'disconnected').length)
   const { id, name, state } = view
   const holder = computers.find(computer => computer.id === id)
-  const newest = `${useCountsAfter(lastUse(hub))}`
+  const [unnamed, setUnnamed] = useState(0)
+  const newest = `${unnamed} ${useCountsAfter(lastUse(hub))}`
+  const current = thisWeek()
+  const week = useHubWeek(id, current, 'usage', newest)
   const { answer: times } = useOnTimes(id, state)
   const { answer: signIn } = useSignInEnd(id, `${state} ${holder?.runnerVersion}`)
   const hours = useHours(id, `${newest} ${now.toDateString()}`)
-  const used = useUsedThisWeek(id, newest)
 
   const unread = read.failed ? 'Couldn’t check it' : read.known ? undefined : 'Checking…'
-  const { on, title, status, more, since, text } = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
-  const table = withWork(tableOf({ hub, hubs, computers, held, used, unread, going, failed, now }), work, since)
+  const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
+  const { on, title, status, more, since, text } = standing
+  const table = withWork(tableOf({ hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, failed, now }), work, since)
   const unfinished = on && isSettingUp(table, isUsed(hub, work))
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
@@ -101,7 +120,19 @@ function Running({ hub, room }: { hub: Hub; room: Room }) {
   const news = !!(ready ?? unreadNews ?? limit ?? text)
   const { layout } = placesFor(table, room, news)
   const start = (machine: string) => { void bringIn(machine) }
-  const does: TableDoes = { act: ({ id: machine }) => start(machine), blocked: hub.on ? undefined : 'Turn the hub on first.', more: setOpen, add: () => addHubAccount(id) }
+  const show = (next: Query) => navigate(hubPath(id, next), { replace: !!query.open || !!query.show })
+  const open = (pane: Pane) => show(query.open === openOf(pane) ? {} : { open: openOf(pane) })
+  const asked = paneAt(query.open, id)
+  const there = !!asked && isThere(asked, { table, held })
+  const isLost = !!asked && !there && (asked.is !== 'account' || read.known || !!read.failed)
+  useLayoutEffect(() => {
+    if (!isLost) return
+    toTable(row)
+    navigate(hubPath(id), { replace: true })
+  }, [isLost, id, row])
+  const pane = there ? asked : null
+  const does: TableDoes = {
+    open, act: ({ id: machine }) => start(machine), blocked: hub.on ? undefined : 'Turn the hub on first.', more: setList, add: () => addHubAccount(id) }
   return (
     <>
       <div className="hubt-top" data-small={layout.small || undefined} data-off={!on || undefined}>
@@ -109,20 +140,25 @@ function Running({ hub, room }: { hub: Hub; room: Room }) {
           <p className="hubt-status"><span role="status"><Dot tone={on ? 'review' : 'pending'}>{time(status)}</Dot></span>{more && <span>{more}</span>}</p>
           {ready && <News text={ready}><Button kind="primary" onClick={() => setSettingUp(false)}>Open the hub</Button></News>}
           {unreadNews && <News text={unreadNews}><Button onClick={read.again}>Try again</Button></News>}
-          {limit && <News text={time(limit.text)}><Button to={hubDetailsPath(id, 'accounts')}>See the limits of {shortName(limit.name)}</Button></News>}
+          {limit && <News text={time(limit.text)}><Button onClick={() => open({ is: 'account', id: limit.account })}>See the limits of {shortName(limit.name)}</Button></News>}
           {text && <News text={text}>{state === 'off' && <Button onClick={() => turnOn(name)}>Turn the hub on</Button>}</News>}
         </Intro>
-        <HubTable table={table} room={room} news={news} on={on} does={does} flows={on ? flowsOf(work) : NONE} lit={lit} onLit={setLit} />
+        <HubTable table={table} room={room} news={news} on={on} does={does} flows={on ? flowsOf(work) : NONE} lit={lit} onLit={setLit} picked={pane} />
       </div>
       {setup ? <SetupParts table={table} does={does} bringIn={start} /> : (
         <div className="hubt-parts">
           <JobsPart work={work} on={on} onLit={setLit} />
           <DayPart hours={hours} times={times} on={on} now={now} holder={holder} />
-          <StaysPart id={id} name={name} stays={staysOf(name, times, signIn, now)} />
+          <StaysPart name={name} stays={staysOf(name, times, signIn, now)} onDetails={() => open({ is: 'hub', id: null })} />
         </div>
       )}
-      {open === 'computers' && <ComputersDialog table={table} does={does} onClose={() => setOpen(null)} />}
-      {open === 'accounts' && <AccountsDialog table={table} onAdd={() => { setOpen(null); does.add() }} onClose={() => setOpen(null)} />}
+      {list === 'computers' && <ComputersDialog table={table} does={does} onOpen={one => { setList(null); show({ open: openOf({ is: 'computer', id: one }) }) }} onClose={() => setList(null)} />}
+      {list === 'accounts' && <AccountsDialog table={table} onOpen={one => { setList(null); show({ open: openOf({ is: 'account', id: one }) }) }} onAdd={() => { setList(null); does.add() }} onClose={() => setList(null)} />}
+      {query.show === 'counts' && <CountsDialog id={id} name={name} week={week} current={current} newest={newest} onClose={() => show(query.open ? { open: query.open } : {})} />}
+      {pane && createPortal(<HubDetail pane={pane} onClose={() => show({})} at={{
+        hub, view, table, held, read, question, week, standing, startedAt: on && times ? onSince(times.hub) : null, now, does,
+        allCounts: () => show({ ...(query.open && { open: query.open }), show: 'counts' }), unnamed: () => setUnnamed(n => n + 1),
+      }} />, row)}
     </>
   )
 }
@@ -136,19 +172,20 @@ function ChoosingByWeek({ computers, room }: { computers: readonly Computer[]; r
 
 const NotFound = () => <EmptyState title="Hub not found" text="It may be off, or its computer was removed." action={<Button to={ROUTER}>Back to Router</Button>} />
 
-function Phase({ id, room }: { id: string | undefined; room: Room }) {
+function Phase({ id, room, row, query }: { id: string | undefined; room: Room; row: HTMLElement; query: Query }) {
   const computers = useMyComputers()
   const hubs = useMyHubs()
   if (!id) return <ChoosingByWeek computers={computers} room={room} />
   const hub = hubs.find(({ machine }) => machine === id)
-  if (hub) return <Running hub={hub} room={room} />
+  if (hub) return <Running hub={hub} room={room} row={row} query={query} />
   const computer = computers.find(one => one.id === id)
   const [choice] = computer ? choicesOf([computer], {}, {}, new Date()) : []
   return computer && choice?.able ? <SigningIn id={id} name={computer.name} os={computer.os} room={room} /> : <NotFound />
 }
 
-export function HubScreen({ id }: { id: string | undefined }) {
+export function HubScreen({ id, query }: { id: string | undefined; query: Query }) {
   const [ref, room] = useRoom()
+  const [row, setRow] = useState<HTMLElement | null>(null)
   const hubs = useMyHubs()
   const { open: mayHave, failed, again } = useMayHaveHub(!hubs.length)
   const first = id ? undefined : hubs[0]?.machine
@@ -156,11 +193,11 @@ export function HubScreen({ id }: { id: string | undefined }) {
   const shut = !hubs.length && mayHave === false
   const waits = !!first || (!hubs.length && mayHave === null && !failed)
   return (
-    <div ref={ref} className="hubt" aria-busy={waits || undefined}>
+    <div ref={setRow} className="hubt-row"><div ref={ref} className="hubt" aria-busy={waits || undefined}>
       {shut ? <EmptyState title="Hubs aren’t open for this workspace" text="Legan opens them to some workspaces first." action={<Button to={ROUTER}>Back to Router</Button>} />
         : !hubs.length && mayHave === null && failed ? <EmptyState title="Couldn’t open this page" text={failed} action={<Button onClick={again}>Try again</Button>} />
-        : room && !waits && <Phase id={id} room={room} />}
-    </div>
+        : room && row && !waits && <Phase id={id} room={room} row={row} query={query} />}
+    </div></div>
   )
 }
 

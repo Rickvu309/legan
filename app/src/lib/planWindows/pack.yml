@@ -2,4 +2,4 @@ metadata:
   purpose: What a computer reported about the limits of a person's plan, as the lines every page shows.
 layer: platform
 public: [planWindows.ts]
-max_public_names: 1
+max_public_names: 2

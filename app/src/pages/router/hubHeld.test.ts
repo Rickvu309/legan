@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test, { beforeEach } from 'node:test'
 import type { AiKind, HeldAccount, MachineRepository, SourceRoutes } from '../../../../shared/index.ts'
 import { WORK_ROWS } from '../../lib/defaultAgent/workRows.ts'
-import { buildsNote, choiceOf, elsewhereText, isSet, kindsToAsk, linesOf, markOf, mayAsk, onAnswer, questionOf, noteAnswer, signInsIn, titleOf, type SignIn } from './hubHeld.ts'
+import { buildsNote, choiceOf, elsewhereText, isSet, kindsHere, kindsToAsk, linesOf, markOf, mayAsk, onAnswer, questionOf, noteAnswer, signInsIn, titleOf, type SignIn } from './hubHeld.ts'
 
 const NOW = new Date(2026, 11, 24, 13, 20)
 const SOURCE = 'claude/mark/one'
@@ -127,6 +127,13 @@ test('choosing work again starts from what goes to this hub today, also after a 
   assert.deepEqual(ticked(account(), {}), [])
   assert.deepEqual(ticked(ON_TWO, MIXED), ['document'])
   assert.deepEqual(ticked(account(), { message: CLAUDE }), ['message'])
+})
+
+test('an account names only the work that goes to it on this hub', () => {
+  assert.equal(kindsHere('desktop', ON_TWO, MIXED), 'Documents and decks')
+  assert.equal(kindsHere('laptop', ON_TWO, MIXED), 'Issues, chats and tools')
+  assert.equal(kindsHere('desktop', account(), { message: CLAUDE }), 'Mail and Telegram')
+  assert.equal(kindsHere('desktop', account({ source: null }), { chat: { ...CLAUDE, source: null } }), '')
 })
 
 test('work that names another computer stays its own while that computer is off', () => {

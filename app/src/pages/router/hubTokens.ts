@@ -5,7 +5,7 @@ type Numbers = Pick<HubTotal, 'fresh' | 'cached' | 'written' | 'output'>
 
 type Count = Numbers & { model: string | null; notCounted: number; requests?: number }
 
-type Names = { id: string; name: string | null; former?: true }[]
+type Names = { id: string; machine?: string | null; name: string | null; former?: true }[]
 
 export type Week = { from: string; first: string | null; since?: string | null; callers?: Names; accounts?: Names; hubs?: Names; rows: (Count & { day: string; caller?: string; account?: string; hub?: string; kind: string | null; work?: string })[] }
 
