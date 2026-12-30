@@ -129,7 +129,7 @@ export const BlueprintEdited: Story = {
     await seen(() => canvas.getByText('Work orders keep using revision 2 until you approve again.'))
     await expect(await primary(canvasElement, 'Approve revision 3')).toBeEnabled()
     await userEvent.click(canvas.getByRole('button', { name: 'See changes' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of BP-1' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for BP-1' }))
     await seen(() => dialog.getByText('What changed since revision 2, the approved one.'))
     await seen(() => dialog.getByText('five'))
   },
@@ -144,7 +144,7 @@ export const BlueprintRequirementChanged: Story = {
     const canvas = within(canvasElement)
     await seen(() => canvas.getByText(/^REQ-2 changed since you approved this/))
     await userEvent.click(canvas.getByRole('button', { name: 'See changes' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of REQ-2' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-2' }))
     await seen(() => dialog.getByText('A client with no late payment is not on the list.'))
     await userEvent.keyboard('{Escape}')
     await userEvent.click(await primary(canvasElement, 'Approve revision 2'))
@@ -160,7 +160,7 @@ export const BlueprintLinksChanged: Story = {
     const canvas = within(canvasElement)
     await seen(() => canvas.getByText('Added since revision 2'))
     await userEvent.click(canvas.getByRole('button', { name: 'See changes' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of BP-1' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for BP-1' }))
     await seen(() => dialog.getByText('REQ-2 Show which clients pay late, not approved yet'))
   },
 }

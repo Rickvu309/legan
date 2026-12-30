@@ -34,7 +34,7 @@ export function useSpecVersions(record: Spec, initial?: number) {
       const signal = controller.signal
       let page = await api.versions(id, { before: ask.before, signal })
       const versions = [...page.versions]
-      while (initial !== undefined && ask.before === undefined && page.before !== null && !signal.aborted && !versions.some(v => v.n === initial)) {
+      while (initial !== undefined && ask.before === undefined && page.before !== null && !signal.aborted && (versions.at(-1)?.n ?? Infinity) > initial) {
         page = await api.versions(id, { before: page.before, signal })
         versions.push(...page.versions)
       }
@@ -42,10 +42,15 @@ export function useSpecVersions(record: Spec, initial?: number) {
     }
     read().then(
       ({ versions, before }) => {
-        if (!controller.signal.aborted) setListing(old => ({
-          pages: ask.before === undefined ? versions : [...old.pages, ...versions],
-          before, busy: false, failed: false,
-        }))
+        if (!controller.signal.aborted) setListing(old => {
+          const earliest = versions.at(-1)?.n
+          const older = before !== null && earliest !== undefined ? old.pages.filter(v => v.n < earliest) : []
+          const earlier = ask.before === undefined ? [] : old.pages.filter(v => v.n >= ask.before!)
+          return {
+            pages: [...earlier, ...versions, ...older],
+            before: older.length ? old.before : before, busy: false, failed: false,
+          }
+        })
       },
       () => {
         if (!controller.signal.aborted) setListing(old => ({ ...old, busy: false, failed: true }))
@@ -60,6 +65,7 @@ export function useSpecVersions(record: Spec, initial?: number) {
     more: listing.before !== null,
     next: () => { if (listing.before !== null) setAsk({ key, before: listing.before }) },
     retry: () => setAsk({ ...ask }),
+    refresh: () => setAsk({ key }),
   }
 }
 
@@ -78,6 +84,9 @@ const versionNames = {
   before: 'Earlier text',
 } satisfies Record<SpecVersion['reason'], string>
 
+export const newestFirst = (a: { at: string; n: number; kind: string }, b: { at: string; n: number; kind: string }) =>
+  b.at.localeCompare(a.at) || a.kind.localeCompare(b.kind) || b.n - a.n
+
 type RevisionTime = { n: number; at: string }
 
 export function versionRows(versions: readonly SpecVersion[], revisions: readonly RevisionTime[], person: (id: string) => string | undefined, time: (text: string) => string) {
@@ -88,7 +97,7 @@ export function versionRows(versions: readonly SpecVersion[], revisions: readonl
 
 function versionNote(version: SpecVersion, versions: ReadonlyMap<number, SpecVersion>, revisions: readonly RevisionTime[], person: (id: string) => string | undefined, time: (at: string) => string): string {
   const at = time(version.at)
-  if (version.reason === 'before') return `Kept before the change at ${at.split(', ').at(-1)}`
+  if (version.reason === 'before') return `Kept before the change, ${at}`
   const by = person(version.by)
   if (version.reason === 'suggestion') return by && version.by !== 'legan' ? `Accepted by ${by}, ${at}` : `Accepted, ${at}`
   if (version.reason === 'restore') {

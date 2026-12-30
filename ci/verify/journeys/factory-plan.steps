@@ -128,9 +128,9 @@ see Ready
 note 1.4: from the work order to the blueprint and the requirement it was built from, and back
 click button ~BP-1, revision 1
 url /blueprint/BP-1
-find dialog Revisions of BP-1
+find dialog History for BP-1
 press Escape
-find-no dialog Revisions of BP-1
+find-no dialog History for BP-1
 click link ~Add the low stock list
 url /work-order/WO-1
 go /requirement/REQ-1
@@ -170,9 +170,9 @@ drawn
 click button History
 find button ~Legan’s suggestion
 click button ~Autosaved
-find dialog Revisions of REQ-1
-in dialog Revisions of REQ-1: click button ~Restore version, Autosaved
-find-no dialog Revisions of REQ-1
+find dialog History for REQ-1
+in dialog History for REQ-1: click button ~Restore version, Autosaved
+find-no dialog History for REQ-1
 see Version restored
 server requirements has no before 8:00
 server requirements has Items below their threshold

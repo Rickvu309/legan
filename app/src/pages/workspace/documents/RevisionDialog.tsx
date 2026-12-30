@@ -12,12 +12,14 @@ type SavedPick = `v${number}`
 type Pick = RevisionPick | SavedPick
 type StoredPick = Exclude<Pick, 'now'>
 
-type SavedRow = { n: number; at: string; reason: string; kept: false; name: string; note: string }
+type SavedRow = { n: number; at: string; reason: string; kept: false; mark: string; name: string; note: string }
 
 type FactoryHistory = {
   versions: readonly SavedRow[]
   current: RevisionContent
-  load: (n: number, signal: AbortSignal) => Promise<RevisionContent>
+  load: (n: number, signal: AbortSignal) => Promise<RevisionContent & { mark: string }>
+  refresh: () => void
+  order: (a: { at: string; n: number; kind: string }, b: { at: string; n: number; kind: string }) => number
   forNow: (n: number, content: RevisionContent) => RevisionContent
   status: ReactNode
   more: ReactNode
@@ -40,12 +42,12 @@ function effects(name: string, comparison: RevisionComparison): string {
 
 type Restore = {
   busy: boolean
-  blocked: boolean
+  blocked: (pick: StoredPick, mark: string | undefined) => boolean
   problem: string
   note: (pick: StoredPick) => string
   same: (pick: StoredPick, content: RevisionContent) => boolean
-  retrying: (pick: StoredPick) => boolean
-  run: (pick: StoredPick, content: RevisionContent) => void
+  retrying: (pick: StoredPick, mark: string | undefined) => boolean
+  run: (pick: StoredPick, content: RevisionContent, mark: string | undefined) => void
 }
 
 const savedPick = (n: number): SavedPick => `v${n}`
@@ -65,20 +67,20 @@ type RevisionDialogProps = {
   onClose: () => void
 }
 
-function useRevisions(load: Load, loadVersion: FactoryHistory['load'] | undefined, first: StoredPick | null, second: number | null) {
-  const cache = useRef(new Map<StoredPick, RevisionContent | 'failed'>())
-  const [loaded, setLoaded] = useState<ReadonlyMap<StoredPick, RevisionContent | 'failed'>>(cache.current)
+function useRevisions(load: Load, loadVersion: FactoryHistory['load'] | undefined, first: string | number | null, second: number | null) {
+  const cache = useRef(new Map<string | number, (RevisionContent & { mark?: string }) | 'failed'>())
+  const [loaded, setLoaded] = useState<ReadonlyMap<string | number, (RevisionContent & { mark?: string }) | 'failed'>>(cache.current)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     for (const n of new Set([first, second])) {
       if (n === null || cache.current.has(n)) continue
-      const settle = (result: RevisionContent | 'failed') => {
+      const settle = (result: (RevisionContent & { mark?: string }) | 'failed') => {
         if (controller.signal.aborted) return
         cache.current = new Map(cache.current).set(n, result)
         setLoaded(cache.current)
       }
-      const promise = typeof n === 'number' ? load(n, controller.signal) : loadVersion!(Number(n.slice(1)), controller.signal)
+      const promise = typeof n === 'number' ? load(n, controller.signal) : loadVersion!(Number(n.slice(1).split(':')[0]), controller.signal)
       promise.then(settle, () => settle('failed'))
     }
     return () => controller.abort()
@@ -112,19 +114,19 @@ function RevisionText({ comparison: { body, criteria, title }, highlight, at, un
 
 type RailRow = { pick: Pick; note: string; autosave?: boolean; held?: number }
 
-function historyRows(revisions: RevisionEntry[], versions: FactoryHistory['versions'], opened: readonly number[], requested: Pick | undefined): RailRow[] {
+function historyRows(revisions: RevisionEntry[], versions: FactoryHistory['versions'], opened: readonly number[], requested: Pick | undefined, order: FactoryHistory['order']): RailRow[] {
   const autosaves = versions.filter(isAutosave)
   const requestedAutosave = typeof requested === 'string' && requested !== 'now' ? Number(requested.slice(1)) : null
   const folded = foldAutosaves(autosaves, opened)
   const hidden = requestedAutosave !== null && autosaves.some(v => v.n === requestedAutosave) && !folded.some(v => v.n === requestedAutosave)
   const saved = hidden ? foldAutosaves(autosaves, [...opened, requestedAutosave]) : folded
   return [
-    ...revisions.map(r => ({ at: r.at, pick: r.n, note: `${r.note}, ${dayText(Date.parse(r.at) || 0)}` })),
+    ...revisions.map(r => ({ at: r.at, n: r.n, kind: 'revision', pick: r.n, note: `${r.note}, ${dayText(Date.parse(r.at) || 0)}` })),
     ...[...saved, ...versions.filter(v => !isAutosave(v))].map(v => ({
-      at: v.at, pick: savedPick(v.n), note: 'held' in v && v.held ? `${v.note}, Show all ${v.held}` : v.note,
+      at: v.at, n: v.n, kind: 'version', pick: savedPick(v.n), note: 'held' in v && v.held ? `${v.note}, Show all ${v.held}` : v.note,
       autosave: isAutosave(v), ...('held' in v && typeof v.held === 'number' && { held: v.held }),
     })),
-  ].toSorted((a, b) => b.at.localeCompare(a.at) || (typeof a.pick === 'number' && typeof b.pick === 'number' ? b.pick - a.pick : 0))
+  ].toSorted(order)
 
 }
 
@@ -136,18 +138,28 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   const pane = useRef<HTMLDivElement>(null)
   const chosen = useRef<HTMLButtonElement>(null)
   const saysId = useId()
+  const problem = restore?.problem
+  const alert = useRef<HTMLParagraphElement>(null)
+  useEffect(() => {
+    if (problem) alert.current?.focus({ preventScroll: true })
+  }, [problem])
   const nameOf = (one: Pick) => one === 'now' ? nowName?.name ?? 'Now' : typeof one === 'number' ? `Revision ${one}`
     : history?.versions.find(v => savedPick(v.n) === one)?.name ?? 'Saved version'
   const rows: RailRow[] = [
     ...(now ? [{ pick: 'now' as const, note: nowName?.note ?? (approved === null && revisions[0] ? `Edited since revision ${revisions[0].n}` : 'Not approved yet') }] : []),
-    ...(history ? historyRows(revisions, history.versions, opened, picked) : revisions.map(r => ({ pick: r.n, note: `${r.note}, ${dayText(Date.parse(r.at) || 0)}` }))),
+    ...(history ? historyRows(revisions, history.versions, opened, picked, history.order) : revisions.map(r => ({ pick: r.n, note: `${r.note}, ${dayText(Date.parse(r.at) || 0)}` }))),
   ]
+  const requested = typeof picked === 'string' && picked !== 'now' ? picked : undefined
+  if (requested && !rows.some(row => row.pick === requested)) rows.push({ pick: requested, note: '' })
   const pick = rows.find(row => row.pick === picked)?.pick ?? rows[0]?.pick
   const shown = history ? rows.slice(0, Math.max(limit, rows.findIndex(row => row.pick === pick) + 1)) : rows
   const past = pick !== undefined && pick !== 'now' ? pick : null
   const base = pick === undefined || (history && past !== null) || typeof pick === 'string' && pick !== 'now' ? null : comparedWith(pick, revisions, approved)
-  const { loaded, retry } = useRevisions(load, history?.load, past, highlight ? base : null)
-  const content = pick === 'now' ? now : past === null ? null : loaded.get(past)
+  const version = typeof past === 'string' ? history?.versions.find(v => savedPick(v.n) === past) : undefined
+  const key = typeof past === 'string' ? `${past}:${version?.mark ?? ''}` : past
+  const { loaded, retry } = useRevisions(load, history?.load, key, highlight ? base : null)
+  const content = pick === 'now' ? now : key === null ? null : loaded.get(key)
+  const mismatch = !!(version && content && content !== 'failed' && content.mark !== version.mark)
   const earlier = highlight && base !== null ? loaded.get(base) : null
   const forNow = history?.forNow
   const beforeNow = useMemo(() => forNow && base !== null && earlier && earlier !== 'failed'
@@ -174,7 +186,8 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   }
   const failure = content === 'failed' ? (typeof past === 'number' ? 'This revision didn’t load.' : 'This version didn’t load.')
     : content && before === 'failed' ? `Revision ${base} didn’t load, so changes aren’t highlighted.` : null
-  const target = past !== null && content && content !== 'failed' ? { past, content } : null
+  const target = past !== null && content && content !== 'failed' && !mismatch && (typeof past === 'number' || version)
+    ? { past, content, mark: version?.mark } : null
   const name = nameOf(pick)
   const shortName = name[0]!.toLowerCase() + name.slice(1)
   const same = target && restore?.same(target.past, target.content)
@@ -182,7 +195,7 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
     ? !restore ? 'Compared with the current text.' : same ? 'This version has the same text as now.' : effects(shortName, comparison)
     : comparison && (pick === 'now' || typeof pick === 'number') ? comparisonSentence({ pick, base, approved, highlight: compared, total, moved: comparison.moved }) : ''
   const press = restore && target && <><i /><Button kind="primary" size="sm" aria-label={`Restore version, ${name}${typeof pick === 'string' && pick !== 'now' ? `, ${history?.versions.find(v => savedPick(v.n) === pick)?.note ?? ''}` : ''}`} aria-describedby={saysId}
-    loading={restore.busy} disabled={restore.blocked || !!same && !restore.retrying(target.past)} onClick={() => restore.run(target.past, target.content)}>Restore version</Button></>
+    loading={restore.busy} disabled={restore.blocked(target.past, target.mark) || !!same && !restore.retrying(target.past, target.mark)} onClick={() => restore.run(target.past, target.content, target.mark)}>Restore version</Button></>
   const move = (step: number) => {
     const next = shown[shown.findIndex(row => row.pick === pick) + step]
     if (next) setPicked(next.pick)
@@ -209,13 +222,14 @@ export function RevisionDialog({ title, revisions, approved, now, nowName, load,
   )
 
   return (
-    <HistoryDialog className={history ? 'ws-vr ws-vr-spec' : 'ws-vr'} label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={chosen}>
+    <HistoryDialog className={history ? 'ws-vr ws-vr-spec' : 'ws-vr'} label={title} title={<b title={title}>{title}</b>} onClose={onClose} initialFocus={shown.length <= 5 ? chosen : pane}>
       <div className="ws-vh-body">
         <HistoryPane title={null} label={name} total={total} moved={compared && comparison ? movedAt([comparison.title, ...comparison.body, ...comparison.criteria]) : undefined} shown={`${pick} ${highlight} ${waiting}`} highlight={highlight} setHighlight={setHighlight} pane={pane}
           restore={press} head={<div className="ws-vh-top">{history
-            ? <div className="ws-vh-says" aria-live="polite"><p id={saysId}>{says}{restore && target && ` ${restore.note(target.past)}`}</p>{restore?.problem && <p>{restore.problem}</p>}</div>
+            ? <div className="ws-vh-says" aria-live="polite"><p id={saysId}>{says}{restore && target && ` ${restore.note(target.past)}`}</p>{problem && <p ref={alert} tabIndex={-1}>{problem}</p>}</div>
             : <p className="ws-vh-says" aria-live="polite">{says}</p>}</div>}>
           {at => <>
+            {mismatch && <Callout tone="warning" title="This version has changed."><Button kind="secondary" size="sm" onClick={history?.refresh}>Refresh history</Button></Callout>}
             {failure && <Callout tone="error" role="alert" title={failure}><Button kind="secondary" size="sm" onClick={tryAgain}>Try again</Button></Callout>}
             {waiting && <Spinner key={pick} size="sm" delayed label={`Loading ${name.toLowerCase()}`} />}
             {!waiting && comparison && <RevisionText comparison={compared || !history ? comparison : plain!} highlight={compared} at={at} untitled={!!history} />}

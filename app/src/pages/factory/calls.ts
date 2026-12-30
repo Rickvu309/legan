@@ -1,5 +1,5 @@
 import type {
-  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecTextPlace, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
+  Blueprint, CheckTry, Criterion, CriterionVerdict, DecideAsk, DecideResult, Feedback, FeedbackTheme, GuidanceNote, Requirement, SourceAnswer, SourcePick, SpecProposal, SpecRevisionContent, SpecRestored, SpecVersionContent, SpecVersionPage, TestCase, TestResult, TestRun, WorkAttempt, WorkAttemptContent, WorkDelivery, WorkOrder, WorkReview, WorkTargets,
 } from '../../../../shared/index.ts'
 import type { Choice } from './target/target.ts'
 import type { api } from '../../lib/remote/index.ts'
@@ -12,7 +12,11 @@ export type FeedbackWork = WithRequestId & { project: string; from: { kind: 'fee
 
 type ReadOptions = { signal?: AbortSignal | undefined }
 
-export type RestoreInput = { requestId: string; mark: string } & SpecTextPlace
+export type RestorePlace = { version: number; versionMark: string } | { revision: number }
+
+export type RestoreInput = { requestId: string; mark: string } & RestorePlace
+
+export const VERSION_CHANGED = 'This version changed since you opened it. Read it again, then restore.'
 
 export type ReviewRequest = WithRequestId & {
   after: string | null

@@ -1,10 +1,9 @@
-import { useRef, useState } from 'react'
-import type { SpecTextPlace } from '../../../../../shared/index.ts'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from '../../../design-system/index.ts'
 import { ApiError, newRequestId } from '../../../lib/remote/index.ts'
 import { getState, subscribe } from '../../../lib/store.ts'
 import { factoryApi } from '../api.ts'
-import type { RestoreInput } from '../calls.ts'
+import { VERSION_CHANGED, type RestoreInput, type RestorePlace } from '../calls.ts'
 import { NotSent } from '../kit/refusal.ts'
 import { markOf, type DocContent } from '../kit/spec.ts'
 import { currentRecord, recordSaved } from '../kit/useEdits.ts'
@@ -12,87 +11,100 @@ import { specCollection, specText, type Spec } from './specHistory.ts'
 
 const CHANGED = 'The text changed just now. Read it again, then restore.'
 const SAVING = 'Save your latest edits before restoring.'
-const WAITING = 'The restored text hasn’t arrived yet. Try again.'
 
-function untilText(read: () => Spec | undefined, mark: string): Promise<boolean> {
+function untilText(read: () => Spec | undefined, mark: string, signal: AbortSignal): Promise<void> {
   const arrived = () => {
     const record = read()
     return record && markOf(specText(record)) === mark
   }
-  if (arrived()) return Promise.resolve(true)
+  if (signal.aborted || arrived()) return Promise.resolve()
   return new Promise(resolve => {
-    const done = (ok: boolean) => {
+    const done = () => {
       clearTimeout(timer)
       off()
-      resolve(ok)
+      signal.removeEventListener('abort', done)
+      resolve()
     }
-    const off = subscribe(() => { if (arrived()) done(true) })
-    const timer = setTimeout(() => done(false), 4000)
+    const off = subscribe(() => { if (arrived()) done() })
+    const timer = setTimeout(done, 4000)
+    signal.addEventListener('abort', done, { once: true })
   })
 }
 
-export function useSpecRestore(record: Spec, close: () => void) {
+export function useSpecRestore(record: Spec, close: () => void, refresh: () => void) {
   const collection = specCollection(record)
   const { id } = record
   const working = useRef(false)
-  const pending = useRef<{ input: RestoreInput; expected: string } | null>(null)
+  const pending = useRef(new Map<string, RestoreInput>())
+  const life = useRef<AbortController | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    life.current = controller
+    return () => controller.abort()
+  }, [])
+  const dismiss = () => { life.current?.abort(); close() }
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [conflict, setConflict] = useState<string | null>(null)
+  const [stale, setStale] = useState<string | null>(null)
   const seen = markOf(record)
-  const matching = (place: SpecTextPlace) => {
-    const input = pending.current?.input
-    return !!input && ('version' in place ? 'version' in input && input.version === place.version : 'revision' in input && input.revision === place.revision)
-  }
+  const keyOf = (place: RestorePlace) => 'version' in place ? `v${place.version}:${place.versionMark}` : `r${place.revision}`
 
-  const run = async (place: SpecTextPlace, text: DocContent) => {
-    if (working.current || record.archivedAt || conflict === seen) return
+  const run = async (place: RestorePlace, text: DocContent) => {
+    const signal = life.current?.signal
+    const key = keyOf(place)
+    if (!signal || signal.aborted || working.current || record.archivedAt || conflict === seen || stale === key) return
     working.current = true
     setBusy(true)
     setProblem('')
     try {
       await recordSaved(collection, id)
+      if (signal.aborted) return
       const current = currentRecord(collection, id)
-      if (current && current.archivedAt) {
+      if (current?.archivedAt) {
         setProblem('Restore this record first.')
         return
       }
-      if (!matching(place)) {
+      let input = pending.current.get(key)
+      if (!input) {
         if (!current || markOf(current) !== seen) {
           setProblem(CHANGED)
           return
         }
-        pending.current = {
-          input: { ...place, requestId: newRequestId(), mark: seen },
-          expected: markOf({ ...text, title: text.title.trim() ? text.title : record.title }),
-        }
+        input = { ...place, requestId: newRequestId(), mark: seen }
+        pending.current.set(key, input)
       }
-      const { input, expected } = pending.current!
       const { status, version } = await factoryApi().restoreSpec(id, input)
-      if (status === 'restored' && !await untilText(() => getState()[collection]?.find(one => one.id === id), version?.mark ?? expected)) {
-        setProblem(WAITING)
-        return
+      if (signal.aborted) return
+      if (status === 'restored') {
+        const expected = markOf({ ...text, title: text.title.trim() ? text.title : record.title })
+        await untilText(() => getState()[collection]?.find(one => one.id === id), version?.mark ?? expected, signal)
       }
-      pending.current = null
-      close()
-      toast('Version restored')
+      if (signal.aborted) return
+      dismiss()
+      toast(status === 'unchanged' ? 'The text is already the same' : 'Version restored')
     } catch (error) {
+      if (signal.aborted) return
       if (error instanceof NotSent || error instanceof ApiError && error.code === 'not_saved') {
         setProblem(SAVING)
       } else if (error instanceof ApiError && error.status === 409) {
-        pending.current = null
-        if (error.code === 'spec_changed') {
+        pending.current.delete(key)
+        if (error.code === 'spec_changed' && error.message === VERSION_CHANGED) {
+          setStale(key)
+          setProblem(error.message)
+          refresh()
+        } else if (error.code === 'spec_changed') {
           setConflict(seen)
           setProblem(CHANGED)
         } else setProblem(error.message)
       } else if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408) {
-        pending.current = null
+        pending.current.delete(key)
         setProblem(error.message)
       } else setProblem('No answer from Legan. Try again.')
     } finally {
-      setBusy(false)
       working.current = false
+      if (!signal.aborted) setBusy(false)
     }
   }
-  return { busy, problem, blocked: conflict === seen, matching, run }
+  return { busy, problem, blocked: (place: RestorePlace) => conflict === seen || stale === keyOf(place), matching: (place: RestorePlace) => pending.current.has(keyOf(place)), run, dismiss }
 }

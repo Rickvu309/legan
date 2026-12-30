@@ -9,7 +9,7 @@ import { specState } from '../kit/spec.ts'
 import { useShortList } from '../kit/ShortList.tsx'
 import { useEvery } from '../kit/useEdits.ts'
 import { whatChanged } from './revisionWords.ts'
-import { useHistoryPeople, useSpecVersions, versionRows } from '../blueprints/specHistory.ts'
+import { newestFirst, useHistoryPeople, useSpecVersions, versionRows } from '../blueprints/specHistory.ts'
 import { whenText } from '../kit/clock.ts'
 
 const NONE: never[] = []
@@ -42,7 +42,7 @@ export function History({ record, events }: HistoryProps) {
   const entries = [
     ...revisionRows.map(row => ({ ...row, kind: 'revision' as const })),
     ...versions.filter(v => v.reason === 'saved' ? v === autosave : v.reason === 'before' ? v === earlier : true).map(row => ({ ...row, kind: 'version' as const })),
-  ].toSorted((a, b) => b.at.localeCompare(a.at) || b.n - a.n)
+  ].toSorted(newestFirst)
   const requirements = useEvery('requirements', record.project)
   const now = nowOf(record, requirements, revisions)
   const approved = 'approved' in record ? record.approved?.revision : null
@@ -61,7 +61,7 @@ export function History({ record, events }: HistoryProps) {
               leading={<SpecMark state={entry.n === approved ? 'approved' : 'frozen'} frozen={<Icon name="docRow" />} />} onOpen={() => openRevisions(record, { initial: entry.n })} />)}
         {listing.failed && <div className="doc-pane-more" role="status">Couldn’t load saved versions. <Button kind="secondary" size="sm" onClick={listing.retry}>Try again</Button></div>}
         {more && <div className="doc-pane-more">{more}</div>}
-        {listing.more && !listing.failed && <div className="doc-pane-more"><Button kind="ghost" size="sm" disabled={listing.busy} onClick={listing.next}>Show more</Button></div>}
+        {listing.more && !listing.failed && <div className="doc-pane-more"><Button kind="ghost" size="sm" onClick={() => openRevisions(record)}>See all versions</Button></div>}
       </PaneSection>
       <PaneSection label="Activity" count={events.length}>
         {activity.more && <div className="doc-pane-more">{activity.more}</div>}

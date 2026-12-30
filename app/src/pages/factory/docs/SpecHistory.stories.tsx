@@ -55,7 +55,7 @@ const pane = async (root: Pick<typeof screen, 'findByRole'> = screen) => {
 const read = async (root: Pick<typeof screen, 'findByRole'> = screen, label: RegExp = /^Earlier text/) => {
   const history = await pane(root)
   await userEvent.click(await history.findByRole('button', { name: label }))
-  return within(await root.findByRole('dialog', { name: /^(Revisions of|History for)/ }))
+  return within(await root.findByRole('dialog', { name: /^History for/ }))
 }
 
 export const EarlierText: Story = {
@@ -72,11 +72,11 @@ export const EarlierText: Story = {
     await recordSaved('requirements', id)
     const history = await pane()
     const earlier = await history.findByRole('button', { name: /^Earlier text/ })
-    await expect(earlier).toHaveTextContent(/Kept before the change at [0-9]/)
+    await expect(earlier).toHaveTextContent(/Kept before the change, /)
     await expect(history.getByRole('button', { name: /^Autosaved/ })).toBeVisible()
     await userEvent.click(earlier)
     const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-1' }))
-    await waitFor(() => expect(dialog.getByRole('option', { name: /Earlier text.*Kept before the change at/ })).toBeVisible())
+    await waitFor(() => expect(dialog.getByRole('option', { name: /Earlier text.*Kept before the change,/ })).toBeVisible())
     await waitFor(() => expect(dialog.getByRole('option', { name: /^Autosaved/ })).toBeVisible())
     await expect(await dialog.findByRole('heading', { name: /Send a reminder/ })).toBeVisible()
     await userEvent.click(await dialog.findByRole('button', { name: EARLIER }))
@@ -100,13 +100,13 @@ export const EarlierAfterApproval: Story = {
     editRecord('blueprints', id, { title: 'Blueprint ready for approval' })
     await recordSaved('blueprints', id)
     await expect(await history.findByRole('button', { name: /^Autosaved/ })).toBeVisible()
-    await expect(history.getByRole('button', { name: /^Earlier text/ })).toHaveTextContent(/Kept before the change at [0-9]/)
+    await expect(history.getByRole('button', { name: /^Earlier text/ })).toHaveTextContent(/Kept before the change, /)
     await userEvent.click(await screen.findByRole('button', { name: 'Approve revision 3' }))
     await waitFor(() => expect(existing().approved?.revision).toBe(3))
     await waitFor(() => expect(history.queryByRole('button', { name: /^Autosaved/ })).toBeNull())
     await userEvent.click(history.getByRole('button', { name: /^Earlier text/ }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of BP-1' }))
-    await waitFor(() => expect(dialog.getByRole('option', { name: /Earlier text.*Kept before the change at/ })).toBeVisible())
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for BP-1' }))
+    await waitFor(() => expect(dialog.getByRole('option', { name: /Earlier text.*Kept before the change,/ })).toBeVisible())
     await expect(await dialog.findByRole('button', { name: EARLIER })).toBeEnabled()
   },
 }
@@ -204,7 +204,7 @@ export const TextDidNotLoad: Story = {
     const revision = await history.findByRole('button', { name: /^Revision 1/ })
     standIn.reachable = false
     await userEvent.click(revision)
-    const dialog = within(await screen.findByRole('dialog', { name: 'Revisions of REQ-1' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for REQ-1' }))
     const error = within(await dialog.findByRole('alert'))
     await expect(error.getByText('This revision didn’t load.')).toBeVisible()
     standIn.reachable = true
@@ -268,7 +268,7 @@ export const LinksStay: Story = {
   } }),
   play: async () => {
     const dialog = await read(screen, /^Revision 1/)
-    await expect(await dialog.findByText(/Work orders keep revision 1 until you approve again. Linked requirements stay as they are./)).toBeVisible()
+    await expect(await dialog.findByText(/Work orders keep the revisions they use now. Linked requirements stay as they are./)).toBeVisible()
     await userEvent.click(dialog.getByRole('button', { name: 'Restore version, Revision 1' }))
     await screen.findByText('Version restored')
     await expect(existing().requirements).toEqual([])
@@ -291,7 +291,7 @@ export const ManyVersions: Story = {
     await expect(await history.findByRole('button', { name: /^Autosaved/ })).toHaveTextContent('Riley')
     await expect(history.getAllByRole('button', { name: /^Autosaved/ })).toHaveLength(1)
     await userEvent.click(history.getByRole('button', { name: /^Autosaved/ }))
-    const dialog = within(await screen.findByRole('dialog', { name: /^(Revisions of|History for)/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: /^History for/ }))
     const grouped = await dialog.findByRole('option', { name: /Autosaved.*Show all 2/ })
     await expect(dialog.getAllByRole('option')).toHaveLength(20)
     await userEvent.click(grouped)
@@ -329,7 +329,7 @@ const phone = (id: string): Story => ({
   ...inFrame(id, 320, 'History at 320 pixels'),
   play: async ({ canvasElement }) => {
     const { doc } = await frameReady(canvasElement, id, doc => doc.querySelector('[role=dialog]'))
-    const dialog = within(await within(doc.body).findByRole('dialog', { name: 'Revisions of REQ-1' }))
+    const dialog = within(await within(doc.body).findByRole('dialog', { name: 'History for REQ-1' }))
     const restore = await dialog.findByRole('button', { name: NAME })
     await expect(restore.getBoundingClientRect().right).toBeLessThanOrEqual(320)
     await expect(restore.getBoundingClientRect().left).toBeGreaterThanOrEqual(0)

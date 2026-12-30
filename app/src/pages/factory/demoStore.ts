@@ -2,6 +2,7 @@ import type { Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent
 import { ApiError } from '../../lib/remote/index.ts'
 import { getState, insert, patch } from '../../lib/store.ts'
 import { markOf } from './kit/spec.ts'
+import { VERSION_CHANGED, type RestorePlace } from './calls.ts'
 import { nowISO } from './kit/clock.ts'
 
 export const refusal = (status: number, code: string, message: string): ApiError => new ApiError({ status, code, message })
@@ -49,6 +50,13 @@ export function keepSpecChange(before: Spec, after: Spec, reason: Exclude<SpecVe
   const revision = getState().factoryRevisions?.filter(r => r.of === before.id).reduce<SpecRevision | undefined>((best, r) => !best || r.n > best.n ? r : best, undefined)
   const frozen = revision && 'body' in revision ? markOf({ title: revision.title, body: revision.body, criteria: revision.criteria }) : null
   const at = nowISO()
+  if (reason === 'saved' && recent?.reason === 'saved' && recent.mark === mark && recent.by === getState().session.me &&
+    recent.revision === after.revision && Date.parse(at) - Date.parse(recent.openedAt) < 600_000) {
+    const text = textOf(after)
+    const next = { ...recent, ...text, mark: markOf(text), at }
+    savedSpecs.set(after.id, [next, ...savedSpecs.get(after.id)!.slice(1)])
+    return next
+  }
   if (recent?.mark !== mark && frozen !== mark) keepSpec(before, 'before', { at })
   return keepSpec(after, reason, { at, restoredFrom, session })
 }
@@ -62,7 +70,7 @@ export function specVersions(id: string, before = Infinity): SpecVersionPage {
   return { versions, before: rows.length > 50 ? page[49]!.n : null }
 }
 
-export function restoreSpec(id: string, mark: string, place: SpecTextPlace): SpecRestored {
+export function restoreSpec(id: string, mark: string, place: RestorePlace): SpecRestored {
   const state = getState()
   const blueprint = state.blueprints?.find(one => one.id === id)
   const record = blueprint ?? state.requirements?.find(one => one.id === id)
@@ -72,10 +80,11 @@ export function restoreSpec(id: string, mark: string, place: SpecTextPlace): Spe
   const kept = 'version' in place ? savedSpecs.get(id)?.find(v => v.n === place.version)
     : state.factoryRevisions?.find(v => v.of === id && v.n === place.revision) as SpecRevisionContent | undefined
   if (!kept) throw missing()
+  if ('version' in place && kept.mark !== place.versionMark) throw refusal(409, 'spec_changed', VERSION_CHANGED)
   const text = { title: kept.title.trim() ? kept.title : record.title, body: kept.body ?? [], criteria: kept.criteria }
   if (markOf(text) === markOf(textOf(record))) return { status: 'unchanged', version: null }
   const after = { ...record, title: text.title, body: text.body, ...('criteria' in record && { criteria: text.criteria }) }
-  const keptVersion = keepSpecChange(record, after, 'restore', place)
+  const keptVersion = keepSpecChange(record, after, 'restore', 'version' in place ? { version: place.version } : place)
   patch(blueprint ? 'blueprints' : 'requirements', id, { ...after, updatedAt: nowISO() })
   if (!keptVersion) return { status: 'restored', version: null }
   const { body: _body, criteria: _criteria, ...version } = keptVersion

@@ -1,14 +1,15 @@
 import { useCallback } from 'react'
-import type { Block, Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, SpecTextPlace, WorkOrder } from '../../../../../shared/index.ts'
+import type { Block, Blueprint, Requirement, SpecPin, SpecRevision, SpecRevisionContent, WorkOrder } from '../../../../../shared/index.ts'
 import { Button, openDialog, Spinner } from '../../../design-system/index.ts'
 import { useTime } from '../../../lib/presentation.ts'
 import { useStore } from '../../../lib/store.ts'
 import { RevisionDialog } from '../../workspace/documents/index.ts'
+import type { RestorePlace } from '../calls.ts'
 import { factoryApi } from '../api.ts'
 import { useEdits } from '../kit/useEdits.ts'
 import { markOf } from '../kit/spec.ts'
 import { blueprintState, type LinkedRequirement } from './state.ts'
-import { specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
+import { newestFirst, specCollection, specText, useHistoryPeople, useSpecVersions, versionRows, type Spec } from './specHistory.ts'
 import { useSpecRestore } from './useSpecRestore.ts'
 
 type Entry = { n: number; at: string; note: string }
@@ -48,7 +49,7 @@ const keptLines = (pins: readonly SpecPin[], revisions: readonly SpecRevision[])
 
 type Ask = { initial?: number | `v${number}` | undefined; against?: number }
 
-const placeOf = (pick: number | `v${number}`): SpecTextPlace => typeof pick === 'number' ? { revision: pick } : { version: Number(pick.slice(1)) }
+const placeOf = (pick: number | `v${number}`, versionMark: string | undefined): RestorePlace => typeof pick === 'number' ? { revision: pick } : { version: Number(pick.slice(1)), versionMark: versionMark! }
 
 const NONE: never[] = []
 
@@ -72,7 +73,7 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
   const current = specText(record)
   const now = changed || !kept.length ? { ...current, title: shortTitle(current.title), body: covering(state ? nowLines(state.linked) : [], current.body) } : null
   const listing = useSpecVersions(saved, typeof initial === 'string' ? Number(initial.slice(1)) : undefined)
-  const restore = useSpecRestore(record, close)
+  const restore = useSpecRestore(record, close, listing.refresh)
   const { id } = record
   const load = useCallback(async (n: number, signal: AbortSignal) => {
     const { title, body, criteria }: SpecRevisionContent = await factoryApi().revision(id, n, { signal })
@@ -85,18 +86,19 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
   const note = (pick: number | `v${number}`) => {
     const before = revisions.find(one => one.of === id && one.n === pick)
     const links = blueprint && (!before || JSON.stringify(blueprint.requirements.toSorted()) !== JSON.stringify(before.requirements.map(pin => pin.id).toSorted()))
-    const approved = blueprint ? blueprint.approved?.revision : record.revision
     return [
-      approved && `Work orders keep revision ${approved} until you approve again.`,
+      'Work orders keep the revisions they use now.',
       links && 'Linked requirements stay as they are.',
     ].filter(Boolean).join(' ')
   }
-  const heading = kept.length ? `Revisions of ${record.key}` : `History for ${record.key}`
-  return <RevisionDialog title={heading} revisions={kept} approved={base} now={now} {...(initial !== undefined && { initial })} load={load} onClose={close}
+  const heading = `History for ${record.key}`
+  return <RevisionDialog title={heading} revisions={kept} approved={base} now={now} {...(initial !== undefined && { initial })} load={load} onClose={restore.dismiss}
     history={{
       current,
       versions: versionRows(listing.versions, kept, person, time).map(version => ({ ...version, kept: false })),
       load: loadVersion,
+      order: newestFirst,
+      refresh: listing.refresh,
       forNow,
       status: listing.failed ? <div className="ws-vr-load" role="status">Couldn’t load saved versions. <Button kind="secondary" size="sm" onClick={listing.retry}>Try again</Button></div>
         : listing.busy ? <Spinner delayed size="sm" label="Loading saved versions" /> : null,
@@ -106,8 +108,9 @@ function SpecHistoryDialog({ record: original, initial, against, close }: Ask & 
       ...restore,
       note,
       same: (_pick, content) => markOf({ ...content, title: content.title.trim() ? content.title : current.title }) === markOf(current),
-      retrying: pick => restore.matching(placeOf(pick)),
-      run: (pick, content) => void restore.run(placeOf(pick), content),
+      blocked: (pick, mark) => restore.blocked(placeOf(pick, mark)),
+      retrying: (pick, mark) => restore.matching(placeOf(pick, mark)),
+      run: (pick, content, mark) => void restore.run(placeOf(pick, mark), content),
     } })}
   />
 }

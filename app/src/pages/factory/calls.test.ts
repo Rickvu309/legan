@@ -60,12 +60,12 @@ test('spec history reads a page and its text, and restores either place with the
   const input = { requestId: 'r1', mark: 'now' }
   assert.deepEqual(await calls.versions('b 1', { before: 4, signal }), answer)
   assert.equal(await calls.version('b 1', 3, { signal }), version)
-  assert.equal(await calls.restoreSpec('b 1', { ...input, version: 3 }), restored)
+  assert.equal(await calls.restoreSpec('b 1', { ...input, version: 3, versionMark: 'shown' }), restored)
   assert.equal(await calls.restoreSpec('b 1', { ...input, revision: 2 }), restored)
   assert.deepEqual(sent, [
     ['GET', '/factory/versions/b%201?before=4', { signal }],
     ['GET', '/factory/versions/b%201/3', { signal }],
-    ['POST', '/factory/specs/b%201/restore', { json: { ...input, version: 3 } }],
+    ['POST', '/factory/specs/b%201/restore', { json: { ...input, version: 3, versionMark: 'shown' } }],
     ['POST', '/factory/specs/b%201/restore', { json: { ...input, revision: 2 } }],
   ])
 })
