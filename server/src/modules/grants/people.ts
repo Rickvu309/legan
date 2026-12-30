@@ -60,7 +60,7 @@ async function lockOpen(tx: Tx, { workspace, person }: Reader): Promise<Grant['i
 
 export const endAtDeparture = ({ clock }: Pick<Platform, 'clock'>): Parameters<IdentityHandle['departures']>[0] => ({
   async beforeMembers(tx, workspace, person) {
-    await lockOpen(tx, { workspace, person })
+    for (const id of await lockOpen(tx, { workspace, person })) await endGrant(tx, id, clock.now())
   },
   async beforeLeaving(tx, workspace, person) {
     for (const id of await lockOpen(tx, { workspace, person })) await endGrant(tx, id, clock.now())
@@ -68,7 +68,6 @@ export const endAtDeparture = ({ clock }: Pick<Platform, 'clock'>): Parameters<I
 })
 
 export const eraseConnections = ({ db, clock }: Pick<Platform, 'db' | 'clock'>): NonNullable<ModuleHandle['erase']> => {
-  const ofGrant = { person: '(select person_id from grants_grants where id = grant_id)' }
   return {
     async close(accountId) {
       await db.query(
@@ -78,11 +77,11 @@ export const eraseConnections = ({ db, clock }: Pick<Platform, 'db' | 'clock'>):
       )
     },
     lockFirst: [`select 1 from grants_grants where account_id = ${ERASED} or person_id = ${ERASED} order by id for update`],
-    personal: {
-      grants_asks: { person: 'person_id' },
-      grants_codes: ofGrant,
-      grants_grants: { person: 'person_id' },
-      grants_tokens: ofGrant,
+    rows: {
+      grants_asks: `person_id = ${ERASED}`,
+      grants_codes: `grant_id in (select id from grants_grants where person_id = ${ERASED})`,
+      grants_grants: `person_id = ${ERASED}`,
+      grants_tokens: `grant_id in (select id from grants_grants where person_id = ${ERASED})`,
     },
     keeps: { grants_clients: 'the apps that registered themselves, which name no account' },
   }
