@@ -19,11 +19,11 @@ const earlierOf = (item: Data, before: readonly unknown[]): Data | null =>
   before.filter(isData).find(one => (item['id'] === undefined ? isDeepStrictEqual(one, item) : one['id'] === item['id'])) ?? null
 
 export function signed(next: Data, before: Data | null, text: string, agent?: Agent): Record<string, unknown> | null {
-  const { agent: sent, ...rest } = next
+  const { agent: sent, ...rest } = next as Data & { agent?: Agent }
   const kept = before?.['agent']
-  if (sent !== undefined && !isDeepStrictEqual(sent, kept)) return null
+  
   const isWritten = !!agent && (!before || !isDeepStrictEqual(next[text], before[text]))
-  const signature = isWritten ? signatureOf(agent) : kept
+  const signature = isWritten ? signatureOf(agent) : sent ?? kept
   const result: Record<string, unknown> = { ...rest, ...(signature !== undefined && { agent: signature }) }
   for (const list of LISTS) {
     if (!Array.isArray(next[list]) || isDeepStrictEqual(next[list], before?.[list])) continue

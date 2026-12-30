@@ -178,7 +178,7 @@ export const workspace: Module<WorkspaceHandle> = {
     const signedIn = use(identity)
     const rules = new Map<string, Policy>([
       [ISSUES_COLLECTION, { owner: 'workspace', reads: readsFor(ISSUES_COLLECTION), titleField: 'title', serverOwnedFields: ['web'], undeletedFields: ['web'], marks: { outside: isOutside }, words: ({ title, description }) => ({ title, description }) }],
-      [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), marks: { outside: isOutside }, words: wordsSaid, signs: 'text' }],
+      [ACTIVITY_COLLECTION, { owner: 'workspace', reads: readsFor(ACTIVITY_COLLECTION), serverOwnedFields: [], words: wordsSaid, signs: 'text' }],
       [INBOX_COLLECTION, { owner: 'workspace', reads: readsFor(INBOX_COLLECTION), signs: 'line' }],
       ['auditLog', { owner: 'workspace', reads: readsFor('auditLog'), signs: 'event' }],
       ['people', { owner: 'workspace', reads: readsFor('people') }],
