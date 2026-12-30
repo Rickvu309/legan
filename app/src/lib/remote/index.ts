@@ -484,7 +484,11 @@ export async function startRemote({
     if (checking || leaving || wiped || started.status === 'stopped') return
     checking = checkMembership().catch(() => {}).finally(() => { checking = null })
   }
-  const checkPage = () => { if (page.workspace && !globalThis.document?.hidden) page.recheck?.() }
+  const checkPage = (event: Event) => {
+    if (globalThis.document?.visibilityState === 'hidden') return
+    if (!page.workspace && event?.type === 'pageshow' && !('persisted' in event && event.persisted)) return
+    page.recheck?.()
+  }
   globalThis.addEventListener?.('pageshow', checkPage)
   globalThis.document?.addEventListener('visibilitychange', checkPage)
 

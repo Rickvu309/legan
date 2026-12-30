@@ -1629,7 +1629,7 @@ test('returning to a direct home page reloads its full address once when another
   const had = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener')
   Object.defineProperty(globalThis, 'addEventListener', { value: events.addEventListener.bind(events), configurable: true })
   t.after(() => { if (had) Object.defineProperty(globalThis, 'addEventListener', had); else Reflect.deleteProperty(globalThis, 'addEventListener') })
-  const show = () => events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  const show = (persisted = true) => events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted }))
   const path = '/linh-law/projects?tab=issues#/projects/launch'
   const server = backend()
   const left: string[] = []
@@ -1646,6 +1646,8 @@ test('returning to a direct home page reloads its full address once when another
   assert.equal(started.state, 'signed-in')
   const page = clientOf(started)
   try {
+    show(false)
+    assert.equal(lists, 0)
     show()
     await becomes(() => lists, 1, { within: 500 })
     assert.deepEqual(left, [])
