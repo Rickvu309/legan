@@ -2,9 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { AgentAccount, AiSource, Computer, Hub } from '../../../../shared/index.ts'
 import { accountsOf } from '../accounts/accounts.ts'
-import { api } from '../remote/index.ts'
-import { getState, startStore } from '../store.ts'
-import { defaultOf, forSubagents, readSubagents, withDefault, withUse } from './subagents.ts'
+import { defaultOf, forSubagents, withDefault, withUse } from './subagents.ts'
 
 const computer = { id: 'desk', name: 'Desk', os: 'Ubuntu 24.04', status: 'online', lastSeenAt: null, detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '1.0.0', updateAvailable: false, repos: [], agents: [{ id: 'claude', name: 'Claude Code', version: '9.0.0', model: null }, { id: 'codex', name: 'Codex', version: '9.0.0', model: null }] } as unknown as Computer
 const signIn = (agent: string, method: string, more: Partial<AgentAccount> = {}) => ({ id: `${agent}-${method}`, machine: 'desk', agent, method, plan: null, label: `${agent}•••`, person: 'p', source: `${agent}/mark/${method}`, state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null, ...more }) as unknown as AgentAccount
@@ -33,17 +31,4 @@ test('an account chosen as the default is on again, and going back keeps the acc
   assert.deepEqual(chosen, { on: true, not: ['claude/mark/one'], agent: 'codex', source: 'codex/mark/one' })
   assert.deepEqual(withDefault(chosen, null), { on: true, not: ['claude/mark/one'] })
   assert.deepEqual([defaultOf({ subagents: chosen })?.source, defaultOf({ subagents: { on: true } }), defaultOf({})], ['codex/mark/one', null, null])
-})
-
-test('a server that does not know sub-agents leaves the answer unknown, and only a clear yes shows them', async t => {
-  globalThis.location ??= { pathname: '/', search: '', hash: '' } as Location
-  startStore([])
-  const answers: (() => unknown)[] = [() => { throw new TypeError('offline') }, () => ({}), () => ({ on: true })]
-  t.mock.method(api(), 'request', async () => answers.shift()?.())
-  const seen: (boolean | undefined)[] = []
-  for (let i = 0; i < 3; i++) {
-    await readSubagents()
-    seen.push(getState().subagentsHere)
-  }
-  assert.deepEqual(seen, [undefined, false, true])
 })

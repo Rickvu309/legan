@@ -255,8 +255,6 @@ export type LocalAgentCheck = {
 
 export type SubagentSettings = { on: boolean; agent?: AgentId; source?: string; model?: string; not?: string[] }
 
-export type SubagentsState = { on: boolean }
-
 export type ThisComputer = {
   status: 'online' | 'not_connected'
   name: string | null

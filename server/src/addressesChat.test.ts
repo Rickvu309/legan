@@ -145,7 +145,6 @@ const DAY = platform.clock.now().toISOString().slice(0, 10)
 const writes = (more: object) => ({ path: '/channels/app/messages', body: { id: `message-${fresh()}`, text: 'Hello', ...more } })
 
 const WAYS = [
-  way('GET /api/subagents', () => ({ path: '/subagents' })),
   way('GET /api/bot/state', () => ({ path: '/bot/state' })),
   way('GET /api/bot/history', () => ({ path: '/bot/history' })),
   way('GET /api/bot/history', at => ({ path: `/bot/history?around=${at('message')}` })),

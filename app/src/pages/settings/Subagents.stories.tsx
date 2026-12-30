@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, screen, userEvent, within } from 'storybook/test'
+import { expect, screen, userEvent, waitFor, within } from 'storybook/test'
 import type { AgentAccount, AiSource, Computer, SubagentSettings } from '../../../../shared/index.ts'
 import { getState, update } from '../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../StoryPage.tsx'
@@ -11,7 +11,7 @@ export default meta
 type Story = StoryObj<typeof meta>
 
 const STUDIO: Computer = {
-  id: 'studio', name: 'Studio', os: 'macOS 16.2', status: 'online', lastSeenAt: new Date().toISOString(), detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false, repos: [],
+  id: 'studio', name: 'Studio', os: 'macOS 16.2', status: 'online', lastSeenAt: null, detailsOld: false, pausedAt: null, commands: true, proxy: null, runnerVersion: '0.3.0', updateAvailable: false, repos: [],
   agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: null }, { id: 'codex', name: 'Codex', version: '0.177.3', model: null }],
 }
 const signIn = (more: Partial<AgentAccount> = {}): AgentAccount => ({ id: 'a-claude', machine: 'studio', agent: 'claude', method: 'claude.ai', plan: 'max', label: 'l•••@t•••.com', person: 'p1', source: 'claude/mark/one', state: 'ready', connectedAt: null, checkedAt: null, expiresAt: null, ...more })
@@ -102,6 +102,50 @@ export const InRouter: Story = {
     await expect(now()?.source).toBe('claude/mark/key')
     await choose(canvasElement, 'Sub-agents', 'Let the agent choose')
     await expect(now()).toEqual({ on: true, not: ['claude/mark/one'] })
+  },
+}
+
+const GROK = signIn({ id: 'a-grok', agent: 'grok', method: 'grok.com', plan: null, label: 'grok.com account', source: 'grok/mark/one' })
+const withGrok = () => ({
+  setup: () => {
+    set(ON).setup()
+    update({ computers: [{ ...STUDIO, agents: [...STUDIO.agents, { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }] }], agentAccounts: [signIn(), CODEX, GROK] })
+  },
+})
+
+export const AsksBeforeGrok: Story = {
+  ...page('/router', withGrok()),
+  name: 'Router asks before Grok Build is the default for sub-agents, as in its other rows',
+  play: async ({ canvasElement }) => {
+    const question = async (control: string) => {
+      await choose(canvasElement, control, /^Grok Build/)
+      const dialog = await screen.findByRole('dialog', { name: 'Use Grok Build?' })
+      const text = dialog.textContent
+      await expect(text).toContain('sends xAI what you write')
+      return { text, press: (name: string) => userEvent.click(within(dialog).getByRole('button', { name })) }
+    }
+    const routed = await question('Issues, chats and tools')
+    await routed.press('Cancel')
+    const asked = await question('Sub-agents')
+    await expect(asked.text).toBe(routed.text)
+    await asked.press('Cancel')
+    await expect(now()).toEqual({ on: true })
+    await (await question('Sub-agents')).press('Use Grok Build')
+    await waitFor(() => expect(now()).toEqual({ on: true, agent: 'grok', source: 'grok/mark/one' }))
+  },
+}
+
+export const GrokNotChosenYet: Story = {
+  ...page(SETTINGS, withGrok()),
+  name: 'Grok Build in Settings, before the person chose it once',
+  play: async ({ canvasElement }) => {
+    const c = within(canvasElement)
+    await expect(await c.findByText('Sub-agents can use it after you choose it once yourself.')).toBeVisible()
+    const grok = c.getByRole('switch', { name: /^Grok Build.* for sub-agents$/ })
+    await userEvent.click(grok)
+    await userEvent.click(grok)
+    await expect(now()).toEqual({ on: true })
+    await expect(c.getByText('Sub-agents can use it after you choose it once yourself.')).toBeVisible()
   },
 }
 

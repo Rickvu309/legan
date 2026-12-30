@@ -1,22 +1,9 @@
-import { useEffect } from 'react'
-import type { SubagentSettings, SubagentsState, ThisComputer } from '../../../../shared/index.ts'
+import type { SubagentSettings, ThisComputer } from '../../../../shared/index.ts'
 import { choicesFor, type Account } from '../accounts/accounts.ts'
 import { setComputer } from '../agent/computer.ts'
-import { available } from '../available.ts'
-import { api } from '../remote/index.ts'
-import { getState, update, useStore } from '../store.ts'
+import { getState, useStore } from '../store.ts'
 
-let reading: Promise<void> | null = null
-
-export function readSubagents(): Promise<void> {
-  reading ??= api().request<SubagentsState>('GET', '/subagents').then(({ on }) => update({ subagentsHere: on === true }), () => undefined).finally(() => { reading = null })
-  return reading
-}
-
-export function useSubagentsHere(): boolean {
-  useEffect(() => { if (available('subagents') && getState().subagentsHere === undefined) void readSubagents() }, [])
-  return useStore(s => s.subagentsHere) === true
-}
+export const useSubagentsHere = (): boolean => useStore(s => s.subagentsHere) === true
 
 type Default = Pick<SubagentSettings, 'agent' | 'source' | 'model'>
 

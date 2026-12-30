@@ -254,12 +254,3 @@ test('a request of another chat, and a message that the person did not write, na
   const written = await s.main({ message: 'Use Codex', writtenBy: { by: 'legan' } })
   assert.equal((await s.run((await s.started(written.id, { pick })).run)).agent, 'claude')
 })
-
-test('the page learns whether its workspace has sub-agents, and only after a sign-in', async () => {
-  const s = await bench()
-  const state = async () => (await s.app.request('/api/subagents', { headers: s.person.headers })).json()
-  assert.deepEqual(await state(), { on: true })
-  turn(s.platform, 'off')
-  assert.deepEqual(await state(), { on: false })
-  assert.equal((await s.app.request('/api/subagents')).status, 401)
-})
