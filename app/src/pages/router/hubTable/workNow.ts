@@ -96,7 +96,7 @@ export function withWork(table: HubTable, work: HubWork, off: string | null): Hu
 export const isUsed = (hub: Hub, work: HubWork): boolean => work.now.length + work.waiting.length > 0 || work.last !== null || hub.callers.some(({ lastUsedAt }) => lastUsedAt !== null)
 
 export const isSettingUp = ({ computers, accounts }: HubTable, used: boolean): boolean =>
-  !accounts.length || (!used && (!accounts.some(({ usable, unsure }) => usable || unsure) || (!computers.some(({ state }) => state === 'joined' || state === 'cut') && computers.some(({ state }) => state !== 'unable'))))
+  !accounts.length || (!used && (!accounts.some(({ usable, unsure }) => usable || unsure) || (!computers.some(({ state }) => state === 'joined' || state === 'cut') && computers.some(({ state }) => state !== 'unable' && state !== 'offers'))))
 
 export function setupNow(table: HubTable, used: boolean, { known, failed }: { known: boolean; failed: string | null }): boolean | null {
   if (!table.accounts.length && !known) return failed ? false : null

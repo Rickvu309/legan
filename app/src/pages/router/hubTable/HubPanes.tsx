@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import type { HeldAccount, Hub, HubAccount } from '../../../../../shared/index.ts'
+import type { HeldAccount, Hub, HubAccount, HubPlan } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, ModelLogo, SettingsSection, SidePane } from '../../../design-system/index.ts'
 import { AGENTS, anyAgent } from '../../../lib/agent/computer.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
@@ -30,6 +30,8 @@ import type { TableDoes } from './HubTable.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
 import type { TailscaleBook } from '../tailscaleBook.ts'
 import type { Look } from './looks.ts'
+import { leaveOut } from './planAsking.ts'
+import { canLeave } from './planFacts.ts'
 import { approvedOn, usedIn, type Pane } from './panes.ts'
 import type { Standing } from './stays.ts'
 import type { AccountTile, Failed, HubTable, Says } from './tableFacts.ts'
@@ -51,6 +53,7 @@ export type HubNow = {
   own: OnTailscale
   look: Look
   book: TailscaleBook
+  plan: HubPlan | undefined
   part: string | undefined
   allCounts: () => void
   invite: () => void
@@ -213,20 +216,26 @@ function CallerActs({ id, name, at, act, blocked = false, children }: { id: stri
   const row = callerRows(hub, hubs, computers, at.now).find(({ machine }) => machine === id)
   const state = table.computers.find(one => one.id === id)?.state
   const going = at.going.has(id) || state === 'joining' || state === 'waits'
-  const cancels = going || row?.actions.includes('cancel')
-  const stops = !going && row?.actions.includes('stop')
-  const uses = !going && !blocked && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? 'Try again' : null
+  const leaves = !at.going.has(id) && canLeave(at.plan, id)
+  const cancels = !leaves && (going || row?.actions.includes('cancel'))
+  const stops = !going && !leaves && row?.actions.includes('stop')
+  const uses = !going && !blocked && row?.actions.some(action => action === 'use' || action === 'again') ? act ?? (at.plan ? null : 'Try again') : null
   const cancel = async () => {
     setFailed(null)
     setFailed(await cancelJoin(id))
+  }
+  const leave = async () => {
+    setFailed(null)
+    setFailed(await leaveOut(at.plan!, id))
   }
   return (
     <div className="hubt-pane-way" role="group" aria-label={name} {...keeps}>
       {children}
       {failed && <p role="alert" className="pc-problem">{failed}</p>}
-      {(uses || cancels || stops) && <div className="hubt-pane-acts">
+      {(uses || cancels || leaves || stops) && <div className="hubt-pane-acts">
         {uses && <Button size="sm" kind="primary" disabledReason={does.blocked} aria-label={`${uses}: ${name}`} onClick={() => does.act({ id })}>{uses}</Button>}
         {cancels && <Button size="sm" disabledReason={row?.actions.includes('cancel') ? undefined : 'Joining…'} aria-label={`Cancel: ${name}`} onClick={cancel}>Cancel</Button>}
+        {leaves && <Button size="sm" aria-label={`Leave out: ${name}`} onClick={leave}>Leave out</Button>}
         {stops && <Button size="sm" aria-label={`Stop using the hub: ${name}`} onClick={() => stopUsing(at.hub, at.view, id, name)}>Stop using the hub</Button>}
       </div>}
     </div>

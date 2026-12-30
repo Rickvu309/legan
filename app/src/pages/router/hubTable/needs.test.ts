@@ -48,6 +48,7 @@ test('the top is quiet while the hub works, turns on or is away', () => {
   assert.deepEqual(top(found('running'), null), { text: 'The hub is off.', alert: false, does: 'turn_on' })
   assert.deepEqual(topOf({ state: 'off', turning: 'hub_on', need: ended, problem: 'Old.', failed: 'hub_on', text: 'The hub is off.' }), { text: 'The hub is off.', alert: false, does: 'turn_on' })
   assert.deepEqual(topOf({ state: 'offline', turning: null, need: ended, problem: 'Old.', failed: 'hub_on', text: 'Desktop is offline.' }), { text: 'Desktop is offline.', alert: false, does: null })
+  assert.deepEqual(topOf({ state: 'off', turning: null, need: null, problem: 'Legan is paused on Desktop.', failed: null, text: null, goesOn: true }), { text: 'Legan is paused on Desktop.', alert: true, does: null })
 })
 
 test('only the first sign-in is said to make the private network', () => {

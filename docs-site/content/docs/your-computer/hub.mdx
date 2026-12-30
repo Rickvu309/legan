@@ -34,9 +34,31 @@ Tailscale's free plan is for non-commercial use, so a team that uses it for work
 
 ## Turn it on
 
-In Router, **Set up a hub** helps you choose the computer. If Tailscale isn't ready there, the page first shows [the one thing to do for it](#connect-a-computer-to-tailscale-in-router). Then press **Turn on**. If Legan there is too old for the button, the page shows the command instead. When the hub is on, the page goes on by itself: bring in each of your other computers with **Approve**, then add an account.
+You choose the computer once. Legan does the rest, and asks you only for what must be yours: the approvals in Tailscale.
 
-You can also do it without Router:
+<Steps>
+<Step title="Choose the computer that stays on">
+Open **Router** and press **Set up a hub**. Before you press **Make Desktop the hub**, the page says which of your other computers will use it and which won't, with the reason. To leave one out, press **Choose computers**.
+</Step>
+<Step title="Approve what waits for you">
+If Tailscale isn't ready on the hub's computer, the page shows [the one thing to do for it](#connect-a-computer-to-tailscale-in-router). After that the hub turns on by itself. Then press **Approve** beside each of your other computers that asks for it. The others join by themselves.
+</Step>
+<Step title="Add an account">
+Press **Add AI account**. You add accounts and keys only on the hub's computer itself, never in Legan.
+</Step>
+</Steps>
+
+You can close the page at any time. **Router** then shows **Continue setup**, and the page opens at the same step, also on another device.
+
+- A computer that is off joins when it's back. If it hasn't joined after 30 days, press **Approve** beside it on the hub's page.
+- A computer that already uses another hub isn't moved. To move it, press **Use this hub** beside it.
+- Resume a paused computer, and it joins by itself. If Legan on a computer is too old, the page says how it updates.
+- If a computer can't join, its reason stands beside it, and the others go on.
+- If you turn the hub off before the setup is done, nothing goes on by itself until you turn it on again.
+
+### Turn it on in a terminal
+
+You can also do it without Router. Then [bring in each computer](#let-another-computer-use-it) yourself.
 
 <Steps>
 <Step title="Open a terminal on the computer that will be the hub">
@@ -76,7 +98,7 @@ You add accounts and keys only on the computer itself.
 
 ### Connect a computer to Tailscale in Router
 
-If Tailscale isn't ready on a computer, the hub's page says so and shows one thing to do for it. You see it when you choose the hub, when you press **Approve** beside a computer, and when you open a computer's details. A computer that already uses the hub but can't be reached over Tailscale isn't shown as connected: the page says what is wrong, and **See what to do** opens the way out.
+If Tailscale isn't ready on a computer, the hub's page says so and shows one thing to do for it. You see it when you set up the hub, when you press **Approve** beside a computer, and when you open a computer's details. A computer that already uses the hub but can't be reached over Tailscale isn't shown as connected: the page says what is wrong, and **See what to do** opens the way out.
 
 - If Tailscale is missing, the page shows one command to run on that computer.
 - **Start Tailscale** starts Tailscale when it's only off.

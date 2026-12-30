@@ -1,12 +1,10 @@
 import { useEffect, useMemo, useRef, type ReactNode } from 'react'
-import type { Computer } from '../../../../../shared/index.ts'
+import type { Computer, HubPlan } from '../../../../../shared/index.ts'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
-import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
-import { HUB_SETUP, hubPath } from '../moved.ts'
+import { hubCalls } from '../hubCalls.ts'
+import { useMyComputers } from '../mine.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
-import { useHubRequests, useKeepsAwake } from '../hubAsking.ts'
-import { HUB_ACTIONS, STAYS_AWAKE, newestPower, powerOf } from '../hubRequests.ts'
 import { failureText } from './needs.ts'
 import { useTailscale, useTailscaleBook } from '../tailscaleAsking.ts'
 import { blocksJoining } from '../tailscaleSignIn.ts'
@@ -14,6 +12,8 @@ import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import type { TableDoes } from './HubTable.tsx'
 import { px } from './HubThings.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
+import { useAsking, type Asking } from './planAsking.ts'
+import { firstStepOf, othersLine, reasonOf } from './planFacts.ts'
 import { shapeOf, shortName, stepsOf, type Choice, type HubTable, type Step } from './tableFacts.ts'
 import { smallToChoose, smallToSignIn, type Room } from './tableLayout.ts'
 
@@ -63,47 +63,44 @@ export function SetupParts({ table, does, bringIn }: { table: HubTable; does: Ta
   )
 }
 
-export function Choosing({ choices, room }: { choices: readonly Choice[]; room: Room }) {
+export function Choosing({ choices, room, first }: { choices: readonly Choice[]; room: Room; first?: string | undefined }) {
   if (!choices.length) return (
     <EmptyState title="Add a computer first" text="A hub is one of your own computers. Connect the one that stays on, then choose it here." action={<Button kind="primary" onClick={() => actions.addComputer?.()}>Add computer</Button>} />
   )
   return (
     <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>
       <Intro title={LEAD.title} wide><p>{LEAD.text}</p></Intro>
-      <HubChoose choices={choices} room={room} onMake={id => navigate(hubPath(id))} />
+      <HubChoose choices={choices} room={room} first={first} />
     </div>
   )
 }
 
-function useWay(computer: Computer): SignInWay | null {
-  const { id, name, status, runnerVersion } = computer
-  const { answer, unread, pressed, refused, ask } = useHubRequests(id, `${status} ${runnerVersion}`)
+function useWay(computer: Computer, plan: HubPlan, { busy, failed, ask }: Asking): SignInWay | null {
+  const { id, name, status } = computer
   const book = useTailscaleBook(undefined, useMemo(() => [computer], [computer]))
   const on = useTailscale(book, { computer, machine: id, name })
   const { waits, state, view } = on
-  if (waits || (answer === undefined && !unread)) return null
-  if (view && blocksJoining(state, name)) return { by: 'link', on, computer }
-  const note = view ? [`${view.label}.`, ...view.lines].join(' ') : state?.tailscale === 'running' ? `${shortName(name)} is connected to Tailscale.` : null
-  if (!answer || (answer.not !== null && answer.not !== 'offline')) return { by: 'command', name, computer, old: answer?.not === 'too_old', note }
-  const power = powerOf(answer, false, name, pressed)
-  const { going, failed } = power
-  const problem = failureText(power.problem, newestPower(answer.requests)?.reason, state, shortName(name))
-  return {
-    by: 'press', note, press: () => { void ask('hub_on') }, going: going && HUB_ACTIONS[going].mark, again: !!(refused ?? failed), problem: going ? null : refused ?? problem,
-    wait: answer.not === 'offline' || status !== 'online' ? `${name} is offline.` : undefined,
-  }
+  const short = shortName(name)
+  const asked = firstStepOf(plan.hub, short, status === 'online')
+  const byTailscale = asked.by === 'tailscale'
+  if (byTailscale && waits) return null
+  if (view && ((byTailscale || asked.problem) && blocksJoining(state, name) || byTailscale && state?.tailscale === 'unreadable')) return { by: 'link', on, computer }
+  const step = byTailscale && state?.tailscale === 'running' ? firstStepOf({ ...plan.hub, state: 'turning_on', reason: null }, short, status === 'online')
+    : { ...asked, says: asked.problem ? failureText(asked.says, reasonOf(plan.hub), state, short)! : asked.says }
+  return { by: 'step', step, computer, busy, failed, press: () => { void ask(() => hubCalls.planAgain(plan.id, id), 'Legan couldn’t ask for this. Try again.') } }
 }
 
-export function SigningIn({ computer, room }: { computer: Computer; room: Room }) {
+export function SigningIn({ computer, plan, room }: { computer: Computer; plan: HubPlan; room: Room }) {
   const { id, name, os } = computer
-  const way = useWay(computer)
-  const awake = useKeepsAwake(computer, false)
+  const asking = useAsking()
+  const computers = useMyComputers()
+  const way = useWay(computer, plan, asking)
   if (!way) return <div aria-busy="true" />
   const { title, text } = signInLead(name, way)
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
-      <Intro title={title} wide><p>{text}</p>{awake && way.by !== 'link' && <p>{STAYS_AWAKE}</p>}</Intro>
-      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} onBack={() => navigate(HUB_SETUP)} />
+      <Intro title={title} wide><p>{text}</p></Intro>
+      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} others={othersLine(plan, computers)} onBack={() => { void asking.ask(() => hubCalls.endPlan(plan.id), 'Legan couldn’t go back. Try again.') }} />
     </div>
   )
 }
