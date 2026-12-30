@@ -1,4 +1,4 @@
-import { Suspense, lazy, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
@@ -30,7 +30,8 @@ type ComputersAt = ComponentProps<NonNullable<typeof actions.Computers>>['at']
 
 actions.sidebars['router'] = RouterSidebar
 
-const HubSetup = lazy(() => import('./hubTable/HubSetup.tsx').then(module => ({ default: module.HubSetup })))
+const HubScreen = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubScreen })))
+const HubHead = lazy(() => import('./hubTable/HubScreen.tsx').then(module => ({ default: module.HubHead })))
 
 const NONE: never[] = []
 
@@ -186,14 +187,34 @@ function Home({ Parts }: { Parts: NonNullable<typeof actions.Computers> }) {
   )
 }
 
-function HubSetupPage({ query: { computer } }: Pick<Route, 'query'>) {
+function HubScreenPage({ params: { id } }: Pick<Route, 'params'>) {
   const synced = useStore(s => computersOf(s).synced)
-  const name = useStore(s => s.computers?.find(({ id }) => id === computer)?.name)
+  const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
   useHotkey('escape', () => navigate(ROUTER))
   const waiting = <div aria-busy="true" />
   return (
-    <Panel title={<Crumbs items={[{ label: 'Router', to: ROUTER }, { label: name ? crumbLabel(name) : 'Set up a hub' }]} />}>
-      {synced ? <Suspense fallback={waiting}><HubSetup /></Suspense> : waiting}
+    <Panel title={<Crumbs items={[{ label: 'Router', to: ROUTER }, { label: id ? crumbLabel(name) : 'Set up a hub' }]} />} actions={id && synced && <Suspense fallback={null}><HubHead id={id} /></Suspense>}>
+      {synced ? <Suspense fallback={waiting}><HubScreen key={id} id={id} /></Suspense> : waiting}
+    </Panel>
+  )
+}
+
+function toPart(part: string) {
+  const target = [...document.querySelectorAll<HTMLElement>('.s-page [data-part]')].find(one => one.dataset['part'] === part)
+  if (!target) return
+  target.tabIndex = -1
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ block: 'start' })
+}
+
+function HubDetailsPage({ params: { id = '' }, query: { part } }: Pick<Route, 'params' | 'query'>) {
+  const synced = useStore(s => computersOf(s).synced)
+  const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
+  useHotkey('escape', () => navigate(hubPath(id)))
+  useEffect(() => { if (synced && part) toPart(part) }, [synced, part])
+  return (
+    <Panel title={<Crumbs items={[{ label: 'Router', to: ROUTER }, { label: crumbLabel(name), to: hubPath(id) }, { label: 'Details' }]} />} bodyClassName="s-panel" aria-busy={!synced || undefined}>
+      {synced && <HubPage key={id} id={id} />}
     </Panel>
   )
 }
@@ -203,17 +224,15 @@ function Router({ params, path }: Omit<Route, 'query'>) {
   const synced = useStore(s => computersOf(s).synced)
   const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
   const owner = useStore(s => s.hubUses?.find(use => use.machine === id)?.name)
-  const hub = !!id && path === hubPath(id)
   const used = !!id && path === usedHubPath(id)
   useHotkey('escape', () => navigate(ROUTER), { enabled: path !== ROUTER })
   const { Computers: Parts } = actions
   if (!Parts) return <Panel title="Router" aria-busy="true" />
   let title: ReactNode = 'Router'
-  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: hub ? crumbLabel(name) : used ? crumbLabel(owner, 'of') : id ? name ?? 'Computer' : 'Models and permissions' }]} />
+  if (path !== ROUTER) title = <Crumbs items={[{ label: 'Router', to: ROUTER }, { label: used ? crumbLabel(owner, 'of') : id ? name ?? 'Computer' : 'Models and permissions' }]} />
   return (
     <Panel key={path} title={title} bodyClassName="s-panel">
-      {hub ? <HubPage key={id} id={id} />
-        : used ? <UsedHubPage id={id} />
+      {used ? <UsedHubPage id={id} />
         : id ? <Parts at={AT} id={id} />
         : !synced ? <Parts at={AT} id={null} />
           : path === MODELS ? <Parts at={MODELS_AT} id={null} />
@@ -232,8 +251,9 @@ export const routes = [
   { path: '/router', area: 'router', layout: 'router', Component: Router },
   { path: '/router/models', area: 'router', layout: 'router', Component: Router },
   { path: '/router/computer/:id', area: 'router', layout: 'router', Component: Router },
-  { path: '/router/hub', area: 'router', layout: 'router', Component: HubSetupPage },
-  { path: '/router/hub/:id', area: 'router', layout: 'router', Component: Router },
+  { path: '/router/hub', area: 'router', layout: 'router', Component: HubScreenPage },
+  { path: '/router/hub/:id', area: 'router', layout: 'router', Component: HubScreenPage },
+  { path: '/router/hub/:id/details', area: 'router', layout: 'router', Component: HubDetailsPage },
   { path: '/router/used-hub/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
   { path: '/settings/computer', area: 'router', Component: Moved },

@@ -1,7 +1,7 @@
-.hubt { --hubt-floor: #F4F5F3; --hubt-light: #FFFFFF; --hubt-slab: linear-gradient(178deg, #FFFFFF 0%, #FBFCFA 55%, #F4F6F3 100%); --hubt-edge: #DCE0DB; --hubt-line: rgba(14, 74, 46, .08); --hubt-shade: rgba(20, 40, 30, .2); --hubt-groove: #DDE3DE; --hubt-groove-out: #D3DAD4; --hubt-wire: #7FB297; --hubt-spill: rgba(70, 200, 135, .3); --hubt-late: #A86400; --hubt-faded: grayscale(.5) contrast(.4) brightness(1.5); height: 100%; overflow: hidden auto; scrollbar-gutter: stable; container: hubt / inline-size; }
-[data-theme="dark"] .hubt { --hubt-floor: #0D100E; --hubt-light: #1B211E; --hubt-slab: linear-gradient(178deg, #1D2320 0%, #181D1A 55%, #141816 100%); --hubt-edge: #0A0C0B; --hubt-line: rgba(255, 255, 255, .1); --hubt-shade: rgba(0, 0, 0, .6); --hubt-groove: #0E1210; --hubt-groove-out: #1C2320; --hubt-wire: #3B7A5B; --hubt-spill: rgba(91, 227, 154, .3); --hubt-late: #F2C94C; --hubt-faded: grayscale(.4) brightness(.42); }
+.hubt { --hubt-floor: #F4F5F3; --hubt-light: #FFFFFF; --hubt-slab: linear-gradient(178deg, #FFFFFF 0%, #FBFCFA 55%, #F4F6F3 100%); --hubt-edge: #DCE0DB; --hubt-line: rgba(14, 74, 46, .08); --hubt-shade: rgba(20, 40, 30, .2); --hubt-groove: #DDE3DE; --hubt-groove-out: #D3DAD4; --hubt-wire: #A9C9B7; --hubt-used: #1B8656; --hubt-pulse: #22C27A; --hubt-shut: #ECEDEB; --hubt-spill: rgba(70, 200, 135, .3); --hubt-late: #A86400; --hubt-faded: grayscale(.5) contrast(.4) brightness(1.5); height: 100%; overflow: hidden auto; scrollbar-gutter: stable; container: hubt / inline-size; }
+[data-theme="dark"] .hubt { --hubt-floor: #0D100E; --hubt-light: #1B211E; --hubt-slab: linear-gradient(178deg, #1D2320 0%, #181D1A 55%, #141816 100%); --hubt-edge: #0A0C0B; --hubt-line: rgba(255, 255, 255, .1); --hubt-shade: rgba(0, 0, 0, .6); --hubt-groove: #0E1210; --hubt-groove-out: #1C2320; --hubt-wire: #2F5C46; --hubt-used: #4FBF88; --hubt-pulse: #C9FFE2; --hubt-shut: #0B0C0B; --hubt-spill: rgba(91, 227, 154, .3); --hubt-late: #F2C94C; --hubt-faded: grayscale(.4) brightness(.42); }
 .hubt-top { position: relative; overflow: hidden; background: radial-gradient(120% 90% at 58% 55%, var(--hubt-light), var(--hubt-floor) 72%); }
-.hubt-top[data-off] { background: var(--hubt-floor); }
+.hubt-top[data-off] { background: var(--hubt-shut); }
 
 .hubt-intro { position: absolute; z-index: var(--z-base); inset-inline-start: var(--space-8); inset-block-start: 26px; max-width: calc(100% - var(--space-12)); pointer-events: none; }
 .hubt-intro[data-wide] { max-width: min(640px, calc(100% - 64px)); }
@@ -25,6 +25,13 @@
 .hubt-groove { stroke: var(--hubt-groove); stroke-width: 7; }
 .hubt-groove[data-out] { stroke: var(--hubt-groove-out); }
 .hubt-wire { stroke: var(--hubt-wire); stroke-width: 2; }
+.hubt-wire[data-used] { stroke: var(--hubt-used); stroke-width: 2.5; }
+.hubt-pulse { animation: hubt-run 2.7s linear infinite; }
+.hubt-pulse[data-out] { animation-name: hubt-run-out; }
+.hubt-pulse path { stroke: var(--hubt-pulse); stroke-width: 3.5; stroke-dasharray: 9 200; }
+.hubt-pulse path:first-child { stroke-width: 11; opacity: .25; }
+@keyframes hubt-run { 0% { stroke-dashoffset: 9; } 45%, 100% { stroke-dashoffset: -100; } }
+@keyframes hubt-run-out { 0%, 45% { stroke-dashoffset: 9; } 92%, 100% { stroke-dashoffset: -100; } }
 
 .hubt-list { margin: 0; padding: 0; list-style: none; }
 .hubt-thing, .hubt-account { position: absolute; inset-inline-start: 0; inset-block-start: 0; width: 0; height: 0; transition: transform var(--duration-drawer) var(--ease-drawer); }
@@ -33,6 +40,9 @@
 .hubt-sprite img[data-shown] { opacity: 1; }
 :is(.hubt-thing, .hubt-account)[data-dim] .hubt-sprite, .hubt-account[data-off] .hubt-sprite { filter: var(--hubt-faded); }
 .hubt-account:is([data-dim], [data-off]) .hubt-mark { opacity: .5; }
+.btn.hubt-open { position: absolute; min-width: 0; padding: 0; border-radius: var(--r-composer); }
+.hubt-thing > .btn.hubt-open:hover { background: none; }
+.hubt-account[data-off] .hubt-meter i { background: var(--muted); }
 .hubt-spill { position: absolute; width: 330px; height: 150px; inset-inline-start: -190px; inset-block-start: -26px; border-radius: 50%; background: radial-gradient(closest-side, var(--hubt-spill), transparent); pointer-events: none; }
 
 .hubt-under { position: absolute; inset-inline-start: 0; width: max-content; transform: translateX(-50%); display: grid; grid-template-columns: minmax(0, max-content); justify-content: center; justify-items: center; gap: var(--space-0-5); font-size: var(--text-xs); line-height: 17px; color: var(--muted); }
@@ -101,8 +111,9 @@
 .hubt-acts:has(> .primary) { justify-content: flex-start; }
 .hubt-failed { color: var(--error-text); }
 
-.hubt-parts { display: grid; grid-template-columns: 1.6fr 1fr; border-block-start: 1px solid var(--separator); }
-.hubt-parts > section { min-width: 0; padding: var(--space-5) var(--space-7) var(--space-6); }
+.hubt-parts { display: grid; grid-template-columns: 1.12fr 1fr 1fr; border-block-start: 1px solid var(--separator); }
+.hubt-parts[data-setup] { grid-template-columns: 1.6fr 1fr; }
+.hubt-parts > section { display: flex; flex-direction: column; min-width: 0; padding: var(--space-5) var(--space-7) var(--space-6); }
 .hubt-parts > section:first-child { padding-inline-start: var(--space-8); }
 .hubt-parts > section + section { border-inline-start: 1px solid var(--separator); }
 .hubt-parts header { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 24px; margin-block-end: var(--space-2); font-size: var(--text-xs); color: var(--caption); }
@@ -116,17 +127,48 @@
 .hubt-checks [data-ok] > .ico { color: var(--accent-text); }
 .hubt-checks .btn { flex: none; max-width: 55%; }
 .hubt-row-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2); }
+.hubt-checks [data-late] > .ico { color: var(--hubt-late); }
+.hubt-checks .hubt-week { flex: none; }
+.hubt-quiet { margin: var(--space-1) 0; font-size: var(--text-sm); line-height: 19px; color: var(--muted); }
+.hubt-jobs { margin: 0; padding: 0; list-style: none; }
+.hubt-job { box-sizing: border-box; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-2-5); width: 100%; min-height: 49px; padding: 7px 0; }
+.btn.hubt-job { width: calc(100% + 16px); height: auto; margin-inline: calc(-1 * var(--space-2)); padding: 7px var(--space-2); border: 0; border-radius: var(--r-md); text-align: start; }
+.hubt-job-mark { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: var(--r-md); background: var(--raised); box-shadow: inset 0 0 0 1px var(--rule); color: var(--muted); }
+.hubt-job-text { flex: 1; min-width: 0; display: grid; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); color: var(--muted); }
+.hubt-job-text b { font: var(--weight-medium) var(--text-sm)/18px var(--font-sans); color: var(--heading); }
+.hubt-job-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hubt-job-time { flex: none; font: var(--weight-normal) var(--text-xs)/17px var(--font-sans); font-variant-numeric: tabular-nums; color: var(--caption); }
+.hubt-jobs [data-last] b { font-weight: var(--weight-normal); color: var(--muted); }
+.hubt-big { margin: 0 0 14px; font: var(--weight-semibold) var(--text-2xl)/30px var(--font-sans); letter-spacing: -.025em; color: var(--heading); }
+.hubt-big span { margin-inline-start: 7px; font: var(--weight-normal) var(--text-sm)/18px var(--font-sans); letter-spacing: 0; color: var(--muted); }
+.hubt-hours { position: relative; flex: 1; display: flex; align-items: flex-end; gap: 2px; min-height: 96px; max-height: 180px; border-block-end: 1px solid var(--separator); }
+.hubt-hour { flex: 1; align-self: stretch; display: flex; align-items: flex-end; }
+.hubt-hour i { display: block; width: 100%; border-radius: 3px 3px 0 0; background: var(--accent-dot); opacity: .55; }
+.hubt-hour:hover i, .hubt-hour[data-now] i { opacity: 1; }
+.hubt-gone { position: absolute; inset-block: 0; display: grid; place-items: center; overflow: hidden; border-radius: 6px 6px 0 0; background: color-mix(in srgb, var(--hubt-late) 8%, transparent); font-size: var(--text-xs); line-height: 17px; color: var(--hubt-late); white-space: nowrap; pointer-events: none; }
+.hubt-axis { display: grid; grid-template-columns: repeat(4, 1fr); margin-block-start: var(--space-1-5); font-size: var(--text-2xs); font-variant-numeric: tabular-nums; color: var(--caption); }
+.hubt-head { display: flex; align-items: center; gap: var(--space-1-5); }
+.hubt-turn-on p { margin: 0 0 var(--space-3); }
 .hubt-all { max-height: min(60vh, 520px); padding: 0 var(--space-4) var(--space-4); overflow: hidden auto; }
 
 .hubt-top[data-small] .hubt-intro { position: relative; inset: auto; max-width: none; padding: 18px var(--space-4) 0; }
 .hubt-top[data-small] .hubt-intro h1 { font-size: 26px; line-height: 32px; }
 .hubt-top[data-small] .hubt-under b { font-size: var(--text-sm); }
 .hubt-decide[data-small] { position: relative; inset: auto; flex-direction: column; align-items: stretch; padding: 0 var(--space-4) var(--space-6); }
+@media (max-width: 719px) {
+  .hubt-head > .btn { display: none; }
+}
+@container hubt (max-width: 980px) {
+  .hubt-parts:not([data-setup]) { grid-template-columns: 1fr 1fr; }
+  .hubt-parts > section:nth-child(3) { grid-column: 1 / 3; border-inline-start: 0; border-block-start: 1px solid var(--separator); padding-inline-start: var(--space-8); }
+}
 @container hubt (max-width: 719px) {
-  .hubt-parts { grid-template-columns: minmax(0, 1fr); }
-  .hubt-parts > section, .hubt-parts > section:first-child { padding: 18px var(--space-4); }
+  .hubt-parts:is([data-setup], :not([data-setup])) { grid-template-columns: minmax(0, 1fr); }
+  .hubt-hours { flex: none; height: 120px; }
+  .hubt-parts > section, .hubt-parts > section:first-child, .hubt-parts > section:nth-child(3) { grid-column: auto; padding: 18px var(--space-4); }
   .hubt-parts > section + section { border-inline-start: 0; border-block-start: 1px solid var(--separator); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .hubt-pulse { display: none; }
   .hubt-thing, .hubt-account, .hubt-slab > div, .hubt-meter i { transition: none; }
 }

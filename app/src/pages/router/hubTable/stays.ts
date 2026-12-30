@@ -1,0 +1,49 @@
+import type { OnTimes, TailscaleSignIn } from '../../../../../shared/index.ts'
+import { whenText } from '../../../lib/when.ts'
+import type { HubView } from '../hubFacts.ts'
+import { lastingOf, onFor, spanText, type Week } from './onWeek.ts'
+import { isToday, shortName } from './tableFacts.ts'
+
+export type Stay = { id: 'week' | 'sign_in'; ok: boolean | null; name: string; says: string; week: Week | null }
+
+export type Standing = { on: boolean; title: string; status: string; more: string | null; since: string | null; text: string | null }
+
+const LINE = 'The last seven days'
+
+export function staysOf(name: string, times: OnTimes | null, signIn: TailscaleSignIn | null | undefined, now: Date): Stay[] {
+  const lasting = times && lastingOf(times, shortName(name), now)
+  const stays: Stay[] = []
+  if (lasting) stays.push({ id: 'week', ok: lasting.week.says === 'New here' ? null : lasting.good, name: lasting.week.says === 'New here' ? 'Its first day with Legan' : lasting.week.says, says: LINE, week: lasting.week })
+  if (signIn) {
+    const { endsAt } = signIn
+    const over = endsAt !== null && Date.parse(endsAt) <= now.getTime()
+    stays.push({ id: 'sign_in', ok: endsAt === null, name: 'Tailscale sign-in', says: endsAt === null ? 'Doesn’t end' : `${over ? 'Ended' : 'Ends'} ${dayText(endsAt, now)}`, week: null })
+  }
+  return stays
+}
+
+function dayText(at: string, now: Date): string {
+  const day = whenText(at, { day: true, mid: true, now })
+  return /^[A-Z]/.test(day) ? `on ${day}` : day
+}
+
+const pointText = (at: string, now: Date): string => isToday(at, now) ? whenText(at, { short: true, now }) : whenText(at, { mid: true, now })
+
+function awaySince(state: HubView['state'], times: OnTimes | null, seenAt: string | null): string | null {
+  const last = (state === 'off' ? times?.hub : times?.computer)?.at(-1)
+  return last?.to ?? (state === 'offline' ? seenAt : null)
+}
+
+export function standingOf({ name, state }: HubView, times: OnTimes | null, seenAt: string | null, waiting: number, now: Date): Standing {
+  if (state === 'online') return { on: true, title: name, status: 'On', more: times && onFor(times.hub, now), since: null, text: null }
+  const since = awaySince(state, times, seenAt)
+  const says = since ? `Since ${pointText(since, now)}` : state === 'off' ? 'Off' : 'Not seen yet'
+  const wait = waiting ? ` ${waiting === 1 ? '1 job waits' : `${waiting} jobs wait`} for it.` : ''
+  return {
+    on: false, status: says, more: since ? spanText(now.getTime() - Date.parse(since)) : null,
+    title: state === 'off' ? `The hub on ${name} is off` : `${name} is offline`,
+    since: since ? `Off since ${pointText(since, now)}` : 'Off',
+    text: state === 'off' ? `Until it’s on again, your other computers can’t use its AI accounts.${wait}`
+      : `Wake it or turn it on. Legan can’t do that from here. Until then your other computers can’t use its AI accounts.${wait}`,
+  }
+}

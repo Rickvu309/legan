@@ -1,17 +1,18 @@
-import type { Computer, Hub, HubRefusalReason } from '../../../../../shared/index.ts'
+import type { AgentAccount, Computer, HeldAccount, HeldState, HeldWindow, Hub, HubHolds, HubRefusalReason, OnTimes } from '../../../../../shared/index.ts'
 import { isWindows } from '../../../lib/agent/computer.ts'
 import { cutText } from '../../../lib/cutText.ts'
 import { whenText } from '../../../lib/when.ts'
-import { callerRows, type CallerRow } from '../hubFacts.ts'
-import type { HeldAccount, HeldState, HeldWindow, OnTimes } from './hubShapes.ts'
-import { weekOf, type Lasting } from './onWeek.ts'
+import { capital } from '../../../lib/hubs/hubs.ts'
+import { callerRows, servesLegan, type CallerRow } from '../hubFacts.ts'
+import { subscriptionName } from '../hubHeld.ts'
+import { lastingOf, type Lasting } from './onWeek.ts'
 import type { Shape } from './tableLayout.ts'
 
 type Known = Pick<Computer, 'id' | 'name' | 'os' | 'status' | 'lastSeenAt'>
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
-type Says = { tone: Tone | null; text: string }
+export type Says = { tone: Tone | null; text: string }
 
 export type Batteries = Readonly<Record<string, boolean>>
 
@@ -30,7 +31,7 @@ export type OnTable = {
 
 export type AccountTile = { id: string; name: string; kind: string; marks: [string, string | null]; left: number | null; rests: boolean; usable: boolean; shared: boolean; says: Says }
 
-export type HubTable = { id: string; name: string; shape: Shape; computers: OnTable[]; accounts: AccountTile[] }
+export type HubTable = { id: string; name: string; shape: Shape; says: Says; computers: OnTable[]; accounts: AccountTile[] }
 
 export type Failed = Readonly<Record<string, { text: string; old: boolean }>>
 
@@ -42,7 +43,7 @@ const LONGEST = 28
 
 export const shortName = (name: string): string => cutText(name, LONGEST)
 
-const and = (names: readonly string[]): string => new Intl.ListFormat('en-GB').format(names.map(shortName))
+export const and = (names: readonly string[]): string => new Intl.ListFormat('en-GB').format(names.map(shortName))
 
 export function shapeOf({ id, os }: Pick<Computer, 'id' | 'os'>, asHub: boolean, batteries: Batteries = {}): Shape {
   const battery = batteries[id]
@@ -60,7 +61,7 @@ export function choicesOf(computers: readonly Known[], times: Readonly<Record<st
     const lit = status === 'online'
     const about = { id, name, shape: shapeOf(computer, false, batteries), lit }
     if (isWindows(computer)) return { ...about, able: false, lasting: null, says: 'Runs Windows', tells: `${shortName(name)} runs Windows, so it can’t be the hub yet.` }
-    const lasting = times[id] ? weekOf(times[id], shortName(name), now) : null
+    const lasting = times[id] ? lastingOf(times[id], shortName(name), now) : null
     return { ...about, able: true, lasting, says: lasting?.week.says ?? (lit ? 'Online' : 'Offline'), tells: lasting?.tells ?? `Choose a computer that is on all day. ${WITHOUT}` }
   })
   const sorted = list.map((choice, i) => ({ choice, i })).sort((a, b) => rank(a.choice) - rank(b.choice) || a.i - b.i).map(({ choice }) => choice)
@@ -116,6 +117,8 @@ const KINDS: Record<HeldAccount['kind'], string> = { subscription: 'Subscription
 
 const STATES: Record<Exclude<HeldState, 'ready' | 'limit'>, Says> = {
   ended: { tone: 'error', text: 'Sign-in has ended' },
+  expired: { tone: 'error', text: 'Sign-in has expired' },
+  paused: { tone: 'neutral', text: 'Paused' },
   changed: { tone: 'pending', text: 'New sign-in to check' },
   refused: { tone: 'error', text: 'Refused by its provider' },
   disconnected: { tone: 'neutral', text: 'Disconnected' },
@@ -125,11 +128,13 @@ const STATES: Record<Exclude<HeldState, 'ready' | 'limit'>, Says> = {
   unknown: { tone: 'neutral', text: 'Not checked yet' },
 }
 
-const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
+const short = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 })
 
-const isOver = ({ resetsAt }: HeldWindow, now: Date): boolean => !!resetsAt && Date.parse(resetsAt) <= now.getTime()
+export const compact = (n: number): string => short.format(n)
 
-const isToday = (at: string, now: Date): boolean => new Date(at).toDateString() === now.toDateString()
+export const isOver = ({ resetsAt }: HeldWindow, now: Date): boolean => !!resetsAt && Date.parse(resetsAt) <= now.getTime()
+
+export const isToday = (at: string, now: Date): boolean => new Date(at).toDateString() === now.toDateString()
 
 function readAt(at: string, now: Date): string {
   const when = whenText(at, { short: true, now })
@@ -142,23 +147,39 @@ const RESET: Says = { tone: null, text: 'Limit has reset' }
 
 export function accountTile(account: HeldAccount, tokens: number | null, now: Date): AccountTile {
   const { id, name, kind, agent, state, windows } = account
-  const plan = kind === 'subscription' && account.plan ? `${account.plan.charAt(0).toUpperCase()}${account.plan.slice(1)} subscription` : KINDS[kind]
-  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (state === 'ready' || state === 'limit'), shared: kind !== 'subscription' && account.source === null }
+  const plan = kind === 'subscription' && account.plan ? `${account.plan.split('_').map(capital).join(' ')} subscription` : KINDS[kind]
+  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (kind !== 'subscription' || account.source !== null) && (state === 'ready' || state === 'limit'), shared: kind !== 'subscription' && account.source === null }
   if (state === 'limit') {
     const full = windows.filter(window => window.leftPercent <= 0)
     if (full.length && full.every(window => isOver(window, now))) return { ...about, says: RESET }
     const ends = full.map(({ resetsAt }) => resetsAt).filter(at => at !== null).sort().at(-1)
     return { ...about, rests: true, says: { tone: 'pending', text: ends ? `Rests until ${until(ends, now)}` : 'Limit reached' } }
   }
+  if (state === 'expired' && account.renews === 'key') return { ...about, says: { tone: 'error', text: 'Its key has expired' } }
   if (state !== 'ready') return { ...about, says: STATES[state] ?? STATES.unknown }
   if (agent === null) return { ...about, says: { tone: null, text: 'Only for your own tools' } }
   const [tightest] = windows.filter(window => !isOver(window, now)).sort((a, b) => a.leftPercent - b.leftPercent)
   if (tightest) return { ...about, left: tightest.leftPercent, says: { tone: null, text: `${Math.round(tightest.leftPercent)}% left ${readAt(tightest.reportedAt, now)}` } }
   if (windows.length) return { ...about, says: RESET }
-  return { ...about, says: { tone: null, text: tokens === null ? 'Ready' : `${compact.format(tokens)} token${tokens === 1 ? '' : 's'} this week` } }
+  return { ...about, says: { tone: null, text: tokens === null ? 'Ready' : tokens === 0 ? 'Not used this week' : `${compact(tokens)} token${tokens === 1 ? '' : 's'} this week` } }
 }
 
-export const heldOn = (hub: Hub): HeldAccount[] => hub.accounts.map(({ id, kind, form, label, on }) => ({ id, kind, agent: form === 'anthropic' ? 'claude' : null, name: label, source: null, state: on ? 'ready' : 'off', windows: [] }))
+const KNOWN: Record<AgentAccount['state'], HeldState> = { ready: 'ready', signed_out: 'ended', expired: 'expired', changed: 'changed', disconnected: 'disconnected', unknown: 'not_ready' }
+
+const NOTHING_MORE = { who: null, plan: null, source: null, alsoOn: [], renews: 'key' as const, windows: [] }
+
+export function heldOn(hub: Hub, holds: HubHolds | null = null, signIns: readonly AgentAccount[] = []): HeldAccount[] {
+  const subscriptions = holds?.accounts.filter(({ kind }) => kind === 'subscription') ?? signIns.filter(({ machine }) => machine === hub.machine)
+    .map(({ id, agent, plan, source, state }): HeldAccount => ({ ...NOTHING_MORE, id, kind: 'subscription', renews: 'sign_in', agent, name: subscriptionName(agent), plan, source: source ?? null, state: KNOWN[state] ?? 'unknown' }))
+  const own = hub.accounts.map((account): HeldAccount => {
+    const { id, kind, label, on } = account
+    const agent = servesLegan({ ...account, on: true }) ? 'claude' : null
+    const told = holds?.accounts.find(one => one.id === id)
+    const state = !on ? 'off' : !told || told.state === 'off' ? 'ready' : told.state
+    return { ...NOTHING_MORE, ...told, id, kind, name: label, agent, state }
+  })
+  return [...subscriptions, ...own]
+}
 
 export type TableAsk = {
   hub: Hub
@@ -186,6 +207,7 @@ export function tableOf({ hub, hubs, computers, held, tokens = {}, batteries = {
     id: hub.machine,
     name: holder?.name ?? 'A computer',
     shape: shapeOf({ id: hub.machine, os: holder?.os ?? '' }, true, batteries),
+    says: { tone: null, text: held.length ? 'Holds your AI accounts' : 'Hosts the network' },
     computers: others.map((one, i) => ({ one, i })).sort((a, b) => ORDER.indexOf(a.one.state) - ORDER.indexOf(b.one.state) || a.i - b.i).map(({ one }) => one),
     accounts: held.map(account => accountTile(account, tokens[account.id] ?? null, now)),
   }
@@ -218,7 +240,7 @@ export function stepsOf(table: HubTable): Step[] {
     bringIn(table),
     {
       ok: usable.length > 0, name: 'Add an AI account',
-      says: usable.length ? `${and(usable.map(one => one.name))}, kept on ${shortName(name)}` : accounts.length ? 'None of the accounts on the hub can do Legan’s work now' : `An API key or a model on ${shortName(name)}`,
+      says: usable.length ? `${and(usable.map(one => one.name))}, kept on ${shortName(name)}` : accounts.length ? 'None of the accounts on the hub can do Legan’s work now' : `A subscription, an API key or a model on ${shortName(name)}`,
       act: { does: 'add_account', label: usable.length ? 'Add another' : 'Add AI account' },
     },
   ]

@@ -9,6 +9,7 @@ dependencies:
   - app/src/lib/defaultAgent
   - app/src/lib/docs
   - app/src/lib/hubs
+  - app/src/lib/onTimes
   - app/src/lib/places
   - app/src/lib/planWindows
   - app/src/lib/remote

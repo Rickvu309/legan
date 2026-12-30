@@ -32,7 +32,7 @@ export function RouterSidebar() {
   const now = useTimePassed(uses.map(use => use.limited?.until))
   const { ComputerState } = actions
   const link = (to: string, icon: string, name: string, state?: ReactNode, detail?: string) => (
-    <SidebarItem key={to} to={to} icon={icon} current={path === to} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
+    <SidebarItem key={to} to={to} icon={icon} current={path === to || path === `${to}/details`} detail={detail} end={state && <>{' '}{state}</>}>{name}</SidebarItem>
   )
   return (
     <Sidebar {...SIDEBARS.router} label="Router" navigation toggle className="router-side">

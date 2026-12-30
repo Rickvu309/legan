@@ -45,9 +45,9 @@ export function ComputersDialog({ table, does, onClose }: { table: HubTable; doe
   )
 }
 
-export function AccountsDialog({ table, addTo, onClose }: { table: HubTable; addTo: string; onClose: () => void }) {
+export function AccountsDialog({ table, onAdd, onClose }: { table: HubTable; onAdd: () => void; onClose: () => void }) {
   return (
-    <Dialog title={`AI accounts on ${table.name}`} onClose={onClose} footer={<Button to={addTo}>Add AI account</Button>}>
+    <Dialog title={`AI accounts on ${table.name}`} onClose={onClose} footer={<Button onClick={onAdd}>Add AI account</Button>}>
       <div className="hubt-all">
         <SettingsCard flush>
           {table.accounts.map(({ id, name, kind, says }) => (

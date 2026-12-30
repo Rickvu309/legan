@@ -17,6 +17,7 @@ export type TableLayout = {
   slab: Slab
   tiles: Spot[]
   tileLabel: number
+  tileHeight: number
   caption: number
   intro: number
 }
@@ -49,7 +50,7 @@ const AS_HUB: Record<Shape, number> = { tower: 1, laptop: 1.35, display: 1.35, m
 const TILE_PITCH = 114
 const TILE_ROOM = 64
 const HEAD = 108
-const HEAD_WITH_NEWS = 206
+const HEAD_WITH_NEWS = 224
 
 const sum = (list: readonly number[]): number => list.reduce((all, one) => all + one, 0)
 const scaleOf = (width: number): number => Math.min(MOST_WIDE, width / DESIGN_WIDTH)
@@ -88,7 +89,7 @@ function smallTable({ room, hub, joined, waiting, tiles, reasons }: TableAsk): T
   const others = rowsOf(waiting, width, { left, top: slab.bottom + 116 }, 154 + under - UNDER, 0.48)
   return {
     small: true, tight: false, hub: on, computers: [...own.spots, ...others.spots], drop: 38, label: width * 0.3 - 6,
-    slab, tiles: accounts.spots, tileLabel: width * 0.3 - 6, caption: slab.bottom + 16, intro: room.width - 32,
+    slab, tiles: accounts.spots, tileLabel: width * 0.3 - 6, tileHeight: 100, caption: slab.bottom + 16, intro: room.width - 32,
     height: waiting ? others.bottom + 38 + under + 24 : slab.bottom + 52,
   }
 }
@@ -143,7 +144,7 @@ function wideTable(ask: TableAsk): TableLayout {
   const lowest = Math.max(caption + 16, ...spots.map(spot => spot.y + drop + under))
   return {
     small: false, tight, hub: { x: hubX, y: hubY, k: k * AS_HUB[hub] }, computers: spots, drop, label: pitch - 10,
-    slab, tiles: column, tileLabel: tight ? 150 : 296 * k - 62 - 24, caption, intro: Math.min(460, hubX - 115 * k - 48),
+    slab, tiles: column, tileLabel: tight ? 150 : 296 * k - 62 - 24, tileHeight: Math.min(92 * k, (tiles <= ONE_ROW ? TILE_PITCH * k : spread) - 4), caption, intro: Math.min(460, hubX - 115 * k - 48),
     height: Math.max(plain + (many ? 0 : lowered), lowest + 28),
   }
 }

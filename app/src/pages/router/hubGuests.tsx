@@ -99,14 +99,14 @@ export function Guests({ hub, view, unnamed }: { hub: Hub; view: HubView; unname
   }
   if (!rows) {
     return (
-      <SettingsSection className="s-section" title="Teammates">
+      <SettingsSection className="s-section" data-part="teammates" title="Teammates">
         <SettingsCard flush><SettingsRow label="Not known yet" description={`Legan on ${view.name} hasn’t said who joined with a code. ${view.next}`} /></SettingsCard>
       </SettingsSection>
     )
   }
   const none = !rows.length
   return (
-    <SettingsSection className="s-section" title="Teammates" description={TRUST}
+    <SettingsSection className="s-section" data-part="teammates" title="Teammates" description={TRUST}
       actions={!none && <Button size="sm" aria-expanded={asked} onClick={() => setAsked(!asked)}>{asked ? 'Hide commands' : 'Invite teammate'}</Button>}>
       {!none && <SettingsCard flush>
         {rows.map(row => <GuestLine key={row.id} hub={hub} row={row} />)}

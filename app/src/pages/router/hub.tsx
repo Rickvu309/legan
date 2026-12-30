@@ -135,7 +135,7 @@ function Callers({ hub, name }: { hub: Hub; name: string }) {
   const hubs = useMyHubs()
   const rows = callerRows(hub, hubs, computers)
   return (
-    <SettingsSection className="s-section" title="Computers" description={`Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends work with ${anyAgent('hub')} through a hub, from a Mac or a Linux computer.`}>
+    <SettingsSection className="s-section" data-part="computers" title="Computers" description={`Joining trusts Legan to name the right computer. Both computers must use the same Tailscale account. Legan sends work with ${anyAgent('hub')} through a hub, from a Mac or a Linux computer.`}>
       <SettingsCard flush>
         {rows.map(row => <CallerLine key={row.machine} hub={hub} name={name} row={row} />)}
         {!rows.length && <SettingsRow label="No other computer yet" description="Add another computer in Router, and it shows here." />}
@@ -148,7 +148,7 @@ function Accounts({ hub, name, online }: { hub: Hub; name: string; online: boole
   const { signIns, rows, known } = useSignIns(hub)
   const none = !hub.accounts.length && !signIns.length
   return (
-    <SettingsSection className="s-section" title="Accounts" actions={<Button size="sm" onClick={() => addHubAccount(hub.machine)}>Add account</Button>}>
+    <SettingsSection className="s-section" data-part="accounts" title="Accounts" actions={<Button size="sm" onClick={() => addHubAccount(hub.machine)}>Add account</Button>}>
       <SettingsCard flush>
         {rows}
         {hub.accounts.map(account => (
