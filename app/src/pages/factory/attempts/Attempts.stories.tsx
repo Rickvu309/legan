@@ -328,7 +328,9 @@ export const StartedFromTheReport: Story = {
   ...scene({ stage: 'review', attempts: [first(), second('done', { summary, builtOn: { attempt: 1, how: 'summary', computer: 'Workstation', why: 'proxy_off' } })], reviews: [review(1, 'changes_requested')], steps: { 'run-2': { end: summary } } }),
   play: async ({ canvasElement }) => {
     const two = await card(canvasElement, 2)
-    await expect(two.getByText('Started again from the default branch, with attempt 1’s report, because the proxy was off on Workstation.')).toBeVisible()
+    const line = two.getByText('Started again from the default branch, with attempt 1’s report, because the proxy was off on Workstation.')
+    await expect(line).toBeVisible()
+    line.scrollIntoView({ block: 'center' })
   },
 }
 
