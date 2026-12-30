@@ -8,6 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { keyDiffers, limitNow, signInRefused } from './accounts.mjs'
 import { AGENTS, quiet } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
+import { CODE_PATH, createCodeHost } from './code-host.mjs'
 import { markOf } from './connection.mjs'
 import { endLeft } from './family.mjs'
 import { createEnding } from './limits.mjs'
@@ -89,6 +90,8 @@ export function createProxyHost({
   let closing = null
   let closed = false
 
+  const code = createCodeHost({ home, api, log, times, turned, door: builds, refuse, join: (socket, proof) => join(socket, proof), hangUp, listening: () => !closed && !!server, gitMs })
+
   const say = line => {
     if (line !== said) log(line)
     said = line
@@ -141,9 +144,7 @@ export function createProxyHost({
     }
   }
 
-  async function welcome(req, socket, head) {
-    socket.on('error', () => {})
-    const from = plainAddress(req.socket.remoteAddress)
+  function grantOf(req, socket, from) {
     if (req.headers.upgrade !== PROTOCOL || req.headers.origin !== undefined) return refuse(socket, 404, 'grant_refused', 'Nothing is here.')
     if (req.headers['x-legan-proxy'] !== String(PROXY_VERSION)) return refuse(socket, 426, 'proxy_version', 'The two computers run different versions of Legan’s runner. Update both, then run it again.')
     const grant = GRANT.exec(req.headers.authorization ?? '')?.[1]
@@ -151,6 +152,17 @@ export function createProxyHost({
     if (!turned.on()) return refuse(socket, 403, 'proxy_off', TURNED_OFF)
     if (builds.tooManyTries(from)) return refuse(socket, 429, 'grant_refused', 'Too many requests without permission came from this computer. Wait ten minutes, then run it again.')
     if (builds.askingTooMuch(from)) return refuse(socket, 503, 'proxy_busy', 'The computer with the account is checking other requests. Run it again in a minute.')
+    return grant
+  }
+
+  const join = (socket, proof) => socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${proof}\r\n\r\n`)
+
+  async function welcome(req, socket, head) {
+    socket.on('error', () => {})
+    const from = plainAddress(req.socket.remoteAddress)
+    const grant = grantOf(req, socket, from)
+    if (!grant) return
+    if (req.url === CODE_PATH) return code.welcome({ socket, head, from, grant })
     const full = () => refuse(socket, 503, 'proxy_busy', `The computer with the account is already working on ${sessions.size === 1 ? 'a run' : `${sessions.size} runs`} for other computers. Run it again when one has finished.`)
     if (sessions.size >= maxSessions) return full()
     const session = randomUUID()
@@ -185,7 +197,7 @@ export function createProxyHost({
       else full()
       return api.grants.finish({ session }).catch(() => {})
     }
-    socket.write(`HTTP/1.1 101 Switching Protocols\r\nconnection: Upgrade\r\nupgrade: ${PROTOCOL}\r\nx-legan-proxy: ${PROXY_VERSION}\r\nx-legan-proof: ${allowedRun.proof}\r\n\r\n`)
+    join(socket, allowedRun.proof)
     await serve({ session, agent: allowedRun.agent, signIn: here.find(s => s.agent === allowedRun.agent), socket, head })
   }
 
@@ -379,6 +391,7 @@ export function createProxyHost({
     server = null
     bound = null
     old?.close()
+    await code.stop(why)
     await Promise.all([...sessions].map(async ([session, { stop, done }]) => {
       stop(await reasonFrom(session) ?? why)
       await done
@@ -435,7 +448,7 @@ export function createProxyHost({
     },
     check,
     reported: () => (bound ? { address: withPort(bound.host, bound.port), name: null } : null),
-    working: () => sessions.size + joining,
+    working: () => sessions.size + joining + code.working(),
     close() {
       closed = true
       clearInterval(timer)

@@ -13,14 +13,14 @@ const TREE = /^([0-9a-f]{40}|[0-9a-f]{64})$/
 
 export const isTree = value => typeof value === 'string' && TREE.test(value)
 
-function gitEnv() {
+export function gitEnv() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')))
   return { ...env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ALLOC_LIMIT: '256m', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' }
 }
 
-const git = (args, options = {}) => spawn('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, ...options })
+export const git = (args, options = {}) => spawn('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, ...options })
 
-function run(args, { input, ...options } = {}) {
+export function run(args, { input, ...options } = {}) {
   return new Promise((ok, no) => {
     const child = execFile('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, maxBuffer: 256 * 1024 * 1024, ...options }, (error, stdout, stderr) => {
       if (error) no(new Error(redact(String(stderr)).trim().split('\n').at(-1) || error.message, { cause: error }))
@@ -31,7 +31,7 @@ function run(args, { input, ...options } = {}) {
   })
 }
 
-async function ended(child, what, secrets) {
+export async function ended(child, what, secrets) {
   let stderr = ''
   child.stderr?.on('data', chunk => { stderr = hiding(child, secrets).tail(chunk, 2000) })
   const [code] = await once(child, 'close').catch(error => { throw new Error(`${what}: ${error.message}`, { cause: error }) })
