@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { legan } from '../home.mjs'
@@ -54,6 +54,19 @@ test('a second build on another computer goes on from the files of the first one
   const third = b.second(WITH.replace('second.js', 'third.js'), WITHOUT, { attempt: 3 })
   assert.equal((await b.last(third)).type, 'done')
   assert.deepEqual([b.events(third, 'code')[0].from, b.asked('code').length], ['here', 1])
+})
+
+test('a branch that names the commit while its files are gone doesn’t fail the build: the code is got again, under the same name', UNIX, async t => {
+  const b = await twoComputers(t)
+  run(b.folder, 'fetch', '-q', b.laptop, `${b.head}:refs/heads/${BRANCH}`)
+  const packs = join(b.folder, '.git/objects/pack')
+  const tree = run(b.folder, 'rev-parse', `${b.head}^{tree}`)
+  rmSync(join(b.folder, '.git/objects', tree.slice(0, 2), tree.slice(2)), { force: true })
+  assert.deepEqual(existsSync(packs) ? readdirSync(packs).filter(name => name.endsWith('.pack')) : [], [], 'the made-up repository keeps its objects one by one')
+  const task = b.second()
+  const done = await b.last(task, SLOW_BUILD)
+  assert.deepEqual([done.type, done.evidence?.files.map(({ path }) => path), b.events(task, 'code').map(({ how, from }) => [how, from])], ['done', ['first.js', 'second.js'], [['commit', 'computer']]], JSON.stringify(done))
+  assert.deepEqual(run(b.folder, 'for-each-ref', '--format=%(refname)', 'refs/heads/legan').split('\n').filter(name => name.includes('attempt-1')), [`refs/heads/${BRANCH}`])
 })
 
 test('when the first computer has its proxy off or no longer has the commit, the build starts from the report and is done', UNIX, async t => {

@@ -495,7 +495,7 @@ async function withStart(job, prompt, dir, context) {
   const keep = finish => alone(repo.path, async () => {
     signal.throwIfAborted()
     await finish()
-    await newBranch(repo, branch, code.commit, true).catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
+    if (!await builtHere(repo.path, code.commit)) await newBranch(repo, branch, code.commit, true).catch(error => { throw new ProxyFailure('code_not_kept', error.message, { cause: error }) })
   })
   const from = await findCode(code, { repo, dir, tip: async () => (await newestTip(repo, signal, log)).base, context, step, keep })
   return { job: { ...job, from }, prompt: promptFor(from) }

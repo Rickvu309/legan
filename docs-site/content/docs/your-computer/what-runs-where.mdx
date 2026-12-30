@@ -18,7 +18,7 @@ Legan splits the work between three places. The agent runs on your computer. Leg
 ## What Legan doesn't send to its server
 
 - **The rest of your files.** For documents and chats, the runner only sends files from the task's own folder in `.legan/tasks`. For a build, it sends the changes and the logs of your checks, not a copy of your repository.
-- **The code of an earlier build, when another of your computers gets it.** It goes straight from one computer to the other over Tailscale. Legan's server only gives permission for it.
+- **The code of an earlier build, when another of your computers gets it.** It goes straight from one computer to the other over Tailscale, as one commit with its message and the name and email of its author. The other computer keeps it as a branch `legan/…` in its repository until you delete that branch. Legan's server only gives permission for it.
 - **Your Claude Code or Codex sign-in.** The agent keeps its own sign-in. What the runner tells Legan about these accounts never includes your password, tokens, keys or full email address. See [what the computer tells Legan about your accounts](#what-the-computer-tells-legan-about-your-accounts).
 - **Your Grok Build sign-in.** Grok Build keeps it in a file of its own. Legan doesn't send that file to its server.
 - **The agent's session history.** Claude Code and Codex keep their own history on your computer, in their own folders. For Grok Build, it is in a Grok folder inside Legan's folder, not in your own `~/.grok`. Legan removes the record of a conversation there about 30 days after its last use, while the runner is on.

@@ -189,3 +189,15 @@ test('when the report of the earlier attempt doesn’t fit, the other instructio
   assert.throws(() => buildPrompt(asked, texts))
   assert.match(promptIfFits(asked, texts) ?? '', /Changes from earlier attempts are not in this folder/)
 })
+
+test('a teammate who built on their own computer gets their code on their second one', async () => {
+  const s = await rejected()
+  const lan = await s.someone('lan@example.com')
+  await ownedBy(s.platform.db, s.desk.machineId, lan.accountId)
+  const theirs = await s.computer(s.person, 'Theirs', undefined, lan.accountId)
+  const prepared = await s.parts.starts.prepare(s.person.accountId, s.id)
+  await s.inTx(tx => s.parts.starts.start(tx, s.person.accountId, lan.accountId, s.id, { pick: { source: `${theirs.account}/1`, machine: theirs.machineId } }, prepared))
+  await s.platform.outbox.drain()
+  const given = await s.ask(only(await theirs.claim()), theirs)
+  assert.equal(given.status, 200, JSON.stringify(given))
+})
