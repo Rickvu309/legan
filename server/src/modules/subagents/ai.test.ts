@@ -115,6 +115,14 @@ test('an account that is turned off for sub-agents after the choice and before t
   assert.deepEqual(await s.chats(), before)
 })
 
+test('an agent that works only for people who chose it counts as chosen when it is the default for sub-agents', async () => {
+  const s = await bench()
+  const main = await s.main()
+  assert.equal((await s.refused(main.id, { pick: { agent: 'grok' } })).reason, 'agent_not_chosen')
+  await s.settings({ agent: 'grok', source: sourceOf('grok') })
+  assert.equal(await agentOf(s, (await s.started(main.id)).run), 'grok')
+})
+
 test('a list of turned-off accounts that can’t be read turns sub-agents off', async () => {
   const s = await bench()
   const main = await s.main()

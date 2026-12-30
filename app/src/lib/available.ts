@@ -23,7 +23,7 @@ const NO_SERVER = {
   localSettings: ['/settings/project-updates', '/settings/projects/updates'],
 } satisfies Record<string, readonly string[]>
 
-const NEEDS_SERVER: ReadonlySet<string> = new Set(['conversation'])
+const NEEDS_SERVER: ReadonlySet<string> = new Set(['conversation', 'subagents'])
 
 type Feature = keyof typeof NO_SERVER
 
