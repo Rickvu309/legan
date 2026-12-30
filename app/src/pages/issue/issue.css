@@ -176,6 +176,7 @@
 .cm-head > span:not(.avatar, .ses-state, .cm-head-end) { flex: none; font-size: var(--text-sm); color: var(--caption); }
 .cm-head > .cm-for { min-width: 0; max-width: 50%; overflow: var(--shorten); text-overflow: ellipsis; white-space: nowrap; }
 .cm-body { color: var(--body); white-space: pre-wrap; word-break: break-word; }
+.cm-edited { font-size: var(--text-sm); color: var(--caption); }
 .rp .cm-body, .rp .cm-files, .rp .rp-draft, .rp .ses-body { margin-left: 26px; }
 .cm-head-end { margin-left: auto; }
 .iss-activity [data-pointed] { scroll-margin-block: var(--space-4); outline: 2px solid var(--accent); outline-offset: -2px; }
