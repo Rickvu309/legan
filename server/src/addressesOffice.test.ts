@@ -89,6 +89,7 @@ const WAYS = [
   way('POST /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug').replace('-', ' ')}`, slug: own('slug') } })),
   way('PATCH /api/auth/workspace', (_at, own) => ({ path: '/auth/workspace', body: { name: `${own('slug')} two` } })),
   way('GET /api/needs', () => ({ path: '/needs' })),
+  way('POST /api/needs/page-error', () => ({ path: '/needs/page-error', body: { page: 'home', whole: false, kind: 'other', build: null, file: null, line: null, column: null } })),
   way('GET /api/sync/snapshot', () => ({ path: '/sync/snapshot' })),
   way('GET /api/sync/project-history', () => ({ path: '/sync/project-history?zone=UTC' })),
   way('POST /api/sync/mutations', at => change({ id: at('issue'), op: 'patch', data: { title: 'Another title' } })),

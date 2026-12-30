@@ -1,10 +1,13 @@
 import { Component, useEffect, useRef, type ReactNode } from 'react'
 import { Button, DesignSystemProvider, EmptyState, Panel } from './design-system/index.ts'
 import { useStore } from './lib/store.ts'
-import { useRoute } from './lib/router.ts'
+import { getRoute, useRoute } from './lib/router.ts'
 import { actions } from './shell/actions.ts'
+import { pageResolver } from './lib/routeMatch.ts'
+import { pageRoutes } from './pagePacks.ts'
+import { api } from './lib/remote/index.ts'
 
-type Props = { at: string; instead: ReactNode; children: ReactNode }
+type Props = { whole?: boolean; at: string; instead: ReactNode; children: ReactNode }
 type State = { at: string; failed: boolean }
 
 export class Boundary extends Component<Props, State> {
@@ -16,6 +19,14 @@ export class Boundary extends Component<Props, State> {
 
   static getDerivedStateFromProps({ at }: Props, state: State): State | null {
     return at === state.at ? null : { at, failed: false }
+  }
+
+  override componentDidCatch(error: unknown) {
+    if (import.meta.env.VITE_LEGAN_REMOTE !== '1') return
+    try {
+      const route = pageResolver(pageRoutes)(getRoute().path)?.route
+      api().reportPageError(error, route?.path ?? '', !!this.props.whole)
+    } catch {}
   }
 
   override render() {
@@ -53,5 +64,5 @@ export function useTheme(): 'dark' | 'light' | undefined {
 
 export function WholeApp({ children }: { children: ReactNode }) {
   const { raw } = useRoute()
-  return <Boundary at={raw} instead={<AppCantShow />}>{children}</Boundary>
+  return <Boundary whole at={raw} instead={<AppCantShow />}>{children}</Boundary>
 }
