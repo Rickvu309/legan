@@ -220,7 +220,7 @@ const atAsks = (first: () => Promise<unknown>) => (db: Db): Db => ({
 
 test('an app goes in the same sweep as its last ask, however long the asks take', async t => {
   const c = await setup(t, atAsks(() => sleep(100)))
-  const store = createStore(c.platform, { workspaceToStore: async (_tx, account) => account })
+  const store = createStore(c.platform, { workspaceToStore: async (_tx, account) => account, membershipIn: async () => null })
   const { client_id: clientId } = await c.registered()
   c.clock.advance(30 * DAY - HOUR / 2)
   await store.ask({ clientId, agent: 'Agent', redirectUri: CALLBACK, resource: `https://${HOST}/mcp`, level: 'read', state: null }, 'c'.repeat(43))
