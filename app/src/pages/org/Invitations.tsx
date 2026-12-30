@@ -5,7 +5,7 @@ import { navigate, hrefTo } from '../../lib/router.ts'
 import { useStore } from '../../lib/store.ts'
 import { canInvite } from './membership.ts'
 import { addresses, sendInvitations } from './invitationAnswers.ts'
-import { invitationName, needsName, saysWhatTheySee } from './firstInvite.ts'
+import { invitationName, needsName, ownerAlone, saysWhatTheySee } from './firstInvite.ts'
 
 type Pending = Awaited<ReturnType<ReturnType<typeof api>['members']['pending']>>
 type Results = Awaited<ReturnType<typeof sendInvitations>>['results']
@@ -26,8 +26,8 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const workspace = useStore(s => s.workspace)
   const email = useStore(s => s.session.email)
   const owner = people.find(person => person.id === me)
-  const alone = !workspace.isShared && people.every(person => person.id === me)
-  const checkName = allowed && workspace.role === 'Owner' && alone
+  const alone = ownerAlone(workspace, { people, me })
+  const checkName = allowed && alone
   const [pending, setPending] = useState<number | null>(null)
   const [name, setName] = useState<string>()
   const [nameError, setNameError] = useState('')

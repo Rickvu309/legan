@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { invitationName, invitationWarning, needsName, saysWhatTheySee } from './firstInvite.ts'
+import { invitationName, invitationWarning, needsName, ownerAlone, saysWhatTheySee } from './firstInvite.ts'
 
 const alone = { people: [{ id: 'td' }], me: 'td' }
 
@@ -34,6 +34,13 @@ test('the Owner confirms their name alone before the first invitation', () => {
   assert.equal(needsName('Owner', true, 1), false)
   assert.equal(needsName('Owner', false, 0), false)
   assert.equal(needsName('Admin', true, 0), false)
+})
+
+test('an Owner alone again confirms their name in a previously shared workspace', () => {
+  const workspace = { role: 'Owner', isShared: true }
+  assert.equal(ownerAlone(workspace, alone), true)
+  assert.equal(ownerAlone(workspace, { ...alone, people: [...alone.people, { id: 'hp' }] }), false)
+  assert.equal(ownerAlone({ ...workspace, role: 'Admin' }, alone), false)
 })
 
 test('the first invitation explains earlier work and personal chats', () => {
