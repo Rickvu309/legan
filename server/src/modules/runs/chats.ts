@@ -4,6 +4,7 @@ import { holdOutside, type Writer } from './carried.ts'
 import type { RunFile } from './context.ts'
 import { endsOf, progress, withdrawnAfter } from './progress.ts'
 import type { RunState } from './states.ts'
+import { usedBy } from './tokens.ts'
 
 export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
 export const CHAT_REMOVED_TOPIC = 'runs.removed.subagents'
@@ -29,6 +30,7 @@ export type Chats = {
   progress: typeof progress
   endsOf: typeof endsOf
   withdrawnAfter: typeof withdrawnAfter
+  used: typeof usedBy
 }
 
 export const chats: Chats = {
@@ -90,4 +92,5 @@ export const chats: Chats = {
   progress,
   endsOf,
   withdrawnAfter,
+  used: usedBy,
 }

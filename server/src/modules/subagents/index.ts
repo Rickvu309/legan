@@ -1,7 +1,9 @@
 import type { AccountId, Module, RunId } from '../../platform/index.ts'
+import { identity } from '../identity/index.ts'
 import { machines } from '../machines/index.ts'
 import { runs } from '../runs/index.ts'
 import { workspace } from '../workspace/index.ts'
+import { createChatRoutes } from './chat.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
@@ -53,6 +55,7 @@ export const subagents: Module<SubagentsHandle> = {
       stopAll,
       wakeId,
       waits: wakeUp.waits,
+      routes: createChatRoutes({ platform, accounts: use(identity), store, runs: work, waits: wakeUp.waits, stops: { stop, stopAll } }),
     }
   },
 }

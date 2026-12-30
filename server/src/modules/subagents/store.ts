@@ -13,6 +13,7 @@ export type Store = {
   byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
   latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<StartRow[]>
   every(q: Queryable, accountId: AccountId, mainSession: string): Promise<EveryStart[]>
+  runsOf(q: Queryable, accountId: AccountId, requestRun: string): Promise<RunId[]>
   kinOf(q: Queryable, accountId: AccountId, session: string): Promise<'main' | 'subagent' | null>
   ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean): Promise<number>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
@@ -60,6 +61,10 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   async every(q, accountId, mainSession) {
     const { rows } = await q.query<EveryStart>(`select ${FIELDS}, tell_each as each, stopped_by as "stoppedBy" from subagents_starts where account_id = $1 and main_session = $2 order by n`, [accountId, mainSession])
     return rows
+  },
+  async runsOf(q, accountId, requestRun) {
+    const { rows } = await q.query<{ run: RunId }>('select run_id as run from subagents_starts where account_id = $1 and request_run = $2', [accountId, requestRun])
+    return rows.map(({ run }) => run)
   },
   async kinOf(q, accountId, session) {
     const { rows } = await q.query<{ is_main: boolean; is_subagent: boolean }>('select exists (select 1 from subagents_starts where account_id = $1 and main_session = $2) as is_main, exists (select 1 from subagents_starts where account_id = $1 and session_id = $2) as is_subagent', [accountId, session])

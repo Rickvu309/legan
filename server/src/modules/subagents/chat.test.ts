@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import type { SubagentsChat, SubagentsOfChat } from '../../../../shared/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import { bench, turn, type Bench } from './testing/bench.ts'
+import { family } from './testing/turns.ts'
+
+const read = (s: Bench, chat: string, headers = s.person.headers) => s.app.request(`/api/subagents/chats/${chat}`, { headers })
+const mainOf = async (s: Bench, chat: string): Promise<SubagentsOfChat> => {
+  const res = await read(s, chat)
+  assert.equal(res.status, 200)
+  const seen = await res.json() as SubagentsChat
+  assert.ok('main' in seen)
+  return seen.main
+}
+const press = async (s: Bench, path: string, headers = s.person.headers) => {
+  const res = await s.app.request(`/api/subagents/chats/${path}`, { method: 'POST', headers })
+  return res.status === 200 ? (await res.json() as { stopped: number }).stopped : res.status
+}
+const spent = (fresh: number, cached: number) => ({ tokens: { total: { model: { fresh, cached, written: 0, output: 10 } } } })
+
+test('the page reads what each sub-agent does and what the main chat waits for', async () => {
+  const s = await bench()
+  const { main, session, subs, specs } = await family(s, 2)
+  await s.done(main)
+  await s.done(specs[0]!)
+  const seen = await mainOf(s, session)
+  assert.deepEqual(seen.subagents.map(({ session: id, title, state }) => [id, title, state]), [[subs[0]!.session, 'Part 1', 'ended'], [subs[1]!.session, 'Part 2', 'works']])
+  assert.deepEqual([seen.ready, seen.goesOn, seen.until], [1, 'when_done', null])
+  assert.deepEqual(await (await read(s, subs[1]!.session)).json(), { subagent: { of: session, stoppedBy: null } })
+})
+
+test('the tokens are those of one request: its turn, its sub-agents and the turn that goes on, and it says how many turns are not counted', async () => {
+  const s = await bench()
+  const { main, session, specs, wakes, write } = await family(s, 2)
+  await s.done(main, spent(100, 1000))
+  assert.deepEqual((await mainOf(s, session)).used, { all: 1110, cached: 1000, notCounted: 0 })
+  await s.done(specs[0]!, spent(20, 0))
+  await s.done(specs[1]!)
+  await s.drain()
+  assert.deepEqual((await mainOf(s, session)).used, { all: 1140, cached: 1000, notCounted: 1 })
+  await s.done(await s.works((await wakes())[0]!.id))
+  assert.deepEqual((await mainOf(s, session)).used, { all: 1140, cached: 1000, notCounted: 2 })
+  await write()
+  assert.deepEqual((await mainOf(s, session)).used, { all: 0, cached: 0, notCounted: 0 }, 'the next request begins anew')
+})
+
+test('a person stops one sub-agent, then all of them, and reads who stopped each', async () => {
+  const s = await bench()
+  const { main, session, subs } = await family(s, 2)
+  await s.done(main)
+  const [one, two] = [subs[0]!.session, subs[1]!.session]
+  assert.equal(await press(s, `${one}/stop`), 1)
+  assert.deepEqual(await (await read(s, one)).json(), { subagent: { of: session, stoppedBy: 'person' } })
+  assert.equal(await press(s, `${two}/stop-all`), 404, 'a sub-agent has none of its own')
+  assert.equal(await press(s, `${session}/stop`), 404)
+  assert.equal(await press(s, `${session}/stop-all`), 2)
+  assert.deepEqual(await (await read(s, two)).json(), { subagent: { of: session, stoppedBy: 'with_main' } })
+})
+
+test('a chat without sub-agents, another person and nobody read and stop nothing', async () => {
+  const s = await bench()
+  const { session, subs } = await family(s, 1)
+  const alone = await s.run((await s.main()).id)
+  const other = await testSignIn(s.app, s.platform)
+  assert.equal((await read(s, alone.sessionId)).status, 404)
+  for (const chat of [session, subs[0]!.session]) assert.equal((await read(s, chat, other.headers)).status, 404)
+  assert.equal((await s.app.request(`/api/subagents/chats/${session}`)).status, 401)
+  assert.deepEqual([await press(s, `${session}/stop-all`, other.headers), await press(s, `${subs[0]!.session}/stop`, other.headers)], [404, 404])
+  assert.equal((await s.run(subs[0]!.run)).state, 'running')
+})
+
+test('with sub-agents off for the workspace the page reads nothing, and what still works can be stopped', async () => {
+  const s = await bench()
+  const { session, subs } = await family(s, 1)
+  turn(s.platform, 'off')
+  for (const chat of [session, subs[0]!.session]) assert.equal((await read(s, chat)).status, 404)
+  assert.equal(await press(s, `${subs[0]!.session}/stop`), 1)
+})
