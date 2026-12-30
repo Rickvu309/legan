@@ -27,6 +27,7 @@ export type Closing = { again: boolean; leftMs: number; untold: Set<string> }
 
 export type ModuleHandle = {
   routes?(app: Hono<Env>): void
+  direct?(app: Hono<Env>): void
   deviceKnown?(token: string): Promise<boolean>
   erase?: {
     close?(accountId: AccountId, tell: (note: string) => void, closing?: Closing): Promise<void>
