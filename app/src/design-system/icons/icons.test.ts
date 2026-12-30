@@ -47,7 +47,7 @@ const src = join(import.meta.dirname, '../..')
 const ONE_PAGE = {
   selectCaret: { kept: 'pages/org/icons.ts', drawn: ['pages/org/index.tsx'] },
   addReaction: { kept: 'pages/issue/icons.ts', drawn: ['pages/issue/IssuePage.tsx'] },
-  vessel: { kept: 'pages/workspace/draftIcons.ts', drawn: ['pages/workspace/Updates.tsx', 'pages/workspace/documents/Editor.tsx', 'pages/workspace/documents/Doc.tsx'] },
+  vessel: { kept: 'pages/workspace/kit/draftIcons.ts', drawn: ['pages/workspace/Updates.tsx', 'pages/workspace/documents/Editor.tsx', 'pages/workspace/documents/Doc.tsx'] },
 }
 
 const times = (a: Matrix, b: Matrix): Matrix => [
