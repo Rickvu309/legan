@@ -68,6 +68,15 @@
   "documents/versions.ts": {
     "`documents:${randomUUID()}`": []
   },
+  "factory/actions/plan.ts": {
+    "`requirement:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`blueprint:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`approve:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`work-order:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`links:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`pins:${id}:${records.replayKey(actor, requestId)}`": ["requestId"],
+    "`${move}:${id}:${records.replayKey(actor, requestId)}`": ["requestId"]
+  },
   "factory/agentTests.ts": {
     "pressKey(id, request)": ["request"],
     "`test-agent:${testRun}:${request}`": ["request"],
@@ -76,10 +85,6 @@
   "factory/attempts.ts": {
     "`attempt:${attemptId(id, n)}`": [],
     "`attempt:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
-  },
-  "factory/blueprints.ts": {
-    "`blueprint:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`approve:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
   },
   "factory/compares.ts": {
     "newId('req', clock.now().getTime())": []
@@ -103,9 +108,6 @@
     "`order-press:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
     "`stop-all:${project}:${records.replayKey(reader, request)}`": ["project", "request"],
     "`leave-line:${id}:${records.replayKey(reader, request)}`": ["request"]
-  },
-  "factory/requirements.ts": {
-    "`requirement:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
   },
   "factory/results.ts": {
     "`factory:${newId('req', platform.clock.now().getTime())}`": []
@@ -136,12 +138,6 @@
   },
   "factory/versions.ts": {
     "`spec-restore:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
-  },
-  "factory/workOrders.ts": {
-    "`work-order:${records.replayKey(reader, request)}`": ["request"],
-    "`links:${id}:${records.replayKey(reader, request)}`": ["request"],
-    "`pins:${id}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"],
-    "`${action}:${id}:${records.replayKey(reader, request)}`": ["request"]
   },
   "files/routes.ts": {
     "given === undefined ? undefined : `upload:${createHash('sha256').update(uploader === accountId ? given : `${uploader}\\0${given}`).digest('hex')}`": ["given"]
