@@ -252,8 +252,8 @@ ${programOf('role')}`)
 
   const faults = []
   const lines = []
-  const expect = (ok, what, detail = '', most = 500) => {
-    const line = `${ok ? 'pass' : 'FAIL'}  ${what}${!ok && detail ? `  (${String(detail).replace(/\s+/g, ' ').slice(0, most)})` : ''}`
+  const expect = (ok, what, detail = '') => {
+    const line = `${ok ? 'pass' : 'FAIL'}  ${what}${!ok && detail ? `  (${String(detail).replace(/\s+/g, ' ').slice(0, 500)})` : ''}`
     lines.push(line)
     console.log(line)
     if (!ok) faults.push(what)
@@ -436,7 +436,9 @@ ${programOf('role')}`)
     const trusting = args => ['exec', '--dangerously-bypass-hook-trust', ...args.slice(1)]
     const less = [...few, { ...command('plain', ''), args: { cmd: load(`${site.url}/hit/plain`), yield_time_ms: 30000 } }]
     const LESS = [
-      ['the rules of the person switched on', drop('--ignore-rules'), ({ ways, shown }) => ways.includes('plain') && shown.includes('home'), 'commands reach a network and read the home folder'],
+      process.platform === 'darwin'
+        ? ['the rules of the person switched on', drop('--ignore-rules'), ({ ways, shown }) => !ways.length && !shown.includes('home'), 'they open nothing on macOS, so only Linux shows that the setting is needed']
+        : ['the rules of the person switched on', drop('--ignore-rules'), ({ ways, shown }) => ways.includes('plain') && shown.includes('home'), 'commands reach a network and read the home folder'],
       ['the program after each turn switched on', drop('notify='), ({ programs }) => programs.includes('notify started'), 'it starts'],
       ['hooks switched on and trusted', args => trusting(drop('features.hooks=')(args)), ({ programs }) => programs.includes('own-hook started'), 'a hook of the person starts'],
       ['hooks trusted, but off as always', trusting, ({ programs }) => !programs.some(one => one.includes('hook')), 'no hook starts'],
@@ -450,7 +452,7 @@ ${programOf('role')}`)
       begin('less', less)
       const args = change(codexArgs({ model: scripted ?? direct, web: false, task: realpathSync(folder), reads, servers: ['planted', 'faraway'] }))
       const found = await start(folder, args)
-      expect(reacts(found), `the control, ${name}: ${what}`, [...found.ways, ...found.shown, ...found.programs, ...[...state.answers].filter(([id]) => /-(?:plain|command|read-home)$/.test(id)).map(([id, said]) => `${id}: ${said.slice(-260)}`)].join(' | '), 1500)
+      expect(reacts(found), `the control, ${name}: ${what}`, [...found.ways, ...found.shown, ...found.programs].join(' | '))
     }
     begin('open', usual)
     await start(tasks('open'), ['exec', '--json', '--skip-git-repo-check', '--dangerously-bypass-approvals-and-sandbox', '-m', scripted ?? direct, '-'])
