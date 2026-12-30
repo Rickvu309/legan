@@ -176,7 +176,7 @@ for (const [where, lock] of [['the Factory', 'factory'], ['the workspace', 'work
         asked = s.plan.createRequirement(s.agent, spec(requestId))
         asked.catch(() => {})
         await untilWaiting(s.platform, 1)
-        await tx.query("update identity_members set role = 'Guest' where account_id = $1", [home])
+        await membersFor(tx, home).setRole(home, 'Guest')
       })
       assert.ok(asked)
       await assert.rejects(asked, MISSING)
@@ -250,11 +250,14 @@ test('each planning step tells its caller from code which records it changed, al
 
 test('what a caller is told commits with the change or not at all', async t => {
   const s = await connected(t)
-  const { rows: [before] } = await s.platform.db.query<{ n: string }>("select count(*) as n from workspace_records where collection = 'requirements'")
-  const caller = { ...s.agent, done: async () => refuse() } as Actor
+  let id = ''
+  const caller = { ...s.agent, done: async (_tx: Tx, touched: readonly Touched[] | null) => {
+    id = touched?.[0]?.id ?? ''
+    refuse()
+  } } as Actor
   await assert.rejects(s.plan.createRequirement(caller, spec('one')), REFUSED)
-  assert.equal(await s.kept(), '0')
-  assert.deepEqual((await s.platform.db.query("select count(*) as n from workspace_records where collection = 'requirements'")).rows[0], before)
+  assert.match(id, /^rqm_/)
+  assert.deepEqual([await s.kept(), await s.record(s.who, 'requirements', id)], ['0', undefined])
 })
 
 test('a connection that ended gets neither a new record nor the answer it had before', async t => {
