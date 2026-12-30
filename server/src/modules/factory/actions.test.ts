@@ -125,6 +125,7 @@ test('a call from code is let in exactly when the page would be, and anyone else
   const { db } = s.platform
   const home = s.who.accountId
   const p = await planned(s)
+  const marks = await s.marks(s.who, p.blueprint.id)
   await s.settle()
   const kept = await s.kept()
   const members = membersFor(db, home)
@@ -133,7 +134,7 @@ test('a call from code is let in exactly when the page would be, and anyone else
   const steps: Record<string, (actor: Actor, requestId: string) => Promise<unknown>> = {
     createRequirement: (actor, requestId) => s.plan.createRequirement(actor, spec(requestId)),
     createBlueprint: (actor, requestId) => s.plan.createBlueprint(actor, spec(requestId)),
-    approveBlueprint: (actor, requestId) => p.approve(actor, requestId),
+    approveBlueprint: (actor, requestId) => s.plan.approveBlueprint(actor, p.blueprint.id, { requestId, marks }),
     createWorkOrder: (actor, requestId) => s.plan.createWorkOrder(actor, spec(requestId)),
     linkWorkOrder: (actor, requestId) => s.plan.linkWorkOrder(actor, p.order.id, { requestId, blockedBy: [] }),
     pinWorkOrder: (actor, requestId) => s.plan.pinWorkOrder(actor, p.other.id, { requestId, blueprint: p.blueprint.id, revision: 1 }),
