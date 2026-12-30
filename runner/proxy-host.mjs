@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { basename, dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { keyDiffers, limitNow, signInRefused } from './accounts.mjs'
-import { AGENTS, quiet } from './agents.mjs'
+import { AGENTS } from './agents.mjs'
 import { Refused, Revoked } from './api.mjs'
 import { CODE_PATH, createCodeHost } from './code-host.mjs'
 import { markOf } from './connection.mjs'
@@ -19,6 +19,7 @@ import { proxySwitch } from './proxy-switch.mjs'
 import { dropLeftChecks } from './lent-check.mjs'
 import { tempForRuns } from './reach.mjs'
 import { isTree, receiveTree } from './proxy-tree.mjs'
+import { removeReal } from './real-files.mjs'
 import { LIMITS, PROTOCOL, PROXY_VERSION, ProxyFailure, TIMES, createWire, cut, lineTooLong, plain, readJson } from './proxy-wire.mjs'
 import { onTailnet, plainAddress, tailscaleAddress, withPort } from './tailscale.mjs'
 import { ANYWHERE } from './command.mjs'
@@ -289,9 +290,10 @@ export function createProxyHost({
         const ending = createEnding(hears(agent))
         const sent = Promise.all([wire.putAll('out', watched(out, { agent, method: signIn?.method, cwd: received.work, ending, stop })), wire.putAll('err', hiddenText(err, home.secrets))])
         sent.catch(stop)
-        const ended = await exited
+        const { left, ...ended } = await exited
         await sent
         over.signal.throwIfAborted()
+        if (left) throw new ProxyFailure('patch_refused', 'Something the agent started is still running on the computer with the account, so its changes were not read. Restart that computer, then build again.')
         let bytes = 0
         for await (const chunk of received.patch(tree, home.secrets())) {
           bytes += chunk.length
@@ -307,8 +309,7 @@ export function createProxyHost({
   async function clear(dir, record) {
     try {
       if (dir) {
-        await quiet('chmod', ['-R', 'u+rwX', dir], undefined, 60_000)
-        await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+        await removeReal(dir)
       }
       rmSync(record, { force: true })
     } catch (error) {

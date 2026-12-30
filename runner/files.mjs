@@ -1,10 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream, createWriteStream } from 'node:fs'
-import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path'
-import { Readable, Transform } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
+import { createHash } from 'node:crypto'
+import { rm } from 'node:fs/promises'
+import { basename, isAbsolute, join, normalize, relative, sep } from 'node:path'
+import { Readable } from 'node:stream'
 import { firstPart } from './cut.mjs'
+import { chunksOf, listReal, openReal, readReal, writeReal } from './real-files.mjs'
 import { hiding } from './redact.mjs'
 
 const FOLDER = /^[a-z0-9][a-z0-9._-]{0,127}$/i
@@ -26,28 +25,40 @@ export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const SHA = /^[a-f0-9]{64}$/
 export const promised = input => SHA.test(input?.sha256) && Number.isSafeInteger(input?.size) && input.size >= 0 ? { sha: input.sha256, size: input.size } : null
 
-export async function holds(path, { sha, size }) {
-  const found = await stat(path).catch(() => null)
-  if (!found?.isFile() || found.size !== size) return false
-  return (await hashFile(path).catch(() => null)) === sha
+async function hashOf(file) {
+  const hash = createHash('sha256')
+  for await (const chunk of chunksOf(file)) hash.update(chunk)
+  return hash.digest('hex')
 }
 
-export async function writeInput(body, target, expected) {
-  await mkdir(dirname(target), { recursive: true })
-  const part = join(dirname(target), `.legan-${randomBytes(6).toString('hex')}`)
+export async function holds(dir, path, { sha, size }) {
+  let file
+  try { file = openReal(dir, path) } catch { return false }
+  try {
+    return file.stat.size === size && await hashOf(file) === sha
+  } catch {
+    return false
+  } finally {
+    await file.close()
+  }
+}
+
+export async function writeInput(body, dir, path, expected) {
   const hash = createHash('sha256')
   let size = 0
-  const count = new Transform({ transform(chunk, _encoding, done) { hash.update(chunk); size += chunk.length; done(null, chunk) } })
-  try {
-    await pipeline(body instanceof Readable ? body : Readable.fromWeb(body), count, createWriteStream(part))
-    const sha = hash.digest('hex')
-    if (expected && (sha !== expected.sha || size !== expected.size)) throw new Error(`${basename(target)} came down different from the file the server named.`)
-    await rename(part, target)
-    return { sha, size }
-  } catch (error) {
-    await rm(part, { force: true })
-    throw error
+  let sha = null
+  async function* counted() {
+    for await (const chunk of body instanceof Readable ? body : Readable.fromWeb(body)) {
+      hash.update(chunk)
+      size += chunk.length
+      yield chunk
+    }
   }
+  await writeReal(dir, path, counted, () => {
+    sha = hash.digest('hex')
+    if (expected && (sha !== expected.sha || size !== expected.size)) throw new Error(`${basename(path)} came down different from the file the server named.`)
+  })
+  return { sha, size }
 }
 
 export const MAX_FILE = 50 * 1024 * 1024
@@ -60,54 +71,56 @@ const statKey = stat => ({ size: stat.size, mtimeMs: stat.mtimeMs, ctimeMs: stat
 const sameStat = (a, b) => !!a && !!b && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs && a.ino === b.ino
 const touchedAt = stat => Math.max(stat.mtimeMs, stat.ctimeMs)
 const trusted = (entry, stat) => sameStat(entry, stat) && touchedAt(stat) < entry.hashedAt - RACY_MS
-const unlessGone = error => { if (error.code !== 'ENOENT') throw error; return null }
+const isGone = error => ['ENOENT', 'NOT_REAL'].includes(error.code)
 
 async function listFiles(dir, skip) {
   const found = []
   let seen = 0
-  async function walk(path, depth) {
-    const entries = await readdir(path, { withFileTypes: true }).catch(() => [])
-    for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.name.startsWith('.') || seen >= MAX_FILES || (depth === 0 && entry.name === skip)) continue
-      const full = join(path, entry.name)
-      if (entry.isDirectory() && depth < MAX_DEPTH) await walk(full, depth + 1)
-      if (!entry.isFile()) continue
+  await listReal(dir, (entry, name, depth) => {
+    if (entry.name.startsWith('.') || seen >= MAX_FILES || (depth === 0 && entry.name === skip)) return false
+    if (entry.isFile()) {
       seen++
-      const stats = await stat(full).catch(unlessGone)
-      if (stats) found.push({ path: relative(dir, full).split(sep).join('/'), full, stat: stats })
+      found.push(name.split(sep).join('/'))
     }
-  }
-  await walk(dir, 0)
+    return depth < MAX_DEPTH
+  })
   return found
 }
 
-async function hashFile(full) {
-  const hash = createHash('sha256')
-  for await (const chunk of createReadStream(full)) hash.update(chunk)
-  return hash.digest('hex')
-}
-
-async function shaOf(file, cache) {
-  const entry = cache[file.path]
+async function shaOf(path, file, cache) {
+  const entry = cache[path]
   if (trusted(entry, file.stat)) return entry.sha
   const hashedAt = Date.now()
-  const sha = await hashFile(file.full)
-  cache[file.path] = { ...statKey(file.stat), sha, hashedAt }
+  const sha = await hashOf(file)
+  cache[path] = { ...statKey(file.stat), sha, hashedAt }
   return sha
 }
 
 export async function changedFiles(dir, known = {}, cache = {}, skip = null) {
   const changed = []
   const skipped = []
+  const notReal = []
   const next = {}
-  for (const file of await listFiles(dir, skip)) {
-    if (file.stat.size > MAX_FILE) { skipped.push(file.path); continue }
-    const sha = await shaOf(file, cache).catch(unlessGone)
-    if (sha === null) continue
-    next[file.path] = cache[file.path]
-    if (known[file.path] !== sha) changed.push({ path: file.path, full: file.full, size: file.stat.size, sha })
+  for (const path of await listFiles(dir, skip)) {
+    let file
+    try {
+      file = openReal(dir, path)
+    } catch (error) {
+      if (error.code === 'NOT_REAL') notReal.push(path)
+      if (isGone(error)) continue
+      throw error
+    }
+    try {
+      const { size } = file.stat
+      if (size > MAX_FILE) { skipped.push(path); continue }
+      const sha = await shaOf(path, file, cache)
+      next[path] = cache[path]
+      if (known[path] !== sha) changed.push({ path, size, sha })
+    } finally {
+      await file.close()
+    }
   }
-  return { changed, skipped, cache: next }
+  return { changed, skipped, notReal, cache: next }
 }
 
 export const CHECK_FILE = '.legan-check.md'
@@ -117,16 +130,29 @@ export const REPORT_FILE = 'report.md'
 
 export const forgetCheck = dir => Promise.all([CHECK_FILE, DECK_CHECK_FILE, DRAFT_FILE].map(name => rm(join(dir, name), { force: true })))
 
-export async function copyDraft(dir, report) {
-  const full = join(dir, DRAFT_FILE)
-  const bytes = await readFile(join(dir, report ? REPORT_FILE : DECK_CHECK_FILE))
-  await writeFile(full, bytes)
-  return { path: report ? REPORT_FILE : DECK_CHECK_FILE.slice(1), full, sha: sha256(bytes) }
+function readResult(dir, path, as = path) {
+  const bytes = readReal(dir, path, MAX_FILE)
+  return { path: as, bytes: new Blob([bytes]), sha: sha256(bytes) }
 }
+
+export async function withResult(dir, path, send) {
+  const file = openReal(dir, path)
+  try {
+    const { size } = file.stat
+    if (size > MAX_FILE) throw new Error(`${path} is too large.`)
+    return await send({ size, chunks: () => chunksOf(file) })
+  } finally {
+    await file.close()
+  }
+}
+
+export const readDraft = (dir, report) => report ? readResult(dir, REPORT_FILE) : readResult(dir, DECK_CHECK_FILE, DECK_CHECK_FILE.slice(1))
 
 export async function checkReply(dir, marker = CHECK_FILE, secrets = []) {
   const { push, end } = hiding({}, secrets)
-  return firstPart((push(await readFile(join(dir, marker), 'utf8').catch(() => '')) + end()).trim().split('\n')[0], 1000)
+  let said = ''
+  try { said = String(readReal(dir, marker, MAX_FILE)) } catch {}
+  return firstPart((push(said) + end()).trim().split('\n')[0], 1000)
 }
 
 export async function inOrder(items, limit, work, signal) {

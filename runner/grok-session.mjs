@@ -1,7 +1,8 @@
-import { readFileSync, readdirSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, rmSync } from 'node:fs'
+import { join, relative } from 'node:path'
 import { grokNotReached, grokTurnedAway } from './grok-account.mjs'
 import { JOINER, readLine } from './grok-prompt.mjs'
+import { readReal } from './real-files.mjs'
 
 const HISTORY = 'chat_history.jsonl'
 const PLAIN = /^[A-Za-z0-9_-]+$/
@@ -64,7 +65,7 @@ function placesOf(home, sessionId) {
 
 function textOf(home, sessionId, name) {
   for (const place of placesOf(home, sessionId)) {
-    const text = orNothing(() => readFileSync(join(place, name), 'utf8'))
+    const text = orNothing(() => String(readReal(home, relative(home, join(place, name)))))
     if (text !== null) return text
   }
   return null

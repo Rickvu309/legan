@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path'
 import { RECORDED } from './recorded.mjs'
 
+export const TAKEN = '.taken'
 export const FIXTURE_CWD = '/home/user/.legan/tasks/task-fixture'
 const WINDOWS = process.platform === 'win32'
 const NODE = process.execPath
@@ -124,6 +125,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
   }
   if (prompt.includes('[check]')) {
     const deck = prompt.includes('[deck]')
+    fs.rmSync('${TAKEN}', { force: true })
     const NOTE = 'The report is ready, but its check did not finish.\\n'
     const stream = event => out({ type: 'stream_event', event, parent_tool_use_id: null })
     const write = (id, name, content, index) => {
@@ -171,7 +173,7 @@ process.stdin.setEncoding('utf8').on('data', d => prompt += d).on('end', () => {
     }, 300)
     if (prompt.includes('[then-deck]')) setTimeout(() => { fs.writeFileSync('report.md', '# Corrected\\n'); write('c2', '.legan-check-deck.md', 'The slides are ready, but their check did not finish.\\n', 2); say('Checking slides.') }, 300)
     if (/\\[(then-deck|mid-edit|two-edits)\\]/.test(prompt) || editing) return setInterval(() => {}, 1000)
-    const copied = () => { if (deck) return true; try { return fs.readFileSync('.legan-draft.md', 'utf8') === '# Draft\\n' } catch { return false } }
+    const copied = () => { if (deck) return true; return fs.existsSync('${TAKEN}') }
     const checked = () => {
       if (!copied() || (prompt.includes('[hold]') && !fs.existsSync('.go'))) return setTimeout(checked, 20)
       if (prompt.includes('[then-report]')) {
