@@ -120,6 +120,7 @@ async function bench({ rounds, issues }, out) {
 }
 
 export async function perform({ task, options }, out, runLane = exec) {
+  if (task === 'server') return exec(process.execPath, ['scripts/test.mjs', ...options.files], { cwd: join(root, 'server') })
   const lane = laneArgs({ task, options })
   if (lane) {
     const check = task === 'server' && options.shard?.startsWith('1/') ? await runLane(process.execPath, ['ci/run.mjs', 'server:static']) : 0
