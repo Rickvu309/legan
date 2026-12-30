@@ -9,7 +9,7 @@ export type Connected = { connections: readonly Connection[]; projects: readonly
 type Answer = Awaited<ReturnType<ReturnType<typeof api>['grants']['address']>>
 
 const UNREACHABLE = 'Couldn’t reach Legan. Check your connection, then try again.'
-const CLOSED = 'agents_not_open'
+const CLOSED = 'agents_closed'
 const OVER = new Set(['connection_gone', 'connection_changed', CLOSED])
 
 export class Refused extends Error {
@@ -37,19 +37,29 @@ export const agentCalls = {
 
 export const lastAddress: { known?: string | null } = {}
 
-export function useReturn(look: () => void) {
+export function useReturn(look: () => void, isAsked = true) {
   useEffect(() => {
-    const seen = () => { if (!document.hidden) look() }
-    window.addEventListener('focus', seen)
-    document.addEventListener('visibilitychange', seen)
-    return () => {
-      window.removeEventListener('focus', seen)
-      document.removeEventListener('visibilitychange', seen)
+    if (!isAsked) return
+    let isAway = document.hidden
+    const left = () => { isAway = true }
+    const back = () => {
+      if (!isAway || document.hidden) return
+      isAway = false
+      look()
     }
-  }, [look])
+    const turned = () => { if (document.hidden) left(); else back() }
+    window.addEventListener('blur', left)
+    window.addEventListener('focus', back)
+    document.addEventListener('visibilitychange', turned)
+    return () => {
+      window.removeEventListener('blur', left)
+      window.removeEventListener('focus', back)
+      document.removeEventListener('visibilitychange', turned)
+    }
+  }, [look, isAsked])
 }
 
-export function useAgentAddress(path: string) {
+export function useAgentAddress(path: string, isListPage: boolean) {
   const [address, setAddress] = useState<string | null | 'failed' | undefined>(lastAddress.known)
   const [turn] = useState(() => ({ now: 0 }))
   const learn = useCallback((next: string | null) => {
@@ -62,7 +72,8 @@ export function useAgentAddress(path: string) {
     void agentCalls.address().then(next => { if (mine === turn.now) learn(next) }, () => { if (mine === turn.now) setAddress(now => now ?? 'failed') })
   }, [learn, turn])
   useEffect(ask, [ask, path])
-  useReturn(ask)
+  const isListed = isListPage && !!address && address !== 'failed'
+  useReturn(ask, !isListed)
   return { address, ask, close: useCallback(() => learn(null), [learn]) }
 }
 
