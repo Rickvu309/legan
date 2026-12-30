@@ -1,5 +1,6 @@
 import type { Computer, Hub, HubPlan, HubUse } from '../../../../shared/index.ts'
 import { useStore, type AppState } from '../../lib/store.ts'
+import { newestPlan } from './planNow.ts'
 
 const NO_COMPUTERS: Computer[] = []
 const NO_HUBS: Hub[] = []
@@ -10,7 +11,7 @@ const isJoined = ({ workspace }: AppState): boolean => (workspace?.role ?? 'Owne
 
 export const useIsJoined = (): boolean => useStore(isJoined)
 export const useMyHubs = (): Hub[] => useStore(s => isJoined(s) ? NO_HUBS : s.hubs) ?? NO_HUBS
-export const useMyHubPlan = (): HubPlan | undefined => useStore(s => isJoined(s) ? undefined : s.hubPlans?.[0])
+export const useMyHubPlan = (): HubPlan | undefined => useStore(s => isJoined(s) ? undefined : newestPlan(s.hubPlans?.[0], s.hubPlanNews))
 
 export function useMySetup(): string | undefined {
   const [plan, hubs] = [useMyHubPlan(), useMyHubs()]

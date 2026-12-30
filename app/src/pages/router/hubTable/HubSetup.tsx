@@ -2,11 +2,10 @@ import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import type { Computer, HubPlan } from '../../../../../shared/index.ts'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
 import { actions } from '../../../shell/actions.ts'
-import { hubCalls } from '../hubCalls.ts'
 import { useMyComputers, useMyHubs } from '../mine.ts'
 import { hubPath } from '../moved.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
-import { failureText } from './needs.ts'
+import { ENDED, failureText } from './needs.ts'
 import { useTailscale, useTailscaleBook } from '../tailscaleAsking.ts'
 import { blocksJoining } from '../tailscaleSignIn.ts'
 import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
@@ -14,7 +13,7 @@ import type { TableDoes } from './HubTable.tsx'
 import { px } from './HubThings.tsx'
 import { useKeepsFocus } from './keepsFocus.ts'
 import type { Next } from './nextStep.ts'
-import { useAsking, type Asking } from './planAsking.ts'
+import { askAgain, endPlan, useAsking, type Asking } from './planAsking.ts'
 import { firstStepOf, othersLine, reasonOf } from './planFacts.ts'
 import { shapeOf, shortName, stepsOf, type Choice, type HubTable, type Step } from './tableFacts.ts'
 import { smallToChoose, smallToSignIn, type Room } from './tableLayout.ts'
@@ -65,7 +64,7 @@ export function SetupParts({ table, main, does, bringIn }: { table: HubTable; ma
   )
 }
 
-export function Choosing({ choices, room, first, onMade }: { choices: readonly Choice[]; room: Room; first?: string | undefined; onMade: () => void }) {
+export function Choosing({ choices, room, first, ended, onMade }: { choices: readonly Choice[]; room: Room; first?: string | undefined; ended: boolean; onMade: () => void }) {
   const computers = useMyComputers()
   const has = useMyHubs()[0]
   if (!choices.length) return (
@@ -73,7 +72,7 @@ export function Choosing({ choices, room, first, onMade }: { choices: readonly C
   )
   return (
     <div className="hubt-top" data-small={smallToChoose(room.width, choices.length) || undefined}>
-      <Intro title={LEAD.title} wide><p>{LEAD.text}</p>{has && <div className="hubt-news" role="status"><p>You have a hub on {shortName(computers.find(({ id }) => id === has.machine)?.name ?? 'another computer')}.</p><Button to={hubPath(has.machine)}>Open it</Button></div>}</Intro>
+      <Intro title={LEAD.title} wide><p>{LEAD.text}</p>{ended && <div className="hubt-news" role="status"><p>{ENDED}</p></div>}{has && <div className="hubt-news" role="status"><p>You have a hub on {shortName(computers.find(({ id }) => id === has.machine)?.name ?? 'another computer')}.</p><Button to={hubPath(has.machine)}>Open it</Button></div>}</Intro>
       <HubChoose choices={choices} room={room} first={first} onMade={onMade} />
     </div>
   )
@@ -91,7 +90,7 @@ function useWay(computer: Computer, plan: HubPlan, { busy, ask }: Asking): SignI
   if (view && ((byTailscale || asked.problem) && blocksJoining(state, name) || byTailscale && state?.tailscale === 'unreadable')) return { by: 'link', on, computer }
   const step = byTailscale && state?.tailscale === 'running' ? firstStepOf({ ...plan.hub, state: 'turning_on', reason: null }, short, status === 'online')
     : { ...asked, says: asked.problem ? failureText(asked.says, reasonOf(plan.hub), state, short)! : asked.says }
-  return { by: 'step', step, computer, busy, press: () => { void ask(() => hubCalls.planAgain(plan.id, id), 'Legan couldn’t ask for this. Try again.') } }
+  return { by: 'step', step, computer, busy, press: () => { void ask(() => askAgain(plan.id, id), 'Legan couldn’t ask for this. Try again.') } }
 }
 
 export function SigningIn({ computer, plan, room, onBack }: { computer: Computer; plan: HubPlan; room: Room; onBack: (back: () => Promise<boolean>) => void }) {
@@ -104,7 +103,7 @@ export function SigningIn({ computer, plan, room, onBack }: { computer: Computer
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
       <Intro title={title} wide><p>{text}</p></Intro>
-      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} failed={asking.failed} others={othersLine(plan, computers)} onBack={() => onBack(() => asking.ask(() => hubCalls.endPlan(plan.id), 'Legan couldn’t go back. Try again.'))} />
+      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} failed={asking.failed} others={othersLine(plan, computers)} onBack={() => onBack(() => asking.ask(() => endPlan(plan.id), 'Legan couldn’t go back. Try again.'))} />
     </div>
   )
 }

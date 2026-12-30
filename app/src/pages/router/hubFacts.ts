@@ -133,6 +133,8 @@ function windowsRow(row: Omit<CallerRow, 'line' | 'actions'>, caller: HubCaller 
   return { ...row, line: ON_WINDOWS, actions }
 }
 
+export const isCaller = (hub: Hub, id: string): boolean => hub.callers.some(({ machine, refusal, state }) => machine === id && !refusal && state !== 'refused')
+
 function rowOf(computer: Known, hub: Hub, view: HubView, hubs: readonly Hub[], computers: readonly Known[], now: Date): CallerRow {
   const caller = hub.callers.find(one => one.machine === computer.id)
   const row = { machine: computer.id, name: computer.name }
@@ -141,7 +143,7 @@ function rowOf(computer: Known, hub: Hub, view: HubView, hubs: readonly Hub[], c
   if (caller?.refusal) return { ...row, line: refusalText(caller.refusal, computer.name, hubName), actions: caller.state === 'joined' ? ['again', 'stop'] : ['again'] }
   if (caller?.state === 'joined') return { ...row, line: usedText(caller.lastUsedAt, now), actions: ['stop'] }
   if (caller?.state === 'asked' || caller?.state === 'offered') return { ...row, line: waitText(caller, computer, view), actions: ['cancel'] }
-  const other = hubs.find(one => one.machine !== hub.machine && one.callers.some(({ machine, refusal, state }) => machine === computer.id && !refusal && state !== 'refused'))
+  const other = hubs.find(one => one.machine !== hub.machine && isCaller(one, computer.id))
   return { ...row, line: other ? `Uses the hub on ${nameIn(computers, other.machine)}. This hub would replace it.` : 'Doesn’t use this hub.', actions: ['use'] }
 }
 

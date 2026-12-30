@@ -26,6 +26,8 @@ const FOR_TAILSCALE: ReadonlySet<HubReason> = new Set(['no_tailscale', 'waits_fo
 export const failureText = (problem: string | null, reason: HubReason | null | undefined, state: Asked, name: string): string | null =>
   problem && reason && FOR_TAILSCALE.has(reason) && state?.tailscale === 'running' ? `The hub didn’t turn on, because Tailscale wasn’t ready on ${name}. It’s ready now.` : problem
 
+export const ENDED = 'The setup was ended somewhere else.'
+
 const STOPPED = 'You asked to turn this hub off, so the setup doesn’t go on by itself.'
 
 export type Top = { text: string; alert: boolean; does: 'see' | 'again' | 'turn_on' | null; goOn?: boolean; main: boolean }

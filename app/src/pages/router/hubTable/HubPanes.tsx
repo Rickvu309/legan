@@ -27,10 +27,10 @@ import { ROUTER, computerPath } from '../moved.ts'
 import { SignInPart } from './HubSignIn.tsx'
 import { Dot, Meter } from './HubThings.tsx'
 import type { TableDoes } from './HubTable.tsx'
+import type { Joining } from './joining.ts'
 import { useKeepsFocus } from './keepsFocus.ts'
 import type { TailscaleBook } from '../tailscaleBook.ts'
 import type { Look } from './looks.ts'
-import { leaveOut } from './planAsking.ts'
 import { canLeave } from './planFacts.ts'
 import { approvedOn, usedIn, type Pane } from './panes.ts'
 import type { Standing } from './stays.ts'
@@ -47,6 +47,7 @@ export type HubNow = {
   standing: Standing
   going: ReadonlySet<string>
   failed: Failed
+  leave: Joining['leave']
   startedAt: string | null
   now: Date
   does: TableDoes
@@ -227,7 +228,7 @@ function CallerActs({ id, name, at, act, blocked = false, children }: { id: stri
   }
   const leave = async () => {
     setFailed(null)
-    setFailed(await leaveOut(at.plan!, id))
+    setFailed(await at.leave(id))
   }
   return (
     <div className="hubt-pane-way" role="group" aria-label={name} {...keeps}>

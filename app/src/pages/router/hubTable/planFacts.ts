@@ -1,8 +1,8 @@
-import type { Computer, HubPlan, HubPlanBefore, HubPlanBlocked, HubPlanComputer, HubPlanLeftOut, HubReason, HubUse } from '../../../../../shared/index.ts'
+import type { Computer, Hub, HubPlan, HubPlanBefore, HubPlanBlocked, HubPlanComputer, HubPlanLeftOut, HubReason, HubUse } from '../../../../../shared/index.ts'
 import { howItUpdates } from '../../../lib/updates/updates.ts'
 import { refusalText } from '../hubFacts.ts'
 import { REASON_TEXT } from '../hubRequests.ts'
-import type { OnTable } from './tableFacts.ts'
+import type { Failed, OnTable } from './tableFacts.ts'
 import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.ts'
 
 type Known = Pick<Computer, 'id' | 'name' | 'status'> & Partial<Pick<Computer, 'notTaken' | 'updateCommand'>>
@@ -123,12 +123,22 @@ export function joinersLine(joiners: readonly Joiner[]): string {
   ].filter(Boolean).join(' ')
 }
 
-export function wayIn(plan: HubPlan | undefined, machine: string): 'add' | 'again' | 'use' {
+export function wayIn(plan: HubPlan | undefined, machine: string, usesAnother = false): 'add' | 'again' | 'use' {
   const entry = plan?.computers.find(one => one.machine === machine)
-  if (!plan) return 'use'
+  if (!plan || (usesAnother && (!entry || entry.state === 'left_out'))) return 'use'
   if (!entry || entry.reason === 'removed') return 'add'
   return entry.state === 'left_out' ? 'use' : 'again'
 }
+
+export function isLeftOut(hub: Pick<Hub, 'leftOut'> | undefined, plan: HubPlan | undefined, machine: string): boolean {
+  const entry = plan?.computers.find(one => one.machine === machine)
+  return entry ? entry.reason === 'removed' : !!hub?.leftOut?.includes(machine)
+}
+
+export type Failure = { text: string; old: boolean; left: boolean }
+
+export const failuresNow = (failed: Readonly<Record<string, Failure>>, isLeft: (machine: string) => boolean): Failed =>
+  Object.fromEntries(Object.entries(failed).filter(([machine, { left }]) => left === isLeft(machine)).map(([machine, { text, old }]) => [machine, { text, old }]))
 
 export const canLeave = (plan: HubPlan | undefined, machine: string): boolean => {
   const { state, reason } = plan?.computers.find(one => one.machine === machine) ?? {}
