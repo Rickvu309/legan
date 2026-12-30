@@ -205,6 +205,26 @@ test('newer chats of another person and of the same person in another workspace 
   assert.deepEqual(await s.find('shared', elsewhere, elsewhere), [])
 })
 
+test('a search counts only as many texts of the person as it needs, however many they and others have', async () => {
+  const s = await desk()
+  const { db } = s.platform
+  const { query } = db
+  await query(`insert into runs_search (account_id, person_id, session_id, run_id, kind, at, size, words)
+    select who, who, 'ses-' || n, 'run-' || who || n, 'answer', now() + n * interval '1 second', 200, array_to_tsvector(array['=' || who || '=' || who, 'price', 'w' || n % 997, repeat('x', 400)])
+    from (select $1::text as who, n from generate_series(1, 30000) n union all select $2, n from generate_series(1, 12000) n) texts order by md5(who || n)`, [newAccount(), s.me])
+  await query('analyze runs_search')
+  const asked: [string, unknown[]][] = []
+  db.query = (sql: string, values: unknown[] = []) => {
+    asked.push([sql, values])
+    return query(sql, values)
+  }
+  for (const text of ['w5', 'price', 'w5 w6 price']) await s.find(text)
+  db.query = query
+  const plans = await Promise.all(asked.filter(([sql]) => sql.includes('runs_search')).map(async ([sql, values]) => (await query<{ 'QUERY PLAN': string }>(`explain ${sql}`, values)).rows.map(row => row['QUERY PLAN']).join('\n')))
+  assert.ok(plans.length > 5)
+  for (const plan of plans) assert.doesNotMatch(plan, /Seq Scan on runs_search|Bitmap Index Scan on runs_search_newest/)
+})
+
 test('checks, tests, comparisons, deliveries and turns are not in the search', async () => {
   const s = await desk()
   const search = createSearch(s.platform, s.records)
