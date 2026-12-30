@@ -23,7 +23,10 @@ export const grants: Module<GrantsHandle> = {
   start(platform, use) {
     const parts = createParts({ platform, identity: use(identity), records: use(workspace) })
     const { store, apps } = parts
-    platform.every(SWEEP_EVERY_MS, () => Promise.all([store.sweep(), apps.sweep()]))
+    platform.every(SWEEP_EVERY_MS, async () => {
+      await store.sweep()
+      await apps.sweep()
+    })
     return {
       ...createCheck(parts),
       ...createPeople(platform),
