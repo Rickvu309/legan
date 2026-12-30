@@ -4,6 +4,7 @@ import { test } from 'node:test'
 import { TEST_FACTORY_ORIGIN as FACTORY, TEST_SITE_ORIGIN as HUB, TEST_TASK_ORIGIN as TASK, testApp, type TestPlatformOptions } from '../../platform/testing/index.ts'
 import { safeNext } from './handover.ts'
 import { identity } from './index.ts'
+import comeBack from './next.json' with { type: 'json' }
 
 const SECOND = 1000
 const DAY = 24 * 3600 * SECOND
@@ -1739,3 +1740,55 @@ for (const mode of ['linked', 'anywhere']) {
     assert.equal((await leave(latest.signIn)).status, 204)
   })
 }
+
+const CONSENT = comeBack.accepted[0]!
+
+test('the consent page is a page to come back to with exactly one ask, and nothing that only looks like it is', () => {
+  for (const origin of ALL) {
+    for (const next of comeBack.accepted) assert.equal(safeNext(next, origin), next, next)
+    for (const next of comeBack.refused) assert.equal(safeNext(next, origin), null, next)
+  }
+})
+
+for (const way of ['code', 'link', 'link in another browser'] as const) for (const isNew of [false, true]) {
+  test(`${isNew ? 'a new person' : 'a person'} on the way to the consent page is led back to it after signing in by ${way}`, async t => {
+    const { browser, later, mailTo } = await setup(t)
+    const email = 'ada@example.com'
+    if (!isNew) await browser().signIn(HUB, email)
+    later(3601)
+    const asker = browser()
+    assert.equal((await asker.post(HUB, '/api/auth/start', { email, next: CONSENT })).status, 204)
+    const mail = mailTo(email)
+    const token = mail?.text.match(/#token=([A-Za-z0-9_-]{43})/)?.[1]
+    const code = mail?.text.match(/^(\d{6})$/m)?.[1]
+    assert.ok(token && code)
+    assert.ok(!`${mail?.subject} ${mail?.text} ${mail?.html}`.includes('oauth'))
+    const reader = way === 'link in another browser' ? browser() : asker
+    const res = await reader.post(HUB, '/api/auth/verify', way === 'code' ? { email, code } : { token })
+    const { workspace, onward } = (await res.json()) as { workspace: object | null; onward?: string }
+    assert.equal(workspace === null, isNew)
+    assert.equal(onward, withNext('/login?open', CONSENT))
+    assert.equal(await reader.who(HUB), email)
+  })
+}
+
+test('a consent address with anything more or less is not remembered with a sign-in', async t => {
+  const { platform, browser, later } = await setup(t)
+  for (const next of comeBack.refused) {
+    later(3601)
+    assert.equal((await browser().post(HUB, '/api/auth/start', { email: 'ada@example.com', next })).status, 204)
+  }
+  const kept = await platform.db.query<{ n: number }>(`select count(*)::int as n from identity_sign_ins where app is not null or next is not null`)
+  assert.equal(kept.rows[0]?.n, 0)
+})
+
+test('an app opened at the consent address keeps it, with a session of its own and without one', async t => {
+  const { browser } = await setup(t)
+  for (const [app, origin] of APPS) {
+    const person = browser()
+    assert.equal((await person.follow(begin(origin, CONSENT))).end, hubLogin(app, CONSENT))
+    await person.signIn(HUB, 'ada@example.com')
+    assert.deepEqual(await person.follow(begin(origin, CONSENT)), { seen: ['begin', 'issue', 'finish'], end: origin + CONSENT })
+    assert.deepEqual(await person.follow(begin(origin, CONSENT)), { seen: ['begin'], end: origin + CONSENT })
+  }
+})
