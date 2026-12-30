@@ -184,7 +184,11 @@
 .hubt-pane .hubt-limit p:first-child { display: flex; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); line-height: 19px; color: var(--body); }
 .hubt-limit b { font-weight: var(--weight-medium); color: var(--heading); }
 .hubt-limit .hubt-meter { max-width: none; }
-.hubt-turn-on p { margin: 0 0 var(--space-3); }
+.hubt-do { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: var(--space-3); font-size: var(--text-sm); line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+.hubt-do :is(p, h3) { margin: 0; }
+.hubt-do h3 { margin-block-start: var(--space-2); font: var(--weight-medium) var(--text-md)/20px var(--font-sans); color: var(--heading); }
+.hubt-do :is(.cblock, .callout) { justify-self: stretch; min-width: 0; }
+.hubt-do :is(.cblock-pre, .cblock-code, .cblock-line, .cblock-text) { min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hubt-all { max-height: min(60vh, 520px); padding: 0 var(--space-4) var(--space-4); overflow: hidden auto; }
 
 .hubt-top[data-small] .hubt-intro { position: relative; inset: auto; max-width: none; padding: 18px var(--space-4) 0; }

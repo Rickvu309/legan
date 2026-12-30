@@ -11,11 +11,11 @@ type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
 type Known = Pick<Computer, 'id' | 'name' | 'status' | 'lastSeenAt'> & Partial<Pick<Computer, 'os' | 'notTaken' | 'updateCommand'>>
 
-export type CallerAction = 'use' | 'again' | 'cancel' | 'stop'
+type CallerAction = 'use' | 'again' | 'cancel' | 'stop'
 
 export type Mark = { tone: Tone; label: string }
 
-export type CallerRow = { machine: string; name: string; join: string | null; mark: Mark | null; line: string; actions: CallerAction[] }
+export type CallerRow = { machine: string; name: string; line: string; actions: CallerAction[] }
 
 export type GuestRow = { id: string; name: string; mark: Mark | null; lines: string[]; removable: boolean; limit: HubLimit | null | undefined }
 
@@ -128,21 +128,21 @@ function waitText(caller: HubCaller, computer: Known, hub: HubView): string {
 
 const ON_WINDOWS = 'Runs Windows. Legan can’t send its work through a hub yet.'
 
-function windowsRow(row: Omit<CallerRow, 'mark' | 'line' | 'actions'>, caller: HubCaller | undefined): CallerRow {
+function windowsRow(row: Omit<CallerRow, 'line' | 'actions'>, caller: HubCaller | undefined): CallerRow {
   const actions: CallerAction[] = caller?.state === 'joined' ? ['stop'] : caller?.state === 'asked' || caller?.state === 'offered' ? ['cancel'] : []
-  return { ...row, mark: null, line: ON_WINDOWS, actions }
+  return { ...row, line: ON_WINDOWS, actions }
 }
 
 function rowOf(computer: Known, hub: Hub, view: HubView, hubs: readonly Hub[], computers: readonly Known[], now: Date): CallerRow {
   const caller = hub.callers.find(one => one.machine === computer.id)
-  const row = { machine: computer.id, name: computer.name, join: caller?.join ?? null }
+  const row = { machine: computer.id, name: computer.name }
   const hubName = computer.id !== hub.machine && computer.name === view.name ? `${view.name} (the hub)` : view.name
   if (isWindows(computer)) return windowsRow(row, caller)
-  if (caller?.refusal) return { ...row, mark: { tone: 'error', label: 'Refused' }, line: refusalText(caller.refusal, computer.name, hubName), actions: caller.state === 'joined' ? ['again', 'stop'] : ['again'] }
-  if (caller?.state === 'joined') return { ...row, mark: { tone: view.state === 'online' ? 'review' : 'neutral', label: 'Uses this hub' }, line: usedText(caller.lastUsedAt, now), actions: ['stop'] }
-  if (caller?.state === 'asked' || caller?.state === 'offered') return { ...row, mark: { tone: 'pending', label: 'Joining…' }, line: waitText(caller, computer, view), actions: ['cancel'] }
+  if (caller?.refusal) return { ...row, line: refusalText(caller.refusal, computer.name, hubName), actions: caller.state === 'joined' ? ['again', 'stop'] : ['again'] }
+  if (caller?.state === 'joined') return { ...row, line: usedText(caller.lastUsedAt, now), actions: ['stop'] }
+  if (caller?.state === 'asked' || caller?.state === 'offered') return { ...row, line: waitText(caller, computer, view), actions: ['cancel'] }
   const other = hubs.find(one => one.machine !== hub.machine && one.callers.some(({ machine, refusal, state }) => machine === computer.id && !refusal && state !== 'refused'))
-  return { ...row, mark: null, line: other ? `Uses the hub on ${nameIn(computers, other.machine)}. This hub would replace it.` : 'Doesn’t use this hub.', actions: ['use'] }
+  return { ...row, line: other ? `Uses the hub on ${nameIn(computers, other.machine)}. This hub would replace it.` : 'Doesn’t use this hub.', actions: ['use'] }
 }
 
 export function callerRows(hub: Hub, hubs: readonly Hub[], computers: readonly Known[], now = new Date()): CallerRow[] {
@@ -155,8 +155,6 @@ const KINDS: readonly AiKind[] = ['chat', 'document', 'message', 'thread', 'fact
 export const kindsUsing = (sources: readonly string[], routes: SourceRoutes | undefined): string =>
   KINDS.filter(kind => sources.some(source => routes?.[kind]?.source === source)).map(kind => WORK_NAMES[kind]).join('; ')
 
-export const useLabel = (hub: string): string => hub.length > LONG_NAME ? 'Use this hub' : `Use the hub on ${hub}`
-
 export const crumbLabel = (name: string | null | undefined, joined: 'on' | 'of' = 'on'): string => !name || name.length > LONG_NAME ? 'Hub' : joined === 'on' ? `Hub on ${name}` : capital(`${name}’s hub`)
 
 const servesWhom = (form: HubServes['form']): string => {
@@ -165,8 +163,6 @@ const servesWhom = (form: HubServes['form']): string => {
 }
 
 export const servesText = ({ form }: Pick<HubAccount, 'form'>): string => servesWhom(form)
-
-export const accountLine = (account: Pick<HubAccount, 'kind' | 'form'>): string => `${account.kind === 'local' ? 'Local model' : 'API key'} for ${servesText(account)}`
 
 export const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
 

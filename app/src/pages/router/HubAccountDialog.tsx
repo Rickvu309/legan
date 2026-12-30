@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from 'react'
 import type { AgentId, AiKind, Computer, HeldState, HubHolds } from '../../../../shared/index.ts'
-import { Badge, Button, Checkbox, CodeBlock, Dialog, Icon, ModelLogo, Select, openDialog, toast } from '../../design-system/index.ts'
+import { Button, Checkbox, CodeBlock, Dialog, Icon, ModelLogo, Select, openDialog, toast } from '../../design-system/index.ts'
 import { AGENTS, setComputer } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { WORK_ROWS } from '../../lib/defaultAgent/workRows.ts'
@@ -10,6 +10,7 @@ import { failedText } from './hubCalls.ts'
 import { connect } from './hubConnect.ts'
 import { SUBSCRIPTIONS, choiceOf, elsewhereText, kindsToAsk, mayAsk, questionOf, noteAnswer, signInsIn, subscriptionName, works, type SignIn } from './hubHeld.ts'
 import { useHubHolds, type HoldsRead } from './hubHolds.ts'
+import { StillWaiting } from './hubWaiting.tsx'
 import { useMyComputers, useMyHubs } from './mine.ts'
 import './hubAccount.css'
 
@@ -17,8 +18,6 @@ type Way = AgentId | 'key' | 'local'
 
 const MOST_AT_ONCE = 4
 const AT_ONCE = ['1', '2', '3', '4']
-
-const Waiting = ({ name }: { name: string }) => <p className="hub-add-wait" role="status"><Badge dot tone="pending" />Waiting for {name}, nothing to press here</p>
 
 const Terminal = ({ args }: { args: string }) => <CodeBlock filename="Terminal" code={leganCommand(args)} showCopy />
 
@@ -60,18 +59,19 @@ function Subscription({ agent, computer, signIn }: { agent: AgentId; computer: C
       <p>{elsewhereText(agent, name)}</p>
       {isIn ? <p>{subscriptionName(agent)} is already signed in there. A computer holds one sign-in for {label}, so another account takes its place.</p>
         : signIn && CONNECTS[signIn.state] ? <Connect hub={computer.id} name={name} signIn={signIn} />
-        : <Waiting name={name} />}
+        : <StillWaiting name={name} computer={computer} />}
     </>
   )
 }
 
-function Own({ way, name }: { way: 'key' | 'local'; name: string }) {
+function Own({ way, computer }: { way: 'key' | 'local'; computer: Computer }) {
+  const { name } = computer
   return (
     <>
       <h3>Run this on {name}</h3>
       <p>{way === 'key' ? 'Enter the key there, never in Legan.' : 'Legan finds the models that run there.'}</p>
       <Terminal args={`hub add ${way}`} />
-      <Waiting name={name} />
+      <StillWaiting name={name} computer={computer} />
     </>
   )
 }
@@ -118,7 +118,7 @@ function Add({ computer, read: { holds, failed, again }, start, onArrived, onClo
         </ul>
         <div className="hub-add-how">
           {failed && <ListFailed failed={failed} again={again} />}
-          {way === 'key' || way === 'local' ? <Own way={way} name={name} /> : <Subscription agent={way} computer={computer} signIn={signIns?.find(({ agent }) => agent === way)} />}
+          {way === 'key' || way === 'local' ? <Own key={way} way={way} computer={computer} /> : <Subscription key={way} agent={way} computer={computer} signIn={signIns?.find(({ agent }) => agent === way)} />}
         </div>
       </div>
     </div>
@@ -178,7 +178,7 @@ function Question({ computer, account, holds, arrived, today, onClose }: { compu
           <Select variant="field" align="end" value={String(jobs)} options={AT_ONCE} onChange={n => setJobs(Number(n))} ariaLabel={`Jobs at once on ${name}`} width={80} />
         </div>}
         <p>{elsewhereText(account.agent, name)}</p>
-        <p>{today ? 'Work you untick goes back to your default.' : `To change this later, press Choose work beside ${account.name} on this hub’s page.`}</p>
+        <p>{today ? 'Work you untick goes back to your default.' : `To change this later, choose ${account.name} on this hub’s page, then Choose work.`}</p>
         {failed && <p role="alert" className="pc-problem">{failed}</p>}
       </div>
       <div className="dialog-foot">

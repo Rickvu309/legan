@@ -1,24 +1,26 @@
 import { useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Computer, Hub } from '../../../../../shared/index.ts'
-import { ActionMenu, Button, CodeBlock, Dialog, EmptyState, openDialog } from '../../../design-system/index.ts'
-import { leganCommand } from '../../../lib/agent/fixes.ts'
+import { ActionMenu, Button, EmptyState } from '../../../design-system/index.ts'
 import { factoryOn } from '../../../lib/available.ts'
 import { useTime } from '../../../lib/presentation.ts'
-import { navigate } from '../../../lib/router.ts'
+import { getRoute, navigate } from '../../../lib/router.ts'
 import { useStore } from '../../../lib/store.ts'
 import { actions } from '../../../shell/actions.ts'
 import { addHubAccount } from '../HubAccountDialog.tsx'
-import { newestOf } from '../countsLater.ts'
+import { lastUse } from '../countsLater.ts'
 import { useQuestions } from '../hubAccountActs.ts'
 import { hubView } from '../hubFacts.ts'
 import { signInsIn } from '../hubHeld.ts'
 import { useHubHolds } from '../hubHolds.ts'
-import { GROUPINGS, HUB_WORDS, thisWeek } from '../hubTokens.ts'
-import { Tokens, useCountsAfter, useHubWeek, type WeekRead } from '../hubUsage.tsx'
+import { useHubRequests } from '../hubAsking.ts'
+import { HUB_ACTIONS, powerOf } from '../hubRequests.ts'
+import { thisWeek } from '../hubTokens.ts'
+import { useCountsAfter, useHubWeek } from '../hubUsage.tsx'
 import { useMayHaveHub } from '../mayHave.ts'
 import { useMyComputers, useMyHubs } from '../mine.ts'
-import { ROUTER, hubDetailsPath, hubPath } from '../moved.ts'
+import { ROUTER, hubPath, type HubQuery } from '../moved.ts'
+import { CountsDialog, InviteDialog, PowerDialog } from './HubDialogs.tsx'
 import { AccountsDialog, ComputersDialog } from './HubMore.tsx'
 import { HubDetail, isThere } from './HubPanes.tsx'
 import { DayPart, JobsPart, StaysPart } from './HubParts.tsx'
@@ -27,7 +29,7 @@ import { HubTable, placesFor, type TableDoes } from './HubTable.tsx'
 import { Dot } from './HubThings.tsx'
 import { useJoining } from './joining.ts'
 import { useHours, useNow, useOnTimes, useSignInEnd, useWeeks } from './live.ts'
-import { openOf, paneAt, type Pane, type Query } from './panes.ts'
+import { actionOf, dialogAt, openOf, paneAt, type Pane, type Shows } from './panes.ts'
 import { useRoom } from './room.ts'
 import { standingOf, staysOf } from './stays.ts'
 import { choicesOf, heldOn, idsOf, readyLine, shortName, tableOf, usedByAccount } from './tableFacts.ts'
@@ -41,19 +43,6 @@ type MenuItem = Extract<ComponentProps<typeof ActionMenu>['items'], readonly unk
 const NONE: never[] = []
 const PHONE = '(max-width: 719px)'
 
-function TurnOnDialog({ name, onClose }: { name: string; onClose: () => void }) {
-  return (
-    <Dialog title="Turn the hub back on" onClose={onClose}>
-      <div className="dialog-body hubt-turn-on">
-        <p>Run this in Terminal on {name}. This page goes on by itself.</p>
-        <CodeBlock filename="Terminal" code={leganCommand('hub on')} showCopy />
-      </div>
-    </Dialog>
-  )
-}
-
-const turnOn = (name: string): void => openDialog(close => <TurnOnDialog name={name} onClose={close} />)
-
 function useWork(hub: Hub, now: Date) {
   const agentAccounts = useStore(s => s.agentAccounts) ?? NONE
   const runs = useStore(s => s.agentRuns) ?? NONE
@@ -65,20 +54,8 @@ function useWork(hub: Hub, now: Date) {
   return { held, read, work: workOn({ hub, held, runs, sessions, computers, factory, now }) }
 }
 
-const lastUse = ({ callers, guests = [] }: Hub): string => newestOf([...callers, ...guests].map(({ lastUsedAt }) => lastUsedAt))
-
-function News({ text, children }: { text: string; children?: ReactNode }) {
-  return <div className="hubt-news" role="status"><p>{text}</p>{children}</div>
-}
-
-function CountsDialog({ id, name, week, current, newest, onClose }: { id: string; name: string; week: WeekRead; current: string; newest: string; onClose: () => void }) {
-  return (
-    <Dialog title={`All counts on ${name}`} width={860} onClose={onClose}>
-      <div className="hubt-all hubt-counts">
-        <Tokens key={current} id={id} groupings={GROUPINGS} words={HUB_WORDS} current={current} now={week} newest={newest} description="This counts requests through this hub, also those from your own tools. Router’s tokens per job count Legan’s jobs only, so the two differ." />
-      </div>
-    </Dialog>
-  )
+function News({ text, alert = false, children }: { text: string; alert?: boolean; children?: ReactNode }) {
+  return <div className="hubt-news" role={alert ? 'alert' : 'status'}><p>{text}</p>{children}</div>
 }
 
 const toTable = (row: HTMLElement) => {
@@ -86,7 +63,7 @@ const toTable = (row: HTMLElement) => {
   if (active === document.body || active === row.firstElementChild) row.querySelector<HTMLElement>('.hubt-stage')?.focus({ preventScroll: true })
 }
 
-function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLElement; query: Query }) {
+function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLElement; query: HubQuery }) {
   const now = useNow()
   const time = useTime()
   const computers = useMyComputers()
@@ -101,12 +78,19 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const { id, name, state } = view
   const holder = computers.find(computer => computer.id === id)
   const [unnamed, setUnnamed] = useState(0)
-  const newest = `${unnamed} ${useCountsAfter(lastUse(hub))}`
+  const newest = `${unnamed} ${useCountsAfter(lastUse(hub.callers, hub.guests))}`
   const current = thisWeek()
   const week = useHubWeek(id, current, 'usage', newest)
   const { answer: times } = useOnTimes(id, state)
   const { answer: signIn } = useSignInEnd(id, `${state} ${holder?.runnerVersion}`)
   const hours = useHours(id, `${newest} ${now.toDateString()}`)
+
+  const asking = useHubRequests(id, `${hub.on} ${holder?.status} ${holder?.runnerVersion}`)
+  const { answer, refused, pressed, ask } = asking
+  const power = powerOf(answer ?? { requests: [] }, hub.on, name, pressed)
+  const { going: turning, failed: unturned } = power
+  const problem = turning || state === 'offline' ? null : refused ?? power.problem
+  const mayTurn = answer?.not === null && holder?.status === 'online'
 
   const unread = read.failed ? 'Couldn’t check it' : read.known ? undefined : 'Checking…'
   const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
@@ -116,12 +100,12 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
   const ready = setup && !unfinished ? readyLine(table) ?? `The hub on ${shortName(name)} is ready.` : null
-  const limit = on && !setup && !read.failed ? limitNews(table, held, now) : null
-  const unreadNews = on && !ready ? read.failed : null
-  const news = !!(ready ?? unreadNews ?? limit ?? text)
+  const limit = on && !setup && !problem && !read.failed ? limitNews(table, held, now) : null
+  const unreadNews = on && !ready && !problem ? read.failed : null
+  const news = !!(problem ?? ready ?? unreadNews ?? limit ?? text)
   const { layout } = placesFor(table, room, news)
   const start = (machine: string) => { void bringIn(machine) }
-  const show = (next: Query) => navigate(hubPath(id, next), { replace: !!query.open || !!query.show })
+  const show = (next: HubQuery) => navigate(hubPath(id, next), { replace: !!query.open || !!query.show })
   const open = (pane: Pane) => show(query.open === openOf(pane) ? {} : { open: openOf(pane) })
   const asked = paneAt(query.open, id)
   const there = !!asked && isThere(asked, { table, held })
@@ -132,17 +116,26 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
     navigate(hubPath(id), { replace: true })
   }, [isLost, id, row])
   const pane = there ? asked : null
+  const dialog = dialogAt(query.show, hub.on, !!hub.guests)
+  const isStale = !!query.show && !dialog
+  const kept: HubQuery = query.open ? { open: query.open } : {}
+  const { open: keptOpen } = kept
+  useLayoutEffect(() => { if (isStale) navigate(hubPath(id, keptOpen ? { open: keptOpen } : {}), { replace: true }) }, [isStale, id, keptOpen])
+  const shut = () => show(kept)
+  const action = dialog && actionOf(dialog)
+  const turnOn = () => mayTurn ? void ask('hub_on') : show({ ...kept, show: 'on' })
   const does: TableDoes = {
     open, act: ({ id: machine }) => start(machine), blocked: hub.on ? undefined : 'Turn the hub on first.', more: setList, add: () => addHubAccount(id) }
   return (
     <>
       <div className="hubt-top" data-small={layout.small || undefined} data-off={!on || undefined}>
         <Intro title={title} width={layout.intro}>
-          <p className="hubt-status"><span role="status"><Dot tone={on ? 'review' : 'pending'}>{time(status)}</Dot></span>{more && <span>{more}</span>}</p>
-          {ready && <News text={ready}><Button kind="primary" onClick={() => setSettingUp(false)}>Open the hub</Button></News>}
+          <p className="hubt-status"><span role="status"><Dot tone={turning || !on ? 'pending' : 'review'}>{turning ? HUB_ACTIONS[turning].mark : time(status)}</Dot></span>{more && !turning && <span>{more}</span>}</p>
+          {on && problem && <News alert text={problem}>{unturned && <Button onClick={() => { void ask(unturned) }}>Try again</Button>}</News>}
+          {ready && !problem && <News text={ready}><Button kind="primary" onClick={() => setSettingUp(false)}>Open the hub</Button></News>}
           {unreadNews && <News text={unreadNews}><Button onClick={read.again}>Try again</Button></News>}
           {limit && <News text={time(limit.text)}><Button onClick={() => open({ is: 'account', id: limit.account })}>See the limits of {shortName(limit.name)}</Button></News>}
-          {text && <News text={text}>{state === 'off' && <Button onClick={() => turnOn(name)}>Turn the hub on</Button>}</News>}
+          {text && <News alert={!!problem} text={problem ?? text}>{state === 'off' && <Button disabledReason={turning ? HUB_ACTIONS[turning].mark : undefined} onClick={turnOn}>{unturned ? 'Try again' : 'Turn the hub on'}</Button>}</News>}
         </Intro>
         <HubTable table={table} room={room} news={news} on={on} does={does} flows={on ? flowsOf(work) : NONE} lit={lit} onLit={setLit} picked={pane} />
       </div>
@@ -155,10 +148,12 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
       )}
       {list === 'computers' && <ComputersDialog table={table} does={does} onOpen={one => { setList(null); show({ open: openOf({ is: 'computer', id: one }) }) }} onClose={() => setList(null)} />}
       {list === 'accounts' && <AccountsDialog table={table} onOpen={one => { setList(null); show({ open: openOf({ is: 'account', id: one }) }) }} onAdd={() => { setList(null); does.add() }} onClose={() => setList(null)} />}
-      {query.show === 'counts' && <CountsDialog id={id} name={name} week={week} current={current} newest={newest} onClose={() => show(query.open ? { open: query.open } : {})} />}
+      {dialog === 'counts' && <CountsDialog id={id} name={name} week={week} current={current} newest={newest} onClose={shut} />}
+      {dialog === 'invite' && <InviteDialog name={name} on={hub.on} onClose={shut} />}
+      {action && <PowerDialog key={action} action={action} asking={asking} hub={hub} computer={holder} name={name} onClose={shut} />}
       {pane && createPortal(<HubDetail pane={pane} onClose={() => show({})} at={{
         hub, view, table, held, read, question, week, standing, going, failed, startedAt: on && times ? onSince(times.hub) : null, now, does,
-        allCounts: () => show({ ...(query.open && { open: query.open }), show: 'counts' }), unnamed: () => setUnnamed(n => n + 1),
+        part: query.part, allCounts: () => show({ ...kept, show: 'counts' }), invite: () => show({ ...kept, show: 'invite' }), unnamed: () => setUnnamed(n => n + 1),
       }} />, row)}
     </>
   )
@@ -173,7 +168,7 @@ function ChoosingByWeek({ computers, room }: { computers: readonly Computer[]; r
 
 const NotFound = () => <EmptyState title="Hub not found" text="It may be off, or its computer was removed." action={<Button to={ROUTER}>Back to Router</Button>} />
 
-function Phase({ id, room, row, query }: { id: string | undefined; room: Room; row: HTMLElement; query: Query }) {
+function Phase({ id, room, row, query }: { id: string | undefined; room: Room; row: HTMLElement; query: HubQuery }) {
   const computers = useMyComputers()
   const hubs = useMyHubs()
   if (!id) return <ChoosingByWeek computers={computers} room={room} />
@@ -181,10 +176,10 @@ function Phase({ id, room, row, query }: { id: string | undefined; room: Room; r
   if (hub) return <Running hub={hub} room={room} row={row} query={query} />
   const computer = computers.find(one => one.id === id)
   const [choice] = computer ? choicesOf([computer], {}, {}, new Date()) : []
-  return computer && choice?.able ? <SigningIn id={id} name={computer.name} os={computer.os} room={room} /> : <NotFound />
+  return computer && choice?.able ? <SigningIn computer={computer} room={room} /> : <NotFound />
 }
 
-export function HubScreen({ id, query }: { id: string | undefined; query: Query }) {
+export function HubScreen({ id, query }: { id: string | undefined; query: HubQuery }) {
   const [ref, room] = useRoom()
   const [row, setRow] = useState<HTMLElement | null>(null)
   const hubs = useMyHubs()
@@ -202,21 +197,23 @@ export function HubScreen({ id, query }: { id: string | undefined; query: Query 
   )
 }
 
-function itemsFor(hub: Hub): MenuItem[] {
-  const id = hub.machine
-  const open = (label: string, icon: string, part?: string): MenuItem => ({ label, icon, onSelect: () => navigate(hubDetailsPath(id, part)) })
+function itemsFor({ machine: id, guests, on }: Hub): MenuItem[] {
+  const to = (label: string, query: HubQuery): MenuItem => ({ label, onSelect: () => navigate(hubPath(id, query)) })
+  const show = (label: string, dialog: Shows): MenuItem => {
+    const { open } = getRoute().query
+    return to(label, { ...(open && { open }), show: dialog })
+  }
   return [
     ...(matchMedia(PHONE).matches ? [
-      { label: 'Add computer', icon: 'computerAdd', onSelect: () => actions.addComputer?.() },
-      { label: 'Add AI account', icon: 'plus', onSelect: () => addHubAccount(id) },
+      { label: 'Add computer', onSelect: () => actions.addComputer?.() },
+      { label: 'Add AI account', onSelect: () => addHubAccount(id) },
       { separator: true },
     ] : []),
-    open('Computers', 'computer', 'computers'),
-    open('AI accounts', 'server', 'accounts'),
-    ...(hub.guests ? [open('Teammates', 'people', 'teammates')] : []),
-    open('Tokens', 'insights', 'tokens'),
+    ...(guests ? [show('Invite a teammate', 'invite'), to('Teammates', { open: 'hub', part: 'teammates' }), { separator: true }] : []),
+    show('All counts', 'counts'),
+    to('About this hub', { open: 'hub' }),
     { separator: true },
-    open('All details', 'gear'),
+    ...(on ? [show('Restart the hub', 'restart'), show('Turn off the hub', 'off')] : [show('Turn on the hub', 'on')]),
   ]
 }
 

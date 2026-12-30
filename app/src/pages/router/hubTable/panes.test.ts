@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Week } from '../hubTokens.ts'
-import { approvedOn, isSame, openOf, paneAt, usedIn, type Pane } from './panes.ts'
+import { actionOf, approvedOn, dialogAt, isSame, openOf, paneAt, usedIn, type Pane } from './panes.ts'
 
 test('a pane has an address, and an address that names nothing opens none', () => {
   const panes: Pane[] = [{ is: 'hub', id: null }, { is: 'computer', id: 'laptop' }, { is: 'account', id: 'claude/mark/one:two' }]
@@ -11,6 +11,12 @@ test('a pane has an address, and an address that names nothing opens none', () =
   assert.equal(isSame(panes[1]!, { is: 'account', id: 'laptop' }), false)
   assert.equal(isSame(panes[1]!, { is: 'computer', id: 'laptop' }), true)
   assert.equal(isSame(null, panes[0]!), false)
+})
+
+test('the address opens only a dialog that fits the hub as it is now', () => {
+  assert.deepEqual(['counts', 'invite', 'restart', 'off', 'on', undefined, 'toString', 'delete'].map(show => dialogAt(show, true, true)), ['counts', 'invite', 'restart', 'off', null, null, null, null])
+  assert.deepEqual(['counts', 'invite', 'restart', 'off', 'on'].map(show => dialogAt(show, false, false)), ['counts', null, null, null, 'on'])
+  assert.deepEqual((['on', 'restart', 'off', 'counts', 'invite'] as const).map(actionOf), ['hub_on', 'hub_restart', 'hub_off', null, null])
 })
 
 const row = (caller: string | null, account: string, tokens: number | null, requests = 10) => ({

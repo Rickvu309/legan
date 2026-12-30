@@ -44,8 +44,8 @@ const hold = (accounts: HeldAccount[]) => {
   update({ agentAccounts: accounts.map(account => signIn(account)) })
 }
 
-type Shown = { accounts?: HeldAccount[]; shares?: boolean; computers?: Computer[]; hub?: Partial<Hub>; routes?: SourceRoutes; calls?: Partial<typeof hubCalls> }
-const shows = ({ accounts = [], shares = false, computers = [DESKTOP, LAPTOP], hub = {}, routes = {}, calls = {} }: Shown = {}) => page('/router/hub/desktop/details', {
+type Shown = { accounts?: HeldAccount[]; shares?: boolean; computers?: Computer[]; hub?: Partial<Hub>; routes?: SourceRoutes; calls?: Partial<typeof hubCalls>; open?: string }
+const shows = ({ accounts = [], shares = false, computers = [DESKTOP, LAPTOP], hub = {}, routes = {}, calls = {}, open }: Shown = {}) => page(`/router/hub/desktop${open ? `?open=${open}` : ''}`, {
   setup: () => {
     held.shares = shares
     update(s => ({ computers, hubs: [{ ...HUB, ...hub }], agentRuns: [], computer: { ...s.computer, machine: 'laptop', routes } }))
@@ -60,7 +60,12 @@ const shows = ({ accounts = [], shares = false, computers = [DESKTOP, LAPTOP], h
   },
 })
 
-const accounts = async (canvasElement: HTMLElement) => within(await within(canvasElement).findByRole('region', { name: 'Accounts' }))
+const pane = async (canvasElement: HTMLElement, name: string) => within(await within(canvasElement).findByRole('complementary', { name }))
+const add = async (canvasElement: HTMLElement) => {
+  await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Add an AI account' }))
+  return within(await screen.findByRole('dialog', { name: 'Add an AI account' }))
+}
+const ON_CLAUDE = 'account:desktop-claude'
 const QUESTION = /^Use Claude on Desktop for your documents, chats/
 const answering = async (run: (sent: number[]) => Promise<void>) => {
   const { machines } = api()
@@ -74,10 +79,8 @@ export const NoAccount: Story = {
   ...shows(),
   name: 'A hub with no account, and a sign-in that shows up by itself',
   play: async ({ canvasElement }) => {
-    const list = await accounts(canvasElement)
-    await expect(await list.findByText('No account yet')).toBeVisible()
-    await userEvent.click(list.getByRole('button', { name: 'Add account' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Add an AI account' }))
+    await expect(await within(canvasElement).findByText('A subscription, an API key or a model on Desktop')).toBeVisible()
+    const dialog = await add(canvasElement)
     await expect(dialog.getByRole('button', { name: /^Claude subscription/ })).toHaveAttribute('aria-pressed', 'true')
     await waitFor(() => expect(dialog.getByText('~/.legan/bin/legan account login claude')).toBeVisible())
     await waitFor(() => expect(dialog.getByText(/your own terminal on another computer can’t use it, and needs its own sign-in there/)).toBeVisible())
@@ -94,61 +97,63 @@ export const AddDialog: Story = {
   ...shows(),
   name: 'Add an AI account',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Add account' }))
-    await waitFor(() => expect(screen.getByText('Waiting for Desktop, nothing to press here')).toBeVisible())
+    await expect(await (await add(canvasElement)).findByText('Waiting for Desktop, nothing to press here')).toBeVisible()
   },
 }
 
 export const AddDialogDark: Story = { ...AddDialog, name: 'Add an AI account, dark', globals: { theme: 'dark' } }
 
 export const OneAccount: Story = {
-  ...shows({ accounts: [CLAUDE] }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE] }),
   name: 'One subscription, with what is left of it',
   play: async ({ canvasElement }) => {
-    const list = await accounts(canvasElement)
-    await expect(await list.findByText('Claude Max')).toBeVisible()
-    await expect(list.getByText('Connected')).toBeVisible()
-    await expect(list.getByText(/^62% of the five-hour window left\. Resets .* As of /)).toBeVisible()
-    await expect(list.getByText(QUESTION)).toBeVisible()
-    await expect(within(canvasElement).getByText(/^1 account\./)).toBeVisible()
+    const claude = await pane(canvasElement, 'Claude')
+    await expect(claude.getByText('Max subscription')).toBeVisible()
+    await expect(await claude.findByText('62% left')).toBeVisible()
+    await expect(claude.getAllByText(/^Resets .* Reported /)).toHaveLength(2)
+    await expect(claude.getByText(QUESTION)).toBeVisible()
   },
 }
 
 export const ThreeAccounts: Story = {
-  ...shows({ accounts: [{ ...CLAUDE, alsoOn: ['Laptop'] }, CHATGPT], hub: { accounts: [KEY] }, routes: { document: { agent: 'claude', source: 'claude/mark/one', model: null }, chat: { agent: 'codex', source: 'codex/mark/one', model: null } } }),
+  ...shows({ open: ON_CLAUDE, accounts: [{ ...CLAUDE, alsoOn: ['Laptop'] }, CHATGPT], hub: { accounts: [KEY] }, routes: { document: { agent: 'claude', source: 'claude/mark/one', model: null }, chat: { agent: 'codex', source: 'codex/mark/one', model: null } } }),
   name: 'Two subscriptions and an API key',
   play: async ({ canvasElement }) => {
-    const list = await accounts(canvasElement)
-    await expect(await list.findByText('ChatGPT Pro')).toBeVisible()
-    await expect(list.getByText('Limit reached')).toBeVisible()
-    await expect(list.getByText('Work key')).toBeVisible()
-    await expect(list.getByText(/^Also signed in on Laptop\./)).toBeVisible()
-    await expect(list.getByRole('button', { name: 'Choose work for Claude' })).toBeVisible()
-    await expect(list.queryByRole('button', { name: 'Choose work for ChatGPT' })).toBeNull()
-    await expect(within(canvasElement).getByText(/^3 accounts\./)).toBeVisible()
+    const claude = await pane(canvasElement, 'Claude')
+    await expect(await claude.findByText('Also signed in on')).toBeVisible()
+    await expect(claude.getByText('It’s one account, and Legan can use it on each computer.')).toBeVisible()
+    await expect(claude.getByRole('button', { name: 'Choose work for Claude' })).toBeVisible()
+    const there = [...within(canvasElement).getByRole('list', { name: 'AI accounts on the hub' }).children].map(item => item.querySelector('b')!.firstChild!.textContent)
+    await expect(there).toEqual(['Claude', 'ChatGPT', 'Work key', 'Add an AI account'])
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open ChatGPT' }))
+    const chatgpt = await pane(canvasElement, 'ChatGPT')
+    await expect(chatgpt.getByText('Set to use this account on Desktop: Issues, chats and tools.')).toBeVisible()
+    await expect(chatgpt.getByRole('button', { name: 'Choose work: ChatGPT Pro' })).toBeVisible()
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Open Desktop, the hub' }))
+    await expect(await (await pane(canvasElement, 'Desktop')).findByText(/^3 accounts\./)).toBeVisible()
   },
 }
 
 export const SignInEnded: Story = {
-  ...shows({ accounts: [{ ...CLAUDE, state: 'ended' }] }),
+  ...shows({ open: ON_CLAUDE, accounts: [{ ...CLAUDE, state: 'ended' }] }),
   name: 'A sign-in that ended',
   play: async ({ canvasElement }) => {
-    const list = await accounts(canvasElement)
-    await expect(await list.findByText('Signed out')).toBeVisible()
-    await expect(list.queryByText(QUESTION)).toBeNull()
-    await userEvent.click(list.getByRole('button', { name: 'Sign in again: Claude Max' }))
+    const claude = await pane(canvasElement, 'Claude')
+    await expect(await claude.findByText('Sign-in has ended')).toBeVisible()
+    await expect(claude.queryByText(QUESTION)).toBeNull()
+    await userEvent.click(claude.getByRole('button', { name: 'Sign in again: Claude Max' }))
     await waitFor(() => expect(screen.getByText('~/.legan/bin/legan account login claude')).toBeVisible())
   },
 }
 
 export const Paused: Story = {
-  ...shows({ accounts: [{ ...CLAUDE, state: 'paused' }], computers: [{ ...DESKTOP, pausedAt: from(-20) }, LAPTOP] }),
+  ...shows({ open: ON_CLAUDE, accounts: [{ ...CLAUDE, state: 'paused' }], computers: [{ ...DESKTOP, pausedAt: from(-20) }, LAPTOP] }),
   name: 'A hub that is paused',
   play: async ({ canvasElement }) => {
-    const list = await accounts(canvasElement)
-    await expect(await list.findByText('Paused')).toBeVisible()
-    await expect(list.getByText('Desktop is paused, so it starts no new work. Resume it in Router.')).toBeVisible()
-    await expect(list.queryByText(QUESTION)).toBeNull()
+    const claude = await pane(canvasElement, 'Claude')
+    await expect(await claude.findByText('Paused')).toBeVisible()
+    await expect(claude.getByText('Desktop is paused, so it starts no new work. Resume it in Router.')).toBeVisible()
+    await expect(claude.queryByText(QUESTION)).toBeNull()
   },
 }
 
@@ -156,8 +161,7 @@ export const DisconnectedInTheDialog: Story = {
   ...shows({ accounts: [{ ...CLAUDE, state: 'disconnected' }] }),
   name: 'An account that was removed is connected again in the dialog',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Add account' }))
-    const dialog = within(await screen.findByRole('dialog', { name: 'Add an AI account' }))
+    const dialog = await add(canvasElement)
     await expect(await dialog.findByText(/also after you sign in again\. Press Connect to use it\./)).toBeVisible()
     await expect(dialog.queryByText('Waiting for Desktop, nothing to press here')).toBeNull()
     const { machines } = api()
@@ -174,7 +178,7 @@ export const AlreadySignedIn: Story = {
   ...shows({ accounts: [CLAUDE] }),
   name: 'Adding a kind of account that is signed in already',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Add account' }))
+    await add(canvasElement)
     await waitFor(() => expect(screen.getByText(/^Claude is already signed in there\./)).toBeVisible())
     await expect(screen.queryByText('Waiting for Desktop, nothing to press here')).toBeNull()
   },
@@ -182,21 +186,21 @@ export const AlreadySignedIn: Story = {
 
 let answers = false
 export const ListFails: Story = {
-  ...shows({ accounts: [CLAUDE], calls: { accounts: async () => { if (!answers) throw new Error('down'); return structuredClone(held) } } }),
+  ...shows({ open: 'hub', accounts: [CLAUDE], calls: { accounts: async () => { if (!answers) throw new Error('down'); return structuredClone(held) } } }),
   name: 'The list of accounts could not be loaded',
   play: async ({ canvasElement }) => {
     answers = false
-    const list = await accounts(canvasElement)
-    await expect(await list.findByRole('alert')).toHaveTextContent('Legan couldn’t load the accounts that are signed in on this computer. Try again.')
-    await expect(list.queryByText('No account yet')).toBeNull()
+    const hub = await pane(canvasElement, 'Desktop')
+    await expect(await hub.findByRole('alert')).toHaveTextContent('Legan couldn’t load the accounts that are signed in on this computer. Try again.')
     answers = true
-    await userEvent.click(list.getByRole('button', { name: 'Try again' }))
-    await expect(await list.findByText('Claude Max')).toBeVisible()
+    await userEvent.click(hub.getByRole('button', { name: 'Try again' }))
+    await expect(await within(canvasElement).findByRole('button', { name: 'Open Claude' })).toBeVisible()
+    await waitFor(() => expect(hub.queryByRole('alert')).toBeNull())
   },
 }
 
 const chooseAgain = async (canvasElement: HTMLElement) => {
-  await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Choose work: Claude Max' }))
+  await userEvent.click(await (await pane(canvasElement, 'Claude')).findByRole('button', { name: 'Choose work: Claude Max' }))
   return within(await screen.findByRole('dialog', { name: /^Choose work for/ }))
 }
 
@@ -205,7 +209,7 @@ const MAIL = { agent: 'claude', source: 'claude/mark/one', model: 'opus' } as co
 const CHATS = { agent: 'codex', source: 'codex/mark/one', model: null } as const
 
 export const ChooseWorkAgain: Story = {
-  ...shows({ accounts: [CLAUDE], routes: { document: DOCUMENTS, chat: CHATS } }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE], routes: { document: DOCUMENTS, chat: CHATS } }),
   name: 'Choosing the work of an account again',
   play: async ({ canvasElement }) => {
     const dialog = await chooseAgain(canvasElement)
@@ -216,7 +220,7 @@ export const ChooseWorkAgain: Story = {
 }
 
 export const TakeWorkAway: Story = {
-  ...shows({ accounts: [CLAUDE], routes: { document: DOCUMENTS, message: MAIL, chat: CHATS } }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE], routes: { document: DOCUMENTS, message: MAIL, chat: CHATS } }),
   name: 'Taking work away from the hub again',
   play: async ({ canvasElement }) => {
     const dialog = await chooseAgain(canvasElement)
@@ -230,12 +234,12 @@ export const TakeWorkAway: Story = {
 }
 
 export const ChooseWorkAfterNo: Story = {
-  ...shows({ accounts: [CLAUDE] }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE] }),
   name: 'Choosing work after a no',
   play: async ({ canvasElement }) => {
-    const list = await accounts(canvasElement)
-    await userEvent.click(await list.findByRole('button', { name: 'Not now: Claude' }))
-    await waitFor(() => expect(list.queryByText(QUESTION)).toBeNull())
+    const claude = await pane(canvasElement, 'Claude')
+    await userEvent.click(await claude.findByRole('button', { name: 'Not now: Claude' }))
+    await waitFor(() => expect(claude.queryByText(QUESTION)).toBeNull())
     const dialog = await chooseAgain(canvasElement)
     await expect(dialog.queryAllByRole('checkbox', { checked: true })).toHaveLength(0)
     await userEvent.click(dialog.getByRole('checkbox', { name: 'Documents and decks' }))
@@ -244,14 +248,14 @@ export const ChooseWorkAfterNo: Story = {
   },
 }
 
-let opens = false
+let opens = true
 export const ListFailsInTheQuestion: Story = {
-  ...shows({ accounts: [CLAUDE], calls: { accounts: async () => { if (!opens) throw new Error('down'); return structuredClone(held) } } }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE], routes: { document: DOCUMENTS }, calls: { accounts: async () => { if (!opens) throw new Error('down'); return structuredClone(held) } } }),
   name: 'The list could not be loaded when choosing work',
   play: async ({ canvasElement }) => {
     opens = true
-    const list = await accounts(canvasElement)
-    const button = await list.findByRole('button', { name: 'Choose work: Claude Max' })
+    const claude = await pane(canvasElement, 'Claude')
+    const button = await claude.findByRole('button', { name: 'Choose work: Claude Max' })
     opens = false
     await userEvent.click(button)
     const dialog = within(await screen.findByRole('dialog', { name: 'Choose work for this account' }))
@@ -267,7 +271,7 @@ export const ProgramMissing: Story = {
   ...shows({ accounts: [], computers: [{ ...DESKTOP, agents: [] }, LAPTOP] }),
   name: 'A program that is missing on the hub',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Add account' }))
+    await add(canvasElement)
     await waitFor(() => expect(screen.getByText('First, install Claude Code on Desktop')).toBeVisible())
     await expect(screen.getByText('npm install -g @anthropic-ai/claude-code')).toBeVisible()
     await expect(screen.getByText('Then sign in there')).toBeVisible()
@@ -277,23 +281,23 @@ export const ProgramMissing: Story = {
 }
 
 const ask = async (canvasElement: HTMLElement) => {
-  await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Choose work for Claude' }))
+  await userEvent.click(await (await pane(canvasElement, 'Claude')).findByRole('button', { name: 'Choose work for Claude' }))
   return within(await screen.findByRole('dialog', { name: 'Claude is on the hub' }))
 }
 
 export const TheQuestion: Story = {
-  ...shows({ accounts: [CLAUDE], computers: [{ ...DESKTOP, repos: [repo('app')] }, { ...LAPTOP, repos: [repo('site')] }] }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE], computers: [{ ...DESKTOP, repos: [repo('app')] }, { ...LAPTOP, repos: [repo('site')] }] }),
   name: 'The one question, with builds that need another choice',
   play: async ({ canvasElement }) => {
     const dialog = await ask(canvasElement)
     await expect(dialog.getByRole('checkbox', { name: 'Documents and decks' })).toBeChecked()
     await expect(dialog.getByRole('button', { name: 'Use Claude' })).toBeEnabled()
-    await expect(dialog.getByText('To change this later, press Choose work beside Claude on this hub’s page.')).toBeVisible()
+    await expect(dialog.getByText('To change this later, choose Claude on this hub’s page, then Choose work.')).toBeVisible()
   },
 }
 
 export const SayYes: Story = {
-  ...shows({ accounts: [CLAUDE] }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE] }),
   name: 'A yes sends the chosen work to the hub',
   play: async ({ canvasElement }) => {
     const dialog = await ask(canvasElement)
@@ -305,28 +309,28 @@ export const SayYes: Story = {
       await expect(getState().computer.machine).toBe('laptop')
       await expect(sent).toEqual([4])
     })
-    await waitFor(async () => expect((await accounts(canvasElement)).queryByText(QUESTION)).toBeNull())
+    await waitFor(async () => expect((await pane(canvasElement, 'Claude')).queryByText(QUESTION)).toBeNull())
   },
 }
 
 export const SayNo: Story = {
-  ...shows({ accounts: [CLAUDE] }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE] }),
   name: 'A no changes nothing and is not asked again',
   play: async ({ canvasElement }) => {
     const dialog = await ask(canvasElement)
     await answering(async sent => {
       await userEvent.click(dialog.getByRole('button', { name: 'Not now' }))
-      await waitFor(async () => expect((await accounts(canvasElement)).queryByText(QUESTION)).toBeNull())
+      await waitFor(async () => expect((await pane(canvasElement, 'Claude')).queryByText(QUESTION)).toBeNull())
       await expect([sent, getState().computer.routes, getState().computer.machine]).toEqual([[], {}, 'laptop'])
     })
   },
 }
 
 export const Remove: Story = {
-  ...shows({ accounts: [CLAUDE] }),
+  ...shows({ open: ON_CLAUDE, accounts: [CLAUDE] }),
   name: 'Removing a subscription says that the sign-in stays there',
   play: async ({ canvasElement }) => {
-    await userEvent.click(await (await accounts(canvasElement)).findByRole('button', { name: 'Remove Claude Max from the hub' }))
+    await userEvent.click(await (await pane(canvasElement, 'Claude')).findByRole('button', { name: 'Remove Claude Max from the hub' }))
     await waitFor(() => expect(screen.getByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible())
   },
 }
@@ -342,4 +346,4 @@ const phone = (story: string, title: string, ready: RegExp): Story => ({
 export const AddDialogOnAPhone: Story = phone('add-dialog', 'Add an AI account on a phone', /nothing to press here/)
 export const TheQuestionOnAPhone: Story = phone('the-question', 'The one question on a phone', /Jobs at once on Desktop/)
 export const ChooseWorkAgainOnAPhone: Story = phone('choose-work-again', 'Choosing the work of an account again on a phone', /Work you untick goes back to your default/)
-export const ThreeAccountsOnAPhone: Story = phone('three-accounts', 'Two subscriptions and an API key on a phone', /ChatGPT Pro/)
+export const ThreeAccountsOnAPhone: Story = phone('three-accounts', 'Two subscriptions and an API key on a phone', /Also signed in on/)

@@ -90,9 +90,10 @@ export const Leads: Story = {
     await waitFor(() => expect(c.queryByRole('complementary', { name: 'ChatGPT' })).toBeNull())
     await expect(getRoute().raw).toBe('/router/hub/desktop')
     await userEvent.click(c.getByRole('button', { name: 'More for the hub' }))
-    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Computers', 'AI accounts', 'Teammates', 'Tokens', 'All details'])
+    await expect((await screen.findAllByRole('menuitem')).map(words)).toEqual(['Invite a teammate', 'Teammates', 'All counts', 'About this hub', 'Restart the hub', 'Turn off the hub'])
     await userEvent.click(screen.getByRole('menuitem', { name: 'Teammates' }))
-    await waitFor(() => expect(getRoute().query).toEqual({ part: 'teammates' }))
+    await waitFor(() => expect(getRoute().query).toEqual({ open: 'hub', part: 'teammates' }))
+    await waitFor(() => expect(c.getByRole('region', { name: 'Teammates' })).toHaveFocus())
   },
 }
 export const AddsAccount: Story = {
@@ -204,14 +205,14 @@ export const SaysOnce: Story = {
   },
 }
 export const TurnedOff: Story = {
-  ...shows({ hubs: [hubOf('desktop', undefined, { on: false })], runs: [], calls: { onTimes: async () => ({ ...TIMES, hub: [{ from: at(4), to: at(18, 12, 40), ended: 'not_running' }] }) } }),
+  ...shows({ hubs: [hubOf('desktop', undefined, { on: false })], runs: [], calls: { ask: async (machineId, action) => ({ id: 'request', machineId, action, state: 'asked', reason: null, askedAt: at(18, 13, 31) }), onTimes: async () => ({ ...TIMES, hub: [{ from: at(4), to: at(18, 12, 40), ended: 'not_running' }] }) } }),
   name: 'A hub that was turned off can be turned on again',
   play: async ({ canvasElement }) => {
     await heading(canvasElement, 'The hub on Desktop is off')
     const c = within(canvasElement)
     await expect(await c.findByText('Since 12:40 PM')).toBeVisible()
     await userEvent.click(c.getByRole('button', { name: 'Turn the hub on' }))
-    await expect(await screen.findByText('~/.legan/bin/legan hub on')).toBeVisible()
+    await expect(await c.findByText('Turning on…')).toBeVisible()
   },
 }
 export const TwoHubs: Story = {

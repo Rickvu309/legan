@@ -2,30 +2,14 @@ import type { AgentAccount, AgentId, AiKind, Computer, HeldAccount, HeldState, P
 import { AGENTS, AGENT_IDS, NEEDS, can, mayPick } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { WORK_ROWS, type WorkRow } from '../../lib/defaultAgent/workRows.ts'
-import { windowLines } from '../../lib/planWindows/planWindows.ts'
 import { capital } from '../../lib/hubs/hubs.ts'
-import { kindsUsing, type Mark } from './hubFacts.ts'
+import { kindsUsing } from './hubFacts.ts'
 
 export type SignIn = HeldAccount & { agent: AgentId }
 
 export type AskedKind = { kind: AiKind; label: string; note: string | null; on: boolean }
 
 type Place = Pick<Computer, 'id' | 'name' | 'repos'>
-
-const MARKS: Record<HeldState, Mark> = {
-  ready: { tone: 'review', label: 'Connected' },
-  limit: { tone: 'pending', label: 'Limit reached' },
-  paused: { tone: 'pending', label: 'Paused' },
-  ended: { tone: 'error', label: 'Signed out' },
-  expired: { tone: 'error', label: 'Sign-in expired' },
-  changed: { tone: 'pending', label: 'Different sign-in' },
-  refused: { tone: 'error', label: 'Refused' },
-  disconnected: { tone: 'neutral', label: 'Disconnected' },
-  off: { tone: 'neutral', label: 'Off' },
-  missing: { tone: 'neutral', label: 'Not installed' },
-  not_ready: { tone: 'pending', label: 'Not ready' },
-  unknown: { tone: 'neutral', label: 'Computer is offline' },
-}
 
 const WORKS: ReadonlySet<HeldState> = new Set(['ready', 'limit'])
 const SAID_IN_THE_QUESTION: Partial<Record<AiKind, string>> = { chat: 'chats', document: 'documents', message: 'messages', build: 'builds' }
@@ -38,8 +22,6 @@ export const subscriptionName = (agent: AgentId): string => AGENTS[agent].planSi
 
 export const hasPlan = ({ agent, method, address }: Pick<AgentAccount, 'agent' | 'method' | 'address'>): boolean =>
   !address?.custom && [AGENTS[agent].planSignIn?.method, 'oauth_token', 'unread'].includes(method)
-
-export const markOf = ({ state }: Pick<HeldAccount, 'state'>): Mark => MARKS[state]
 
 export const signInsIn = (accounts: readonly HeldAccount[], hubs: ReadonlySet<string>): SignIn[] =>
   accounts.filter((account): account is SignIn => account.agent !== null && !hubs.has(account.id))
@@ -62,17 +44,6 @@ const HELP: Partial<Record<HeldState, (account: SignIn, hub: string) => string>>
 }
 
 export const helpOf = (account: SignIn, hub: string): string | null => HELP[account.state]?.(account, hub) ?? null
-
-export function linesOf(account: SignIn, hub: string, now: Date): string[] {
-  const { kind, who, alsoOn, state } = account
-  const help = helpOf(account, hub)
-  return [
-    [who && `${who}.`, 'Only you can use it.'].filter(Boolean).join(' '),
-    ...(alsoOn.length ? [`Also signed in on ${listed(alsoOn)}. It’s one account, and Legan can use it on each computer.`] : []),
-    ...(help ? [help] : []),
-    ...(kind === 'subscription' && state !== 'missing' && state !== 'disconnected' ? windowLines(windowsOf(account), now) : []),
-  ]
-}
 
 export const elsewhereText = (agent: AgentId, hub: string): string =>
   `Legan’s own work runs on ${hub} with this subscription. ${AGENTS[agent].label} in your own terminal on another computer can’t use it, and needs its own sign-in there.`

@@ -1,11 +1,17 @@
 import type { ReactNode } from 'react'
+import type { Computer } from '../../../../../shared/index.ts'
 import { Button, CodeBlock } from '../../../design-system/index.ts'
 import { leganCommand } from '../../../lib/agent/fixes.ts'
-import { Caption, Dot, Outline, Sprite, at, px } from './HubThings.tsx'
+import { howItUpdates } from '../../../lib/updates/updates.ts'
+import { StillWaiting } from '../hubWaiting.tsx'
+import { Caption, Outline, Sprite, at, px } from './HubThings.tsx'
 import { shortName } from './tableFacts.ts'
 import { signInLayout, type Room, type Shape } from './tableLayout.ts'
 
-export type SignInWay = { by: 'command' } | { by: 'link'; open: () => void; opening: boolean; failed: string | null }
+export type SignInWay =
+  | { by: 'command'; name: string; computer: Computer | undefined; old: boolean }
+  | { by: 'press'; press: () => void; going: string | null; again: boolean; problem: string | null; wait: string | undefined }
+  | { by: 'link'; open: () => void; opening: boolean; failed: string | null }
 
 export const signInLead = (name: string, way: SignInWay): { title: string; text: string } => {
   if (way.by === 'link') return { title: 'Sign in to Tailscale', text: `The first sign-in makes your private network, with ${shortName(name)} on it. It belongs to you, not to Legan.` }
@@ -24,12 +30,23 @@ function FirstStep({ name, way, onBack }: { name: string; way: SignInWay; onBack
       <div className="hubt-acts"><Button kind="primary" icon="openOut" loading={way.opening} onClick={way.open}>Open Tailscale</Button>{back}</div>
     </li>
   )
+  if (way.by === 'press') return (
+    <li data-now>
+      <b>Turn it on</b>
+      <span>Tailscale has to run on {name}, signed in as you. {PLAN}</span>
+      {way.problem && <span className="hubt-failed" role="alert">{way.problem}</span>}
+      <div className="hubt-acts"><Button kind="primary" disabledReason={way.going ?? way.wait} onClick={way.press}>{way.going ?? (way.again ? 'Try again' : 'Turn on')}</Button>{back}</div>
+      {way.wait && <span role="status">{way.wait} Wake it, or start Legan on it again.</span>}
+    </li>
+  )
   return (
     <li data-now>
       <b>Run this on {name}</b>
+      {way.old && <span>Legan there is too old to turn it on from here. {howItUpdates('hub_buttons', way.computer)}</span>}
       <span>Install Tailscale there and sign in as you. Then open Terminal on it and run this. {PLAN}</span>
       <CodeBlock filename="Terminal" code={leganCommand('hub on')} showCopy />
-      <div className="hubt-acts"><span role="status"><Dot tone="pending">Waiting for the hub. This page goes on by itself.</Dot></span>{back}</div>
+      <StillWaiting name={way.name} computer={way.computer} />
+      <div className="hubt-acts"><span>This page goes on by itself.</span>{back}</div>
     </li>
   )
 }
