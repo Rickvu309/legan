@@ -1,0 +1,32 @@
+import type { Computer, WorkAttempt, WorkOrder } from '../../../../../shared/index.ts'
+import { now as clockNow } from '../kit/clock.ts'
+import { dayText } from '../kit/kinds.ts'
+
+type Attempt = Pick<WorkAttempt, 'unfinished' | 'evidence' | 'target'>
+
+const WHY: Record<string, (computer: string) => string> = {
+  nothing: () => 'It had changed no file yet.',
+  change_holds_key: computer => `A change holds a key that is saved on ${computer}, so the next build can’t go on from this code. What the agent had written stays in the build’s folder there for seven days.`,
+  patch_refused: () => 'It left another Git repository inside the work, so the next build can’t go on from this code.',
+  tree_too_large: () => 'It changed too much for the next build to go on from it.',
+  disk_full: computer => `The disk of ${computer} is nearly full, so the next build can’t go on from this code.`,
+  timed_out: () => 'Keeping its unfinished code took too long, so the next build can’t go on from it.',
+}
+
+export const isKept = ({ unfinished }: Pick<Attempt, 'unfinished'>, now: Date = clockNow()): boolean => !!unfinished && 'commit' in unfinished && new Date(unfinished.until) > now
+
+export function unfinishedLine({ unfinished, evidence, target: { machineName: computer } }: Attempt): string | null {
+  if (!unfinished || evidence) return null
+  const { left } = unfinished
+  const without = left ? ` ${left === 1 ? 'One file whose name' : `${left} files whose names`} can hold a secret ${left === 1 ? 'was' : 'were'} left out.` : ''
+  if ('why' in unfinished) return `${WHY[unfinished.why]?.(computer) ?? 'Legan couldn’t keep its unfinished code, so the next build can’t go on from it.'}${without}`
+  return isKept({ unfinished }) ? `Its unfinished code is kept on ${computer} until ${dayText(unfinished.until)}.${without}` : 'Its unfinished code was kept for seven days and is gone now.'
+}
+
+export function goesOnFrom({ id }: Pick<WorkOrder, 'id'>, attempts: readonly WorkAttempt[], computers: readonly Pick<Computer, 'id'>[]): WorkAttempt | null {
+  for (const one of attempts.filter(({ order }) => order === id).toSorted((a, b) => b.n - a.n)) {
+    if (one.evidence) return null
+    if (isKept(one)) return computers.some(computer => computer.id === one.target.machine) ? one : null
+  }
+  return null
+}

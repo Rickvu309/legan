@@ -307,7 +307,7 @@ export const Running: Story = {
     await expect(one.getByText(/Studio Mac, Claude Code on Workstation/)).toBeVisible()
     await waitFor(() => expect(one.getByText(/Ran npm test/)).toBeVisible())
     await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Stop' }))
-    await waitFor(() => expect(one.getByText('You stopped this build. What it had written is kept on Studio Mac.')).toBeVisible())
+    await waitFor(() => expect(one.getByText(/^You stopped this build\. Its unfinished code is kept on Studio Mac until /)).toBeVisible())
     await expect(one.queryByText('Building')).toBeNull()
     await expect(one.queryByRole('button', { name: 'Continue' })).toBeNull()
   },
@@ -608,6 +608,42 @@ export const Stopped: Story = {
     const one = await card(canvasElement, 1)
     await expect(one.getByText('You stopped this build. What it had written is kept on Studio Mac.')).toBeVisible()
     await expect(within(canvasElement).queryByText('Build failed')).toBeNull()
+  },
+}
+
+const LEFT = { commit: 'd41c7e2b90a', files: 2, until: new Date(nowMs() + 7 * 86_400_000).toISOString() }
+
+export const StoppedWithUnfinishedCode: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: LEFT })] }),
+  play: async ({ canvasElement }) => {
+    const one = await card(canvasElement, 1)
+    await expect(one.getByText(/^You stopped this build\. Its unfinished code is kept on Studio Mac until \w+ \d+\.$/)).toBeVisible()
+    const next = await side(canvasElement)
+    await expect(next.getByRole('button', { name: 'Start fresh' })).toBeVisible()
+    await userEvent.click(next.getByRole('button', { name: 'Go on from the unfinished code' }))
+    await card(canvasElement, 2)
+    await waitFor(() => expect(getState().workAttempts?.find(({ n }) => n === 2)?.builtOn).toEqual({ attempt: 1, how: 'commit', unfinished: true }))
+  },
+}
+export const StoppedWithUnfinishedCodeStill: Story = scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: LEFT })] })
+
+export const StoppedStartsFresh: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: { ...LEFT, left: 1 } })] }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText(/One file whose name can hold a secret was left out\.$/)).toBeVisible()
+    await userEvent.click((await side(canvasElement)).getByRole('button', { name: 'Start fresh' }))
+    await card(canvasElement, 2)
+    await waitFor(() => expect(getState().workAttempts?.find(({ n }) => n === 2)?.builtOn).toBeNull())
+  },
+}
+
+export const StoppedWithAKey: Story = {
+  ...scene({ stage: 'failed', attempts: [attempt(1, 'stopped', { unfinished: { why: 'change_holds_key' } })] }),
+  play: async ({ canvasElement }) => {
+    await expect((await card(canvasElement, 1)).getByText(/A change holds a key that is saved on Studio Mac/)).toBeVisible()
+    const next = await side(canvasElement)
+    await expect(next.getByRole('button', { name: 'Build again' })).toBeVisible()
+    await expect(next.queryByRole('button', { name: 'Go on from the unfinished code' })).toBeNull()
   },
 }
 

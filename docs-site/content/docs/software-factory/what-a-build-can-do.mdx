@@ -88,10 +88,13 @@ Settings that an administrator manages for Claude Code on the whole computer sti
 
 ## What changes in your repository
 
-Your files, your current branch and your uncommitted work are never touched. Two things are added:
+Your files, your current branch and your uncommitted work are never touched. Three things are added:
 
 - The newest commits of the remote's default branch, as `git fetch` does.
 - One branch for each finished attempt, with one commit in your name. Its name starts like `legan/wo-1-attempt-1` and ends with six more characters. A hidden Git reference beside it lets Legan find that commit after you add your own on top. Once you've deleted the branch, a later build removes the reference.
+- One hidden reference for a build that ended early, with its unfinished code in one commit. No branch shows it. Legan removes it when a later attempt finishes from it, and otherwise after eight days.
+
+The references are `refs/heads/legan/…` for branches, `refs/legan/…` beside them and `refs/legan-unfinished/…` for unfinished code. An ordinary `git push` leaves the hidden ones out, but `git push --mirror` and your own rules that fetch every reference take them along.
 
 Build folders are in `~/.legan/work` and are removed after seven days, as long as Legan runs on that computer. If you uninstall it, delete that folder yourself. The branches stay until you delete them.
 

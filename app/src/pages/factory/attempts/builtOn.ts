@@ -28,9 +28,10 @@ const WHY: Record<string, (names: Names) => string> = {
 
 export function builtOnLine({ builtOn, target }: Pick<WorkAttempt, 'builtOn' | 'target'>): string | null {
   if (!builtOn || builtOn.coming) return null
-  const { attempt, how, why, computer } = builtOn
+  const { attempt, how, why, computer, unfinished } = builtOn
+  if (unfinished && how === 'commit') return `Went on from the unfinished code of attempt ${attempt}.`
   if (how === 'commit') return `Built on what attempt ${attempt} changed.`
-  const start = `Started again from the default branch, with attempt ${attempt}’s report`
+  const start = unfinished ? `Started without the unfinished code of attempt ${attempt}` : `Started again from the default branch, with attempt ${attempt}’s report`
   if (!why) return `${start}.`
   const reason = Object.hasOwn(WHY, why) ? WHY[why] : undefined
   const names = { from: computer ?? 'the other computer', here: target.machineName }
