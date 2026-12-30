@@ -24,6 +24,7 @@ import { AGREED_UNKNOWN, MESSAGE_CHARS, OMITTED, PROMPT_BREAK, QUESTION_PREFIX, 
 import { aboveQuestion, lastPart } from './question.ts'
 import { quoteSpans, withoutQuotes, type Span } from './outsideText.ts'
 import { askedFirst, asksFirst, NOT_CHOSEN } from './ownChoice.ts'
+import type { Search } from './search.ts'
 import { allowQuiet, isGated, isQuiet } from './quiet.ts'
 import { CHAT_NOTE, NOT_HELD, cleanRuns, heldReach, isOutsideFile, leftOutNote, notReadNote, needsClaude, needsModes, outsideRules, reachOf, refusesOutside, unreadWithoutNames, type FileOrigin, type HeldText, type RunMode } from './reach.ts'
 import type { IdentityHandle } from '../identity/index.ts'
@@ -1395,7 +1396,7 @@ function textLine(line: TextLine): string {
   return where ? `[${where}] ${line.text}` : line.text
 }
 
-function agentsOwn(text: string, added: string | null | undefined): string | null {
+export function agentsOwn(text: string, added: string | null | undefined): string | null {
   if (added === null) return text
   return added && text.endsWith(added) ? text.slice(0, -added.length).trimEnd() : null
 }
@@ -1812,7 +1813,7 @@ const cannotConverse = ({ mode, agent }: Pick<RunRow, 'mode' | 'agent'>): { reas
 
 const talksWith = ({ settings }: { settings: unknown }): AgentId => settingFor('thread', settings).agent
 
-export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null }): Store {
+export function createStore(platform: Platform, accounts: Pick<IdentityHandle, 'membershipIn' | 'membersIn' | 'isShared'> & Door, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null }, search: Pick<Search, 'put'>): Store {
   const door: Door = accounts
   const mayUseWeb = (reader: Reader, now: Place, earlier: readonly Place[], record: WorkspaceRecord | null | undefined): boolean => records.allowedWeb(reader, webFor(now, earlier, record, records.isOutside))
   const isAllowedInNewChat = (reader: Reader, record: WorkspaceRecord | null | undefined): boolean => mayUseWeb(reader, { issue_id: null, document_id: record?.id ?? null, project_id: null }, [], record)
@@ -2058,6 +2059,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     preparations.delete(row.id)
     if (row.turn) return endTurn(tx, row, row.turn)
     await show(tx, row, true)
+    await search.put(tx, row)
     if (row.claimed_by && platform.config.router) await wake.notify(tx, row.account_id)
     const issue = row.state === 'done' ? await issueOf(row.account_id, { issueId: row.issue_id, createdAt: row.created_at }, { tx }) : null
     if (issue) {
@@ -2088,6 +2090,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       await records.mutate(row.account_id, ORIGIN, hasSession(row.work) ? [] : [shownRun(row)], { tx })
       if (hasSession(row.work)) await showSession(tx, row, { before: [newSession(row, input, live), shownRun(row)], asked: askedIn(row, input) })
     }
+    await search.put(tx, row)
     await tellWork(tx, row)
   }
 
@@ -3949,6 +3952,7 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     Object.assign(row, { cost_usd: spent.cost_usd, tokens: spent.tokens, ended_at: now })
     if (!row.used_web) row.used_web = usedWebIn(row, end)
     await show(tx, row, false)
+    await search.put(tx, row)
     await wake.notify(tx, row.account_id)
     logFor(row).info('runs.late_taken', { type: end.type, files: next.end.files?.length ?? 0 })
     return {}

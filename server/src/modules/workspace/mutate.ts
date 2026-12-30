@@ -260,7 +260,7 @@ const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Ob
 
 type WrittenRecord = { id: string; before: Data | null; after: Data | null }
 
-type WrittenBatch = Map<string, { rule: NonNullable<Policy['written']>; records: Map<string, WrittenRecord> }>
+type WrittenBatch = Map<string, { rule: Pick<Policy, 'written' | 'removed'>; records: Map<string, WrittenRecord> }>
 
 type Deleted = { issues: Map<string, { data: Data; isPrivate: boolean }>; people: Set<string>; written?: WrittenBatch }
 
@@ -585,11 +585,11 @@ export async function applyBatch(
       mutationRow,
       duplicates: [],
     }
-    if (origin === 'browser' && policy?.written) {
+    if (origin === 'browser' && (policy?.written || policy?.removed)) {
       const written = gone.written ??= new Map()
       let collection = written.get(m.collection)
       if (!collection) {
-        collection = { rule: policy.written, records: new Map() }
+        collection = { rule: policy, records: new Map() }
         written.set(m.collection, collection)
       }
       const previousWrite = collection.records.get(m.id)
@@ -677,7 +677,9 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
   if (gone.written) for (const { rule, records } of gone.written.values()) {
     const live = [...records.values()].flatMap(({ id, before, after }) => after === null ? [] : [{ id, before, after }])
-    if (live.length) await rule(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, live)
+    if (live.length) await rule.written?.(tx, { workspace: accountId, person: by?.own?.person ?? accountId }, live)
+    const removed = [...records.values()].flatMap(({ id, after }) => after === null ? [id] : [])
+    if (removed.length) await rule.removed?.(tx, accountId, removed)
   }
   return results
 }
