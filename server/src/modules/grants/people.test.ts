@@ -39,7 +39,7 @@ test('another account, another person of the workspace and the same person in an
   const { access, id } = await c.connect(reader)
   for (const stranger of [other, { workspace: reader.workspace, person: other.person }, { workspace: other.workspace, person: reader.person }]) {
     assert.deepEqual(await c.grants.list(stranger), [])
-    assert.equal(await c.grants.change(stranger, id, { ...EVERYWHERE, level: 'full' }), null)
+    assert.equal(await c.change(stranger, id, EVERYWHERE, { ...EVERYWHERE, level: 'full' }), 'connection_gone')
     assert.equal(await c.grants.disconnect(stranger, id), false)
   }
   assert.equal((await c.grants.check(access))?.level, 'act')
@@ -53,9 +53,23 @@ test('an ended connection stays ended: it can’t be changed, and ending it agai
   assert.equal(await c.grants.disconnect(reader, id), true)
   c.clock.advance(MINUTE)
   assert.equal(await c.grants.disconnect(reader, id), true)
-  assert.equal(await c.grants.change(reader, id, EVERYWHERE), null)
+  assert.equal(await c.change(reader, id, EVERYWHERE, EVERYWHERE), 'connection_gone')
   await c.grants.used(id)
   assert.deepEqual((await c.grants.list(reader)).map(one => [one.endedAt, one.usedAt]), [[endedAt, null]])
+})
+
+const levelOf = (now: unknown) => (typeof now === 'string' ? now : (now as { level: string }).level)
+
+test('of two changes made from the same view only the first is taken, and the same choice in another order is no change', async t => {
+  const c = await connections(t)
+  const reader = await c.person()
+  const start = { level: 'act', projects: ['portal', 'mobile'], repositories: ['portal', 'mobile'] } as const
+  const { id } = await c.connect(reader, start)
+  const both = await c.queued(id, [() => c.change(reader, id, start, { ...start, level: 'read' }), () => c.change(reader, id, start, { ...start, level: 'full' })])
+  assert.deepEqual(both.map(levelOf), ['read', 'connection_changed'])
+  assert.equal((await c.hold(id))?.level, 'read')
+  const turned = { level: 'read', projects: ['mobile', 'portal'], repositories: ['mobile', 'portal'] } as const
+  assert.equal(levelOf(await c.change(reader, id, turned, { ...start, level: 'suggest' })), 'suggest')
 })
 
 test('last used is written at most once a minute for each connection, and never waits for a write', async t => {
