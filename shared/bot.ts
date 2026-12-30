@@ -34,7 +34,7 @@ export type BotAnswering = { turn: string; run: string | null }
 
 export type BotNews = { changes: BotChange[]; answering?: BotAnswering | null }
 
-export type BotState = { account: string; on: boolean; until: string | null; answering: BotAnswering | null }
+export type BotState = { account: string; on: boolean; until: string | null; answering: BotAnswering | null; subagents?: boolean }
 
 export type BotNoticeKind = 'needs_you' | 'finished' | 'failed' | 'due'
 

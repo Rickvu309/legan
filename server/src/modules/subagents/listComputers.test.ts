@@ -16,7 +16,7 @@ const choice = (agent: AgentId, over: Partial<Choice> = {}): Choice => ({ agent,
 const computer = (name: string, agents: Choice[] = [], over: Partial<Computer> = {}): Computer => ({ id: `mach_${name}`, name, state: 'ready', places: 2, load: { taken: 0, waiting: 0 }, agents, ...over })
 const used = (percent: number, window = 'five_hour', resetsAt: string | null = LATER) => ({ window, used: percent, resetsAt, reportedAt: now.toISOString() })
 const notCodex = (agent: string) => agent !== 'codex'
-const text = (all: Choices, { agent = null, at = null, ownSource = null, holds = notCodex }: { agent?: AgentId | null; at?: string | null; ownSource?: string | null; holds?: (agent: string) => boolean } = {}) => computersText(all, { wanted: { agent, computer: at }, ownSource, now, holds })
+const text = (all: Choices, { agent = null, at = null, ownSource = null, usual = null, not = [], holds = notCodex }: { agent?: AgentId | null; at?: string | null; ownSource?: string | null; usual?: string | null; not?: string[]; holds?: (agent: string) => boolean } = {}) => computersText(all, { wanted: { agent, computer: at }, ownSource, usual, not, now, holds })
 
 test('the answer reads like this', () => {
   assert.equal(text([
@@ -44,13 +44,20 @@ What they work with:
 Other computers: “Old Mac” (offline). Name one to see its agents.`)
 })
 
-test('what costs money or belongs to another person is open only when the main chat runs on it', () => {
+test('what costs money or belongs to another person is open only as the default for sub-agents or when the main chat runs on it', () => {
   const all = [computer('Desk', [choice('claude', { source: 'asrc_1/1', kind: 'key', costs: true, name: 'Gateway', models: ['big'] }), choice('claude', { source: 'claude/hub/guest_a', kind: 'guest_hub', costs: true }), choice('codex', { source: 'agac_1/1', costs: true })])]
   assert.match(text(all), /^0 of 1 computer can/)
   assert.equal(text(all).match(/because the person has not allowed it for sub-agents/g)?.length, 3)
+  assert.match(text(all, { usual: 'agac_1/1' }), /- Codex with an account that may cost money per use: /)
   assert.match(text(all, { ownSource: 'agac_1/1' }), /- Codex with an account that may cost money per use: /)
   assert.match(text(all, { ownSource: 'asrc_1/1' }), /- Claude Code with “Gateway”, an own key that costs money per use: big\./)
   assert.match(text(all, { ownSource: 'claude/hub/guest_a' }), /- Claude Code through a hub of another person: /)
+})
+
+test('an account that the person turned off for sub-agents says when one may use it', () => {
+  const said = text([computer('Desk', [choice('claude'), choice('codex')])], { not: ['codex/mark/1'], usual: 'codex/mark/1' })
+  assert.match(said, /- Not now: Codex, because the person turned it off for sub-agents, so one uses it only when their own message names it\./)
+  assert.match(said, /- Claude Code: /)
 })
 
 const line = (...windows: Choice['windows']) => text([computer('Desk', [choice('claude', { windows })])])
@@ -124,7 +131,7 @@ test('each agent of the list says what it works with, by what it can do', () => 
   for (const id of AGENT_IDS) assert.deepEqual([says(id, true), says(id, false)], [can(id, 'outsideText'), false])
 })
 
-function asked({ state = 'running' }: { state?: string } = {}) {
+function asked({ state = 'running', not = [] }: { state?: string; not?: string[] } = {}) {
   const calls: unknown[][] = []
   const holder = { runId: newId('run'), workspace: newId('acct'), person: newId('acct'), outside: true }
   const work = {
@@ -132,13 +139,14 @@ function asked({ state = 'running' }: { state?: string } = {}) {
     get: async (...given: unknown[]) => { calls.push(given); return { state, choice: null } },
     outsideFor: () => ({ holds: () => true }),
   } as unknown as Parameters<typeof listComputers>[0]
-  return { one: listComputers(work, { now: () => now } as Parameters<typeof listComputers>[1], () => holder), calls, holder }
+  return { one: listComputers(work, { now: () => now } as Parameters<typeof listComputers>[1], () => holder, async () => ({ on: true, not })), calls, holder }
 }
 
 test('the tool asks for the person and the chat of its own run, and gives nothing once that run no longer works', async () => {
   const { one, calls, holder } = asked()
   assert.match(await one.use({}), /“Desk”: online/)
   assert.deepEqual(calls, [[holder.workspace, holder.person, true], [holder.workspace, holder.runId]])
+  assert.match(String(await asked({ not: ['claude/mark/1'] }).one.use({})), /Not now: Claude Code, because the person turned it off for sub-agents/)
   for (const state of ['done', 'stopping', 'stopped', 'lost', 'waiting_input']) await assert.rejects(asked({ state }).one.use({}), (error: unknown) => error instanceof HttpError && error.status === 401)
 })
 
