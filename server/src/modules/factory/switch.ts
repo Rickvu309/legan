@@ -1,5 +1,6 @@
 import { HttpError, type AccountId, type Platform, type Tx } from '../../platform/index.ts'
 import type { WorkFailure } from '../../../../shared/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Factory, Lane } from './context.ts'
 
@@ -36,7 +37,7 @@ export const createSwitch = (records: WorkspaceHandle): SwitchReader => async (t
 
 export const createBuildGate = ({ config }: Pick<Platform, 'config'>): SwitchReader => async (_tx, accountId) => (config.factoryBuilders.has(accountId) ? null : NOT_OPEN)
 
-export function createSwitchState({ platform, requireAccount, records, buildGate }: Factory): Lane {
+export function createSwitchState({ platform, requireReader, membershipIn, records, buildGate }: Factory & Pick<IdentityHandle, 'requireReader' | 'membershipIn'>): Lane {
   const mayWork = async (tx: Tx, accountId: AccountId) => {
     const open = (await buildGate(tx, accountId)) === null
     return { mayBuild: open, mayTest: open }
@@ -44,8 +45,9 @@ export function createSwitchState({ platform, requireAccount, records, buildGate
   return {
     routes(app) {
       app.get('/factory', async c => {
-        const accountId = await requireAccount(c)
-        const answer = await platform.db.tx(async tx => ({ enabled: await isOn(records, accountId, { tx }), mayEnable: true, ...(await mayWork(tx, accountId)) }))
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
+        const answer = await platform.db.tx(async tx => ({ enabled: await isOn(records, accountId, { tx }), mayEnable: (await membershipIn(tx, reader))?.role === 'Owner', ...(await mayWork(tx, accountId)) }))
         return c.json(answer, 200, { 'cache-control': 'no-store' })
       })
     },

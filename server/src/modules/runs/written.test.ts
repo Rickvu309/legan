@@ -31,7 +31,7 @@ for (const kind of ['message', 'build'] as const) test(`a new job of the kind ${
   const laptop = await s.computer('Laptop')
   const { id: account, source } = await s.keyOf(laptop, 'claude')
   const work = { action: 'build', order: 'wor_1', key: 'WO-1', attempt: 1, title: 'Add it', repository: REPO, branch: 'legan/wo-1', from: null, account, proxy: null } as WorkSpec
-  const ask = (n: number): StartInput => ({ sessionId: 'ses-1', requestId: `ask-${n}`, message: `Do ${n}.`, ...(kind === 'build' && { startedBy: me, machineId: laptop.machineId, pick: { source, machine: laptop.machineId }, work }) }) as StartInput
+  const ask = (n: number): StartInput => ({ sessionId: 'ses-1', requestId: `ask-${n}`, message: `Do ${n}.`, startedBy: me, ...(kind === 'build' && { machineId: laptop.machineId, pick: { source, machine: laptop.machineId }, work }) }) as StartInput
 
   const jobs: string[] = []
   for (const n of [1, 2]) {

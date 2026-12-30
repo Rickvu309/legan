@@ -3,7 +3,8 @@ dependencies:
   - server/src/platform#runtime
   - server/src/platform#testing
   - server/src/platform/pageAgents
-  - server/src/modules/identity
+  - server/src/modules/identity#runtime
+  - server/src/modules/identity#testing
   - shared
 public:
   runtime: [index.ts]

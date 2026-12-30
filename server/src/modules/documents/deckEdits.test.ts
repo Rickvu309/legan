@@ -122,7 +122,7 @@ const claimOf = async (id: string, version?: string): Promise<RunSpec> => {
 test('a chat turn that names a deck gets no deck tool and leaves no deck, and marked work that asks for one gets the deck tools and no web', async () => {
   const { accountId } = s.browser
   await s.claim({ version: '1.0.0' }).then(s.finish, () => null)
-  const turn = await s.runs.start(accountId, { sessionId: 'ses-bot', message: 'Make the Q4 deck shorter', agent: 'claude', mode: 'chat' })
+  const turn = await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-bot', message: 'Make the Q4 deck shorter', agent: 'claude', mode: 'chat' })
   const chat = await claimOf(turn.id, '1.0.0')
   assert.deepEqual([chat.mode, chat.tools, chat.web], ['chat', undefined, false])
   await s.finish(chat)

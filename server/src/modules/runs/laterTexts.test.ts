@@ -6,6 +6,7 @@ import { test, type TestContext } from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 import JSZip from 'jszip'
 import { waitFor } from '../../platform/testing/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import { setPollHold, type RunSpec } from '../machines/index.ts'
 import type { RunFile, StartInput } from './index.ts'
 import { CLAUDE, closers, newAccount, setup, type Setup } from './testing/setup.ts'
@@ -50,7 +51,7 @@ const pathsOf = (files: readonly { path: string }[] | undefined) => (files ?? []
 
 async function begin(t: TestContext, { connected = true }: { connected?: boolean } = {}) {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const token = connected ? (await s.pair(accountId)).token : ''
   if (connected) await s.poll(token)
   const { promise: free, resolve: release } = Promise.withResolvers<void>()
@@ -128,12 +129,12 @@ for (const way of ['message', 'answer', 'retry'] as const) test(`a ${way} is que
     answer: async () => {
       const first = await s.send({})
       await s.end(await s.take(), { type: 'question', text: 'Which lease?' })
-      return atOnce(s.runs.answer(s.accountId, first.id, { text: 'This one', inputs: [await s.file('lease.docx', 'held')] }))
+      return atOnce(s.runs.answer(s.accountId, first.id, { startedBy: s.accountId, text: 'This one', inputs: [await s.file('lease.docx', 'held')] }))
     },
     retry: async () => {
       const first = await s.send({ inputs: [await s.file('lease.docx', 'held')] })
       await s.runs.stop(s.accountId, first.id)
-      return atOnce(s.runs.rerun(s.accountId, first.id))
+      return atOnce(s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId }))
     },
   }
   const run = await start[way]()
@@ -224,7 +225,7 @@ for (const change of ['removed', 'turned off'] as const) test(`trying again uses
   await s.end(await s.take(), { type: 'failed', error: 'Try again' })
   const added = await s.file('added.docx')
   await s.project(change === 'removed' ? [plan, added] : [plan, { ...old, usedByLegan: false }, added])
-  const next = await s.runs.rerun(s.accountId, first.id)
+  const next = await s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId })
   const now = ['inputs/added.docx', 'inputs/added.docx.txt', 'inputs/plan.docx', 'inputs/plan.docx.txt']
   assert.deepEqual(pathsOf(next.inputs), now)
   assert.deepEqual(pathsOf((await s.take()).inputs), now)
@@ -237,7 +238,7 @@ test('a file attached to the request stays when it is tried again after the proj
   const first = await s.send({ projectId: 'library', inputs: [lease] })
   await s.end(await s.take(), { type: 'failed', error: 'Try again' })
   await s.project([])
-  assert.deepEqual(pathsOf((await s.runs.rerun(s.accountId, first.id)).inputs), ['inputs/lease.docx', 'inputs/lease.docx.txt'])
+  assert.deepEqual(pathsOf((await s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId })).inputs), ['inputs/lease.docx', 'inputs/lease.docx.txt'])
 })
 
 test('a request without a note of where its files came from keeps all of them when it is tried again', async t => {
@@ -247,7 +248,7 @@ test('a request without a note of where its files came from keeps all of them wh
   await s.end(await s.take(), { type: 'failed', error: 'Try again' })
   await s.platform.db.query("update runs_runs set inputs = (select jsonb_agg(item - 'project') from jsonb_array_elements(inputs) item) where id = $1", [first.id])
   await s.project([])
-  assert.deepEqual(pathsOf((await s.runs.rerun(s.accountId, first.id)).inputs), pathsOf(first.inputs))
+  assert.deepEqual(pathsOf((await s.runs.rerun(s.accountId, first.id, { startedBy: s.accountId })).inputs), pathsOf(first.inputs))
 })
 
 test('a run notes which files came from its project, and neither the page nor the computer gets that note', async t => {
@@ -513,7 +514,7 @@ test('a reply with a file goes out with the text copy of that file', { timeout: 
   const first = await s.send({})
   await s.end(await s.take(), { type: 'question', text: 'Which lease?' })
   const lease = await s.file('lease.docx', 'held')
-  const run = await s.runs.answer(s.accountId, first.id, { text: 'This one', inputs: [lease] })
+  const run = await s.runs.answer(s.accountId, first.id, { startedBy: s.accountId, text: 'This one', inputs: [lease] })
   await s.look()
   await s.read(lease)
   await s.look()

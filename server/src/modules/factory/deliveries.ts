@@ -55,7 +55,7 @@ const openedLate = (outcome: Outcome): Outcome =>
     : outcome
 
 export function createDeliveries(factory: Factory): Lane {
-  const { requireAccount, platform, records, store, revisions, runs, orders, attempts } = factory
+  const { requireAccount, requireReader, platform, records, store, revisions, runs, orders, attempts } = factory
   const { db, clock } = platform
 
   const fact = async <C extends keyof FactOf>(accountId: AccountId, collection: C, id: string | null | undefined, tx?: Tx): Promise<FactOf[C] | null> => {
@@ -187,14 +187,16 @@ export function createDeliveries(factory: Factory): Lane {
         return c.json({ pullRequest: { title, body, branch, head, redacted, checkedAt } })
       })
       app.post('/factory/attempts/:id/deliver', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request } = askBody.parse(await c.req.json())
-        return c.json({ delivery: await deliver(accountId, accountId, idIn(c), request) })
+        return c.json({ delivery: await deliver(accountId, reader.person, idIn(c), records.replayKey(reader, request)) })
       })
       app.post('/factory/deliveries/:id/refresh', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const { requestId: request } = askBody.parse(await c.req.json())
-        return c.json(await refresh(accountId, accountId, idIn(c), request))
+        return c.json(await refresh(accountId, reader.person, idIn(c), records.replayKey(reader, request)))
       })
     },
   }

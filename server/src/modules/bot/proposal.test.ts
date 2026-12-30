@@ -67,7 +67,7 @@ const CLEAN: Record<string, Before> = {
   },
   'a chat in the Factory in “Now”': async c => {
     await c.records.mutate<string>(c.accountId, 'browser', [{ mutationId: 'factory', op: 'put', collection: 'storeValues', id: 'settings', data: { value: { features: { factory: { enabled: true } } } } }])
-    const { id } = await c.runs.start(c.accountId, { sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
+    const { id } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: 'ses-1', title: 'Factory chat', agent: 'claude', message: 'Go', factory: { record: null } })
     assert.deepEqual((await c.runs.get(c.accountId, id))?.factory, { record: null })
     await c.runs.stop(c.accountId, id)
     const listed = { ...need(null), id: 'finished:1', reason: 'finished' as const, since: AT.toISOString(), product: 'office' as const, project: null, path: '', count: 1, session: 'ses-1', run: id }
@@ -85,7 +85,7 @@ const CLEAN: Record<string, Before> = {
   },
   'an own chat beside two unnamed entries': async c => {
     const session = 'ses-own'
-    const { id } = await c.runs.start(c.accountId, { sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
+    const { id } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, title: 'Shopping list', agent: 'claude', message: 'Go' })
     await c.runs.stop(c.accountId, id)
     c.work.needs = [
       { ...need(null), id: 'chat', title: 'Shopping list', behind: { issues: [], documents: [], runs: [id], chat: { session, project: null } } },
@@ -106,7 +106,7 @@ const CLEAN: Record<string, Before> = {
     for (const session of ['ses-one', 'ses-two']) {
       const title = session === 'ses-one' ? 'Orange tree' : 'Lemon tree'
       const sources = session === 'ses-one' ? ['ISS-1'] : []
-      const { id } = await c.runs.start(c.accountId, { sessionId: session, title, agent: 'claude', message: 'Go', sources })
+      const { id } = await c.runs.start(c.accountId, { startedBy: c.accountId, sessionId: session, title, agent: 'claude', message: 'Go', sources })
       await c.runs.stop(c.accountId, id)
       c.work.needs.push({ ...need(null), id, title, behind: { issues: sources, documents: [], runs: [id], chat: { session, project: null } } })
     }

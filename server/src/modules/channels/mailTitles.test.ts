@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
 import { MailError, type MailMessage } from '../../platform/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { seedSigninAddress } from './accounts.ts'
 import type { Outgoing } from './channel.ts'
-import { account, setup } from './testing/support.ts'
+import { setup, signIn } from './testing/support.ts'
 
 const HOUR = 3_600_000
 const RULES = 'doc-adss7zcu88o0n4'
@@ -45,13 +46,14 @@ function mailbox(now: () => number) {
 }
 
 async function writing(t: TestContext, text = `I changed ${RULES}.`) {
-  const { platform, records, sender, conversation, files } = await setup(t, { telegram: false, taskEmailFrom: 'task@example.test' })
+  const s = await setup(t, { telegram: false, taskEmailFrom: 'task@example.test' })
+  const { platform, records, sender, conversation, files } = s
+  const to = 'reader@example.test'
+  const { accountId } = await signIn(s, to)
   const { clock, db } = platform
   const box = mailbox(() => clock.now().getTime())
   platform.mail.send = box.send
-  const accountId = account()
   const key = `mail:${accountId}`
-  const to = 'reader@example.test'
   const thread = { accountId, channel: 'email', workItemId: null, address: { to, subject: 'Request', lastMessageId: null, references: [] } }
   let writes = 0
   const put = async (collection: string, id: string, data: Record<string, unknown> | null) => {
@@ -173,4 +175,33 @@ test('a deleted mail keeps no text', async t => {
   assert.equal(c.taken[0]?.text, ORIGINAL)
   const { rows } = await c.db.query('select status, payload, text_deleted_at is not null as cleared from channels_sends where key = $1', [c.key])
   assert.deepEqual(rows, [{ status: 'sent', payload: {}, cleared: true }])
+})
+
+test('mail for a workspace owner names a member’s document only while shared with the owner', async t => {
+  const s = await setup(t, { telegram: false, taskEmailFrom: 'task@example.test' })
+  const owner = await signIn(s, 'reader@example.test')
+  const { accountId: person } = await signIn(s, 'author@example.test')
+  const workspace = owner.accountId
+  const created = await s.app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
+  assert.equal(created.status, 201)
+  const members = membersFor(s.platform.db, workspace)
+  await members.allowSeveral()
+  await members.join(person, 'Member')
+  const shown = async () => (await s.conversation.shown(workspace, `I changed ${RULES}.`)).text
+  const [document] = await s.records.mutate<string>({ workspace, person }, 'browser', [{
+    mutationId: 'create', collection: 'documents', id: RULES, op: 'put',
+    data: { title: 'Office rules', owner: person, body: [], visibility: 'Restricted', draft: false, access: [] },
+  }])
+  assert.equal(document?.status, 'applied')
+  assert.equal(await shown(), GENERIC)
+  let baseRev = document.record.rev
+  for (const allowed of [true, false]) {
+    const access = allowed ? [{ person: workspace, role: 'Can view' }] : []
+    const [result] = await s.records.mutate<string>({ workspace, person }, 'browser', [{
+      mutationId: 'access-' + baseRev, collection: 'documents', id: RULES, op: 'patch', baseRev, data: { access },
+    }])
+    assert.equal(result?.status, 'applied')
+    assert.equal(await shown(), allowed ? ORIGINAL : GENERIC)
+    baseRev = result.record.rev
+  }
 })

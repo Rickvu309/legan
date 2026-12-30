@@ -3,9 +3,15 @@ import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
 import { Busboy, type BusboyInstance } from '@fastify/busboy'
 import type { Context, Hono } from 'hono'
-import { HttpError, parseId, takesUpTo, type AccountId, type Env } from '../../platform/index.ts'
+import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId } from '../../platform/index.ts'
+import type { IdentityHandle } from '../identity/index.ts'
 import { MAX_FILE_BYTES, STORE_LIMITS, toRef, type FileFunctions, type FileMeta, type FileRef } from './store.ts'
 import { asciiName } from './text.ts'
+
+type Readers = Pick<IdentityHandle, 'membershipIn' | 'requireReader'>
+type Reader = Awaited<ReturnType<Readers['requireReader']>>
+
+type Opens = (reader: Reader, file: FileId) => Promise<boolean>
 
 const MULTIPART_OVERHEAD = 64 * 1024
 
@@ -20,12 +26,13 @@ function disposition(name: string): string {
   return `attachment; filename="${asciiName(name)}"; filename*=UTF-8''${encoded}`
 }
 
-function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): Promise<FileRef> {
+function receive(c: Context<Env>, reader: Reader, store: FileFunctions, people: Readers, opens: Opens): Promise<FileRef> {
+  const { workspace: accountId, person: uploader } = reader
   const type = c.req.header('content-type') ?? ''
   if (!/^multipart\/form-data\s*;/i.test(type)) throw new HttpError(415, 'multipart_required', 'Send the file as multipart/form-data.')
   const given = c.req.header('idempotency-key')
   if (given !== undefined && (given.length === 0 || given.length > 200)) throw keyInvalid()
-  const idempotencyKey = given === undefined ? undefined : `upload:${createHash('sha256').update(given).digest('hex')}`
+  const idempotencyKey = given === undefined ? undefined : `upload:${createHash('sha256').update(uploader === accountId ? given : `${uploader}\0${given}`).digest('hex')}`
   const body = c.req.raw.body
   if (!body) throw new HttpError(400, 'file_missing', 'Attach one file.')
 
@@ -62,7 +69,13 @@ function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): P
       file = stream
       stream.on('error', fail)
       stream.on('limit', () => fail(tooLarge()))
-      upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', ...(idempotencyKey === undefined ? {} : { idempotencyKey }) })
+      upload = store.put(accountId, { name: filename ?? '', body: stream, source: 'upload', uploader, ...(idempotencyKey === undefined ? {} : { idempotencyKey }) }, {
+        async mayUpload(tx) {
+          const member = await people.membershipIn(tx, reader, { forUpload: true })
+          return !!member && member.role !== 'Guest'
+        },
+        mayRead: id => opens(reader, id),
+      })
       upload.catch(fail)
     })
     parser.on('filesLimit', () => {
@@ -81,22 +94,25 @@ function receive(c: Context<Env>, accountId: AccountId, store: FileFunctions): P
 export function fileRoutes(
   app: Hono<Env>,
   store: FileFunctions,
-  requireAccount: (c: Context<Env>) => Promise<AccountId>,
+  people: Readers,
+  opens: Opens,
 ): void {
   app.post('/files', takesUpTo(MAX_FILE_BYTES + MULTIPART_OVERHEAD, TOO_LARGE, 'file_too_large'), async c => {
-    const accountId = await requireAccount(c)
-    return c.json(await receive(c, accountId, store), 201)
+    const reader = await people.requireReader(c)
+    return c.json(await receive(c, reader, store, people, opens), 201)
   })
 
-  readingRoutes(app, store, requireAccount, '/files/:id')
+  readingRoutes(app, store, '/files/:id', async (c, file) => {
+    const reader = await people.requireReader(c)
+    return file && await opens(reader, file) ? reader.workspace : null
+  })
 }
 
-export function readingRoutes(app: Hono<Env>, store: FileFunctions, requireAccount: (c: Context<Env>) => Promise<AccountId>, path: string, allows?: (account: AccountId, entry: string, file: string) => Promise<boolean>) {
+export function readingRoutes(app: Hono<Env>, store: FileFunctions, path: string, holderOf: (c: Context<Env>, file: FileId | null) => Promise<AccountId | null>) {
   const file = async (c: Context<Env>) => {
-    const accountId = await requireAccount(c)
     const id = parseId('file', c.req.param('id'))
-    const entry = c.req.param('entry')
-    if (!id || (allows && (!entry || !(await allows(accountId, entry, id))))) throw notFound()
+    const accountId = await holderOf(c, id)
+    if (!id || !accountId) throw notFound()
     return { accountId, id }
   }
   app.get(path, async c => {

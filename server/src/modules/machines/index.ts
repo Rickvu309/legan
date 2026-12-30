@@ -4,6 +4,7 @@ import { HttpError, parseId, takesUpTo, type AccountId, type Env, type FileId, t
 import type { AgentAccount, AgentId, SourceFacts, TargetAnswer, TargetAsk, WorkBlock, WorkKind, WorkSpec, WorkTargets } from '../../../../shared/index.ts'
 import { AGENT_IDS, isAgent, listed } from '../../platform/agents/agentList.ts'
 import { pageAgents, withKnownAgents, type PageAgents } from '../../platform/pageAgents/pageAgents.ts'
+import { departure } from './departure.ts'
 import { identity } from '../identity/index.ts'
 import { workspace, type WorkspaceRecord } from '../workspace/index.ts'
 import { createAccounts, type AccountNow, type SignInNow } from './accounts.ts'
@@ -73,6 +74,10 @@ export type PollRequest = {
 type PollHandler = (poll: PollRequest) => Promise<RunnerCommand[]>
 
 export type MachinesHandle = {
+  departure: typeof departure & {
+    withRuns(): void
+    removeOwn(tx: Tx, workspace: AccountId, person: AccountId): Promise<void>
+  }
   requireMachine(c: Context<Env>): Promise<{ machineId: MachineId; accountId: AccountId; os: string }>
   onPoll(handler: PollHandler): void
   list(accountId: AccountId, q?: Queryable): Promise<Computer[]>
@@ -379,7 +384,38 @@ export const machines: Module<MachinesHandle> = {
 
     const myComputers = async (accountId: AccountId) => (await store.list(accountId)).filter(({ owner }) => owner === accountId)
 
+    let runsPresent = false
+    async function removeOwn(tx: Tx, left: AccountId, person: AccountId) {
+      if (left === person) throw new Error('The Owner’s computers stay with their workspace.')
+      const owned = await departure.computers(tx, person, left)
+      for (const { id: machineId, name, revoked_at } of owned) {
+        if (revoked_at) continue
+        await store.drop(tx, { accountId: left, machineId, name }, () => endHeld(machineId))
+      }
+      const ids = owned.map(row => row.id)
+      await tx.query('delete from machines_grants where account_id = $1 and (caller_id = any($2) or holder_id = any($2))', [left, ids])
+      await tx.query('delete from machines_pairing_codes where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
+      await tx.query('delete from machines_computers where account_id = $1 and coalesce(owner_id, account_id) = $2', [left, person])
+    }
+    accounts.departures({
+      async beforeMembers(tx, left, person) {
+        if (runsPresent) return
+        await departure.pair(tx, [left])
+        await departure.lock(tx, (await departure.computers(tx, person, left)).map(row => row.id))
+      },
+      async beforeLeaving(tx, left, person) {
+        if (runsPresent) return
+        await departure.lockLinks(tx, left, person)
+        await removeOwn(tx, left, person)
+      },
+    })
+
     return {
+      departure: {
+        ...departure,
+        withRuns() { runsPresent = true },
+        removeOwn,
+      },
       erase: {
         lockFirst: [
           "select pg_advisory_xact_lock(hashtextextended('machines:pair:' || (select id from erasing), 0))",

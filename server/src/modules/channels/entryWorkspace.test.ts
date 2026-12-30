@@ -15,14 +15,17 @@ async function createWorkspace(s: Setup, headers: Record<string, string>) {
   assert.equal((await s.app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
 }
 
-test('a message in the app and its answer store the workspace of the request', async t => {
+test('a message in the app and its answer store the workspace the sender is in, and one sent to a workspace of somebody else stores nothing', async t => {
   const s = await setup(t, { thread: 'on' })
   const { accountId, headers } = await signIn(s, 'an@khachhang.vn')
   const computer = await runner(s, accountId)
   await computer.claim()
   await createWorkspace(s, headers)
   const { accountId: named } = await signIn(s, 'other@legan.test')
-  const send = (id: string, text: string) => s.app.request(`/api/channels/app/messages?workspace=${named}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', 'x-legan-workspace': named }, body: JSON.stringify({ id, text, workspace: named, workspaceId: named, workspace_id: named }) })
+  const send = (id: string, text: string, query = '', chosen: Record<string, string> = {}) => s.app.request(`/api/channels/app/messages${query}`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json', ...chosen }, body: JSON.stringify({ id, text, workspace: named, workspaceId: named, workspace_id: named }) })
+  assert.equal((await send('message-0', 'What is waiting there?', `?workspace=${named}`)).status, 404)
+  assert.equal((await send('message-0', 'What is waiting there?', '', { 'x-legan-workspace': named })).status, 404)
+  assert.deepEqual(await history(s, headers), [])
   assert.equal((await send('message-1', 'What is waiting?')).status, 201)
   assert.equal((await send('message-1', 'What is waiting?')).status, 200)
   s.platform.clock.advance(1500)

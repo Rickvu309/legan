@@ -47,11 +47,11 @@ test('nothing that starts or answers a build gets around the list from inside th
   s.mayBuild(s.person, false)
   const { accountId } = s.person
   const refused = { status: 403, code: 'build_not_open', message: REASON }
-  await assert.rejects(s.runs.answer(accountId, run.id, { text: 'UTC' }), refused)
+  await assert.rejects(s.runs.answer(accountId, run.id, { startedBy: accountId, text: 'UTC' }), refused)
   await assert.rejects(s.runs.start(accountId, { startedBy: accountId, sessionId: 'wo-other', message: 'Attempt 1', agent: 'claude', machineId: s.desk.machineId, work: run.work }), refused)
   assert.equal((await s.attempt(1)).state, 'waiting_input')
   s.mayBuild(s.person, true)
-  await s.settle(s.runs.answer(accountId, run.id, { text: 'UTC' }))
+  await s.settle(s.runs.answer(accountId, run.id, { startedBy: accountId, text: 'UTC' }))
   assert.equal((await s.desk.claim()).length, 1)
 })
 
@@ -78,7 +78,7 @@ test('the list is named before anything the rule says about a computer, on Build
   await s.desk.report(second, [{ seq: 1, type: 'question', text: 'Which time zone?' }])
   s.mayBuild(s.person, false)
   await pause(true)
-  await assert.rejects(s.runs.answer(s.person.accountId, second.id, { text: 'UTC' }), { status: 403, code: 'build_not_open' })
+  await assert.rejects(s.runs.answer(s.person.accountId, second.id, { startedBy: s.person.accountId, text: 'UTC' }), { status: 403, code: 'build_not_open' })
 })
 
 for (const [how, notice] of [['its computer asks for work', (s: Builds) => s.desk.claim()], ['its computer stays away', (s: Builds) => s.runs.sweep()]] as const) {

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { test } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { createPictures } from './pictures.ts'
 import { png } from './pictures.testkit.ts'
 import { createStore } from './store.ts'
@@ -376,13 +379,18 @@ test('the permission counts while the document is marked', async () => {
 
 test('a change by another person ends the permission', async () => {
   const s = await setup()
-  await s.marked()
+  const { accountId: colleague } = await testSignIn(s.app, s.platform)
+  await s.nameWorkspace()
+  const members = membersFor(s.platform.db, s.accountId)
+  await members.allowSeveral()
+  await members.join(colleague, 'Member')
+  await s.marked({ owner: s.accountId, visibility: 'Workspace', access: [{ person: colleague, role: 'Can edit' }] })
   await s.allow()
-  const store = createStore(s.platform, s.records, async () => false, async () => [], createPictures(s.files), async () => null)
-  const saveAs = async (by: string, body: unknown) => (await store.save(s.accountId, documentId, by, { requestId: randomUUID(), baseRev: (await s.doc(s.accountId, documentId)).rev, body })).status
+  const store = createStore(s.platform, s.records, async () => false, async () => [], createPictures(s.files), s.files, async () => null)
+  const saveAs = async (by: AccountId, body: unknown) => (await store.save({ workspace: s.accountId, person: by }, documentId, { requestId: randomUUID(), baseRev: (await s.doc(s.accountId, documentId)).rev, body })).status
   assert.equal(await saveAs(s.accountId, TAB_A), 'saved')
   assert.deepEqual(await s.webOf(), s.web)
-  assert.equal(await saveAs('another-person', TAB_B), 'saved')
+  assert.equal(await saveAs(colleague, TAB_B), 'saved')
   assert.equal(await s.webOf(), null)
 })
 
