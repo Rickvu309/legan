@@ -64,7 +64,7 @@ export const buildsAgain = (kind: WorkKind): boolean => kind === 'build' || kind
 
 export const LOGIN = '~/.legan/bin/legan account login'
 
-const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
+const NAMED: Record<Exclude<WaitsFor['state'], 'no_place' | 'ready' | 'choose' | 'only_by_choice' | 'windows' | 'rests' | 'not_in_order'>, (agent: AgentId, computer: string, page: string, version: string | null, name: string, command: boolean) => Said> = {
   offline: (_agent, computer) => ({ cause: 'chosen_offline', text: `${computer} is offline. Wake it up. If it’s on already, start Legan again there, and the work begins.` }),
   paused: (_agent, computer, page) => ({ cause: 'chosen_paused', text: `${computer} is paused. Resume it in ${page}, and the work begins.` }),
   agent_missing: (agent, computer) => ({ cause: 'chosen_not_ready', text: `${nameOf(agent)} isn’t installed on ${computer}. Install it there, and the work begins.` }),
@@ -111,6 +111,16 @@ export function saysWaiting({ state, computer, version = null, unchecked, needsC
     cause: 'agent_not_ready',
     text: `No ${nameOf(agent)} account is ready on your computers. “${name}” ${costs ? 'costs money per use, so Legan uses it only when you choose it' : 'is used only when you choose it'}. Sign in to ${nameOf(agent)} and the work begins, or send this again with “${name}”.`,
   }
+  if (state === 'rests') return { cause: 'plan_limit', text: `Every account in your order for ${nameOf(agent)} has reached its limit. The work begins when the first one is back.` }
+  if (state === 'not_in_order' && !name) return {
+    cause: 'agent_not_ready',
+    text: `No account in your order for ${nameOf(agent)} can be used now, and Legan uses no other account that costs money without your yes. Say yes to the cost again in your order, and the work begins, or ${builds ? 'choose an account, then build again' : unsent ? 'choose an account for this work, then send' : 'send this to an account that you choose'}.`,
+  }
+  if (state === 'not_in_order') return {
+    cause: 'source_gone',
+    text: `“${name}” isn’t in your order of accounts now, or you haven’t said yes to its cost as it is now. Put it back there, and the work begins, or ${builds ? 'stop this build, then build again' : 'send this again'}.`,
+  }
+  if (hub && state === 'source_off') return { cause: 'sign_in', text: `“${name}” is off in the hub on “${hub}”. Turn it on there with ~/.legan/bin/legan hub switch, and the work begins.` }
   if (hub && state === 'hub_limit') return NAMED.hub_limit(agent, hub, page, version, '', false)
   if (hub && state === 'runner_outdated') return { cause: 'chosen_not_ready', text: `Legan on ${computer ? `“${computer}”` : 'your computer'} is too old to use a hub with ${nameOf(agent)}. ${howItUpdates('idle_begins', !!needsCommand)}` }
   if (hub && guest) return { cause: 'hub_off', text: `${starting(hub)}’s hub doesn’t answer. Ask its owner to check that its computer is awake and the hub is on, and the work begins.` }

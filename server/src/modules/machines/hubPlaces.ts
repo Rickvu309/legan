@@ -2,7 +2,7 @@ import type { AgentId, AgentProtocol, HubForm, HubReport, HubServes, HubSource, 
 import { AGENT_IDS, AGENTS, can } from '../../platform/agents/agentList.ts'
 import { parseId, type AccountId, type Clock, type MachineId, type Queryable, type Tx } from '../../platform/index.ts'
 import { usesOf, type UseRow } from './hub-uses.ts'
-import { HUB_AGENT_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
+import { HUB_ACCOUNT_FROM, HUB_AGENT_FROM, HUB_GUESTS_FROM, HUB_JOBS_FROM, isBehind, LATEST_RUNNER_VERSION } from './install.ts'
 import { HUB_KEY, hubIn } from './names.ts'
 import { commandAt, placeState, uncheckedAt } from './sources.ts'
 import { sameOwner, type Computer } from './store.ts'
@@ -69,6 +69,23 @@ export function placesOf(joins: readonly JoinedHub[], computers: readonly Comput
     })))
 }
 
+const old = (version: string | null | undefined) => isBehind(version ?? null, HUB_ACCOUNT_FROM)
+
+export function accountPlaces(joins: readonly JoinedHub[], computers: readonly Computer[], latest: string = LATEST_RUNNER_VERSION): SourcePlace[] {
+  return computers.filter(({ os }) => !/windows/i.test(os)).flatMap(computer => joins.filter(({ caller, report }) => caller === computer.id && (!old(latest) || (!old(computer.runnerVersion) && !old(report.version)))).flatMap(join => {
+    const [reach] = throughJoins([join], computers)
+    const holder = computers.find(({ id }) => id === join.hub)
+    return !reach ? [] : THROUGH_A_HUB.flatMap(agent => join.report.accounts.filter(({ form }) => form === FORM_OF[AGENTS[agent].protocol]).map(({ id, label, kind, on }): SourcePlace => {
+      const source = hubKey(agent, join.hub)
+      const through = hubState(computer, agent, reach)
+      const behind = through === 'ready' && old(join.report.version) && holder
+      const state = through !== 'ready' ? through : behind || old(computer.runnerVersion) ? 'runner_outdated' : on ? 'ready' : 'source_off'
+      const { name } = behind || (state === 'source_off' && holder) || computer
+      return { source, own: source, account: id, agent, label, machine: computer.id, machineName: name, owner: computer.owner, state, on, ...uncheckedAt(computer, agent), ...commandAt(behind || computer), shares: false, hub: join.name, custom: { kind, model: null } }
+    }))
+  }))
+}
+
 async function joinsOf(q: Queryable, accountId: AccountId, callers: readonly string[] | null, lock: '' | 'for share of j'): Promise<JoinedHub[]> {
   const { rows } = await q.query<Omit<JoinedHub, 'report'> & { report: HubReport | null }>(
     `select j.id, j.caller_id as caller, j.hub_id as hub, c.name, h.answering, h.report
@@ -97,6 +114,7 @@ function stateOf(uses: readonly UseRow[]): HubState {
 export type HubPlaces = {
   open(accountId: AccountId): boolean
   places(q: Queryable, accountId: AccountId, computers: readonly Computer[], uses?: readonly UseRow[]): Promise<SourcePlace[]>
+  all(q: Queryable, accountId: AccountId, computers: readonly Computer[], uses?: readonly UseRow[]): Promise<{ places: SourcePlace[]; accounts: SourcePlace[] }>
   others(q: Queryable, accountId: AccountId): Promise<{ state: OthersHubs; uses: readonly UseRow[] }>
   hold(tx: Tx, accountId: AccountId, machineId: MachineId): Promise<HeldHub | null>
   holdAll(tx: Tx, accountId: AccountId, callers: readonly string[] | null): Promise<void>
@@ -104,28 +122,36 @@ export type HubPlaces = {
 
 const limitedAt = (now: Date) => (use: UseRow): UseRow => ({ ...use, limited: use.limited && Date.parse(use.limited.until) > now.getTime() ? use.limited : null })
 
-export const createHubPlaces = (open: (accountId: AccountId) => boolean, clock: Clock): HubPlaces => ({
-  open,
-  places: async (q, accountId, computers, uses) => (open(accountId) ? placesOf(await joinsOf(q, accountId, null, ''), computers, LATEST_RUNNER_VERSION, (uses ?? await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))) : []),
-  async others(q, accountId) {
-    if (!open(accountId)) {
-      const closed = { left: new Map<string, string>(), guests: isGuestKey, ended: () => false }
-      return { uses: [], state: { ...closed, forComputers: () => closed } }
-    }
-    const uses = await usesOf(q, accountId, null, '')
-    const all = stateOf(uses)
-    return { uses, state: { ...all, forComputers: ids => stateOf(uses.filter(use => ids.has(use.machine_id))) } }
-  },
-  async hold(tx, accountId, machineId) {
-    if (!open(accountId)) return null
-    const [join] = await joinsOf(tx, accountId, [machineId], 'for share of j')
-    if (join) return { join: join.id, name: join.name, hub: join.hub }
-    const [use] = await usesOf(tx, accountId, [machineId], 'for share')
-    return use && use.state !== 'refused' ? { join: use.mark, name: use.name ?? SOMEBODY, hub: use.mark, guest: true } : null
-  },
-  async holdAll(tx, accountId, callers) {
-    if (!open(accountId)) return
-    await joinsOf(tx, accountId, callers, 'for share of j')
-    await usesOf(tx, accountId, callers, 'for share')
-  },
-})
+export function createHubPlaces(open: (accountId: AccountId) => boolean, clock: Clock): HubPlaces {
+  const both: HubPlaces['all'] = async (q, accountId, computers, uses) => {
+    if (!open(accountId)) return { places: [], accounts: [] }
+    const joins = await joinsOf(q, accountId, null, '')
+    return { places: placesOf(joins, computers, LATEST_RUNNER_VERSION, (uses ?? await usesOf(q, accountId, null, '')).map(limitedAt(clock.now()))), accounts: accountPlaces(joins, computers) }
+  }
+  return {
+    open,
+    all: both,
+    places: async (...asked) => (await both(...asked)).places,
+    async others(q, accountId) {
+      if (!open(accountId)) {
+        const closed = { left: new Map<string, string>(), guests: isGuestKey, ended: () => false }
+        return { uses: [], state: { ...closed, forComputers: () => closed } }
+      }
+      const uses = await usesOf(q, accountId, null, '')
+      const all = stateOf(uses)
+      return { uses, state: { ...all, forComputers: ids => stateOf(uses.filter(use => ids.has(use.machine_id))) } }
+    },
+    async hold(tx, accountId, machineId) {
+      if (!open(accountId)) return null
+      const [join] = await joinsOf(tx, accountId, [machineId], 'for share of j')
+      if (join) return { join: join.id, name: join.name, hub: join.hub }
+      const [use] = await usesOf(tx, accountId, [machineId], 'for share')
+      return use && use.state !== 'refused' ? { join: use.mark, name: use.name ?? SOMEBODY, hub: use.mark, guest: true } : null
+    },
+    async holdAll(tx, accountId, callers) {
+      if (!open(accountId)) return
+      await joinsOf(tx, accountId, callers, 'for share of j')
+      await usesOf(tx, accountId, callers, 'for share')
+    },
+  }
+}

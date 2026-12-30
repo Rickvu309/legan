@@ -120,12 +120,13 @@ test('work of the Factory is sent to its own Settings, Computers, never to Route
 
 const STATES = {
   ready: true, offline: true, paused: true, agent_missing: true, agent_not_ready: true, agent_outdated: true, runner_outdated: true, windows: true, signed_out: true, expired: true, changed: true, disconnected: true,
-  hub_off: true, hub_limit: true, source_removed: true, sources_off: true, source_off: true, key_refused: true, company_settings: true, no_repository: true, not_shared: true, choose: true, only_by_choice: true, no_place: true,
+  hub_off: true, hub_limit: true, source_removed: true, sources_off: true, source_off: true, key_refused: true, company_settings: true, no_repository: true, not_shared: true, choose: true, only_by_choice: true, no_place: true, rests: true, not_in_order: true,
 } satisfies Record<WaitsFor['state'], true>
 
 const everyReason = (kind: WorkKind): string[] => {
   const said = (Object.keys(STATES) as WaitsFor['state'][]).map(state => saysWaiting({ state, computer: 'Desk', name: 'My gateway' }, { ...asked, kind }).text)
   said.push(saysWaiting({ state: 'runner_outdated', computer: 'Desk', needsCommand: true }, { ...asked, kind }).text)
+  said.push(saysWaiting({ state: 'not_in_order', computer: null }, { ...asked, kind }).text)
   type Computers = Parameters<typeof waitingFor>[0]
   type SignIns = Parameters<typeof waitingFor>[1]
   const desk = { id: 'desk', name: 'Desk', status: 'online', pausedAt: null, agents: [{ id: 'codex' }] }
