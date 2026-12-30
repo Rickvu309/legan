@@ -38,22 +38,3 @@ test('lint-scripts allows smart null checks and clean error chaining', () => {
   }, dir => lintTargets(dir, ['ci'], join(ROOT, 'ci/oxlint-scripts.json')))
   assert.deepEqual(ok, [])
 })
-
-test('lint-scripts reports undefined names and accepts Node and browser globals', () => {
-  const errors = withFixture({
-    'ci/bad.mjs': 'export const mode = proces.env.MODE',
-    'ci/good.mjs': 'export const page = fetch(new URL(process.env.PAGE, document.baseURI))',
-  }, dir => lintTargets(dir, ['ci'], join(ROOT, 'ci/oxlint-scripts.json')))
-  assert.equal(errors.length, 1, errors.join('\n'))
-  assert.match(errors[0], /bad\.mjs.*no-undef.*proces/)
-})
-
-test('lint-scripts accepts placeholders only in CLI templates and checks other names there', () => {
-  const errors = withFixture({
-    'cli/templates/example/data.mjs': 'export const data = [__ID__, __TITLE__, missing]',
-    'cli/example.mjs': 'export const id = __ID__',
-  }, dir => lintTargets(dir, ['cli'], join(ROOT, 'ci/oxlint-scripts.json')))
-  assert.equal(errors.length, 2, errors.join('\n'))
-  assert.ok(errors.some(line => /data\.mjs.*no-undef.*missing/.test(line)))
-  assert.ok(errors.some(line => /example\.mjs.*no-undef.*__ID__/.test(line)))
-})

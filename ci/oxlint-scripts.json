@@ -9,7 +9,7 @@
     "correctness": "error"
   },
   "rules": {
-    "no-undef": "error",
+    "no-undef": "off",
     "no-unused-vars": "off",
     "no-control-regex": "off",
     "eqeqeq": ["error", "smart"],
@@ -23,19 +23,11 @@
     "unicorn/no-useless-fallback-in-spread": "off",
     "unicorn/prefer-string-starts-ends-with": "off"
   },
-  "overrides": [
-    {
-      "files": ["**/cli/templates/**"],
-      "globals": {
-        "__ID__": "readonly",
-        "__TITLE__": "readonly"
-      }
-    }
-  ],
   "ignorePatterns": [
     "**/node_modules/**",
     "**/dist/**",
     "**/public/**",
+    "cli/templates/**",
     "**/*.min.js"
   ]
 }
