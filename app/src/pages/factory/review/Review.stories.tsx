@@ -108,7 +108,7 @@ export const NewSince: Story = {
     await expect(files.getAllByRole('button', { expanded: true })).toHaveLength(2)
     await expect(changed).toHaveTextContent('Accepting takes all changes, not only these.')
     await expect(changed).not.toHaveTextContent('didn’t list this file')
-    await expect(files.queryByText('New changes')).toBeNull()
+    for (const mark of files.getAllByText('New changes')) await expect(mark).not.toBeVisible()
     await expect(decision.getByRole('button', { name: 'Accept' })).toBeVisible()
   },
 }
@@ -290,8 +290,8 @@ export const NewSinceAt320: Story = {
     const { doc } = await frameReady(canvasElement, 'pages-factory-review--new-since', found => found.querySelector('.fac-rv-switch'))
     const c = within(doc.body)
     await userEvent.click(c.getByRole('radio', { name: 'Files' }))
-    const group = await c.findByRole('radiogroup', { name: 'Changes shown' })
-    await waitFor(() => expect(group).toBeVisible())
+    await waitFor(() => expect(c.getByRole('radiogroup', { name: 'Changes shown' })).toBeVisible())
+    const group = c.getByRole('radiogroup', { name: 'Changes shown' })
     await expect(inside(group, doc.body)).toBe(true)
     for (const choice of within(group).getAllByRole('radio')) await expect(choice.scrollWidth, 'no choice is cut').toBeLessThanOrEqual(choice.clientWidth)
     await expect(doc.documentElement.scrollWidth, 'the page never scrolls sideways').toBeLessThanOrEqual(320)
