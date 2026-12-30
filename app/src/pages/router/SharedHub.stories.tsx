@@ -97,6 +97,17 @@ export const RemoveQuestion: Story = {
   },
 }
 
+export const RemoveHubComputer: Story = {
+  ...at('/router/computer/desktop', { hubs: [hub({ guests: TEAM, callers: [{ join: 'join-laptop', machine: 'laptop', name: 'laptop', state: 'joined', refusal: null, lastUsedAt: ago(125) }] })] }),
+  name: 'The question before a computer with a hub is removed',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Remove' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove “Desktop”?' })
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Remove computer' })).toBeVisible())
+    await expect(dialog).toHaveTextContent(/Teammates keep .*hub forget .*with each name, or turn off the hub\./)
+  },
+}
+
 const removed = (all: Hub[]) => all.map(one => ({ ...one, guests: one.guests!.map(each => each.id === 'guest_an' ? { ...each, removed: true } : each) }))
 
 export const RemoveTeammate: Story = {

@@ -94,6 +94,8 @@ The agent takes at most 20 test cases at a time. One that has to wait keeps the 
 
 The agent works on the computer that built the attempt, with a Claude Code account on that computer. It takes the place of one build there. When it can't work, the button says why. You can't start it while the same work order is being built.
 
+When the agent's test job ends, Legan removes its copy of the code from that computer. The copy can stay if a step doesn't finish normally, or if Legan stops there first. With an install command, Legan also keeps Git data for the work order. What stays is removed after seven days, as long as Legan runs on that computer.
+
 **Stop** ends it and keeps the results it has. You can select **Run with agent** again when it has ended. That adds results and changes none, and leaves out every test case that a person has recorded.
 
 ## From a failure to a fix

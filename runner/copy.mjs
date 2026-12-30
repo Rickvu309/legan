@@ -2,6 +2,7 @@ import { mkdir, rename, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { git } from './git.mjs'
 import { removeTree } from './place.mjs'
+import { defaultHeadOf } from './repos.mjs'
 import { secretInRepository } from './reach.mjs'
 
 export const COPY_FOLDER = 'repository'
@@ -33,18 +34,42 @@ async function trackedCommit(repo, tracking, signal) {
 }
 
 export async function newestCommit(repo, { signal, log, fetched = new Map(), limits = COPY_LIMITS }) {
-  const tracking = `refs/remotes/${repo.remote}/${repo.defaultBranch}`
-  const lookedAt = fetched.get(repo.key)
-  const recent = lookedAt !== undefined && performance.now() - lookedAt < FETCH_EVERY_MS && await trackedCommit(repo, tracking, signal)
-  if (recent) return recent
-  fetched.set(repo.key, performance.now())
-  const got = await git(['fetch', '-q', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', repo.remote, `+refs/heads/${repo.defaultBranch}:${tracking}`], { cwd: repo.path, timeout: limits.fetchMs, signal })
-  if (signal?.aborted) fetched.delete(repo.key)
   signal?.throwIfAborted()
-  if (!got.ok) log(`couldn't get the newest ${repo.defaultBranch} of ${repo.key} for a chat, so it reads the one that is here`)
-  const commit = await trackedCommit(repo, tracking, signal)
-  if (!commit) throw new CopyError('not_ready', `${repo.key} has no ${repo.defaultBranch} branch on this computer.`)
-  return commit
+  const tracking = branch => `refs/remotes/${repo.remote}/${branch}`
+  const last = fetched.get(repo.key)
+  if (last && performance.now() - last.at < FETCH_EVERY_MS) {
+    const recent = await trackedCommit(repo, tracking(last.branch), signal)
+    if (recent) return recent
+  }
+  const until = performance.now() + limits.fetchMs
+  const head = await defaultHeadOf(repo.path, repo.remote, signal, limits.fetchMs).catch(() => null)
+  signal?.throwIfAborted()
+  const preferred = head?.branch ?? last?.branch ?? repo.defaultBranch
+  let warned = false
+  for (const branch of new Set([preferred, last?.branch, repo.defaultBranch])) {
+    if (!branch) continue
+    const ref = tracking(branch)
+    if (branch !== preferred) {
+      const here = await trackedCommit(repo, ref, signal)
+      if (here) {
+        if (fetched.get(repo.key) === last) fetched.set(repo.key, { at: performance.now(), branch })
+        return here
+      }
+    }
+    const timeout = Math.ceil(until - performance.now())
+    const got = timeout > 0 && await git(['fetch', '-q', '--no-tags', '--no-prune', '--refmap=', '--no-recurse-submodules', '--no-write-fetch-head', repo.remote, `+refs/heads/${branch}:${ref}`], { cwd: repo.path, timeout, signal })
+    signal?.throwIfAborted()
+    const commit = await trackedCommit(repo, ref, signal)
+    if (!warned && (!head || !got.ok || !commit)) {
+      log(`couldn't get the newest default branch of ${repo.key} for a chat, so it reads the one that is here`)
+      warned = true
+    }
+    if (commit) {
+      if (fetched.get(repo.key) === last || (branch === head?.branch && got.ok)) fetched.set(repo.key, { at: performance.now(), branch })
+      return commit
+    }
+  }
+  throw new CopyError('not_ready', `${repo.key} has no ${repo.defaultBranch} branch on this computer.`)
 }
 
 export function filesOf(listed, most = Infinity, blobs) {

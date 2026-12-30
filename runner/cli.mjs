@@ -226,7 +226,7 @@ export const waitsForGrok = runner => ({ close: () => runner.close(), busy: () =
 
 async function work(home, config, log, held = {}) {
   const { updater } = held
-  const runner = held.runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, notTaken: restarts(home, VERSION).notTaken, log, onNewest: updater?.hear })
+  const runner = held.runner = createRunner({ home, api: createApi({ ...config, log }), commands: commands(), version: VERSION, notTaken: updater?.notTaken ?? restarts(home, VERSION).notTaken, log, onNewest: updater?.hear })
   updater?.watch(waitsForGrok(runner))
   let quitting = null
   const quit = () => {

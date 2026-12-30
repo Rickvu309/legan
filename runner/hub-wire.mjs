@@ -265,9 +265,16 @@ export async function forward({ req, res, prompt, route, search = '', account, c
     const refused = judge(answer, account, guest)
     if (refused) return await fail(refused)
     const cleaned = key && status >= 400
-    if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') return await fail({ status, outcome: 'refused', message: `The provider of ${guest ? 'an account' : `the account ${label}`} on the hub answered with the error ${status}.` })
     const headers = passed(answer.headers, name => name === 'set-cookie' || name.startsWith('x-legan-') || (guest && OF_THE_OWNER.test(name)) || (cleaned && name === 'content-length'))
     if (key) for (const [name, value] of Object.entries(headers)) headers[name] = String(value).replaceAll(key, MARK)
+    const limited = status === 429 && judge === ofProvider && account.kind !== 'local'
+    if (limited) headers[OWN] = 'provider_limit'
+    if (cleaned && (answer.headers['content-encoding'] ?? 'identity') !== 'identity') {
+      const message = `The provider of ${guest ? 'an account' : `the account ${label}`} on the hub answered with the error ${status}.`
+      const kept = limited ? { [OWN]: headers[OWN] } : {}
+      if (limited && headers['retry-after'] !== undefined) kept['retry-after'] = headers['retry-after']
+      return await fail({ status, outcome: 'refused', message, headers: kept })
+    }
     res.writeHead(status, headers)
     res.flushHeaders()
     try {

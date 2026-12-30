@@ -243,6 +243,20 @@ test('a start of the runner leaves the files of a session alone, and Legan’s j
   assert.ok(secretFiles().some(file => file.endsWith('/hub-sessions')))
 })
 
+for (const [how, message] of [
+  ['Router', 'Legan can’t start Codex through a hub yet. To set it up by hand, first stop using the hub in Legan (Router). Legan’s own work on this computer then no longer uses that hub. Then allow this computer on the hub with legan hub allow, and follow the steps for Codex: guide'],
+  ['a code', 'Legan can’t start Codex through a teammate’s hub yet. Use Codex with your own account on this computer.'],
+]) {
+  test(`Codex through a hub gives the next step after joining with ${how}`, POSIX, async t => {
+    const { home } = await laptop(t)
+    const use = hubUse(home)
+    if (how === 'a code') use.save({ ...use.read(), by: 'code' })
+    const lines = []
+    assert.equal(await hubRun(home, ['codex'], line => lines.push(line), { guide: 'guide', command: line => `legan hub ${line}` }), 1)
+    assert.deepEqual(lines, [message])
+  })
+}
+
 test('it says why it can’t start, with a next step, and starts nothing', POSIX, async t => {
   const w = await laptop(t)
   const none = await laptop(t, { uses: false })
@@ -253,7 +267,7 @@ test('it says why it can’t start, with a next step, and starts nothing', POSIX
     return lines.join('\n')
   }
   assert.match(await said(none, ['claude']), /uses no hub yet.*Router/s)
-  const codex = await said(w, ['codex'])
+  const codex = await said(none, ['codex'])
   assert.match(codex, /Legan can’t start Codex through a hub yet\. Use .*hub allow/)
   assert.match(codex, GUIDE)
   assert.match(await said(w, ['codex'], { platform: 'win32' }), /Codex/)

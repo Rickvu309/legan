@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import childProcess, { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { connect as dial, createServer as tcp } from 'node:net'
@@ -16,7 +16,7 @@ import { bootOf, startOf } from '../family.mjs'
 import { createProxyHost, proxiedAgent, proxyCommand } from '../proxy.mjs'
 import { proxySwitch } from '../proxy-switch.mjs'
 import { fileHolding, isTree, packTree, patchInto, receiveTree } from '../proxy-tree.mjs'
-import { LIMITS, TIMES, createWire } from '../proxy-wire.mjs'
+import { LIMITS, ProxyFailure, TIMES, createWire } from '../proxy-wire.mjs'
 import { onTailnet, splitAddress, tailnetOf, tailscaleAddress } from '../tailscale.mjs'
 import { hiddenText, lineHider } from '../proxy-hide.mjs'
 import { SHARED_ON_MAC } from '../reach.mjs'
@@ -906,6 +906,11 @@ test('legan proxy on, off and status say what is true', POSIX, async t => {
   assert.equal(proxySwitch(home).on(), false)
   assert.equal(await cmd('on'), 0)
   assert.match(said.at(-1), /starts with the runner/)
+  assert.equal(await cmd('on', async () => null), 1)
+  assert.equal(proxySwitch(home).on(), true)
+  assert.match(said.at(-1), /turned on.*waiting for Tailscale/)
+  assert.equal(await cmd('status', async () => null), 1)
+  assert.equal(said.at(-1), said.at(-2))
   proxySwitch(home).live({ pid: process.pid, address: '100.64.1.2:47810' })
   assert.equal(await cmd('status'), 0)
   assert.match(said.at(-1), /on at 100\.64\.1\.2:47810/)
@@ -1018,14 +1023,98 @@ esac
     saying(at, STORED.slice(0, at), `${STORED.slice(at)}${'.'.repeat(2000 - at)}`)
     await assert.rejects(async () => read((await packTree(cwd, base, LIMITS, secrets)).chunks), hidden(/\.{1900}$/))
     const received = await receiveTree(mkdtempSync(join(cwd, 'received-')), { secrets })
-    await received.write(Buffer.from('x'), 'sha1')
-    await assert.rejects(received.checkout(tree), hidden(/\.{1900}$/))
+    await assert.rejects(async () => {
+      await received.write(Buffer.from('x'), 'sha1')
+      await received.checkout(tree)
+    }, hidden(/\.{1900}$/))
     await assert.rejects(read(received.patch(tree)), hidden(/\.{1900}$/))
     saying(at, '', `${'x'.repeat(299 - at)} ${STORED} and more`)
     const patch = await patchInto(cwd, tree, LIMITS, secrets)
     await assert.rejects(patch.apply(), hidden(/x{200}/))
     await patch.drop()
   })
+})
+
+function indexPack(t, script, until) {
+  const dir = mkdtempSync(join(tmpdir(), 'legan-px-index-'))
+  const tools = join(dir, 'tools')
+  mkdirSync(tools)
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(tools, 'git'), `#!/bin/sh
+case " $* " in
+  *" index-pack "*) ${script};;
+  *) exec '${real}' "$@";;
+esac
+`)
+  chmodSync(join(tools, 'git'), 0o755)
+  const { PATH } = process.env
+  const start = childProcess.spawn
+  process.env.PATH = `${tools}:${PATH}`
+  childProcess.spawn = (command, args, options) => {
+    const child = start(command, args, options)
+    const patience = Date.now() + 20_000
+    if (args.includes('index-pack')) while (!until(child, dir)) assert.ok(Date.now() < patience, 'Git never got there')
+    return child
+  }
+  syncBuiltinESMExports()
+  t.after(() => {
+    process.env.PATH = PATH
+    childProcess.spawn = start
+    syncBuiltinESMExports()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  return dir
+}
+const gone = child => execFileSync('ps', ['-o', 'stat=', '-p', String(child.pid)], { encoding: 'utf8' }).trim().startsWith('Z')
+const DAMAGED = 'The copy of the repository arrived damaged, or holds something Git doesn’t allow.'
+
+test('a copy sent to a Git that has ended is refused with what Git said', POSIX, async t => {
+  const dir = indexPack(t, `echo 'fatal: no room for ${STORED}' >&2; exit 1`, gone)
+  const received = await receiveTree(dir, { secrets: [STORED] })
+  const refused = error => {
+    assert.ok(error instanceof ProxyFailure, String(error))
+    assert.deepEqual([error.reason, error.message], ['proxy_cut', DAMAGED])
+    assert.match(error.cause.message, /fatal: no room for /)
+    clear(error.cause.message)
+    return true
+  }
+  await assert.rejects(received.write(Buffer.from('x'), 'sha1'), refused)
+  await assert.rejects(received.write(Buffer.from('y'), 'sha1'), refused)
+  await assert.rejects(received.checkout('0'.repeat(40)), refused)
+})
+
+test('a Git that ended well before the copy was sent leaves the decision to the checkout', POSIX, async t => {
+  const dir = indexPack(t, 'exit 0', gone)
+  const received = await receiveTree(dir)
+  await received.write(Buffer.from('x'), 'sha1')
+  await received.write(Buffer.from('y'), 'sha1')
+  await assert.rejects(received.checkout('0'.repeat(40)), /not a tree object|Not a valid object name/i)
+})
+
+test('a write error stays what it is while Git still runs, and a stopped run keeps its own reason', POSIX, async t => {
+  const over = new AbortController()
+  const dir = indexPack(t, 'exec 0<&-; : > ../closed; exec sleep 60', (_, at) => existsSync(join(at, 'closed')))
+  const work = join(dir, 'run')
+  mkdirSync(work)
+  const received = await receiveTree(work, { signal: over.signal, endingMs: 50 })
+  await assert.rejects(received.write(Buffer.from('x'), 'sha1'), { code: 'EPIPE' })
+  await assert.rejects(received.write(Buffer.from('y'), 'sha1'), { code: 'EPIPE' })
+  const reason = new ProxyFailure('proxy_off', 'Turned off.')
+  over.abort(reason)
+  await assert.rejects(received.write(Buffer.from('z'), 'sha1'), error => error === reason)
+})
+
+test('a run stopped while Git takes the copy ends with the reason it was stopped for', POSIX, async t => {
+  const over = new AbortController()
+  let started = false
+  const dir = indexPack(t, 'exec sleep 60', () => { started = true; return true })
+  const received = await receiveTree(dir, { signal: over.signal })
+  const sent = received.write(Buffer.alloc(4 * 1024 * 1024), 'sha1')
+  const reason = new ProxyFailure('timed_out', 'It took too long.')
+  const stopped = assert.rejects(sent, error => error === reason)
+  await eventually(() => started, 'Git to start')
+  over.abort(reason)
+  await stopped
 })
 
 const STREAMS = ['textDelta', 'writeDelta']

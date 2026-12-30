@@ -3,11 +3,13 @@ import { once } from 'node:events'
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
 import { devNull, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { LIMITS, ProxyFailure, plain } from './proxy-wire.mjs'
 import { hiding, redact } from './redact.mjs'
 
 const NOTHING_ELSE = ['-c', 'core.hooksPath=' + devNull, '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', '-c', 'core.quotepath=false', '-c', 'core.excludesFile=' + devNull, '-c', 'core.attributesFile=' + devNull, '-c', 'protocol.allow=never', '-c', 'core.bigFileThreshold=64m']
 const GIT_MS = 5 * 60_000
+const ENDING_MS = 10_000
 const AS_SENT = '* -text -ident -filter -working-tree-encoding\n'
 const TREE = /^([0-9a-f]{40}|[0-9a-f]{64})$/
 
@@ -106,14 +108,31 @@ export async function fileHolding(chunks, files, values, most) {
   return null
 }
 
-export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS, secrets } = {}) {
+export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS, endingMs = ENDING_MS, secrets } = {}) {
   const held = { signal, killSignal: 'SIGKILL', timeout: gitMs }
   const store = join(dir, 'git')
   const work = join(dir, 'work')
   await mkdir(work, { mode: 0o700 })
   let index = null
   let done = null
+  let broken = null
   let got = 0
+
+  async function take(chunk) {
+    if (broken) throw broken
+    if (!index.stdin.write(chunk)) await Promise.race([once(index.stdin, 'drain'), done])
+  }
+
+  async function orRefused(step) {
+    try {
+      await step
+    } catch (error) {
+      const refused = cause => new ProxyFailure('proxy_cut', 'The copy of the repository arrived damaged, or holds something Git doesn’t allow.', { cause })
+      const failure = await Promise.race([done.then(() => null, refused), sleep(endingMs, error, { ref: false })])
+      signal?.throwIfAborted()
+      if (failure) throw failure
+    }
+  }
 
   async function noKeys(tree, known) {
     if (!known.length) return
@@ -147,16 +166,16 @@ export async function receiveTree(dir, { limits = LIMITS, signal, gitMs = GIT_MS
         index = git([`--git-dir=${store}`, 'index-pack', '--stdin', '--strict', '--threads=1', `--max-input-size=${limits.pack}`], { cwd: dir, stdio: ['pipe', 'ignore', 'pipe'], signal, killSignal: 'SIGKILL' })
         done = ended(index, 'The copy of the repository arrived damaged', secrets)
         done.catch(() => {})
-        index.stdin.on('error', () => {})
+        index.stdin.on('error', error => { broken ??= error })
       }
       got += chunk.length
       if (got > limits.pack) throw tooLarge(`it takes more than ${megabytes(limits.pack)} compressed`, limits)
-      if (!index.stdin.write(chunk)) await Promise.race([once(index.stdin, 'drain'), done])
+      await orRefused(take(chunk))
     },
     async checkout(tree) {
       if (!index) throw new Error('No copy of the repository arrived.')
       index.stdin.end()
-      await done.catch(error => { throw new ProxyFailure('proxy_cut', 'The copy of the repository arrived damaged, or holds something Git doesn’t allow.', { cause: error }) })
+      await orRefused(done)
       measure(await inWork(['ls-tree', '-r', '-l', '-z', tree]), limits)
       await inWork(['read-tree', '-u', '--reset', tree])
     },

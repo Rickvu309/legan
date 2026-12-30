@@ -165,6 +165,7 @@ function connect({ at, own, proof, computer, grant, signal, secrets, connectMs }
 
 export async function proxyCommand(home, [action], print, { address, waitMs = 15_000 } = {}) {
   const turned = proxySwitch(home)
+  const waiting = 'The proxy is turned on, but it is waiting for Tailscale, which isn’t running or signed in on this computer.'
   const config = home.readConfig()
   const paired = !!config?.token
   address ??= paired ? tailnetOf(config.server).address : tailscaleAddress
@@ -182,7 +183,7 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
       return 1
     }
     if (!await address()) {
-      print(`The proxy needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then run ${leganHere()} proxy on again. The proxy stays off.`)
+      print(turned.on() ? waiting : `The proxy needs Tailscale, and Tailscale isn’t running or signed in on this computer. Start it, then run ${leganHere()} proxy on again. The proxy stays off.`)
       return 1
     }
     turned.turn(true)
@@ -197,7 +198,7 @@ export async function proxyCommand(home, [action], print, { address, waitMs = 15
     if (!turned.on() && listening) print('The proxy is turning off. A run that was using an account on this computer is still ending.')
     else if (!turned.on()) print(`The proxy is off. To let your other computers use the accounts on this one, run: ${leganHere()} proxy on`)
     else if (listening) print(`The proxy is on at ${listening}.`)
-    else if (!await address()) print('The proxy is turned on, but it is waiting for Tailscale, which isn’t running or signed in on this computer.')
+    else if (!await address()) print(waiting)
     else print(`The proxy is turned on, but the runner isn’t running. Start it with: ${leganHere()} start`)
     return turned.on() && !listening ? 1 : 0
   }

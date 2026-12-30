@@ -7,6 +7,7 @@ import { gitSaid } from '../git.mjs'
 import { legan } from '../home.mjs'
 import { redact, redactAll } from '../redact.mjs'
 import { installOf, mayOpen, nameProblem, toolFolders } from '../reach.mjs'
+import * as repos from '../repos.mjs'
 import { allowOnline, installLines, repo, reportRepos, repositoryKey } from '../repos.mjs'
 import { FIX, builder } from './builder.mjs'
 import { commit, put, repository, run } from './git-fixture.mjs'
@@ -358,4 +359,51 @@ test('the help and the list say of each kind of check what a build does with it'
     assert.deepEqual(['first', 'sent', 'last'].map(name => waits(printed.split('\n').find(line => line.includes(`echo ${name}`)))), [first, sent, last], printed)
   }
   assert.deepEqual([first, sent, last], [false, true, true])
+})
+
+test('one answer gives the remote default branch and its commit', UNIX, async t => {
+  const { dir } = place(t)
+  const { folder, bare, first } = repository(dir)
+  run(bare, 'branch', 'release/next')
+  run(bare, 'symbolic-ref', 'HEAD', 'refs/heads/release/next')
+  run(folder, 'config', 'remote.origin.uploadpack', 'echo asked >> asked && git upload-pack')
+  assert.deepEqual(await repos.defaultHeadOf(folder, 'origin'), { branch: 'release/next', commit: first })
+  assert.equal(readFileSync(join(folder, 'asked'), 'utf8'), 'asked\n')
+})
+
+test('a remote default must name an existing branch with an accepted name', UNIX, async t => {
+  const { dir } = place(t)
+  const { folder, bare, first } = repository(dir)
+  for (const name of ['empty', '-draft']) {
+    if (name !== 'empty') run(bare, 'update-ref', 'refs/heads/' + name, first)
+    run(bare, 'symbolic-ref', 'HEAD', 'refs/heads/' + name)
+    assert.equal(await repos.defaultHeadOf(folder, 'origin'), null)
+    await assert.rejects(repos.defaultBranchOf(folder, 'origin'), { message: 'The remote origin has no default branch yet. Push a first commit to it.' })
+  }
+})
+
+test('a default branch lookup distinguishes its time limit from a stop', UNIX, async t => {
+  const { dir } = place(t)
+  const { folder } = repository(dir)
+  run(folder, 'config', 'remote.origin.uploadpack', 'sleep 1 && git upload-pack')
+  await assert.rejects(repos.defaultHeadOf(folder, 'origin', undefined, 100), { timedOut: true, message: "Couldn't reach the remote origin: it took too long to answer", detail: 'it took too long' })
+  const stop = new AbortController()
+  const looking = repos.defaultHeadOf(folder, 'origin', stop.signal)
+  stop.abort(new Error('Stopped'))
+  await assert.rejects(looking, error => error === stop.signal.reason)
+  run(folder, 'config', '--unset', 'remote.origin.uploadpack')
+  rmSync(join(dir, 'app.git'), { recursive: true })
+  await assert.rejects(repos.defaultHeadOf(folder, 'origin'), { timedOut: false, message: /^Couldn't reach the remote origin:/, detail: /./ })
+})
+
+test('remote HEAD names a branch and a commit from the same listing', () => {
+  for (const commit of ['a'.repeat(40), 'b'.repeat(64)]) {
+    const named = 'ref: refs/heads/release/next\tHEAD\n'
+    const tip = `${commit}\tHEAD\n`
+    assert.deepEqual(repos.remoteHead(`${named}${tip}${'c'.repeat(40)}\trefs/heads/main\n`), { branch: 'release/next', commit })
+    for (const reply of ['', named, tip, `${named}bad\tHEAD\n`, `${named}${commit}\trefs/heads/main\n`]) assert.equal(repos.remoteHead(reply), null)
+    for (const ref of ['main', 'refs/tags/tag', 'refs/heads/', 'refs/heads/-x', 'refs/heads/a\u0001b', 'refs/heads/a:b', 'refs/heads/../main']) {
+      assert.equal(repos.remoteHead(`ref: ${ref}\tHEAD\n${tip}`), null)
+    }
+  }
 })

@@ -40,7 +40,12 @@ function runs(program, args, env) {
 
 export async function hubRun(home, [name, ...args], print, { network, program, guide, command, platform = process.platform, limits, managed }) {
   const no = line => { print(line); return 1 }
-  if (name === 'codex') return no(`Legan can’t start Codex through a hub yet. Use ${command('allow')} on the hub, then follow the steps for Codex: ${guide}`)
+  if (name === 'codex') {
+    const use = hubUse(home).read()
+    if (byCode(use)) return no('Legan can’t start Codex through a teammate’s hub yet. Use Codex with your own account on this computer.')
+    if (use) return no(`Legan can’t start Codex through a hub yet. To set it up by hand, first stop using the hub in Legan (Router). Legan’s own work on this computer then no longer uses that hub. Then allow this computer on the hub with ${command('allow')}, and follow the steps for Codex: ${guide}`)
+    return no(`Legan can’t start Codex through a hub yet. Use ${command('allow')} on the hub, then follow the steps for Codex: ${guide}`)
+  }
   if (platform === 'win32') return no(`Legan can’t start Claude Code through a hub on Windows yet. You can do it by hand: ${guide}`)
   if (givesSettings(args)) return no('Legan passes the hub to Claude Code with --settings, and Claude Code takes that only once. Put your settings in a settings file of Claude Code, then run this again without --settings.')
   const use = hubUse(home).read()

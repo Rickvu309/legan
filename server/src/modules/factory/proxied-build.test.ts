@@ -417,3 +417,74 @@ test('a plan or a result that Legan can not take ends the test at once with a re
   assert.deepEqual(await tested(event => (event.result ? { ...event, result: { ...event.result, command: 'true' } } : event)), { state: 'failed', reason: 'report_unreadable', says, plan: 2, ran: 0, files: [true, false], quick: true }, s.output())
   assert.deepEqual(await tested(), { state: 'done', reason: null, says: null, plan: 2, ran: 2, files: [true, true], quick: true }, s.output())
 })
+
+import { orderIn, setupPresses } from './testing/presses.ts'
+
+for (const answer of ['a reset time', 'no reset time', 'a busy local model'] as const) test(`a press through a hub with ${answer} follows the runner’s report`, POSIX, async t => {
+  const limitHold = new Set<string>(['test'])
+  const options = { start: new Date(), limitHold, hub: { mode: 'on' as const } }
+  const s = await setupPresses(options)
+  const { accountId } = s.person
+  limitHold.add(accountId)
+  const { clock } = s.platform
+  const local = answer === 'a busy local model'
+  const kind = local ? 'local' : 'key'
+  const uses = { mark: 'guest_anna', name: 'Mira', state: 'answers', forms: [{ form: 'anthropic', kind }] }
+  const claim = () => s.desk.claim([], { hub: { rev: null, state: null, uses } })
+  const allow = async (atOnce: number) => assert.equal((await s.call(s.person, 'PUT', `/machines/${s.desk.machineId}/at-once`, { atOnce })).status, 200)
+  await claim()
+  await allow(1)
+  const ids = [await s.add(), await s.add(), await s.add()]
+  const pick = { source: `claude/hub/${uses.mark}`, machine: s.desk.machineId, model: 'haiku' }
+  assert.deepEqual((await s.pressAll(ids, { pick, anyway: true })).body.press.started, ids)
+  const [spec, ...others] = await claim()
+  assert.ok(spec?.hub)
+  assert.deepEqual([orderIn(spec), spec.hub.name, others], [ids[0], uses.name, []])
+  const reset = new Date(clock.now().getTime() + 3600000).toUTCString()
+  const retry = answer === 'no reset time' ? null : reset
+  const home = mkdtempSync(join(tmpdir(), 'legan-hub-build-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const events = JSON.parse(execFileSync(process.execPath, [join(dirname(CLI), 'test', 'hub-build.mjs')], {
+    input: JSON.stringify({ spec, kind, retry }), encoding: 'utf8', timeout: 60000,
+    env: { PATH: process.env['PATH'] ?? '', HOME: home, TMPDIR: home, LEGAN_GROK: join(home, 'no-grok') },
+  })) as unknown[]
+  assert.equal(await s.desk.report(spec, events), 200)
+  const end = await s.runs.get(accountId, spec.id)
+  assert.ok(end)
+  const rest = ids.slice(1)
+  const waits = () => Promise.all(rest.map(async id => (await s.attemptOf(id))?.hold?.waits ?? null))
+  await allow(2)
+  if (local) {
+    assert.deepEqual([end.state, end.reason, end.limit, end.error], ['failed', null, null, 'API Error: 429 Busy.'])
+    assert.deepEqual(await waits(), [null, null])
+    assert.deepEqual((await claim()).map(orderIn), rest)
+    return
+  }
+  assert.deepEqual([end.state, end.reason, end.limit], ['failed', 'plan_limit', retry ? { resetsAt: new Date(reset).toISOString() } : {}])
+  assert.deepEqual(await claim(), [])
+  if (retry) {
+    assert.deepEqual(await waits(), ['reset', 'reset'])
+    clock.set(new Date(Date.parse(reset) + 119999))
+    assert.deepEqual(await claim(), [])
+    await s.look()
+    assert.deepEqual(await claim(), [])
+    clock.advance(1)
+    await s.look()
+    assert.deepEqual((await claim()).map(orderIn), rest.slice(0, 1))
+    assert.deepEqual(await waits(), [null, 'trial'])
+  } else {
+    assert.deepEqual(await waits(), ['go_on', 'go_on'])
+    await s.runs.sweep()
+    for (const id of rest) {
+      const attempt = await s.attemptOf(id)
+      assert.ok(attempt?.hold)
+      const run = await s.runs.get(accountId, attempt.run as RunView['id'])
+      assert.equal(run?.queuedReason, 'The account’s limit was reached, and Legan doesn’t know when it ends. Select Go on to start.')
+    }
+    clock.advance(8 * 3600000)
+    assert.deepEqual(await claim(), [])
+    const hold = (await s.attemptOf(rest[0]!))!.hold!
+    assert.equal((await s.post(`/factory/holds/${hold.id}/go-on`)).status, 200)
+    assert.deepEqual((await claim()).map(orderIn), rest)
+  }
+})

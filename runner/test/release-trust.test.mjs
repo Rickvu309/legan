@@ -109,6 +109,20 @@ test('the current version sets the lower bound for downloads', async t => {
   assert.equal(result.switched, false)
 })
 
+test('a version that needs a command is still told after a release list that couldn’t be verified', async t => {
+  let site
+  const { updater, logs } = await update(t, options => {
+    site = options
+    options.list.node = { version: '99.0.0', files: [{ ...node.files[0], path: 'node-v99.0.0-linux-x64.tar.gz' }] }
+  })
+  const told = { version, why: 'needs_command' }
+  assert.deepEqual(updater.notTaken(), told)
+  site.files['signature.json'] = '{}'
+  assert.equal(await updater.takeNow(), false)
+  assert.equal(logs.at(-1), refusal)
+  assert.deepEqual(updater.notTaken(), told)
+})
+
 for (const [name, change] of Object.entries({
   signature: o => { o.envelope = '{}' },
   reserved: o => { o.list.files.push({ ...o.list.files[0], path: 'CoM1.mjs' }) },
