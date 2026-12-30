@@ -3,15 +3,15 @@ import { test, type TestContext } from 'node:test'
 import type { WorkOrder } from '../../../../shared/index.ts'
 import { HttpError, newId, type RunId, type Tx } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
-import { identity, type TestSignIn } from '../identity/index.ts'
+import type { TestSignIn } from '../identity/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
-import { workspace, type WorkspaceHandle } from '../workspace/index.ts'
 import { guarded } from './actions/guarded.ts'
 import { keyOf, type Caller, type Touched } from './actor.ts'
-import { factory, type Actor, type FactoryHandle } from './index.ts'
+import type { Actor, FactoryHandle } from './index.ts'
 import { BODY, CRITERIA, setup } from './testing/bench.ts'
-import { createStore, type FactoryStore } from './store.ts'
+import { createStore } from './store.ts'
 import { setupBuilds } from './testing/builds.ts'
+import { withHandle } from './testing/handle.ts'
 
 const REPO = 'github.com/kestrel/client-portal'
 const REFUSED = { code: 'connection_ended' }
@@ -19,24 +19,6 @@ const spec = (requestId: string, title = 'Remind clients') => ({ requestId, proj
 
 const refuse = () => {
   throw new HttpError(403, 'connection_ended', 'This connection has ended.')
-}
-
-async function withHandle<T>(t: TestContext, make: () => Promise<T>): Promise<T & { handle: FactoryHandle; store: FactoryStore; records: WorkspaceHandle }> {
-  let handle: FactoryHandle | undefined
-  let store: FactoryStore | undefined
-  let records: WorkspaceHandle | undefined
-  const start = factory.start.bind(factory)
-  t.mock.method(factory, 'start', (...args: Parameters<typeof start>) => {
-    const started = start(...args)
-    handle = started
-    const [platform, use] = args
-    records = use(workspace)
-    store = createStore(platform, records, use(identity).opensOwn)
-    return started
-  })
-  const bench = await make()
-  assert.ok(handle && store && records)
-  return { ...bench, handle, store, records }
 }
 
 const still = async (tx: Tx) => {
