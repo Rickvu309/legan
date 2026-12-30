@@ -969,3 +969,20 @@ export const ComputerGrokSavedDefault: Story = {
     await expect(screen.getByRole('menuitemradio', { name: 'Codex' })).not.toHaveAttribute('aria-disabled', 'true')
   },
 }
+
+const withClaude = (claude: ComputerAgent | null) => page(PATH, {
+  setup: () => update({ computers: [{ ...STUDIO, os: 'Ubuntu 24.04', name: 'Build box', agents: [...(claude ? [claude] : []), STUDIO.agents![1]!, GROK] }], agentAccounts: [] }),
+})
+const claudeRow = async (canvasElement: HTMLElement) => rowOf(await region(canvasElement, 'What it can run'), 'Claude Code')
+
+export const PictureClaudeLeftOut: Story = {
+  ...withClaude(null),
+  name: 'Picture, a computer that names no Claude Code',
+  play: async ({ canvasElement }) => { await expect(await claudeRow(canvasElement)).toHaveTextContent('Claude Code is not installed.') },
+}
+
+export const PictureClaudeNotChecked: Story = {
+  ...withClaude({ id: 'claude', name: 'Claude Code', version: '', model: 'sonnet', problem: 'unchecked' }),
+  name: 'Picture, a computer whose Claude Code is not checked yet',
+  play: async ({ canvasElement }) => { await expect(within(await claudeRow(canvasElement)).getByText('Not checked')).toBeVisible() },
+}

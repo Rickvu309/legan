@@ -650,3 +650,23 @@ export const SendOutsideWorkAt360: Story = {
     await expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth)
   },
 }
+
+const endedWith = (name: string, body: string, reason?: 'agent_missing'): Story => ({
+  ...page('/workbench', { setup: () => {
+    const path = session('failed')
+    update(s => ({
+      agentRuns: s.agentRuns!.map(run => ({ ...run, limit: undefined })),
+      agentSessions: s.agentSessions.map(one => one.id !== ID ? one : {
+        ...one, runs: [{ id: RUN, state: 'failed', agent: 'claude', ...(reason && { reason }), error: body, startedAt: ago(9), endedAt: ago(4) }],
+        activities: one.activities.map(({ reason: _, ...a }) => a.type === 'error' ? { ...a, ...(reason && { reason }), body } : a),
+      }),
+    }))
+    return path
+  }, beforeEach: taking(never) }),
+  decorators: ruled(),
+  name,
+  play: async ({ canvasElement }) => { await expect(await (await threadOf(canvasElement)).findByText(body)).toBeVisible() },
+})
+
+export const PictureEndedNotInstalled = endedWith('Picture, work that ended because Claude Code is not installed', 'Claude Code is not installed on this computer.', 'agent_missing')
+export const PictureEndedVersionLate = endedWith('Picture, work that ended because the version answer was late', 'Legan couldn’t ask Claude Code on this computer for its version, so this work did not start. Nothing else was tried. Try again.')
