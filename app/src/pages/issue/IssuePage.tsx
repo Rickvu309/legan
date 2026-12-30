@@ -854,6 +854,8 @@ const Event = memo(function Event({ a }: { a: FeedItem; day: string }) {
 
 const deliveryIcon = (d: Delivery) => d.outcome === 'sent' ? sourceOf(d.channel).icon : d.outcome === 'not_sent' ? 'alertCircle' : d.outcome === 'part' ? 'info' : 'help'
 
+const Edited = ({ line: { agent, edited } }: { line: Pick<FeedItem, 'agent' | 'edited'> }) => agent && edited ? <span className="cm-edited"> (edited)</span> : null
+
 function ReplyName({ name }: { name: string }) {
   const [ref, cut] = useCut()
   return <Tooltip label={cut ? name : ''}><b ref={ref}>{name}</b></Tooltip>
@@ -932,7 +934,7 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
       {editing != null
         ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
             onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); saveEdit(); focusOptions() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); focusOptions() } }} onBlur={saveEdit} />
-        : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}>{c.text}</div>}
+        : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}>{c.text}<Edited line={c} /></div>}
       {!!c.attach?.length && <Files names={c.attach} />}
       {c.unsent === true && (
         <Callout tone="pending" size="sm" icon="agent" title="Not sent to Legan yet" className="cm-unsent">
@@ -945,7 +947,7 @@ const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside
           {replies.map(r => (
             <div key={r.id} className="rp" role="group" aria-label={'Reply by ' + byline(nameOf(r.who), r.agent)}>
               <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}>{r.agent ? <AgentMark size={18} /> : <Avatar id={r.who} size={18} />}</span><ReplyName name={r.agent ? r.agent.name : nameOf(r.who)} />{r.agent && <span className="cm-for">for {nameOf(r.who)}</span>}<span>{time(feedTime(r))}</span></div>
-              <div className="cm-body" data-comment={r.id}>{r.text}</div>
+              <div className="cm-body" data-comment={r.id}>{r.text}<Edited line={r} /></div>
               {!!r.attach?.length && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
                 <div className="rp-draft">
