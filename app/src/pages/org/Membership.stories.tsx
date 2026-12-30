@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/react-vite'
-import { expect, userEvent, within } from 'storybook/test'
+import { expect, userEvent, waitFor, within } from 'storybook/test'
 import { page, pageParameters } from '../StoryPage.tsx'
 import { api } from '../../lib/remote/index.ts'
 import { update } from '../../lib/store.ts'
@@ -100,6 +100,67 @@ export const ConfirmedName: Story = {
     await expect(screen.queryByLabelText(nameLabel)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Done' }))
     await expect(await screen.findByText('New Editor')).toBeVisible()
+  },
+}
+
+export const CancelBatch: Story = {
+  ...page('/members?invite=1', { setup, beforeEach: standIn }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const members = api().members
+    const invite = members.invite
+    const calls: string[] = []
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let firstSend: ReturnType<typeof invite> | undefined
+    members.invite = (...args) => {
+      calls.push(args[0])
+      if (calls.length > 1) return invite(...args)
+      firstSend = gate.then(() => invite(...args))
+      return firstSend
+    }
+    try {
+      await userEvent.type(await screen.findByLabelText('Email addresses'), 'one@example.test, two@example.test')
+      await userEvent.click(screen.getByRole('button', { name: 'Send 2 invitations' }))
+      await expect(calls).toEqual(['one@example.test'])
+      await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    } finally {
+      release()
+      await firstSend
+    }
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await expect(calls).toEqual(['one@example.test'])
+  },
+}
+
+export const FirstInvitationRetry: Story = {
+  ...page('/members?invite=1', { setup: first('Editor'), beforeEach: emptyList }),
+  play: async ({ canvasElement }) => {
+    const screen = within(canvasElement.ownerDocument.body)
+    const members = api().members
+    const invite = members.invite
+    const calls: string[] = []
+    members.invite = async (...args) => {
+      calls.push(args[0])
+      if (calls.length === 2) return { status: 'wait', retryAfter: 60 }
+      return invite(...args)
+    }
+    await expect(await screen.findByLabelText(nameLabel)).toHaveValue('Editor')
+    const field = screen.getByLabelText('Email addresses')
+    await userEvent.type(field, 'one@example.test, two@example.test')
+    await userEvent.click(screen.getByRole('button', { name: 'Send 2 invitations' }))
+    await expect(await screen.findByText('Wait 1 minute.')).toBeVisible()
+    await expect(field).toHaveValue('two@example.test')
+    await expect(screen.queryByLabelText(nameLabel)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
+    await waitFor(() => expect(screen.getAllByText('Invitation sent')).toHaveLength(2))
+    await expect(calls).toEqual(['one@example.test', 'two@example.test', 'two@example.test'])
+    await expect(field).toHaveValue('')
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }))
+    const row = (await screen.findByRole('link', { name: 'one@example.test' })).closest('.invitation-row')!
+    await userEvent.click(within(row).getByRole('button', { name: 'Withdraw' }))
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'one@example.test' })).toBeNull())
+    await expect(await screen.findByRole('link', { name: 'two@example.test' })).toBeVisible()
   },
 }
 
