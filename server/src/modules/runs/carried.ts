@@ -1,4 +1,10 @@
+import type { MessageWriter } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Queryable, type RunId } from '../../platform/index.ts'
+
+export type Writer = MessageWriter
+export type WrittenBy = { by: 'agent'; run: RunId } | { by: 'legan' }
+
+export type WrittenPlace = { run: RunId | null; document: null; wrote: Writer }
 
 export type Carried = { outside: boolean; usedWeb: boolean }
 
@@ -17,6 +23,13 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
   )
   if (rows.length !== asked.length) throw new HttpError(404, 'not_found', 'Nothing is here.')
   return { outside: rows.some(row => row.outside), usedWeb: rows.some(row => row.used_web) }
+}
+
+export async function writerOf(q: Queryable, accountId: AccountId, written: WrittenBy | undefined): Promise<WrittenPlace | null> {
+  if (!written) return null
+  if (written.by === 'legan') return { run: null, document: null, wrote: { by: 'legan' } }
+  const { rows: [row] } = await q.query<{ chat: string }>('select session_id as chat from runs_runs where account_id = $1 and id = $2', [accountId, written.run])
+  return row ? { run: written.run, document: null, wrote: { by: 'agent', chat: row.chat } } : null
 }
 
 export async function holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>> {

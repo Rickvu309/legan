@@ -1,4 +1,5 @@
 import { AGENTS, listed } from '../../platform/agents/agentList.ts'
+import type { Writer } from './carried.ts'
 import { aboveQuestion, withoutMarker, withoutMarkerSoFar } from './question.ts'
 
 export const LIVE: readonly string[] = ['queued', 'running', 'stopping']
@@ -14,6 +15,7 @@ export type Activity = {
   body?: string
   quoted?: Array<[from: number, to: number]>
   answer?: [from: number, to: number]
+  by?: Writer
   action?: { tool: string; label: string; detail: string; state: 'active' | 'done' | 'failed'; folded?: { tools: Record<string, number>; failed: number } }
   signal?: 'stop' | 'lost'
   title?: string

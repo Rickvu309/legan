@@ -131,7 +131,7 @@ function newestComment(list: readonly ActivityItem[] | undefined): string | unde
   commentCache.set(list, newest)
   return newest
 }
-const promptsOf = (session: ListedSession): string[] => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt').map(a => a.body)].filter((line): line is string => typeof line === 'string' && !!line.trim())
+const promptsOf = (session: ListedSession): string[] => [session.message, ...(session.activities ?? []).filter(a => a.type === 'prompt' && !a.by).map(a => a.body)].filter((line): line is string => typeof line === 'string' && !!line.trim())
 const firstLine = (body: readonly Texted[] | undefined): string | undefined => (body?.find(b => b.type === 'p' && written(b)) ?? body?.find(written))?.text!.split('\n').map(plainLine).find(Boolean)
 
 type DocCache = { key: string; lines: string[]; first: string | undefined; fullHay: string; namedHay: string }
