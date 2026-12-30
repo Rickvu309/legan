@@ -144,7 +144,7 @@ test('a message that the person did not write goes on with no agreed work, also 
     const writer = await send('Compare', { sessionId: 'ses-writer' })
     await runs.stop(account, writer.id)
     await send(YES, { requestId: REQUESTS.first })
-    await report([{ type: 'started', sessionId: 'agent-notes' }, { type: 'failed', error: 'No network' }])
+    await report([{ type: 'started', sessionId: 'agent-notes' }, { type: 'text', text: 'I read the rules' }, { type: 'failed', error: 'No network' }])
     const { run, view } = await follow(AGAIN, by === 'person' ? {} : { writtenBy: by === 'agent' ? { by, run: writer.id } : { by } })
     assert.equal(!!run?.resumeSessionId, by === 'person', by)
     assert.equal(view?.state, by === 'person' ? 'running' : 'waiting_input', by)

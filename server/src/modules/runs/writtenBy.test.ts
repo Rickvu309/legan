@@ -177,6 +177,8 @@ test('a message with words of a chat that holds text from someone else is marked
     assert.deepEqual((await said(id)).at(-1)?.[2], [[0, 18]], id)
     await s.end(works)
   }
+  await s.startNamed({ sessionId: 'person', message: 'MY-WORDS', carries })
+  assert.deepEqual((await said('person')).at(-1), ['MY-WORDS', undefined, undefined])
   const clean = await s.startNamed({ sessionId: 'clean', message: 'MAIL-TEXT and more', carries: [main.id as RunId], writtenBy: { by: 'legan' } })
   assert.doesNotMatch((await spec(clean.id)).prompt, new RegExp(MARK))
 })
