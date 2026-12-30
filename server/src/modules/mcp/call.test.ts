@@ -23,7 +23,7 @@ const partsOf = (now: Grant | null, notes: LogFields[] = []) => {
   return { platform: { config: { edgeSecret: null }, log } as unknown as Platform, grants: { look: told, hold: told }, records: {} as Parts['records'], runs: {} as Parts['runs'] }
 }
 
-function setup(now: Grant | null, given: Grant = grant) {
+function setup(now: Grant | null, given: Grant = grant, signal: AbortSignal = new AbortController().signal) {
   const wrote: { title: string; call: WriteCall }[] = []
   const save: WriteTool<typeof input> = {
     name: 'save', title: 'Save', words: 'Saves.', app: 'office', level: 'act', input, writes: true, destructive: false, idempotent: true,
@@ -54,7 +54,6 @@ function setup(now: Grant | null, given: Grant = grant) {
       return plain.once(ask, write)
     },
   }
-  const { signal } = new AbortController()
   const tools: AgentTool[] = [save, look, list]
   const notes: LogFields[] = []
   const calls = createCalls({ ...partsOf(now, notes), log }, tools)
@@ -216,4 +215,27 @@ test('when only the answer of a write fails, it says that the change was made', 
   assert.match(textOf(sent), /^The change was made, but .* req_\w+\.$/)
   assert.equal(sent.isError, undefined)
   assert.deepEqual([wrote.length, notes.length], [1, 1])
+})
+
+const halted = () => Object.assign(new Error('The operation was aborted.'), { name: 'AbortError' })
+
+test('a tool that stops because its call was stopped leaves no fault in the log, and another fault at that moment does', async () => {
+  const stop = new AbortController()
+  const { notes, tools, use } = setup(grant, grant, stop.signal)
+  let fault: () => unknown = halted
+  const failing = () => Promise.reject(fault())
+  const wait: ReadTool = { name: 'wait', title: 'Wait', words: 'Waits.', app: 'office', level: 'read', input: {}, writes: false, use: failing }
+  const save = tools.find((tool): tool is WriteTool => tool.name === 'save')!
+  tools.push(wait, { ...save, name: 'halted', write: failing }, { ...save, name: 'untold', answer: failing })
+  assert.match(textOf(await use('wait')), /^Something went wrong/)
+  assert.equal(notes.splice(0).length, 1)
+  stop.abort(new Error('The caller is gone.'))
+  for (fault of [() => stop.signal.reason, halted]) {
+    assert.deepEqual(await use('wait'), refused('This call was stopped before it ended. Send it again to hear the rest.'))
+    for (const name of ['halted', 'untold']) assert.deepEqual(await use(name, { title: 'One', request_id: 'r-1' }), refused('This call was stopped before it ended. Send it again to hear the rest.'))
+  }
+  assert.deepEqual(notes, [])
+  fault = () => new Error('select secret from accounts')
+  assert.match(textOf(await use('wait')), /^Something went wrong/)
+  assert.equal(notes.length, 1)
 })

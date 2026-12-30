@@ -14,6 +14,7 @@ export type Calls = {
 type CallParts = Pick<Parts, 'platform' | 'records' | 'runs'> & { grants: Pick<Parts['grants'], 'look' | 'hold'>; log: Pick<Parts['log'], 'once'> }
 
 const NO_TOOL = 'There is no such tool.'
+const STOPPED = 'This call was stopped before it ended. Send it again to hear the rest.'
 const NOTHING_CHANGED = 'This connection has ended, so nothing was changed.'
 const requestId = z
   .string()
@@ -27,6 +28,8 @@ function known(error: unknown): string | null {
   if (error instanceof HttpError && error.status === 404) return MISSING
   return error instanceof WorkspaceError ? error.message : ToolRefused.wordsFor(error)
 }
+
+const isStop = (error: unknown, signal: AbortSignal) => signal.aborted && (error === signal.reason || (error instanceof Error && error.name === 'AbortError'))
 
 function stillOffered(tool: AgentTool, now: Grant | null, ended: string): Grant {
   if (!now) throw new ToolRefused(ended)
@@ -74,7 +77,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
     try {
       return sentOf(await tool.answer(outcome, callFor(asked))).sent
     } catch (error) {
-      if (isRepeat && known(error) !== null) throw error
+      if ((isRepeat && known(error) !== null) || isStop(error, signal)) throw error
       return sentOf({ text: `The change was made, but there is no more to tell about it. The number of this request is ${noted(grant, tool, error)}.`, data: {} }).sent
     }
   }
@@ -93,6 +96,7 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       try {
         return await answered(grant, tool, given, signal)
       } catch (error) {
+        if (isStop(error, signal)) return refusal(STOPPED)
         return refusal(known(error) ?? `Something went wrong in Legan. The number of this request is ${noted(grant, tool, error)}.`)
       }
     },
