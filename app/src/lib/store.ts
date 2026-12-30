@@ -3,7 +3,7 @@ import type { CreatedIssue, ProjectHistory, Synced } from '../../../shared/index
 import { fresh, seed } from '../data/seed.ts'
 import { remoteMode } from './mode.ts'
 
-type Session = ReturnType<typeof seed>['session']
+type Session = ReturnType<typeof seed>['session'] & { email?: string }
 
 type FreshInfo = Parameters<typeof fresh>[1]
 

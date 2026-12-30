@@ -129,7 +129,7 @@ export function logOut() {
 }
 
 function CreateDialog({ close }: { close: () => void }) {
-  const email = useStore(s => s.people.find(p => p.id === s.session.me)?.email)
+  const email = useStore(s => s.session.email)
   const [name, setName] = useState('')
   const [address, setAddress] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

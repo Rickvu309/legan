@@ -1648,6 +1648,23 @@ test('an own page still sends what a new workspace starts with', async () => {
   }
 })
 
+test('a joined page keeps the signed-in address in its session until sign-out', async () => {
+  const storage = memoryStorage()
+  const page = await joinedPage('/shared-law', storage)
+  try {
+    const email = getState().session.email
+    assert.equal(email, 'linh@example.com')
+    assert.ok(getState().people.every(person => person.email !== email))
+    await becomes(() => storedIn(page).includes('storeValues/favorites'), true)
+    assert.ok(page.sent.every(([, body]) => !body.includes(email)))
+    assert.ok(namesIn(storage).every(key => !storage.getItem(key!)?.includes(email)))
+    await endPage()
+    assert.equal(getState().session.email, undefined)
+  } finally {
+    page.stop()
+  }
+})
+
 test('the list keeps known roles and checks the shape of every membership', () => {
   const extra = { id: 'acct_3', name: 'Garden', slug: 'garden', role: 'Guest' }
   const list = (entry: unknown) => placesOf({ person: 'acct_1', workspaces: [...joinedPlaces, entry] })

@@ -292,14 +292,14 @@ export async function startRemote({
   } else moveTo(answer.workspace.slug)
   const joined = page.workspace && page.workspace !== account.id ? page.workspace : null
   const roleIn = (places: typeof membership) => (joined ? places?.workspaces.find(entry => entry.id === joined)?.role ?? 'Member' : 'Owner')
-  const info = { name: nameFrom(account.email), workspace: answer.workspace.name, email: account.email, ...(joined && { me: account.id }) }
+  const info = { name: nameFrom(account.email), workspace: answer.workspace.name, ...(joined ? { me: account.id } : { email: account.email }) }
   const session = getState().session
   const start = freshState(info)
   workspace = { ...start.workspace, isShared: answer.alone !== true, role: roleIn(membership), name: answer.workspace.name, slug: answer.workspace.slug }
   const entries = (places: NonNullable<typeof membership>) => places.workspaces.map(({ id, name, slug, role, own }) => ({
     id, name, slug, role, initials: initialsOf(name), current: id === (page.workspace ?? account.id), ...(own && { own }),
   }))
-  update({ ...start, workspace, workspaces: membership ? entries(membership) : [], session: { ...session, me: start.session.me, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
+  update({ ...start, workspace, workspaces: membership ? entries(membership) : [], session: { ...session, me: start.session.me, email: account.email, signedIn: true, newAccount: false }, ...(goingOn && { leaving: COVER }) })
   const drafts: DraftStore = { getState, update: next => update(next as Patch), subscribe }
   let running = false
   const askThere = (ask: (there: Handover) => Promise<unknown>) => handover && Promise.race([handover.then(ask).catch(() => {}), pause(TAKE_OVER_WITHIN_MS)])
@@ -430,6 +430,7 @@ export async function startRemote({
     if (status === 'stopped') {
       stopWorkspace()
       stopDrafts()
+      update(s => ({ session: { ...s.session, email: undefined } }))
       tabs?.stop()
       globalThis.removeEventListener?.('pageshow', checkPage)
       globalThis.document?.removeEventListener('visibilitychange', checkPage)
