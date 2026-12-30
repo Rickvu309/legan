@@ -534,7 +534,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
          ) end as old
        from identity_members m
        join identity_workspaces w on w.account_id = m.account_id
-       where m.person_id = $1 and m.role <> 'Guest' order by w.name, w.account_id`,
+       where m.person_id = $1 order by w.name, w.account_id`,
       [person],
     )).rows
   }
