@@ -1,13 +1,15 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppState } from '../../lib/store.ts'
-import { Input, Button, Icon, Menu, Text, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
+import { Input, Button, Field, Icon, Menu, PrefixInput, Stack, Text, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
 import { chooseAddress, productOf } from '../../lib/places/places.ts'
+import { shownHost } from '../../lib/mode.ts'
+import { slugFromName, slugShaped, workspaceAddress } from '../../lib/address.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { available } from '../../lib/available.ts'
 import { useNavigationLabel } from '../../lib/presentation.ts'
 import { changeWorkspace, getState, update, useStore } from '../../lib/store.ts'
-import { remote, signOut } from '../../lib/remote/index.ts'
+import { remote, saveWorkspace, signOut } from '../../lib/remote/index.ts'
 import { MetaGap } from './common.tsx'
 import { flushOpenEdits } from './documents/index.ts'
 import { WsDialog } from './kit/WsDialog.tsx'
@@ -23,7 +25,22 @@ export function switchProduct() {
 
 const inFactory = () => !!actions.finding?.(getState(), getRoute().path)?.project
 
+function finishEdits() {
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  flushOpenEdits(getState().documents.map(d => d.id))
+}
+
+function openWorkspace(slug: string) {
+  finishEdits()
+  location.assign(workspaceAddress(slug))
+}
+
 export function switchWorkspace(targetId: string) {
+  if (remote()) {
+    const target = getState().workspaces.find(w => w.id === targetId)
+    if (target?.slug && !target.current) openWorkspace(target.slug)
+    return
+  }
   const home = productOf(getRoute().path)?.home || '/workspace'
   const target = changeWorkspace(targetId)
   if (!target) return
@@ -31,20 +48,36 @@ export function switchWorkspace(targetId: string) {
   navigate(home)
 }
 
-function SwitchDialog({ close }: { close: () => void }) {
+function useWorkspaces() {
   const workspaces = useStore(s => s.workspaces)
-  const cur = useStore(s => s.session.workspace)
+  const local = useStore(s => s.session.workspace)
+  const cur = workspaces.find(w => w.current)?.id ?? local
   const workspace = useStore(s => s.workspace)
+  const rows = workspaces.map(w => w.id === cur ? { ...w, name: workspace.name, slug: workspace.slug, initials: workspace.initials, color: workspace.color } : w)
+  const names = new Map<string, number>()
+  for (const w of rows) names.set(w.name, (names.get(w.name) ?? 0) + 1)
+  const list = rows.map(w => {
+    const address = w.role && w.slug && names.get(w.name)! > 1 ? workspaceAddress(w.slug) : ''
+    return { ...w, address, search: address ? w.name + ' ' + address : w.name }
+  })
+  return { cur, list }
+}
+
+function SwitchDialog({ close }: { close: () => void }) {
+  const { cur, list: workspaces } = useWorkspaces()
   const snapshots = useStore(s => s.workspaceSnapshots)
   const people = useStore(s => s.people)
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(cur)
-  const note = (w: { id: string }) => {
+  const note = (w: typeof workspaces[number]) => {
+    if (w.role) return <>{w.role}{w.address && <><MetaGap />{w.address}</>}</>
     const count = w.id === cur ? people.length : snapshots[w.id]?.people.length ?? 1
     return <>{w.id === cur && <>Current workspace<MetaGap /></>}{count === 1 ? 'Only you' : count + ' people'}</>
   }
-  const list = workspaces.map(w => w.id === cur ? workspace : w).filter(w => w.name.toLowerCase().includes(q.trim().toLowerCase()))
+  const list = workspaces.filter(w => w.search.toLowerCase().includes(q.trim().toLowerCase()))
   const selected = list.some(w => w.id === sel) ? sel : list[0]?.id
+  const active = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => { active.current?.scrollIntoView({ block: 'nearest' }) }, [selected])
   const canOpen = !!selected && selected !== cur
   const open = (id: string) => { close(); switchWorkspace(id) }
   return (
@@ -64,9 +97,9 @@ function SwitchDialog({ close }: { close: () => void }) {
         <label className="ws-sw-search"><Icon name="search16" /><Input bare autoFocus placeholder="Find a workspace" value={q} onChange={e => setQ(e.target.value)} aria-label="Find a workspace" /></label>
         <div className="ws-sw-list" role="listbox" aria-label="Workspaces">
           {list.map(w => (
-            <button key={w.id} role="option" aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
+            <button key={w.id} ref={selected === w.id ? active : null} role="option" aria-current={w.id === cur || undefined} aria-selected={selected === w.id} className={'ws-sw-row' + (selected === w.id ? ' selected' : '')} onFocus={() => setSel(w.id)} onClick={() => setSel(w.id)} onDoubleClick={() => w.id !== cur && open(w.id)}>
               <WorkspaceAvatar size={32} label={w.initials} color={w.color} />
-              <span className="wx-t"><b>{w.name}</b><small>{note(w)}</small></span>
+              <span className="wx-t"><Text as="b" truncate>{w.name}</Text><Text as="small" truncate>{note(w)}</Text></span>
               {w.id === cur && <Icon name="checkSel" />}
             </button>
           ))}
@@ -87,8 +120,7 @@ export function openSwitchWorkspace() {
 
 export function logOut() {
   if (remote()) {
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-    flushOpenEdits(getState().documents.map(d => d.id))
+    finishEdits()
     void signOut()
     return
   }
@@ -96,14 +128,64 @@ export function logOut() {
   navigate('/login')
 }
 
+function CreateDialog({ close }: { close: () => void }) {
+  const email = useStore(s => s.session.email)
+  const [name, setName] = useState('')
+  const [address, setAddress] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [nameError, setNameError] = useState('')
+  const [slugError, setSlugError] = useState('')
+  const field = useRef<HTMLInputElement>(null)
+  const slug = address ?? (name.trim() ? slugFromName(name, email) : '')
+  const submit = async () => {
+    if (busy || !name.trim()) return
+    if (!slugShaped(slug)) {
+      setSlugError('Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.')
+      field.current?.focus()
+      return
+    }
+    setBusy(true)
+    setNameError('')
+    setSlugError('')
+    const result = await saveWorkspace({ create: true, name: name.trim(), slug })
+    if (result.ok) {
+      close()
+      openWorkspace(result.workspace.slug)
+      return
+    }
+    setBusy(false)
+    if (result.code.startsWith('slug_')) {
+      setSlugError(result.message || 'Choose another address.')
+      if (result.suggestion) setAddress(result.suggestion)
+      field.current?.focus()
+    } else setNameError(result.message || 'Couldn’t create the workspace. Try again.')
+  }
+  return (
+    <WsDialog title="Create workspace" onClose={() => { if (!busy) close() }} width={460}>
+      <form onSubmit={e => { e.preventDefault(); void submit() }}>
+        <Stack padding={6} gap={3}>
+          <Field label="Workspace name" error={nameError}>
+            <Input autoFocus autoComplete="organization" maxLength={64} readOnly={busy} value={name} onChange={e => { setName(e.target.value); setNameError(''); setSlugError('') }} />
+          </Field>
+          <Field label="Workspace address" error={slugError} description="3 to 32 lowercase letters, numbers or hyphens.">
+            <PrefixInput ref={field} prefix={shownHost() + '/'} maxLength={32} readOnly={busy} autoComplete="off" autoCapitalize="off" spellCheck={false}
+              value={slug} onChange={value => { setAddress(value.toLowerCase().replace(/\s+/g, '-')); setSlugError('') }} />
+          </Field>
+        </Stack>
+        <div className="ws-dfoot">
+          <Button kind="ghost" type="button" disabled={busy} onClick={close}>Cancel</Button>
+          <Button kind="primary" type="submit" loading={busy} disabled={!name.trim()}>Create workspace</Button>
+        </div>
+      </form>
+    </WsDialog>
+  )
+}
+
 const MENU_WIDTH = 'max-content' as unknown as number
 
 function WorkspaceMenu({ popover }: { popover: Popover }) {
   const label = useNavigationLabel()
-  const workspaces = useStore(s => s.workspaces)
-  const workspace = useStore(s => s.workspace)
-  const cur = useStore(s => s.session.workspace)
-  const list = workspaces.map(w => w.id === cur ? workspace : w)
+  const { cur, list } = useWorkspaces()
   const invites = useStore(s => available('invites', s))
   const theme = useStore(s => s.settings.preferences.theme)
   const setTheme = (theme: AppState['settings']['preferences']['theme']) => update(s => ({ settings: { ...s.settings, preferences: { ...s.settings.preferences, theme } } }))
@@ -116,15 +198,20 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
     { id: 'members', label: invites ? 'Invite and manage members' : 'Members', onSelect: () => navigate('/settings/members') },
     { separator: true },
     ...(list.length > 1 ? [{
-      id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: 220,
+      id: 'switch', label: 'Switch workspace', shortcut: 'O then W', submenuWidth: list.some(w => w.role) ? 300 : 220,
       submenu: [
         ...list.map(w => ({
-          id: w.id, label: w.name, searchText: w.name, iconNode: <WorkspaceAvatar size={16} label={w.initials} color={w.color} />,
-          checked: w.id === cur, radio: true, onSelect: () => { if (w.id !== cur) switchWorkspace(w.id) },
+          id: w.id, searchText: w.search, ariaLabel: w.role ? w.search + ' ' + w.role : undefined,
+          label: w.address ? <Stack as="span" gap={0}><Text truncate>{w.name}</Text><Text size="xs" tone="muted" truncate>{w.address}</Text></Stack> : w.name,
+          iconNode: <WorkspaceAvatar size={16} label={w.initials} color={w.color} />,
+          trail: w.role, checked: w.id === cur, radio: true, onSelect: () => { if (w.id !== cur) switchWorkspace(w.id) },
         })),
         { separator: true },
         { id: 'find', label: label('Find a workspace…'), onSelect: openSwitchWorkspace },
       ],
+    }] : []),
+    ...(list.some(w => w.current) && !list.some(w => w.own) ? [{
+      id: 'create', label: 'Create workspace', onSelect: () => openDialog(close => <CreateDialog close={close} />),
     }] : []),
     { id: 'out', label: 'Log out', shortcut: '⌥ ⇧ Q', onSelect: logOut },
   ]

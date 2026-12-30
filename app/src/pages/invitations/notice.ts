@@ -6,7 +6,7 @@ import { getRoute, match, navigate } from '../../lib/router.ts'
 
 const path = '/invitations'
 
-export async function invitationNotice(session: object, { list } = createAuthApi.invitations(api().request)) {
+export async function invitationNotice(session: Parameters<typeof checkInvitations>[0], { list } = createAuthApi.invitations(api().request)) {
   if (match(path, getRoute().path)) return
   await checkInvitations(session, list, message => {
     if (match(path, getRoute().path)) return

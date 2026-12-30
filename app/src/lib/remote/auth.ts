@@ -1,6 +1,6 @@
 import { invitations } from './invitations.ts'
 import { safeNext } from '../address.ts'
-import { choosePlace, placesOf, rememberPlace } from './workspaces.ts'
+import { choosePlace, lastPlace, placesOf, rememberPlace } from './workspaces.ts'
 import { forgetChoicesAndWords, joinedKeys, notices, removeMissing, showNotices } from './removed.ts'
 
 interface AuthRequest {
@@ -110,7 +110,8 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
     try { storage = globalThis.localStorage ?? null } catch {}
     selected = {}
     const different = !!target && target !== data?.workspace?.slug
-    if (!required && person && data?.workspace && !different && !(storage && joinedKeys(storage, person).length)) {
+    const last = !target && person && lastPlace(storage, person)
+    if (!required && person && data?.workspace && !different && (!last || last === person) && !(storage && joinedKeys(storage, person).length)) {
       showNotices(storage, person, false)
       return answer
     }
