@@ -811,7 +811,7 @@ export const LogInJoinBusy: Story = {
     const c = within(canvasElement)
     const field = await c.findByRole('textbox', { name: 'Your name' })
     await userEvent.type(field, 'Linh{Enter}')
-    await expect(await c.findByRole('alert')).toHaveTextContent('This workspace is busy. Try again in a minute.')
+    await expect(await c.findByRole('alert')).toHaveTextContent(/^This workspace is busy\. Try again\.$/)
     await expect(field).toHaveValue('Linh')
     await expect(field).toHaveFocus()
     await expect(c.getByRole('button', { name: 'Join' })).toBeEnabled()

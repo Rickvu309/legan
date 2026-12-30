@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Crumbs, Dialog, Input, Select, Panel, Textarea, copyWithToast, toast } from '../../design-system/index.ts'
 import { api, ApiError } from '../../lib/remote/index.ts'
 import { navigate, hrefTo } from '../../lib/router.ts'
@@ -29,7 +29,12 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const checkName = allowed && ownerAlone(workspace, { people, me })
   const [pending, setPending] = useState<number | null>(null)
   const [name, setName] = useState<string>()
-  const [nameError, setNameError] = useState('')
+  const nameField = useRef<HTMLInputElement>(null)
+  const [nameRequest, setNameRequest] = useState<{ error: string } | null>(null)
+  const nameError = nameRequest?.error
+  useLayoutEffect(() => {
+    if (nameRequest?.error) nameField.current?.focus()
+  }, [nameRequest])
   const proposed = name ?? invitationName(owner?.name ?? '', email)
   useEffect(() => {
     if (!checkName) return
@@ -43,13 +48,14 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
   const [busy, setBusy] = useState(false)
   const list = addresses(text)
   const sent = results.some(r => r.sent)
-  const askName = !!nameError || (!sent && needsName(checkName, pending))
+  const askName = !!nameRequest || (!sent && needsName(checkName, pending))
   const disabled = !list.length || busy || !allowed || (checkName && pending === null) || (askName && !proposed.trim())
   const send = async () => {
     if (disabled) return
     setBusy(true)
     const next = await sendInvitations(list, role, api().members.invite, askName ? proposed.trim() : undefined)
-    setNameError(next.nameError)
+    if (next.nameError) setNameRequest({ error: next.nameError })
+    else if (next.results.some(r => r.sent)) setNameRequest(null)
     setResults(previous => [...previous.filter(r => r.sent && !list.includes(r.address)), ...next.results])
     setText(next.remaining)
     setBusy(false)
@@ -62,7 +68,10 @@ export function InvitePeople({ close, warning }: { close: () => void; warning: R
     <div className="dialog-body">
       {askName && <div className="invitation-name">
         <label className="olabel" htmlFor="invite-name">Your colleagues will see you as</label>
-        <Input id="invite-name" disabled={busy} required value={proposed} onChange={e => setName(e.target.value)}
+        <Input id="invite-name" ref={nameField} name="name" autoComplete="name" disabled={busy} required value={proposed} onChange={e => {
+          setName(e.target.value)
+          if (nameError) setNameRequest({ error: '' })
+        }}
           aria-invalid={!!nameError} aria-describedby={nameError ? 'invite-name-error' : undefined} />
         {nameError && <p className="operr" id="invite-name-error" role="alert">{nameError}</p>}
       </div>}

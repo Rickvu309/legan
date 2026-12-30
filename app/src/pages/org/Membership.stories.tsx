@@ -116,7 +116,14 @@ export const NameRequested: Story = {
     await expect(screen.queryByLabelText(nameLabel)).toBeNull()
     await userEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
     await expect(await screen.findByText('Enter your name.')).toBeVisible()
-    await expect(screen.getByLabelText(nameLabel)).toHaveValue('')
+    const name = screen.getByLabelText(nameLabel)
+    await expect(name).toHaveFocus()
+    await expect(name).toHaveValue('')
+    await expect(name).toHaveAccessibleDescription('Enter your name.')
+    await userEvent.keyboard('Editor')
+    await expect(name).toHaveValue('Editor')
+    await expect(screen.queryByText('Enter your name.')).toBeNull()
+    await expect(screen.getByRole('button', { name: 'Send invitation' })).toBeEnabled()
     await expect(field).toHaveValue('new@example.test')
   },
 }
