@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useHotkey } from '../../design-system/index.ts'
+import { EmptyState, Panel, useHotkey } from '../../design-system/index.ts'
 import { useStore, uid } from '../../lib/store.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
@@ -29,7 +29,7 @@ function DocPage(props: RouteProps) {
 function OpenProjects({ params, path, query }: RouteProps) {
   const team = useStore(s => s.teams.find(t => t.id === params.id && availableTeam(t)))
   const wait = useWait(params.id, !!team)
-  if (!team) { const NotFound = actions.NotFound; return wait ?? (NotFound ? <NotFound path={path} /> : null) }
+  if (!team) return wait ?? <Panel title="Teams"><EmptyState title="Team not found" /></Panel>
   return <Projects key={team.id} path={path} query={query} team={team} />
 }
 

@@ -338,6 +338,10 @@ export const runs: Module<RunsHandle> = {
     records.policy(SESSIONS_COLLECTION, {
       written: search.changed, removed: search.removed,
       owner: 'runs', reads: 'sources', titleField: 'title', serverOwnedFields: SESSION_SERVER_FIELDS, undeletedFields: [...SESSION_SERVER_FIELDS, 'document'],
+      whenRead: async (tx, reader, rows) => {
+        const shared = await accounts.isShared(tx, reader.workspace)
+        return new Map(rows.flatMap(row => (row.data ? [[row, shared ? { ...row.data, mine: true } : row.data]] : [])))
+      },
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
@@ -652,9 +656,6 @@ export const runs: Module<RunsHandle> = {
         personal: {
           runs_search: { person: 'person_id' },
         },
-        empties: [
-          { table: 'runs_runs', where: 'started_by = (select id from erasing) and not searched', set: { searched: { from: 'true' } } },
-        ],
         rows: {
           runs_events: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
           runs_artifacts: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',

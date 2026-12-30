@@ -5,7 +5,8 @@ import { lockDeparture, membershipWork, type Effects, type Reader } from './memb
 const ACCEPT_MS = 5000
 const busy = () => new HttpError(503, 'membership_busy', 'The membership is changing. Try joining again.')
 
-const invalidName = () => new HttpError(400, 'invalid_name', 'Enter a name of 1 to 64 characters without @ or text direction controls.')
+const isReservedName = (value: unknown) => typeof value === 'string' && value.isWellFormed() && value.normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase() === 'legan'
+const invalidName = (value?: unknown) => new HttpError(400, 'invalid_name', isReservedName(value) ? 'Choose a different name.' : 'Enter a name of 1 to 64 characters without @ or text direction controls.')
 
 const DAY = 86_400_000
 const INVITATION_TTL = 14 * DAY
@@ -128,7 +129,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
         'select 1 from identity_invitations where account_id = $1 and ended_at is null and expires_at > $2 order by id limit 1', [workspace, now],
       )).rowCount
       const confirmed = first ? personName(value) : null
-      if (first && !confirmed) throw invalidName()
+      if (first && !confirmed) throw invalidName(value)
       await tx.query("update identity_invitations set state = 'expired', ended_at = expires_at where account_id = $1 and ended_at is null and expires_at <= $2", [workspace, now])
       if (limit) {
         const retryAfter = await limit(tx, person)
@@ -176,7 +177,7 @@ export function invitationService({ db, clock, every, shutdown, log, config }: P
         if (!one.inviter || !mayInvite({ workspace, person: one.inviter }, people, one.role)) return 'missing'
         if (request === 'accepted') {
           const cleaned = personName(value)
-          if (!cleaned) throw invalidName()
+          if (!cleaned) throw invalidName(value)
           if (!member && (await join(one.inviter, person, one.role, cleaned)).kind !== 'allowed') return 'missing'
         }
       }

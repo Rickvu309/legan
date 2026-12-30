@@ -356,6 +356,7 @@ test('while the search is off nothing is written, and turning it on fills in wha
 
 test('a run that is tried again adds its message only once', async () => {
   const s = await desk()
+  await s.platform.db.query("insert into identity_accounts (id, email) values ($1, 'me@example.test')", [s.me])
   const first = await s.ask('ses-1', 'Prices of March')
   await s.end({ type: 'failed', error: 'It broke.' })
   s.platform.clock.advance(1000)
@@ -381,7 +382,6 @@ test('erasing a workspace or a person takes their rows out of the search', async
   const erase = (account: AccountId) => eraseAccount({ db: own.db, log: own.log, files: s.platform.files }, handles, account, { settleMs: 0, stopMs: 0 })
   assert.deepEqual((await countAccount(own, handles, other)).rows, { runs_search: 2 })
   await erase(other)
-  await s.fill()
   assert.deepEqual([...new Set((await s.rows()).map(row => row.session_id))], ['ses-mine'])
   await erase(s.me)
   assert.deepEqual(await s.rows(), [])

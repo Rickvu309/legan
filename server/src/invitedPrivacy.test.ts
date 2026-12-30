@@ -91,7 +91,7 @@ test('F11 only the person who paired a computer sees its plan usage from the sha
   })
   for (const who of [owner, ...others]) {
     const answer = await who.ask('GET', { path: '/machines/left', headers: named(who) })
-    assert.equal(answer.status, 200, who.name)
+    assert.equal(answer.status, who === guest || who === stranger ? 404 : 200, who.name)
     assert.equal(answer.text.includes('"used":37'), who === member, who.name)
   }
 })

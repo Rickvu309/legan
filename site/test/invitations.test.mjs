@@ -314,6 +314,13 @@ test('a colleague connects their own computer to run shared work while Factory a
   const started = await send('/api/runs', post({ requestId: 'colleague-run-1', sessionId: 'ses-colleague-1', message: 'Check agenda', agent: 'claude', machineId }))
   assert.equal(started.status, 200)
   const { run } = await started.json()
+  const memberSnap = await (await send('/api/sync/snapshot')).json()
+  const memberChat = record(memberSnap, 'agentSessions', 'ses-colleague-1')
+  assert.equal(memberChat?.mine, true)
+  assert.ok(record(memberSnap, 'agentRuns', run.id))
+  const ownerSnap = await (await asOwner('/api/sync/snapshot')).json()
+  assert.equal(record(ownerSnap, 'agentSessions', 'ses-colleague-1'), undefined)
+  assert.equal(record(ownerSnap, 'agentRuns', run.id), undefined)
   const claimed = await app.request('/api/runner/poll', { method: 'POST', headers: runnerHeaders, body: JSON.stringify(report) })
   assert.equal(claimed.status, 200)
   const { commands } = await claimed.json()
@@ -336,6 +343,47 @@ test('a colleague connects their own computer to run shared work while Factory a
   assert.deepEqual(await machines(send), [])
 })
 
+test('an owner’s existing Work chat stays visible after a colleague joins and stays private to the owner', async t => {
+  const { app, platform } = await testApp(modules)
+  t.after(() => platform.close())
+  setPollHold(platform, 0)
+  const first = await testSignIn(app, platform, 'owner@example.test')
+  const second = await testSignIn(app, platform, address)
+  const workspace = first.accountId
+  for (const [who, place] of [[first, studio], [second, own]]) {
+    const auth = createAuthApi({ fetch: transport(app, who) })
+    assert.equal((await auth.workspace(place, who.accountId)).status, 201)
+  }
+  const asOwner = naming({ person: workspace, workspace }, transport(app, first))
+  const pairing = await asOwner('/api/machines/pairing', post({}))
+  assert.equal(pairing.status, 200)
+  const { code } = await pairing.json()
+  const paired = await app.request('/api/runner/pair', post({ code, name: 'Studio Desk', os: 'Linux' }))
+  assert.equal(paired.status, 200)
+  const { machineId, token } = await paired.json()
+  const runnerHeaders = { authorization: 'Bearer ' + token, 'content-type': 'application/json' }
+  const report = { version: LATEST_RUNNER_VERSION, running: [], agents: [{ id: 'claude', name: 'Claude Code', version: '2.1.347', model: 'sonnet' }] }
+  assert.equal((await app.request('/api/runner/poll', { method: 'POST', headers: runnerHeaders, body: JSON.stringify(report) })).status, 200)
+  const started = await asOwner('/api/runs', post({ requestId: 'owner-before-1', sessionId: 'ses-owner-before', message: 'Before anyone joins', agent: 'claude', machineId }))
+  assert.equal(started.status, 200)
+  const { run } = await started.json()
+  await membersFor(platform.db, workspace).allowSeveral()
+  platform.config.invitesOpenFor = new Set([workspace])
+  const owner = page(app, first)
+  const member = page(app, second)
+  assert.deepEqual(await owner.members().invite(address, 'Member', 'Taylor'), sent)
+  const [entry] = (await member.inbox.list()).invitations
+  assert.deepEqual(await member.inbox.answer(entry.id, { accept: true, name: 'Legan' }), { status: 'invalid', message: 'Choose a different name.' })
+  assert.deepEqual(await member.inbox.answer(entry.id, join), { status: 'accepted', slug: studio.slug })
+  const ownerSnap = await (await asOwner('/api/sync/snapshot')).json()
+  assert.equal(record(ownerSnap, 'agentSessions', 'ses-owner-before')?.mine, true)
+  assert.ok(record(ownerSnap, 'agentRuns', run.id))
+  const asMember = naming({ person: second.accountId, workspace }, transport(app, second))
+  const memberSnap = await (await asMember('/api/sync/snapshot')).json()
+  assert.equal(record(memberSnap, 'agentSessions', 'ses-owner-before'), undefined)
+  assert.equal(record(memberSnap, 'agentRuns', run.id), undefined)
+})
+
 test('shared label, template, and profile name rules match member and admin roles', async t => {
   const { send, manager, person } = await colleagues(t)
   let seq = 0
@@ -349,8 +397,12 @@ test('shared label, template, and profile name rules match member and admin role
   assert.equal((await mutate('labelMeta', 'urgent', 'put', { value: { description: 'Important' } })).status, 'refused')
   for (const bad of ['', 'a@b.test', 'Legan', 'x'.repeat(65)]) {
     assert.equal((await mutate('people', person, 'patch', { name: bad })).status, 'refused', bad)
+    assert.equal((await mutate('people', person, 'patch', { first: bad })).status, 'refused', bad)
   }
-  assert.equal((await mutate('people', person, 'patch', { name: 'Alex Morgan' })).status, 'applied')
+  for (const bad of ['', 'a@b', 'Legan', 'ABCDE', 123]) {
+    assert.equal((await mutate('people', person, 'patch', { initials: bad })).status, 'refused', String(bad))
+  }
+  assert.equal((await mutate('people', person, 'patch', { name: 'Alex Morgan', first: 'Alex', initials: 'AM' })).status, 'applied')
   await manager.setRole(person, 'Admin')
   assert.equal((await mutate('labels', 'urgent', 'patch', { name: 'Priority' })).status, 'applied')
   assert.equal((await mutate('labelMeta', 'urgent', 'put', { value: { description: 'Important' } })).status, 'applied')

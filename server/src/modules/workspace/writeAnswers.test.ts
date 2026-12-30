@@ -130,8 +130,11 @@ test('records without a rule for several writers are the workspace owner’s to 
   for (const who of [s.admin, s.member, s.guest, s.stranger]) for (const collection of ['issues', 'storeValues', 'activity', 'documentVersions', 'unheard']) {
     for (const op of ['put', 'patch', 'delete'] as const) assert.deepEqual(bare(await s.one(who, op, collection, 'i', { title: 'Mine' })), NOT_FOUND)
   }
-  for (const who of [s.member, s.guest, s.stranger]) for (const op of ['put', 'patch', 'delete'] as const) {
+  for (const who of [s.guest, s.stranger]) for (const op of ['put', 'patch', 'delete'] as const) {
     assert.deepEqual(bare(await s.one(who, op, 'deckTemplates', 'i', { title: 'Mine' })), NOT_FOUND)
+  }
+  for (const op of ['put', 'patch', 'delete'] as const) {
+    assert.equal((await s.one(s.member, op, 'deckTemplates', 'i', { title: 'Mine' })).status, 'refused')
   }
   assert.equal((await s.one(s.admin, 'put', 'deckTemplates', 'i', { title: 'Deck' })).status, 'applied')
   assert.equal((await s.stored('i', 'issues'))?.data?.['title'], 'Whitby')

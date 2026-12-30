@@ -2,10 +2,14 @@ import type { createAuthApi } from '../../lib/remote/auth.ts'
 
 type Answer = ReturnType<typeof createAuthApi.invitations>['answer']
 
+const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
+
 function problem(name: string) {
   if (!name) return 'Enter your name.'
   if (name.includes('@')) return 'Use a name without @.'
-  return name.length > 64 ? 'Use a name of 64 characters or fewer.' : ''
+  if (name.length > 64) return 'Use a name of 64 characters or fewer.'
+  if (!VISIBLE.test(name) || /[\p{Bidi_Control}\p{Cc}]/u.test(name)) return 'Enter a name that can be seen.'
+  return name.toLowerCase() === 'legan' ? 'Choose a different name.' : ''
 }
 
 export function decision(answer: Answer) {

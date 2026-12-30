@@ -30,6 +30,18 @@ type PreferenceChoice = 'home' | 'names' | 'weekStart' | 'timeFormat' | 'languag
 const asDigest = (v: string) => v as NotificationSettings['digest']
 const asTheme = (v: string) => v as PreferenceSettings['theme']
 
+const VISIBLE_PROFILE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
+
+function profileNameError(value: string): string {
+  const name = value.normalize('NFC').replace(/\s+/g, ' ').trim()
+  if (!name) return 'Enter your name'
+  if (name.includes('@')) return 'Use a name without @'
+  if (name.length > 64) return 'Use a name of 64 characters or fewer'
+  if (!VISIBLE_PROFILE.test(name) || /[\p{Bidi_Control}\p{Cc}]/u.test(name)) return 'Enter a name that can be seen'
+  if (name.toLowerCase() === 'legan') return 'Choose a different name'
+  return ''
+}
+
 const opts = (list: readonly string[]) => list.map(v => ({ value: v, label: v }))
 
 export function Account() {
@@ -45,8 +57,10 @@ export function Account() {
   const myTeams = teams.filter(t => t.members?.includes(me.id) && !t.archived).map(t => t.name)
   const uname = profileUsername(me, username?.[me.id])
 
-  const rename = (name: string) => {
-    patch('people', me.id, { name: name.trim(), first: firstNameAfter(me, name), initials: initialsOf(name) })
+  const rename = (raw: string) => {
+    const name = raw.normalize('NFC').replace(/\s+/g, ' ').trim()
+    if (profileNameError(name)) return
+    patch('people', me.id, { name, first: firstNameAfter(me, name), initials: initialsOf(name) })
     toast('Name updated')
   }
 
@@ -70,7 +84,7 @@ export function Account() {
           </>} />
           {emailRow}
           <SettingsRow label="Full name" control={
-            <TextField width={180} value={me.name} label="Full name" onCommit={rename} normalize={v => v.trim()} validate={v => !v ? 'Enter your name' : ''} />
+            <TextField width={180} value={me.name} label="Full name" onCommit={rename} normalize={v => v.normalize('NFC').replace(/\s+/g, ' ').trim()} validate={profileNameError} />
           } />
           <SettingsRow label="Username" description="One word, like a nickname or first name" control={
             <TextField width={180} value={uname} label="Username" normalize={v => v.trim().toLowerCase()}

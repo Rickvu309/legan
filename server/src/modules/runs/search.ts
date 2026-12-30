@@ -129,7 +129,13 @@ export function createSearch({ db, log, clock }: Pick<Platform, 'db' | 'log' | '
 
   async function enter(tx: Tx, workspace: AccountId, session: string): Promise<Reader | null> {
     const [chat] = await records.list(workspace, CHATS, { tx, ids: [session], fields: ['title'] })
-    const { rows: [first] } = await tx.query<{ person: AccountId; created_at: Date }>(`select coalesce(started_by, account_id) as person, created_at from runs_runs r where account_id = $1 and session_id = $2 and ${IN_A_CHAT} order by n limit 1`, [workspace, session])
+    const { rows: [first] } = await tx.query<{ person: AccountId; created_at: Date }>(
+      `select coalesce(started_by, account_id) as person, created_at from runs_runs r
+       where account_id = $1 and session_id = $2 and ${IN_A_CHAT}
+         and (not exists (select 1 from identity_accounts where id = $1) or exists (select 1 from identity_accounts where id = coalesce(r.started_by, r.account_id)))
+       order by n limit 1`,
+      [workspace, session],
+    )
     if (!chat || !first) return null
     const owner = { workspace, person: first.person }
     await tx.query(

@@ -2390,13 +2390,40 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
       const run = row.data?.['run']
       return row.collection === 'inbox' && typeof run === 'string' && run ? [{ row, run }] : []
     })
-    const ids = new Set(notices.map(({ run }) => run))
-    const { allowed } = await readableRuns(tx, reader, ids)
-    const shown = notices.filter(({ row, run }) => {
-      const source = allowed.get(run)
-      return source && source.started_by === reader.person && source.session_id === row.data?.['session'] && source.issue_id === row.data?.['issue']
+    const runRows = batch.filter(row => row.collection === RUNS_COLLECTION)
+    const sessionRows = batch.filter(row => row.collection === SESSIONS_COLLECTION)
+    const bySession = sessionRows.length
+      ? Map.groupBy(
+          (await tx.query<{ id: RunId; session_id: string; started_by: AccountId }>(
+            `select id, session_id, ${STARTER} from runs_runs where account_id = $1 and session_id = any($2)`,
+            [reader.workspace, sessionRows.map(row => row.id)],
+          )).rows,
+          row => row.session_id,
+        )
+      : new Map<string, { id: RunId; session_id: string; started_by: AccountId }[]>()
+    const ownSessionRuns = sessionRows.flatMap(row => {
+      const sessionRuns = bySession.get(row.id) ?? []
+      return sessionRuns.length && sessionRuns.every(one => one.started_by === reader.person) ? sessionRuns.map(one => one.id) : []
     })
-    return new Map(shown.map(({ row }) => [row, { documents: [], allowWithoutDocuments: true }]))
+    const ids = new Set<string>([
+      ...notices.map(({ run }) => run),
+      ...runRows.map(row => row.id),
+      ...ownSessionRuns,
+    ])
+    if (!ids.size) return new Map()
+    const { allowed } = await readableRuns(tx, reader, ids)
+    const shown: WorkspaceRecord[] = [
+      ...notices.filter(({ row, run }) => {
+        const source = allowed.get(run)
+        return source && source.started_by === reader.person && source.session_id === row.data?.['session'] && source.issue_id === row.data?.['issue']
+      }).map(({ row }) => row),
+      ...runRows.filter(row => allowed.get(row.id)?.started_by === reader.person),
+      ...sessionRows.filter(row => {
+        const sessionRuns = bySession.get(row.id) ?? []
+        return sessionRuns.length > 0 && sessionRuns.every(one => one.started_by === reader.person && allowed.has(one.id))
+      }),
+    ]
+    return new Map(shown.map(row => [row, { documents: [], allowWithoutDocuments: true }]))
   }
 
   const givenTo: Store['givenTo'] = async (accountId, runIds, { tx, currentOnly } = {}) => {

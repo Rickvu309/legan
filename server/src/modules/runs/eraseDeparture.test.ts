@@ -81,6 +81,9 @@ test('erasing an Admin ends their work and access in another workspace while the
 
   const result = await erase(admin.accountId)
   assert.equal(result.outcome, 'erased')
+  s.runs.search.openFor('all')
+  await s.runs.search.fill()
+  assert.equal((await s.platform.db.query('select 1 from runs_search where person_id = $1', [admin.accountId])).rowCount, 0)
   assert.equal(await members.hasInvitation(s.platform.db), false)
   assert.equal(await members.availableForChange(admin.accountId), false)
   assert.equal(await members.availableForChange(workspace), true)

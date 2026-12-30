@@ -215,6 +215,7 @@ function SettingsSidebar({ section, id }: { section: string | undefined; id: str
 function Body({ section, id, query }: { section: string | undefined; id: string | undefined; query: Record<string, string> }) {
   const imports = useStore(s => mayOpen('import', s))
   const connects = useStore(s => mayOpen('connections', s))
+  const factory = useStore(s => mayOpen('factory', s))
   switch (section === 'import' && !imports ? 'none' : section) {
     case undefined: return <Overview />
     case 'preferences': return <Preferences />
@@ -234,6 +235,7 @@ function Body({ section, id, query }: { section: string | undefined; id: string 
     case 'audit': return <AuditLog query={query} />
     case 'projects': return id === 'statuses' ? <FeaturePage id="project-statuses" /> : id === 'updates' ? <FeaturePage id="project-updates" /> : <FeaturePage id="project-statuses" />
     default:
+      if (section === 'factory' && !factory) return <NotYours />
       if (section && isFeature(section)) return <FeaturePage id={section} />
       return (
         <div style={{ height: '100%' }}>

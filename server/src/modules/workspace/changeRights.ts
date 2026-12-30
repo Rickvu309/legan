@@ -17,10 +17,10 @@ type Decision<Fields> = { kind: 'allowed'; fields: Fields } | { kind: 'refused';
 
 const PROFILE = ['name', 'first', 'initials', 'title', 'color', 'username']
 const VISIBLE_NAME = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
-function validProfileName(value: unknown): boolean {
+function validProfileName(value: unknown, max = 64): boolean {
   if (typeof value !== 'string' || !value.isWellFormed()) return false
   const name = nfc(value).replace(/\s+/g, ' ').trim()
-  return name.length > 0 && name.length <= 64 && VISIBLE_NAME.test(name) && !/[@\p{Bidi_Control}\p{Cc}]/u.test(name) && name.toLowerCase() !== 'legan'
+  return name.length > 0 && name.length <= max && VISIBLE_NAME.test(name) && !/[@\p{Bidi_Control}\p{Cc}]/u.test(name) && name.toLowerCase() !== 'legan'
 }
 const PLAIN = ['name', 'status', 'start', 'target', 'lead', 'health', 'priority', 'summary', 'description', 'descriptionBody', 'color', 'labels', 'milestones', 'initiative']
 const MARKS = ['pinned', 'starred']
@@ -69,7 +69,11 @@ export function profileWrite(actor: Actor, person: string, stored: Data | null, 
   const kept = change.op === 'put' && Object.hasOwn(stored, 'teams') ? { teams: stored['teams'] } : {}
   const sent = { ...omit(sentIn(change), ['teams']), ...kept }
   const next = after(stored, change, sent)
-  if (change.op !== 'delete' && Object.hasOwn(sent, 'name') && !validProfileName(next['name'])) return forbidden
+  if (change.op !== 'delete') {
+    if (Object.hasOwn(sent, 'name') && !validProfileName(next['name'])) return forbidden
+    if (Object.hasOwn(sent, 'first') && !validProfileName(next['first'])) return forbidden
+    if (Object.hasOwn(sent, 'initials') && !validProfileName(next['initials'], 4)) return forbidden
+  }
   return change.op !== 'delete' && changesOnly(omit(stored, ['teams']), omit(next, ['teams']), PROFILE) ? allowed(sent) : forbidden
 }
 

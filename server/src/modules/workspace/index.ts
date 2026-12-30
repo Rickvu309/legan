@@ -182,7 +182,7 @@ export const workspace: Module<WorkspaceHandle> = {
     let noticeSources: Parameters<typeof gateIn>[3]
     const sourcesFor: typeof activitySources = async (tx, scope, batch) => {
       const activity = await activitySources(tx, scope, batch)
-      if (!noticeSources || !batch.some(row => row.collection === 'inbox')) return activity
+      if (!noticeSources || !batch.some(row => row.collection === 'inbox' || row.collection === 'agentRuns' || row.collection === 'agentSessions')) return activity
       return new Map([...activity, ...await noticeSources(tx, scope, batch)])
     }
     const whenRead = new Map<string, WhenRead>()
