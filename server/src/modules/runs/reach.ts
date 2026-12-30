@@ -80,6 +80,9 @@ export function notReadNote(names: readonly string[]): string | null {
 
 export const CHAT_NOTE = 'Legan did not use the web, because this chat includes a file or text from someone else.'
 
+export const WEB_HELD = 'Legan did not use the web, because this chat includes text from someone else and text from your other chats.'
+export const WEB_HELD_RULE = 'You cannot use the web in this work, because it holds text from someone else and text from other chats of the person. If the request needs the web, say so in your answer.'
+
 const SOMEONE_ELSE = 'because it includes a file or text from someone else'
 
 export type WhoMay = { why: string; step: string | null }

@@ -155,6 +155,7 @@ export type SessionRun = {
   startedAgain?: 'mail'
   startedIn?: string
   read?: RunRead
+  chats?: string[]
   tokens?: unknown
 }
 

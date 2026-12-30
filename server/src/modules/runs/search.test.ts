@@ -2,17 +2,20 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setTimeout } from 'node:timers/promises'
 import { startModules, type AccountId, type RunId } from '../../platform/index.ts'
+import { testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { countAccount, eraseAccount, testPlatform } from '../../platform/testing/index.ts'
 import type { StartInput } from './index.ts'
 import { createSearch } from './search.ts'
 import { rootOf } from './words.ts'
-import { bench, SHARED } from './testing/router.ts'
+import { bench, joined, SHARED } from './testing/router.ts'
 import { MODULES, newAccount, setup } from './testing/setup.ts'
 
 async function desk(open: 'all' | ReadonlySet<string> = 'all') {
   const jobs: Array<() => unknown> = []
   const s = await setup({ every: (_ms, job) => void jobs.push(job) })
-  const me = newAccount()
+  const person = await testSignIn(s.app, s.platform)
+  const me = person.accountId
   const { token } = await s.pair(me)
   s.runs.search.openFor(open)
   let changes = 0
@@ -31,14 +34,17 @@ async function desk(open: 'all' | ReadonlySet<string> = 'all') {
     return spec
   }
   const colleague = async () => {
-    const person = newAccount()
-    await s.pair(me, 'Their laptop', 'Ubuntu 24.04', person)
-    return person
+    const other = await joined({ ...s, person })
+    await s.pair(me, 'Their laptop', 'Ubuntu 24.04', other)
+    return other
   }
-  const find = (text: string, person: AccountId = me, workspace: AccountId = me) => s.runs.search.find({ workspace, person }, text)
+  const find = (text: string, by: AccountId = me, workspace: AccountId = me) => s.runs.search.find({ workspace, person: by }, text)
   const chats = async (text: string) => (await find(text)).map(hit => hit.sessionId)
   const word = async (text: string) => (await s.platform.db.query<{ session_id: string; kind: string }>('select session_id, kind from runs_search where words @@ $1::tsquery order by session_id, kind', [text])).rows.map(row => `${row.session_id} ${row.kind}`)
-  const fill = () => Promise.all(jobs.map(job => job()))
+  const fill = async () => {
+    await s.runs.sweep()
+    await jobs.at(-1)!()
+  }
   const rows = async () => (await s.platform.db.query<{ session_id: string; person_id: string; run_id: string; kind: string }>('select session_id, person_id, run_id, kind from runs_search order by session_id, run_id, kind')).rows
   return { ...s, me, token, change, ask, end, colleague, find, chats, word, fill, rows }
 }
@@ -183,7 +189,10 @@ test('only the person who started a chat finds it, and a chat of someone else lo
 test('newer chats of another person and of the same person in another workspace change nothing', async () => {
   const s = await desk()
   const other = await s.colleague()
-  const elsewhere = newAccount()
+  const owner = await testSignIn(s.app, s.platform)
+  const elsewhere = owner.accountId
+  assert.equal((await s.request('POST', '/api/auth/workspace', { headers: owner.headers, body: { name: 'Elsewhere' } })).status, 201)
+  await membersFor(s.platform.db, elsewhere).join(s.me, 'Member')
   await s.pair(elsewhere)
   await s.pair(elsewhere, 'My laptop there', 'Ubuntu 24.04', s.me)
   for (let n = 0; n < 26; n++) {
@@ -321,16 +330,18 @@ test('the words of a chat that was deleted without the search are removed once a
 
 test('a chat that got a new title without the search is found by the new one after a start, and other words stay as they are', async () => {
   const s = await desk()
-  for (const [id, title] of [['ses-1', 'Lunch'], ['ses-2', 'Dinner']] as const) {
-    await s.ask(id, 'Prices', { title })
+  for (const [id, title, more] of [['ses-1', 'Lunch', {}], ['ses-2', 'Dinner', {}], ['ses-3', 'Tea', { quoted: [[0, 1]] }]] as const) {
+    await s.ask(id, id === 'ses-3' ? 'Mail' : 'Prices', { title, ...(more as Partial<StartInput>) })
     await s.end({ type: 'done', text: 'Done.' })
   }
-  const stored = () => s.platform.db.query<{ session_id: string; words: string }>("select session_id, words::text as words from runs_search where kind = 'title' order by session_id").then(({ rows }) => rows)
+  const stored = () => s.platform.db.query<{ session_id: string; words: string; clean_title: boolean }>("select session_id, words::text as words, clean_title from runs_search where kind = 'title' order by session_id").then(({ rows }) => rows)
   const [old] = await stored()
   await s.change('patch', 'ses-1', { title: 'Zebra' })
+  await s.change('patch', 'ses-3', { title: 'Coffee' })
   const expected = await stored()
-  await s.platform.db.query("update runs_search set words = $1::tsvector where session_id = 'ses-1' and kind = 'title'", [old!.words])
-  assert.deepEqual([await s.chats('zebra'), await s.chats('lunch')], [[], ['ses-1']])
+  assert.deepEqual(expected.map(row => row.clean_title), [true, true, false], 'a chat with text from someone else has no title of its own')
+  await s.platform.db.query("update runs_search set words = $1::tsvector, clean_title = not clean_title where session_id in ('ses-1', 'ses-3') and kind = 'title'", [old!.words])
+  assert.deepEqual([await s.chats('zebra'), await s.chats('lunch')], [[], ['ses-3', 'ses-1']])
   const search = createSearch(s.platform, s.records)
   search.openFor('all')
   await search.fill()
@@ -418,7 +429,7 @@ test('erasing a workspace or a person takes their rows out of the search', async
   t.after(() => own.close())
   const handles = startModules(MODULES, own)
   const erase = (account: AccountId) => eraseAccount({ db: own.db, log: own.log, files: s.platform.files }, handles, account, { settleMs: 0, stopMs: 0 })
-  assert.deepEqual((await countAccount(own, handles, other)).rows, { runs_search: 2 })
+  assert.equal((await countAccount(own, handles, other)).rows['runs_search'], 2)
   await erase(other)
   assert.deepEqual([...new Set((await s.rows()).map(row => row.session_id))], ['ses-mine'])
   await erase(s.me)
