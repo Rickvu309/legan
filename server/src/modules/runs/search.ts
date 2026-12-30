@@ -2,6 +2,8 @@ import { cut, type AccountId, type Platform, type RunId, type Tx } from '../../p
 import { folded } from '../../platform/whole.ts'
 import type { Policy, Reader, WorkspaceHandle } from '../workspace/index.ts'
 import { QUESTION_PREFIX } from './prompt.ts'
+import { aboveQuestion, withoutMarker } from './question.ts'
+import { agentsOwn } from './store.ts'
 
 export type Found = { sessionId: string; title: string; runId: RunId | null; kind: 'title' | 'message' | 'answer'; at: string }
 
@@ -13,6 +15,8 @@ export type Search = {
   removed: NonNullable<Policy['removed']>
   fill(): Promise<number>
 }
+
+type Said = { message: string | null; result: string | null; late: string | null; note: string | null; question: string | null; above: string | null }
 
 type Hit = { session_id: string; run_id: string; kind: Found['kind']; at: Date }
 
@@ -29,7 +33,8 @@ const COMMON = SAMPLE / 10
 const ENOUGH = SAMPLE / 20
 const TITLE_WORD = '=title'
 
-const IN_A_CHAT = `r.turn is null and r.work->>'quiet' is null and coalesce(r.work->>'action', '') not in ('checks', 'test', 'compare')`
+const IN_A_CHAT = `r.turn is null and coalesce(r.work->>'action', 'build') = 'build'`
+const IS_ANSWER = `exists (select 1 from runs_runs asked where asked.account_id = r.account_id and asked.session_id = r.session_id and asked.n < r.n and asked.work->>'order' = r.work->>'order' and asked.work->>'attempt' = r.work->>'attempt')`
 const IS_OVER = `(r.state in ('done', 'failed', 'stopped', 'waiting_input') or coalesce(r.late ? 'end', false))`
 
 const ALL_WORDS = `with hits as materialized (
@@ -85,6 +90,11 @@ const storedTitle = (owner: Reader, title: string): string => `${TITLE_WORD} ${s
 const askedFor = (owner: Reader, words: readonly string[]): string => [ownerWord(owner), ...words].map(word => `'${word}'`).join(' & ')
 const titleIn = (data: Readonly<Record<string, unknown>> | null | undefined): string => (typeof data?.['title'] === 'string' ? data['title'].trim() : '')
 
+function answerOf({ result, late, note, question, above }: Said): string {
+  const [said, saidLate] = [result, late].map(text => text && withoutMarker(agentsOwn(text, note) ?? text))
+  return [above && question && aboveQuestion(above, question), question, said, saidLate].filter(Boolean).join('\n')
+}
+
 export function createSearch({ db, log }: Pick<Platform, 'db' | 'log'>, records: Pick<WorkspaceHandle, 'list' | 'mutate'>): Search {
   let accounts: 'all' | ReadonlySet<string> = new Set()
   let filling = false
@@ -103,19 +113,23 @@ export function createSearch({ db, log }: Pick<Platform, 'db' | 'log'>, records:
   }
 
   async function write(tx: Tx, workspace: AccountId, session: string, runs: readonly RunId[]): Promise<boolean> {
-    const { rows } = await tx.query<{ id: RunId; person: AccountId | null; message: string; answer: string; asked_at: Date; answered_at: Date; over: boolean }>(
-      `select r.id, (${OWNER}) as person, case when r.repeats is null then r.message else '' end as message, r.created_at as asked_at, coalesce(r.ended_at, r.created_at) as answered_at, ${IS_OVER} as over,
-         concat_ws(' ', (select e.data->>'text' from runs_events e where r.question is not null and e.run_id = r.id and e.type = 'text' and strpos(e.data->>'text', $4) > 0 order by e.seq desc limit 1), r.question, r.result_text, r.late->'end'->>'text') as answer
+    const { rows } = await tx.query<Said & { id: RunId; person: AccountId | null; asked_at: Date; answered_at: Date; over: boolean }>(
+      `select r.id, (${OWNER}) as person, r.created_at as asked_at, coalesce(r.ended_at, r.created_at) as answered_at, ${IS_OVER} as over,
+         case when r.repeats is null and (r.work is null or ${IS_ANSWER}) then r.message end as message, r.result_text as result, r.late->'end'->>'text' as late, r.note, r.question,
+         (select e.data->>'text' from runs_events e where r.question is not null and e.run_id = r.id and e.type = 'text' and strpos(e.data->>'text', $4) > 0 order by e.seq desc limit 1) as above
        from runs_runs r where r.account_id = $1 and r.session_id = $2 and r.id = any($3) and ${IN_A_CHAT}`,
       [workspace, session, runs, QUESTION_PREFIX],
     )
     const person = rows[0]?.person
     const owner = person ? { workspace, person } : rows.length ? await enter(tx, workspace, session) : null
     if (!owner) return false
-    const texts = rows.flatMap(({ id, message, answer, asked_at, answered_at }) => [
-      { id, kind: 'message', at: asked_at, words: stored(owner, message) },
-      ...(answer ? [{ id, kind: 'answer', at: answered_at, words: stored(owner, answer) }] : []),
-    ])
+    const texts = rows.flatMap(row => {
+      const answer = answerOf(row)
+      return [
+        { id: row.id, kind: 'message', at: row.asked_at, words: stored(owner, row.message ?? '') },
+        ...(answer ? [{ id: row.id, kind: 'answer', at: row.answered_at, words: stored(owner, answer) }] : []),
+      ]
+    })
     await tx.query(
       `with put as (
          insert into runs_search (account_id, person_id, session_id, run_id, kind, at, words)
