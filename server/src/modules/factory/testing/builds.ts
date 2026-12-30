@@ -43,7 +43,7 @@ export async function setupBuilds(more: Record<string, unknown> = {}, options: T
       const store = createStore(platform, records)
       const revisions = createRevisions(platform, store)
       const services = { documents: use(documents), records, machines: use(machines), runs: use(runs), orders: createOrders({ platform, records, store, revisions }) }
-      const parts = { ...services, platform, store, revisions, files: use(files), requireAccount: async () => assert.fail(), results: createResults({ platform, records, store }), attempts: createAttemptReader(platform.db, records), buildGate: createBuildGate(platform) }
+      const parts = { ...services, platform, store, revisions, files: use(files), requireAccount: async () => assert.fail(), requireReader: async () => assert.fail(), results: createResults({ platform, records, store }), attempts: createAttemptReader(platform.db, records), buildGate: createBuildGate(platform) }
       handles = { ...services, parts: { ...parts, starts: createStarts(parts), holds: createHolds(parts) } }
       return factory.start(platform, use)
     },

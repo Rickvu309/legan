@@ -291,7 +291,7 @@ for (const isPrivate of [true, false]) test(`the note counts work on a document 
   else await due('2027-02-01', 'ABC-14', 'Lease')
   const [made] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'doc', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Lease memo', issue: 'ABC-14', body: [] } as never }])
   assert.equal(made?.status, 'applied')
-  await s.runs.start(accountId, { sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Check it' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: 'ses-doc', documentId: 'doc-1', agent: 'claude', title: 'Lease memo', message: 'Check it' })
   await computer.ask(await claimed(), 'Which lease?')
   await drain()
   await due('2026-12-17')

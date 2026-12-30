@@ -47,7 +47,7 @@ const findingsOf = ({ decision, note, criteria: verdicts, change: proposed, less
 ]
 
 export function createReviews(factory: Factory): Lane {
-  const { requireAccount, platform, records, store, revisions, orders } = factory
+  const { requireReader, platform, records, store, revisions, orders } = factory
   const { clock } = platform
   const now = () => clock.now().toISOString()
   const id = (prefix: string) => newId(prefix, clock.now().getTime())
@@ -72,7 +72,7 @@ export function createReviews(factory: Factory): Lane {
     return proposal
   }
 
-  const review = async (tx: Tx, accountId: AccountId, attemptId: string, input: ReviewInput): Promise<WorkReview> => {
+  const review = async (tx: Tx, accountId: AccountId, person: AccountId, attemptId: string, input: ReviewInput): Promise<WorkReview> => {
     const { order: orderId } = await need(tx, accountId, 'workAttempts', attemptId)
     const order = await orders.lock(tx, accountId, orderId)
     const attempt = await need(tx, accountId, 'workAttempts', attemptId)
@@ -101,7 +101,7 @@ export function createReviews(factory: Factory): Lane {
     const written: WorkReview = {
       id: reviewId, order: order.id, attempt: attempt.id, n, decision: input.decision, findings, note: input.note, unproved,
       criteria: input.criteria.map(item => ({ id: item.id, verdict: item.verdict, ...(item.note && { note: item.note }) })),
-      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: accountId,
+      proposal: proposal?.id ?? null, guidance: guidance?.id ?? null, at, by: person,
     }
     await orders.record(tx, accountId, { review: written })
     return written
@@ -134,37 +134,41 @@ export function createReviews(factory: Factory): Lane {
   return {
     routes(app) {
       app.post('/factory/attempts/:id/review', oneRecord, async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const attempt = idIn(c)
         const input = reviewBody.parse(await c.req.json())
-        const written = await store.once(accountId, `review:${attempt}:${input.requestId}`, tx => review(tx, accountId, attempt, input))
+        const written = await store.once(accountId, `review:${attempt}:${records.replayKey(reader, input.requestId)}`, tx => review(tx, accountId, reader.person, attempt, input))
         await stopUnwanted(accountId, written)
         await stopPresses(factory, accountId, written.order)
         return c.json({ review: written })
       })
 
       app.post('/factory/proposals/:id/accept', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const key = idIn(c)
         const input = acceptBody.parse(await c.req.json())
-        const proposal = await store.once(accountId, `proposal-accept:${key}:${input.requestId}`, tx => decide(tx, accountId, key, 'accepted', item => acceptProposal(tx, accountId, item, input.mark)))
+        const proposal = await store.once(accountId, `proposal-accept:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'accepted', item => acceptProposal(tx, accountId, item, input.mark)))
         return c.json({ proposal })
       })
 
       app.post('/factory/proposals/:id/dismiss', async c => {
-        const accountId = await requireAccount(c)
+        const reader = await requireReader(c)
+        const accountId = reader.workspace
         const key = idIn(c)
         const input = actionBody.parse(await c.req.json())
-        const proposal = await store.once(accountId, `proposal-dismiss:${key}:${input.requestId}`, tx => decide(tx, accountId, key, 'dismissed', async item => ({ ...item, state: 'dismissed', decidedAt: now() })))
+        const proposal = await store.once(accountId, `proposal-dismiss:${key}:${records.replayKey(reader, input.requestId)}`, tx => decide(tx, accountId, key, 'dismissed', async item => ({ ...item, state: 'dismissed', decidedAt: now() })))
         return c.json({ proposal })
       })
 
       for (const [action, state] of [['keep', 'kept'], ['dismiss', 'dismissed']] as const) {
         app.post(`/factory/guidance/:id/${action}`, async c => {
-          const accountId = await requireAccount(c)
+          const reader = await requireReader(c)
+          const accountId = reader.workspace
           const key = idIn(c)
           const input = actionBody.parse(await c.req.json())
-          const note = await store.once(accountId, `guidance-${action}:${key}:${input.requestId}`, async (tx): Promise<GuidanceNote> => {
+          const note = await store.once(accountId, `guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`, async (tx): Promise<GuidanceNote> => {
             const current = await need(tx, accountId, 'guidanceNotes', key)
             if (current.state === state) return current
             const next: GuidanceNote = { ...current, state, decidedAt: now() }

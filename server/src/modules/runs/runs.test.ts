@@ -354,7 +354,7 @@ test('a lost run is never rerun by the server, and once the person runs it again
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
   assert.deepEqual(await s.claim(token), [])
-  const again = await s.runs.rerun(accountId, spec.id, { requestId: 'again-1' })
+  const again = await s.runs.rerun(accountId, spec.id, { startedBy: accountId, requestId: 'again-1' })
   assert.notEqual(again.id, spec.id)
   assert.equal(again.state, 'queued')
   const late = await s.report(token, spec.id, spec.leaseToken, [{ seq: 1, type: 'done', text: 'old result' }])
@@ -678,7 +678,7 @@ test('a poll that came after the claim and lacks the run gets it again at once u
 
 test('run again after a lost computer restates the work item, the request and its sources in a fresh agent session, and says the earlier files may be in the folder', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   await s.records.mutate<string>(accountId, 'browser', [
     { mutationId: 'i1', collection: 'issues', id: 'MKT-7', op: 'put', data: { title: 'Danh sách kiểm tra quý 1', description: 'Lập danh sách kiểm tra từ các tệp quý 1.' } },
@@ -692,7 +692,7 @@ test('run again after a lost computer restates the work item, the request and it
   await s.runs.sweep()
   assert.equal((await s.runs.get(accountId, first.id))?.state, 'lost')
 
-  const again = await s.runs.rerun(accountId, first.id, { requestId: 'again-lost' })
+  const again = await s.runs.rerun(accountId, first.id, { startedBy: accountId, requestId: 'again-lost' })
   const [rerun] = await s.claim(token)
   assert.equal(rerun?.id, again.id)
   assert.equal(rerun?.resumeSessionId, undefined)
@@ -704,7 +704,7 @@ test('run again after a lost computer restates the work item, the request and it
   await s.runs.stop(accountId, again.id)
   await s.report(token, rerun?.id ?? '', rerun?.leaseToken ?? '', [{ seq: 2, type: 'stopped' }])
   assert.equal((await s.runs.get(accountId, again.id))?.state, 'stopped')
-  const third = await s.runs.rerun(accountId, again.id, { requestId: 'again-stopped' })
+  const third = await s.runs.rerun(accountId, again.id, { startedBy: accountId, requestId: 'again-stopped' })
   const [resumed] = await s.claim(token)
   assert.equal(resumed?.id, third.id)
   assert.equal(resumed?.resumeSessionId, 'b5a0c2d4-0000-4000-8000-000000000008')
@@ -716,7 +716,7 @@ const AGENT_SESSION = 'b5a0c2d4-0000-4000-8000-000000000021'
 
 async function withNotes() {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   let write = 0
   const note = (id: string, text: string) =>
@@ -788,7 +788,7 @@ test('run again in the agent’s own session names the sources it already read i
   const s = await withNotes()
   const first = await s.send({ sources: ['brief'], message: 'Write a plan' })
   await s.end(first, [{ type: 'text', text: 'Reading.' }, { type: 'failed', error: 'overloaded' }])
-  await s.runs.rerun(s.accountId, first.id as RunId)
+  await s.runs.rerun(s.accountId, first.id as RunId, { startedBy: s.accountId })
   const again = await s.taken()
   assert.equal(again.resumeSessionId, AGENT_SESSION)
   assert.match(again.prompt, /their text is earlier in this conversation:\n- brief\n\nWrite a plan$/)
@@ -816,7 +816,7 @@ test('an edit to the work item, its project or a project note reaches a follow-u
   assert.ok(!third.prompt.includes('Friendly') && !third.prompt.includes('caterers'))
   await s.end(third, [{ type: 'question', text: 'Which tone?' }])
   await project('Launch in May.', 'Formal tone.')
-  await s.runs.answer(s.accountId, third.id as RunId, { text: 'See the note' })
+  await s.runs.answer(s.accountId, third.id as RunId, { startedBy: s.accountId, text: 'See the note' })
   const answer = await s.taken()
   assert.match(answer.prompt, /- brand\.pdf \(.*changed since[^]*Formal tone\.\n\nSee the note$/)
   assert.ok(!answer.prompt.includes('May'))
@@ -829,7 +829,7 @@ test('an answer in a conversation about a project still sees that project', asyn
   const first = await s.send({ projectId: 'q1', message: 'Plan it' })
   await s.end(first, [{ type: 'question', text: 'When?' }])
   await put('p2', 'Launch in May.')
-  await s.runs.answer(s.accountId, first.id as RunId, { text: 'See the project' })
+  await s.runs.answer(s.accountId, first.id as RunId, { startedBy: s.accountId, text: 'See the project' })
   assert.match((await s.taken()).prompt, /Launch in May\.\n\nSee the project$/)
 })
 
@@ -841,7 +841,7 @@ test('a fresh agent session gets the earlier messages, without the request it is
   await s.report(s.token, second.id, second.leaseToken, [])
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  await s.runs.rerun(s.accountId, second.id as RunId)
+  await s.runs.rerun(s.accountId, second.id as RunId, { startedBy: s.accountId })
   const fresh = await s.taken()
   assert.equal(fresh.resumeSessionId, undefined)
   assert.match(fresh.prompt, /\nPerson: The launch city is Hue\.\nYou: Noted\.\n\nWhich city\?$/)
@@ -860,7 +860,7 @@ test('run again after a stop before the first step names the sources when Claude
     await s.report(s.token, id, spec.leaseToken, [{ seq: 1, type: 'started', sessionId: AGENT_SESSION }])
     await s.runs.stop(s.accountId, id)
     await s.report(s.token, id, spec.leaseToken, [{ seq: 2, type: 'stopped' }])
-    await s.runs.rerun(s.accountId, id)
+    await s.runs.rerun(s.accountId, id, { startedBy: s.accountId })
     const again = await take()
     assert.equal(again.resumeSessionId, AGENT_SESSION)
     assert.equal(again.prompt.includes('AMBER'), agent === 'codex')
@@ -1067,7 +1067,7 @@ test('when the second try ends before the agent starts, the next message and Try
     await s.report(s.token, again.id, again.leaseToken, [{ seq: 1, type: 'failed', error: 'no network' }])
     assert.equal((await s.runs.get(s.accountId, again.id as RunId))?.error, 'no network')
     if (next === 'message') await s.start(s.accountId, { sessionId: 'ses-notes', message: 'Hello?' })
-    else await s.runs.rerun(s.accountId, again.id as RunId)
+    else await s.runs.rerun(s.accountId, again.id as RunId, { startedBy: s.accountId })
     const third = await s.taken()
     assert.equal(third.resumeSessionId, undefined, next)
     assert.match(third.prompt, /Person: The city is Hue\.\nYou: Noted\./, next)
@@ -1197,12 +1197,12 @@ test('a fresh session gets the whole conversation before the run it runs again, 
   await s.end(await s.send({ message: 'Continue' }), [{ type: 'done', text: 'Part one.' }])
   const second = await s.send({ message: 'Continue' })
   await s.end(second, [{ type: 'done', text: 'Part two.' }])
-  await s.runs.rerun(s.accountId, second.id as RunId)
+  await s.runs.rerun(s.accountId, second.id as RunId, { startedBy: s.accountId })
   const third = await s.taken()
   await s.report(s.token, third.id, third.leaseToken, [])
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  await s.runs.rerun(s.accountId, third.id as RunId)
+  await s.runs.rerun(s.accountId, third.id as RunId, { startedBy: s.accountId })
   assert.match((await s.taken()).prompt, /Person: Continue\nYou: Part one\.\n\nContinue$/)
 })
 
@@ -1222,7 +1222,7 @@ test('a conversation that starts a fresh agent session sends every source of its
   await s.report(s.token, second.id, second.leaseToken, [])
   s.platform.clock.advance(61_000)
   await s.runs.sweep()
-  await s.runs.rerun(s.accountId, second.id as RunId)
+  await s.runs.rerun(s.accountId, second.id as RunId, { startedBy: s.accountId })
   const fresh = await s.taken()
   assert.equal(fresh.resumeSessionId, undefined)
   assert.match(fresh.prompt, /AMBER[^]*The price is 40\./)
@@ -1231,7 +1231,7 @@ test('a conversation that starts a fresh agent session sends every source of its
 
 test('run again, an answer and a follow-up go to another computer of the same account when the one asked for was removed, never to another account’s', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const gone = await s.pair(accountId, 'Old laptop')
   const run = await s.start(accountId, { sessionId: 'ses-moved', machineId: gone.machineId })
   const [spec] = await s.claim(gone.token)
@@ -1240,7 +1240,7 @@ test('run again, an answer and a follow-up go to another computer of the same ac
   assert.equal(await s.machines.revoke(accountId, gone.machineId), true)
   const stranger = await s.pair(newAccount(), 'Stranger')
 
-  const answered = await s.runs.answer(accountId, run.id, { text: '2025', requestId: 'moved-answer' })
+  const answered = await s.runs.answer(accountId, run.id, { startedBy: accountId, text: '2025', requestId: 'moved-answer' })
   assert.deepEqual([answered.state, answered.requestedMachineId, answered.queuedCause], ['queued', null, 'no_computer'])
   assert.match(answered.queuedReason ?? '', /^No computer is connected yet\./)
   assert.deepEqual(await s.claim(stranger.token), [])
@@ -1249,7 +1249,7 @@ test('run again, an answer and a follow-up go to another computer of the same ac
   assert.equal(taken?.id, answered.id)
   await s.report(next.token, answered.id, taken?.leaseToken ?? '', [{ seq: 1, type: 'failed', error: 'x' }])
 
-  const again = await s.runs.rerun(accountId, answered.id, { requestId: 'moved-rerun' })
+  const again = await s.runs.rerun(accountId, answered.id, { startedBy: accountId, requestId: 'moved-rerun' })
   assert.equal(again.state, 'queued')
   const [rerun] = await s.claim(next.token)
   assert.equal(rerun?.id, again.id)
@@ -1360,21 +1360,21 @@ test('a question ends the run as waiting_input, and the answer is a new run that
   assert.equal(((session?.['activities'] ?? []) as Array<{ type: string }>).at(-1)?.type, 'elicitation')
   assert.equal(session?.['sessionId'], 'b5a0c2d4-0000-4000-8000-000000000001')
 
-  const answer = await s.runs.answer(accountId, spec.id, { text: '2025', requestId: 'ans-1' })
+  const answer = await s.runs.answer(accountId, spec.id, { startedBy: accountId, text: '2025', requestId: 'ans-1' })
   assert.notEqual(answer.id, spec.id)
-  assert.equal((await s.runs.answer(accountId, spec.id, { text: '2025', requestId: 'ans-1' })).id, answer.id)
+  assert.equal((await s.runs.answer(accountId, spec.id, { startedBy: accountId, text: '2025', requestId: 'ans-1' })).id, answer.id)
   const [next] = await s.claim(token)
   assert.equal(next?.id, answer.id)
   assert.equal(next?.resumeSessionId, 'b5a0c2d4-0000-4000-8000-000000000001')
   assert.match(next?.prompt ?? '', /\n---\n\n2025$/)
   const late = await s.report(token, spec.id, spec.leaseToken, [{ seq: 3, type: 'done', text: 'late' }])
   assert.equal(late.status, 409)
-  await assert.rejects(s.runs.answer(accountId, spec.id, { text: 'again', requestId: 'ans-2' }), { code: 'run_superseded' })
+  await assert.rejects(s.runs.answer(accountId, spec.id, { startedBy: accountId, text: 'again', requestId: 'ans-2' }), { code: 'run_superseded' })
 })
 
 test('done settles once: the work item gets the result, the session is updated, and each consumer gets one outbox message', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const run = await s.start(accountId, { issueId: 'MKT-1', sessionId: 'ses-done' })
   const [spec] = await s.claim(token)
@@ -1415,7 +1415,7 @@ test('done settles once: the work item gets the result, the session is updated, 
 
 test('the final answer keeps the id of the thought it replaces, so a screen keeps the text it already shows', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const run = await s.start(accountId, { sessionId: 'ses-keep' })
   const [spec] = await s.claim(token)
@@ -1428,7 +1428,7 @@ test('the final answer keeps the id of the thought it replaces, so a screen keep
   const ended = await activities()
   assert.deepEqual(ended.filter(a => a.type !== 'prompt').map(a => [a.id, a.type]), [[live?.id, 'response']])
 
-  const other = await s.runs.rerun(accountId, run.id, { requestId: 'keep-2' })
+  const other = await s.runs.rerun(accountId, run.id, { startedBy: accountId, requestId: 'keep-2' })
   const [next] = await s.claim(token)
   if (!next) throw new Error('nothing claimed')
   await s.report(token, other.id, next.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'text', text: 'Đang đọc.' }, { seq: 3, type: 'done', text: 'Xong.' }])
@@ -1529,7 +1529,7 @@ const sha = (text: string) => createHash('sha256').update(text).digest('hex')
 
 test('a result file streams in and answers with its sha256; a hint for bytes already sent skips storing them, and a hint that matches nothing stores the bytes under their real sha256', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const run = await s.start(accountId, { issueId: 'MKT-7' })
   const [spec] = await s.claim(token)
@@ -1562,7 +1562,7 @@ const cutHead = (lease: string) => `--BB\r\nContent-Disposition: form-data; name
 
 async function artifactRoute() {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const run = await s.start(accountId, { issueId: 'MKT-7' })
   const [spec] = await s.claim(token)
@@ -1579,6 +1579,7 @@ test('a result upload that is cut off gets an answer the runner retries, and the
   const second = `\r\n--BB\r\nContent-Disposition: form-data; name="more"; filename="more.bin"\r\n\r\n`
   assert.equal((await post(`${cutHead(lease)}whole${second}no closing boundary`)).status, 503)
   assert.equal((await post(`${cutHead(lease)}whole\r\n--BB--\r\n`)).status, 200)
+  for (const end = Date.now() + 3000; onDisk().length > 1 && Date.now() < end;) await new Promise(ok => setTimeout(ok, 25))
   assert.equal(onDisk().length, 1)
 })
 
@@ -1603,7 +1604,7 @@ test('a result upload whose connection drops midway leaves no partial file', asy
 
 test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from it, which the agent can open', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const docx = await s.files.put(accountId, { name: 'report.docx', body: fixture('report.docx'), source: 'upload' })
   const xlsx = await s.files.put(accountId, { name: 'budget.xlsx', body: fixture('budget.xlsx'), source: 'upload' })
@@ -1639,7 +1640,7 @@ test('a Word, PowerPoint, Excel or PDF input comes with the text Legan read from
 
 test('each run view carries the sources that run was started with, not the conversation’s', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   await s.records.mutate<string>(accountId, 'browser', [
     { mutationId: 'd1', collection: 'documents', id: 'doc-1', op: 'put', data: { title: 'Ghi chú khách hàng', body: [] } },
     { mutationId: 'd2', collection: 'documents', id: 'doc-2', op: 'put', data: { title: 'Bảng giá', body: [] } },
@@ -1728,7 +1729,7 @@ const NOT_READ = /could not read the text of these files right now, so they have
 
 test('a project reads finished uploads together and checks waiting and exported files in order', async t => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const put = async (owner: AccountId, input: Parameters<typeof s.files.put>[1]) => {
     const file = await s.files.put(owner, input)
@@ -2052,7 +2053,7 @@ const shape = (record: Record<string, unknown> | null | undefined) => [record?.[
 
 test('the synced run record carries the sources and inputs its run view has, through a rerun and an answer', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   await s.records.mutate<string>(accountId, 'browser', [{ mutationId: 'd1', collection: 'documents', id: 'doc-sync', op: 'put', data: { title: 'Ghi chú', body: [] } }])
   const note = await s.files.put(accountId, { name: 'note.md', body: new TextEncoder().encode('# Ghi chú'), source: 'upload' })
@@ -2067,19 +2068,19 @@ test('the synced run record carries the sources and inputs its run view has, thr
   const [spec] = await s.claim(token)
   await s.report(token, first.id, spec?.leaseToken ?? '', [{ seq: 1, type: 'started', sessionId: 'b5a0c2d4-0000-4000-8000-000000000021' }, { seq: 2, type: 'question', text: 'Năm nào?' }])
   assert.deepEqual(shape(await s.record(accountId, 'agentRuns', first.id)), await view(first.id))
-  const answer = await s.runs.answer(accountId, first.id, { text: '2025', requestId: 'sync-answer' })
+  const answer = await s.runs.answer(accountId, first.id, { startedBy: accountId, text: '2025', requestId: 'sync-answer' })
   assert.deepEqual(shape(await s.record(accountId, 'agentRuns', answer.id)), [[], []])
   await s.runs.stop(accountId, answer.id)
   const stopped = await s.start(accountId, { sessionId: 'ses-sync-again', sources: ['doc-sync', 'MKT-1'] })
   await s.runs.stop(accountId, stopped.id)
-  const again = await s.runs.rerun(accountId, stopped.id, { requestId: 'sync-again' })
+  const again = await s.runs.rerun(accountId, stopped.id, { startedBy: accountId, requestId: 'sync-again' })
   assert.deepEqual((await s.record(accountId, 'agentRuns', again.id))?.['sources'], ['doc-sync', 'MKT-1'])
   assert.deepEqual(shape(await s.record(accountId, 'agentRuns', again.id)), await view(again.id))
 })
 
 test('a run with so many inputs that they would crowd its synced record leaves them out of it, and the record still syncs', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const note = await s.files.put(accountId, { name: 'note.md', body: new TextEncoder().encode('# Ghi chú'), source: 'upload' })
   const inputs = Array.from({ length: 600 }, (_, i) => ({ fileId: note.id, path: `inputs/${'tài liệu '.repeat(8)}${i}.md` }))
   const run = await s.start(accountId, { sessionId: 'ses-many', sources: ['MKT-2'], inputs })
@@ -2092,7 +2093,7 @@ test('a run with so many inputs that they would crowd its synced record leaves t
 
 test('the prompt rules provider learns the run id before the run is saved, and the files it adds reach the agent', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const doc = await s.files.put(accountId, { name: 'report.md', body: new TextEncoder().encode('# Báo cáo\n'), source: 'export' })
   const seen: PromptRulesRun[] = []
@@ -2101,7 +2102,7 @@ test('the prompt rules provider learns the run id before the run is saved, and t
     return run.issueId ? { instructions: 'The document is report.md.', inputs: [{ fileId: doc.id, path: 'report.md', sha256: 'f'.repeat(64), size: 1 }] } : null
   })
   const run = await s.start(accountId, { requestId: 'req-rules', sessionId: 'ses-rules', issueId: 'MKT-1', message: 'Write it' })
-  assert.deepEqual(seen.map(one => ({ ...one, readDocument: typeof one.readDocument })), [{ readDocument: 'function', runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], given: [], chosen: [], factory: null, tool: null, hasSources: false, message: 'Write it' }])
+  assert.deepEqual(seen.map(one => ({ ...one, readDocument: typeof one.readDocument })), [{ readDocument: 'function', runId: run.id, sessionId: 'ses-rules', requestId: 'req-rules', issueId: 'MKT-1', documentId: null, projectId: null, sources: [], given: [], chosen: [], factory: null, tool: null, hasSources: false, message: 'Write it', startedBy: accountId }])
   const [spec] = await s.claim(token)
   assert.deepEqual(spec?.inputs.map(i => [i.path, i.fileId, i.sha256, i.size]), [['report.md', doc.id, doc.sha256, doc.size]])
   const head = spec?.prompt.split('---')[0] ?? ''
@@ -2188,7 +2189,7 @@ const inboxChanges = async (s: Setup, accountId: AccountId) => (await s.changes(
 
 test('a run that finishes, fails or asks writes one unread Inbox row for its conversation, and a later run of that conversation says it waits, then that it is working, then brings the row back', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const run = await s.start(accountId, { issueId: 'MKT-1', sessionId: 'ses-inbox' })
   const [spec] = await s.claim(token)
@@ -2200,7 +2201,7 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
 
   const [read] = await s.records.mutate(accountId, 'browser', [{ mutationId: 'b-read', collection: 'inbox', id: 'ses-inbox', op: 'patch', data: { read: true, snoozed: 'Tomorrow' } }])
   assert.equal(read?.status, 'applied')
-  const answer = await s.runs.answer(accountId, run.id, { text: '2025', requestId: 'ans-inbox' })
+  const answer = await s.runs.answer(accountId, run.id, { startedBy: accountId, text: '2025', requestId: 'ans-inbox' })
   const working = await s.record(accountId, 'inbox', 'ses-inbox')
   assert.deepEqual([working?.['run'], working?.['outcome'], working?.['line'], working?.['read'], working?.['at']], [answer.id, 'queued', 'Waiting to start', true, asked?.['at']])
   const [next] = await s.claim(token)
@@ -2218,7 +2219,7 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
   const failed = await s.record(accountId, 'inbox', 'ses-chat')
   assert.deepEqual([failed?.['issue'], failed?.['session'], failed?.['line']], [null, 'ses-chat', 'Legan couldn’t finish'])
 
-  const again = await s.runs.rerun(accountId, chat.id, { requestId: 'rerun-inbox' })
+  const again = await s.runs.rerun(accountId, chat.id, { startedBy: accountId, requestId: 'rerun-inbox' })
   assert.equal((await s.record(accountId, 'inbox', 'ses-chat'))?.['line'], 'Waiting to start')
   await s.runs.stop(accountId, again.id)
   const stopped = await s.record(accountId, 'inbox', 'ses-chat')
@@ -2227,7 +2228,7 @@ test('a run that finishes, fails or asks writes one unread Inbox row for its con
 
 test('the Inbox row of a conversation says only what the server has confirmed: waiting to start, then working once a computer takes the run, then lost contact, unread', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   const first = await s.start(accountId, { sessionId: 'ses-truth' })
   const [one] = await s.claim(token)
@@ -2239,7 +2240,7 @@ test('the Inbox row of a conversation says only what the server has confirmed: w
     return [row?.['outcome'], row?.['line'], row?.['read']]
   }
 
-  const again = await s.runs.rerun(accountId, first.id, { requestId: 'truth-again' })
+  const again = await s.runs.rerun(accountId, first.id, { startedBy: accountId, requestId: 'truth-again' })
   assert.deepEqual(await line(), ['queued', 'Waiting to start', true])
   const [two] = await s.claim(token)
   if (!two) throw new Error('nothing claimed')
@@ -2333,7 +2334,7 @@ test('a lost run ends its history with one lost-contact block at the time contac
 
 test('a conversation whose first outcome is lost contact gets one unread Inbox row that names the computer and opens the thread', async () => {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId, 'Bàn làm việc')
   const run = await s.start(accountId, { sessionId: 'ses-lost-first', issueId: 'MKT-7' })
   const [spec] = await s.claim(token)
@@ -2471,7 +2472,7 @@ test('a stopped run writes no Inbox row, and a switch turned off in Settings ›
 
 test('the runner resending a finished run after a server restart adds no second Inbox row and changes nothing', async () => {
   const first = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(first.app, first.platform)
   const { token } = await first.pair(accountId)
   const run = await first.start(accountId, { issueId: 'MKT-2', sessionId: 'ses-restart' })
   const [spec] = await first.claim(token)
@@ -3086,7 +3087,7 @@ test('removing a computer ends the run it works on at once, says which computer,
   s.platform.clock.advance(120_000)
   for (let i = 0; i < 5; i++) await s.runs.sweep()
   assert.equal((await s.runs.get(accountId, run.id))?.state, 'failed')
-  const again = await s.runs.rerun(accountId, run.id)
+  const again = await s.runs.rerun(accountId, run.id, { startedBy: accountId })
   assert.equal((await s.claim(desk.token))[0]?.id, again.id)
 })
 
@@ -3138,7 +3139,7 @@ test('the next run gets the text above a question when it starts fresh, and only
   await s.end(asked, said)
   assert.equal(await s.runs.textAbove(s.accountId, asked.id as RunId), 'I would cut the history.')
   assert.equal(await s.runs.textAbove(newAccount(), asked.id as RunId), null)
-  await s.runs.answer(s.accountId, asked.id as RunId, { text: 'Yes', requestId: 'yes-1' })
+  await s.runs.answer(s.accountId, asked.id as RunId, { startedBy: s.accountId, text: 'Yes', requestId: 'yes-1' })
   const same = await s.taken()
   assert.equal(same.resumeSessionId, AGENT_SESSION)
   assert.doesNotMatch(same.prompt, /cut the history/)

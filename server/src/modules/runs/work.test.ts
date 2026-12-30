@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import type { AccountId, FileId, MachineId } from '../../platform/index.ts'
 import type { SaidByNumber, WorkEvidence, WorkSpec } from '../../../../shared/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
 import type { RunView, StartInput } from './index.ts'
 import { ACCOUNT_ENDED_TOPIC, WORK_TOPIC, type AccountEnded, type WorkRunChanged } from './store.ts'
@@ -28,7 +29,7 @@ const work = (machineId: MachineId, attempt = 1, more: Partial<StartInput> = {})
 async function bench() {
   let ends = 0
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const desk = await s.pair(accountId, 'Desk')
   const laptop = await s.pair(accountId, 'Laptop')
   const claim = async (token: string, running: string[] = [], agents: unknown[] = [CLAUDE], more: object = BUILDER) => (await s.poll(token, running, agents, more)).flatMap(c => (c.type === 'run' ? [c.run] : []))
@@ -60,7 +61,7 @@ const only = (specs: RunSpec[]): RunSpec => {
   return spec
 }
 
-const answer = (s: Pick<Setup, 'runs'>, accountId: AccountId, run: RunView, requestId = 'answer-1') => s.runs.answer(accountId, run.id, { text: 'In UTC.', requestId })
+const answer = (s: Pick<Setup, 'runs'>, accountId: AccountId, run: RunView, requestId = 'answer-1') => s.runs.answer(accountId, run.id, { startedBy: accountId, text: 'In UTC.', requestId })
 
 test('a build goes only to its own computer with its work and its prompt untouched, and gives documents, channels and the issue nothing', async () => {
   const s = await bench()
@@ -95,14 +96,14 @@ test('a build and a delivery never ask for a run’s tools, also when their comm
     await s.report(s.laptop.token, run.id, again.leaseToken, [{ seq: 1, type: 'failed', error: 'x' }])
   }
   assert.deepEqual(asked, [])
-  const chat = await s.runs.start(s.accountId, { sessionId: 'ses-chat', agent: 'claude', message: 'Làm slide giúp tôi' })
+  const chat = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-chat', agent: 'claude', message: 'Làm slide giúp tôi' })
   assert.equal(only(await s.claim(s.desk.token)).tools?.token, 'tools-token')
   assert.deepEqual(asked, [chat.id])
 })
 
 test('a document run carries nothing about work in its record or in what its computer gets', async () => {
   const s = await bench()
-  const run = await s.runs.start(s.accountId, { sessionId: 'ses-doc', agent: 'claude', message: 'Xin chào' })
+  const run = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-doc', agent: 'claude', message: 'Xin chào' })
   const spec = only(await s.claim(s.desk.token, [], [CLAUDE], {}))
   assert.equal('work' in spec, false)
   assert.equal('work' in (await s.record(s.accountId, 'agentRuns', run.id) ?? {}), false)
@@ -419,8 +420,8 @@ test('a work order’s session takes no chat and no rerun, and another account c
   const s = await bench()
   const run = await s.start(work(s.laptop.machineId))
   await s.runs.stop(s.accountId, run.id)
-  await assert.rejects(s.runs.rerun(s.accountId, run.id), { code: 'work_order_run' })
-  await assert.rejects(s.runs.start(s.accountId, { sessionId: 'wo-wor_1', agent: 'claude', message: 'Hi' }), { code: 'work_order_run' })
+  await assert.rejects(s.runs.rerun(s.accountId, run.id, { startedBy: s.accountId }), { code: 'work_order_run' })
+  await assert.rejects(s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'wo-wor_1', agent: 'claude', message: 'Hi' }), { code: 'work_order_run' })
   assert.equal(await s.runs.get(newAccount(), run.id), null)
   const other = newAccount()
   await assert.rejects(s.runs.start(other, { ...work(s.laptop.machineId), startedBy: other }), { code: 'machine_revoked' })
@@ -497,7 +498,7 @@ test('an account that ends touches no other account’s builds, no delivery, no 
   const s = await bench()
   const other = await s.start(work(s.desk.machineId, 1, { sessionId: 'wo-2', work: { ...build(), order: 'wor_2' } as WorkSpec }))
   const delivery = await s.start(work(s.laptop.machineId, 1, { sessionId: 'wo-3', requestId: 'deliver', work: { ...deliver, order: 'wor_3' } }))
-  const chat = await s.runs.start(s.accountId, { sessionId: 'ses-chat', agent: 'claude', message: 'Xin chào' })
+  const chat = await s.runs.start(s.accountId, { startedBy: s.accountId, sessionId: 'ses-chat', agent: 'claude', message: 'Xin chào' })
   const endedAt = s.platform.clock.now().toISOString()
   s.platform.clock.advance(1000)
   const fresh = await s.start(work(s.laptop.machineId))
@@ -621,9 +622,9 @@ test('a build takes no text from someone else with an answer, and the question s
   const run = await s.start(work(s.laptop.machineId))
   const spec = only(await s.claim(s.laptop.token))
   await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
-  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [[0, 7]], answer: [0, 7] }), { code: 'build_takes_no_quotes' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'In UTC.', quoted: [[0, 7]], answer: [0, 7] }), { code: 'build_takes_no_quotes' })
   assert.equal(await s.state(run), 'waiting_input')
-  assert.equal((await s.runs.answer(s.accountId, run.id, { text: 'In UTC.', quoted: [] })).message, 'In UTC.')
+  assert.equal((await s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'In UTC.', quoted: [] })).message, 'In UTC.')
 })
 
 const read = (said: unknown) => saidBy(build(), { said })
@@ -670,8 +671,8 @@ test('a build takes no files, documents or issues with an answer, and the questi
   const spec = only(await s.claim(s.laptop.token))
   await s.report(s.laptop.token, run.id, spec.leaseToken, [{ seq: 1, type: 'started' }, { seq: 2, type: 'question', text: 'Which zone?' }])
   const file = await s.files.put(s.accountId, { name: 'zones.txt', body: new TextEncoder().encode('UTC'), source: 'upload' })
-  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In the file.', inputs: [{ fileId: file.id, path: 'inputs/zones.txt' }] }), { code: 'build_takes_no_files' })
-  await assert.rejects(s.runs.answer(s.accountId, run.id, { text: 'In the plan.', sources: ['doc-1'] }), { code: 'build_takes_no_sources' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'In the file.', inputs: [{ fileId: file.id, path: 'inputs/zones.txt' }] }), { code: 'build_takes_no_files' })
+  await assert.rejects(s.runs.answer(s.accountId, run.id, { startedBy: s.accountId, text: 'In the plan.', sources: ['doc-1'] }), { code: 'build_takes_no_sources' })
   assert.equal(await s.state(run), 'waiting_input')
   assert.equal((await answer(s, s.accountId, run)).message, 'In UTC.')
 })

@@ -74,6 +74,29 @@ test('it erases only after a rehearsal in the last 24 hours and with the address
   assert.doesNotMatch(`${w.text()}${JSON.stringify(listed())}`, /example\.com/i)
 })
 
+test('emptied rows are listed by table in every report and restart retention after a restore', async t => {
+  const { w, says, keep, listed } = setup(t)
+  const emptied = { identity_invitations: 2 }
+  for (const mode of ['count', 'rehearse', 'erase', 'again']) {
+    says(mode, { outcome: mode === 'count' ? 'counted' : 'erased', rows: {}, rawMails: 0, emptied })
+  }
+  assert.equal(await run([ID], w.io), 0)
+  assert.match(w.text(), /identity_invitations +2 rows to empty/)
+  for (const args of [[ID], [ID, '--rehearse'], [ID, '--confirm', ADDRESS], ['--again']]) {
+    const old = ago(100)
+    if (args[0] === '--again') keep({ [ID]: { startedAt: old, erasedAt: old } })
+    assert.equal(await run([...args, '--json'], w.io), 0)
+    const answer = JSON.parse(w.lines.at(-1))
+    assert.deepEqual(answer.emptied, emptied)
+    assert.match(answer.result, /2 (more rows|rows emptied)/)
+    if (args[0] === '--again') {
+      assert.match(answer.result, /0 rows found and deleted/)
+      assert.match(answer.result, /On .*run node/)
+      assert.notEqual(listed()[ID].erasedAt, old)
+    }
+  }
+})
+
 test('an old rehearsal does not count', async t => {
   const { w, keep, asked } = setup(t)
   keep({ [ID]: { rehearsedAt: ago(25) } })

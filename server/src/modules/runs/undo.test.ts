@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { AgentSession, Stored } from '../../../../shared/index.ts'
+import { testSignIn } from '../identity/index.ts'
 import type { RunSpec } from '../machines/index.ts'
 import type { Mutation } from '../workspace/index.ts'
 import { newAccount, setup } from './testing/setup.ts'
@@ -11,7 +12,7 @@ const CLI = '0a1b2c3d-0000-4000-8000-000000000001'
 
 async function chatting() {
   const s = await setup()
-  const accountId = newAccount()
+  const { accountId } = await testSignIn(s.app, s.platform)
   const { token } = await s.pair(accountId)
   let n = 0
   const browser = async (...changes: Omit<Mutation, 'mutationId'>[]) =>

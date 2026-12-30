@@ -334,7 +334,7 @@ function heldBody(label: string) {
   return { body, read, send }
 }
 
-test('requests that passed their session check before the erase and write after it leave nothing once the erase runs again', async t => {
+test('an upload and a run report started before the erase cannot restore data after it', async t => {
   const s = await setup(t)
   const [an, binh] = [await signIn(s, 'an@khachhang.vn'), await signIn(s, 'binh@khachhang.vn')]
   const computer = await runner(s, an.accountId)
@@ -355,16 +355,23 @@ test('requests that passed their session check before the erase and write after 
 
   const { count, erase } = await eraser(t, s)
   const others = await count(binh.accountId)
+  const channels = () => s.app.request('/api/channels', { headers: an.headers })
+  assert.equal((await channels()).status, 200)
   await erase(an.accountId)
   assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
   upload.send('--b\r\nContent-Disposition: form-data; name="file"; filename="late.txt"\r\nContent-Type: text/plain\r\n\r\nlate\r\n--b--\r\n')
   report.send(JSON.stringify({ leaseToken: run.leaseToken, events: [{ seq: 1, type: 'started' }] }))
-  assert.equal((await uploading).status, 201, 'the upload was let in before the erase and ended after it')
-  assert.notEqual((await reporting).status, 200, 'a report finds no run to write to')
-  assert.deepEqual(Object.values((await count(an.accountId)).rows), [1], 'only the uploaded file is there')
-  assert.equal(onDisk(s, an.accountId), true)
+  const refused = await uploading
+  assert.equal(refused.status, 404)
+  assert.equal(((await refused.json()) as { error: { code: string } }).error.code, 'not_found')
+  assert.equal((await reporting).status, 404, 'a report finds no run to write to')
+  assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
+  if (onDisk(s, an.accountId)) assert.deepEqual(readdirSync(join(s.platform.config.filesDir, an.accountId)), [])
+  assert.equal((await channels()).status, 404)
+  s.platform.clock.advance(6_000)
+  assert.equal((await channels()).status, 401)
 
-  assert.deepEqual(Object.values((await erase(an.accountId)).rows), [1], 'the second run says what it found')
+  assert.deepEqual(await erase(an.accountId), { rows: {}, rawMails: 0 })
   assert.deepEqual(await count(an.accountId), { rows: {}, rawMails: 0 })
   assert.equal(onDisk(s, an.accountId), false)
   assert.deepEqual(await count(binh.accountId), others)

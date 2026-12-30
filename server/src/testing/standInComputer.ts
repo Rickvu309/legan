@@ -35,11 +35,14 @@ export async function standInComputer({ platform, runs, send }: Two, who: Person
     assert.ok(spec, `${name} was given no work`)
     return spec
   }
-  const report = async (spec: RunSpec, ...events: Array<Record<string, unknown>>) => {
+  const submit = async (spec: RunSpec, ...events: Array<Record<string, unknown>>) => {
     const from = said.get(spec.id) ?? 0
     said.set(spec.id, from + events.length)
     await tell(`/runner/runs/${spec.id}/events`, { leaseToken: spec.leaseToken, events: events.map((event, n) => ({ seq: from + n + 1, ...event })) })
     if (events.some(({ type }) => type === 'done' || type === 'failed')) busy.delete(spec.id)
+  }
+  const report = async (spec: RunSpec, ...events: Array<Record<string, unknown>>) => {
+    await submit(spec, ...events)
     await platform.outbox.drain()
   }
   const upload = async (spec: RunSpec, path: string, text: string): Promise<string> => {
@@ -58,7 +61,7 @@ export async function standInComputer({ platform, runs, send }: Two, who: Person
     return account.id
   }
   await claim()
-  return { machineId, token, headers, signIn, tell, claim, next, report, upload, connect }
+  return { machineId, token, headers, signIn, tell, claim, next, submit, report, upload, connect }
 }
 
 export type StandIn = Awaited<ReturnType<typeof standInComputer>>

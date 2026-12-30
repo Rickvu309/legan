@@ -162,7 +162,7 @@ for (const [what, messages, pdf] of [
 ] as ReadonlyArray<[string, Array<Record<string, unknown>>, boolean]>) {
   test(`on Telegram, ${what} ${pdf ? 'brings the PDF after the Word file' : 'brings the Word file alone'}`, async t => {
     const s = await setup(t)
-    const accountId = account()
+    const { accountId } = await signIn(s, 'an@khachhang.vn')
     await onTelegram(s, accountId)
     const computer = await runner(s, accountId)
     await computer.claim()
@@ -185,7 +185,7 @@ for (const [what, messages, pdf] of [
 test('on Telegram, a PDF that cannot be made is told in the message, and the Word file follows alone', async t => {
   drawing(t, format => (format === 'pdf' ? new HttpError(422, 'document_too_slow', 'internal words') : null))
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
   await onTelegram(s, accountId)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -237,7 +237,7 @@ test('by mail and on Telegram the work is told that Legan makes the PDF, and one
   assert.deepEqual(mailed(asked.s), [{ text: `Đã rà soát.\n\nAttached: ${WORD}, ${PDF}.`, files: [WORD, PDF] }])
 
   const s = await setup(t)
-  const accountId = account()
+  const { accountId } = await signIn(s, 'an@khachhang.vn')
   await onTelegram(s, accountId)
   const computer = await runner(s, accountId)
   await computer.claim()
@@ -308,7 +308,7 @@ test('a run that finished in the app also ends an ask for a PDF', async t => {
   await computer.fail(asked.run, 'No file')
   await settleAll(s)
   const sessionId = (await s.runs.latestForIssue(accountId, 'ISS-1'))?.sessionId ?? ''
-  await s.runs.start(accountId, { sessionId, issueId: 'ISS-1', message: 'Again', agent: 'claude' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId, issueId: 'ISS-1', message: 'Again', agent: 'claude' })
   const [again] = await computer.claim()
   assert.ok(again)
   s.platform.mail.sent.length = 0
@@ -332,7 +332,7 @@ for (const again of [false, true]) test(`an ask for a PDF ${again ? 'stays with 
     assert.equal(made?.status, 'applied')
     s.platform.clock.advance(60_000)
   }
-  await s.runs.start(accountId, { sessionId: 'later', issueId: 'ISS-1', message: 'Write a report', agent: 'claude' })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: 'later', issueId: 'ISS-1', message: 'Write a report', agent: 'claude' })
   const [run] = await computer.claim()
   assert.ok(run)
   s.platform.mail.sent.length = 0
@@ -537,7 +537,7 @@ test('work that was given something no longer shared is answered without files a
   const { s, accountId, computer } = asked
   await finished(asked)
   await s.records.mutate(accountId, 'browser', [{ mutationId: 'given', op: 'put', collection: 'issues', id: 'ABC-1', data: { title: 'Rent', team: null, status: 'todo', priority: 'none', assignee: null, creator: null, labels: [] } }])
-  await s.runs.start(accountId, { sessionId: asked.run.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
+  await s.runs.start(accountId, { startedBy: accountId, sessionId: asked.run.sessionId, issueId: 'ISS-1', agent: 'claude', message: 'Use the rent', sources: ['ABC-1'] })
   const [run] = await computer.claim()
   assert.ok(run)
   await s.platform.db.query("update channels_inbound set run_id = $1, payload = jsonb_set(payload, '{parsed,text}', '\"Send a PDF\"')", [run.id])

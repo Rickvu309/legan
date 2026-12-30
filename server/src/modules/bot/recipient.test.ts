@@ -3,6 +3,7 @@ import { test, type TestContext } from 'node:test'
 import { newId } from '../../platform/index.ts'
 import { markRun } from '../runs/testing/chosen.ts'
 import { testSignIn } from '../identity/index.ts'
+import { membersFor } from '../identity/testing/members.ts'
 import { chat, CLAUDE } from './testing/chat.ts'
 import { findMessages } from './tools.ts'
 
@@ -14,11 +15,19 @@ async function notice(t: TestContext, router: boolean, { question = false, byOth
   const c = await chat(t, { router })
   const { accountId, db, platform, headers } = c
   const { accountId: other } = await testSignIn(c.app, platform, 'binh@example.test')
+  const post = { method: 'POST', headers: { ...headers, 'content-type': 'application/json' } }
+  assert.equal((await c.app.request('/api/auth/workspace', { ...post, body: JSON.stringify({ name: 'Studio' }) })).status, 201)
+  const members = membersFor(db, accountId)
+  await members.allowSeveral()
+  await members.join(other, 'Member')
   const mine = await c.computer('Desk', [CLAUDE], '9.0.0', 'Linux', accountId, signIn('a'))
   const theirs = await c.computer('Laptop', [CLAUDE], '9.0.0', 'Linux', other, signIn('b'))
   c.handle.connect({ reach: async () => ({ [channel]: { name: channel, chats: true, connected: true, linkedAt: platform.clock.now(), carriesNotices: true } }) })
-  await c.records.mutate(accountId, 'browser', [{ mutationId: 'typed', collection: 'issues', id: 'ABC-12', op: 'put', data: { title: 'Client memo', status: 'todo', team: null, priority: 'none', assignee: null, creator: null, labels: [] } }])
-  const post = { method: 'POST', headers: { ...headers, 'content-type': 'application/json' } }
+  const created = await c.records.mutate<string>(accountId, 'browser', [
+    { mutationId: 'team', collection: 'teams', id: 'all', op: 'put', data: { name: 'All', access: 'open', members: [] } },
+    { mutationId: 'typed', collection: 'issues', id: 'ABC-12', op: 'put', data: { title: 'Client memo', status: 'todo', team: 'all', project: null, priority: 'none', assignee: null, creator: null, labels: [] } },
+  ])
+  assert.deepEqual(created.map(result => result.status), ['applied', 'applied'])
   await c.app.request('/api/bot/notices', { ...post, method: 'PATCH', body: JSON.stringify({ zone: 'UTC' }) })
   await c.handle.lookAtNotices()
   c.at(1000)
@@ -119,7 +128,7 @@ test('an earlier notice still starts the same work once for the workspace accoun
   assert.equal(await press(), NEWER)
   const [spec] = await c.mine.poll()
   assert.ok(spec)
-  const same = await c.runs.rerun(c.accountId, c.run.id, { requestId: `tap:${c.entry.id}`, unlessMoved: true })
+  const same = await c.runs.rerun(c.accountId, c.run.id, { startedBy: c.accountId, requestId: `tap:${c.entry.id}`, unlessMoved: true })
   assert.deepEqual([same.id, same.sessionId], [spec.id, c.run.sessionId])
 })
 

@@ -60,7 +60,7 @@ test('running, waiting and asking work ends once its private issue is deleted, a
   assert.deepEqual([asking?.reason, asking?.error], ['issue_gone', ENDED])
   assert.deepEqual([asking?.interrupted, asking?.stopRequested], [true, true])
   assert.deepEqual(await s.inbox(all.asking.sessionId), [{ outcome: 'interrupted', line: 'Legan stopped before finishing', read: true }], 'the inbox no longer asks')
-  await assert.rejects(s.runs.answer(s.accountId, all.asking.id, { text: '2025' }), { code: 'not_waiting' })
+  await assert.rejects(s.runs.answer(s.accountId, all.asking.id, { startedBy: s.accountId, text: '2025' }), { code: 'not_waiting' })
   assert.deepEqual((await s.poll(s.laptop, undefined, [all.running.id])).map(command => [command.type, command.type === 'stop' && command.runId]), [['stop', all.running.id]])
   assert.equal(await s.says(all.running, { type: 'stopped' }), 200)
   const ended = await s.run(all.running.id)
