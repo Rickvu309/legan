@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Computer, Hub } from '../../../../shared/index.ts'
 import { Button, EmptyState, Icon, Inline, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, toast } from '../../design-system/index.ts'
 import { anyAgent, isWindows } from '../../lib/agent/computer.ts'
@@ -17,42 +17,19 @@ import { BackToRouter, Command, State, UsedFor } from './hubParts.tsx'
 import { GROUPINGS, HUB_WORDS, thisWeek, weekLine } from './hubTokens.ts'
 import { Tokens, useCountsAfter, useHubWeek, type WeekRead } from './hubUsage.tsx'
 import { UsedHubRow } from './hubUsed.tsx'
+import { useMayHaveHub } from './mayHave.ts'
 import { useMyComputers, useMyHubUses, useMyHubs } from './mine.ts'
-import { ROUTER, hubPath } from './moved.ts'
+import { HUB_SETUP, ROUTER, hubPath } from './moved.ts'
 
 const TRUST = 'Whoever controls this computer holds these accounts and can read every prompt sent through it. If this computer sleeps or is off, no computer that uses the hub has a model. Tailscale’s free plan is for non-commercial use only.'
 
-function useMayHaveHub(asks: boolean): boolean {
-  const [open, setOpen] = useState(false)
-  const [tries, setTries] = useState(0)
-  useEffect(() => {
-    if (!asks) return
-    let here = true
-    const again = () => setTries(n => n + 1)
-    hubCalls.open().then(answer => { if (here) setOpen(answer) }, () => { if (here) window.addEventListener('online', again, { once: true }) })
-    return () => {
-      here = false
-      window.removeEventListener('online', again)
-    }
-  }, [asks, tries])
-  return open
-}
-
-function Setup({ computers }: { computers: readonly Computer[] }) {
-  const [shown, setShown] = useState(false)
-  return (
-    <SettingsCard flush>
-      <SettingsRow className="pc-row" label="One set of accounts for several computers" description="A hub keeps your AI accounts on one computer. It’s useful when you want several computers to use those accounts over Tailscale.">
-        <Button size="sm" aria-expanded={shown} onClick={() => setShown(!shown)}>{shown ? 'Hide setup' : 'Show setup'}</Button>
-      </SettingsRow>
-      {shown && <SettingsRow className="pc-row" label="Run this on a Mac or Linux computer that stays on" description={TRUST} />}
-      {shown && computers.filter(computer => !isWindows(computer)).map(({ id, name }) => (
-        <SettingsRow key={id} className="pc-row" to={hubPath(id)} label={`Hub on ${name}`} description="Open it to turn it on from here."><Icon name="chevronRight" /></SettingsRow>
-      ))}
-      {shown && <Command name="Or in Terminal on that computer" args="on" />}
-    </SettingsCard>
-  )
-}
+const Setup = () => (
+  <SettingsCard flush>
+    <SettingsRow className="pc-row" label="One set of accounts for several computers" description="A hub keeps your AI accounts on one computer. It’s useful when you want several computers to use those accounts over Tailscale.">
+      <Button size="sm" to={HUB_SETUP}>Set up a hub</Button>
+    </SettingsRow>
+  </SettingsCard>
+)
 
 const withRequests = ({ state, line }: HubView, { answer }: WeekRead): string => state === 'online' && answer?.week ? `${line} ${weekLine(answer.week)}`.trim() : line
 
@@ -80,7 +57,7 @@ export function HubHome() {
           {uses.map(use => <UsedHubRow key={use.id} use={use} />)}
         </SettingsCard>
       )}
-      {starts && <Setup computers={computers} />}
+      {starts && <Setup />}
     </SettingsSection>
   )
 }

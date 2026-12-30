@@ -154,7 +154,7 @@ export function tableLayout(ask: TableAsk): TableLayout {
 }
 
 export function signInLayout(room: Room, hub: Shape): Pick<TableLayout, 'small' | 'height' | 'hub' | 'drop' | 'slab' | 'caption'> {
-  if (room.width < NARROW) {
+  if (smallToSignIn(room.width)) {
     const at = { x: room.width / 2, y: 186, k: 0.7 * AS_HUB[hub] }
     const half = Math.min(room.width, 620) / 2 - 12
     return { small: true, height: 330, hub: at, drop: 50, slab: { left: at.x - half, right: at.x + half, top: 112, bottom: 268 }, caption: 284 }
@@ -217,8 +217,12 @@ function smallChoice(room: Room, shapes: readonly Shape[], chosen: number): Choi
   }
 }
 
+export const smallToChoose = (width: number, choices: number): boolean => width < (choices > CHOICES_IN_A_ROW ? NARROW_WITH_MANY : NARROW)
+
+export const smallToSignIn = (width: number): boolean => width < NARROW
+
 export const choiceLayout = (room: Room, shapes: readonly Shape[], chosen: number): ChoiceLayout =>
-  room.width < (shapes.length > CHOICES_IN_A_ROW ? NARROW_WITH_MANY : NARROW) ? smallChoice(room, shapes, chosen) : wideChoice(room, shapes, chosen)
+  smallToChoose(room.width, shapes.length) ? smallChoice(room, shapes, chosen) : wideChoice(room, shapes, chosen)
 
 type Lines = Pick<TableLayout, 'small' | 'tight' | 'hub' | 'slab' | 'tiles' | 'computers'>
 

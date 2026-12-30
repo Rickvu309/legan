@@ -14,7 +14,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url))
 test('Router’s pages carry its layout, and the old addresses in Settings do not', () => {
   const carry = readPageRoutes(APP).filter(page => page.pack === 'router').map(page => [page.path, page.layout ?? null])
   assert.deepEqual(carry, [
-    ['/router', 'router'], ['/router/models', 'router'], ['/router/computer/:id', 'router'], ['/router/hub/:id', 'router'], ['/router/used-hub/:id', 'router'],
+    ['/router', 'router'], ['/router/models', 'router'], ['/router/computer/:id', 'router'], ['/router/hub', 'router'], ['/router/hub/:id', 'router'], ['/router/used-hub/:id', 'router'],
     ['/settings/agents/computer', null], ['/settings/computer', null], ['/settings/computer/:id', null],
   ])
 })
@@ -35,7 +35,7 @@ test('the first paint of every Router page leaves the room of the sidebar that f
   const { open } = productOf('/router')
   const id = open ? SIDEBARS.router.id : SIDEBARS.home.id
   const mark = open ? { 'data-look': 'router' } : { 'data-boot-frame': '' }
-  for (const path of ['/router', '/router/models', '/router/computer/desktop', '/router/hub/desktop']) {
+  for (const path of ['/router', '/router/models', '/router/computer/desktop', '/router/hub', '/router/hub/desktop']) {
     assert.deepEqual(boot(`/acme${path}`), { '--boot-side': SIDEBAR_SIZE.initial + 'px', ...mark }, path)
     assert.equal(boot(`/acme${path}`, { [sidebarKey(id)]: '320' })['--boot-side'], '320px', path)
   }

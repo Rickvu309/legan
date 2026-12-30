@@ -168,14 +168,19 @@ export type TableAsk = {
   tokens?: Readonly<Record<string, number>>
   batteries?: Batteries
   failed?: Failed
+  going?: ReadonlySet<string>
   now: Date
 }
 
-export function tableOf({ hub, hubs, computers, held, tokens = {}, batteries = {}, failed = {}, now }: TableAsk): HubTable {
+const NOBODY: ReadonlySet<string> = new Set()
+
+const JOINING: Pick<OnTable, 'state' | 'says' | 'why' | 'act'> = { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: 'Checking both computers with Tailscale.', act: null }
+
+export function tableOf({ hub, hubs, computers, held, tokens = {}, batteries = {}, failed = {}, going = NOBODY, now }: TableAsk): HubTable {
   const holder = computers.find(({ id }) => id === hub.machine)
   const others = callerRows(hub, hubs, computers, now).filter(({ machine }) => machine !== hub.machine).map((row): OnTable => {
     const computer = computers.find(({ id }) => id === row.machine)!
-    return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...standing(computer, row, hub, failed[row.machine]) }
+    return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : standing(computer, row, hub, failed[row.machine])) }
   })
   return {
     id: hub.machine,
@@ -219,7 +224,9 @@ export function stepsOf(table: HubTable): Step[] {
   ]
 }
 
+const few = (list: readonly { name: string }[], many: string): string => list.length > 2 ? `${list.length} ${many}` : and(list.map(({ name }) => name))
+
 export function readyLine({ computers, accounts }: HubTable): string | null {
   const [joined, usable] = [computers.filter(({ state }) => state === 'joined'), accounts.filter(one => one.usable)]
-  return joined.length && usable.length ? `${and(joined.map(one => one.name))} can use ${and(usable.map(one => one.name))} now.` : null
+  return joined.length && usable.length ? `${few(joined, 'computers')} can use ${few(usable, 'accounts')} now.` : null
 }
