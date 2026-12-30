@@ -142,6 +142,7 @@ const CHOICES: readonly { name: string; data: Record<string, unknown> | null; an
 
 test('the person chooses which of their chats an agent reaches, and only their own words name one', async () => {
   const s = await desk()
+  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   for (const id of ['earlier0', 'now00000', 'agent000', 'legan000', 'quoted00', 'mailed00', 'nobody00']) await s.chat(`ses-${id}`, [[`Zebra ${id}`, `Answer ${id}.`]], { title: `Zebra ${id}` })
   const main = 'ses-main0000'
   await s.end(await s.begin(main, 'Look at @chat-earlier0 first\n> see @chat-quoted00'), 'Yes.')
@@ -156,7 +157,6 @@ test('the person chooses which of their chats an agent reaches, and only their o
   await s.end(mailed, 'Yes.')
   const spec = await s.begin(main, 'Go on, also with @chat-now00000')
   assert.match(spec.prompt, /Answer now00000/)
-  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   const part = await s.subagents.start(s.me, { run: spec.id as never, key: 'part', title: 'Zebra part', task: 'Do the zebra part' })
   assert.ok(part.ok, JSON.stringify(part))
   const own = nameOf(s, part.subagent.session)
@@ -284,6 +284,7 @@ test('a result says who wrote a message, and that text of someone else is in it'
 
 test('a chat that another chat started or wrote to says so when it is found, read and named', async () => {
   const s = await desk()
+  await s.change('settings', 'computer', 'put', { agent: 'claude', models: {}, subagents: { on: true } })
   const main = await s.begin('ses-main0000', 'Do the zebra work')
   await s.end(await s.begin('ses-part0000', 'Zebra part', { writtenBy: { by: 'agent', run: main.id as never } }), 'Done with it.')
   await s.end(await s.begin('ses-part0000', 'Zebra news', { writtenBy: { by: 'legan' } }), 'Fine.')
