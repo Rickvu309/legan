@@ -1,6 +1,6 @@
 import type { AgentAbility, AgentId, WorkKind } from '../../../../../shared/index.ts'
 import { choicesFor, type Account } from '../../../lib/accounts/accounts.ts'
-import { AGENTS, NEEDS, agentOf, anyAgent, can, holdsOutside, knowsAgent, type workTarget } from '../../../lib/agent/computer.ts'
+import { AGENTS, NEEDS, agentOf, anyAgent, can, knowsAgent, type workTarget } from '../../../lib/agent/computer.ts'
 import { ONLY_COMPUTER, computerSaid } from '../computerWords.ts'
 
 export const asksAgent = (reason: string | undefined): boolean => reason === 'agent_not_chosen'
@@ -16,7 +16,7 @@ export function placeFor(account: Account | null | undefined, accounts: readonly
 export function outsideWork(reason: string | null | undefined, listed: readonly Account[], kind: WorkKind = 'chat', previous?: string | null, usual?: string | null) {
   if (reason !== 'not_held') return null
   const needs = NEEDS[kind]
-  const accounts = listed.filter(one => one.offered && one.canPick && !one.stops && holdsOutside(one.agent) && (!needs || can(one.agent, needs)))
+  const accounts = listed.filter(one => one.offered && one.canPick && !one.stops && can(one.agent, 'outsideText') && (!needs || can(one.agent, needs)))
   const ranked = accounts.toSorted((a, b) => priority(a) - priority(b))
   const first = ranked[0]
   const others = first && ranked.filter(one => one.source !== previous && priority(one) === priority(first))
