@@ -69,6 +69,7 @@ export type SpecRevision = {
   by: string
   agent?: AgentSignature
   textBy?: TextAuthor
+  approved?: { at: string; by: string; agent?: AgentSignature }
   cause: 'approved' | 'pinned' | 'proposal'
 }
 
@@ -86,6 +87,7 @@ export type SpecVersion = {
   by: string
   agent?: AgentSignature
   textBy?: TextAuthor
+  acceptedBy?: string
   session: string | null
   restoredFrom: SpecTextPlace | null
   revision: number | null

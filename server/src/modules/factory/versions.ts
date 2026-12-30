@@ -10,14 +10,14 @@ import { markOf } from './revisions.ts'
 import { ORIGIN, idIn, notFound } from './store.ts'
 import type { SpecText } from './suggestions.ts'
 
-type Row = Omit<SpecVersion, 'openedAt' | 'at' | 'restoredFrom' | 'agent' | 'textBy'> & { agent: AgentSignature | null; text_by: TextAuthor | null; opened_at: Date; at: Date; restored_from: SpecTextPlace | null }
+type Row = Omit<SpecVersion, 'openedAt' | 'at' | 'restoredFrom' | 'agent' | 'textBy' | 'acceptedBy'> & { agent: AgentSignature | null; text_by: TextAuthor | null; accepted_by: string | null; opened_at: Date; at: Date; restored_from: SpecTextPlace | null }
 
-const SUMMARY = 'n, title, mark, reason, by, agent, text_by, session, restored_from, revision, opened_at, at'
+const SUMMARY = 'n, title, mark, reason, by, agent, text_by, accepted_by, session, restored_from, revision, opened_at, at'
 const PAGE = 50
 const SAVED_GROUP_MS = 10 * 60_000
 
-const view = ({ opened_at, at, restored_from, agent, text_by, ...fields }: Row): SpecVersion =>
-  ({ ...fields, ...(agent && { agent }), ...(text_by && { textBy: text_by }), openedAt: opened_at.toISOString(), at: at.toISOString(), restoredFrom: restored_from })
+const view = ({ opened_at, at, restored_from, agent, text_by, accepted_by, ...fields }: Row): SpecVersion =>
+  ({ ...fields, ...(agent && { agent }), ...(text_by && { textBy: text_by }), ...(accepted_by && { acceptedBy: accepted_by }), openedAt: opened_at.toISOString(), at: at.toISOString(), restoredFrom: restored_from })
 
 type Change = Pick<SpecVersion, 'reason' | 'by' | 'session' | 'restoredFrom' | 'revision'> & {
   id: string
@@ -25,12 +25,13 @@ type Change = Pick<SpecVersion, 'reason' | 'by' | 'session' | 'restoredFrom' | '
   before: SpecText
   after: SpecText
   agent?: AgentSignature | undefined
+  acceptedBy?: string
   textBefore?: TextAuthor | undefined
   textBy?: TextAuthor | undefined
 }
 
 export async function writeVersions({ platform, revisions }: Pick<Factory, 'platform' | 'revisions'>, tx: Tx, accountId: AccountId, change: Change): Promise<SpecVersion | null> {
-  const { id, kind, before, after, reason, by, agent, textBefore, textBy, session, restoredFrom, revision } = change
+  const { id, kind, before, after, reason, by, agent, acceptedBy = null, textBefore, textBy, session, restoredFrom, revision } = change
   const beforeMark = markOf(before)
   const { rows: [latest] } = await tx.query<Pick<Row, 'n' | 'title' | 'mark' | 'reason' | 'by' | 'agent' | 'revision' | 'opened_at'>>(
     'select n, title, mark, reason, by, agent, revision, opened_at from factory_versions where account_id = $1 and object_id = $2 order by n desc limit 1',
@@ -41,12 +42,12 @@ export async function writeVersions({ platform, revisions }: Pick<Factory, 'plat
   const write = async (text: SpecText, mark: string, how: SpecVersion['reason'], from: SpecTextPlace | null, chat: string | null, replace = false): Promise<SpecVersion> => {
     const { title: heading, body, criteria } = text
     const { rows: [row] } = await tx.query<Row>(
-      `insert into factory_versions (account_id, object_id, n, kind, title, body, criteria, mark, bytes, reason, by, agent, text_by, session, restored_from, revision, opened_at, at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $17)
+      `insert into factory_versions (account_id, object_id, n, kind, title, body, criteria, mark, bytes, reason, by, agent, text_by, accepted_by, session, restored_from, revision, opened_at, at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $18)
        ${replace ? 'on conflict (account_id, object_id, n) do update set title = excluded.title, body = excluded.body, criteria = excluded.criteria, mark = excluded.mark, bytes = excluded.bytes, text_by = excluded.text_by, at = excluded.at' : ''}
        returning ${SUMMARY}`,
       [accountId, id, replace ? n : ++n, kind, heading, JSON.stringify(body), JSON.stringify(criteria), mark,
-        Buffer.byteLength(JSON.stringify(text)), how, ...(how === 'before' ? [accountId, null, storedJson(textBefore)] : [by, storedJson(agent), storedJson(textBy)]), chat, from, revision, at],
+        Buffer.byteLength(JSON.stringify(text)), how, ...(how === 'before' ? [accountId, null, storedJson(textBefore), null] : [by, storedJson(agent), storedJson(textBy), acceptedBy]), chat, from, revision, at],
     )
     if (!row) throw new Error('A version was not written.')
     return view(row)
