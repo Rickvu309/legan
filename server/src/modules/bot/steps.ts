@@ -4,6 +4,7 @@ import type { DocumentsHandle } from '../documents/index.ts'
 import type { RunsHandle, StartInput } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import type { Shown } from './documentIds.ts'
+import { isOwnNow, outsideAmong } from './context.ts'
 import { isClosedNow, madeThen, notedIn, type Noted } from './hidden.ts'
 import { titleOfProposal, type AgreedTitle } from './agreed.ts'
 import { readsOf, stillRecalled } from './controls.ts'
@@ -11,7 +12,7 @@ import { APP, lockConversation, repliedTo, saidLater, seenFrom } from './entries
 import { readableDocuments } from './links.ts'
 import { mark } from './marks.ts'
 import type { Voice } from './voice.ts'
-import { firstWords, fit, givenIn, idsIn, oneLine, onlyAgrees, safeTitle } from './words.ts'
+import { beginsWithYes, firstWords, fit, givenIn, idsIn, oneLine, onlyAgrees, safeTitle } from './words.ts'
 
 const MOST_STEPS = 3
 const PROPOSAL_TOKENS = 1500
@@ -35,6 +36,7 @@ type Place = { turnId: string; channel: string; belongsTo: string | null }
 
 export type Steps = {
   plainAnswer(tx: Tx, accountId: AccountId, turnId: string, answering: readonly { id: string; text: string }[]): Promise<{ message: string; question: string } | null>
+  asksAnew(tx: Tx, accountId: AccountId, turnId: string): Promise<boolean>
   propose(tx: Tx, accountId: AccountId, turnId: string, item: string | null, messages: readonly string[], change?: string): Promise<string>
   documentsForWork(accountId: AccountId, keys: string[], quoted: boolean): Promise<{ sources: string[]; chosen: string[] | null; tooLong: NonNullable<StartInput['tooLong']>; missing?: (tx: Tx, actual: string[]) => Promise<void> }>
   settle(tx: Tx, accountId: AccountId, place: Place, held: boolean): Promise<number>
@@ -79,7 +81,7 @@ const NOT_LAST_WORD = `(exists (select 1 from bot_turn_entries w join bot_entrie
 
 const OWN_PROPOSAL = `q.own_only and q.origin = 'legan' and not (q.content @> '{"usedWeb":true}')`
 
-async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnId: string): Promise<Answered | null> {
+async function proposalFor(records: Records, isOutside: (tx: Tx, accountId: AccountId, ids: readonly string[]) => Promise<boolean>, tx: Tx, accountId: AccountId, turnId: string): Promise<Answered | null> {
   const { rows } = await tx.query<Answered & Asked>(
     `select q.id, split_part(q.key, ':', 2) as turn, q.answer, q.text, q.at, ${notedIn('q')}, case
        when q.own_only is null then 'no_record'
@@ -92,7 +94,9 @@ async function proposalFor(records: Records, tx: Tx, accountId: AccountId, turnI
     [accountId, turnId],
   )
   const last = rows[0]
-  return last ? { ...last, why: last.why ?? ((await isClosed(records, tx, accountId, [last])) ? 'closed' : null) } : null
+  if (!last || last.why) return last ?? null
+  if (await isClosed(records, tx, accountId, [last])) return { ...last, why: 'closed' }
+  return { ...last, why: (await isOutside(tx, accountId, [...idsIn(last.text ?? ''), ...last.opened])) ? 'touched' : null }
 }
 
 async function bareYes(tx: Tx, turnId: string): Promise<boolean> {
@@ -101,6 +105,16 @@ async function bareYes(tx: Tx, turnId: string): Promise<boolean> {
      left join lateral (select q.at, q.seq from bot_entries q join bot_turn_entries a on a.entry_id = q.answer
        where a.turn_id = m.turn_id and q.kind = 'question' and q.reason = 'turn' order by q.at desc, q.seq desc limit 1) q on true
      where m.turn_id = $1 and e.origin = 'own' and (q.seq is null or (e.at, e.seq) > (q.at, q.seq))`, [turnId])
+  return rows.length > 0 && rows.every(row => onlyAgrees(row.text ?? ''))
+}
+
+async function onlyAgreesToOlder(tx: Tx, turnId: string, entries: readonly string[]): Promise<boolean> {
+  const { rowCount: older } = await tx.query('select 1 from bot_turn_entries m join bot_turns t on t.id = m.turn_id where m.entry_id = any($1) and m.turn_id <> $2 and t.outside limit 1', [entries, turnId])
+  return older > 0 && bareYes(tx, turnId)
+}
+
+async function onlyYes(tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<boolean> {
+  const { rows } = await tx.query<{ text: string | null }>('select text from bot_entries where account_id = $1 and id = any($2) order by at, seq', [accountId, ids])
   return rows.length > 0 && rows.every(row => onlyAgrees(row.text ?? ''))
 }
 
@@ -321,7 +335,9 @@ async function close(tx: Tx, accountId: AccountId, steps: readonly Step[], state
   await over(tx, accountId)
 }
 
-export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, records: Records & Pick<WorkspaceHandle, 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments' | 'withOrigins' | 'known'>, written: Pick<DocumentsHandle, 'unjudged'>, voice: Voice, takeWork: () => TakeWork | null, over: Over, work: Pick<RunsHandle, 'latestForIssue' | 'session'>): Steps {
+export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 'log'>, records: Records & Pick<WorkspaceHandle, 'list' | 'isOutside' | 'closedIssues' | 'closedDocuments' | 'withOrigins' | 'known' | 'everyId' | 'past'>, written: Pick<DocumentsHandle, 'unjudged'>, voice: Voice, takeWork: () => TakeWork | null, over: Over, work: Pick<RunsHandle, 'latestForIssue' | 'session'>): Steps {
+  const isOutside = async (tx: Tx, accountId: AccountId, ids: readonly string[]): Promise<boolean> => (await outsideAmong({ records, documents: written }, tx, accountId, ids)).size > 0
+
   async function openItem(tx: Tx, accountId: AccountId, id: string) {
     const record = await records.get(accountId, 'issues', id, { tx })
     if (!record?.data || !records.leganMayRead(record.data)) return null
@@ -403,11 +419,26 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     return { id: doc.id, title: safeTitle(doc.title) }
   }
 
+  async function documentTitles(tx: Tx, accountId: AccountId) {
+    const listed = await records.list(accountId, 'documents', { fields: ['title'], tx })
+    return { listed, titles: listed.map(({ data }) => sameLetters(oneLine(String(data?.title ?? '')))) }
+  }
+
+  async function namesOnlyOwn(tx: Tx, accountId: AccountId, entry: string, text: string): Promise<boolean> {
+    const ids = idsIn(text)
+    if (await isOutside(tx, accountId, ids)) return false
+    const { listed, titles } = await documentTitles(tx, accountId)
+    const named = titlesNamed(text, titles)
+    const documents = listed.filter(({ id }, i) => ids.includes(id) || named.has(titles[i]!))
+    if (documents.length) return documents.length === 1 && (await documentNamed(tx, accountId, [entry]))?.id === documents[0]!.id
+    for (const id of ids) if (await isOwnNow({ records, documents: written }, tx, accountId, id)) return true
+    return false
+  }
+
   async function documentNamed(tx: Tx, accountId: AccountId, entries: string[]) {
     const { rows } = await tx.query<{ text: string }>("select text from bot_entries where account_id = $1 and id = any($2) and author = 'person' and origin = 'own' and text is not null and content->'files' = '[]'", [accountId, entries])
     if (!rows.length) return null
-    const listed = await records.list(accountId, 'documents', { fields: ['title'], tx })
-    const titles = listed.map(({ data }) => sameLetters(oneLine(String(data?.title ?? ''))))
+    const { listed, titles } = await documentTitles(tx, accountId)
     const hits = rows.map(row => namesIn(row.text, titles))
     const ids = listed.filter(({ id }, i) => hits.some(hit => hit.ids.includes(id) || hit.names.has(titles[i]!))).map(row => row.id)
     const [id] = ids
@@ -466,7 +497,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
   }
 
   async function proposalIn(tx: Tx, accountId: AccountId, turnId: string) {
-    const last = await proposalFor(records, tx, accountId, turnId)
+    const last = await proposalFor(records, isOutside, tx, accountId, turnId)
     const said = await pointsAt(tx, turnId)
     const elsewhere = said.filter(message => message.to !== null && message.to !== last?.id)
     return { last, said, elsewhere, why: elsewhere.length ? 'other_message' as const : last?.why }
@@ -524,6 +555,16 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       return { message: last.answer, question: last.id }
     },
 
+    async asksAnew(tx, accountId, turnId) {
+      const { rows } = await tx.query<{ id: string; text: string | null; stands: boolean }>(
+        `select e.id, e.text, e.author = 'person' and e.origin = 'own' and e.content->'files' = '[]' and ${repliedTo('e', 'e.belongs_to')} is null as stands
+         from bot_turn_entries m join bot_entries e on e.id = m.entry_id where m.turn_id = $1`,
+        [turnId],
+      )
+      for (const { id, text, stands } of rows) if (!stands || !text || /^\s*>/m.test(text) || beginsWithYes(text) || !(await namesOnlyOwn(tx, accountId, id, text))) return false
+      return rows.length > 0
+    },
+
     async propose(tx, accountId, turnId, item, messages, given) {
       const wanted = [...new Set(messages)]
       const hand = await atHand(tx, turnId)
@@ -532,6 +573,10 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
       if (item !== null && !(await openItem(tx, accountId, item))) {
         const about = (await records.get(accountId, 'documents', item, { tx }))?.data?.issue
         throw new ToolRefused(typeof about === 'string' && (await titleOf(tx, accountId, about)) !== null ? `${item} is a document. Continue its item ${about} instead.` : `${item} is not an open item. For new work, call start_work. To go on with older work, look for its item with find_work if you can, or ask the person which one they mean.`)
+      }
+      if (item !== null && (await onlyYes(tx, accountId, wanted) || await bareYes(tx, turnId)) && await isOutside(tx, accountId, [item])) {
+        log.info('bot.yes_alone', { turnId, accountId })
+        throw new ToolRefused(SHORT_ANSWER)
       }
       const { last, said, elsewhere, why } = await proposalIn(tx, accountId, turnId)
       const isTied = item !== null && !!last?.isLast && !elsewhere.length && wanted.every(id => said.some(message => message.id === id && message.agrees))
@@ -594,6 +639,7 @@ export function createSteps({ db, clock, log }: Pick<Platform, 'db' | 'clock' | 
     async settle(tx, accountId, place, held) {
       const steps = await stepsOf(tx, accountId, place.turnId, 'proposed')
       if (!held && steps.some(step => step.changes)) held = !(await tx.query('select 1 from bot_turns where id = $1 and own_only and not outside', [place.turnId])).rowCount
+      if (!held) held = await onlyAgreesToOlder(tx, place.turnId, steps.flatMap(step => step.entries))
       if (steps.length) await (held ? ask : take)(tx, accountId, place, steps)
       if (steps.length && !held) await tx.query("update bot_entries set content = content || '{\"undo\": true}' where account_id = $1 and key = $2 and exists (select 1 from bot_steps where turn_id = $3 and state = 'taken')", [accountId, `turn:${place.turnId}:answer`, place.turnId])
       return steps.length

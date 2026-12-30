@@ -24,6 +24,7 @@ async function shop(t: TestContext, mail = false, link = 'issue') {
   const request = async (words = EDIT) => {
     await c.write(words)
     const turn = await c.turn()
+    if (mail) assert.match(await turn.use('read_work', { id: 'ISS-1' }), /sends everything away/)
     const use = (change?: string, item?: string) => turn.use(item ? 'continue_work' : 'start_work', { messages: turn.ids.slice(-1), change, item })
     return { ...turn, useStep: use }
   }
@@ -60,7 +61,7 @@ async function shop(t: TestContext, mail = false, link = 'issue') {
 }
 
 for (const mail of [false, true]) {
-  const when = mail ? 'after client mail' : 'in a clean conversation'
+  const when = mail ? 'after Legan read client mail' : 'in a clean conversation'
   for (const how of ['new work', 'continued work', 'a document without an item', 'an id', 'an opened document', 'a primary document']) test(`${how} changes only the named document ${when}`, async t => {
     const primary = how === 'a primary document'
     const c = await shop(t, mail, primary ? 'primary' : how === 'a document without an item' ? 'loose' : 'issue')
@@ -378,6 +379,7 @@ test('a list of requests says once that a document can’t be used, below the li
   await c.write(EDIT)
   await c.write('In Shop rules, cut Rule 4')
   const turn = await c.turn()
+  await turn.use('read_work', { id: 'ISS-1' })
   assert.match(await turn.use('start_work', { messages: [turn.ids[0]], change: SHOP }), /^Noted/)
   c.platform.clock.advance(1)
   assert.match(await turn.use('continue_work', { item: 'SHOP-1', messages: [turn.ids[1]], change: SHOP }), /^Noted/)
@@ -864,6 +866,7 @@ for (const [has, isOwn] of [['its own result', true], ['a file of the person', f
   await c.settle()
   const ask = await c.request('Look at Shop rules.')
   assert.match(await ask.use('read_work', { id: SHOP }), /Count the cups/)
+  if (has === 'the result of work with a file') await ask.use('read_work', { id: item })
   if (has === 'its own result and read the text of its file') {
     const [, file] = read.match(/^File (file_\S+)/m) ?? []
     assert.ok(file)
@@ -877,6 +880,38 @@ for (const [has, isOwn] of [['its own result', true], ['a file of the person', f
   await yes.done()
   await c.settle()
   assert.equal((await c.work()).length, isOwn ? 1 : 0)
+})
+
+for (const opensResult of [false, true]) test(`a yes ${opensResult ? 'alone starts nothing when the proposal opened the result of work with a file' : 'starts what Legan proposed when an earlier answer opened work with a file, and none of its words are there'}`, async t => {
+  const c = await shop(t, false, 'loose')
+  await c.write('/new Write the Azalea hours', { document: { file_id: 'f1', file_unique_id: 'u1', file_name: 'hours.docx', file_size: 10 } })
+  await c.settle()
+  const { run: made } = await c.started()
+  await c.computer.finish(made, 'Dahlia is done.', [{ path: 'report.md', content: '# Marigold hours\n\nOpen at eight for Saffron.\n' }])
+  await c.settle()
+  const item = String((await c.runs.get(c.accountId, made.id))?.issueId)
+  const result = `doc-${made.id}`
+  assert.equal((await c.records.get(c.accountId, 'documents', result))?.data?.outside, true)
+  const look = await c.request(`How is ${item}?`)
+  assert.match(await look.use('read_work', { id: item }), /Azalea/)
+  await look.done('It is about Juniper.')
+  await c.settle()
+  const ask = await c.request('Look at Shop rules.')
+  assert.match(await ask.use('read_work', { id: SHOP }), /Count the cups/)
+  if (opensResult) assert.match(await ask.use('read_work', { id: result }), /Saffron/)
+  await ask.done('LEGAN_ASKS: Shall I cut Rule 3 from Shop rules?')
+  await c.settle()
+  c.platform.clock.advance(2000)
+  const yes = await c.request('Yes, do exactly that.')
+  for (const { run } of [ask, yes]) assert.doesNotMatch(run.prompt, /Azalea|Dahlia|Marigold|Saffron|Juniper|hours\.docx/)
+  assert.match(await yes.useStep(), opensResult ? /^REFUSED: The person’s short answer/ : /goes with it/)
+  await yes.done()
+  await c.settle()
+  if (opensResult) return assert.equal((await c.work()).length, 0)
+  const { run, view } = await c.started()
+  assert.doesNotMatch(run.prompt, /Azalea|Dahlia|Marigold|Saffron|Juniper|hours\.docx/)
+  assert.equal(run.mode, 'work')
+  assert.deepEqual([view.sources, view.chosen, run.inputs.map(file => file.path)], [[SHOP], [SHOP], ['documents/Shop rules.md']])
 })
 
 async function writtenRules(t: TestContext, usedWeb: boolean | null, issue = false) {
