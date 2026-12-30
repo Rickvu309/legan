@@ -214,3 +214,25 @@ test('MCP_HOST is no address people open, old and coming ones included', () => {
   assert.equal(load('mcp-agents.legan.app').mcp.host, 'mcp-agents.legan.app')
   assert.throws(() => mcp({ TASK_ORIGIN: 'https://mcp.legan.app', MCP_HOST: 'mcp.legan.app' }), /MCP_HOST: must not be an address people open/)
 })
+
+const subagents = (env: Record<string, string>) => loadConfig({ ...base, ...env }).subagents
+
+test('no agent works with other chats until SUBAGENTS says so, and a misspelt value is refused', () => {
+  assert.deepEqual([subagents({}).mode, subagents({ SUBAGENTS: 'on' }).mode], ['off', 'on'])
+  for (const wrong of ['yes', 'On', '']) assert.throws(() => subagents({ SUBAGENTS: wrong }), /SUBAGENTS: /)
+})
+
+test('SUBAGENTS=list needs workspaces in SUBAGENTS_ACCOUNTS, and the server says so when there is none', () => {
+  const workspace = `acct_${'0'.repeat(26)}`
+  const listed = subagents({ SUBAGENTS: 'list', SUBAGENTS_ACCOUNTS: ` ${workspace}, ` })
+  assert.deepEqual([listed.mode, listed.accounts], ['list', new Set([workspace])])
+  assert.throws(() => subagents({ SUBAGENTS: 'list' }), /SUBAGENTS_ACCOUNTS: required when SUBAGENTS is list/)
+  for (const none of ['', ' , ']) assert.throws(() => subagents({ SUBAGENTS: 'list', SUBAGENTS_ACCOUNTS: none }), /SUBAGENTS_ACCOUNTS: required when SUBAGENTS is list/)
+  assert.throws(() => subagents({ SUBAGENTS: 'list', SUBAGENTS_ACCOUNTS: 'somebody' }), /SUBAGENTS_ACCOUNTS: must be workspace ids/)
+})
+
+test('SUBAGENTS is on for nobody, for the named workspaces only, or for everybody', () => {
+  const [named, other] = [`acct_${'0'.repeat(26)}`, `acct_${'1'.repeat(26)}`]
+  const on = (SUBAGENTS: string) => [named, other].map(subagents({ SUBAGENTS, SUBAGENTS_ACCOUNTS: named }).on)
+  assert.deepEqual([on('off'), on('list'), on('on')], [[false, false], [true, false], [true, true]])
+})
