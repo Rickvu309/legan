@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Week } from '../hubTokens.ts'
-import { actionOf, approvedOn, dialogAt, isSame, openOf, paneAt, usedIn, type Pane } from './panes.ts'
+import { detailsMovedTo } from '../moved.ts'
+import { actionOf, approvedOn, dialogAt, isSame, openOf, paneAt, questionOf, usedIn, type Pane } from './panes.ts'
 
 test('a pane has an address, and an address that names nothing opens none', () => {
   const panes: Pane[] = [{ is: 'hub', id: null }, { is: 'computer', id: 'laptop' }, { is: 'account', id: 'claude/mark/one:two' }]
@@ -17,6 +18,13 @@ test('the address opens only a dialog that fits the hub as it is now', () => {
   assert.deepEqual(['counts', 'invite', 'restart', 'off', 'on', undefined, 'toString', 'delete'].map(show => dialogAt(show, true, true)), ['counts', 'invite', 'restart', 'off', null, null, null, null])
   assert.deepEqual(['counts', 'invite', 'restart', 'off', 'on'].map(show => dialogAt(show, false, false)), ['counts', null, null, null, 'on'])
   assert.deepEqual((['on', 'restart', 'off', 'counts', 'invite'] as const).map(actionOf), ['hub_on', 'hub_restart', 'hub_off', null, null])
+  assert.deepEqual((['hub_on', 'hub_restart', 'hub_off'] as const).map(questionOf), ['on', 'restart', 'off'])
+})
+
+test('an old address of the details leads to the same thing on the hub’s page', () => {
+  assert.deepEqual([undefined, 'computers', 'accounts', 'teammates', 'tokens', 'toString'].map(part => detailsMovedTo('desk/top', part)), [
+    '/router/hub/desk%2Ftop', '/router/hub/desk%2Ftop', '/router/hub/desk%2Ftop', '/router/hub/desk%2Ftop?open=hub&part=teammates', '/router/hub/desk%2Ftop?show=counts', '/router/hub/desk%2Ftop',
+  ])
 })
 
 const row = (caller: string | null, account: string, tokens: number | null, requests = 10) => ({

@@ -14,7 +14,7 @@ const APP = fileURLToPath(new URL('..', import.meta.url))
 test('Router’s pages carry its layout, and the old addresses in Settings do not', () => {
   const carry = readPageRoutes(APP).filter(page => page.pack === 'router').map(page => [page.path, page.layout ?? null])
   assert.deepEqual(carry, [
-    ['/router', 'router'], ['/router/models', 'router'], ['/router/computer/:id', 'router'], ['/router/hub', 'router'], ['/router/hub/:id', 'router'], ['/router/used-hub/:id', 'router'],
+    ['/router', 'router'], ['/router/models', 'router'], ['/router/computer/:id', 'router'], ['/router/hub', 'router'], ['/router/hub/:id', 'router'], ['/router/hub/:id/details', 'router'], ['/router/used-hub/:id', 'router'],
     ['/settings/agents/computer', null], ['/settings/computer', null], ['/settings/computer/:id', null],
   ])
 })

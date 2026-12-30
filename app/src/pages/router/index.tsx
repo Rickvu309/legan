@@ -21,7 +21,7 @@ import { crumbLabel, removalText } from './hubFacts.ts'
 import { JOB_GROUPINGS, JOB_WORDS } from './jobTokens.ts'
 import { jobFocus, jobsOn, runningNow, type Job } from './jobs.ts'
 import { useMyComputers } from './mine.ts'
-import { MODELS, ROUTER, computerPath, hubPath, movedTo, usedHubPath } from './moved.ts'
+import { MODELS, ROUTER, computerPath, detailsMovedTo, hubPath, movedTo, usedHubPath } from './moved.ts'
 import { RouterSidebar } from './RouterSidebar.tsx'
 
 type Route = { params: Record<string, string>; query: Record<string, string>; path: string }
@@ -221,11 +221,14 @@ function Router({ params, path }: Omit<Route, 'query'>) {
   )
 }
 
-function Moved({ params }: Pick<Route, 'params'>) {
-  const to = movedTo(params)
+function Moves({ to }: { to: string }) {
   useLayoutEffect(() => navigate(to, { replace: true }), [to])
   return <Panel title="Router" aria-busy="true" />
 }
+
+const Moved = ({ params }: Pick<Route, 'params'>) => <Moves to={movedTo(params)} />
+
+const HubDetailsMoved = ({ params: { id }, query: { part } }: Route) => <Moves to={detailsMovedTo(id!, part)} />
 
 export const routes = [
   { path: '/router', area: 'router', layout: 'router', Component: Router },
@@ -233,6 +236,7 @@ export const routes = [
   { path: '/router/computer/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/router/hub', area: 'router', layout: 'router', Component: HubScreenPage },
   { path: '/router/hub/:id', area: 'router', layout: 'router', Component: HubScreenPage },
+  { path: '/router/hub/:id/details', area: 'router', layout: 'router', Component: HubDetailsMoved },
   { path: '/router/used-hub/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
   { path: '/settings/computer', area: 'router', Component: Moved },
