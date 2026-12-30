@@ -1,0 +1,8 @@
+metadata:
+  purpose: The invitation form shared by workspace setup and the signed-in page.
+layer: feature
+public: [Join.tsx]
+dependencies:
+  - app/src/design-system#signin
+  - app/src/lib
+  - app/src/lib/remote#auth

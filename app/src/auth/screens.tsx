@@ -5,6 +5,7 @@ import { Button, Field, Inline, Input, LeganLogo, PrefixInput, Spinner, Stack, T
 import { COPY, UNREACHABLE } from './copy.ts'
 import { DOCS_ORIGIN } from '../lib/docs/docs.ts'
 import { shownHost } from '../lib/mode.ts'
+import { SignedInAs } from './join/Join.tsx'
 import { Horizon } from './Horizon.tsx'
 import './auth.css'
 
@@ -187,11 +188,12 @@ export function CodeStep({
 
 export function WorkspaceStep({
   name = '', address, slug = '', editing = false, nameError = '', slugError = '', busy = false, focus = 0,
-  onNameChange, onSlugChange, onSubmit,
+  onNameChange, onSlugChange, onSubmit, email, onChangeEmail, notice,
 }: WorkspaceProps) {
   const ref = useFocus(focus, editing)
   return (
     <>
+      {notice && <Text role="alert" tone="error">{notice}</Text>}
       <Head title="Name your workspace" />
       <Stack as="form" gap={4} fullWidth noValidate onSubmit={submitWith(busy, onSubmit)}>
         <Field error={nameError} description={editing || !name.trim() ? undefined : `${shownHost()}/${address}`}>
@@ -206,6 +208,7 @@ export function WorkspaceStep({
         )}
         <Button kind="primary" size="lg" type="submit" loading={busy}>{busy ? 'Creating…' : 'Create workspace'}</Button>
       </Stack>
+      {onChangeEmail && <SignedInAs email={email ?? ''} busy={busy} onChangeEmail={onChangeEmail} />}
     </>
   )
 }

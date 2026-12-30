@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import { safeNext, slugFromName, slugShaped, workspaceAddress } from '../lib/address.ts'
 import { createAuthApi } from '../lib/remote/auth.ts'
+import type { Join } from './join/Join.tsx'
 import { PRODUCT_AT, type Product } from './products.ts'
 import { COPY, UNREACHABLE, cleanSlug, codeDigits, emailProblem, startMessage, verifyMessage } from './copy.ts'
 
-export type Step = 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
+export type Step = 'join' | 'email' | 'code' | 'workspace' | 'link' | 'again' | 'still-in'
 
 export type AuthRefusal = { ok: false; status: number; code: string; retryAfter?: number; message?: string; suggestion?: string | null }
 
@@ -13,6 +14,7 @@ export type AuthResult = { ok: true; status: number; data: unknown } | AuthRefus
 export type Goal = { app?: string; next?: string }
 
 export type SignInAuth = {
+  invitations?: ReturnType<typeof createAuthApi>['invitations']
   session(): Promise<AuthResult>
   start(email: string, goal?: Goal): Promise<AuthResult>
   openLink(token: string): Promise<AuthResult>
@@ -33,7 +35,7 @@ export type SignInEnv = {
   methodKey?: string
 }
 
-export type SessionData = { missed?: boolean; account?: { email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
+export type SessionData = { missed?: boolean; account?: { id?: string; email?: string | null } | null; workspace?: { slug?: string } | null; onward?: string } | null | undefined
 
 type Method = 'email' | 'google'
 
@@ -69,6 +71,9 @@ export type CodeProps = {
 }
 
 export type WorkspaceProps = {
+  email?: string
+  onChangeEmail?: () => void
+  notice?: string
   name?: string
   address?: string
   slug?: string
@@ -97,7 +102,7 @@ export type AgainProps = { onRetry: () => void }
 
 export type StillInProps = { href: string }
 
-export type StepProps = { email: EmailProps; code: CodeProps; workspace: WorkspaceProps; link: LinkProps; again: AgainProps; 'still-in': StillInProps }
+export type StepProps = { join: ComponentProps<typeof Join>; email: EmailProps; code: CodeProps; workspace: WorkspaceProps; link: LinkProps; again: AgainProps; 'still-in': StillInProps }
 
 export type SignInFlow = {
   step: Step
@@ -123,6 +128,8 @@ type SignIn = {
   linkFailed: boolean
   linkError: string
   linkBusy: boolean
+  join?: StepProps['join']
+  workspaceNotice?: string
   accountEmail: string
   name: string
   slug: string
@@ -242,10 +249,32 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
 
   const toEmail = (emailError = '') => refocus({ ...FREE, step: 'email', emailError, wait: 0 })
 
-  const toWorkspace = (email: string): void => refocus({
+  const toWorkspace = (email: string, workspaceNotice = ''): void => refocus({
     ...FREE,
-    step: 'workspace', accountEmail: email, name: '', slug: '', editing: false, nameError: '', slugError: '', wait: 0,
+    step: 'workspace', join: undefined, workspaceNotice, accountEmail: email, name: '', slug: '', editing: false, nameError: '', slugError: '', wait: 0,
   })
+
+  const looking = useRef(false)
+  const changeAccount = () => env.leave('/logout')
+  const expired = () => toEmail(COPY.sessionExpired)
+  const setup = async (answer: SessionData) => {
+    const email = answer?.account?.email || current.current.address
+    const id = answer?.account?.id
+    if (!id || !env.auth.invitations) return toWorkspace(email)
+    if (looking.current) return
+    looking.current = true
+    set({ emailBusy: true, linkBusy: true, codeBusy: true })
+    const { list, answer: respond } = env.auth.invitations(id)
+    const inbox = await list()
+    looking.current = false
+    if (left.current) return
+    if (inbox === 'expired') return expired()
+    if (!inbox?.invitations.length) return toWorkspace(email)
+    refocus({ ...FREE, step: 'join', join: {
+      inbox, email, answer: respond, leave: env.leave, onChangeEmail: changeAccount,
+      onExpired: expired, onCreate: message => toWorkspace(email, message),
+    } })
+  }
 
   const enter = (answer: SessionData): void => {
     if (answer?.onward?.startsWith(OPEN + '&')) onward.current = answer.onward
@@ -256,7 +285,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       env.leave(ahead ?? (answer.missed && next ? next : workspaceAddress(answer.workspace.slug, next ? new URL(next, where.origin) : {})))
       return
     }
-    toWorkspace(answer?.account?.email || current.current.address)
+    void setup(answer)
   }
 
   const verified = (answer: SessionData, method: Method): void => {
@@ -395,7 +424,8 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
     env.leave('/login' + (next ? '?' + new URLSearchParams({ next }) : ''))
   }
 
-  const screen: StepProps = {
+  if (state.step === 'join') return { step: 'join', props: state.join!, openLink, verified }
+  const screen: Omit<StepProps, 'join'> = {
     email: {
       signup, switchHref: (signup ? '/login' : '/signup') + search,
       lastMethod: signup ? null : lastMethod, onForget: () => { remember(null); refocus({}) },
@@ -409,6 +439,7 @@ export function useLiveSignIn(env: SignInEnv = browser): SignInFlow {
       onCodeChange: changeCode, onSubmit: () => submitCode(), onResend: resend, onChangeEmail: () => toEmail(),
     },
     workspace: {
+      email: state.accountEmail, onChangeEmail: env.auth.invitations ? changeAccount : undefined, notice: state.workspaceNotice,
       name: state.name, address: slugFromName(state.name, state.accountEmail), slug: state.slug, editing: state.editing,
       nameError: state.nameError, slugError: state.slugError, busy: state.workspaceBusy, focus: state.focus,
       onNameChange: (name: string) => set(s => ({ name, nameError: s.editing ? s.nameError : '' })),
