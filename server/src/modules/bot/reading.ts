@@ -1,4 +1,5 @@
 import { cut, parseId, type AccountId, type Db, type FileId, type Queryable, type RunId, type Tx } from '../../platform/index.ts'
+import { folded } from '../../platform/whole.ts'
 import type { ActivityItem, Doc, Issue, Project } from '../../../../shared/index.ts'
 import type { DecksHandle } from '../decks/index.ts'
 import type { DocumentsHandle } from '../documents/index.ts'
@@ -10,7 +11,7 @@ import { createLinkIndex, LINK_FIELDS, madeAt, readableDocuments, workLine, type
 import { mark } from './marks.ts'
 import { endedText, HAS_ENDED, reasonOf } from './noticeWords.ts'
 import { behindNeeds, closedAmong } from './needs.ts'
-import { folded, idsIn, safeTitle } from './words.ts'
+import { idsIn, safeTitle } from './words.ts'
 
 const ROWS = 30
 const COMMENTS = 30
