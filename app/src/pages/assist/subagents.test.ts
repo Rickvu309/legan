@@ -52,8 +52,10 @@ test('the sub-agents of a chat stay its own after they were taken out from under
 })
 
 const read = (more: Partial<SubagentsOfChat>): SubagentsOfChat => ({ subagents: [], ready: 0, goesOn: null, until: null, used: { all: 0, cached: 0, notCounted: 0 }, webEnded: null, ...more })
-const said = (more: Partial<SubagentsOfChat> | null, count = 0) => {
-  const line = goesOnLine(more && read(more), count ? { count, asks: false } : null)
+const waiting = (count: number) => ({ count, asks: false, ids: Array.from({ length: count }, (_, i) => `s${i}`) })
+const asks = (...ids: string[]) => ids.map(id => ({ id, name: `Seats ${id}` }))
+const said = (more: Partial<SubagentsOfChat> | null, count = 0, asking: ReturnType<typeof asks> = []) => {
+  const line = goesOnLine(more && read(more), count ? waiting(count) : null, asking)
   return line && [line.lead, line.text].filter(Boolean).join(' ')
 }
 
@@ -72,9 +74,25 @@ test('the line under the sub-agents says when Legan goes on, and no time that no
   assert.equal(said(null), null)
 })
 
+test('a question for the person comes first, then what Legan still waits for', () => {
+  assert.equal(said({ goesOn: 'when_done' }, 1, asks('s0')), '“Seats s0” needs your answer. Legan goes on when it is done.')
+  assert.equal(said({ goesOn: 'when_done' }, 2, asks('s0')), '“Seats s0” needs your answer. Legan goes on when that one and 1 other are done.')
+  assert.equal(said({ goesOn: 'when_done' }, 3, asks('s0')), '“Seats s0” needs your answer. Legan goes on when that one and 2 others are done.')
+  assert.equal(said({ goesOn: 'when_done' }, 2, asks('s0', 's1')), '2 sub-agents need your answer. Legan goes on when they are done.')
+  assert.equal(said({ goesOn: 'when_done' }, 3, asks('s0', 's1')), '2 sub-agents need your answer. Legan goes on when these and 1 other are done.')
+  assert.equal(said({ goesOn: 'when_done' }, 2, asks('own')), '“Seats own” needs your answer. Legan goes on when 2 sub-agents are done.', 'Legan does not wait for the one that asks')
+  assert.equal(said({ goesOn: 'with_your_message', ready: 1 }, 0, asks('s0')), '“Seats s0” needs your answer. 1 result is ready. Legan gets it with your next message.')
+  assert.equal(said({}, 0, asks('s0')), '“Seats s0” needs your answer.')
+  assert.equal(said(null, 2, asks('s0')), '“Seats s0” needs your answer.')
+})
+
 test('each row says its state in one form of words', () => {
   const row = (state: RunState, its?: SubagentWaiting['state'], waiting: Parameters<typeof stateWords>[1] = null) => stateWords(sub('a', state), waiting, its && { name: 'A1', title: 'a', session: 'a', state: its })
-  assert.deepEqual([row('running'), row('queued'), row('stopping'), row('lost'), row('done'), row('failed'), row('stopped')], ['Working', 'Starting', 'Stopping', 'Lost contact', 'Done', 'Failed', 'Stopped'])
+  assert.deepEqual([row('running'), row('queued'), row('stopping'), row('lost'), row('done'), row('failed'), row('stopped')], ['Working', 'Starting', 'Stopping', 'Lost contact', 'Done', 'Failed. So it is.', 'Stopped'])
+  const failed = (body: string) => { const one = sub('a', 'failed'); return stateWords({ ...one, activities: one.activities.map(a => ({ ...a, body })) }, null, undefined) }
+  assert.equal(failed('The run failed.'), 'Failed', 'a reason that says nothing more is left out')
+  const lost = sub('a', 'lost')
+  assert.equal(stateWords({ ...lost, activities: [...lost.activities, { id: 'end', runId: 'a-0', at: at(1), type: 'error', signal: 'lost', body: 'Legan stopped hearing from this computer.' }] }, null, undefined), 'Lost contact. Legan stopped hearing from this computer.')
   assert.deepEqual([row('waiting_input', 'asks_main'), row('waiting_input', 'asks_you'), row('waiting_input')], ['Asks the main chat', 'Needs your answer', 'Needs input'])
   assert.equal(row('queued', 'waits_for_place', { label: 'Waiting for its turn', reason: 'Waiting for “Studio”. This is next.' }), 'Waiting for its turn')
   assert.equal(row('queued', 'cant_start', { label: 'Waiting for its computer to come online', reason: '“Studio” is offline.' }), 'Waiting for its computer to come online. “Studio” is offline.')

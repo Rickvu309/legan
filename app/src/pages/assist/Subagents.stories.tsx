@@ -23,7 +23,7 @@ const STUDIO: Computer = {
 type Turn = { state: RunState; ask?: string; by?: MessageWriter; says?: string }
 type Made = { session: AgentSession; records: AgentRun[]; read?: SubagentWaiting }
 
-const END: Partial<Record<RunState, Pick<SessionActivity, 'type' | 'signal'>>> = { done: { type: 'response' }, waiting_input: { type: 'elicitation' }, failed: { type: 'error' }, stopped: { type: 'response', signal: 'stop' } }
+const END: Partial<Record<RunState, Pick<SessionActivity, 'type' | 'signal'>>> = { done: { type: 'response' }, waiting_input: { type: 'elicitation' }, failed: { type: 'error' }, lost: { type: 'error' }, stopped: { type: 'response', signal: 'stop' } }
 
 function made(id: string, title: string, turns: readonly Turn[], { agent = 'claude', model = 'sonnet', record = {}, ...fields }: Partial<AgentSession> & { agent?: AgentId; model?: string; record?: Partial<AgentRun> } = {}): Made {
   return {
@@ -121,14 +121,15 @@ export const EachState: Story = {
     main(), sub('sub-asks', 'Choose the seats', 'waiting_input', 'asks_you', { says: 'Aisle or window?' }),
     sub('sub-away', 'Read the visa rules', 'queued', 'cant_start', { record: { queuedCause: 'chosen_offline', queuedReason: '“Studio” is offline. Wake it up, or choose another computer.' } }),
     sub('sub-limit', 'Translate the program', 'queued', 'cant_start', { agent: 'codex', model: 'gpt-5.6-sol', record: { queuedCause: 'plan_limit', queuedReason: 'Its plan limit starts again at 2:30 PM.' } }),
-    sub('sub-lost', 'Collect the receipts', 'lost', 'lost'), sub('sub-failed', 'Check the weather', 'failed', 'ended', { says: 'The weather site did not answer.' }), sub('sub-stopped', 'Find a restaurant', 'stopped', 'ended', { read: { stoppedBy: 'person' } }),
+    sub('sub-lost', 'Collect the receipts', 'lost', 'lost', { says: 'Legan stopped hearing from this computer. It may have done part of the work.' }), sub('sub-failed', 'Check the weather', 'failed', 'ended', { says: 'The weather site did not answer.' }), sub('sub-stopped', 'Find a restaurant', 'stopped', 'ended', { read: { stoppedBy: 'person' } }),
   ], { goesOn: 'when_done', used: { all: 84_000, cached: 0, notCounted: 1 } }),
   name: 'Each state has its own words',
   play: async ({ canvasElement }) => {
     const c = await block(canvasElement)
-    for (const words of [/ · Needs your answer$/, /Waiting for its computer to come online\. “Studio” is offline\./, /Waiting for the AI account\. Its plan limit starts again/, / · Lost contact$/, / · Failed$/, / · Stopped$/]) await expect(await c.findByText(words)).toBeVisible()
+    for (const words of [/ · Needs your answer$/, /Waiting for its computer to come online\. “Studio” is offline\./, /Waiting for the AI account\. Its plan limit starts again/, / · Lost contact\. Legan stopped hearing from this computer\./, / · Failed\. The weather site did not answer\.$/, / · Stopped$/]) await expect(await c.findByText(words)).toBeVisible()
     await expect(c.getByText('This request used 84,000 tokens so far. Not all are counted.')).toBeVisible()
-    await expect(c.getByRole('status')).toHaveTextContent('A sub-agent needs your answer.')
+    await expect(c.getByRole('status')).toHaveTextContent('“Choose the seats” needs your answer.')
+    await expect(c.getByText('Legan goes on when that one and 2 others are done.')).toBeVisible()
   },
 }
 
@@ -146,7 +147,7 @@ export const WithoutTheWeb: Story = {
   ...open([main('done', [{ state: 'done', ask: 'Your sub-agents are done.', by: { by: 'legan' }, says: 'The plan is ready. The second hotel is the best offer.' }]), HOTELS], { webEnded: `${MAIN}-1` }),
   name: 'Legan continued by itself, and works without the web from here on',
   play: async ({ canvasElement }) => {
-    await expect(await within(canvasElement).findByText('An answer holds text from someone else, so Legan works without the web in this chat from here on.')).toBeVisible()
+    await expect(await within(canvasElement).findByText('A sub-agent’s answer holds text from someone else, so Legan works without the web in this chat from here on.')).toBeVisible()
     await expect(await (await block(canvasElement)).findByText('This request used 1,240,000 tokens, 900,000 of them from the cache.')).toBeVisible()
   },
 }

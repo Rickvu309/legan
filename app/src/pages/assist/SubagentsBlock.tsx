@@ -49,6 +49,7 @@ function Row({ session: stored, read }: { session: AgentSession; read: SubagentW
 
 export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' | 'runs' | 'activities'> }) {
   const subagents = useStore(s => subagentsOf(s.agentSessions, session.id))
+  const issues = useStore(s => s.issues)
   const answer = useSubagentsRead(session.id)
   const read = answer && 'main' in answer ? answer.main : null
   const waits = waitsFor(session, subagents)
@@ -58,10 +59,10 @@ export function SubagentsBlock({ session }: { session: Pick<AgentSession, 'id' |
   if (!subagents.length) return null
   const order = new Map(read?.subagents.map((one, i) => [one.session, { one, i }]))
   const rows = subagents.toSorted((a, b) => (order.get(a.id)?.i ?? Infinity) - (order.get(b.id)?.i ?? Infinity) || 0)
-  const line = isWorking ? null : goesOnLine(read, waits)
-  const asks = subagents.some(one => order.get(one.id)?.one.state === 'asks_you')
+  const asking = subagents.filter(one => sessionState(one) === 'awaitingInput' && (read ? order.get(one.id)?.one.state === 'asks_you' : waits?.ids.includes(one.id))).map(one => ({ id: one.id, name: sessionName(one, issues.find(i => i.id === one.issue)) }))
+  const line = isWorking ? (asking.length ? goesOnLine(null, null, asking) : null) : goesOnLine(read, waits, asking)
   const isOver = !isWorking && !subagents.some(goesOn) && read?.goesOn !== 'when_done'
-  const said = waits ? `${waitsLabel(waits)}.` : asks ? 'A sub-agent needs your answer.' : subagents.some(goesOn) ? '' : 'All sub-agents have ended.'
+  const said = asking.length ? line?.lead : waits ? `${waitsLabel(waits)}.` : subagents.some(goesOn) ? '' : 'All sub-agents have ended.'
   const used = read ? usedLine(read.used, isOver) : ''
   return (
     <section className="ses-subs" aria-label="Sub-agents">
