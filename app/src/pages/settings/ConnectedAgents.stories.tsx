@@ -21,13 +21,15 @@ const DAY = 24 * HOUR
 const ADDRESS = 'https://mcp.legan.app/mcp'
 const ago = (ms: number) => new Date(Date.parse(STORY_NOW) - ms).toISOString()
 const agent = (id: string, name: string, more: Partial<Connection> = {}): Connection =>
-  ({ id, agent: name, level: 'act', projects: 'all', repositories: 'all', connectedAt: ago(3 * DAY), usedAt: ago(2 * HOUR), seen: `${id}-1`, ...more })
+  ({ id, agent: name, isNamed: true, returnsTo: 'http://127.0.0.1:8123', level: 'act', projects: 'all', repositories: 'all', connectedAt: ago(3 * DAY), usedAt: ago(2 * HOUR), seen: `${id}-1`, ...more })
 
 const PROJECTS = ['Client portal', 'Mobile app', 'Website', 'Year-end report'].map(name => ({ id: name.toLowerCase().replaceAll(' ', '-'), name }))
 const REPOSITORIES = ['github.com/kestrel/portal', 'github.com/kestrel/website']
 const CLAUDE = agent('claude', 'Claude Code')
 const CODEX = agent('codex', 'Codex', { level: 'suggest', projects: ['client-portal', 'left-behind'], repositories: ['github.com/kestrel/portal'], connectedAt: ago(12 * DAY), usedAt: ago(5 * DAY) })
 const CHATGPT = agent('chatgpt', 'ChatGPT', { level: 'read', projects: PROJECTS.map(({ id }) => id), repositories: [], connectedAt: ago(40 * DAY), usedAt: null })
+const LOOKALIKE = agent('lookalike', 'Legan', { returnsTo: 'https://agent.example' })
+const UNNAMED = agent('unnamed', 'tools.example', { isNamed: false, returnsTo: 'https://tools.example', connectedAt: ago(4 * DAY) })
 const LONG = 'KestrelAgent'.padEnd(80, 'WithoutSpaces')
 const listed = (...connections: Connection[]): Connected => ({ connections, projects: PROJECTS, repositories: REPOSITORIES })
 const refused = (code: string, message = '') => new Refused({ code, message })
@@ -80,7 +82,7 @@ export const AgentsOne = shown('One', of(CLAUDE), async ({ canvasElement }) => {
   await c.findByText('Claude Code', { selector: '.setlist-label bdi' })
   await expect(within(c.getByRole('navigation', { name: 'Settings sections' })).getByRole('link', { name: 'Connected agents' })).toHaveAttribute('aria-current', 'page')
   const row = within(rowOf(c, 'Claude Code'))
-  for (const text of ['Act', 'All projects', 'All repositories', /^Connected .+\. Last used 2 hours ago\.$/]) await expect(row.getByText(text)).toBeVisible()
+  for (const text of ['Act', 'All projects', 'All repositories', '127.0.0.1:8123', /^Connected .+\. Last used 2 hours ago\.$/]) await expect(row.getByText(text)).toBeVisible()
 })
 
 export const AgentsSeveral = shown('Several', of(CLAUDE, CODEX, CHATGPT), async ({ canvasElement }) => {
@@ -95,6 +97,13 @@ export const AgentsSeveral = shown('Several', of(CLAUDE, CODEX, CHATGPT), async 
   await expect(chat.getByText(/Not used yet\.$/)).toBeVisible()
 })
 export const AgentsSeveralDark: Story = { ...AgentsSeveral, ...dark, name: 'Several, dark' }
+
+export const AgentsAnyName = shown('A name the app chose, and none', of(LOOKALIKE, UNNAMED), async ({ canvasElement }) => {
+  const c = await opened(canvasElement)
+  await c.findByText('Legan', { selector: '.setlist-label bdi' })
+  await expect(rowOf(c, 'Legan')).toHaveTextContent('Goes back to: agent.example')
+  await expect(within(rowOf(c, 'tools.example')).getByText('The app gave no name, so this is where it goes back to.')).toBeVisible()
+})
 
 export const AgentsThirty = shown('Thirty', of(...Array.from({ length: 30 }, (_, n) => agent(`many-${n}`, ['Claude Code', 'Codex', 'ChatGPT'][n % 3]!, { connectedAt: ago((n + 1) * DAY) }))), async ({ canvasElement }) => {
   const c = await opened(canvasElement)
@@ -188,6 +197,42 @@ export const AgentsChangeLess: Story = {
   },
 }
 
+export const AgentsChangeBack: Story = {
+  ...changing(listed(CLAUDE, { ...CODEX, projects: ['website'] }), mock => mock.mockResolvedValue('codex-2')),
+  name: 'Change to chosen projects and back to all',
+  play: async ({ canvasElement }) => {
+    const { c, dialog } = await change(canvasElement, 'Claude Code')
+    await userEvent.click(choice(dialog, 'Projects', 'Only chosen projects'))
+    await expect(choice(dialog, 'Repositories', 'Only chosen repositories')).toBeChecked()
+    await userEvent.click(choice(dialog, 'Projects', 'All projects'))
+    await expect(choice(dialog, 'Repositories', 'All repositories')).toBeChecked()
+    await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await userEvent.click(c.getByRole('button', { name: /^Change Codex/ }))
+    const other = within(await screen.findByRole('dialog', { name: 'Change what Codex may do' }))
+    await userEvent.click(choice(other, 'Projects', 'All projects'))
+    await expect(other.getByRole('checkbox', { name: 'github.com/kestrel/portal' })).toBeChecked()
+    await userEvent.click(other.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(flaky.change).toHaveBeenLastCalledWith(expect.anything(), { level: 'suggest', projects: 'all', repositories: ['github.com/kestrel/portal'] }))
+  },
+}
+
+export const AgentsEndedWhileOpen: Story = {
+  ...changing(listed(CLAUDE, CODEX), mock => mock.mockRejectedValue(refused('connection_gone', 'This agent isn’t connected anymore.'))),
+  name: 'Ended elsewhere while its choices were open',
+  play: async ({ canvasElement }) => {
+    const { c, dialog } = await change(canvasElement, 'Codex')
+    flaky.list.mockResolvedValue(listed(CLAUDE))
+    await userEvent.click(choice(dialog, 'What the app may do', 'Read'))
+    await userEvent.click(dialog.getByRole('button', { name: 'Save changes' }))
+    await expect(await dialog.findByRole('alert')).toHaveTextContent('This agent isn’t connected anymore.')
+    await c.findByText('No longer connected. It was disconnected somewhere else.')
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(canvasElement.querySelector('.s-agent-list')).toHaveFocus())
+  },
+}
+
 export const AgentsChangedElsewhere: Story = {
   ...changing(listed(CLAUDE), mock => mock.mockRejectedValue(refused('connection_changed', 'What this agent may do has changed since you opened this. Open it again, then choose.'))),
   name: 'Changed elsewhere since it was opened',
@@ -250,6 +295,55 @@ export const AgentsClosed: Story = {
     await expect(await nav.findByText('No results for “mcp”')).toBeVisible()
   },
 }
+
+const live = { address: fn<Calls['address']>() }
+const settingsAt = (path: string, calls: Partial<Calls>, before: () => void) => page(path, { now: atClock(STORY_NOW), beforeEach: [before, calling({ ...live, ...calls })] })
+const isClosedNow = async (root: HTMLElement) => {
+  const c = within(root)
+  await expect(await c.findByText('Page not found')).toBeVisible()
+  await expect(c.queryByRole('link', { name: 'Connected agents' })).toBeNull()
+  await expect(c.queryByRole('button', { name: /^(Copy|Change|Disconnect) / })).toBeNull()
+}
+
+export const AgentsTurnedOff: Story = {
+  ...settingsAt('/settings/connected-agents', of(CLAUDE), () => { live.address.mockReset().mockResolvedValueOnce(ADDRESS).mockResolvedValue(null) }),
+  name: 'Turned off while the page is open',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: /^Change Claude Code/ })
+    window.dispatchEvent(new Event('focus'))
+    await isClosedNow(canvasElement)
+  },
+}
+
+export const AgentsTurnedOffByList: Story = {
+  ...settingsAt('/settings/connected-agents', { list: flaky.list }, () => {
+    live.address.mockReset().mockResolvedValueOnce(ADDRESS).mockImplementation(() => new Promise<never>(() => {}))
+    flaky.list.mockReset().mockResolvedValueOnce(listed(CLAUDE)).mockRejectedValue(refused('agents_not_open'))
+  }),
+  name: 'Turned off, as the list says first',
+  play: async ({ canvasElement }) => {
+    await within(canvasElement).findByRole('button', { name: /^Change Claude Code/ })
+    window.dispatchEvent(new Event('focus'))
+    await isClosedNow(canvasElement)
+  },
+}
+
+const askedAgain = (name: string, again: (nav: ReturnType<typeof within>) => unknown): Story => ({
+  ...settingsAt('/settings/labels', {}, () => { live.address.mockReset().mockRejectedValueOnce(refused('network')).mockResolvedValue(ADDRESS) }),
+  name,
+  play: async ({ canvasElement }) => {
+    const nav = within(await within(canvasElement).findByRole('navigation', { name: 'Settings sections' }))
+    await waitFor(() => expect(live.address).toHaveBeenCalledTimes(1))
+    await new Promise(resolve => setTimeout(resolve, 300))
+    await expect(live.address).toHaveBeenCalledTimes(1)
+    await expect(nav.queryByRole('link', { name: 'Connected agents' })).toBeNull()
+    await again(nav)
+    await expect(await nav.findByRole('link', { name: 'Connected agents' })).toBeVisible()
+    await expect(live.address).toHaveBeenCalledTimes(2)
+  },
+})
+export const AgentsAskedOnReturn = askedAgain('Not answered, asked again on return', () => window.dispatchEvent(new Event('focus')))
+export const AgentsAskedOnVisit = askedAgain('Not answered, asked again on the next page', nav => userEvent.click(nav.getByRole('link', { name: 'Templates' })))
 
 export const AgentsFound = shown('Found by search', {}, async ({ canvasElement }) => {
   const c = within(canvasElement)
