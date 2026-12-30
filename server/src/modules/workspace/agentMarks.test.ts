@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import { signed } from './agent/signing.ts'
 import { writers } from './testing/writers.ts'
 
 type Data = Record<string, unknown>
@@ -63,6 +64,7 @@ const WRITES: readonly (readonly [name: string, collection: string, before: Data
   ['the name of a project', 'projects', { name: 'Launch', team: 'open' }, { name: 'Launch day' }, true],
   ['the summary of a project', 'projects', { name: 'Launch', team: 'open' }, { summary: 'All of it' }, true],
   ['the description of a project', 'projects', { name: 'Launch', team: 'open' }, { description: 'All of it' }, true],
+  ['the text blocks of a project', 'projects', { name: 'Launch', team: 'open' }, { descriptionBody: [{ id: 'b-1', type: 'p', text: 'All of it' }] }, true],
   ['the status of a project', 'projects', { name: 'Launch', team: 'open', status: 'planned' }, { status: 'active' }, false],
 ]
 
@@ -100,20 +102,20 @@ for (const [name, by] of WRITERS) test(`${name} can neither set, change nor remo
   assert.deepEqual(await s.data('activity', 'mine'), s.line())
 
   await s.write(agent, 'put', 'activity', 'c-1', s.line({ replies: [s.reply('r-1')] }))
-  const signed = { ...s.line({ replies: [{ ...s.reply('r-1'), agent }] }), agent, outside: true }
-  assert.deepEqual(await s.data('activity', 'c-1'), signed)
+  const kept = { ...s.line({ replies: [{ ...s.reply('r-1'), agent }] }), agent, outside: true }
+  assert.deepEqual(await s.data('activity', 'c-1'), kept)
   for (const value of [forged, null, { ...agent, name: 'Claude 2' }]) {
     assert.equal(await s.write(by, 'patch', 'activity', 'c-1', { agent: value }), 'server_owned')
     assert.equal(await s.write(by, 'patch', 'activity', 'c-1', { replies: [s.reply('r-1', { agent: value })] }), 'server_owned')
   }
   assert.equal(await s.write(by, 'patch', 'activity', 'c-1', { outside: false }), 'server_owned')
   assert.equal(await s.write(by, 'put', 'activity', 'c-1', s.line({ replies: [s.reply('r-1')] })), 'applied')
-  assert.deepEqual(await s.data('activity', 'c-1'), signed)
+  assert.deepEqual(await s.data('activity', 'c-1'), kept)
 
   assert.equal(await s.write(by, 'delete', 'activity', 'c-1'), 'applied')
-  assert.notEqual(await s.write(by, 'put', 'activity', 'c-1', { ...signed, agent: forged }), 'applied')
-  assert.equal(await s.write(by, 'put', 'activity', 'c-1', signed), 'applied')
-  assert.deepEqual(await s.data('activity', 'c-1'), signed)
+  assert.notEqual(await s.write(by, 'put', 'activity', 'c-1', { ...kept, agent: forged }), 'applied')
+  assert.equal(await s.write(by, 'put', 'activity', 'c-1', kept), 'applied')
+  assert.deepEqual(await s.data('activity', 'c-1'), kept)
 })
 
 test('the only person of a workspace cannot remove the marks by deleting a line and making it again', async t => {
@@ -169,4 +171,77 @@ for (const [name, sent, kept] of NAMES) test(`the name of an agent is stored as 
   const s = await setup(t)
   await s.write({ id: 'grant-1', name: sent }, 'put', 'activity', 'c-1', s.line())
   assert.deepEqual((await s.data('activity', 'c-1'))?.['agent'], { id: 'grant-1', name: kept })
+})
+
+test('every ordinary change is signed when a batch also holds a change that another module takes', async t => {
+  const s = await setup(t)
+  s.records.policy('takenNotes', { owner: 'factory', reads: 'owner', takes: async () => ({ status: 'refused', reason: 'not_found' }) })
+  const answers = await s.records.mutate(s.owner, 'browser', s.mutations([['put', 'activity', 'c-1', s.line({ who: 'mv' })], ['put', 'takenNotes', 'n-1', {}], ['put', 'activity', 'c-2', s.line({ who: 'mv' })]]), { agent })
+  assert.deepEqual(answers.map(({ status }) => status), ['applied', 'refused', 'applied'])
+  for (const id of ['c-1', 'c-2']) assert.deepEqual((await s.data('activity', id))?.['agent'], agent)
+})
+
+test('a line kept in a list is signed, and a comment in it marks the record', async t => {
+  const s = await setup(t)
+  const write = async (by: typeof agent | null, id: string, value: Data[]) => (await s.records.mutate(s.owner, 'browser', s.mutations([['put', 'activity', id, { value }]]), by ? { agent: by } : {}))[0]?.status
+  const comment = { id: 'c-1', kind: 'comment', who: 'mv', text: 'Ready' }
+  const event = { id: 'e-1', kind: 'event', who: 'mv', text: 'changed the due date' }
+  await write(null, 'i-1', [comment])
+  await write(agent, 'i-1', [comment, event])
+  assert.deepEqual(await s.data('activity', 'i-1'), { value: [comment, { ...event, agent }] })
+  await write(agent, 'i-1', [comment, event, { ...comment, id: 'c-2' }])
+  assert.deepEqual(await s.data('activity', 'i-1'), { value: [comment, { ...event, agent }, { ...comment, id: 'c-2', agent }], outside: true })
+})
+
+test('a page cannot take the mark from a project', async t => {
+  const s = await setup(t)
+  await s.put('projects', 'p-1', { name: 'Launch', team: 'open' })
+  await s.write(agent, 'patch', 'projects', 'p-1', { summary: 'All of it' })
+  for (const outside of [false, null]) assert.equal(await s.write(null, 'patch', 'projects', 'p-1', { outside }), 'server_owned')
+  assert.equal(await s.write(null, 'put', 'projects', 'p-1', { name: 'Launch day', team: 'open' }), 'applied')
+  assert.equal((await s.data('projects', 'p-1'))?.['outside'], true)
+})
+
+test('a line of an agent keeps its name and says it was edited once its words change, and nobody can take that away', async t => {
+  const s = await setup(t)
+  await s.write(agent, 'put', 'activity', 'c-1', s.line({ replies: [s.reply('r-1')], edited: true }))
+  const first = { ...s.line({ replies: [{ ...s.reply('r-1'), agent }] }), agent, outside: true }
+  assert.deepEqual(await s.data('activity', 'c-1'), first)
+  await s.write(null, 'patch', 'activity', 'c-1', { reactions: { ok: [s.member] } })
+  assert.equal((await s.data('activity', 'c-1'))?.['edited'], undefined)
+  await s.write(null, 'patch', 'activity', 'c-1', { reactions: {}, replies: [s.reply('r-1', { text: 'Thank you' }), s.reply('r-2')] })
+  const replies = [{ ...s.reply('r-1', { text: 'Thank you' }), agent, edited: true }, s.reply('r-2')]
+  assert.deepEqual(await s.data('activity', 'c-1'), { ...first, reactions: {}, replies })
+  await s.write(null, 'patch', 'activity', 'c-1', { text: 'Not ready' })
+  await s.write(null, 'patch', 'activity', 'c-1', { edited: null, replies: [s.reply('r-1', { text: 'Thank you' }), s.reply('r-2')] })
+  assert.deepEqual(await s.data('activity', 'c-1'), { ...first, reactions: {}, text: 'Not ready', edited: true, replies })
+})
+
+test('a list with an empty place is stored as before', async t => {
+  const s = await setup(t)
+  const answer = await s.records.mutate(s.owner, 'browser', s.mutations([['put', 'activity', 'c-1', s.line({ replies: [null] })], ['put', 'activity', 'c-2', s.line({ replies: [null] })]]))
+  assert.deepEqual(answer.map(({ status }) => status), ['applied', 'applied'])
+  assert.deepEqual((await s.data('activity', 'c-1'))?.['replies'], [null])
+  assert.equal((await s.records.mutate(s.owner, 'browser', s.mutations([['patch', 'activity', 'c-1', { replies: [null, s.reply('r-1')] }]]), { agent }))[0]?.status, 'applied')
+  assert.deepEqual((await s.data('activity', 'c-1'))?.['replies'], [null, { ...s.reply('r-1'), agent }])
+})
+
+function readsFor(count: number, hasIds: boolean): number {
+  let reads = 0
+  const counted = (value: string) => ({ enumerable: true, get: () => { reads++; return value } })
+  const items = (text: string) => Array.from({ length: count }, (_, index) => Object.defineProperties({ index, ...(index === 0 && { agent }) }, { ...(hasIds && { id: counted(`r-${index}`) }), text: counted(`${text} ${index}`) }))
+  const [before, next] = [{ replies: items('Old') }, { replies: items(hasIds ? 'New' : 'Old').toReversed() }]
+  assert.ok(signed(next, before, 'text'))
+  return reads
+}
+
+for (const hasIds of [true, false]) test(`twice as many lines ${hasIds ? 'with' : 'without'} an id are looked at twice as often, not four times`, () => {
+  const [one, two] = [readsFor(200, hasIds), readsFor(400, hasIds)]
+  assert.ok(one >= 200, `${one} reads`)
+  assert.ok(two <= one * 2.1, `${one} reads for 200 lines, ${two} for 400`)
+})
+
+test('a record that no agent wrote in goes through untouched', () => {
+  const next = { text: 'New', replies: [{ id: 'r-1', text: 'Thanks' }] }
+  assert.equal(signed(next, { text: 'Old', replies: [] }, 'text'), next)
 })

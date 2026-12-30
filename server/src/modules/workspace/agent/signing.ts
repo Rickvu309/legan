@@ -1,10 +1,13 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { AgentSignature } from '../../../../../shared/index.ts'
 import { cut } from '../../../platform/index.ts'
+import { nfc } from '../../../platform/whole.ts'
 
 type Data = Readonly<Record<string, unknown>>
 
 export type Agent = AgentSignature
+
+export const AGENT_WORDS = 'agentWords'
 
 const NAME_CHARS = 80
 const LISTS = ['replies', 'value'] as const
@@ -13,23 +16,35 @@ const UNSEEN = /[\p{C}\p{Default_Ignorable_Code_Point}\u2800\s]+/gu
 const isData = (value: unknown): value is Data => typeof value === 'object' && value !== null && !Array.isArray(value)
 const itemsOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : [])
 
-const signatureOf = ({ id, name }: Agent): Agent => ({ id, name: cut(name.normalize('NFC').replace(UNSEEN, ' ').trim(), NAME_CHARS) || 'Agent' })
+const signatureOf = ({ id, name }: Agent): Agent => ({ id, name: cut(nfc(name).replace(UNSEEN, ' ').trim(), NAME_CHARS) || 'Agent' })
 
-const earlierOf = (item: Data, before: readonly unknown[]): Data | null =>
-  before.filter(isData).find(one => (item['id'] === undefined ? isDeepStrictEqual(one, item) : one['id'] === item['id'])) ?? null
+const isSigned = (item: Data): boolean => item['agent'] !== undefined || LISTS.some(list => itemsOf(item[list]).some(inner => isData(inner) && isSigned(inner)))
+
+const inOneOrder = (_: string, value: unknown): unknown => (isData(value) ? Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1))) : value)
+
+const keyOf = (item: Data): string => JSON.stringify(item['id'] === undefined ? item : [item['id']], inOneOrder)
 
 export function signed(next: Data, before: Data | null, text: string, agent?: Agent): Record<string, unknown> | null {
+  if (!agent && !isSigned(next) && !(before && isSigned(before))) return next
   const { agent: sent, ...rest } = next
   const kept = before?.['agent']
   if (sent !== undefined && !isDeepStrictEqual(sent, kept)) return null
-  const isWritten = !!agent && (!before || !isDeepStrictEqual(next[text], before[text]))
-  const signature = isWritten ? signatureOf(agent) : kept
+  const isNewText = !before || !isDeepStrictEqual(next[text], before[text])
+  const signature = agent && isNewText ? signatureOf(agent) : kept
   const result: Record<string, unknown> = { ...rest, ...(signature !== undefined && { agent: signature }) }
+  if (signature !== undefined) {
+    if (before && (isNewText || before['edited'] === true)) result['edited'] = true
+    else delete result['edited']
+  }
   for (const list of LISTS) {
     if (!Array.isArray(next[list]) || isDeepStrictEqual(next[list], before?.[list])) continue
-    const earlier = itemsOf(before?.[list])
-    const items = next[list].map((item: unknown) => (isData(item) ? signed(item, earlierOf(item, earlier), text, agent) : item))
-    if (items.includes(null)) return null
+    const earlier = new Map(itemsOf(before?.[list]).filter(isData).toReversed().map(item => [keyOf(item), item]))
+    const items: unknown[] = []
+    for (const item of next[list]) {
+      const one = isData(item) ? signed(item, earlier.get(keyOf(item)) ?? null, text, agent) : item
+      if (one === null && item !== null) return null
+      items.push(one)
+    }
     result[list] = items
   }
   return result
