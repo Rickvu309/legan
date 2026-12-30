@@ -1212,6 +1212,14 @@ async function joinedPage(path: string, storage: ReturnType<typeof memoryStorage
       if (url.endsWith('/auth/sign-out')) return response(204)
       if (url.endsWith('/auth/workspaces')) return response(200, { person: 'acct_1', workspaces })
       const id = new Headers(init.headers).get('x-legan-workspace')
+      if (url.endsWith('/auth/workspace') && init.method === 'POST') {
+        assert.equal(id, null)
+        assert.equal(new Headers(init.headers).get('x-legan-account'), 'acct_1')
+        const details = JSON.parse(String(init.body))
+        assert.deepEqual(details, { name: 'Studio', slug: details.slug })
+        if (details.slug === 'studio') return response(409, { error: { code: 'slug_taken', message: 'Choose another address.', suggestion: 'studio-2' } })
+        return response(201, { workspace: details })
+      }
       if (!id) return response(409, { error: { code: 'workspace_needed' } })
       const workspace = workspaces.find(w => w.id === id)
       if (!workspace) return response(404)
@@ -1231,6 +1239,21 @@ test('a named page lists memberships with the role and current workspace for thi
       ['acct_1', LINH.name, LINH.slug, 'Owner', true, false],
       ['acct_2', 'Shared Law', 'shared-law', 'Member', false, true],
     ])
+  } finally {
+    page.stop()
+  }
+})
+
+test('creating a home from a joined page keeps that page in place until navigation', async () => {
+  const page = await joinedPage('/shared-law', memoryStorage(), joinedPlaces.slice(1))
+  try {
+    assert.deepEqual(await saveWorkspace({ create: true, name: 'Studio', slug: 'studio' }), {
+      ok: false, code: 'slug_taken', message: 'Choose another address.', suggestion: 'studio-2',
+    })
+    const workspace = { name: 'Studio', slug: 'studio-2' }
+    assert.deepEqual(await saveWorkspace({ create: true, ...workspace }), { ok: true, workspace })
+    assert.equal(currentWorkspace()?.slug, 'shared-law')
+    assert.deepEqual(page.moves, [])
   } finally {
     page.stop()
   }

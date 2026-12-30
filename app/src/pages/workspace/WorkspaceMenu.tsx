@@ -1,14 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { AppState } from '../../lib/store.ts'
-import { Input, Button, Icon, Menu, Text, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
+import { Input, Button, Field, Icon, Menu, PrefixInput, Stack, Text, WorkspaceAvatar, openDialog, toast, type usePopover } from '../../design-system/index.ts'
 import { chooseAddress, productOf } from '../../lib/places/places.ts'
-import { workspaceAddress } from '../../lib/address.ts'
+import { shownHost } from '../../lib/mode.ts'
+import { slugFromName, slugShaped, workspaceAddress } from '../../lib/address.ts'
 import { getRoute, navigate } from '../../lib/router.ts'
 import { actions } from '../../shell/actions.ts'
 import { available } from '../../lib/available.ts'
 import { useNavigationLabel } from '../../lib/presentation.ts'
 import { changeWorkspace, getState, update, useStore } from '../../lib/store.ts'
-import { remote, signOut } from '../../lib/remote/index.ts'
+import { remote, saveWorkspace, signOut } from '../../lib/remote/index.ts'
 import { MetaGap } from './common.tsx'
 import { flushOpenEdits } from './documents/index.ts'
 import { WsDialog } from './kit/WsDialog.tsx'
@@ -121,6 +122,59 @@ export function logOut() {
   navigate('/login')
 }
 
+function CreateDialog({ close }: { close: () => void }) {
+  const email = useStore(s => s.people.find(p => p.id === s.session.me)?.email)
+  const [name, setName] = useState('')
+  const [address, setAddress] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [nameError, setNameError] = useState('')
+  const [slugError, setSlugError] = useState('')
+  const field = useRef<HTMLInputElement>(null)
+  const slug = address ?? (name.trim() ? slugFromName(name, email) : '')
+  const submit = async () => {
+    if (busy || !name.trim()) return
+    if (!slugShaped(slug)) {
+      setSlugError('Use 3 to 32 lowercase letters, numbers or hyphens, starting and ending with a letter or number.')
+      field.current?.focus()
+      return
+    }
+    setBusy(true)
+    setNameError('')
+    setSlugError('')
+    const result = await saveWorkspace({ create: true, name: name.trim(), slug })
+    if (result.ok) {
+      close()
+      openWorkspace(result.workspace.slug)
+      return
+    }
+    setBusy(false)
+    if (result.code.startsWith('slug_')) {
+      setSlugError(result.message || 'Choose another address.')
+      if (result.suggestion) setAddress(result.suggestion)
+      field.current?.focus()
+    } else setNameError(result.message || 'Couldn’t create the workspace. Try again.')
+  }
+  return (
+    <WsDialog title="Create workspace" onClose={() => { if (!busy) close() }} width={460}>
+      <form onSubmit={e => { e.preventDefault(); void submit() }}>
+        <Stack padding={6} gap={3}>
+          <Field label="Workspace name" error={nameError}>
+            <Input autoFocus autoComplete="organization" maxLength={64} readOnly={busy} value={name} onChange={e => { setName(e.target.value); setNameError(''); setSlugError('') }} />
+          </Field>
+          <Field label="Workspace address" error={slugError} description="3 to 32 lowercase letters, numbers or hyphens.">
+            <PrefixInput ref={field} prefix={shownHost() + '/'} maxLength={32} readOnly={busy} autoComplete="off" autoCapitalize="off" spellCheck={false}
+              value={slug} onChange={value => { setAddress(value.toLowerCase().replace(/\s+/g, '-')); setSlugError('') }} />
+          </Field>
+        </Stack>
+        <div className="ws-dfoot">
+          <Button kind="ghost" type="button" disabled={busy} onClick={close}>Cancel</Button>
+          <Button kind="primary" type="submit" loading={busy} disabled={!name.trim()}>Create workspace</Button>
+        </div>
+      </form>
+    </WsDialog>
+  )
+}
+
 const MENU_WIDTH = 'max-content' as unknown as number
 
 function WorkspaceMenu({ popover }: { popover: Popover }) {
@@ -146,6 +200,9 @@ function WorkspaceMenu({ popover }: { popover: Popover }) {
         { separator: true },
         { id: 'find', label: label('Find a workspace…'), onSelect: openSwitchWorkspace },
       ],
+    }] : []),
+    ...(list.some(w => w.current) && !list.some(w => w.own) ? [{
+      id: 'create', label: 'Create workspace', onSelect: () => openDialog(close => <CreateDialog close={close} />),
     }] : []),
     { id: 'out', label: 'Log out', shortcut: '⌥ ⇧ Q', onSelect: logOut },
   ]

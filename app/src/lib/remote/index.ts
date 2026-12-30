@@ -6,7 +6,7 @@ import { freshState, getState, subscribe, update } from '../store.ts'
 import type { AppState } from '../store.ts'
 
 type Patch = Partial<AppState>
-import { LOGIN, loginAddress, workspaceAddress } from '../address.ts'
+import { LOGIN, loginAddress, slugShaped, workspaceAddress } from '../address.ts'
 import { createClient } from './client.ts'
 import type { Client, PrefetchedSnapshot, StreamSourceClass, SyncResponse } from './client.ts'
 import { createApi, refusedForNow } from './api.ts'
@@ -56,6 +56,7 @@ interface RefusalBody {
 }
 
 interface WorkspaceChanges {
+  create?: true
   name?: string
   slug?: string
 }
@@ -319,11 +320,11 @@ export async function startRemote({
       return { workspace: { ...kept, isShared: workspace!.isShared === true, role: workspace!.role!, ...(color && color !== OLD_DEFAULT_COLOR && { color }), name: workspace!.name, slug: workspace!.slug, initials: workspace!.initials } }
     })
   })
-  saveNow = async changes => {
+  saveNow = async ({ create, ...changes }) => {
     let out
     try {
       out = await fetch(`${base}/auth/workspace`, {
-        method: 'PATCH',
+        method: create ? 'POST' : 'PATCH',
         headers: { 'content-type': 'application/json', accept: 'application/json' },
         credentials: 'same-origin',
         body: JSON.stringify(changes),
@@ -337,7 +338,9 @@ export async function startRemote({
       const error = (body as RefusalBody | null)?.error ?? {}
       return { ok: false, code: error.code ?? `http_${out.status}`, message: error.message ?? '', suggestion: error.suggestion ?? null }
     }
-    const next = (body as { workspace: { slug: string, name: string } }).workspace
+    const next = (body as { workspace?: { slug: string, name: string } } | null)?.workspace
+    if (!slugShaped(next?.slug) || typeof next.name !== 'string') return { ok: false, code: 'invalid_response', message: '' }
+    if (create) return { ok: true, workspace: next }
     const initials = next.name === workspace!.name ? workspace!.initials : initialsOf(next.name)
     workspace = { ...workspace!, name: next.name, slug: next.slug, initials }
     update(s => ({ workspace: { ...s.workspace, name: workspace!.name, slug: workspace!.slug, initials } }))
