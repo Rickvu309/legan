@@ -84,7 +84,7 @@ export const eraseConnections = ({ db, clock }: Pick<Platform, 'db' | 'clock'>):
       grants_grants: { person: 'person_id' },
       grants_tokens: ofGrant,
     },
-    rows: { grants_ask_tries: `person_id = ${ERASED}` },
+    rows: { grants_ask_tries: 'false' },
     keeps: { grants_clients: 'the apps that registered themselves, which name no account' },
   }
 }

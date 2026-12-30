@@ -785,7 +785,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     },
     requireReader,
     async isReaderIn(tx, { workspace, person }, options) {
-      if (options?.held) await tx.query('select 1 from identity_members where account_id = $1 and person_id = $2 for share', [workspace, person])
+      if (options?.held) await tx.query('select 1 from identity_members where account_id = $1 and person_id = $2 ', [workspace, person])
       return isReader(await placeIn(tx, person, workspace), workspace === person)
     },
     async membershipIn(tx, { workspace, person }, options) {
