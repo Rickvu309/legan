@@ -28,7 +28,7 @@ export type OnTable = {
   act: string | null
 }
 
-export type AccountTile = { id: string; name: string; kind: string; marks: [string, string | null]; left: number | null; rests: boolean; usable: boolean; says: Says }
+export type AccountTile = { id: string; name: string; kind: string; marks: [string, string | null]; left: number | null; rests: boolean; usable: boolean; shared: boolean; says: Says }
 
 export type HubTable = { id: string; name: string; shape: Shape; computers: OnTable[]; accounts: AccountTile[] }
 
@@ -143,7 +143,7 @@ const RESET: Says = { tone: null, text: 'Limit has reset' }
 export function accountTile(account: HeldAccount, tokens: number | null, now: Date): AccountTile {
   const { id, name, kind, agent, state, windows } = account
   const plan = kind === 'subscription' && account.plan ? `${account.plan.charAt(0).toUpperCase()}${account.plan.slice(1)} subscription` : KINDS[kind]
-  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (state === 'ready' || state === 'limit') }
+  const about = { id, name, kind: plan, marks: [name, agent] as [string, string | null], left: null, rests: false, usable: agent !== null && (state === 'ready' || state === 'limit'), shared: kind !== 'subscription' && account.source === null }
   if (state === 'limit') {
     const full = windows.filter(window => window.leftPercent <= 0)
     if (full.length && full.every(window => isOver(window, now))) return { ...about, says: RESET }
@@ -226,7 +226,12 @@ export function stepsOf(table: HubTable): Step[] {
 
 const few = (list: readonly { name: string }[], many: string): string => list.length > 2 ? `${list.length} ${many}` : and(list.map(({ name }) => name))
 
-export function readyLine({ computers, accounts }: HubTable): string | null {
-  const [joined, usable] = [computers.filter(({ state }) => state === 'joined'), accounts.filter(one => one.usable)]
-  return joined.length && usable.length ? `${few(joined, 'computers')} can use ${few(usable, 'accounts')} now.` : null
+export function readyLine({ name, computers, accounts }: HubTable): string | null {
+  const joined = computers.filter(({ state, lit }) => state === 'joined' && lit)
+  const works = accounts.filter(({ usable, rests }) => usable && !rests)
+  if (!joined.length || !works.length) return null
+  const [shared, onHub] = [works.filter(one => one.shared), works.filter(one => !one.shared)]
+  const run = `can run on ${shortName(name)} with ${few(onHub, 'accounts')}`
+  if (!shared.length) return `Work from ${few(joined, 'computers')} ${run} now.`
+  return `${few(joined, 'computers')} can use ${few(shared, 'accounts')} now${onHub.length ? `, and ${joined.length === 1 ? 'its' : 'their'} work ${run}` : ''}.`
 }

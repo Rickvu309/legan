@@ -1,5 +1,6 @@
 import { Button, ModelLogo, Tooltip } from '../../../design-system/index.ts'
 import { Caption, Dot, MoreComputers, Slab, Sprite, around, at, px } from './HubThings.tsx'
+import { useKeepsFocus } from './keepsFocus.ts'
 import { cutToFit, shortName, type AccountTile, type HubTable as Table, type OnTable } from './tableFacts.ts'
 import { accountLine, computerLine, tableLayout, type Room, type Spot, type TableLayout } from './tableLayout.ts'
 
@@ -23,13 +24,15 @@ export function placesFor(table: Table, room: Room, news: boolean): { shown: Sho
   return { shown, layout: tableLayout({ room, hub: table.shape, joined, waiting: slots - joined, tiles: accounts.length + 1, news, reasons }) }
 }
 
-function ComputerSays({ computer, does }: { computer: OnTable; does: TableDoes }) {
+function ComputerUnder({ computer, does, drop, label }: { computer: OnTable; does: TableDoes; drop: number; label: number }) {
   const { state, says, act, why, name } = computer
+  const keeps = useKeepsFocus<HTMLDivElement>()
   return (
-    <>
+    <div className="hubt-under" {...keeps} style={{ top: px(drop), maxWidth: px(label) }}>
+      <b>{name}</b>
       {says && (says.tone ? <Tooltip label={state === 'refused' ? why : null}><span role="status"><Dot tone={says.tone}>{says.text}</Dot></span></Tooltip> : <span className="hubt-says">{says.text}</span>)}
       {act && <Button size="sm" kind={act === 'Approve' ? 'primary' : 'secondary'} disabledReason={does.blocked} aria-label={`${act}: ${name}`} onClick={() => does.act(computer)}>{act}</Button>}
-    </>
+    </div>
   )
 }
 
@@ -92,7 +95,7 @@ export function HubTable({ table, room, news, on, does }: { table: Table; room: 
           return (
             <li key={computer.id} className="hubt-thing" style={at(spot)} data-dim={computer.state === 'unable' || undefined}>
               <Sprite shape={computer.shape} k={spot.k} on={computer.lit && computer.state !== 'unable'} />
-              <div className="hubt-under" style={{ top: px(drop), maxWidth: px(label) }}><b>{computer.name}</b><ComputerSays computer={computer} does={does} /></div>
+              <ComputerUnder computer={computer} does={does} drop={drop} label={label} />
             </li>
           )
         })}
