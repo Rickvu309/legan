@@ -1,11 +1,14 @@
+import { createHash } from 'node:crypto'
 import { isIP } from 'node:net'
 import type { Context, MiddlewareHandler } from 'hono'
+import type { AccountId } from './ids.ts'
 import type { Env, Platform } from './module.ts'
 
 const COUNT_EVERY_MS = 60_000
 const WINDOW_MS = 60_000
 const BODY_MS = 10_000
 const PIECE_BYTES = 16 * 1024
+const REMEMBERED = 10_000
 
 type Share = { each: number; all: number }
 type Kind = { asks: Share; bodies: Share }
@@ -42,19 +45,19 @@ export function callerOf(said: string): string | null {
   return groups[0] === '2002' ? ipv4(1) : `${groups.slice(0, 4).join(':')}::`
 }
 
-function createLimit({ each, all }: Share, now: () => number) {
+export function createLimit({ each, all, ms }: { each: number; all: number; ms: number }, now: () => number): (caller: string | null) => number {
   let from = -Infinity
   let total = 0
   const asked = new Map<string, number>()
-  return (caller: string | null): number => {
+  return caller => {
     const at = now()
-    if (at < from || at >= from + WINDOW_MS) {
+    if (at < from || at >= from + ms) {
       from = at
       total = 0
       asked.clear()
     }
     const before = caller === null ? 0 : (asked.get(caller) ?? 0)
-    if (before >= each || total >= all) return Math.ceil((from + WINDOW_MS - at) / 1000)
+    if (before >= each || total >= all) return Math.ceil((from + ms - at) / 1000)
     if (caller !== null) asked.set(caller, before + 1)
     total++
     return 0
@@ -82,23 +85,29 @@ function createPlaces({ each, all }: Share) {
   }
 }
 
-function arriving(body: ReadableStream<Uint8Array>, leave: () => void, broken: (isLate: boolean) => Error) {
+function arriving(body: ReadableStream<Uint8Array>, enter: () => (() => void) | null, broken: (how: 'full' | 'late' | 'cut') => Error) {
   const reader = body.getReader()
+  let leave: (() => void) | null = null
   let timer: NodeJS.Timeout | undefined
   let isOver = false
   const end = () => {
     isOver = true
     clearTimeout(timer)
-    leave()
+    leave?.()
   }
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       timer = setTimeout(() => {
         end()
-        controller.error(broken(true))
+        controller.error(broken('late'))
       }, BODY_MS)
     },
     async pull(controller) {
+      leave ??= enter()
+      if (!leave) {
+        end()
+        return controller.error(broken('full'))
+      }
       const piece = new Uint8Array(PIECE_BYTES)
       let filled = 0
       const pass = () => { if (filled) controller.enqueue(piece.subarray(0, filled)) }
@@ -121,7 +130,7 @@ function arriving(body: ReadableStream<Uint8Array>, leave: () => void, broken: (
       } catch {
         if (isOver) return
         end()
-        controller.error(broken(false))
+        controller.error(broken('cut'))
       }
     },
     cancel: end,
@@ -131,8 +140,11 @@ function arriving(body: ReadableStream<Uint8Array>, leave: () => void, broken: (
 
 export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (status: number, code: string, message: string) => Error): MiddlewareHandler<Env> {
   const now = () => clock.now().getTime()
-  const kinds = new Map([CALLS, SIGN_INS, REGISTRATIONS].map(kind => [kind, { wait: createLimit(kind.asks, now), enter: createPlaces(kind.bodies) }]))
+  const sharesOf = ({ asks, bodies }: Kind) => ({ wait: createLimit({ ...asks, ms: WINDOW_MS }, now), enter: createPlaces(bodies) })
+  const kinds = new Map([CALLS, SIGN_INS, REGISTRATIONS].map(kind => [kind, sharesOf(kind)]))
   const open = new Map(Object.entries(OPEN).map(([route, kind]) => [route, kinds.get(kind)]))
+  const known = sharesOf(CALLS)
+  const people = new Map<string, AccountId>()
   let refused = 0
   let limited = 0
   every(COUNT_EVERY_MS, () => {
@@ -157,23 +169,39 @@ export function mcpHostGuard({ config, clock, log, every }: Platform, refusal: (
     if (headers.has('origin')) throw refuse(c, 403, 'origin_refused', 'This address is for agents. A web page can’t use it.')
     if (headers.has('cookie') && method !== 'GET' && method !== 'HEAD') throw refuse(c, 403, 'cookie_refused', 'This address is for agents. It takes no cookies.')
     const caller = callerOf(headers.get('x-real-ip') ?? '')
-    const wait = kind.wait(caller)
+    const said = kind === kinds.get(CALLS) ? headers.get('authorization') : null
+    const token = said && createHash('sha256').update(said).digest('base64url')
+    const holder = token ? people.get(token) : undefined
+    const wait = holder ? 0 : kind.wait(caller)
     if (wait) throw later(c, wait)
     const dropped = [...headers.keys()].filter(header => !KEPT.test(header))
     for (const header of dropped) headers.delete(header)
     if (caller === null) headers.delete('x-real-ip')
     else headers.set('x-real-ip', caller)
-    if (!raw.body) return next()
-    const leave = kind.enter(caller)
-    if (!leave) throw later(c, BODY_MS / 1000)
-    const { stream, end } = arriving(raw.body, leave, isLate => isLate
-      ? refuse(c, 408, 'too_slow', 'The request took too long to arrive. Send it again.')
-      : refuse(c, 400, 'cut_off', 'The request ended before all of it arrived. Send it again.'))
-    c.req.raw = new Request(raw, { body: stream, duplex: 'half' } as RequestInit)
+    let person: AccountId | undefined
+    c.set('known', who => {
+      person = who
+      if (token) people.set(token, who)
+      const [oldest] = people.keys()
+      if (oldest && people.size > REMEMBERED) people.delete(oldest)
+      const seconds = known.wait(who)
+      if (seconds) throw later(c, seconds)
+    })
+    const body = raw.body && arriving(raw.body, () => {
+      const who = person ?? holder
+      return who ? known.enter(who) : kind.enter(caller)
+    }, how => {
+      if (how === 'full') return later(c, BODY_MS / 1000)
+      return how === 'late'
+        ? refuse(c, 408, 'too_slow', 'The request took too long to arrive. Send it again.')
+        : refuse(c, 400, 'cut_off', 'The request ended before all of it arrived. Send it again.')
+    })
+    if (body) c.req.raw = new Request(raw, { body: body.stream, duplex: 'half' } as RequestInit)
     try {
       await next()
     } finally {
-      end()
+      body?.end()
+      if (token && !person) people.delete(token)
     }
   }
 }
