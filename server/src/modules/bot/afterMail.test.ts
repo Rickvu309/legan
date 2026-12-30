@@ -642,7 +642,7 @@ for (const words of [
   '👍 Yes, and shorten Office rules', 'Có thể rút gọn Office rules không?', 'Shorten my text.', 'Do ISS-99 now.',
   'Shorten Office rules like MAIL-1.', 'Shorten Office rules like Client memo.', 'Shorten Office rules like doc-memo.', 'Shorten Office rules and Lunch plan.',
   '> Shorten Office rules\nThis one.', '> ISS-1\nWhat about this one?',
-]) test(`after a question about a mail, the proposal that follows “${words.replace('\n', ' ')}” takes no plain yes`, async t => {
+]) test(`after a question about a mail, the proposal that follows “${words.replaceAll('\n', ' ')}” takes no plain yes`, async t => {
   const c = await askedAboutMail(t)
   await (await c.turn(words)).reply(QUESTION)
   const yes = await c.turn('Yes')
