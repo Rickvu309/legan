@@ -41,7 +41,7 @@ function made(id: string, title: string, turns: readonly Turn[], { agent = 'clau
 }
 
 const main = (state: RunState = 'done', more: readonly Turn[] = []): Made =>
-  made(MAIN, TITLE, [{ state: more.length ? 'done' : state, ask: 'Plan the trip and compare the three hotel offers.', says: 'I started sub-agents for the offers, the flights and the visa rules. I put the plan together when they are done.' }, ...more])
+  made(MAIN, TITLE, [{ state: more.length ? 'done' : state, ask: 'Plan the trip and compare the three hotel offers.', says: state === 'failed' ? 'The computer restarted during this work.' : 'I started sub-agents for the offers, the flights and the visa rules. I put the plan together when they are done.' }, ...more])
 
 const sub = (id: string, title: string, state: RunState, its: SubagentWaiting['state'], more: Parameters<typeof made>[3] & { says?: string; read?: Partial<SubagentWaiting> } = {}): Made => {
   const { says, read, ...rest } = more
@@ -121,7 +121,7 @@ export const EachState: Story = {
     main(), sub('sub-asks', 'Choose the seats', 'waiting_input', 'asks_you', { says: 'Aisle or window?' }),
     sub('sub-away', 'Read the visa rules', 'queued', 'cant_start', { record: { queuedCause: 'chosen_offline', queuedReason: '“Studio” is offline. Wake it up, or choose another computer.' } }),
     sub('sub-limit', 'Translate the program', 'queued', 'cant_start', { agent: 'codex', model: 'gpt-5.6-sol', record: { queuedCause: 'plan_limit', queuedReason: 'Its plan limit starts again at 2:30 PM.' } }),
-    sub('sub-lost', 'Collect the receipts', 'lost', 'lost'), sub('sub-failed', 'Check the weather', 'failed', 'ended', { says: 'Codex could not finish.' }), sub('sub-stopped', 'Find a restaurant', 'stopped', 'ended', { read: { stoppedBy: 'person' } }),
+    sub('sub-lost', 'Collect the receipts', 'lost', 'lost'), sub('sub-failed', 'Check the weather', 'failed', 'ended', { says: 'The weather site did not answer.' }), sub('sub-stopped', 'Find a restaurant', 'stopped', 'ended', { read: { stoppedBy: 'person' } }),
   ], { goesOn: 'when_done', used: { all: 84_000, cached: 0, notCounted: 1 } }),
   name: 'Each state has its own words',
   play: async ({ canvasElement }) => {
@@ -193,7 +193,7 @@ export const ListAndArchive: Story = {
     await expect(list.getByRole('button', { name: 'Hide 2 sub-agents' })).toBeVisible()
     await userEvent.click(within(canvasElement).getByRole('button', { name: 'Chat options' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Archive' }))
-    await expect(await screen.findByText('Archived with 2 sub-agents.')).toBeVisible()
+    await waitFor(() => expect(screen.getByText('Archived with 2 sub-agents.')).toBeVisible())
     await expect(getState().agentSessions.every(one => one.archivedAt)).toBe(true)
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }))
     await waitFor(() => expect(getState().agentSessions.some(one => one.archivedAt)).toBe(false))
