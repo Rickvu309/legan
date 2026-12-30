@@ -1,3 +1,4 @@
+import { invitations } from './invitations.ts'
 import { safeNext } from '../address.ts'
 import { choosePlace, placesOf, rememberPlace } from './workspaces.ts'
 import { forgetChoicesAndWords, joinedKeys, notices, removeMissing, showNotices } from './removed.ts'
@@ -144,6 +145,11 @@ export function createAuthApi({ slug = requestedSlug, fetch: fetchImpl = (url, i
   }
   return {
     notices,
+    invitations: (account: string | Parameters<typeof invitations>[0]) => invitations(typeof account === 'string' ? async (method, path, options) => {
+      const result = await call(method, path, options?.json, { 'x-legan-account': account })
+      if (!result.ok) throw result
+      return result.data
+    } : account),
     async session() {
       const mine = askSession()
       asking = mine
