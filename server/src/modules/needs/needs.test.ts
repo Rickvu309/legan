@@ -119,7 +119,7 @@ test('one fact of each kind gives exactly those rows, newest first, with both no
     path: '/issue/ADV-1', step: 'Finish it or move the date', count: 1, issue: 'ADV-1', session: null, run: null,
   })
   const chat = rows.find(one => one.reason === 'finished')!
-  assert.deepEqual([chat.title, chat.key, chat.path, chat.issue], ['Chat ses-finished', null, '/workbench/ses-finished', null])
+  assert.deepEqual([chat.title, chat.key, chat.path, chat.issue], ['Chat ses-finished', null, '/work/ses-finished', null])
   assert.deepEqual(await h.records.list(p.accountId, 'inbox'), [])
   assert.deepEqual(await p.list(), rows)
 })

@@ -1413,7 +1413,7 @@ async function checkMove() {
     await signInAt(where, taskOrigin, email, slug)
     let left = ''
     for (let opened = 0; opened < 3 && left !== 'legan.drafts.acct_other'; opened++) {
-      await visit(`${taskOrigin}/${slug}/workbench`)
+      await visit(`${taskOrigin}/${slug}/work`)
       await until(where, `[...document.querySelectorAll('textarea')].some(box => box.value === 'typed before the move')`, 10000)
       await new Promise(resolve => setTimeout(resolve, 4500))
       await visit(oldOrigin + '/kept')

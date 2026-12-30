@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { takesQuote, talkFor, withWords } from './talkPlace.ts'
+import { getState } from '../../lib/store.ts'
+import { chatPlace, takesQuote, talkFor, withWords } from './talkPlace.ts'
 
 const nothing = { item: false, type: undefined, quoted: false }
 
@@ -30,3 +31,14 @@ test('words that arrive go below the draft, and the cursor moves with them', () 
   assert.deepEqual(withWords('Hello', 'Hello'), { text: 'Hello', from: 5, to: 5 })
   assert.deepEqual(withWords('Kept text', ''), { text: 'Kept text', from: 9, to: 9 })
 })
+
+for (const page of ['agents', 'requirements']) {
+  test(`a new project gets its own chat on the Factory ${page} page`, () => {
+    const path = '/factory/current/' + page
+    const place = { project: 'current', record: null, title: page, icon: 'project', to: path, chat: 'existing', chats: '/factory/current/agents', starts: [] }
+    const factory = { place: (at: string) => at === path ? place : null }
+    assert.equal(chatPlace('compose', path, getState(), factory), place)
+    assert.equal(chatPlace('new-project', path, getState(), factory), null)
+    assert.equal(talkFor({ ...nothing, type: 'new-project' }, true, true), null)
+  })
+}

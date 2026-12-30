@@ -19,8 +19,10 @@ const LONGEST_MS = 4 * 60 * 60_000
 const KEEP_MS = 7 * 24 * 60 * 60_000
 
 type Refusal = { reason: WorkFailure; error: string }
-export type GrantRequest = { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string }
+export type GrantRequest = { run: RunId; owner: AccountId; startedBy: AccountId; caller: MachineId; account: string; source?: string | null }
+type RunSource = (tx: Tx, run: RunId, owner: AccountId) => Promise<string | null | undefined>
 export type Grants = {
+  readSource(read: RunSource): void
   issue(tx: Tx, request: GrantRequest): Promise<{ proxy: WorkProxy } | Refusal>
   end(tx: Tx, run: RunId): Promise<void>
 }
@@ -66,6 +68,7 @@ const redeemBody = z.object({
 })
 const sessionBody = z.object({ session })
 
+const noRun: RunSource = async () => undefined
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex')
 const secret = () => randomBytes(32).toString('base64url')
 
@@ -116,8 +119,9 @@ function loanRefusal(caller: Side, holder: Side, account: AccountNow | null, mom
   return refusal('runner_outdated', `Legan on ${holder.name} is too old to lend its ${nameOf(account.agent)} account to a build. ${howItUpdates('order_again', holder.command)}`)
 }
 
-export function createGrants({ platform, requireMachine, mayBuild }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
+export function createGrants({ platform, requireMachine, mayBuild }: PartContext, accountNow: (tx: Tx, owner: AccountId, id: string, source?: string | null) => Promise<AccountNow | null>): { part: Part; grants: Grants } {
   const { db, clock } = platform
+  let readSource = noRun
 
   async function side(tx: Tx, owner: AccountId, id: MachineId): Promise<Side | null> {
     const { rows } = await tx.query<{ name: string; revoked_at: Date | null; paused_at: Date | null; last_seen_at: Date | null; proxy: { address: string } | null; runner_version: string | null; not_taken: Computer['notTaken'] | null }>(
@@ -131,13 +135,15 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
     return { id, name: row.name, revoked: row.revoked_at !== null, paused: row.paused_at !== null, online, silent, proxy: row.proxy?.address ?? null, version: row.runner_version, command: waitsForCommand(row.runner_version, row.not_taken) }
   }
 
-  async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id'>, moment: Moment) {
+  async function standing(tx: Tx, row: Pick<GrantRow, 'account_id' | 'caller_id' | 'holder_id' | 'sign_in_id' | 'run_id'>, moment: Moment, source?: string | null) {
     const closed = moment === 'beat' ? null : await mayBuild(tx, row.account_id)
     if (closed) return { refusal: closed }
     const caller = await side(tx, row.account_id, row.caller_id)
     const holder = await side(tx, row.account_id, row.holder_id)
     if (!caller || !holder) return { refusal: unknown() }
-    const account = await accountNow(tx, row.account_id, row.sign_in_id)
+    const current = moment === 'issue' ? source ?? null : await readSource(tx, row.run_id, row.account_id)
+    if (current === undefined) return { refusal: unknown() }
+    const account = await accountNow(tx, row.account_id, row.sign_in_id, current)
     const problem = machineRefusal(caller, moment) ?? machineRefusal(holder, moment) ?? (account && account.machine !== holder.id ? unknown() : accountRefusal(account, holder, moment)) ?? loanRefusal(caller, holder, account, moment)
     return problem || !account ? { refusal: problem ?? unknown() } : { caller, holder, account }
   }
@@ -215,14 +221,15 @@ export function createGrants({ platform, requireMachine, mayBuild }: PartContext
     })
 
   const grants: Grants = {
-    async issue(tx, { run, owner, startedBy, caller: callerId, account: signIn }) {
+    readSource(read) { readSource = read },
+    async issue(tx, { run, owner, startedBy, caller: callerId, account: signIn, source }) {
       await tx.query("select pg_advisory_xact_lock(hashtextextended('grant:' || $1, 0))", [run])
       const now = clock.now()
       const account = await accountNow(tx, owner, signIn)
       if (!account) return refusal('account_disconnected', 'The account chosen for this work order is no longer in Legan. Choose another account.')
       if (account.owner !== startedBy) return refusal('not_your_source', 'The account chosen for this work order is somebody else’s. Choose one of your own.')
-      const parties = { account_id: owner, caller_id: callerId, holder_id: account.machine, sign_in_id: signIn }
-      const found = await standing(tx, parties, 'issue')
+      const parties = { run_id: run, account_id: owner, caller_id: callerId, holder_id: account.machine, sign_in_id: signIn }
+      const found = await standing(tx, parties, 'issue', source)
       if (found.refusal) return found.refusal
       const here = callerId === account.machine
       if (!here && !found.holder.proxy) return refusal('proxy_off', `The proxy is off on ${found.holder.name}. Run ${LEGAN} proxy on there, then run the work order again.`)

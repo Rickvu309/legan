@@ -3,11 +3,13 @@ metadata:
 layer: feature
 public: [data.ts, demo.ts, index.tsx]
 dependencies:
+  - app/src/lib/activity
   - app/src/data
   - app/src/design-system#runtime
   - app/src/leaving
   - app/src/lib
   - app/src/lib#testing
+  - app/src/lib/restore
   - app/src/lib/files
   - app/src/lib/places
   - app/src/lib/remote

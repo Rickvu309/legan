@@ -212,12 +212,12 @@ export function Inbox({ params }: { params: { id?: string } }) {
     { separator: true },
     th.latest.issue
       ? { id: 'issue', label: t('Open issue'), icon: 'issues', onSelect: () => navigate(commentPath(th.latest.issue!, th.latest.comment)) }
-      : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/workbench/' + th.latest.session) },
+      : { id: 'session', label: t('Open chat'), icon: 'sparkle', onSelect: () => navigate('/work/' + th.latest.session) },
   ]
   const snoozeChoices = (th: Thread): MenuItem[] => sleeping(th.latest) ? [{ id: 'unsnooze', label: t('Remove snooze'), onSelect: () => unSnooze(th) }, ...snoozes(th)] : snoozes(th)
   const chatTools = (th: Thread): MenuItem[] => [
     { header: t('Notification') },
-    { id: 'notice-done', label: t('Mark as done'), icon: 'asArchive', shortcut: 'E', onSelect: () => archive(th) },
+    { id: 'notice-done', label: t('Mark as done'), icon: 'check', shortcut: 'E', onSelect: () => archive(th) },
     { id: 'notice-snooze', label: t('Snooze'), icon: 'clock', shortcut: 'H', submenu: snoozeChoices(th) },
     { separator: true },
   ]
@@ -399,7 +399,7 @@ const idsOf = (th: Thread) => new Set(th.events.map(n => n.id))
 const threadOf = (list: readonly Thread[], id: string | undefined) => list.find(th => th.events.some(n => n.id === id)) ?? null
 
 const eventAction = (n: Note, opened: string | undefined) => {
-  if (n.session && !hiddenPath('/workbench')) return { label: 'Open chat', to: '/workbench/' + n.session }
+  if (n.session && !hiddenPath('/work')) return { label: 'Open chat', to: '/work/' + n.session }
   const to = n.body?.card?.to
   if (!to || to === '/issue/' + n.issue || hiddenPath(to)) return commentAction(n, opened)
   if (to.startsWith('/review/')) return { label: 'Open review', to }

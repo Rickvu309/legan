@@ -784,3 +784,35 @@ test('a reply field that already holds something keeps it, and the follow-up sta
     assert.deepEqual([holding(KEY), holding('work')], [before, FOLLOW_UP], what)
   }
 })
+
+test('Undo restores the discarded reply once under the chat and leaves newer words in the box', async () => {
+  reset('')
+  const quote = { label: 'Prices', text: 'Rice costs more.', documentId: 'doc-1' }
+  const asked = { requestId: 'req_back', text: 'Compare', quote, with: { sources: ['doc-1'], files: [{ fileId: 'file', name: 'Prices' }] } }
+  await sendReply(ID, asked, () => rejecting.runs.answer())
+  const before = unsentReply(ID, asked.requestId)
+  const undo = discardReply(ID, asked.requestId)
+  assert.equal(unsentReply(ID, asked.requestId), null)
+  saveDraft(KEY, 'Another question')
+  undo!()
+  assert.deepEqual(unsentReply(ID, asked.requestId), before)
+  assert.equal(draft(), 'Another question')
+  discardReply(ID, asked.requestId)
+  undo!()
+  assert.equal(unsentReply(ID, asked.requestId), null)
+})
+
+test('Undo leaves a reply out after a change of account or a successful send', async () => {
+  reset('')
+  const asked = { requestId: 'req_arrived', text: 'Compare' }
+  await sendReply(ID, asked, () => rejecting.runs.answer())
+  const undo = discardReply(ID, asked.requestId)
+  update(s => ({ session: { ...s.session, me: 'another' } }))
+  undo!()
+  assert.equal(unsentReply(ID, asked.requestId), null)
+  await sendReply(ID, asked, () => rejecting.runs.answer())
+  const again = discardReply(ID, asked.requestId)
+  await sendReply(ID, asked, async () => ({}))
+  again!()
+  assert.deepEqual(keptReplies(getState()), [])
+})

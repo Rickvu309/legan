@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { saveDraft } from '../../../lib/drafts.ts'
+import { getState, reset, update } from '../../../lib/store.ts'
+import { answerKey, dropAnswer } from './answers.ts'
 import type { WorkAttempt, WorkCheck, WorkOrder } from '../../../../../shared/index.ts'
 import { changedSince } from './changed.ts'
 import { createRequests } from './requests.ts'
@@ -77,4 +80,38 @@ test('a state or a decision this page does not know says so, and never reads as 
   const unknown = { words: 'Unknown state', stage: 'draft' }
   assert.deepEqual(stateOf({ state: 'paused_there' as never }, null), unknown)
   assert.deepEqual(stateOf({ state: 'done' }, { decision: 'half_accepted' as never }), unknown)
+})
+
+test('Undo restores the exact answer to the same build once', () => {
+  reset()
+  const key = answerKey('first')
+  saveDraft(key, '  Skip them\n')
+  const undo = dropAnswer('first', 'Skip them', 'discard')
+  assert.equal(getState().composerDrafts[key], undefined)
+  undo!()
+  assert.equal(getState().composerDrafts[key], '  Skip them\n')
+  dropAnswer('first', 'Skip them', 'discard')
+  undo!()
+  assert.equal(getState().composerDrafts[key], undefined)
+})
+
+test('Undo leaves a sent answer, a newer draft and another account alone', () => {
+  reset()
+  const key = answerKey('first')
+  const discard = () => {
+    saveDraft(key, 'Skip them')
+    return dropAnswer('first', 'Skip them', 'discard')!
+  }
+  const sent = discard()
+  dropAnswer('first', 'Skip them')
+  sent()
+  assert.equal(getState().composerDrafts[key], undefined)
+  const edited = discard()
+  saveDraft(key, 'Keep them')
+  edited()
+  assert.equal(getState().composerDrafts[key], 'Keep them')
+  const changed = discard()
+  update(s => ({ session: { ...s.session, me: 'another' } }))
+  changed()
+  assert.equal(getState().composerDrafts[key], undefined)
 })

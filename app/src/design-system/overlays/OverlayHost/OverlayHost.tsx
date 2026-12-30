@@ -1,6 +1,6 @@
 import { Fragment, createContext, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { returnTarget } from '../layers.ts'
+import { returnTarget, returnToastFocus } from '../layers.ts'
 import { reduced } from '../modality.ts'
 import { useHotkey } from '../../hooks/useHotkey.ts'
 import { DURATION } from '../../foundations/motion.ts'
@@ -190,7 +190,7 @@ function Toast({ item, paused, close, remove }: ToastProps) {
     }
   }, [paused, leaving])
   function dismiss() {
-    if (box.current!.contains(document.activeElement)) item.trigger?.focus!({ preventScroll: true })
+    if (box.current!.contains(document.activeElement)) returnToastFocus(item.trigger)
     setLeaving(true)
   }
   const dismissed = useRef(dismiss)

@@ -6,6 +6,9 @@ import { Input } from '../../components/forms/Input/Input.tsx'
 import { expect, fn, screen, userEvent, waitFor, within } from 'storybook/test'
 import { withTestClipboard } from '../../docs/withTestClipboard.ts'
 import { copyWithToast, toast, useToastClearance, type ToastOptions } from './OverlayHost.tsx'
+import { Dialog } from '../Dialog/Dialog.tsx'
+import { Menu } from '../Menu/Menu.tsx'
+import { usePopover } from '../Popover/Popover.tsx'
 import { Button } from '../../components/actions/Button/Button.tsx'
 
 interface ToastStoryArgs extends ToastOptions {
@@ -361,5 +364,68 @@ export const SeveralOnAPhone: Story = {
         stack.style.removeProperty('--text-xs')
       }
     })
+  },
+}
+
+export const DialogActions: Story = {
+  name: 'Tab reaches both notices and Undo returns focus to the dialog',
+  render: function Notices() {
+    const [rows, setRows] = useState(['First row', 'Second row'])
+    const menu = usePopover()
+    const remove = () => {
+      setRows([])
+      for (const row of rows) {
+        toast(`${row} removed`, { action: 'Undo', onAction: () => setRows(current => [...current, row]), duration: 6000 })
+      }
+    }
+    return (
+      <Stack align="center">
+        <Text>Rows are edited in the dialog</Text>
+        <Dialog title="Rows">
+          {rows.map(row => <Text key={row}>{row}</Text>)}
+          {rows.length > 0 && <Button onClick={remove}>Remove rows</Button>}
+          <Button ref={menu.ref} onClick={menu.toggle}>Options</Button>
+          {menu.open && <Menu anchor={menu.anchor} onClose={menu.close} items={[{ id: 'add', label: 'Add row' }]} />}
+          <Button onClick={() => setRows(['First row', 'Second row'])}>Reset rows</Button>
+        </Dialog>
+      </Stack>
+    )
+  },
+  play: async () => {
+    const dialog = await screen.findByRole('dialog', { name: 'Rows' })
+    const close = within(dialog).getByRole('button', { name: 'Close' })
+    const options = within(dialog).getByRole('button', { name: 'Options' })
+    const reset = within(dialog).getByRole('button', { name: 'Reset rows' })
+    await expect(within(dialog).getByRole('button', { name: 'Remove rows' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    const undo = await screen.findAllByRole('button', { name: 'Undo' })
+    const dismiss = screen.getAllByRole('button', { name: 'Dismiss notification' })
+    await userEvent.tab()
+    await expect(close).toHaveFocus()
+    await userEvent.tab()
+    await expect(options).toHaveFocus()
+    const round = [options, reset, undo[0], dismiss[0], undo[1], dismiss[1], close]
+    for (const button of round.slice(1)) {
+      await userEvent.tab()
+      await expect(button).toHaveFocus()
+    }
+    for (const button of round.toReversed().slice(1)) {
+      await userEvent.tab({ shift: true })
+      await expect(button).toHaveFocus()
+    }
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByRole('menu')).toBeVisible())
+    await userEvent.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
+    await expect(options).toHaveFocus()
+    await userEvent.tab()
+    await expect(reset).toHaveFocus()
+    await userEvent.tab()
+    await expect(undo[0]).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(dialog).toHaveFocus()
+    await expect(within(dialog).getByText('First row')).toBeVisible()
+    await expect(screen.getByText('Second row removed')).toBeVisible()
+    await waitFor(() => expect(screen.queryByText('Second row removed')).toBeNull(), { timeout: 8000 })
   },
 }

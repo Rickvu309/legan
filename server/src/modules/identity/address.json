@@ -16,7 +16,7 @@
     "requirement", "review", "reviews", "roadmap", "robots", "root", "router", "runner", "search", "security", "settings", "signin", "signout",
     "signup", "sitemap", "sso", "staff", "static", "status", "support", "system", "task", "tasks", "team", "teams",
     "templates", "terms", "test-case", "test-run", "theme", "trash", "user", "users", "view", "views", "webhooks",
-    "webmaster", "welcome", "work-order", "workbench", "workspace",
+    "webmaster", "welcome", "work", "work-order", "workbench", "workspace",
     "workspaces", "www"
   ],
   "vectors": [

@@ -19,7 +19,7 @@ const withoutFontPreload = {
   transformIndexHtml: { order: 'pre', handler: html => html.replace(/<link rel="preload" as="font"[^>]*>\n?/g, '') },
 }
 
-const unusedPart = /[\\/]design-system[\\/](?:components|layout|overlays|templates)[\\/](?!modality\.ts$).*\.tsx?$/
+const unusedPart = /[\\/]design-system[\\/](?:components|hooks|layout|overlays|templates)[\\/](?!modality\.ts$).*\.tsx?$/
 
 const demoSignIn = /[\\/]src[\\/]auth[\\/]Auth\.tsx$/
 

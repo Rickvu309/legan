@@ -17,7 +17,7 @@ export const GRAMMAR = [
   ['sign-in [email]', 'a new account through /login: email, the code from the captured mail, and a workspace name'],
   ['sign-in builder', 'the same, for a new account that is on the server’s list of workspaces that may build'],
   ['sign-in bot', 'the same, for a new account that is on the server’s list of workspaces that have the conversation in Bot'],
-  ['open <path>', 'a path on the site, such as /login or /<slug>/workbench, or {link}, the link that copy-link, mail-link or telegram-link kept'],
+  ['open <path>', 'a path on the site, such as /login or /<slug>/work, or {link}, the link that copy-link, mail-link or telegram-link kept'],
   ['tab <name>', 'work in that browser tab from now on, and open it when it is new; the tab before it goes to the background, hidden from its page; the drive starts in tab A, and every tab shares one signed-in browser'],
   ['tab <name> in another browser', 'the same for a new tab in a browser of its own, which starts signed out and shares nothing with the others'],
   ['close-tab <name>', 'close that tab, as a person does; it must not be the tab in use'],
@@ -42,7 +42,7 @@ export const GRAMMAR = [
   ['copy-link', 'copy the address of the page into {link}, as a person who sends it to someone'],
   [`mail-link <subject> at ${AT}`, 'wait until a new mail to the signed-in address has those words in its subject and links only to that address of Legan, and copy its link into {link}'],
   [`telegram-link <words> at ${AT}`, 'the same for a new bot message holding the words'],
-  ['go <route>', 'a route in the workspace, such as /workbench or /settings/agents'],
+  ['go <route>', 'a route in the workspace, such as /work or /settings/agents'],
   ['reload', 'reload the page'],
   ['width <px>', 'make the window that many pixels wide, from 280 to 2560, for the steps after it; the height stays, and shots after it are that wide'],
   ['offline', "cut the page's network: its requests fail as on a dropped connection and navigator.onLine reads false; server and wait run steps still reach the server, and the drive ends online even when a step fails"],
@@ -228,7 +228,7 @@ const PARSERS = {
     return { path: rest }
   },
   go: rest => {
-    if (!rest.startsWith('/')) refuse(`"go ${rest}" needs a route that starts with /, such as go /workbench`)
+    if (!rest.startsWith('/')) refuse(`"go ${rest}" needs a route that starts with /, such as go /work`)
     return { route: rest }
   },
   tab: rest => {

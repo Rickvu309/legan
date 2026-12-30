@@ -24,7 +24,7 @@ const call = async argv => {
 }
 
 test('drive refuses a bad step before it starts a browser, as a setup problem', async () => {
-  const sleep = await call(['drive', 'v-none00', 'go /workbench', 'wait 2000'])
+  const sleep = await call(['drive', 'v-none00', 'go /work', 'wait 2000'])
   assert.equal(sleep.code, 2)
   assert.match(sleep.err, /no time waits/)
   const role = await call(['drive', 'v-none00', 'click Save'])

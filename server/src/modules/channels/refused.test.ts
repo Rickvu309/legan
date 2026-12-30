@@ -187,7 +187,7 @@ test('a refused message also hears what Legan could not take from it', async t =
   const [told, ...more] = await c.said()
   assert.deepEqual(more, [])
   assert.ok(told?.startsWith(GONE), told)
-  assert.match(told ?? '', /lease\.txt/)
+  assert.ok(told?.includes('lease.txt is over 20 MB, which Telegram does not let bots download. Upload it in Legan instead.'), told)
   assert.deepEqual(c.refusals, [[]], 'no button that starts or answers anything')
 })
 

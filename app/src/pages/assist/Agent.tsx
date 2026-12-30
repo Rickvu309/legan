@@ -90,7 +90,7 @@ export function Agent() {
       {more.open && (
         <Menu anchor={more.anchor} onClose={more.close} align="end" width={220}
           items={[
-            { id: 'wb', label: 'Open Work', icon: 'asChat', onSelect: () => navigate('/workbench') },
+            { id: 'wb', label: 'Open Work', icon: 'asChat', onSelect: () => navigate('/work') },
             available('agentAccess') && { id: 'perm', label: 'Manage permissions', icon: 'shield', onSelect: () => navigate('/settings/agents/legan') },
             { id: 'copy', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(), 'Link copied') },
           ].filter((item): item is Exclude<typeof item, false> => Boolean(item))} />
@@ -99,7 +99,7 @@ export function Agent() {
         <div className="as-profile-head"><span className="as-profile-mark"><LeganLogo size={48} /></span><h1>Legan</h1></div>
         <p className="as-profile-desc">{!settings.enabled ? 'Legan is paused.' : mail ? 'Prepares emails, summaries and project updates from files you choose.' : 'Answers questions and writes documents from the work you link.'}</p>
         <div className="as-profile-actions">
-          <Button kind="primary" onClick={() => navigate('/workbench')}>Open Work</Button>
+          <Button kind="primary" onClick={() => navigate('/work')}>Open Work</Button>
           {available('agentAccess') && <Button onClick={() => navigate('/settings/agents/legan')}>Manage permissions</Button>}
         </div>
         <SettingsSection className="as-section" title="Computers" description="Legan does your work on these computers."
@@ -120,7 +120,7 @@ export function Agent() {
         <SettingsSection className="as-section" title="Recent work">
           <SettingsCard flush>
             {recent.length ? recent.map(item => (
-              <SettingsRow key={item.id} size="sm" label={item.title} description={item.subtitle} href={hrefTo('/workbench/' + item.id)}>
+              <SettingsRow key={item.id} size="sm" label={item.title} description={item.subtitle} href={hrefTo('/work/' + item.id)}>
                 {stateWord(item)}
               </SettingsRow>
             )) : <SettingsRow size="sm" label="Nothing yet" description="Chats and work you start with Legan show here." />}

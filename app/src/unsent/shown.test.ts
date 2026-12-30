@@ -27,3 +27,9 @@ test('text kept in New issue under Chat and Code stands in the list as a message
   const storage = { get length() { return box.size }, key: (i: number) => [...box.keys()][i] ?? null, getItem: (key: string) => box.get(key) ?? null, setItem: (key: string, text: string) => void box.set(key, text), removeItem: (key: string) => void box.delete(key) }
   assert.deepEqual(textLeft(storage, 'acct_1').map(left => [nameOf(left), left.text]), [['Message to Legan', 'Compare the three offers']])
 })
+
+test('an unfinished comment or update in Activity is named by what it is on', () => {
+  const named = (id: string) => nameOf({ store: 'composerDrafts', id, text: 'Half a sentence' })
+  assert.deepEqual(['comment:project', 'update:project', 'comment:initiative', 'update:initiative'].map(on => named(`activity:${on}:p`)),
+    ['Comment on a project', 'Update on a project', 'Comment on an initiative', 'Update on an initiative'])
+})

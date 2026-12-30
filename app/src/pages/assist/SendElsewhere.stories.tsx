@@ -57,7 +57,7 @@ function session(state: 'queued' | 'failed') {
       ],
     } as unknown as AgentSession, ...s.agentSessions],
   }))
-  return '/workbench/' + ID
+  return '/work/' + ID
 }
 
 function Ruled({ Story, answer }: { Story: ComponentType; answer: SourceAnswer }) {
@@ -102,7 +102,7 @@ async function open(canvasElement: HTMLElement) {
 }
 
 export const SendWaitingElsewhere: Story = {
-  ...page('/workbench', { setup: () => session('queued'), beforeEach: taking(never) }),
+  ...page('/work', { setup: () => session('queued'), beforeEach: taking(never) }),
   decorators: ruled(),
   name: 'Send to another account, a job that waits',
   play: async ({ canvasElement }) => { await open(canvasElement) },
@@ -115,7 +115,7 @@ const onBoth = () => {
 }
 
 export const SendWaitingToOtherComputer: Story = {
-  ...page('/workbench', { setup: onBoth, beforeEach: taking(never) }),
+  ...page('/work', { setup: onBoth, beforeEach: taking(never) }),
   decorators: ruled(),
   name: 'A job that waits for an offline computer can go to the other one with the same account',
   play: async ({ canvasElement }) => {
@@ -128,7 +128,7 @@ export const SendWaitingToOtherComputer: Story = {
 }
 
 export const SendStoppedElsewhere: Story = {
-  ...page('/workbench', { setup: () => session('failed'), beforeEach: taking(never) }),
+  ...page('/work', { setup: () => session('failed'), beforeEach: taking(never) }),
   decorators: ruled(),
   name: 'Send to another account, a job at the plan’s limit',
   play: async ({ canvasElement }) => {
@@ -138,7 +138,7 @@ export const SendStoppedElsewhere: Story = {
 }
 
 export const SendStoppedElsewherePicked: Story = {
-  ...page('/workbench', { setup: () => session('failed'), beforeEach: taking(never) }),
+  ...page('/work', { setup: () => session('failed'), beforeEach: taking(never) }),
   decorators: ruled(),
   name: 'Send to another account, picked for a job at the limit',
   play: async ({ canvasElement }) => {
@@ -151,7 +151,7 @@ export const SendStoppedElsewherePicked: Story = {
 }
 
 export const SendWaitingElsewhereRefused: Story = {
-  ...page('/workbench', { setup: () => session('queued'), beforeEach: taking(() => Promise.reject(Object.assign(new Error('Choose Claude Code for this work.'), { code: 'not_held' }))) }),
+  ...page('/work', { setup: () => session('queued'), beforeEach: taking(() => Promise.reject(Object.assign(new Error('Choose Claude Code for this work.'), { code: 'not_held' }))) }),
   decorators: ruled(),
   name: 'Send to another account, refused with its reason',
   play: async ({ canvasElement }) => {
@@ -165,7 +165,7 @@ export const SendWaitingElsewhereRefused: Story = {
 
 const STOPPED_FIRST = 'This was stopped before it could move. To run it, send it to the account again.'
 export const SendWaitingElsewhereStopped: Story = {
-  ...page('/workbench', { setup: () => session('queued'), beforeEach: taking(() => Promise.reject(Object.assign(new Error(STOPPED_FIRST), { code: 'already_stopped' }))) }),
+  ...page('/work', { setup: () => session('queued'), beforeEach: taking(() => Promise.reject(Object.assign(new Error(STOPPED_FIRST), { code: 'already_stopped' }))) }),
   decorators: ruled(),
   name: 'Send to another account, the job was stopped first',
   play: async ({ canvasElement }) => {
@@ -178,7 +178,7 @@ export const SendWaitingElsewhereStopped: Story = {
 }
 
 export const SendWaitingElsewhereStarted: Story = {
-  ...page('/workbench', { setup: () => session('queued'), beforeEach: taking(() => Promise.reject(Object.assign(new Error('This has already started, so it stays with its account.'), { code: 'already_started' }))) }),
+  ...page('/work', { setup: () => session('queued'), beforeEach: taking(() => Promise.reject(Object.assign(new Error('This has already started, so it stays with its account.'), { code: 'already_started' }))) }),
   decorators: ruled(),
   name: 'Send to another account, a computer already took the job',
   play: async ({ canvasElement }) => {
@@ -203,7 +203,7 @@ function hubEnded() {
 }
 
 export const SendHubJobElsewhere: Story = {
-  ...page('/workbench', { setup: hubEnded, beforeEach: taking(never) }),
+  ...page('/work', { setup: hubEnded, beforeEach: taking(never) }),
   decorators: ruled(),
   name: 'Send to another account, a job that a hub ended goes to another hub, and its line names the button',
   play: async ({ canvasElement }) => {
@@ -229,7 +229,7 @@ const shared = () => {
 }
 
 export const SendToAnotherPersonsHub: Story = {
-  ...page('/workbench', { setup: shared, beforeEach: taking(never) }),
+  ...page('/work', { setup: shared, beforeEach: taking(never) }),
   decorators: ruled(),
   name: 'Send to another account, a job goes to another person’s hub only after a yes',
   play: async ({ canvasElement }) => {
@@ -249,7 +249,7 @@ export const SendToAnotherPersonsHub: Story = {
 const ONLY_BY_CHOICE = 'No Claude Code account is ready on your computers. Mira’s hub is used only when you choose it. Sign in to Claude Code and the work begins, or send this again with Mira’s hub.'
 
 export const WaitsBesideAnotherPersonsHub: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = session('queued')
       shareHub()
@@ -271,7 +271,7 @@ export const WaitsBesideAnotherPersonsHub: Story = {
 const STILL_CHECKING = 'Grok Build on “Office desktop” isn’t ready yet. Legan is still checking it there, and then the work begins.'
 
 export const WaitsWhileAgentChecked: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = session('queued')
       update(s => ({
@@ -297,7 +297,7 @@ export const WaitsWhileAgentChecked: Story = {
 const HUB_GONE = 'Legan chose a hub for this work, but that hub can’t be used for Claude Code now. Choose where it runs, then send it again.'
 
 export const WaitsForAHubThatIsGone: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = session('queued')
       update(s => ({ hubs: [], hubUses: [], agentRuns: s.agentRuns!.map(run => run.id === RUN ? { ...run, choice: { ...HUB_JOB, reason: 'default_agent' }, queuedCause: 'source_gone', queuedReason: HUB_GONE } : run) }))
@@ -319,7 +319,7 @@ export const WaitsForAHubThatIsGone: Story = {
 }
 
 export const SendHubJobNowhere: Story = {
-  ...page('/workbench', { setup: () => { const to = hubEnded(); update({ hubs: [hubOn(STUDIO.id)], aiSources: [], agentAccounts: ACCOUNTS.filter(one => one.state === 'disconnected') }); return to }, beforeEach: taking(never) }),
+  ...page('/work', { setup: () => { const to = hubEnded(); update({ hubs: [hubOn(STUDIO.id)], aiSources: [], agentAccounts: ACCOUNTS.filter(one => one.state === 'disconnected') }); return to }, beforeEach: taking(never) }),
   decorators: ruled(),
   name: 'Send to another account is not there, nor named by the line, when no other account can take the job',
   play: async ({ canvasElement }) => {
@@ -332,7 +332,7 @@ export const SendHubJobNowhere: Story = {
 }
 
 export const SendNowhereUnruled: Story = {
-  ...page('/workbench', { setup: () => session('failed'), beforeEach: taking(never) }),
+  ...page('/work', { setup: () => session('failed'), beforeEach: taking(never) }),
   decorators: ruled(UNRULED),
   name: 'Send to another account is not there while accounts are not chosen',
   play: async ({ canvasElement }) => {
@@ -356,13 +356,13 @@ const started = async () => ({ id: 'run-send-unsent', state: 'queued' })
 const accounts = () => update(s => ({ computers: [STUDIO, OFFICE], aiSources: [GATEWAY], agentAccounts: ACCOUNTS, computer: { ...s.computer, agent: 'claude', machine: STUDIO.id, models: { claude: 'opus' } } }))
 
 const unsent = (name: string, play: Story['play']): Story => ({
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       accounts()
       const input = { requestId: FIRST, sessionId: CHAT, issueId: null, documentId: null, projectId: null, title: 'Count the weekly stock', message: ASK, agent: 'claude', model: 'opus', machineId: STUDIO.id, sources: [] }
       update(s => ({ pendingWork: { ...s.pendingWork, [CHAT]: { input, at: ago(0), error: 'waiting' } } }))
       void retryStart(CHAT)
-      return '/workbench/' + CHAT
+      return '/work/' + CHAT
     },
     beforeEach: () => {
       starts = []
@@ -474,7 +474,7 @@ export const SendUnsentElsewhereDone = unsent('Send to another account, a start 
 })
 
 const replied = (name: string, { agent, source, asked, saved }: { agent: 'claude' | 'codex'; source: string; asked: string; saved: string }): Story => ({
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const path = session('failed')
       const now = ago(1)
@@ -521,7 +521,7 @@ const outside = (ready: boolean) => {
 const outsideLabel = () => `Run with ${anyAgent('outsideText')}`
 
 export const SendGrokAtLimit: Story = {
-  ...page('/workbench', { setup: () => {
+  ...page('/work', { setup: () => {
     const path = session('failed')
     update(s => ({
       agentRuns: s.agentRuns!.map(run => ({ ...run, agent: 'grok', limit: undefined, choice: { ...run.choice!, source: 'grok/mark/one' } })),
@@ -542,7 +542,7 @@ export const SendGrokAtLimit: Story = {
 }
 
 export const SendOutsideWork: Story = {
-  ...page('/workbench', { setup: () => outside(true), beforeEach: taking(never) }),
+  ...page('/work', { setup: () => outside(true), beforeEach: taking(never) }),
   decorators: ruled(),
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)
@@ -555,7 +555,7 @@ export const SendOutsideWork: Story = {
 }
 
 export const SendOutsideWorkPaid: Story = {
-  ...page('/workbench', { setup: () => {
+  ...page('/work', { setup: () => {
     const path = outside(true)
     update({ agentAccounts: [ACCOUNTS[2]!] })
     return path
@@ -571,7 +571,7 @@ export const SendOutsideWorkPaid: Story = {
 }
 
 export const SendOutsideWorkGuest: Story = {
-  ...page('/workbench', { setup: () => {
+  ...page('/work', { setup: () => {
     const path = outside(false)
     shareHub()
     return path
@@ -591,7 +591,7 @@ export const SendOutsideWorkGuest: Story = {
   },
 }
 
-const afterLimit = (paid: boolean) => page('/workbench', { setup: () => {
+const afterLimit = (paid: boolean) => page('/work', { setup: () => {
   const path = session('failed')
   update({
     computers: [{ ...STUDIO, status: 'online' }, OFFICE], aiSources: [], hubs: [], hubUses: [],
@@ -632,7 +632,7 @@ export const SendOutsideWorkPicked: Story = {
 }
 
 export const SendOutsideWorkOffline: Story = {
-  ...page('/workbench', { setup: () => outside(false), beforeEach: taking(never) }),
+  ...page('/work', { setup: () => outside(false), beforeEach: taking(never) }),
   decorators: ruled(),
   play: async ({ canvasElement }) => {
     const thread = await threadOf(canvasElement)

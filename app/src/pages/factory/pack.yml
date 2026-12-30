@@ -7,6 +7,7 @@ dependencies:
   - app/src/design-system#runtime
   - app/src/lib
   - app/src/lib#testing
+  - app/src/lib/restore
   - app/src/lib/accounts
   - app/src/lib/firstPick
   - app/src/lib/files
@@ -20,6 +21,7 @@ dependencies:
   - app/src/lib/timePassed
   - app/src/lib/titles
   - app/src/lib/told
+  - app/src/lib/undo
   - app/src/lib/uploads
   - app/src/lib/updates
   - app/src/shell
