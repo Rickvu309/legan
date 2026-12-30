@@ -205,16 +205,18 @@ test('an old run that says nothing about its reach counts as from outside', asyn
   assert.deepEqual(await reach(s, (await s.start({ pick: { agent: 'claude' }, carries: [old.id] })).id), HELD)
 })
 
+const NONE = async () => new Set<RunId>()
+
 test('a run of another workspace and a turn of the bot can’t be carried, and another workspace learns nothing', async () => {
   const s = await outsideBench('claude')
   const run = await s.start({ sessionId: 'own', pick: { agent: 'claude' } })
   const { db } = s.platform
   const me = s.person.accountId
-  assert.deepEqual(await carriedBy(db, me, me, [run.id]), { outside: false, usedWeb: true })
-  await assert.rejects(carriedBy(db, newAccount(), me, [run.id]), { code: 'not_found' })
+  assert.deepEqual(await carriedBy(db, me, me, [run.id], NONE), { outside: false, usedWeb: true })
+  await assert.rejects(carriedBy(db, newAccount(), me, [run.id], NONE), { code: 'not_found' })
   assert.deepEqual([...await s.runs.chats.holdOutside(db, newAccount(), ['own'])], ['own'])
   await db.query("update runs_runs set turn = 'turn', mode = 'chat', web = false, message = '', prompt = '' where id = $1", [run.id])
-  await assert.rejects(carriedBy(db, me, me, [run.id]), { code: 'not_found' })
+  await assert.rejects(carriedBy(db, me, me, [run.id], NONE), { code: 'not_found' })
 })
 
 test('the mark of the web counts the run itself and the runs before it that began, and none after it', async () => {
@@ -229,7 +231,7 @@ test('the mark of the web counts the run itself and the runs before it that bega
   const [first, middle, last] = runs as [RunId, RunId, RunId]
   const mark = async (id: RunId, usedWeb: boolean, began: boolean) => s.platform.db.query('update runs_runs set used_web = $2, claimed_by = $3 where id = $1', [id, usedWeb, began ? s.desk.machineId : null])
   const usedWeb = async () => {
-    const carried = (await carriedBy(s.platform.db, me, me, [middle])).usedWeb
+    const carried = (await carriedBy(s.platform.db, me, me, [middle], NONE)).usedWeb
     assert.equal(carried, (await s.runs.usedWeb(me, [middle])).get(middle) === true)
     return carried
   }

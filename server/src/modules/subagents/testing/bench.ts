@@ -88,7 +88,7 @@ export async function bench({ accounts = AGENT_IDS.map(id => signIn(id)), on = {
     return works(run.id)
   }
   const report = async (spec: RunSpec, events: object[]) => {
-    const res = await call(`/api/runner/runs/${spec.id}/events`, desk.token, { leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'started', sessionId: `agent-${spec.id}` }, ...events.map((event, i) => ({ seq: i + 2, ...event }))] })
+    const res = await call(`/api/runner/runs/${spec.id}/events`, desk.token, { leaseToken: spec.leaseToken, events: [{ seq: 1, type: 'started', sessionId: `agent-${spec.id.replace('_', '-')}` }, ...events.map((event, i) => ({ seq: i + 2, ...event }))] })
     assert.equal(res.status, 200, await res.text())
   }
   const done = (spec: RunSpec, more: object = {}) => report(spec, [{ type: 'done', text: 'Done.', ...more }])

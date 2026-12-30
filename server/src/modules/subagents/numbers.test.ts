@@ -38,7 +38,7 @@ test('a next message and the same key keep the number, and neither uses one up',
   assert.equal((await s.started(main.id)).number, 3)
 })
 
-test('each main chat counts for itself, and one that was deleted and put back goes on where it was', async () => {
+test('each main chat counts for itself, and one that was deleted and put back begins at 1', async () => {
   const s = await bench()
   const main = await s.main({ sessionId: 'talk' })
   const other = await s.main()
@@ -51,7 +51,7 @@ test('each main chat counts for itself, and one that was deleted and put back go
   await s.drain()
   const again = await s.main({ sessionId: 'talk' })
   assert.deepEqual(await numbers(s, again.id), [])
-  assert.equal((await s.started(again.id)).number, 3)
+  assert.equal((await s.started(again.id)).number, 1)
 })
 
 test('a start that is refused uses no number', async () => {

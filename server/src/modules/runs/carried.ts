@@ -12,7 +12,7 @@ const CLEAN = "(r.mode = 'work' and r.web)"
 
 const NOTHING: Carried = { outside: false, usedWeb: false }
 
-export async function carriedBy(q: Queryable, accountId: AccountId, person: AccountId, runIds: readonly RunId[] = []): Promise<Carried> {
+export async function carriedBy(q: Queryable, accountId: AccountId, person: AccountId, runIds: readonly RunId[] = [], outsideNow: (runIds: readonly RunId[]) => Promise<ReadonlySet<RunId>>): Promise<Carried> {
   if (!runIds.length) return NOTHING
   const asked = [...new Set(runIds)]
   const { rows } = await q.query<{ outside: boolean; used_web: boolean }>(
@@ -22,7 +22,7 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
     [accountId, asked, person],
   )
   if (rows.length !== asked.length) throw new HttpError(404, 'not_found', 'Nothing is here.')
-  return { outside: rows.some(row => row.outside), usedWeb: rows.some(row => row.used_web) }
+  return { outside: rows.some(row => row.outside) || (await outsideNow(asked)).size > 0, usedWeb: rows.some(row => row.used_web) }
 }
 
 export async function writerOf(q: Queryable, accountId: AccountId, written: WrittenBy | undefined): Promise<WrittenPlace | null> {

@@ -2,6 +2,8 @@ import type { AccountId, FileId, Queryable, RunId } from '../../platform/index.t
 import type { PlanLimit } from '../../../../shared/index.ts'
 import { holdOutside, type Writer } from './carried.ts'
 import type { RunFile } from './context.ts'
+import { endsOf, progress, withdrawnAfter } from './progress.ts'
+import type { OutsideNow } from './judged.ts'
 import type { RunState } from './states.ts'
 
 export const RUN_STOPPED_TOPIC = 'runs.stopped.subagents'
@@ -25,9 +27,13 @@ export type Chats = {
   files(q: Queryable, accountId: AccountId, runId: RunId): Promise<RunFile[]>
   limit(q: Queryable, accountId: AccountId, source: string, now: Date): Promise<(PlanLimit & { resetsAt: string }) | null>
   holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>>
+  progress: typeof progress
+  endsOf: typeof endsOf
+  withdrawnAfter: typeof withdrawnAfter
+  outsideNow: OutsideNow
 }
 
-export const chats: Chats = {
+export const chats: Omit<Chats, 'outsideNow'> = {
   messageLimit: MESSAGE_LIMIT,
   async asker(q, accountId, runId) {
     const { rows: [row] } = await q.query<Omit<Asker, 'sessionId' | 'requestId' | 'projectId' | 'byHand' | 'writtenBy'> & { session_id: string; request_id: string | null; project_id: string | null; by_hand: boolean; written_by: Writer | null }>(
@@ -83,4 +89,7 @@ export const chats: Chats = {
     return resetsAt && new Date(resetsAt) > now ? { ...last?.plan_limit, resetsAt } : null
   },
   holdOutside,
+  progress,
+  endsOf,
+  withdrawnAfter,
 }

@@ -113,7 +113,7 @@ export const leganMayRead = (issue: Readonly<Record<string, unknown>>): boolean 
 
 export type { RunOutcome }
 
-export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null; quiet?: boolean }
+export type RunNotice = { outcome: RunOutcome; session: string; issue: string | null; run: string; at: string; computer?: string | null; detail?: string | null; says?: string; quiet?: boolean }
 
 type NoticeRule = { line: (notice: RunNotice) => string; adds?: string; rewrites?: 'read' | 'unread' }
 
@@ -130,6 +130,8 @@ const NOTICES: Record<RunOutcome, NoticeRule> = {
   lost: { line: n => `Legan lost contact with ${n.computer ? `“${n.computer}”` : 'the computer'}`, adds: 'agentInput', rewrites: 'unread' },
 }
 
+const lineOf = (notice: RunNotice): string => notice.says ?? NOTICES[notice.outcome].line(notice)
+
 export const noticeRewrites = (outcome: RunOutcome): boolean => NOTICES[outcome].rewrites !== undefined
 
 export const noticeAdds = (outcome: RunOutcome): boolean => NOTICES[outcome].adds !== undefined
@@ -142,7 +144,7 @@ export const noticeRewritten = (write: Write<{ notice: RunNotice }>): Mutation<'
     collection: INBOX_COLLECTION,
     id: write.id,
     op: 'patch',
-    data: { run: write.notice.run, outcome: write.notice.outcome, line: rule.line(write.notice), detail: write.notice.detail ?? null, read: !unread, ...(unread && { at: write.notice.at }) },
+    data: { run: write.notice.run, outcome: write.notice.outcome, line: lineOf(write.notice), detail: write.notice.detail ?? null, read: !unread, ...(unread && { at: write.notice.at }) },
   }
 }
 
@@ -163,7 +165,7 @@ export const noticeAdded = (write: Write<{ notice: RunNotice }>): Mutation<'inbo
     who: 'legan',
     kind: 'agent',
     outcome: write.notice.outcome,
-    line: NOTICES[write.notice.outcome].line(write.notice),
+    line: lineOf(write.notice),
     detail: write.notice.detail ?? null,
     at: write.notice.at,
     read: false,
