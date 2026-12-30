@@ -452,6 +452,43 @@ test('a browser that loses what a hand-over gives it goes round three times and 
   assert.ok((await codes()).length <= 10)
 })
 
+for (const [name, leave] of [['the app', TASK], ['the site', HUB]] as const) {
+  test(`a person who signs out at ${name} and in again many times within two minutes reaches the app every time`, async t => {
+    const { browser } = await setup(t)
+    const person = browser()
+    for (let time = 0; time < 6; time++) {
+      const email = `ada${time}@example.com`
+      await person.signIn(HUB, email, { wait: 1 })
+      const { seen, end } = await person.follow(begin(TASK))
+      assert.deepEqual(seen, ['begin', 'issue', 'finish'], `time ${time}`)
+      assert.equal(end, TASK + NEXT, `time ${time}`)
+      assert.equal(await person.who(TASK), email, `time ${time}`)
+      assert.equal((await person.signOut(leave)).status, 204)
+      assert.equal(await person.who(TASK), null)
+    }
+  })
+}
+
+test('the count starts again only with a session that stands, and keeps the proof of the browser', async t => {
+  const { browser } = await setup(t)
+  const person = browser()
+  await person.signIn(HUB, 'ada@example.com')
+  await person.follow(begin(TASK))
+  const counted = person.jar(TASK).get(ROUND)
+  assert.match(counted ?? '', /\.1$/)
+  const session = person.jar(TASK).get(SESSION) ?? ''
+  for (const lost of [undefined, 'x'.repeat(43)]) {
+    if (lost) person.jar(TASK).set(SESSION, lost)
+    else person.jar(TASK).delete(SESSION)
+    assert.equal(await person.who(TASK), null)
+    assert.equal(person.jar(TASK).get(ROUND), counted)
+  }
+  person.jar(TASK).set(SESSION, session)
+  assert.equal(await person.who(TASK), 'ada@example.com')
+  assert.equal(person.jar(TASK).get(ROUND), `${secretOf(counted)}.0`)
+  assert.ok(!(await person.send(TASK + '/api/auth/session')).headers.getSetCookie().some(line => line.startsWith(ROUND)))
+})
+
 test('a count or a value the server did not write starts a new one, and nothing in an address changes the count', async t => {
   const { browser } = await setup(t)
   const person = browser()
@@ -738,6 +775,7 @@ test('using one app keeps the whole family alive, with one write an hour', async
   const now = platform.clock.now().getTime()
   assert.deepEqual((await sessions()).map(row => row.expires_at.getTime()), Array.from({ length: 3 }, () => now + 30 * DAY))
   later(1800)
+  person.jar(FACTORY).delete(ROUND)
   const quiet = await person.send(FACTORY + '/api/auth/session')
   assert.deepEqual(quiet.headers.getSetCookie(), [])
   assert.deepEqual((await sessions()).map(row => row.expires_at.getTime()), Array.from({ length: 3 }, () => now + 30 * DAY))
