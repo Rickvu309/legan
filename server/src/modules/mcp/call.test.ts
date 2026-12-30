@@ -99,16 +99,16 @@ test('a field that a read tool does not have is refused', async () => {
   assert.deepEqual(read, [])
 })
 
-test('text reaches a read tool in one form, however its accents were typed', async () => {
+test('text reaches a read tool without what cannot be stored: a zero character and half of a sign', async () => {
   const { read, use } = setup(grant)
-  await use('look', { title: 'Việt'.normalize('NFD') })
-  assert.equal(read[0]!.title, 'Việt'.normalize('NFC'))
+  await use('look', { title: 'O\0ne\ud800' })
+  assert.equal(read[0]!.title, 'One\ufffd')
 })
 
-test('text reaches a write tool in one form, however its accents were typed', async () => {
+test('text reaches a write tool without what cannot be stored: a zero character and half of a sign', async () => {
   const { wrote, use } = setup(grant)
-  await use('save', { title: 'Việt'.normalize('NFD'), request_id: 'r-1' })
-  assert.equal(wrote[0]!.title, 'Việt'.normalize('NFC'))
+  await use('save', { title: 'O\0ne\ud800', request_id: 'r-1' })
+  assert.equal(wrote[0]!.title, 'One\ufffd')
 })
 
 test('a tool hears when the app that called it goes away', async () => {
