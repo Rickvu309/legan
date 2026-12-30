@@ -2,14 +2,16 @@ import { useState } from 'react'
 import type { Person } from '../../../../shared/index.ts'
 import { Input, Button, Icon, Avatar, toast, Panel, Crumbs } from '../../design-system/index.ts'
 import { navigate } from '../../lib/router.ts'
-import { may } from '../../lib/rights/rights.ts'
+import { besideOthers, may } from '../../lib/rights/rights.ts'
 import { useStore, update } from '../../lib/store.ts'
 import { nowLabel } from './common.tsx'
 
 export function NoAccess({ docId, docTitle = 'this document', owner, team }: { docId?: string; docTitle?: string; owner?: string | Person | null; team?: string | undefined }) {
   const people = useStore(s => s.people)
   const requests = useStore(s => s.accessRequests) || {}
-  const person = typeof owner === 'object' && owner ? owner : people.find(p => p.id === owner) || people.find(p => p.id === 'hp') || people[0]
+  const isBeside = useStore(besideOthers)
+  const named = typeof owner === 'object' && owner ? owner : people.find(p => p.id === owner)
+  const person = named || (isBeside ? undefined : people.find(p => p.id === 'hp') || people[0])
   const [note, setNote] = useState('')
   const requestKey = docId || docTitle
   const asks = useStore(s => may('accessRequests', 'create', s))
@@ -42,11 +44,11 @@ export function NoAccess({ docId, docTitle = 'this document', owner, team }: { d
           <p style={{ fontSize: 13, fontWeight: 400, color: 'var(--muted)', marginTop: 9, lineHeight: '16px' }}>
             {sent ? 'We’ll email you when the owner replies.' : `Ask the owner to share ${what}.`}
           </p>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 30, fontSize: 13, fontWeight: 500, color: 'var(--heading)' }}>
+          {(person || !isBeside) && <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 30, fontSize: 13, fontWeight: 500, color: 'var(--heading)' }}>
             <Avatar person={person} size={24} />
             <span>{person?.name}, owner</span>
             {sent && <span style={{ marginLeft: 'auto', fontWeight: 400, color: 'var(--muted)' }}>Today at {sent.at}</span>}
-          </div>
+          </div>}
           {asks && !sent && (
             <Input style={{ marginTop: 16 }}
               value={note} onChange={e => setNote(e.target.value)} placeholder="Add a note (optional)" aria-label="Add a note"
