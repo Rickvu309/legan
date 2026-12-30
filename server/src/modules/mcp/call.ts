@@ -16,6 +16,8 @@ type CallParts = Pick<Parts, 'platform' | 'records' | 'runs' | 'log'> & { grants
 const NO_TOOL = 'There is no such tool.'
 const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
 
+export const inputOf = (tool: AgentTool): z.ZodObject => z.strictObject(tool.writes ? { ...tool.input, request_id: requestId } : tool.input)
+
 function known(error: unknown): string | null {
   if (error instanceof HttpError && error.status === 404) return MISSING
   return error instanceof WorkspaceError ? error.message : ToolRefused.wordsFor(error)
