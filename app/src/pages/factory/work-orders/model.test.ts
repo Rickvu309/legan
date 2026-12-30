@@ -45,3 +45,14 @@ test('the activity is in the order things happened with every attempt in it', ()
   const events = eventsOf({ id: 'o', createdAt: AT, canceledAt: null }, { attempts: [attempt(1), attempt(2)], reviews: [review], deliveries: [] })
   assert.deepEqual(events.map(one => one.text), ['created the work order', 'started attempt 1', 'asked for changes after attempt 1', 'started attempt 2'])
 })
+
+test('the activity names who made the order ready, built, checked, reviewed and delivered where the record says so', () => {
+  type Facts = Parameters<typeof eventsOf>[1]
+  const step = { by: 'p', agent: { id: 'grant', name: 'Claude Code' } }
+  const attempt = { id: 'a1', n: 1, startedAt: '2027-01-11T08:00:00.000Z', startedBy: step, press: { at: '2027-01-11T08:30:00.000Z', startedBy: step } } as Facts['attempts'][number]
+  const review = { id: 'r1', order: 'o', attempt: 'a1', decision: 'accepted', at: '2027-01-11T09:00:00.000Z', ...step } as Facts['reviews'][number]
+  const delivery = { id: 'd1', order: 'o', attempt: 'a1', state: 'delivered', startedAt: '2027-01-11T10:00:00.000Z', endedAt: null, startedBy: step } as Facts['deliveries'][number]
+  const events = eventsOf({ id: 'o', createdAt: '2027-01-10T08:00:00.000Z', canceledAt: null, createdBy: step, readyBy: { ...step, at: '2027-01-10T09:00:00.000Z' } }, { attempts: [attempt], reviews: [review], deliveries: [delivery] })
+  assert.deepEqual(events.map(one => one.text), ['created the work order', 'made the work order ready', 'started attempt 1', 'ran the checks of attempt 1', 'accepted attempt 1', 'delivered attempt 1'])
+  assert.deepEqual(events.map(one => one.step?.agent.name), events.map(() => 'Claude Code'))
+})
