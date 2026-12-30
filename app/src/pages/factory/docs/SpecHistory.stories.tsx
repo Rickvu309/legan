@@ -4,6 +4,7 @@ import { newRequestId } from '../../../lib/remote/index.ts'
 import { getState, patch, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { factoryApi, standIn } from '../api.ts'
+import { openRevisions } from '../blueprints/Revisions.tsx'
 import { keepSpec, keepSpecChange, savedSpecs } from '../demoStore.ts'
 import { smallProject } from '../home/storyRecords.ts'
 import { editRecord, recordSaved } from '../kit/useEdits.ts'
@@ -161,9 +162,12 @@ export const CloseDuringSave: Story = {
     await recordSaved('requirements', request().id)
     await expect(request().title).toBe('Save before closing')
     await expect(screen.queryByText('Version restored')).toBeNull()
+    standIn.waitMs = 0
     await userEvent.click(screen.getByRole('button', { name: 'History' }))
     const reopened = await read()
-    await userEvent.click(await reopened.findByRole('button', { name: EARLIER }))
+    const restore = await reopened.findByRole('button', { name: EARLIER })
+    standIn.waitMs = 500
+    await userEvent.click(restore)
     await userEvent.click(reopened.getByRole('button', { name: 'Close' }))
     await waitFor(() => expect(request().title).toBe(BEFORE))
     await expect(screen.queryByText('Version restored')).toBeNull()
@@ -378,6 +382,25 @@ export const ManyVersions: Story = {
   },
 }
 export const ManyVersionsDark = dark(ManyVersions)
+
+export const VersionOutsideList: Story = {
+  ...page('/blueprint/BP-1', { setup }),
+  play: async () => {
+    await screen.findByRole('textbox', { name: 'Blueprint title' })
+    const blueprint = existing()
+    const saved = keepSpec(blueprint, 'saved')
+    await expect((await factoryApi().versions(blueprint.id)).versions).toEqual([])
+    openRevisions(blueprint, { initial: `v${saved.n}` })
+    const dialog = within(await screen.findByRole('dialog', { name: 'History for BP-1' }))
+    await waitFor(() => expect(dialog.getByRole('option', { selected: true })).toHaveTextContent('Saved version'))
+    await waitFor(() => expect(dialog.getByRole('heading', { name: blueprint.title })).toBeVisible())
+    await userEvent.click(dialog.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    openRevisions(blueprint, { initial: 'v999' })
+    const missing = within(await screen.findByRole('dialog', { name: 'History for BP-1' }))
+    await waitFor(() => expect(missing.getByText('This version didn’t load.')).toBeVisible())
+  },
+}
 
 export const Keyboard: Story = {
   ...page(REQ, { setup: () => {
