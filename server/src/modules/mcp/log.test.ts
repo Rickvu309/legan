@@ -16,7 +16,7 @@ import type { Stopped } from './testing/stopped.ts'
 import type { Outcome } from './types.ts'
 
 type Given = Record<string, unknown>
-type Tool = 'issue' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'run' | 'later' | 'unmarked' | 'twice'
+type Tool = 'issue' | 'titled' | 'forgets' | 'requirement' | 'pair' | 'named' | 'early' | 'run' | 'later' | 'unmarked' | 'doubled' | 'twice'
 
 const SECOND = 1_000
 const MINUTE = 60 * SECOND
@@ -29,6 +29,7 @@ const ENDED = refused('This connection has ended.')
 const MISSING = refused('There is nothing like that here, or this connection can’t open it.')
 const recordsIn = (row: Given | undefined) => (row?.['outcome'] as Outcome | undefined)?.records ?? []
 const idIn = (row: Given | undefined) => recordsIn(row)[0]?.id
+const numberOf = (answer: Sent) => answer.structuredContent?.['id']
 const isFault = (sent: Sent) => /Something went wrong/.test(sent.content[0].text)
 
 async function renew(on: Server) {
@@ -262,6 +263,22 @@ test('a fault after the write is healed: at once when the mark is there, and by 
   assert.equal(await s.made('issue'), 1)
 })
 
+test('an issue gets the next number, and only the mark in the same transaction keeps a repeat from making a second one', async t => {
+  const s = await setup(t)
+  const create = (on: Server, id: string) => s.ask(on, 'issue', { title: 'Saffron' }, id)
+  await stoppedAt(t, s, 'issue', 'committed')
+  assert.deepEqual([numberOf(await create(s.first, 'r-1')), numberOf(await create(s.second, 'r-1')), await s.made('issue')], ['LEG-1', 'LEG-1', 1])
+  s.first.at.reached = async point => {
+    if (point === 'committed') throw new Error('The connection to the database was lost.')
+  }
+  assert.deepEqual([numberOf(await create(s.first, 'r-2')), numberOf(await create(s.second, 'r-2')), await s.made('issue')], ['LEG-2', 'LEG-2', 2])
+  s.first.at.reached = async () => {}
+  const both = await Promise.all([create(s.first, 'r-3'), create(s.second, 'r-3')])
+  for (const answer of both) if (answer.isError) assert.deepEqual(answer, RUNNING)
+  assert.deepEqual([numberOf(await create(s.first, 'r-3')), numberOf(await create(s.second, 'r-3')), await s.made('issue')], ['LEG-3', 'LEG-3', 3])
+  assert.equal(numberOf(await create(s.first, 'r-4')), 'LEG-4')
+})
+
 test('a repeat whose answer fails for a fault says that the change was made', async t => {
   const s = await setup(t)
   await s.ask(s.first, 'issue', { title: 'Saffron' })
@@ -273,8 +290,8 @@ test('a repeat whose answer fails for a fault says that the change was made', as
   assert.equal(sent.isError, undefined)
 })
 
-for (const tool of ['forgets', 'titled', 'named'] as const) {
-  test(`a write (${tool}) whose outcome is missing or holds a text saves nothing, and can be sent again`, async t => {
+for (const tool of ['forgets', 'titled', 'named', 'early', 'unmarked', 'doubled'] as const) {
+  test(`a write (${tool}) whose outcome is missing, given twice or holds a text saves nothing, and can be sent again`, async t => {
     const s = await setup(t)
     for (const on of [s.first, s.second]) assert.ok(isFault(await s.ask(on, tool, { title: '発売準備の計画' })))
     assert.deepEqual([await s.made('issue'), await s.made('requirement')], [0, 0])
@@ -283,12 +300,10 @@ for (const tool of ['forgets', 'titled', 'named'] as const) {
   })
 }
 
-test('a part that tells of no change is a fault, and a second change in one part is not saved', async t => {
+test('a second change in one part of a write is not saved', async t => {
   const s = await setup(t)
-  assert.ok(isFault(await s.ask(s.first, 'unmarked', { title: 'Saffron' })))
-  assert.equal((await s.rows())[0]?.['outcome'], null)
-  assert.ok(isFault(await s.ask(s.first, 'twice', { title: 'Saffron' }, 'r-2')))
-  assert.deepEqual([(await s.rows())[1]?.['outcome'], await s.made('twice')], [null, 1])
+  assert.ok(isFault(await s.ask(s.first, 'twice', { title: 'Saffron' })))
+  assert.deepEqual([(await s.rows())[0]?.['outcome'], await s.made('twice')], [null, 1])
 })
 
 test('a call that waits for its connection while a repeat takes it over writes nothing', async t => {

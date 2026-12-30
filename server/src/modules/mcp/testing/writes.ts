@@ -53,7 +53,8 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
     ...(isNewer && { priority: z.string().default('none') }),
   }
   const makeIssue = async (tx: Tx, call: WriteCall, title: string, project: string): Promise<Outcome['records']> => {
-    const id = `issue-${randomUUID()}`
+    const numbers = (await records.everyId(call.actor.workspace, 'issues', { tx })).map(one => Number(/^LEG-(\d+)$/.exec(one)?.[1] ?? 0))
+    const id = `LEG-${Math.max(0, ...numbers) + 1}`
     const [result] = await records.mutate<string>(call.actor, 'browser', [{ mutationId: randomUUID(), collection: 'issues', id, op: 'put', data: { title, team: null, project } }], { tx })
     assert.equal(result?.status, 'applied')
     await at.reached('written')
@@ -110,16 +111,21 @@ export function serverOn(platform: TestPlatform, { isNewer = false } = {}): Serv
     await actor.still(tx)
     return makeIssue(tx, call, title, 'launch')
   }))
+  const named = (title: string) => (actor: PartActor, key: string) => plan(title)({ ...actor, done: (tx, touched) => actor.done(tx, touched && touched.map(one => ({ ...one, id: title }))) }, key)
   const acts = [
     acting('requirement', 'factory', (title, call) => call.act(plan(title))),
     acting('pair', 'factory', (title, call) => call.act(plan(title), plan(title))),
-    acting('named', 'factory', (title, call) => call.act((actor, key) => plan(title)({ ...actor, done: (tx, touched) => actor.done(tx, touched && touched.map(one => ({ ...one, id: title }))) }, key))),
+    acting('named', 'factory', (title, call) => call.act(named(title))),
+    acting('early', 'factory', (title, call) => call.act(named(title), plan(title))),
     acting('run', 'office', (_title, call) => call.act(markedLater(async ({ workspace: place, person, still }, key) => {
       const { id } = await work.start(place, { requestId: key, sessionId: `session-${randomUUID()}`, agent: 'claude', message: 'Plan', startedBy: person }, { still })
       return [{ kind: 'run', id, before: null, after: null }]
     }))),
     acting('later', 'office', (title, call) => call.act(later(call, title))),
-    acting('unmarked', 'office', (_title, call) => call.act(async () => {})),
+    acting('unmarked', 'factory', (title, call) => call.act(async () => {}, plan(title))),
+    acting('doubled', 'factory', (title, call) => call.act(actor => db.tx(async tx => {
+      for (const n of [1, 2]) await actor.done(tx, await makeIssue(tx, call, `${title} ${n}`, 'launch'))
+    }), plan(title))),
     acting('twice', 'factory', (title, call) => call.act(async (actor, key) => {
       await plan(title)(actor, key)
       await plan(title)(actor, `${key}.again`)
