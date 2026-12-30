@@ -21,7 +21,7 @@ export type Platform = {
   every: Every
 }
 
-export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; caller: string | null; within(request: Request): Promise<Response>; atRunnerHost?: 'open' | 'refused'; atMcpHost?: 'refused'; known?(person: AccountId): void } }
+export type Env = { Variables: { requestId: RequestId; log: Log; pageOrigin: string; caller: string | null; within(request: Request): Promise<Response>; atRunnerHost?: 'open' | 'refused'; atMcpHost?: 'refused'; token: string | null; found<T extends { id: string; person: AccountId }>(look: () => Promise<T | null>): Promise<T | null> } }
 
 export type Closing = { again: boolean; leftMs: number; untold: Set<string> }
 
