@@ -121,3 +121,23 @@ test('the earlier text keeps its reason when a revision hides the following save
   assert.deepEqual(await list(), [[3, 'Earlier text', 'restore']])
   assert.equal((await t.call<{ version: SpecVersionContent }>(who, 'GET', `${path}/1`)).body.version.reason, 'before')
 })
+
+test('restoring a grouped autosave uses the text shown to the reader', async () => {
+  const t = await setupAgent()
+  const { person } = t
+  await t.type({ title: 'Shown autosave' })
+  const path = `/factory/versions/${t.requirementId}/2`
+  const shown = (await t.call<{ version: SpecVersionContent }>(person, 'GET', path)).body.version
+  await t.type({ title: 'Newer autosave' })
+  const newer = (await t.call<{ version: SpecVersionContent }>(person, 'GET', path)).body.version
+  assert.equal(newer.n, shown.n)
+  assert.notEqual(newer.mark, shown.mark)
+  const current = await t.readRequirement()
+  const answered = await t.call<{ error: { code: string; message: string } }>(person, 'POST', `/factory/specs/${t.requirementId}/restore`, {
+    requestId: 'shown-autosave', mark: markOf(current), version: shown.n, versionMark: shown.mark,
+  })
+  assert.equal(answered.status, 409)
+  assert.equal(answered.body.error.code, 'spec_changed')
+  assert.equal(answered.body.error.message, 'This version changed since you opened it. Read it again, then restore.')
+  assert.deepEqual(await t.readRequirement(), current)
+})
