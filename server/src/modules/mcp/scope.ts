@@ -176,7 +176,10 @@ export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId:
       if (isWork) {
         if (!deleted && !named.has(keyOf(collection, id))) names.push({ [collection]: [id] })
         const earlier = new Set(linksIn(collection, before).map(link => keyOf(...link)))
-        links.push(...linksIn(collection, data).filter(link => !earlier.has(keyOf(...link))))
+        const added = linksIn(collection, data).filter(link => !earlier.has(keyOf(...link)))
+        const unnamed = byPerson && added.find(link => !allNamed.has(keyOf(...link)))
+        if (unnamed) throw new Error(`A change of an agent linked ${collection} to ${unnamed[0]} without naming that record first, so a link to a missing one could be answered in other words.`)
+        links.push(...added)
       } else if (ALONGSIDE.has(collection) && !byPerson) {
         if (collection === 'agentRuns' && isNew) names.push({ runs: [id] })
       } else {
