@@ -9,6 +9,7 @@ import type { AgentId, AgentRun, AgentSession, CheckedCommit, ComparedResult, Co
 import { closedAmong, closedTo, namedAgent, type Door } from './closedAgent.ts'
 import { answerFor, choose, namesItsOwn, NOT_YOUR_SOURCE, placeAgain, waitsForChoice, type Asked, type Choice, type Known, type TooOld } from './choose.ts'
 import { buildsWith, mustKnow, type Knows } from './forPage.ts'
+import { bringing, isHindered, isSame, saysBefore, saysBrought, LOOK_TOPIC, NoWebToKeep, WITHDRAWN, type BringHow, type Brings, type BringTo, type BroughtPart, type SubagentsLook } from './brings.ts'
 import { carriedBy, writerOf, type Writer, type WrittenBy, type WrittenPlace } from './carried.ts'
 import { RUN_STOPPED_TOPIC, type RunStopped } from './chats.ts'
 import { INPUT_FOLDER, documentsOf, readContext, type RunFile } from './context.ts'
@@ -292,6 +293,7 @@ const STORED_BYTES = 900_000
 const REPAIR_FROM_BYTES = 20_000
 const UNHEARD_WAIT_MS = 1000
 const ORIGIN = 'server:runs'
+const ASKS_THE_PERSON = 'inbox-asks'
 const FINAL = new Set<RunState>(['done', 'failed', 'stopped', 'waiting_input'])
 const ENDED_UNDONE = new Set<RunState>(['failed', 'lost', 'stopped'])
 const ITEM_CLOSED = new Set(['done', 'canceled', 'duplicate'])
@@ -1301,7 +1303,7 @@ function unfinishedOf<R extends EndedRun & Pick<RunRow, 'sources'>>(input: Pick<
 
 type WaitingRow = RunRow & { given: string[] | null; quote: QuoteSource[] | null }
 type Rewrite = { row: WaitingRow; removed: string[]; without: RunId[]; outside: boolean; web: boolean }
-type About = { rewrite?: Rewrite } & Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'carries' | 'writtenBy'> & Partial<Pick<QueueInput, 'startedBy'>>
+type About = { rewrite?: Rewrite; messageCarries?: readonly RunId[] } & Pick<QueueInput, 'sessionId' | 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs' | 'previous' | 'repeats' | 'quote' | 'factory' | 'chat' | 'carries' | 'writtenBy'> & Partial<Pick<QueueInput, 'startedBy'>>
 
 export type ResolveAsk = Pick<Asked, 'kind' | 'pick' | 'repository' | 'machine'> & { starts?: true; sessionId?: string | null; quote?: readonly QuoteSource[] | undefined; carries?: readonly RunId[] } & Partial<Pick<About, 'issueId' | 'documentId' | 'projectId' | 'sources' | 'inputs'>>
 export type BuildAsk = { starts?: true; openBuilds?: OpenBuild[]; sessionId: string; repository: string; pick: SourcePick | null }
@@ -1379,6 +1381,8 @@ export type Store = {
   repairSessions(): Promise<number>
   kept(accountId: AccountId, runId: RunId, result?: { noDocument: boolean }): Promise<void>
   explain: RunExplain
+  askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
+  reportEnd(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
   computerChanged(tx: Tx, machine: MachineRef, change: MachineChange): Promise<void>
   computersJoin(tx: Tx, joining: Joining): Promise<{ busy: boolean }>
   computerReplaced(tx: Tx, before: MachineRef, after: MachineRef): Promise<void>
@@ -1817,7 +1821,7 @@ const cannotConverse = ({ mode, agent }: Pick<RunRow, 'mode' | 'agent'>): { reas
 
 const talksWith = ({ settings }: { settings: unknown }): AgentId => settingFor('thread', settings).agent
 
-export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null }, door: Door, search: Pick<Search, 'put'>): Store {
+export function createStore(platform: Platform, records: WorkspaceHandle, machines: MachinesHandle, stored: FilesHandle, wake: Wake, rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; brings?: Brings }, door: Door, search: Pick<Search, 'put'>): Store {
   const { db, clock } = platform
   const buildHolds = createHolds(platform, rules)
   const triesWindows = (accountId: AccountId): boolean => platform.config.windowsTries.has(accountId)
@@ -2013,7 +2017,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function announceWaiting(tx: Tx, row: RunRow) {
-    if (!row.queued_cause || row.queued_cause === 'computer_full' || isQuiet(row.work)) return
+    if (!row.queued_cause || row.queued_cause === 'computer_full' || isQuiet(row.work) || row.written_by?.by === 'agent') return
     const payload: RunWaiting = { runId: row.id, accountId: row.account_id, cause: row.queued_cause }
     for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, row.id, payload)
     await tellBot(tx, row)
@@ -2024,18 +2028,40 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     for (const topic of WAITING_TOPICS) await platform.outbox.add(tx, topic, `${row.id}:gone`, payload)
   }
 
+  const kinOf = async (tx: Tx, row: RunRow) => (row.work ? null : await rules.brings?.concerns(tx, row.account_id, row.session_id) ?? null)
+
+  async function addLook(tx: Tx, row: RunRow, waits = false) {
+    await platform.outbox.add(tx, LOOK_TOPIC, `${row.id}:${row.rev}`, { accountId: row.account_id, sessionId: row.session_id, ...(waits && { waits: { run: row.id, since: clock.now().toISOString() } }) } satisfies SubagentsLook)
+  }
+
+  async function tellSubagents(tx: Tx, row: RunRow, waits = false) {
+    if (await kinOf(tx, row)) await addLook(tx, row, waits)
+  }
+
   async function tellBot(tx: Tx, row: RunRow) {
     if (row.mode !== 'chat' && !isQuiet(row.work)) await platform.outbox.add(tx, NOTICES_TOPIC, `${row.id}:${row.rev}`, { runId: row.id, accountId: row.account_id } satisfies WorkRunChanged)
   }
 
-  async function notice(tx: Tx, row: RunRow, key: string) {
+  async function askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void> {
+    const row = await find(accountId, runId, tx)
+    if (row?.state === 'waiting_input') await notice(tx, row, ASKS_THE_PERSON)
+  }
+
+  async function reportEnd(tx: Tx, accountId: AccountId, runId: RunId): Promise<void> {
+    const row = await find(accountId, runId, tx)
+    const now = clock.now()
+    if (row) await notice(tx, row, `inbox-rest-${now.getTime()}`, now)
+  }
+
+  async function notice(tx: Tx, row: RunRow, key: string, reportedAt: Date | null = null) {
+    if (row.written_by?.by === 'agent' && key !== ASKS_THE_PERSON) return
     if (row.state !== 'running' && (row.state !== 'queued' || row.queued_cause)) await tellBot(tx, row)
     if (row.turn || (row.work && row.work.action !== 'build')) return
     const quiet = endedByIssue(row)
     if (quiet && !row.stop_requested_at) return
     const outcome = view(row).interrupted ? 'interrupted' : RUN_NOTICE[row.state]
     if (!outcome) return
-    const at = endedAt(row) ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
+    const at = reportedAt ?? endedAt(row) ?? (row.state === 'lost' ? row.lease_expires_at : null) ?? clock.now()
     const computer = row.state === 'lost' ? await computerName(tx, row) : null
     const detail = row.state === 'failed' ? shortReason(row.error) : null
     await records.notify(row.account_id, ORIGIN, {
@@ -2051,7 +2077,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function tellStopped(tx: Tx, row: RunRow): Promise<void> {
-    if (row.work || row.turn) return
+    if (row.work || row.turn || row.reason === WITHDRAWN) return
     await platform.outbox.add(tx, RUN_STOPPED_TOPIC, row.id, { runId: row.id, accountId: row.account_id, sessionId: row.session_id } satisfies RunStopped)
   }
 
@@ -2081,9 +2107,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         },
       }, { tx })
     }
-    if (announce) await notice(tx, row, 'inbox')
+    const kin = await kinOf(tx, row)
+    if (announce && !(row.state === 'done' && kin === 'main')) await notice(tx, row, 'inbox')
     if (row.work) await rules.grants?.end(tx, row.id)
     else for (const topic of SETTLED_TOPICS) await platform.outbox.add(tx, topic, row.id, settledOf(row))
+    if (kin) await addLook(tx, row)
     logFor(row).info('runs.settled', { state: row.state, events: row.last_seq, files: row.result_files.length, ...(row.reason && { reason: row.reason }) })
   }
 
@@ -2381,7 +2409,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const barred = carried.outside || earlier.some(run => run.carried) || !!input.rewrite?.row.quote?.some(place => place.carried)
     const answerOf = (record: WorkspaceRecord | null | undefined) => barred ? null : webFor({ issue_id: input.issueId, document_id: input.documentId, project_id: projectId }, earlier, record, records.isOutside)
     const holder = read.find(record => (input.issueId ? record.collection === 'issues' && record.id === input.issueId : record.collection === 'documents' && record.id === input.documentId))
-    return { carried, barred, written, wroteOutside: !!written && carried.outside, refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && isAllowedInNewChat(holder, records.isOutside) }
+    const isOutside = !!written && (input.messageCarries ? await carriedBy(db, accountId, input.startedBy ?? accountId, input.messageCarries) : carried).outside
+    return { carried, barred, written, wroteOutside: isOutside, refused: refused ?? again, given: sourceIds.filter(id => !hidden.has(id) && !deleted.has(id)), leftOut: sourceIds.filter(id => hidden.has(id)).length, factory, earlier, chat, read, context, reached: talk?.data ? documentsOf(talk.data) : [], issue, answerOf, answer: answerOf(holder), inNewChat: !input.issueId && !answerOf(holder) && isAllowedInNewChat(holder, records.isOutside) }
   }
 
   async function judge(accountId: AccountId, { carried, factory, earlier, chat, read, context, reached, issue, answer }: Awaited<ReturnType<typeof gather>>, asked: readonly RunFile[], quoted = false) {
@@ -2414,7 +2443,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     if (newer.rowCount) throw superseded()
   }
 
-  const queue = (accountId: AccountId, input: QueueInput): Promise<RunView> => retryRun(() => queueOnce(accountId, input))
+  const queue = (accountId: AccountId, input: QueueInput): Promise<RunView> => rules.brings ? bringing(input.writtenBy?.by === 'legan', how => retryRun(() => queueOnce(accountId, input, how))) : retryRun(() => queueOnce(accountId, input))
+
+  async function withdraw(tx: Tx, row: RunRow): Promise<null> {
+    Object.assign(row, { state: 'stopped', reason: WITHDRAWN, ended_at: clock.now(), queued_reason: null, queued_cause: null })
+    await dropFreshPrompt(tx, row)
+    await settle(tx, row, false)
+    return null
+  }
 
   async function whereNow(accountId: AccountId, { startedBy, pick, machineId, previous }: QueueInput, computers: readonly Computer[]): Promise<Pick<QueueInput, 'pick' | 'machineId'>> {
     const follow = <T extends { machine?: string | null; source?: string | null }>(asked: T) => machines.followed(db, accountId, startedBy, asked, computers)
@@ -2557,7 +2593,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return false
   }
 
-  type PrepareInput = About & Pick<QueueInput, 'replyToRun' | 'startedBy' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
+  type PrepareInput = About & { brought?: { parts: readonly BroughtPart[]; before: readonly BroughtPart[]; files: readonly RunFile[] } } & Pick<QueueInput, 'replyToRun' | 'startedBy' | 'tooLong' | 'title' | 'tool' | 'message' | 'requestId' | 'quoted' | 'answer' | 'ask' | 'retry' | 'chosen'>
 
   async function prepare(accountId: AccountId, id: RunId, input: PrepareInput, gathered: Awaited<ReturnType<typeof gather>>, mayChange: string[], hasSources: boolean, groundless: ReadonlySet<string>) {
     const { carried, barred, written, factory, earlier, chat, read, context, issue } = gathered
@@ -2566,7 +2602,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const readDocument = ({ id: document, rev }: { id: string; rev: number }) => revisions.set(document, Math.max(rev, revisions.get(document) ?? 0))
     const about: PromptRulesRun = { readDocument, ...(rewrite && { retained: { inputs: input.inputs, removed: rewrite.removed } }), runId: id, sessionId: input.sessionId, requestId: input.requestId, issueId: input.issueId, documentId: input.documentId, projectId: context.projectId, sources: input.sources, given: gathered.given, chosen: mayChange, factory, tool: input.tool, hasSources, message: input.message }
     const added = chat ? null : await firstOf(rules.providers, provider => provider(accountId, about))
-    const fresh = added?.inputs ?? []
+    const fresh = [...(added?.inputs ?? []), ...(input.brought?.files ?? [])]
     const closed = rewrite ? new Set(rewrite.without) : await closedRuns(accountId, earlier.map(run => run.id), { asked: input.documentId })
     const without = earlier.slice(0, earlier.findLastIndex(run => closed.has(run.id)) + 1).map(run => run.id)
     const folder = folderWithout(input.sessionId, without)
@@ -2607,7 +2643,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const explicit = inputs.filter(f => given.has(f.path) || given.has(f.path.replace(/\.txt$/, '')))
     const handed = await handedTo(accountId, [id])
     const noted = await records.withOrigins(accountId, [input.issueId, input.documentId, ...pages.ids, ...gathered.given, ...tooLong.map(({ id: long }) => long), ...inputs.map(file => file.document), ...handed.map(document => document.id)].filter(known => typeof known === 'string'))
-    const instructions = added?.instructions ?? null
+    const instructions = [added?.instructions, written?.wrote?.by === 'agent' && rules.brings?.rules].filter(Boolean).join('\n') || null
     const outsideIds = new Set(read.filter(record => record.data && records.isOutside(record.data)).map(record => record.id))
     for (const name of context.outsideNotes) outsideIds.add(`project ${context.projectId}/${name}`)
     const prompts = async (tx: Tx, resume: string | null) => {
@@ -2665,6 +2701,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         retry: input.retry,
         instructions,
         context: added?.context ?? null,
+        brought: [!session && saysBefore((input.brought?.before ?? []).filter(({ words }) => !words || held.mode === 'outside')), saysBrought(input.brought?.parts ?? [])].filter(Boolean).join('\n\n') || null,
         ...(factory && { limit: FACTORY_CHARS }),
         noWeb: held.mode === 'outside' && !held.web ? { allowOn: issue && !barred ? input.issueId : null, inNewChat: gathered.inNewChat } : null,
       })
@@ -2685,8 +2722,11 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     return byRequest(tx, accountId, input)
   })
 
-  async function queueOnce(accountId: AccountId, sent: QueueInput): Promise<RunView | null> {
-    if (sent.still) await db.tx(sent.still)
+  async function queueOnce(accountId: AccountId, given: QueueInput, how: BringHow = 'all'): Promise<RunView | null> {
+    if (given.still) await db.tx(given.still)
+    const to: BringTo = { accountId, sessionId: given.sessionId, person: given.startedBy, repeats: given.repeats ?? null }
+    const brought = await rules.brings?.ready(db, to, how) ?? null
+    const sent = brought ? { ...given, brought, messageCarries: given.carries ?? [], carries: [...(given.carries ?? []), ...brought.carries] } : given
     if (!sent.previous) {
       const { rows: [last] } = await db.query<Pick<RunRow, 'state' | 'started_by'>>(
         `select state, ${STARTER} from runs_runs where account_id = $1 and session_id = $2 order by n desc limit 1`, [accountId, sent.sessionId])
@@ -2722,9 +2762,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const mayChange = [...new Set([...still, ...chosenNow(input, read)])]
     const prepared = await prepare(accountId, id, input, gathered, mayChange, hasSources, groundless)
     const { marked, reach, held, folder, inputs, note, added, without, noted, prompts, places } = prepared
+    if (brought?.heldBack && how === 'keep_the_web' && !reach.web) throw new NoWebToKeep()
     if (!(await sameMarks(accountId, marked.origins))) return null
     return db.tx(async tx => {
       await input.still?.(tx)
+      if (brought) {
+        await rules.brings?.hold(tx, to)
+        if (!isSame(brought, await rules.brings?.ready(tx, to, how))) return null
+      }
       if (!(await machines.holdsStill(tx, accountId, [{ machine: input.machineId }, input.pick ?? {}], computers))) return null
       await lockSession(tx, accountId, input.sessionId)
       const repeat = await byRequest(tx, accountId, input)
@@ -2744,6 +2789,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       const latest = await latestOf(tx, accountId, input.sessionId, true)
       if (latest?.turn) throw notFound()
       if (latest?.work) throw new HttpError(409, 'work_order_run', 'This belongs to a work order. Open the work order to build it again.')
+      if (latest?.state === 'queued' && latest.written_by?.by === 'legan') return withdraw(tx, latest)
       mustKnow(input.knows, latest?.agent, latest ? null : await buildsWith(tx, accountId, { id: input.issueId, data: issue }))
       if (!input.previous && latest?.state === 'waiting_input') requireStarter(latest.started_by, input.startedBy, 'answer')
       if (input.previous && latest?.id !== input.previous) throw superseded()
@@ -2811,6 +2857,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         if (!first) throw new Error('A run with this request id vanished.')
         return view(first)
       }
+      if (brought) await rules.brings?.told(tx, to, inserted.id, brought.rows)
       await showNew(tx, inserted, asking, context.document !== null)
       const holder = input.issueId ?? input.documentId
       if (reach.mode === 'outside' && reach.web && holder && !gathered.answerOf(await records.get(accountId, input.issueId ? 'issues' : 'documents', holder, { tx }))) throw new AnswerEnded()
@@ -2951,6 +2998,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     Object.assign(row, { state: 'stopped', stop_requested_at: now, ended_at: now })
     await show(tx, row, true)
     await notice(tx, row, 'inbox-stopped')
+    await tellSubagents(tx, row)
     logFor(row).info('runs.question_stopped', {})
   }
 
@@ -4020,6 +4068,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
         await show(tx, row, true)
         if (row.draft) await platform.outbox.add(tx, SETTLED_TOPICS[0], `${row.id}:draft`, settledOf(row))
         await notice(tx, row, `inbox-lost-${row.rev}`)
+        await tellSubagents(tx, row)
         logFor(row).warn('runs.lost', { while: row.lost_while, events: row.last_seq })
       },
     )
@@ -4225,6 +4274,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
       rewrite: change, title: null, sessionId: row.session_id, requestId: row.request_id, issueId: row.issue_id, documentId: row.document_id, projectId: row.project_id, startedBy: row.started_by,
       sources, inputs, previous: null, quote: row.quote, factory: row.factory, chat: row.mode === 'chat', tool: row.tool, message: row.message,
       quoted: null, answer: null, ask: false, retry: !!row.repeats,
+      brought: { parts: [], before: [], ...await rules.brings?.again(db, account, row.session_id, row.id), files: [] },
     }
     try {
       const gathered = await gather(account, input)
@@ -4542,12 +4592,14 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
             const change = boundChange(known, row, turn(row), barredBy(row, closed))
             if (!change || change.same) continue
             const { look, waiting, removed } = change
+            const wasHindered = isHindered(row.queued_cause)
             if (removed) logFor(row).info('runs.moved', { from: row.machine_id })
             const started = !row.queued_reason && waiting
             const leaves = !!row.queued_reason && waiting?.cause === 'source_gone' && row.queued_cause !== 'source_gone' && !row.work && row.source_reason !== 'sent_by_hand' && look.hubEnded
             Object.assign(row, { source: look.source, source_label: look.label, bound: { ...row.bound, ...(!look.ended && { source: look.source }), ...(look.hubBecause && { hubBecause: look.hubBecause }), ...(removed && { only: null }) }, ...(removed && { machine_id: null }), queued_reason: waiting?.text ?? null, queued_cause: waiting?.cause ?? null })
             await show(tx, row, false)
             if (started) await announceWaiting(tx, row)
+            if (!wasHindered && isHindered(row.queued_cause)) await tellSubagents(tx, row, true)
             if (leaves) await announceGone(tx, row)
             changed++
             continue
@@ -4631,6 +4683,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     repairSessions,
     kept,
     explain,
+    askPerson,
+    reportEnd,
     computerChanged,
     computersJoin,
     computerReplaced,

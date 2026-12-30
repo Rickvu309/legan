@@ -13,6 +13,7 @@ import { identity } from '../identity/index.ts'
 import { machines, modelName } from '../machines/index.ts'
 import { workspace, WORKSPACE_LIMITS } from '../workspace/index.ts'
 import { CHAT_REMOVED_TOPIC, chats, MESSAGE_LIMIT, type Chats } from './chats.ts'
+import { LOOK_TOPIC, type Brings, type SubagentsLook } from './brings.ts'
 import { documentsOf, inputPath, type RunFile } from './context.ts'
 import { issueInputs, readIssueInputs } from './issueInputs.ts'
 import { whoMay, type HeldText, type WhoMay } from './reach.ts'
@@ -139,6 +140,9 @@ export type RunsHandle = {
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   events(accountId: AccountId, runId: RunId, after?: number, wait?: AbortSignal): Promise<EventPage | null>
   sweep(): Promise<{ lost: number; shown: number; reasons: number; saving: number; compacted: number }>
+  brings(provider: Brings): void
+  askPerson(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
+  reportEnd(tx: Tx, accountId: AccountId, runId: RunId): Promise<void>
   promptRules(provider: PromptRules): void
   tools(provider: ToolsProvider, set: ToolSet): void
   chatToolsPath: string
@@ -341,7 +345,7 @@ export const runs: Module<RunsHandle> = {
     })
     const wake = createWake(platform.db, platform.log)
     const toolSets = createToolSets(platform.db)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [toolSets.provide], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; deletedMessages: DeletedMessages | null; standing: Standing | null; startedIn: StartedIn | null; brings?: Brings } = { providers: [], tools: [toolSets.provide], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, deletedMessages: null, standing: null, startedIn: null }
     const store = createStore(platform, records, computers, stored, wake, rules, accounts, search)
     computers.grants.readSource(async (tx, run, owner) => {
       const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
@@ -694,6 +698,12 @@ export const runs: Module<RunsHandle> = {
       resultsKept: (accountId, runId, result) => store.kept(accountId, runId, result),
       explain: store.explain,
       search: { openFor: search.openFor, find: search.find },
+      brings(provider) {
+        rules.brings = provider
+        platform.outbox.on<SubagentsLook>(LOOK_TOPIC, ({ payload }) => provider.looks(payload))
+      },
+      askPerson: store.askPerson,
+      reportEnd: store.reportEnd,
       promptRules(provider) {
         rules.providers.push(provider)
       },

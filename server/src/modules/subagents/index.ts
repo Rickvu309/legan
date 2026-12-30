@@ -5,6 +5,7 @@ import { workspace } from '../workspace/index.ts'
 import { createStart, type StartAnswer, type StartAsk, type Subagent } from './start.ts'
 import { createStop } from './stop.ts'
 import { createStore, wakeId } from './store.ts'
+import { createWakeUp, type Waits } from './wake.ts'
 
 export type ListedSubagent = Subagent & { state: string; goesOn: boolean; clean: boolean }
 
@@ -14,6 +15,7 @@ export type SubagentsHandle = {
   stop(accountId: AccountId, person: AccountId, mainSession: string, session: string, by: 'person' | 'main_agent'): Promise<boolean>
   stopAll(accountId: AccountId, person: AccountId, mainSession: string): Promise<number>
   wakeId(requestRun: string, name: string): string
+  waits(accountId: AccountId, person: AccountId, mainSession: string): Promise<Waits | null>
 }
 
 export const subagents: Module<SubagentsHandle> = {
@@ -24,11 +26,18 @@ export const subagents: Module<SubagentsHandle> = {
     const { mode, accounts } = platform.config.subagents
     if (mode !== 'off') work.search.openFor(mode === 'on' ? 'all' : accounts)
     const store = createStore(platform)
+    const wakeUp = createWakeUp({ platform, store, records: use(workspace), machines: use(machines), runs: work })
+    work.brings(wakeUp.brings)
+    wakeUp.listen()
     const { afterDeletion, afterMain, stop, stopAll } = createStop({ platform, store, runs: work })
     platform.outbox.on<Parameters<typeof afterMain>[0]>('runs.stopped.subagents', ({ payload }) => afterMain(payload))
-    platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', ({ payload }) => afterDeletion(payload))
+    platform.outbox.on<Parameters<typeof afterDeletion>[0]>('runs.removed.subagents', async ({ payload }) => {
+      const main = await store.mainOf(platform.db, payload.accountId, payload.sessionId)
+      await afterDeletion(payload)
+      if (main) await wakeUp.look(payload.accountId, main, true)
+    })
     return {
-      start: createStart({ platform, store, records: use(workspace), machines: use(machines), runs: work }),
+      start: createStart({ platform, store, records: use(workspace), machines: use(machines), runs: work, lookLater: wakeUp.later.add }),
       async list(accountId, run) {
         const main = await work.chats.asker(platform.db, accountId, run)
         if (!main) return []
@@ -43,6 +52,7 @@ export const subagents: Module<SubagentsHandle> = {
       stop,
       stopAll,
       wakeId,
+      waits: wakeUp.waits,
     }
   },
 }

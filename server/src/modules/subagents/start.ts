@@ -5,14 +5,15 @@ import type { MachinesHandle } from '../machines/index.ts'
 import type { RunFile, RunsHandle } from '../runs/index.ts'
 import type { WorkspaceHandle } from '../workspace/index.ts'
 import { createAi, type AskedAi } from './ai.ts'
+import { CANT_START_MS } from './decide.ts'
 import { AT_ONCE, KEY_LIMIT, MESSAGES_PER_REQUEST, PER_REQUEST, TITLE_LIMIT } from './limits.ts'
 import { NotStarted, refused, type RefusedStart } from './refused.ts'
 import { requestOf, startIds, type KeptStart, type Store } from './store.ts'
 
-export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string }
+export type StartAsk = { run: RunId; key: string; title: string; task: string; pick?: AskedAi; documents?: readonly string[]; files?: readonly string[]; to?: string; each?: boolean }
 export type Subagent = { session: string; run: RunId; title: string; number: number }
 export type StartAnswer = { ok: true; subagent: Subagent; note?: string } | RefusedStart
-type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle }
+type Deps = { platform: Platform; store: Store; records: Pick<WorkspaceHandle, 'get' | 'closedDocuments'>; machines: MachinesHandle; runs: RunsHandle; lookLater: (tx: Tx, accountId: AccountId, mainSession: string, at: Date) => Promise<void> }
 
 const settingSchema = z.object({
   on: z.literal(true),
@@ -52,7 +53,7 @@ function inputsOf(files: readonly RunFile[]): RunFile[] {
   })
 }
 
-export function createStart({ platform, store, records, machines, runs }: Deps) {
+export function createStart({ platform, store, records, machines, runs, lookLater }: Deps) {
   const ai = createAi({ platform, machines, runs })
 
   async function allowed(tx: Tx, accountId: AccountId, { run, key, to }: StartAsk) {
@@ -144,7 +145,10 @@ export function createStart({ platform, store, records, machines, runs }: Deps) 
           if ((await openFiles(accountId, inputs, { tx })).length < inputs.length) throw refused('not_given', 'One of those files comes from a document that was deleted or became private just now. Send it again without that file.')
           await ai.check(tx, accountId, chosen, { mainSource: now.main.source, usual: now.usual })
         },
-        also: async (tx, run) => { number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, at: platform.clock.now() }) },
+        also: async (tx, run) => {
+          number = await store.add(tx, accountId, { session, run: run.id, title, mainRun: ask.run, startedBy: main.person, mainSession: main.sessionId, key: ask.key, requestRun, isNext: ask.to !== undefined, asked: named, each: !!ask.each, at: platform.clock.now() })
+          await lookLater(tx, accountId, main.sessionId, new Date(platform.clock.now().getTime() + CANT_START_MS))
+        },
       })
       return await answered(accountId, named, { session, run: view.id, title, number }, chosen.note)
     } catch (error) {
