@@ -1,7 +1,8 @@
 import type { Module, Tx } from '../../platform/index.ts'
 import { identity } from '../identity/index.ts'
 import { workspace } from '../workspace/index.ts'
-import { clients } from './clients.ts'
+import { createDocuments } from './cimd.ts'
+import { clients, createApps } from './clients.ts'
 import { consent } from './consent.ts'
 import { discovery } from './discovery.ts'
 import { pages } from './pages.ts'
@@ -23,8 +24,9 @@ export const grants: Module<GrantsHandle> = {
   start(platform, use) {
     const { host } = platform.config.mcp
     const store = createStore(platform)
-    const parts: Parts = { platform, identity: use(identity), records: use(workspace), store, address: host && `https://${host}/mcp` }
-    platform.every(SWEEP_EVERY_MS, store.sweep)
+    const apps = createApps(platform, createDocuments(platform))
+    const parts: Parts = { platform, identity: use(identity), records: use(workspace), store, apps, address: host && `https://${host}/mcp` }
+    platform.every(SWEEP_EVERY_MS, () => Promise.all([store.sweep(), apps.sweep()]))
     return {
       hold: async () => null,
       routes(app) {
