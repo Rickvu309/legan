@@ -1295,6 +1295,7 @@ function unfinishedOf<R extends EndedRun & Pick<RunRow, 'sources'>>(input: Pick<
 
 type SourceKinds = Readonly<Record<string, readonly SourceKind[]>>
 const ANY_SOURCE = ['documents', 'issues'] as const
+export type OpenSources = WorkspaceHandle['openRunSources']
 
 type WaitingRow = RunRow & { given: string[] | null; kinds: SourceKinds | null; quote: QuoteSource[] | null }
 type Rewrite = { row: WaitingRow; removed: string[]; without: RunId[]; outside: boolean; web: boolean }
@@ -1351,8 +1352,7 @@ export type Store = {
   ownFiles(accountId: AccountId, runId: RunId): Promise<RunFile[]>
   quoteOf(accountId: AccountId, runId: RunId): Promise<QuoteSource[] | null>
   closedRuns(accountId: AccountId, runIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
-  openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[]): Promise<ReadonlySet<string>>
-  sourcesOf(tx: Tx, accountId: AccountId, runIds: readonly string[]): Promise<ReadonlyMap<string, { given: readonly string[]; project: string | null }>>
+  openRuns(tx: Tx, reader: Reader, runIds: readonly RunId[], within?: OpenSources): Promise<ReadonlySet<string>>
   holdRunning(tx: Tx, accountId: AccountId, runId: RunId): Promise<boolean>
   holdBuilds(tx: Tx, accountId: AccountId, person: AccountId, sessionIds: readonly (string | BuildSession)[], builds: () => Promise<readonly BuildAsk[]>): Promise<HeldBuilds>
   unfinished(accountId: AccountId): Promise<RunId[]>
@@ -2347,14 +2347,16 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     return kinds.size ? [...kinds] : ANY_SOURCE
   }
 
-  async function readableRuns(tx: Tx, reader: Reader, ids: ReadonlySet<string>, extra: readonly string[] = [], editing?: string | null) {
+  async function readableRuns(tx: Tx, reader: Reader, ids: ReadonlySet<string>, extra: readonly string[] = [], editing?: string | null, within?: OpenSources) {
     const rows = await givenIn(reader.workspace, [...ids], tx)
     const refs = rows.flatMap(row => [...row.given, ...row.named, ...(row.project_id ? [row.project_id] : [])])
-    const open = await records.openRunSources(tx, reader, [...new Set([...refs, ...extra])])
+    const open = await (within ?? records.openRunSources)(tx, reader, [...new Set([...refs, ...extra])])
     const sourceOpen = (row: Given, id: string) => open(id, ...kindsOf(row, id))
     const origins = editing && open(editing, 'documents') && rows.some(row => row.given.some(id => !sourceOpen(row, id)))
       ? new Set(await records.withOrigins(reader.workspace, [editing], { tx })) : null
+    const hasPlace = (row: Given) => row.project_id !== null || row.named.length > 0 || row.given.length > 0
     const sourcesOpen = (row: Given) =>
+      (!within || hasPlace(row)) &&
       (row.project_id === null || open(row.project_id, 'projects')) &&
       (row.issue_id === null || open(row.issue_id, 'issues')) &&
       row.documents.every(id => open(id, 'documents')) &&
@@ -2413,9 +2415,12 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
 
   const accessFor: Store['accessFor'] = (reader, runId, issueOnly) => db.tx(tx => accessIn(tx, reader, runId, issueOnly))
 
-  const openRuns: Store['openRuns'] = async (tx, reader, runIds) => {
-    if (!(await accounts.isShared(tx, reader.workspace))) return new Set(reader.person === reader.workspace ? runIds : [])
-    return new Set([...(await accessesIn(tx, reader, runIds))].flatMap(([id, access]) => (access === 'starter' || access === 'source' ? [id] : [])))
+  const openRuns: Store['openRuns'] = async (tx, reader, runIds, within) => {
+    const isAlone = !(await accounts.isShared(tx, reader.workspace))
+    const open = isAlone
+      ? new Set<string>(reader.person === reader.workspace ? runIds : [])
+      : new Set<string>([...(await accessesIn(tx, reader, runIds))].flatMap(([id, access]) => (access === 'starter' || access === 'source' ? [id] : [])))
+    return within ? new Set((await readableRuns(tx, reader, open, [], null, within)).allowed.keys()) : open
   }
 
   const requireAccess = async (tx: Tx, reader: Reader, runId: RunId) => {
@@ -2471,11 +2476,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     }
     const rows = await givenIn(accountId, asked, tx)
     return [...new Set(asked.flatMap(id => upTo(rows, id)).flatMap(({ given }) => given))]
-  }
-
-  const sourcesOf: Store['sourcesOf'] = async (tx, accountId, runIds) => {
-    const rows = await givenIn(accountId, runIds, tx)
-    return new Map(rows.filter(({ id }) => runIds.includes(id)).map(row => [row.id, { given: [...new Set(upTo(rows, row.id).flatMap(({ given }) => given))], project: row.project_id }]))
   }
 
   async function closedRuns(accountId: AccountId, runIds: readonly string[], { asked = null, tx }: { asked?: string | null; tx?: Tx } = {}): Promise<ReadonlySet<string>> {
@@ -4924,7 +4924,6 @@ export function createStore(platform: Platform, accounts: Pick<IdentityHandle, '
     quoteOf,
     closedRuns,
     openRuns,
-    sourcesOf,
     holdRunning,
     unfinished,
     stop,

@@ -1,9 +1,8 @@
 import { z } from 'zod'
 import { HttpError, newId, ToolRefused, whole, type Tx } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
-import { WorkspaceError } from '../workspace/index.ts'
 import { createPages, refusal, sentOf, type Sent } from './answers.ts'
-import { isOffered, MISSING, readScope, writeScope } from './scope.ts'
+import { createNewIds, isOffered, MISSING, readScope, writeScope } from './scope.ts'
 import type { AgentTool, Call, Parts, WriteCall } from './types.ts'
 
 export type Calls = {
@@ -11,14 +10,21 @@ export type Calls = {
   use(grant: Grant, name: string, given: unknown, signal: AbortSignal): Promise<Sent>
 }
 
-type CallParts = Pick<Parts, 'platform' | 'records' | 'runs' | 'log'> & { grants: Pick<Parts['grants'], 'look' | 'hold'> }
+type CallParts = Pick<Parts, 'platform' | 'records' | 'runs' | 'log'> & { grants: Pick<Parts['grants'], 'look' | 'hold'>; factory: Pick<Parts['factory'], 'lock'> }
 
 const NO_TOOL = 'There is no such tool.'
+const NOT_READ = 'The input of this tool could not be read.'
 const requestId = z.string().regex(/^[A-Za-z0-9_.:-]{1,64}$/, 'must be 1 to 64 letters, digits or _ . : -')
 
+function parsed<S extends z.ZodType>(schema: S, args: unknown): z.output<S> {
+  const { data, error } = schema.safeParse(args)
+  if (error) throw new ToolRefused(ToolRefused.wordsFor(error) ?? NOT_READ)
+  return data as z.output<S>
+}
+
 function known(error: unknown): string | null {
-  if (error instanceof HttpError && error.status === 404) return MISSING
-  return error instanceof WorkspaceError ? error.message : ToolRefused.wordsFor(error)
+  if (error instanceof z.ZodError) return null
+  return error instanceof HttpError && error.status === 404 ? MISSING : ToolRefused.wordsFor(error)
 }
 
 function stillOffered(tool: AgentTool, now: Grant | null, ended: string): Grant {
@@ -28,7 +34,7 @@ function stillOffered(tool: AgentTool, now: Grant | null, ended: string): Grant 
 }
 
 export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Calls {
-  const { platform: { config, log: notes }, grants, log } = parts
+  const { platform: { config, log: notes }, grants, factory, log } = parts
   const taken = tools.find(tool => tool.writes && 'request_id' in tool.input)
   if (taken) throw new Error(`The tool ${taken.name} has an input named request_id, which every write tool gets by itself. Give its own another name.`)
   const pages = createPages(config.edgeSecret?.reveal())
@@ -47,16 +53,34 @@ export function createCalls(parts: CallParts, tools: readonly AgentTool[]): Call
       },
     })
     if (!tool.writes) {
-      const asked = z.strictObject(tool.input).parse(args)
+      const asked = parsed(z.strictObject(tool.input), args)
       const { served, ...answer } = await tool.use(asked, callFor(asked))
       const { sent, isWhole } = sentOf(answer)
       if (isWhole) await served?.()
       return sent
     }
-    const { request_id, ...asked } = z.strictObject({ ...tool.input, request_id: requestId }).parse(args)
-    const scopeIn = async (tx: Tx) => writeScope(parts, tx, stillOffered(tool, await grants.hold(tx, grant.id), 'This connection has ended, so nothing was changed.'))
-    const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, done => {
-      const call: WriteCall = { actor: { ...actor, still: async tx => void (await scopeIn(tx)) }, signal, scopeIn, key: `mcp:${grant.id}:${request_id}`, done }
+    const { request_id, ...asked } = parsed(z.strictObject({ ...tool.input, request_id: requestId }), args)
+    const nextId = createNewIds(grant, request_id)
+    const opened = new WeakMap<Tx, ReturnType<typeof writeScope>>()
+    const scopeFor = async (tx: Tx) => {
+      const now = stillOffered(tool, await grants.hold(tx, grant.id), 'This connection has ended, so nothing was changed.')
+      if (tool.app === 'factory') await factory.lock(tx, now.workspace)
+      const scope = opened.get(tx) ?? writeScope(parts, tx, now, nextId)
+      opened.set(tx, scope)
+      return (await scope).scope
+    }
+    const outcome = await log.once({ grant, tool: tool.name, requestId: request_id, given: asked }, noteDone => {
+      const done: WriteCall['done'] = async (tx, written) => {
+        await (await opened.get(tx))?.judgeRest()
+        await noteDone(tx, written)
+      }
+      const call: WriteCall = {
+        actor: { ...actor, still: async tx => void (await scopeFor(tx)), done: (tx, touched) => done(tx, { records: touched ?? [], facts: {} }) },
+        signal,
+        scopeIn: scopeFor,
+        key: `mcp:${grant.id}:${request_id}`,
+        done,
+      }
       return tool.write(asked, call)
     })
     try {

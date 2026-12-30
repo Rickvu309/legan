@@ -1,13 +1,18 @@
+import { createHash } from 'node:crypto'
 import { ToolRefused, type RunId, type Tx } from '../../platform/index.ts'
 import type { Grant, Level } from '../grants/index.ts'
-import type { WorkspaceRecord } from '../workspace/index.ts'
+import { linksIn, shown, type Collection, type Link, type Shown } from './links.ts'
 import type { AgentTool, Parts } from './types.ts'
 
-type Collection = 'issues' | 'documents' | 'projects'
 type Kind = Collection | 'runs'
 type Listing = { ids?: readonly string[]; fields?: readonly string[]; issue?: string }
+type Sources = Pick<Parts, 'records' | 'runs'>
+type OpenSources = Parts['records']['openRunSources']
+type Written = Awaited<ReturnType<Awaited<ReturnType<Parts['records']['watchWrites']>>>>[number]
 
 export type Named = Readonly<Partial<Record<Kind, readonly string[]>>>
+
+export type NewId = (collection: string) => Promise<string>
 
 type Decided = {
   grant: Grant
@@ -15,31 +20,47 @@ type Decided = {
 }
 
 export type Scope = Decided & {
-  list<C extends Collection>(collection: C, options?: Listing): Promise<WorkspaceRecord<C>[]>
+  list<C extends Collection>(collection: C, options?: Listing): Promise<Shown<C>[]>
 }
 
 export type WriteScope = Decided & {
-  change<T>(before: Named, write: () => Promise<T>, after: (written: T) => Named): Promise<T>
+  change<T>(before: Named, write: (newId: NewId) => Promise<T>): Promise<T>
 }
 
 export const MISSING = 'There is nothing like that here, or this connection can’t open it.'
+const MADE_BEFORE = 'This request_id already made something, so nothing was changed. Choose a new request_id for a new call.'
 
 const LEVELS: Record<Level, number> = { read: 0, suggest: 1, act: 2, full: 3 }
+const COLLECTIONS: readonly Collection[] = ['issues', 'documents', 'projects']
+const KINDS: readonly Kind[] = [...COLLECTIONS, 'runs']
+const ALONGSIDE = new Set(['agentRuns', 'agentSessions', 'documentVersions', 'inbox'])
+const LETTERS = '0123456789abcdefghjkmnpqrstvwxyz'
 
-export const isOffered = (tool: AgentTool, { level, workspace, person }: Grant): boolean =>
-  LEVELS[level] >= LEVELS[tool.level] && (tool.app === 'office' || workspace === person)
+export const opensFactory = ({ workspace, person }: Pick<Grant, 'workspace' | 'person'>): boolean => workspace === person
 
-const isNothing = (named: Named) => Object.values(named).every(ids => !ids.length)
+export const isOffered = (tool: AgentTool, grant: Grant): boolean => LEVELS[grant.level] >= LEVELS[tool.level] && (tool.app === 'office' || opensFactory(grant))
 
-type Sources = Pick<Parts, 'records' | 'runs'>
+const isCollection = (name: string): name is Collection => COLLECTIONS.some(one => one === name)
+const keyOf = (collection: string, id: unknown) => `${collection}\0${String(id)}`
+const markOf = ({ collection, id, rev }: Written) => `${keyOf(collection, id)}\0${rev}`
+
+export function createNewIds(grant: Pick<Grant, 'id'>, requestId: string): (collection: string) => string {
+  const made = new Map<string, number>()
+  return collection => {
+    const n = made.get(collection) ?? 0
+    made.set(collection, n + 1)
+    const bytes = createHash('sha256').update(JSON.stringify(['legan.mcp.record', 1, grant.id, requestId, collection, n])).digest()
+    return `new_${[...bytes.subarray(0, 26)].map(byte => LETTERS[byte % 32]).join('')}`
+  }
+}
 
 function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
   const { workspace, projects } = grant
   const isChosen = projects !== 'all'
 
-  async function openWork(issues: readonly string[], documents: readonly string[], asked: readonly string[]) {
+  async function lookAt({ issues, documents, projects: asked }: Record<Collection, readonly string[]>) {
     const listed = isChosen ? projects : asked
-    const isReadable = await records.openRunSources(tx, grant, [...new Set([...issues, ...documents, ...listed])])
+    const isReadable = await records.openRunSources(tx, grant, [...new Set([...issues, ...documents, ...asked, ...listed])])
     const places = new Set(listed.filter(id => isReadable(id, 'projects')))
     const [privateIssues, privateDocuments] = [await records.closedIssues(workspace, issues, { tx }), await records.closedDocuments(workspace, documents, { tx })]
     const inPlace = async (collection: 'issues' | 'documents', ids: readonly string[]) => {
@@ -48,65 +69,145 @@ function deciderIn({ records, runs }: Sources, tx: Tx, grant: Grant) {
       return new Set(rows.flatMap(({ id, data }) => (places.has(String(data?.['project'])) ? [id] : [])))
     }
     const [placedIssues, placedDocuments] = [await inPlace('issues', issues), await inPlace('documents', documents)]
-    return {
+    const open: Record<Collection, ReadonlySet<string>> = {
       issues: new Set(issues.filter(id => isReadable(id, 'issues') && !privateIssues.has(id) && placedIssues.has(id))),
       documents: new Set(documents.filter(id => isReadable(id, 'documents') && !privateDocuments.has(id) && placedDocuments.has(id))),
       projects: places,
+    }
+    return { isReadable, open }
+  }
+
+  const sourcesInside: OpenSources = async (_tx, _reader, sources) => {
+    const mark = records.projectSource('')
+    const idOf = (source: string) => (source.startsWith(mark) ? source.slice(mark.length) : source)
+    const ids = [...new Set(sources.map(idOf))]
+    const { isReadable, open } = await lookAt({ issues: ids, documents: ids, projects: ids })
+    return (source, ...as) => {
+      const id = idOf(source)
+      const kinds = id === source ? as : (['projects'] as const)
+      return isReadable(id, ...kinds) && (kinds.length ? kinds : COLLECTIONS).every(kind => !isReadable(id, kind) || open[kind].has(id))
     }
   }
 
   async function openRuns(asked: readonly string[]) {
     const ids = asked as readonly RunId[]
     if (!ids.length) return new Set<string>()
-    const [readable, closed] = [await runs.openRuns(tx, grant, ids), await runs.closedRuns(workspace, ids, { tx })]
-    const open = new Set<string>(ids.filter(id => readable.has(id) && !closed.has(id)))
-    if (!isChosen) return open
-    const behind = await runs.sourcesOf(tx, workspace, [...open])
-    const given = [...new Set([...behind.values()].flatMap(source => source.given))]
-    const work = await openWork(given, given, [])
-    const places = new Set([...work.projects].map(records.projectSource))
-    const isInside = (source: string) => work.issues.has(source) || work.documents.has(source) || places.has(source)
-    return new Set([...behind].flatMap(([id, { given: own, project }]) => {
-      const sources = [...own, ...(project ? [records.projectSource(project)] : [])]
-      return sources.length && sources.every(isInside) ? [id] : []
-    }))
+    const [readable, closed] = [await runs.openRuns(tx, grant, ids, isChosen ? sourcesInside : undefined), await runs.closedRuns(workspace, ids, { tx })]
+    return new Set<string>(ids.filter(id => readable.has(id) && !closed.has(id)))
   }
 
-  return async <T>(items: readonly T[], named: (item: T) => Named): Promise<T[]> => {
+  async function openOf(names: readonly Named[]): Promise<Record<Kind, ReadonlySet<string>>> {
+    const all = (kind: Kind) => [...new Set(names.flatMap(one => one[kind] ?? []))]
+    const { open } = await lookAt({ issues: all('issues'), documents: all('documents'), projects: all('projects') })
+    return { ...open, runs: await openRuns(all('runs')) }
+  }
+
+  async function keep<T>(items: readonly T[], named: (item: T) => Named): Promise<T[]> {
     const asked = items.map(item => ({ item, names: named(item) }))
-    const all = (kind: Kind) => [...new Set(asked.flatMap(({ names }) => names[kind] ?? []))]
-    const open: Record<Kind, ReadonlySet<string>> = { ...(await openWork(all('issues'), all('documents'), all('projects'))), runs: await openRuns(all('runs')) }
+    const open = await openOf(asked.map(({ names }) => names))
     const kinds = Object.keys(open) as Kind[]
     return asked.flatMap(({ item, names }) => {
       const isPlaced = !isChosen || kinds.some(kind => names[kind]?.length)
       return isPlaced && kinds.every(kind => (names[kind] ?? []).every(id => open[kind].has(id))) ? [item] : []
     })
   }
+
+  async function linksOpen(links: readonly Link[]): Promise<(link: Link) => boolean> {
+    const idsOf = (collection: Collection) => links.flatMap(([kind, id]) => (kind === collection ? [id] : []))
+    const open = await openOf([{ issues: idsOf('issues'), documents: idsOf('documents'), projects: idsOf('projects') }])
+    return ([kind, id]) => open[kind].has(id)
+  }
+
+  return { keep, linksOpen }
 }
 
 export function readScope(sources: Sources, tx: Tx, grant: Grant): Scope {
-  const keep = deciderIn(sources, tx, grant)
+  const { keep, linksOpen } = deciderIn(sources, tx, grant)
   return {
     grant,
     keep,
-    list: async (collection, options = {}) => keep(await sources.records.list(grant, collection, { ...options, tx }), ({ id }) => ({ [collection]: [id] })),
+    async list(collection, options = {}) {
+      const rows = await keep(await sources.records.list(grant, collection, { ...options, tx }), ({ id }) => ({ [collection]: [id] }))
+      const isOpen = await linksOpen(rows.flatMap(({ data }) => linksIn(collection, data)))
+      return rows.map(row => shown(row, isOpen))
+    },
   }
 }
 
-export function writeScope(sources: Sources, tx: Tx, grant: Grant): WriteScope {
-  const keep = deciderIn(sources, tx, grant)
-  const require = async (named: Named) => {
-    if (!isNothing(named) && !(await keep([named], one => one)).length) throw new ToolRefused(MISSING)
+export async function writeScope(sources: Sources, tx: Tx, grant: Grant, nextId: (collection: string) => string): Promise<{ scope: WriteScope; judgeRest(): Promise<void> }> {
+  const { records } = sources
+  const { workspace } = grant
+  const { keep, linksOpen } = deciderIn(sources, tx, grant)
+  const written = await records.watchWrites(tx, workspace)
+  const allNamed = new Set<string>()
+  const judged = new Set<string>()
+
+  const require = async (names: readonly Named[]) => {
+    if ((await keep(names, one => one)).length < names.length) throw new ToolRefused(MISSING)
   }
-  return {
+
+  async function projectsOf(orders: readonly string[]): Promise<ReadonlyMap<string, unknown>> {
+    const rows = orders.length ? await records.list<string>(workspace, 'workOrders', { ids: orders, fields: ['project'], tx }) : []
+    return new Map(rows.map(({ id, data }) => [id, data?.['project']]))
+  }
+
+  async function judge(named: ReadonlySet<string>): Promise<void> {
+    const changes = await written()
+    const rest = changes.filter(one => !judged.has(markOf(one)))
+    const gone = new Set(changes.filter(({ deleted }) => deleted).map(({ collection, id }) => keyOf(collection, id)))
+    const states = rest.flatMap(({ collection, data, before }) => [data, before].flatMap(state => (state ? [{ collection, state }] : [])))
+    const orders = await projectsOf(states.flatMap(({ state }) => (typeof state['order'] === 'string' ? [state['order']] : [])))
+    const placeOf = (collection: string, state: Readonly<Record<string, unknown>>): Named => {
+      const idIn = (field: string) => (typeof state[field] === 'string' ? [state[field]] : [])
+      if (collection === 'activity') return { issues: idIn('issue'), documents: idIn('document'), runs: idIn('run') }
+      const project = state['project'] ?? orders.get(String(state['order']))
+      if (typeof project !== 'string') throw new Error(`A change of an agent wrote to ${collection}, which has no place that a connection could be asked about.`)
+      return { projects: [project] }
+    }
+    const names: Named[] = [...named].flatMap(key => {
+      const [kind, id] = key.split('\0') as [Kind, string]
+      return !KINDS.includes(kind) || gone.has(key) ? [] : [{ [kind]: [id] }]
+    })
+    const links: Link[] = []
+    for (const { collection, id, data, before, isNew, byPerson, deleted } of rest) {
+      const isWork = isCollection(collection)
+      const isNamed = allNamed.has(keyOf(collection, id))
+      if (isWork && !isNamed && (byPerson || !isNew)) throw new Error(`A change of an agent wrote to ${collection} without naming the record first or taking its new id from the path.`)
+      if (isWork) {
+        if (!deleted && !named.has(keyOf(collection, id))) names.push({ [collection]: [id] })
+        const earlier = new Set(linksIn(collection, before).map(link => keyOf(...link)))
+        links.push(...linksIn(collection, data).filter(link => !earlier.has(keyOf(...link))))
+      } else if (ALONGSIDE.has(collection) && !byPerson) {
+        if (collection === 'agentRuns' && isNew) names.push({ runs: [id] })
+      } else {
+        if (isNew && byPerson && !isNamed) throw new ToolRefused(MISSING)
+        for (const state of [data, before]) if (state && !gone.has(keyOf('issues', state['issue']))) names.push(placeOf(collection, state))
+      }
+    }
+    await require(names)
+    if (!links.every(await linksOpen(links))) throw new ToolRefused(MISSING)
+    for (const one of rest) judged.add(markOf(one))
+  }
+
+  const scope: WriteScope = {
     grant,
     keep,
-    async change(before, write, after) {
-      await sources.records.mutate(grant.workspace, 'server:mcp', [], { tx })
-      await require(before)
-      const written = await write()
-      await require(after(written))
-      return written
+    async change(before, write) {
+      await records.mutate(workspace, 'server:mcp', [], { tx })
+      const named = new Set(Object.entries(before).flatMap(([kind, ids]) => ids.map(id => keyOf(kind, id))))
+      if (named.size) await require([before])
+      const earlier = judged.size
+      const made = await write(async collection => {
+        const id = nextId(collection)
+        if (!(await records.isFree(tx, workspace, collection, id))) throw new ToolRefused(MADE_BEFORE)
+        for (const names of [named, allNamed]) names.add(keyOf(collection, id))
+        return id
+      })
+      for (const key of named) allNamed.add(key)
+      await judge(named)
+      if (!named.size && judged.size === earlier) throw new Error('A change of an agent named nothing and wrote nothing that could be asked about.')
+      return made
     },
   }
+  return { scope, judgeRest: () => judge(new Set()) }
 }

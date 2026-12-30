@@ -47,7 +47,8 @@ test('a cut never leaves half of a sign', () => {
 })
 
 type Row = { id: string; words: string }
-const rows = (n: number, words = 'word '.repeat(200)): Row[] => Array.from({ length: n }, (_, at) => ({ id: `row-${at}`, words }))
+const rows = (n: number, words = 'word '.repeat(200)): Row[] => Array.from({ length: n }, (_, at) => ({ id: `row-${String(at).padStart(3, '0')}`, words }))
+const byId = ({ id }: Row) => [id]
 const show = ({ id, words }: Row) => ({ text: words, data: { id } })
 const idsOf = (answer: Answer) => (answer.data['items'] as { id: string }[]).map(({ id }) => id)
 
@@ -58,7 +59,7 @@ test('the pages of a long list hold every row once, each with the total, and fit
   let cursor: string | null | undefined
   let count = 0
   while (cursor !== null) {
-    const { answer, shown } = await pages('grant', 'find', cursor ? { words: 'a', cursor } : { words: 'a' })(all, ({ id }) => id, show)
+    const { answer, shown } = await pages('grant', 'find', cursor ? { words: 'a', cursor } : { words: 'a' })(all, byId, show)
     assert.equal(sentOf(answer).isWhole, true)
     assert.equal(answer.page?.total, all.length)
     assert.deepEqual(shown.map(({ id }) => id), idsOf(answer))
@@ -73,7 +74,7 @@ test('the pages of a long list hold every row once, each with the total, and fit
 test('the next page goes on after the last row, also when rows before it came or went', async () => {
   const pages = createPages('one secret')
   const all = rows(100)
-  const page = (given: Row[], cursor?: string) => pages('grant', 'find', cursor ? { cursor } : {})(given, ({ id }) => id, show)
+  const page = (given: Row[], cursor?: string) => pages('grant', 'find', cursor ? { cursor } : {})(given, byId, show)
   const first = await page(all)
   const cursor = first.answer.page?.next
   assert.ok(cursor)
@@ -85,7 +86,7 @@ test('the next page goes on after the last row, also when rows before it came or
 
 test('a cursor works only for its connection, its tool and its question, and says nothing about its place', async () => {
   const all = rows(100)
-  const ask = (connection: string, tool: string, asked: Record<string, unknown>, secret = 'one secret') => createPages(secret)(connection, tool, asked)(all, ({ id }) => id, show)
+  const ask = (connection: string, tool: string, asked: Record<string, unknown>, secret = 'one secret') => createPages(secret)(connection, tool, asked)(all, byId, show)
   const cursor = (await ask('grant', 'find', { words: 'a' })).answer.page?.next
   assert.ok(cursor)
   assert.equal(Buffer.from(cursor, 'base64url').includes('row-'), false)
@@ -101,14 +102,57 @@ test('a cursor works only for its connection, its tool and its question, and say
 test('a row larger than an answer comes alone and is cut when it is sent, and the next page goes on', async () => {
   const pages = createPages(undefined)
   const all = [{ id: 'large', words: 'x'.repeat(MOST * 2) }, { id: 'small', words: 'x' }]
-  const first = await pages('grant', 'find', {})(all, ({ id }) => id, show)
+  const first = await pages('grant', 'find', {})(all, byId, show)
   assert.deepEqual(first.shown.map(({ id }) => id), ['large'])
   const { sent, isWhole } = sentOf(first.answer)
   assert.equal(isWhole, false)
   assert.ok(lengthOf(sent) <= MOST)
   assert.equal(sent.structuredContent?.['total'], 2)
-  const second = await pages('grant', 'find', { cursor: sent.structuredContent?.['next'] })(all, ({ id }) => id, show)
+  const second = await pages('grant', 'find', { cursor: sent.structuredContent?.['next'] })(all, byId, show)
   assert.deepEqual([second.shown.map(({ id }) => id), second.answer.page], [['small'], { total: 2, next: null }])
+})
+
+test('a page needs a key of its own for each row, and goes on by it: by number, then by text, then by id', async () => {
+  const pages = createPages(undefined)
+  type Dated = Row & { at: number }
+  const all: Dated[] = [[10, 'b'], [9, 'z'], [10, 'a'], [100, 'a']].map(([at, id]) => ({ at: Number(at), id: String(id), words: 'x'.repeat(MOST - 1_000) }))
+  const byDate = ({ at, id }: Dated) => [at, id]
+  const seen: string[] = []
+  for (let cursor: string | null | undefined; cursor !== null;) {
+    const { answer, shown } = await pages('grant', 'find', cursor ? { cursor } : {})(all, byDate, show)
+    seen.push(...shown.map(row => byDate(row).join()))
+    cursor = answer.page?.next
+  }
+  assert.deepEqual(seen, ['9,z', '10,a', '10,b', '100,a'])
+  await assert.rejects(pages('grant', 'find', {})(all, ({ at }) => [at], show), /Two rows of a list have the same key/)
+})
+
+test('a page can end after the longest id there is', async () => {
+  const pages = createPages(undefined)
+  const all = rows(3, 'x'.repeat(30_000)).map(row => ({ ...row, id: '€'.repeat(500) + row.id }))
+  const first = await pages('grant', 'find', {})(all, byId, show)
+  assert.ok(first.answer.page?.next)
+  assert.equal((await pages('grant', 'find', { cursor: first.answer.page.next })(all, byId, show)).shown[0], all[1])
+})
+
+test('the second page is complete when half of the records have left the scope since the first', async t => {
+  const b = await bench(t)
+  const owner = await b.c.person()
+  const ids = Array.from({ length: 150 }, (_, at) => `one-${String(at).padStart(3, '0')}`)
+  await b.put(owner.workspace, [...['launch', 'later'].map(id => ['projects', id, { name: id, team: null, members: [] }] as const), ...ids.map(id => ['issues', id, { title: `${id} ${'word '.repeat(80)}`.trim(), team: null, project: 'launch' }] as const)])
+  const { use } = await b.connect(owner, { projects: ['launch'] })
+  const page = async (cursor?: unknown) => {
+    const { structuredContent } = await use('all', { collection: 'issues', ...(cursor ? { cursor } : {}) })
+    assert.ok(structuredContent)
+    return { ids: (structuredContent['items'] as { id: string }[]).map(({ id }) => id), next: structuredContent['next'] }
+  }
+  const first = await page()
+  const last = first.ids.length
+  assert.ok(last >= 75 && last < 110, String(last))
+  assert.deepEqual(first.ids, ids.slice(0, last))
+  const moved = await b.records.mutate<string>(owner.workspace, 'browser', ids.slice(last - 75, last).map(id => ({ mutationId: `away-${id}`, op: 'patch', collection: 'issues', id, data: { project: 'later' } })))
+  assert.ok(moved.every(({ status }) => status === 'applied'))
+  assert.deepEqual(await page(first.next), { ids: ids.slice(last), next: null })
 })
 
 test('a tool’s list comes in pages with a cursor that another connection of the same person can’t use', async t => {

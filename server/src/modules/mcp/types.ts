@@ -47,7 +47,7 @@ export type Outcome = {
 }
 
 export type WriteCall = {
-  actor: Actor & { still(tx: Tx): Promise<void> }
+  actor: Actor & { still(tx: Tx): Promise<void>; done(tx: Tx, touched: Outcome['records'] | null): Promise<void> }
   signal: AbortSignal
   scopeIn(tx: Tx): Promise<WriteScope>
   key: string

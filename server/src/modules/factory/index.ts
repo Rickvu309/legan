@@ -1,5 +1,5 @@
 import type { Need } from '../../../../shared/index.ts'
-import type { AccountId, Module } from '../../platform/index.ts'
+import type { AccountId, Module, Tx } from '../../platform/index.ts'
 import { documents } from '../documents/index.ts'
 import { files } from '../files/index.ts'
 import { identity } from '../identity/index.ts'
@@ -31,7 +31,7 @@ import { createTests } from './tests.ts'
 import { createTries } from './tries.ts'
 import { createOrders, createWorkOrders, stageOfText } from './workOrders.ts'
 
-export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]> }
+export type FactoryHandle = { needs(accountId: AccountId, known: Known): Promise<Need[]>; lock(tx: Tx, accountId: AccountId): Promise<void> }
 
 const FROZEN = ['id', 'key', 'project', 'createdAt'] as const
 const FACTS = ['factoryRevisions', 'workAttempts', 'workReviews', 'specProposals', 'guidanceNotes', 'workDeliveries', 'factorySuggestions', 'checkTries'] as const
@@ -89,6 +89,7 @@ export const factory: Module<FactoryHandle> = {
     })
     return {
       needs: createNeeds(platform, records),
+      lock: store.lock,
       erase: { close: accountId => endPresses(platform, accountId) },
       routes(app) {
         for (const lane of lanes) lane.routes(app)

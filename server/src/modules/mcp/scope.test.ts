@@ -1,16 +1,19 @@
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
+import type { Tx } from '../../platform/index.ts'
 import { untilWaiting } from '../../platform/testing/index.ts'
 import { membersFor } from '../identity/testing/members.ts'
 import { documentRowsFor, issueRows } from '../workspace/testing/sharedTables.ts'
 import { bench } from './testing/bench.ts'
 import type { Sent } from './answers.ts'
+import type { AgentTool, ReadTool } from './types.ts'
 
 type Data = Record<string, unknown>
 
 const MISSING: Sent = { content: [{ type: 'text', text: 'There is nothing like that here, or this connection can’t open it.' }], isError: true }
 const ENDED: Sent = { content: [{ type: 'text', text: 'This connection has ended.' }], isError: true }
 const isOpen = (sent: Sent) => !sent.isError
+const reading = (name: string, use: ReadTool['use']): ReadTool => ({ name, title: name, words: name, app: 'office', level: 'read', writes: false, input: {}, use })
 
 const place = (team: string | null | undefined, ...members: string[]) => ({ name: 'Place', ...(team !== undefined && { team }), members })
 const doors = (access: string, ...members: string[]) => ({ name: 'Team', access, members })
@@ -107,6 +110,72 @@ test('parents, children, notes, runs and needs with anything outside the scope a
   assert.deepEqual(wide.content[0].text.split(','), ['child', 'note', 'note about a page elsewhere', 'requirement', 'requirement elsewhere', 'nowhere at all', 'run', 'placed run', 'run outside', 'mixed run', 'run of a project elsewhere', 'need', 'need of a run elsewhere'])
 })
 
+test('a run is inside only when every turn before it, and all that every turn was given, is inside', async t => {
+  const { owner, runs, connect, about } = await studio(t)
+  const start = async (sessionId: string, more: Data) => (await runs.start(owner.workspace, { sessionId, agent: 'claude', message: 'Plan', startedBy: owner.person, ...more })).id
+  const turns: Record<string, string> = {}
+  const say = async (name: string, more: Data) => void (turns[name] = await start(name.split(' ')[0]!, more))
+  await say('good first', { projectId: 'launch' })
+  await say('good second', { projectId: 'launch', issueId: 'open', sources: ['page'] })
+  await say('moved first', { projectId: 'later' })
+  await say('moved second', { projectId: 'launch' })
+  await say('given first', { projectId: 'launch', sources: ['shelf'] })
+  await say('given second', { projectId: 'launch' })
+  await say('about first', { projectId: 'later', issueId: 'open' })
+  await say('about second', { projectId: 'launch', issueId: 'open' })
+  await say('bare first', {})
+  await say('bare second', { projectId: 'launch' })
+  await say('left first', { projectId: 'launch' })
+  await say('left second', { projectId: 'later' })
+  about.items = Object.entries(turns).map(([name, id]) => ({ name, named: { runs: [id] } }))
+  const inside = async (projects: string[]) => (await (await connect(owner, { projects })).use('beside')).content[0].text.split(',')
+  assert.deepEqual(await inside(['launch']), ['good first', 'good second', 'left first'])
+  assert.deepEqual(await inside(['launch', 'later']), Object.keys(turns).filter(name => !name.startsWith('bare')))
+})
+
+test('the scope of 200 runs and 200 issues takes as many queries as the scope of two', async t => {
+  let asked = 0
+  let looked: readonly string[] = []
+  const counted = (tx: Tx): Tx => ({
+    ...tx,
+    query(sql, params) {
+      asked++
+      return tx.query(sql, params)
+    },
+  })
+  const b = await bench(t, {
+    tools: ({ db }): AgentTool[] => [
+      reading('runs', (_given, call) => db.tx(async tx => ({ text: String((await (await call.scopeIn(counted(tx))).keep(looked, id => ({ runs: [id] }))).length), data: {} }))),
+      reading('issues', (_given, call) => db.tx(async tx => ({ text: String((await (await call.scopeIn(counted(tx))).list('issues', { ids: looked })).length), data: {} }))),
+    ],
+  })
+  const owner = await b.c.person()
+  const issues = Array.from({ length: 200 }, (_, at) => `one-${at}`)
+  await b.put(owner.workspace, [['projects', 'launch', { name: 'Launch', team: null, members: [] }]])
+  await b.put(owner.workspace, issues.map(id => ['issues', id, { title: id, team: null, project: 'launch', parent: 'one-0' }] as const))
+  const runs: string[] = []
+  for (const issueId of issues) runs.push((await b.runs.start(owner.workspace, { sessionId: `s-${issueId}`, agent: 'claude', message: 'Plan', startedBy: owner.person, issueId })).id)
+  const check = async (use: (name: string) => Promise<Sent>, who: string) => {
+    for (const [name, ids] of [['runs', runs], ['issues', issues]] as const) {
+      const costs: number[] = []
+      for (const most of [2, 200]) {
+        looked = ids.slice(0, most)
+        asked = 0
+        assert.equal((await use(name)).content[0].text, String(most), `${who}, ${name}`)
+        costs.push(asked)
+      }
+      assert.equal(costs[1], costs[0], `${who}, ${name}`)
+      assert.ok(costs[0]! > 0 && costs[0]! < 60, `${who}, ${name}: ${costs[0]}`)
+    }
+  }
+  const alone = [(await b.connect(owner)).use, (await b.connect(owner, { projects: ['launch'] })).use] as const
+  await check(alone[0], 'alone')
+  await check(alone[1], 'alone, chosen')
+  const member = await b.c.join(owner, await b.c.person('Workshop'))
+  await check((await b.connect(member)).use, 'member')
+  await check((await b.connect(member, { projects: ['launch'] })).use, 'member, chosen')
+})
+
 test('a run about an issue that was closed to Legan since is left out, also for a person alone', async t => {
   const b = await bench(t)
   const owner = await b.c.person()
@@ -126,12 +195,13 @@ test('moving a record out of the chosen projects, or making one there, is refuse
   const { use } = await connect(owner, { projects: ['launch', 'later', 'hidden'] })
   for (const project of [null, 'apart', 'hidden', 'nowhere']) {
     assert.deepEqual(await use('save', { id: 'open', project }), MISSING, String(project))
-    assert.deepEqual(await use('save', { id: `new-${project}`, project, isNew: true }), MISSING, String(project))
-    assert.equal(await records.get(owner.workspace, 'issues', `new-${project}`), null)
+    assert.deepEqual(await use('make', { project }), MISSING, String(project))
   }
+  assert.equal((await records.everyId(owner.workspace, 'issues')).length, 5)
   assert.equal((await records.get(owner.workspace, 'issues', 'open'))?.data?.['project'], 'launch')
   assert.ok(isOpen(await use('save', { id: 'open', project: 'later' })))
-  assert.ok(isOpen(await use('save', { id: 'new', project: 'launch', isNew: true })))
+  assert.ok(isOpen(await use('make', { project: 'launch' })))
+  assert.equal((await records.everyId(owner.workspace, 'issues')).length, 6)
 })
 
 test('a write that would close its own record to Legan is refused, also with all projects', async t => {
@@ -139,7 +209,7 @@ test('a write that would close its own record to Legan is refused, also with all
   await put(owner.workspace, [['issues', 'brought', { title: 'Brought', team: null, project: 'launch', importedPrivate: true }]])
   const { use } = await connect(owner)
   assert.deepEqual(await use('save', { id: 'brought', project: null }), MISSING)
-  assert.deepEqual(await use('save', { id: 'fresh', project: null, isNew: true, isPrivate: true }), MISSING)
+  assert.deepEqual(await use('make', { project: null, isPrivate: true }), MISSING)
   assert.equal((await records.get(owner.workspace, 'issues', 'brought'))?.data?.['project'], 'launch')
   assert.ok(isOpen(await use('save', { id: 'brought', project: 'later' })))
 })

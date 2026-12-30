@@ -21,6 +21,7 @@ import { allowedWeb, withOwnWeb, PLACE_FIELDS } from './recordAccess.ts'
 import { activitySources, fieldsSql, gateIn, openBeside, sourcesOpenIn, visibleIn, type Sources } from './visible.ts'
 import { openTo } from './openTo.ts'
 import { projectSource, readSourceKinds, rowsNamed, rowsThen, sourceId, type SourceKind } from './sources.ts'
+import { readIsFree, watchWrites } from './watched.ts'
 import { writesInto, type Writes } from './writesInto.ts'
 import { writeAs } from './writing.ts'
 import { ACTIVITY_COLLECTION, INBOX_COLLECTION, ISSUES_COLLECTION, SETTINGS_RECORD, activityAdded, activityLinked, activityRemoved, activityWordsSet, hasOutsideAttachment, issueCreated, issueDocumentSet, issueWordsSet, isOutside, leganMayRead, issueMarked, issueOf, issueWebSet, noticeAdded, noticeAdds, noticeRewrites, noticeRewritten, noticeWanted, type ActivityEntry, type Issue, type NewIssue, type RunNotice, type Write } from './work.ts'
@@ -120,6 +121,8 @@ export type WorkspaceHandle = {
   issueCandidates(accountId: AccountId, options: { ids: readonly string[]; dueBy: string; closed: ReadonlySet<string | undefined>; fields: readonly string[] }): Promise<WorkspaceRecord<'issues'>[]>
   changesSince(accountId: AccountId, after: number, options?: { limit?: number; person?: AccountId; visibleSeq?: boolean }): Promise<ChangesSince>
   wakeReaders(tx: Tx, accountId: AccountId): Promise<void>
+  watchWrites(tx: Tx, accountId: AccountId): Promise<() => Promise<(WorkspaceRecord & { before: WorkspaceRecord['data']; isNew: boolean; byPerson: boolean })[]>>
+  isFree(tx: Tx, accountId: AccountId, collection: string, id: string): Promise<boolean>
   subscribe(accountId: AccountId, onChange: () => void): Promise<() => void>
   forLegan(workspace: AccountId, reason: Reason): {
     get<C extends string>(collection: C, id: string, options?: Reading): Promise<WorkspaceRecord<C> | null>
@@ -300,6 +303,8 @@ export const workspace: Module<WorkspaceHandle> = {
       async wakeReaders(tx, accountId) {
         await tx.query('select pg_notify($1, $2)', [CHANNEL, accountId])
       },
+      watchWrites,
+      isFree: readIsFree,
       subscribe: subscriptions.subscribe,
       listenerCount: subscriptions.count,
       forLegan(accountId, reason) {

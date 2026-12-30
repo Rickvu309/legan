@@ -20,7 +20,7 @@ const plain = createActionLog({} as Parameters<typeof createActionLog>[0])
 const partsOf = (now: Grant | null, notes: LogFields[] = []) => {
   const told = async (_tx: Tx, id: string) => (id === grant.id ? now : null)
   const log = createLog({ write: line => void notes.push(JSON.parse(line) as LogFields) })
-  return { platform: { config: { edgeSecret: null }, log } as unknown as Platform, grants: { look: told, hold: told }, records: {} as Parts['records'], runs: {} as Parts['runs'] }
+  return { platform: { config: { edgeSecret: null }, log } as unknown as Platform, grants: { look: told, hold: told }, records: { watchWrites: async () => async () => [] } as unknown as Parts['records'], runs: {} as Parts['runs'], factory: { lock: async () => {} } }
 }
 
 function setup(now: Grant | null, given: Grant = grant) {
@@ -187,10 +187,11 @@ test('a known refusal keeps its sentence, and any other fault becomes one senten
   }
   assert.deepEqual(await failing(new ToolRefused('The due date is a Sunday.')), refused('The due date is a Sunday.'))
   assert.deepEqual(await failing(new HttpError(409, 'changed', 'Somebody changed it first.')), refused('Somebody changed it first.'))
-  assert.deepEqual(await failing(new WorkspaceError('too_large', 'The record is too large.')), refused('The record is too large.'))
   assert.deepEqual(await failing(new HttpError(404, 'not_found', 'There is no such page.')), refused('There is nothing like that here, or this connection can’t open it.'))
   assert.deepEqual(notes, [])
-  for (const error of [new Error('select secret from accounts'), new HttpError(503, 'down', 'The disk of host-7 is full.'), new HttpError(401, 'signed_out', 'Sign in.')]) {
+  const inner = z.object({ hiddenField: z.string() }).safeParse({}).error
+  assert.ok(inner)
+  for (const error of [inner, new WorkspaceError('invalid', 'data.hiddenField is not known.'), new Error('select secret from accounts'), new HttpError(503, 'down', 'The disk of host-7 is full.'), new HttpError(401, 'signed_out', 'Sign in.')]) {
     const sent = await failing(error)
     const number = /^Something went wrong in Legan\. The number of this request is (req_\w+)\.$/.exec(textOf(sent))?.[1]
     assert.ok(number, textOf(sent))

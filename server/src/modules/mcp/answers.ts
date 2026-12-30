@@ -15,11 +15,12 @@ export type Sent = {
 
 type Shown = { text: string; data: Readonly<Record<string, unknown>> }
 
-export type Page = <T>(rows: readonly T[], idOf: (row: T) => string, show: (row: T) => Shown | Promise<Shown>) => Promise<{ answer: Answer; shown: readonly T[] }>
+export type Key = readonly (string | number)[]
+
+export type Page = <T>(rows: readonly T[], keyOf: (row: T) => Key, show: (row: T) => Shown | Promise<Shown>) => Promise<{ answer: Answer; shown: readonly T[] }>
 
 const MOST = 40_000
-const SPARE = 4_000
-const LONGEST_CURSOR = 2_000
+const LEAST_TEXT = 4_000
 const CUT = '\n\nThis answer was too long and was cut here. Ask for less at a time.'
 
 const lengthOf = (value: unknown): number => JSON.stringify(value).length
@@ -39,24 +40,35 @@ function fitted(text: string, most: number): string {
 export function sentOf({ text, data, page }: Answer): { sent: Sent; isWhole: boolean } {
   const whole = packed(text, { ...data, ...page })
   if (lengthOf(whole) <= MOST) return { sent: whole, isWhole: true }
-  const kept = [{ ...data, ...page, cut: true }, { ...page, cut: true }].find(one => lengthOf(packed(CUT, one)) <= MOST - SPARE) ?? { cut: true }
+  const kept = [{ ...data, ...page, cut: true }, { ...page, cut: true }].find(one => lengthOf(packed(CUT, one)) <= MOST - LEAST_TEXT) ?? { cut: true }
   return { sent: packed(fitted(text, MOST - lengthOf(packed(CUT, kept))) + CUT, kept), isWhole: false }
 }
 
-export const refusal = (text: string): Sent => ({ ...packed(fitted(text, MOST - SPARE)), isError: true })
+const refused = (text: string): Sent => ({ ...packed(text), isError: true })
+
+export const refusal = (text: string): Sent => refused(fitted(text, MOST - lengthOf(refused(''))))
+
+function compare(one: Key, other: Key): number {
+  for (const [at, part] of one.entries()) {
+    const against = other[at]
+    if (against === undefined || part > against) return 1
+    if (part < against) return -1
+  }
+  return one.length - other.length
+}
 
 export function createPages(secret: string | undefined) {
   const key = secret ? createHmac('sha256', secret).update('legan.mcp.cursor.v1').digest() : randomBytes(32)
 
-  function seal(place: readonly [number, string], about: Buffer): string {
+  function seal(place: Key, about: Buffer): string {
     const iv = randomBytes(12)
     const cipher = createCipheriv('aes-256-gcm', key, iv).setAAD(about)
     return Buffer.concat([iv, cipher.update(JSON.stringify(place)), cipher.final(), cipher.getAuthTag()]).toString('base64url')
   }
 
-  function open(cursor: string, about: Buffer): [number, string] {
+  function open(cursor: string, about: Buffer): Key {
     try {
-      const bytes = Buffer.from(cursor.slice(0, LONGEST_CURSOR), 'base64url')
+      const bytes = Buffer.from(cursor, 'base64url')
       const cipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(0, 12), { authTagLength: 16 }).setAAD(about)
       cipher.setAuthTag(bytes.subarray(-16))
       return JSON.parse(Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString())
@@ -67,23 +79,23 @@ export function createPages(secret: string | undefined) {
 
   return (connection: string, tool: string, { cursor, ...query }: Readonly<Record<string, unknown>>): Page => {
     const about = Buffer.from(JSON.stringify([connection, tool, query]))
-    return async (rows, idOf, show) => {
-      const [at, last] = typeof cursor === 'string' ? open(cursor, about) : [0, null]
-      const found = last === null ? -1 : rows.findIndex(row => idOf(row) === last)
-      const from = found < 0 ? at : found + 1
+    return async (rows, keyOf, show) => {
+      const last = typeof cursor === 'string' ? open(cursor, about) : null
+      const ordered = rows.map(row => ({ row, place: keyOf(row) })).toSorted((one, other) => compare(one.place, other.place))
+      if (ordered.some(({ place }, at) => at && !compare(place, ordered[at - 1]!.place))) throw new Error('Two rows of a list have the same key, so a page could end between them. End each key with the id.')
+      const rest = last ? ordered.filter(({ place }) => compare(place, last) > 0) : ordered
+      const answerOf = (items: readonly Shown[], next: string | null): Answer => ({ text: items.map(({ text }) => text).join('\n'), data: { items: items.map(({ data }) => data) }, page: { total: rows.length, next } })
       const items: Shown[] = []
-      let size = 0
-      for (const row of rows.slice(from)) {
+      let size = lengthOf(sentOf(answerOf([], null)).sent)
+      for (const { row, place } of rest) {
         const one = await show(row)
-        size += lengthOf(one.text) + lengthOf(one.data) + 2
-        if (items.length && size > MOST - SPARE) break
+        size += lengthOf(one.text) + lengthOf(one.data) + 1
+        if (items.length && size + seal(place, about).length > MOST) break
         items.push(one)
       }
-      const shown = rows.slice(from, from + items.length)
-      const end = from + items.length
-      const final = shown.at(-1)
-      const next = final !== undefined && end < rows.length ? seal([end, idOf(final)], about) : null
-      return { answer: { text: items.map(({ text }) => text).join('\n'), data: { items: items.map(({ data }) => data) }, page: { total: rows.length, next } }, shown }
+      const final = rest[items.length - 1]
+      const next = final && items.length < rest.length ? seal(final.place, about) : null
+      return { answer: answerOf(items, next), shown: rest.slice(0, items.length).map(({ row }) => row) }
     }
   }
 }

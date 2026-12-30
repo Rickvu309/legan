@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
 import type { TestContext } from 'node:test'
 import { z } from 'zod'
-import { ToolRefused, type AccountId, type Module } from '../../../platform/index.ts'
+import { ToolRefused, type AccountId, type Module, type Platform, type Tx, type Use } from '../../../platform/index.ts'
 import { NO_MIGRATIONS } from '../../../platform/testing/index.ts'
+import { decks } from '../../decks/index.ts'
+import { documents } from '../../documents/index.ts'
+import { factory, type FactoryHandle } from '../../factory/index.ts'
 import { files } from '../../files/index.ts'
 import type { Grant } from '../../grants/index.ts'
 import { connections } from '../../grants/testing/connections.ts'
@@ -12,7 +15,7 @@ import { workspace, type Reader, type WorkspaceHandle } from '../../workspace/in
 import { createCalls } from '../call.ts'
 import { createActionLog } from '../log.ts'
 import { MISSING, type Named } from '../scope.ts'
-import type { AgentTool, ReadTool, WriteTool } from '../types.ts'
+import type { AgentTool, Outcome, ReadTool, WriteCall, WriteTool } from '../types.ts'
 
 type Data = Record<string, unknown>
 type Reach = Partial<Pick<Grant, 'level' | 'projects'>>
@@ -20,18 +23,29 @@ type Reach = Partial<Pick<Grant, 'level' | 'projects'>>
 const collection = z.enum(['issues', 'documents', 'projects'])
 const nameOf = (data: Data | null) => String(data?.['title'] ?? data?.['name'] ?? '')
 const labels = { title: 'Stand-in', words: 'Stands in.' }
+const acts = { app: 'office', level: 'act', writes: true, destructive: false, idempotent: true } as const
 
-export async function bench(t: TestContext) {
-  let handles: { records: WorkspaceHandle; runs: RunsHandle } | undefined
+const wrote = async (id: string, call: WriteCall, tx: Tx) => {
+  const outcome: Outcome = { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: {} }
+  await call.done(tx, outcome)
+  return outcome
+}
+
+type More = { modules?: readonly Module[]; tools(platform: Platform, use: Use): readonly AgentTool[] }
+
+export async function bench(t: TestContext, more?: More) {
+  let handles: { records: WorkspaceHandle; runs: RunsHandle; factory: FactoryHandle } | undefined
+  let others: readonly AgentTool[] = []
   const probe: Module = {
     name: 'probe',
     migrations: NO_MIGRATIONS,
-    start(_platform, use) {
-      handles = { records: use(workspace), runs: use(runs) }
+    start(platform, use) {
+      handles = { records: use(workspace), runs: use(runs), factory: use(factory) }
+      others = more?.tools(platform, use) ?? []
       return {}
     },
   }
-  const c = await connections(t, [files, machines, runs, probe])
+  const c = await connections(t, [files, machines, runs, decks, documents, factory, ...(more?.modules ?? []), probe])
   assert.ok(handles)
   const { records } = handles
   const { db } = c.platform
@@ -54,7 +68,7 @@ export async function bench(t: TestContext) {
     ...labels, name: 'all', app: 'office', level: 'read', writes: false, input: allInput,
     use: (asked, call) => db.tx(async tx => {
       const rows = await (await call.scopeIn(tx)).list(asked.collection)
-      return (await call.page(rows, ({ id }) => id, ({ id, data }) => ({ text: nameOf(data), data: { id } }))).answer
+      return (await call.page(rows, ({ id }) => [id], ({ id, data }) => ({ text: nameOf(data), data: { id } }))).answer
     }),
   }
   const beside: ReadTool = {
@@ -64,26 +78,37 @@ export async function bench(t: TestContext) {
       return { text: kept.map(({ name }) => name).join(), data: { count: kept.length } }
     }),
   }
-  const saveInput = { id: z.string(), project: z.string().nullable(), isNew: z.boolean().optional(), isPrivate: z.boolean().optional() }
+  const saveInput = { id: z.string(), project: z.string().nullable() }
   const save: WriteTool<typeof saveInput> = {
-    ...labels, name: 'save', app: 'office', level: 'act', writes: true, destructive: false, idempotent: true, input: saveInput,
-    async write({ id, project, isNew, isPrivate }, call) {
-      await db.tx(async tx => {
-        const scope = await call.scopeIn(tx)
-        const issues = { issues: [id] }
-        await scope.change({ ...(!isNew && issues), ...(project && { projects: [project] }) }, async () => {
-          await between.write?.()
-          const change = isNew ? { op: 'put' as const, data: { title: 'Made', team: null, project, ...(isPrivate && { importedPrivate: true }) } } : { op: 'patch' as const, data: { project } }
-          const [result] = await records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id, ...change }], { tx })
-          assert.equal(result?.status, 'applied')
-        }, () => issues)
+    ...labels, ...acts, name: 'save', input: saveInput,
+    write: ({ id, project }, call) => db.tx(async tx => {
+      const scope = await call.scopeIn(tx)
+      await scope.change({ issues: [id], ...(project && { projects: [project] }) }, async () => {
+        await between.write?.()
+        const [result] = await records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id, op: 'patch', data: { project } }], { tx })
+        assert.equal(result?.status, 'applied')
       })
-      return { records: [{ kind: 'issue', id, before: null, after: 1 }], facts: {} }
-    },
+      return wrote(id, call, tx)
+    }),
     answer: async () => ({ text: 'Saved', data: {} }),
   }
+  const makeInput = { project: z.string().nullable(), isPrivate: z.boolean().optional() }
+  const make: WriteTool<typeof makeInput> = {
+    ...labels, ...acts, name: 'make', input: makeInput,
+    write: ({ project, isPrivate }, call) => db.tx(async tx => {
+      const scope = await call.scopeIn(tx)
+      const id = await scope.change(project ? { projects: [project] } : {}, async newId => {
+        const made = await newId('issues')
+        const [result] = await records.mutate<string>(scope.grant, 'browser', [{ mutationId: call.key, collection: 'issues', id: made, op: 'put', data: { title: 'Made', team: null, project, ...(isPrivate && { importedPrivate: true }) } }], { tx })
+        assert.equal(result?.status, 'applied')
+        return made
+      })
+      return wrote(id, call, tx)
+    }),
+    answer: async ({ records: [record] }) => ({ text: 'Made', data: { id: record?.id } }),
+  }
   const order: ReadTool = { ...labels, name: 'order', app: 'factory', level: 'read', writes: false, input: {}, use: async () => ({ text: 'Order', data: {} }) }
-  const tools: AgentTool[] = [open, all, beside, save, order]
+  const tools: AgentTool[] = [open, all, beside, save, make, order, ...others]
   const calls = createCalls({ platform: c.platform, grants: c.grants, ...handles, log: createActionLog(c.platform) }, tools)
 
   let n = 0
@@ -99,7 +124,7 @@ export async function bench(t: TestContext) {
     const use = async (name: string, given: Data = {}) => {
       grant = await c.grants.check(access) ?? grant
       assert.ok(grant)
-      return calls.use(grant, name, name === 'save' ? { request_id: `r-${++n}`, ...given } : given, new AbortController().signal)
+      return calls.use(grant, name, tools.find(tool => tool.name === name)?.writes ? { request_id: `r-${++n}`, ...given } : given, new AbortController().signal)
     }
     const names = async (kind: z.output<typeof collection>) => (await use('all', { collection: kind })).content[0].text.split('\n').filter(Boolean).toSorted()
     const offered = async () => {
