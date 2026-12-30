@@ -34,9 +34,11 @@ export interface AvatarStackProps {
 }
 
 export function AvatarStack({ ids, people: list, size = 18 }: AvatarStackProps) {
+  const { people, agent } = useDesignSystem()
   const items: AvatarPerson[] = list || (ids || []).map(id => ({ id }))
+  const names = items.map(item => item.name || (item.id === 'legan' ? agent : people.find(p => p.id === item.id))?.name).filter(Boolean).join(', ')
   return (
-    <span style={{ display: 'inline-flex' }}>
+    <span {...(names && { role: 'img', 'aria-label': names })} style={{ display: 'inline-flex' }}>
       {items.map((item, i) => (
         <span key={item.id ?? i} style={{ marginLeft: i ? -4 : 0, borderRadius: '50%', boxShadow: '0 0 0 1.5px var(--panel)', display: 'inline-flex' }}>
           <Avatar person={item.name || item.initials ? item : undefined} id={item.id} size={size} />

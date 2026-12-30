@@ -1,6 +1,7 @@
 import type { saveDraft } from '../../../lib/drafts.ts'
 import { same } from '../../../lib/remote/index.ts'
 import type { DraftCollection } from './kinds.ts'
+import { ownWords } from './ownWords.ts'
 
 export type DraftKey = Parameters<typeof saveDraft>[0]
 
@@ -21,7 +22,7 @@ export type EditDoor = {
   later(fn: () => void, ms: number): () => void
 }
 
-type Entry = { collection: DraftCollection; id: string; mine: Fields; base: Fields; sending: boolean; view: EditView; cancel: (() => void) | null }
+type Entry = { collection: DraftCollection; id: string; key: string | null; mine: Fields; base: Fields; sending: boolean; view: EditView; cancel: (() => void) | null }
 
 const PREFIX = 'factory:edit:'
 export const SEND_AFTER_MS = 500
@@ -46,13 +47,13 @@ export function createEdits(door: EditDoor) {
     for (const fn of listeners) fn()
   }
 
-  const keep = (entry: Entry) => door.keep(PREFIX + editKey(entry.collection, entry.id), some(entry.mine) ? JSON.stringify({ mine: entry.mine, base: entry.base }) : '')
+  const keep = (entry: Entry) => door.keep(PREFIX + editKey(entry.collection, entry.id), some(entry.mine) ? JSON.stringify({ mine: entry.mine, base: entry.base, ...(entry.key && { key: entry.key }) }) : '')
 
   const entryOf = (collection: DraftCollection, id: string): Entry => {
     const key = editKey(collection, id)
     const known = entries.get(key)
     if (known) return known
-    const entry: Entry = { collection, id, mine: {}, base: {}, sending: false, view: NOTHING, cancel: null }
+    const entry: Entry = { collection, id, key: null, mine: {}, base: {}, sending: false, view: NOTHING, cancel: null }
     entries.set(key, entry)
     return entry
   }
@@ -140,8 +141,11 @@ export function createEdits(door: EditDoor) {
     view: (collection: DraftCollection, id: string): EditView => entries.get(editKey(collection, id))?.view ?? NOTHING,
     edit(collection: DraftCollection, id: string, fields: Fields) {
       const entry = entryOf(collection, id)
-      const now = door.server(collection, id) ?? {}
+      const found = door.server(collection, id)
+      const now = found ?? {}
+      if (typeof found?.['key'] === 'string') entry.key = found['key']
       for (const [field, value] of Object.entries(fields)) {
+        if (!found && !(field in entry.mine)) entry.key = null
         if (!(field in entry.base)) entry.base[field] = now[field]
         entry.mine[field] = value
         if (!entry.sending && same(value, now[field])) forget(entry, field)
@@ -179,6 +183,33 @@ export function createEdits(door: EditDoor) {
     },
     keepMine: (collection: DraftCollection, id: string) => settle(collection, id, (entry, field, now) => { entry.base[field] = now }),
     takeTheirs: (collection: DraftCollection, id: string) => settle(collection, id, forget),
+    leftAt(collection: DraftCollection, key: string, gone: (id: string) => boolean): { id: string; words: string } | null {
+      if (!door.reachable()) return null
+      for (const entry of entries.values()) {
+        if (entry.collection !== collection || entry.key !== key || !gone(entry.id)) continue
+        const words = ownWords(entry.mine, entry.base)
+        if (words) return { id: entry.id, words }
+      }
+      return null
+    },
+    drop(collection: DraftCollection, id: string): () => void {
+      const entry = entryOf(collection, id)
+      const { mine, base, key } = entry
+      entry.cancel?.()
+      entry.cancel = null
+      entry.mine = {}
+      entry.base = {}
+      keep(entry)
+      show(entry, 'idle')
+      return () => {
+        entry.mine = { ...mine, ...entry.mine }
+        entry.base = { ...base, ...entry.base }
+        entry.key ??= key
+        keep(entry)
+        show(entry, 'editing')
+        void send(entry)
+      }
+    },
     resume() {
       for (const [key, text] of Object.entries(door.kept())) {
         if (!key.startsWith(PREFIX) || !text) continue
@@ -186,10 +217,11 @@ export function createEdits(door: EditDoor) {
         const entry = entryOf(collection as DraftCollection, rest.join(':'))
         if (some(entry.mine)) continue
         try {
-          const saved = JSON.parse(text) as { mine?: unknown; base?: unknown }
+          const saved = JSON.parse(text) as { mine?: unknown; base?: unknown; key?: unknown }
           if (!isFields(saved.mine) || !isFields(saved.base)) continue
           entry.mine = saved.mine
           entry.base = saved.base
+          entry.key = typeof saved.key === 'string' ? saved.key : null
         } catch {
           continue
         }

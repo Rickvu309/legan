@@ -1,0 +1,7 @@
+metadata:
+  purpose: Check a proposed phase name against other active phases in its project when editing or reviewing a rename.
+layer: platform
+public: [phaseNames.ts]
+dependencies:
+  - shared
+max_public_names: 1

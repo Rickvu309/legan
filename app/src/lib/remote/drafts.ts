@@ -29,6 +29,7 @@ export const TAKEN_PREFIX = 'legan.taken.'
 export const ownerOf = (key: string, owners: typeof OWNERS = OWNERS) => owners.find(([, words]) => words.some(word => key === word || key.startsWith(`${word}:`)))?.[0] ?? REST
 
 const ALONE_WITHIN_MS = 1000
+const SHOWN_WHEN_GONE = 'factory:edit:'
 const soon = () => new Promise<void>(resolve => { setTimeout(resolve) })
 
 const COMMENTED: Record<string, string> = { requirement: 'requirements', blueprint: 'blueprints', workOrder: 'workOrders', testCase: 'testCases', testRun: 'testRuns', feedback: 'feedback', theme: 'feedbackThemes' }
@@ -167,10 +168,23 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
   const dirty = Object.fromEntries(SLICES.map(slice => [slice, new Set<string>()])) as Record<Slice, Set<string>>
   let timer: unknown = null
   let told = false
-  const dropUseless = () => {
-    const drafts = Object.keys(readDrafts(storage, account).composerDrafts).filter(useless)
-    for (const id of drafts) writeDraft(storage, account, 'composerDrafts', id, undefined)
-    return drafts.length > 0
+  const makeRoom = (put: () => Written): Written => {
+    const drafts = Object.entries(readDrafts(storage, account).composerDrafts).filter(([id]) => useless(id))
+    const shown = drafts.filter(([id]) => id.startsWith(SHOWN_WHEN_GONE))
+    const others = drafts.filter(one => !shown.includes(one))
+    for (const [id] of others) writeDraft(storage, account, 'composerDrafts', id, undefined)
+    let done: Written = others.length ? put() : 'full'
+    const removed: typeof shown = []
+    for (const one of shown) {
+      if (done !== 'full') return done
+      writeDraft(storage, account, 'composerDrafts', one[0], undefined)
+      removed.push(one)
+      done = put()
+    }
+    if (done !== 'full') return done
+    const kept = readDrafts(storage, account).composerDrafts
+    for (const [id, text] of removed) if (!(id in kept)) writeDraft(storage, account, 'composerDrafts', id, text)
+    return done
   }
   const flush = () => {
     if (timer !== null) timers.clear(timer)
@@ -193,7 +207,7 @@ export function keepDrafts({ store, storage, account, delay = 300, timers = TIME
       return done
     }
     const first = put()
-    const done = first === 'full' && dropUseless() ? put() : first
+    const done = first === 'full' ? makeRoom(put) : first
     const full = done === 'full' || done === 'most'
     if (full && !told) onFull()
     told = full

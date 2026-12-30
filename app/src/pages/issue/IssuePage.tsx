@@ -1,5 +1,5 @@
 import { useDisplayPeople, useTime } from '../../lib/presentation.ts'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type ReactNode, type RefObject, type SetStateAction } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ComponentProps, type Dispatch, type ElementType, type KeyboardEvent, type ReactNode, type RefObject, type SetStateAction } from 'react'
 import type { ActivityAttachment, ActivityItem as FeedItem, AgentId, AgentSession, Delivery, Doc, Issue, IssueFile, NewActivityItem, NewActivityReply, NewIssueInput, Project, Team } from '../../../../shared/index.ts'
 import { cutTitle, titleTooLong } from '../../lib/titles/titles.ts'
 import { pageLink } from '../../lib/pageLink.ts'
@@ -66,7 +66,7 @@ type Seek = { comment?: string | undefined; stepping?: boolean | undefined }
 
 type ActivityProps = Seek & { page: RefObject<HTMLElement | null>; issue: Issue; feed: FeedItem[]; subscribed: boolean; onSub: () => void }
 
-type CommentProps = { c: FeedItem; issueId: string; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
+type CommentProps = { c: FeedItem; issueId: string; team: Issue['team']; isPrivate: boolean; fromOutside: boolean; onReply: (cid: string, body: string, names: ActivityAttachment[]) => void; session: Thread | undefined; day: string }
 
 type ReactionProps = { reactions: Record<string, string[]> | undefined; onToggle: (emoji: string) => void }
 
@@ -470,8 +470,8 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
                       <button className="iss-sub-st halo" aria-label={`${c.id} is ${statusLabel(c.status)}. Toggle done`} onClick={() => setStatus([c.id], c.status === 'done' ? 'todo' : 'done')}>
                         <StatusIcon status={c.status} />
                       </button>
-                      <a href={hrefTo('/issue/' + c.id)} className="iss-sub-title">{c.title}</a>
-                      {c.assignee && <Avatar id={c.assignee} size={18} />}
+                      <SubIssueTitle id={c.id} title={c.title} />
+                      {c.assignee && <SubIssueAssignee id={c.assignee} />}
                     </div>
                   ))}
                 </div>
@@ -714,18 +714,28 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
         {watchers.length > 0 && <AvatarStack ids={watchers} size={18} />}
       </>}
       footer={<>
-        <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment"
+        <Composer variant="comment" className="iss-composer" value={text} onChange={setText} onSubmit={post} placeholder="Leave a comment…" submitLabel="Comment" allowEmpty={files.value.length > 0}
           leading={<Avatar id={meId} size={18} />}
           footerLeft={files.chips}
           footerRight={files.button} />
         {files.input}
       </>}>
       {feed.filter(a => showsActivity(a, sessions, threads.started)).map(a => a.kind === 'comment'
-        ? <Comment key={a.id} c={a} issueId={id} onReply={reply} session={threads.of[a.id]} day={day} />
+        ? <Comment key={a.id} c={a} issueId={id} team={issue.team} isPrivate={!canAgentRead(issue)} fromOutside={isOutside(issue)} onReply={reply} session={threads.of[a.id]} day={day} />
         : a.kind === 'session' ? <SessionEntry key={a.id} a={a} />
           : <Event key={a.id} a={a} day={day} />)}
     </ActivityTimeline>
   )
+}
+
+function SubIssueTitle({ id, title }: { id: string; title: string }) {
+  const [ref, cut] = useCut<HTMLAnchorElement>()
+  return <Tooltip label={cut ? title : ''}><a ref={ref} href={hrefTo('/issue/' + id)} className="iss-sub-title">{title}</a></Tooltip>
+}
+
+function SubIssueAssignee({ id }: { id: string }) {
+  const nameOf = usePersonName()
+  return <span role="img" aria-label={'Assignee: ' + nameOf(id)} style={{ display: 'inline-flex' }}><Avatar id={id} size={18} /></span>
 }
 
 function SessionEntry({ a }: { a: FeedItem }) {
@@ -740,14 +750,16 @@ const toggleReaction = (reactions: Record<string, string[]> = {}, emoji: string,
   return { ...reactions, [emoji]: list.includes(who) ? list.filter(x => x !== who) : [...list, who] }
 }
 
+const onceByEnter = (e: KeyboardEvent) => { if (e.key === 'Enter' && e.repeat) e.preventDefault() }
+
 function ReactionButton({ onPick, size }: { onPick: (emoji: string) => void; size?: ComponentProps<typeof IconButton>['size'] }) {
   const pop = usePopover<HTMLButtonElement>()
   return (
     <>
-      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} pressed={pop.open} onClick={pop.toggle} />
+      <IconButton ref={pop.ref} icon="addReaction" label="Add reaction" size={size} aria-haspopup="dialog" aria-expanded={pop.open} onKeyDown={onceByEnter} onClick={pop.toggle} />
       {pop.open && (
         <Popover anchor={pop.anchor} onClose={pop.close} label="Add reaction" className="iss-emoji">
-          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
+          {EMOJI.map(e => <button key={e} type="button" aria-label={'React with ' + e} onKeyDown={onceByEnter} onClick={() => { onPick(e); pop.close() }}>{e}</button>)}
         </Popover>
       )}
     </>
@@ -849,13 +861,11 @@ function DeletedToo({ issueId, comment }: { issueId: string; comment: string }) 
   return <>{replies > 0 && `Its ${replies === 1 ? 'reply is' : 'replies are'} deleted too. `}This can’t be undone.</>
 }
 
-const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: CommentProps) {
+const Comment = memo(function Comment({ c, issueId, team, isPrivate, fromOutside, onReply, session: thread }: CommentProps) {
   const time = useTime()
   const nameOf = usePersonName()
   const meId = useStore(s => s.session.me)
-  const team = useStore(s => s.issues.find(i => i.id === issueId)?.team)
-  const isPrivate = useStore(s => s.issues.some(i => i.id === issueId && !canAgentRead(i)))
-  const outside = isSaidByOther(c, useStore(s => s.issues.some(i => i.id === issueId && isOutside(i))), meId)
+  const outside = isSaidByOther(c, fromOutside, meId)
   const session = useSessionOrPending(thread?.id)
   const replied = useStore(s => !!thread?.id && !!pendingOf(s, thread.id)?.tried?.some(attempt => attempt.added))
   const threadTime = useLatestTryTime(session, (thread && time(feedTime(thread))) as string)
@@ -865,6 +875,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   const change = (fn: (a: FeedItem) => FeedItem) => saveFeed(issueId, f => f.map(a => a.id === c.id ? fn(a) : a))
   const react = (e: string) => change(a => ({ ...a, reactions: toggleReaction(a.reactions, e, meId) }))
   const saveEdit = () => { const t = editing!.trim(); if (t && t !== c.text) change(a => ({ ...a, text: t, edited: true })); setEditing(null) }
+  const focusOptions = () => requestAnimationFrame(() => options.ref.current?.focus())
   const mine = c.who === meId
   const sent = sentBy(c)
   const remove = () => {
@@ -881,7 +892,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
       {options.open && <Menu anchor={options.anchor} onClose={options.close} align="end" width={244} items={([
         mine && { id: 'edit', label: 'Edit…', icon: 'pencil', onSelect: () => setEditing(c.text ?? null) },
         { id: 'issue', label: 'New issue from comment…', icon: 'plus', onSelect: () => actions.newIssue?.({ team, description: c.text, ...(outside && { outside: true }), ...(isPrivate && { importedPrivate: true }) }) },
-        { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
+        !!c.text && { id: 'copy', label: 'Copy text', icon: 'copy', onSelect: () => copyWithToast(c.text as string, 'Comment copied') },
         { id: 'link', label: 'Copy link', icon: 'link', onSelect: () => copyWithToast(pageLink(commentPath(issueId, c.id)), 'Link copied') },
         mine && { separator: true },
         mine && { id: 'del', label: 'Delete comment', icon: 'trash', onSelect: remove },
@@ -898,7 +909,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
   }
   const reply = (
     <>
-      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply"
+      <Composer variant="reply" className="iss-composer reply" value={text} onChange={setText} onSubmit={send} placeholder="Leave a reply…" submitLabel="Reply" allowEmpty={files.value.length > 0}
         leading={<Avatar id={meId} size={18} />}
         footerLeft={files.chips}
         footerRight={files.button} />
@@ -911,7 +922,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
       footer={session ? <SessionReply session={session} placeholder="Leave a reply…" /> : reply}>
       {editing != null
         ? <Textarea bare autoSize autoFocus className="cm-body cm-edit" rows={1} aria-label="Edit comment" value={editing} onChange={e => setEditing(e.target.value)}
-            onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); saveEdit() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null) } }} onBlur={saveEdit} />
+            onKeyDown={e => { if (sendsMessage(e)) { e.preventDefault(); saveEdit(); focusOptions() } if (e.key === 'Escape') { e.stopPropagation(); setEditing(null); focusOptions() } }} onBlur={saveEdit} />
         : c.who === 'legan' ? <div className="cm-body legan" data-comment={c.id}><Markdown text={c.text as string} breaks /></div> : <div className="cm-body" data-comment={c.id}>{c.text}</div>}
       {!!c.attach?.length && <Files names={c.attach} />}
       {c.unsent === true && (
@@ -924,7 +935,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
         <div className="cm-replies">
           {replies.map(r => (
             <div key={r.id} className="rp" role="group" aria-label={'Reply by ' + nameOf(r.who)}>
-              <div className="cm-head"><Avatar id={r.who} size={18} /><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
+              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar id={r.who} size={18} /></span><ReplyName name={nameOf(r.who)} /><span>{time(feedTime(r))}</span></div>
               <div className="cm-body" data-comment={r.id}>{r.text}</div>
               {!!r.attach?.length && <Files names={r.attach} />}
               {r.draft && !hiddenPath('/review/' + issueId) && (
@@ -937,7 +948,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
           ))}
           {session && (
             <div className="rp ses-threaded">
-              <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
+              <div className="cm-head"><span aria-hidden="true" style={{ display: 'inline-flex' }}><Avatar id="legan" size={18} /></span><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
               <SessionBody session={session} skipFirstPrompt={!replied && !!thread?.skipFirstPrompt} />
             </div>

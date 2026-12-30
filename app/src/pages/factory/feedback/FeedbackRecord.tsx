@@ -73,16 +73,31 @@ export function FeedbackRecord({ item: saved, themes, sources, onTheme, onDismis
 
 function FromRow({ value, onChange }: { value: string; onChange: (from: string) => void }) {
   const [text, setText] = useState(value)
-  const save = () => {
-    const next = oneLine(text).slice(0, 320)
-    setText(next)
-    if (next !== value) onChange(next)
+  const before = useRef<string | null>(null)
+  useEffect(() => { if (before.current === null) setText(value) }, [value])
+  const cleaned = (typed: string) => oneLine(typed).slice(0, 320)
+  const type = (typed: string) => {
+    setText(typed)
+    if (cleaned(typed) !== value) onChange(cleaned(typed))
   }
   return (
     <div className="fb-prop">
       <span className="fb-prop-name" aria-hidden="true">From</span>
-      <Input bare className="fb-from" aria-label="From" placeholder="Name or email" title={text} value={text} onChange={event => setText(event.target.value)} onBlur={save}
-        onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur() }} />
+      <Input bare className="fb-from" aria-label="From" placeholder="Name or email" title={text} value={text} onChange={event => type(event.target.value)}
+        onFocus={() => { before.current = value }}
+        onBlur={() => {
+          before.current = null
+          setText(cleaned(text))
+        }}
+        onKeyDown={event => {
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Enter') event.currentTarget.blur()
+          if (event.key === 'Escape' && before.current !== null && text !== before.current) {
+            event.preventDefault()
+            event.stopPropagation()
+            type(before.current)
+          }
+        }} />
     </div>
   )
 }
