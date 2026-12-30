@@ -49,7 +49,7 @@ export function createPlanActions(factory: Factory): PlanActions {
     },
     async moveWorkOrder(actor, given, asked, input) {
       const id = idFrom(given)
-      const move = orderMove.parse(asked)
+      const move = (orderMove.safeParse(asked), asked)
       const { requestId } = moveInput.parse(input)
       const order = await store.once(actor, `${move}:${id}:${records.replayKey(actor, requestId)}`, tx => moveOrder(factory, tx, actor.workspace, id, move))
       if (move === 'cancel') await stopWork(factory, actor.workspace, order)

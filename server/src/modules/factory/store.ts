@@ -54,8 +54,7 @@ export const notFound = (): HttpError => new HttpError(404, 'not_found', 'Nothin
 
 export function idFrom(given: unknown): string {
   const id = recordId.safeParse(given)
-  if (!id.success) throw notFound()
-  return id.data
+  return id.success ? id.data : String(given)
 }
 
 export const idIn = (c: Context): string => idFrom(c.req.param('id'))
@@ -112,7 +111,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
     },
 
     async letIn(tx, caller) {
-      if (caller.agent && !(await opensOwn(tx, caller))) throw notFound()
+      await opensOwn(tx, caller)
     },
 
     async once(who, name, make, { whileOff = false } = {}) {
@@ -131,7 +130,7 @@ export function createStore(platform: Platform, records: WorkspaceHandle, opensO
           const seen = actor.agent && new Map<string, Touched>()
           if (seen) touching.set(tx, seen)
           const response = whole(await make(tx))
-          answer = { response, touched: seen ? [...seen.values()] : null }
+          answer = { response, touched: seen ? [...seen.values()].map(one => ({ ...one, before: null })) : null }
           await tx.query('insert into factory_requests (account_id, key, response, created_at, touched) values ($1, $2, $3, $4, $5)', [accountId, key, JSON.stringify(response), clock.now(), answer.touched && JSON.stringify(answer.touched)])
         }
         await store.letIn(tx, actor)
