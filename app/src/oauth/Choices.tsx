@@ -9,7 +9,7 @@ const PLURAL = { project: 'projects', repository: 'repositories' }
 
 type ChoicesProps<Id extends string> = {
   label: string
-  lead?: string
+  lead?: ReactNode
   options: readonly Option<Id>[]
   value: Id | null
   onChange: (id: Id) => void
@@ -23,12 +23,12 @@ export function Choices<Id extends string>({ label, lead, options, value, onChan
     <section className="consent-choice" aria-labelledby={id}>
       <h2 id={id}>{label}</h2>
       {lead && <Text as="p" size="sm" weight="regular" tone="muted" id={id + 'lead'}>{lead}</Text>}
-      <SettingsCard flush role="radiogroup" aria-labelledby={id} aria-describedby={lead && id + 'lead'} onKeyDown={group.onKeyDown}>
+      <SettingsCard flush role="radiogroup" aria-labelledby={id} aria-describedby={lead ? id + 'lead' : undefined} onKeyDown={group.onKeyDown}>
         {options.map(option => {
           const { disabled = false, ...props } = group.propsFor(option)
           return (
             <SettingsRow key={option.id} {...props} disabled={disabled} role="radio" aria-checked={option.id === value}
-              aria-label={option.label} aria-describedby={id + option.id} label={option.label}
+              aria-label={option.label} aria-describedby={id + option.id} label={<bdi>{option.label}</bdi>}
               description={<span id={id + option.id}>{option.note}</span>} control={<span className="consent-dot" aria-hidden="true" />} />
           )
         })}
@@ -47,9 +47,10 @@ type PlacesProps = {
   all: { label: string; note: string }
   some: { label: string; note: string }
   none?: string
+  isLoading: boolean
 }
 
-export function Places({ label, noun, places, chosen, onChange, all, some, none }: PlacesProps) {
+export function Places({ label, noun, places, chosen, onChange, all, some, none, isLoading }: PlacesProps) {
   const id = useId()
   const [search, setSearch] = useState('')
   const isAll = chosen === 'all'
@@ -59,7 +60,7 @@ export function Places({ label, noun, places, chosen, onChange, all, some, none 
   }
   return (
     <Choices label={label} value={isAll ? 'all' : 'some'} onChange={next => { if ((next === 'all') !== isAll) onChange(next === 'all' ? 'all' : []) }}
-      options={[{ id: 'all', ...all }, { id: 'some', ...some, disabled: !places.length && !none }]}>
+      options={[{ id: 'all', ...all }, { id: 'some', ...some, disabled: !places.length && !none && !isLoading }]}>
       {!isAll && places.length >= SEARCH_FROM && <Input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder={`Search ${PLURAL[noun]}`} aria-label={`Search ${PLURAL[noun]}`} />}
       {!isAll && places.length > 0 && (
         <div className="consent-list" role="group" aria-label={`Chosen ${PLURAL[noun]}`}>
@@ -72,7 +73,7 @@ export function Places({ label, noun, places, chosen, onChange, all, some, none 
           </SettingsCard>
         </div>
       )}
-      <Text as="p" size="sm" weight="regular" tone="muted" role="status">{isAll ? '' : chosen.length || !none ? `${chosen.length} of ${places.length} chosen` : none}</Text>
+      <Text as="p" size="sm" weight="regular" tone="muted" role="status">{isAll ? '' : isLoading ? `Loading ${PLURAL[noun]}…` : chosen.length || !none ? `${chosen.length} of ${places.length} chosen` : none}</Text>
     </Choices>
   )
 }

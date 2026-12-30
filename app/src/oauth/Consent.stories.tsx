@@ -14,8 +14,9 @@ const REQUEST: Request = {
   app: 'Kestrel Agent',
   returnsTo: 'https://agent.example.com',
   level: 'act',
-  workspace: 'Kestrel Co',
   email: 'mai@kestrel.example',
+  workspace: 'acct_1',
+  workspaces: [{ id: 'acct_1', name: 'Kestrel Co', slug: 'kestrel', isOpen: true }],
   projects: named(['Client portal', 'Mobile app', 'Website']),
   repositories: ['github.com/kestrel/portal', 'github.com/kestrel/website'],
 }
@@ -28,6 +29,7 @@ const env = (request: Partial<Request> = {}, changes: Partial<ConsentEnv> = {}):
   show: fn(),
   leave: fn(),
   storage: () => ({ getItem: () => null, setItem: () => {} }),
+  settled: () => ({ isSettled: () => true, stop: () => {} }),
   ...changes,
 })
 
@@ -110,7 +112,7 @@ export const FullAsked: Story = {
     await expect(args.env!.answer).not.toHaveBeenCalled()
     await userEvent.click(levels.getByRole('radio', { name: 'Read' }))
     await userEvent.click(page.getByRole('button', { name: 'Allow' }))
-    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { level: 'read', projects: 'all', repositories: 'all' }))
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { workspace: 'acct_1', level: 'read', projects: 'all', repositories: 'all' }))
   },
 }
 
@@ -127,7 +129,7 @@ export const ChosenProjects: Story = {
     await expect(page.getByText('Building needs a repository. With none chosen, this app can’t build.')).toBeVisible()
     for (const box of within(page.getByRole('group', { name: 'Chosen repositories' })).getAllByRole('checkbox')) await expect(box).not.toBeChecked()
     await userEvent.click(page.getByRole('button', { name: 'Allow' }))
-    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { level: 'act', projects: ['client-portal'], repositories: [] }))
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { workspace: 'acct_1', level: 'act', projects: ['client-portal'], repositories: [] }))
     await page.findByRole('heading', { name: 'You allowed this app' })
   },
 }
@@ -143,6 +145,120 @@ const chosen = (changes: Partial<Story>, name: string): Story => ({
   },
 })
 export const ChosenPhoneDark = chosen({ ...phone, ...dark }, 'Chosen projects, phone, dark')
+
+const WORKSPACES = [
+  { id: 'acct_1', name: 'Kestrel Co', slug: 'kestrel', isOpen: true },
+  { id: 'acct_2', name: 'Heron Studio', slug: 'heron', isOpen: true },
+]
+const HERON = { workspace: 'acct_2', workspaces: WORKSPACES, projects: named(['Field guide']), repositories: ['github.com/heron/field-guide'] }
+const several = (changes: Partial<ConsentEnv> = {}) => env({ workspaces: WORKSPACES }, {
+  open: fn(async (_ask: string, workspace?: string) => yes({ ...REQUEST, workspaces: WORKSPACES, ...(workspace === 'acct_2' && HERON) })),
+  ...changes,
+})
+const kept = async (page: ReturnType<typeof within>, name: string) => expect(group(page, 'Workspace').getByRole('radio', { name })).toBeChecked()
+
+export const TwoWorkspaces: Story = {
+  name: 'Two workspaces, one is chosen',
+  args: { env: several() },
+  play: async ({ args, canvasElement }) => {
+    const page = await opened(canvasElement)
+    await kept(page, 'Kestrel Co')
+    await expect(page.getByRole('radiogroup', { name: 'Workspace' })).toHaveAccessibleDescription('You’re logged in as mai@kestrel.example. The app connects to the workspace you choose, and to no other.')
+    await userEvent.click(page.getByRole('radio', { name: 'Read' }))
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    await userEvent.click(page.getByRole('checkbox', { name: 'Client portal' }))
+    await userEvent.click(page.getByRole('radio', { name: 'Heron Studio' }))
+    const guide = await page.findByRole('checkbox', { name: 'Field guide' })
+    await expect(guide).not.toBeChecked()
+    await expect(page.queryByRole('checkbox', { name: 'Client portal' })).toBeNull()
+    await expect(page.getByRole('checkbox', { name: 'github.com/heron/field-guide' })).not.toBeChecked()
+    await userEvent.click(guide)
+    await userEvent.click(page.getByRole('button', { name: 'Allow' }))
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { workspace: 'acct_2', level: 'read', projects: ['field-guide'], repositories: [] }))
+  },
+}
+export const TwoWorkspacesDark = drawn({ ...dark, args: { env: several() } }, 'Two workspaces, dark')
+export const TwoWorkspacesPhone = drawn({ ...phone, args: { env: several() } }, 'Two workspaces, phone')
+
+export const WorkspaceNotOpen: Story = {
+  name: 'One of three workspaces isn’t open for agents',
+  args: { env: env({ workspaces: [...WORKSPACES, { id: 'acct_3', name: 'Kestrel Co', slug: 'kestrel-2', isOpen: false }] }) },
+  play: async ({ canvasElement }) => {
+    const [first, second, closed] = group(await opened(canvasElement), 'Workspace').getAllByRole('radio')
+    await expect(first).toHaveAccessibleDescription('kestrel')
+    await expect(second).toBeEnabled()
+    await expect(closed).toBeDisabled()
+    await expect(closed).toHaveAccessibleDescription('Connecting agents isn’t open yet for this workspace.')
+  },
+}
+
+export const WorkspaceLoading: Story = {
+  name: 'Nothing is allowed while a workspace is loading',
+  args: { env: several({ open: async (_ask, workspace) => workspace === 'acct_2' ? new Promise<Given>(() => {}) : yes({ ...REQUEST, workspaces: WORKSPACES }) }) },
+  play: async ({ args, canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    await userEvent.click(page.getByRole('radio', { name: 'Heron Studio' }))
+    await kept(page, 'Heron Studio')
+    await expect(page.queryByRole('checkbox')).toBeNull()
+    await expect(page.getByText('Loading projects…')).toBeVisible()
+    await userEvent.click(page.getByRole('button', { name: 'Allow' }))
+    await expect(page.getByRole('alert')).toHaveTextContent('This workspace is still loading. Try again in a moment.')
+    await expect(args.env!.answer).not.toHaveBeenCalled()
+    await userEvent.click(page.getByRole('radio', { name: 'Kestrel Co' }))
+    await expect(await page.findByRole('checkbox', { name: 'Client portal' })).not.toBeChecked()
+  },
+}
+
+export const LateWorkspace: Story = {
+  name: 'A late answer for another workspace changes nothing',
+  args: { env: several({ open: async (_ask, workspace) => {
+    if (workspace !== 'acct_2') return yes({ ...REQUEST, workspaces: WORKSPACES })
+    await new Promise(done => setTimeout(done, 150))
+    return yes({ ...REQUEST, ...HERON })
+  } }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('radio', { name: 'Only chosen projects' }))
+    await userEvent.click(page.getByRole('radio', { name: 'Heron Studio' }))
+    await userEvent.click(page.getByRole('radio', { name: 'Kestrel Co' }))
+    await new Promise(done => setTimeout(done, 300))
+    await kept(page, 'Kestrel Co')
+    await expect(page.getByRole('checkbox', { name: 'Client portal' })).toBeVisible()
+    await expect(page.queryByRole('checkbox', { name: 'Field guide' })).toBeNull()
+  },
+}
+
+const GONE = 'You can’t connect an agent to this workspace now. Reload the page and choose again.'
+export const WorkspaceGone: Story = {
+  name: 'A workspace the person has left',
+  args: { env: several({ open: async (_ask, workspace) => workspace === 'acct_2' ? no(409, 'workspace_gone', GONE) : yes({ ...REQUEST, workspaces: WORKSPACES }) }) },
+  play: async ({ canvasElement }) => {
+    const page = await opened(canvasElement)
+    await userEvent.click(page.getByRole('radio', { name: 'Heron Studio' }))
+    await expect(await page.findByRole('alert')).toHaveTextContent(GONE)
+    await kept(page, 'Kestrel Co')
+  },
+}
+
+export const PressedTooSoon: Story = {
+  name: 'A press right after the page appears does nothing',
+  args: { env: env({}, { settled: () => {
+    let presses = 0
+    return { isSettled: () => ++presses > 2, stop: () => {} }
+  } }) },
+  play: async ({ args, canvasElement }) => {
+    const page = await opened(canvasElement)
+    for (const name of ['Allow', 'Deny']) {
+      await userEvent.click(page.getByRole('button', { name }))
+      await expect(page.getByRole('button', { name })).toBeEnabled()
+    }
+    await expect(page.queryByRole('alert')).toBeNull()
+    await expect(args.env!.answer).not.toHaveBeenCalled()
+    await userEvent.keyboard('{Enter}')
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, null))
+  },
+}
 
 export const NoProjects: Story = {
   name: 'No projects',
@@ -187,7 +303,7 @@ export const ManyProjects: Story = {
 const LONG = {
   app: 'Agent'.repeat(16),
   returnsTo: `https://${'callback-for-agents.'.repeat(9)}example.com:8443`,
-  workspace: 'Workspace'.repeat(9).slice(0, 80),
+  workspaces: [{ id: 'acct_1', name: 'Workspace'.repeat(9).slice(0, 80), slug: 'workspace', isOpen: true }, { id: 'acct_2', name: 'Studio '.repeat(11).trim(), slug: 'studio-'.repeat(6) + 'one', isOpen: true }],
   email: `${'mai'.repeat(20)}@kestrel.example`,
   projects: named(['Portal'.repeat(14).slice(0, 80), 'Client portal']),
   repositories: [`github.com/${'kestrel'.repeat(10)}/${'portal'.repeat(12)}`],
@@ -244,7 +360,7 @@ export const KeyboardOnly: Story = {
     await userEvent.tab()
     await at('button', 'Allow')
     await userEvent.keyboard('{Enter}')
-    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { level: 'suggest', projects: ['client-portal'], repositories: [] }))
+    await waitFor(() => expect(args.env!.answer).toHaveBeenCalledWith(ASK, { workspace: 'acct_1', level: 'suggest', projects: ['client-portal'], repositories: [] }))
     await waitFor(() => at('heading', 'You allowed this app'))
   },
 }

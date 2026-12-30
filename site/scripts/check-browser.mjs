@@ -806,7 +806,7 @@ async function startBackend() {
   const signOuts = []
   const records = new Map()
   const streams = new Set()
-  const consent = { returnsTo: '' }
+  const consent = { returnsTo: '', seen: [] }
   let seq = 0
   const changeEvent = change => `event: change\ndata: ${JSON.stringify(change)}\n\n`
   const mutate = m => {
@@ -875,13 +875,14 @@ async function startBackend() {
       req.on('close', () => streams.delete(res))
       return
     }
+    if (req.url.startsWith('/api/grants/')) consent.seen.push(req.url.slice(12))
     if (req.url === '/api/grants/ask') {
       const asks = new URLSearchParams(body.query).get('client_id')
       if (asks === 'closed') return refuse(res, 403, 'agents_not_open')
       if (asks === 'faulty') return json(res, 200, { to: `${consent.returnsTo}?error=invalid_request&state=two` })
       return json(res, 200, { ask: 'Ab0_-'.padEnd(43, 'x') })
     }
-    if (req.url === '/api/grants/open') return json(res, 200, { app: 'Agent', returnsTo: 'https://agent.example.com', level: 'act', workspace: 'Kestrel Co', email: 'mai@kestrel.example', projects: [{ id: 'portal', name: 'Client portal' }], repositories: [] })
+    if (req.url === '/api/grants/open') return json(res, 200, { app: 'Agent', returnsTo: 'https://agent.example.com', level: 'act', email: 'mai@kestrel.example', workspace: 'acct_1', workspaces: [{ id: 'acct_1', name: 'Kestrel Co', slug: 'kestrel', isOpen: true }], projects: [{ id: 'portal', name: 'Client portal' }], repositories: [] })
     if (req.url === '/api/grants/answer') return json(res, 200, { to: `${consent.returnsTo}?${body.choice ? 'code=one' : 'error=access_denied'}&state=two` })
     if (req.url === '/api/auth/sign-out') {
       if (session) signOuts.push(session)
@@ -1222,8 +1223,38 @@ async function checkConnectAgent() {
     await axe(where)
     for (const error of pageErrors()) fail(where, error)
   }
+  await checkPressedTooSoon(heading(QUESTION))
   await checkWaysBack(heading(QUESTION))
   backendOrigin = ''
+}
+
+const settled = () => new Promise(ok => setTimeout(ok, 700))
+
+async function checkPressedTooSoon(isAsked) {
+  const where = 'Allow and Deny on /oauth/authorize right after the page is there'
+  const press = `for (const button of document.querySelectorAll('.consent-answer button')) button.click()`
+  const { seen } = backend.consent
+  seen.length = 0
+  backend.consent.returnsTo = origin + '/404'
+  const { identifier } = await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    new MutationObserver((_, watcher) => {
+      if (!document.querySelector('.consent-answer')) return
+      watcher.disconnect()
+      ${press}
+      requestAnimationFrame(() => { ${press}; window.wasPressed = true })
+    }).observe(document, { childList: true, subtree: true })
+  ` })
+  await cdp.open(origin + '/oauth/authorize?client_id=web&state=two', { width: 1000, height: 900 })
+  await cdp.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+  if (!await until(where, `window.wasPressed && ${isAsked}`)) return
+  await settled()
+  await cdp.evaluate(`window.dispatchEvent(new Event('focus')); ${press}`)
+  await settled()
+  if (seen.includes('answer') || !await cdp.evaluate(isAsked)) fail(where, 'sends an answer')
+  await cdp.press('.consent-answer button:nth-of-type(1)')
+  await until(where, `document.querySelector('h1')?.textContent === 'You denied this app' || location.pathname === '/404'`)
+  if (seen.filter(step => step === 'answer').length !== 1) fail(where, `sends ${seen.join(', ')} once the page has been there for a moment`)
+  cdp.takeErrors()
 }
 
 async function checkWaysBack(isAsked) {
@@ -1235,7 +1266,7 @@ async function checkWaysBack(isAsked) {
       const heard = new BroadcastChannel('agent')
       heard.onmessage = ({ data }) => { window.back = data }
       window.connect = address => { window.popup = window.open(address, 'connect', 'popup,width=600,height=700'); return !!window.popup }
-    `) : page(`new BroadcastChannel('agent').postMessage({ query: location.search, hasOpener: !!window.opener })`))
+    `) : pathname === '/framed' ? `<!doctype html><title>Agent</title><iframe src="${origin}/oauth/authorize?client_id=web&state=two" onload="window.isFramed = true"></iframe>` : page(`new BroadcastChannel('agent').postMessage({ query: location.search, hasOpener: !!window.opener })`))
   })
   await new Promise(ok => agent.listen(0, '127.0.0.1', ok))
   const loopback = `http://127.0.0.1:${agent.address().port}`
@@ -1255,6 +1286,7 @@ async function checkWaysBack(isAsked) {
       requested.length = 0
       await cdp.open(origin + '/oauth/authorize?client_id=web&state=two', size)
       if (!await until(where, isAsked)) continue
+      await settled()
       const pressed = button === 'Deny' ? 1 : 2
       await cdp.press(`.consent-answer button:nth-of-type(${pressed})`)
       const to = `${base}?${button === 'Allow' ? 'code=one' : 'error=access_denied'}&state=two`
@@ -1267,6 +1299,14 @@ async function checkWaysBack(isAsked) {
       for (const error of pageErrors()) if (!/Failed to launch 'cursor:/.test(error)) fail(where, error)
     }
     await cdp.send('Fetch.disable')
+
+    const framed = 'a page of an app with /oauth/authorize in a frame'
+    backend.consent.seen.length = 0
+    await cdp.open(`${loopback}/framed`, size)
+    await until(framed, 'window.isFramed')
+    await settled()
+    if (backend.consent.seen.length) fail(framed, `opens the request: ${backend.consent.seen.join(', ')}`)
+    cdp.takeErrors()
 
     const where = 'an app that opens /oauth/authorize in a popup'
     backend.consent.returnsTo = `${loopback}/callback`

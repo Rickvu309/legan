@@ -359,7 +359,7 @@ test('a role that ends while the answer is on its way leaves no connection', asy
   await members.join(who.accountId, 'Member')
   const id = await c.asked(await c.register())
   assert.equal((await c.open(id, who, other.accountId)).status, 200)
-  const [said] = await inThisOrder(c.platform, tx => tx.query('delete from identity_members where account_id = $1 and person_id = $2', [other.accountId, who.accountId]), [
+  const [said] = await inThisOrder(c.platform, tx => membersFor(tx, other.accountId).leave(who.accountId), [
     () => c.answer(id, who, { ...ALL, workspace: other.accountId }),
   ])
   assert.deepEqual(codeOf(said as Said), [409, 'workspace_gone'])

@@ -8,8 +8,8 @@ const ASK = 'Ab0_-'.padEnd(43, 'x')
 const OTHER = 'Zz9_-'.padEnd(43, 'y')
 const ASKED = '?client_id=app_1&state=a%20b'
 const BACK = 'https://agent.example.com/callback?code=one&state=a'
-const CHOICE: Choice = { level: 'act', projects: 'all', repositories: 'all' }
-const REQUEST = { app: 'Agent', returnsTo: 'https://agent.example.com', level: 'act', workspace: 'Kestrel', email: 'mai@kestrel.example', projects: [], repositories: [] }
+const CHOICE: Choice = { workspace: 'acct_1', level: 'act', projects: 'all', repositories: 'all' }
+const REQUEST = { app: 'Agent', returnsTo: 'https://agent.example.com', level: 'act', email: 'mai@kestrel.example', workspace: 'acct_1', workspaces: [{ id: 'acct_1', name: 'Kestrel', slug: 'kestrel', isOpen: true }], projects: [], repositories: [] }
 const yes = (data: unknown): Answer => ({ ok: true, data })
 const no = (status: number, code: string, message = 'Said by the server.'): Answer => ({ ok: false, status, code, message })
 const loginFor = (ask: string) => '/login?next=' + encodeURIComponent('/oauth/authorize?ask=' + ask)
@@ -27,6 +27,7 @@ function pageAt(search: string, answers: Partial<Record<'ask' | 'open' | 'answer
     search: () => search,
     show: path => void seen.push(['show', path]),
     leave: address => void seen.push(['leave', address]),
+    settled: () => ({ isSettled: () => true, stop: () => {} }),
     storage: () => {
       if (!kept) throw new Error('The browser keeps nothing.')
       return { getItem: key => kept.get(key) ?? null, setItem: (key, value) => void kept.set(key, value) }
@@ -38,10 +39,10 @@ function pageAt(search: string, answers: Partial<Record<'ask' | 'open' | 'answer
 test('the first opening hands the whole question to the server once, and the address then names only the request', async () => {
   const page = pageAt(ASKED)
   assert.deepEqual(await openRequest(page.env), { state: 'open', ask: ASK, request: REQUEST })
-  assert.deepEqual(page.seen, [['ask', ASKED], ['show', `/oauth/authorize?ask=${ASK}`], ['open', ASK]])
+  assert.deepEqual(page.seen, [['ask', ASKED], ['show', `/oauth/authorize?ask=${ASK}`], ['open', ASK, undefined]])
   const again = pageAt(`?ask=${ASK}`)
   assert.equal((await openRequest(again.env)).state, 'open')
-  assert.deepEqual(again.seen, [['open', ASK]])
+  assert.deepEqual(again.seen, [['open', ASK, undefined]])
 })
 
 test('a person is sent to log in once for one request, and reads what to do when that did not help', async () => {

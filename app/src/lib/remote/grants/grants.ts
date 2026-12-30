@@ -1,5 +1,5 @@
 type Level = 'read' | 'suggest' | 'act' | 'full'
-type Choice = { level: Level; projects: 'all' | readonly string[]; repositories: 'all' | readonly string[] }
+type Choice = { workspace: string; level: Level; projects: 'all' | readonly string[]; repositories: 'all' | readonly string[] }
 type Answer = { ok: true; data: unknown } | { ok: false; status: number; code: string; message: string }
 type Request = { method: 'POST'; headers: Record<string, string>; credentials: 'same-origin'; cache: 'no-store'; body: string }
 type Send = (url: string, init: Request) => Promise<Pick<Response, 'ok' | 'status' | 'json'>>
@@ -18,7 +18,7 @@ export function createGrantsApi(send: Send = (url, init) => fetch(url, init)) {
   }
   return {
     ask: (query: string) => post('ask', { query }),
-    open: (ask: string) => post('open', { ask }),
+    open: (ask: string, workspace?: string) => post('open', { ask, workspace }),
     answer: (ask: string, choice: Choice | null) => post('answer', { ask, choice }),
   }
 }

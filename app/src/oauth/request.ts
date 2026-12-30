@@ -1,4 +1,5 @@
 import { createGrantsApi } from '../lib/remote/grants/grants.ts'
+import { whenSettled, type Settled } from './settled.ts'
 
 type Api = ReturnType<typeof createGrantsApi>
 type Answer = Awaited<ReturnType<Api['open']>>
@@ -9,8 +10,9 @@ export type Request = {
   app: string
   returnsTo: string
   level: Level
-  workspace: string
   email: string | null
+  workspace: string
+  workspaces: readonly { id: string; name: string; slug: string; isOpen: boolean }[]
   projects: readonly { id: string; name: string }[]
   repositories: readonly string[]
 }
@@ -28,6 +30,7 @@ export type ConsentEnv = Api & {
   show: (path: string) => void
   leave: (address: string) => void
   storage: () => Pick<Storage, 'getItem' | 'setItem'>
+  settled: () => Settled
 }
 
 export const browser: ConsentEnv = {
@@ -36,6 +39,7 @@ export const browser: ConsentEnv = {
   show: path => history.replaceState(null, '', path),
   leave: address => location.replace(address),
   storage: () => localStorage,
+  settled: () => whenSettled(),
 }
 
 const PAGE = '/oauth/authorize'
@@ -65,6 +69,11 @@ function refused(env: ConsentEnv, ask: string | null, answer: Extract<Answer, { 
   return { state: 'refused', code: answer.code, message: answer.message }
 }
 
+export async function readRequest(env: ConsentEnv, ask: string, workspace?: string): Promise<Shown> {
+  const opened = await env.open(ask, workspace)
+  return opened.ok ? { state: 'open', ask, request: opened.data as Request } : refused(env, ask, opened)
+}
+
 export async function openRequest(env: ConsentEnv): Promise<Shown> {
   const search = env.search()
   let ask = /^\?ask=([\w-]{43})$/.exec(search)?.[1]
@@ -79,8 +88,7 @@ export async function openRequest(env: ConsentEnv): Promise<Shown> {
     ask = given.ask
     env.show(`${PAGE}?ask=${ask}`)
   }
-  const opened = await env.open(ask)
-  return opened.ok ? { state: 'open', ask, request: opened.data as Request } : refused(env, ask, opened)
+  return readRequest(env, ask)
 }
 
 export async function answerRequest(env: ConsentEnv, ask: string, choice: Choice | null): Promise<Shown> {

@@ -11,8 +11,9 @@ test('each step is one JSON request of the page itself, and every way it can fai
   })
   assert.deepEqual(await api.ask('?client_id=app'), { ok: true, data: { ask: 'one' } })
   await api.open('one')
+  await api.open('one', 'acct_1')
   await api.answer('one', null)
-  assert.deepEqual(sent, [['ask', '{"query":"?client_id=app"}'], ['open', '{"ask":"one"}'], ['answer', '{"ask":"one","choice":null}']]
+  assert.deepEqual(sent, [['ask', '{"query":"?client_id=app"}'], ['open', '{"ask":"one"}'], ['open', '{"ask":"one","workspace":"acct_1"}'], ['answer', '{"ask":"one","choice":null}']]
     .map(([step, body]) => ['POST', `/api/grants/${step}`, 'application/json', 'same-origin', body]))
   reply = () => Response.json({ error: { code: 'ask_gone', message: 'Gone.' } }, { status: 410 })
   assert.deepEqual(await api.open('one'), { ok: false, status: 410, code: 'ask_gone', message: 'Gone.' })

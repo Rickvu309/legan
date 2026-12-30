@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { Button, DesignSystemProvider, Inline, LeganLogo, SettingsCard, SettingsRow, Spinner, Stack, Text } from '../design-system/signin.ts'
 import { Choices, Places, type Place } from './Choices.tsx'
-import { answerRequest, browser, openRequest, type Choice, type ConsentEnv, type Level, type Request, type Shown } from './request.ts'
+import { answerRequest, browser, openRequest, readRequest, type Choice, type ConsentEnv, type Level, type Request, type Shown } from './request.ts'
+import type { Settled } from './settled.ts'
 import './consent.css'
 
 const LEVELS: readonly { id: Level; label: string; note: string }[] = [
@@ -59,12 +60,19 @@ function Page({ shown, env, retry, setShown }: { shown: Shown; env: ConsentEnv; 
       </Inline>
     )
   }
-  if (shown.state === 'open') return <Form key={shown.ask} request={shown.request} answer={async choice => {
-    const next = await answerRequest(env, shown.ask, choice)
-    if (next.state === 'unreachable' || (next.state === 'refused' && next.code === 'choice_gone')) return next
-    setShown(next)
-    return null
-  }} />
+  if (shown.state === 'open') {
+    const { ask } = shown
+    const handled = <T extends Shown>(next: Shown, isKept: (next: Shown) => next is T): T | null => {
+      if (isKept(next)) return next
+      setShown(next)
+      return null
+    }
+    return (
+      <Form key={ask} given={shown.request} settled={env.settled}
+        read={async workspace => handled(await readRequest(env, ask, workspace), (next): next is Failed | Opened => next.state === 'open' || isPassing(next))}
+        answer={async choice => handled(await answerRequest(env, ask, choice), isPassing)} />
+    )
+  }
   if (shown.state === 'left') return <Message title={LEFT[shown.as]} text="Go back to the app. You can close this tab." />
   if (shown.state === 'unreachable') return <Message title="Unable to open this request" text="Check your connection and try again."><Button kind="primary" size="lg" onClick={retry}>Try again</Button></Message>
   const home = <Button kind="primary" size="lg" href="/">Go to Legan</Button>
@@ -91,18 +99,40 @@ function Fact({ name, value, note }: { name: string; value: string; note: ReactN
   return <SettingsRow label={<><span className="consent-key">{name}</span> <bdi className="consent-value">{value}</bdi></>} description={note} />
 }
 
+type Opened = Extract<Shown, { state: 'open' }>
 type Failed = Extract<Shown, { state: 'unreachable' | 'refused' }>
 
-function Form({ request, answer }: { request: Request; answer: (choice: Choice | null) => Promise<Failed | null> }) {
-  const { app, returnsTo, workspace, email } = request
-  const [projects] = useState(() => sorted(request.projects))
-  const [repositories] = useState(() => sorted(request.repositories.map(key => ({ id: key, name: key }))))
+const isPassing = (next: Shown): next is Failed => next.state === 'unreachable' || (next.state === 'refused' && (next.code === 'choice_gone' || next.code === 'workspace_gone'))
+const emptied = (chosen: Choice['projects']): Choice['projects'] => (chosen === 'all' ? 'all' : [])
+
+type FormProps = {
+  given: Request
+  settled: () => Settled
+  read: (workspace: string) => Promise<Opened | Failed | null>
+  answer: (choice: Choice | null) => Promise<Failed | null>
+}
+
+function Form({ given, settled, read, answer }: FormProps) {
+  const [request, setRequest] = useState(given)
+  const [loading, setLoading] = useState<string | null>(null)
+  const reads = useRef(0)
+  const guard = useRef<Settled>(null)
+  useEffect(() => {
+    guard.current = settled()
+    return () => guard.current?.stop()
+  }, [settled])
+  const { app, returnsTo, email, workspaces } = request
+  const isLoading = loading !== null
+  const workspace = loading ?? request.workspace
+  const projects = useMemo(() => (isLoading ? [] : sorted(request.projects)), [isLoading, request])
+  const repositories = useMemo(() => (isLoading ? [] : sorted(request.repositories.map(key => ({ id: key, name: key })))), [isLoading, request])
   const [level, setLevel] = useState<Level | null>(request.level === 'full' ? null : request.level)
   const [chosenProjects, setChosenProjects] = useState<Choice['projects']>('all')
   const [chosenRepositories, setChosenRepositories] = useState<Choice['repositories']>('all')
   const [busy, setBusy] = useState<'allow' | 'deny' | null>(null)
   const [problem, setProblem] = useState('')
   const place = placeOf(returnsTo)
+  const person = email && <>You’re logged in as <bdi>{email}</bdi></>
 
   const send = async (choice: Choice | null) => {
     setProblem('')
@@ -112,10 +142,25 @@ function Form({ request, answer }: { request: Request; answer: (choice: Choice |
     setBusy(null)
     setProblem(failed.state === 'refused' ? failed.message : 'Unable to send your answer. Check your connection and try again.')
   }
+  const changeWorkspace = async (next: string) => {
+    if (busy || next === workspace) return
+    const turn = ++reads.current
+    setProblem('')
+    setLoading(next)
+    setChosenProjects(emptied)
+    setChosenRepositories(emptied)
+    const found = await read(next)
+    if (!found || turn !== reads.current) return
+    setLoading(null)
+    if (found.state === 'open') setRequest(found.request)
+    else setProblem(found.state === 'refused' ? found.message : 'Unable to load this workspace. Check your connection and try again.')
+  }
+  const pressed = (act: () => void) => (event: MouseEvent) => { if (guard.current?.isSettled(event.timeStamp)) act() }
   const allow = () => {
+    if (isLoading) return setProblem('This workspace is still loading. Try again in a moment.')
     if (!level) return setProblem('Choose what this app may do.')
     if (chosenProjects.length === 0) return setProblem('Choose at least one project.')
-    void send({ level, projects: chosenProjects, repositories: chosenRepositories })
+    void send({ workspace, level, projects: chosenProjects, repositories: chosenRepositories })
   }
   const chooseProjects = (next: Choice['projects']) => {
     if ((next === 'all') !== (chosenProjects === 'all')) setChosenRepositories(next === 'all' ? 'all' : [])
@@ -131,24 +176,28 @@ function Form({ request, answer }: { request: Request; answer: (choice: Choice |
       <SettingsCard flush className="consent-facts">
         <Fact name="App" value={app} note="The app chose this name. Legan has not checked this app." />
         <Fact name="Goes back to" value={place.name} note={place.note} />
-        <Fact name="Workspace" value={workspace} note={email && <>You’re logged in as <bdi>{email}</bdi></>} />
+        {workspaces.length === 1 && <Fact name="Workspace" value={workspaces[0]!.name} note={person} />}
       </SettingsCard>
+      {workspaces.length > 1 && (
+        <Choices label="Workspace" lead={<>{person && <>{person}. </>}The app connects to the workspace you choose, and to no other.</>} value={workspace} onChange={next => void changeWorkspace(next)}
+          options={workspaces.map(({ id, name, slug, isOpen }) => ({ id, label: name, note: isOpen ? slug : 'Connecting agents isn’t open yet for this workspace.', disabled: !isOpen }))} />
+      )}
       <Choices label="What the app may do" options={LEVELS} value={level} onChange={setLevel}
         lead={request.level === 'full' ? 'The app asks for Full control. Choose what you want to give it.' : `The app asks for ${LEVELS.find(({ id }) => id === request.level)!.label}.`}>
         <Text as="p" size="sm" weight="regular" tone="muted">At no level can it merge, manage members, see passwords or keys, or delete for good.</Text>
       </Choices>
-      <Places label="Projects" noun="project" places={projects} chosen={chosenProjects} onChange={chooseProjects}
+      <Places label="Projects" noun="project" isLoading={isLoading} places={projects} chosen={chosenProjects} onChange={chooseProjects}
         all={{ label: 'All projects', note: 'Also projects added later.' }}
-        some={{ label: 'Only chosen projects', note: projects.length ? 'It can’t see or change anything in other projects.' : 'This workspace has no projects yet.' }} />
-      <Places label="Repositories" noun="repository" places={repositories} chosen={chosenRepositories} onChange={setChosenRepositories}
+        some={{ label: 'Only chosen projects', note: projects.length || isLoading ? 'It can’t see or change anything in other projects.' : 'This workspace has no projects yet.' }} />
+      <Places label="Repositories" noun="repository" isLoading={isLoading} places={repositories} chosen={chosenRepositories} onChange={setChosenRepositories}
         all={{ label: 'All repositories', note: 'Also repositories added later.' }}
         some={{ label: 'Only chosen repositories', note: 'It can’t build in other repositories.' }}
         none={repositories.length ? 'Building needs a repository. With none chosen, this app can’t build.' : 'No repositories yet. Building needs one, so this app can’t build.'} />
       <Stack gap={3} className="consent-answer">
         {problem && <Text as="p" role="alert" size="md" weight="regular" tone="error">{problem}</Text>}
         <Inline gap={3} fullWidth>
-          <Button size="lg" loading={busy === 'deny'} disabled={busy !== null} onClick={() => void send(null)}>Deny</Button>
-          <Button kind="primary" size="lg" loading={busy === 'allow'} disabled={busy !== null} onClick={allow}>Allow</Button>
+          <Button size="lg" loading={busy === 'deny'} disabled={busy !== null} onClick={pressed(() => void send(null))}>Deny</Button>
+          <Button kind="primary" size="lg" loading={busy === 'allow'} disabled={busy !== null} onClick={pressed(allow)}>Allow</Button>
         </Inline>
       </Stack>
     </>
