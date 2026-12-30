@@ -262,6 +262,10 @@ export type WorkAnswer = { attempt: number; question: string; answer: string; wi
 
 export type WorkFeedback = { attempt: number; note: string; unmet: string[] }
 
+export type WorkCode = { attempt: number; commit: string; branch: string; machine?: string; computer: string; other?: true; prompt?: string }
+
+export type WorkCodeStart = { how: 'commit' | 'summary'; from?: 'here' | 'computer'; why?: string }
+
 export type WorkSpec =
   | {
     action: 'build'
@@ -275,6 +279,7 @@ export type WorkSpec =
     proxy: WorkProxy | null
     acceptUnchanged?: true
     branch?: string
+    code?: WorkCode
   }
   | {
     action: 'deliver'
@@ -390,7 +395,7 @@ export type WorkFailure =
 
 export type WorkHold = { id: string; waits: 'reset' | 'trial' | 'go_on'; resetsAt: string | null }
 
-export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary' }
+export type WorkBuiltOn = { attempt: number; how: 'commit' | 'summary'; computer?: string; coming?: true; why?: string }
 
 export type WorkAttempt = {
   id: string

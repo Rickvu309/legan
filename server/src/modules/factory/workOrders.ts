@@ -244,7 +244,6 @@ const inputsOf = (attempt: DataOf<'workAttempts'>) => ({
   feedback: attempt.feedback,
   ...(attempt.answers && { answers: attempt.answers }),
   ...(attempt.startedBefore && { startedBefore: attempt.startedBefore }),
-  builtOn: attempt.builtOn,
   checks: attempt.checks,
   startedAt: attempt.startedAt,
 })

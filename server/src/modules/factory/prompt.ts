@@ -97,7 +97,7 @@ const rules = (questionPrefix: string, checked: boolean, list: string, quotesAge
 function filesNow(earlier: Earlier | null): string {
   if (!earlier) return 'You start from the repository’s default branch. Changes from earlier attempts are not in this folder.'
   const { attempt, accepted, head } = earlier
-  if (!head) return `You start from the repository’s default branch, because the changes of attempt ${attempt} can’t be reached from here. Its own report is under earlier-attempt. Use it to build ${accepted ? 'the same thing again, because the person had accepted it' : 'on what worked'}, and check every claim in it against the code.`
+  if (!head) return `You start from the repository’s default branch, because the changes of attempt ${attempt} can’t be reached from here. Its code isn’t in this folder, so you make every change again. In your report, name only what you changed in this build. The report of attempt ${attempt} is under earlier-attempt. Use it to build ${accepted ? 'the same thing again, because the person had accepted it' : 'on what worked'}, and check every claim in it against the code.`
   return accepted
     ? `This folder already holds the changes of attempt ${attempt}. The person accepted them, but they could not be delivered. Check that they still meet the work order. Change only what is wrong, and change nothing if nothing is.`
     : `This folder already holds the changes of attempt ${attempt}. Keep what is right and correct the rest.`
@@ -181,4 +181,16 @@ export function buildPrompt({ inputs, checks, feedback, answers, guidance, earli
   const prompt = parts.filter(Boolean).join('\n\n')
   if (prompt.length > MAX_PROMPT_CHARS) throw tooLong(order.key, { body: words.length, criteria: listedCriteria.length, blueprint: design.length, requirements: lengthOf(reasons), feedback: lengthOf(requests) })
   return prompt
+}
+
+export function promptIfFits(asked: BuildPrompt, texts: readonly string[]): string | null {
+  const { earlier } = asked
+  for (const summary of [earlier?.summary ?? null, null]) {
+    try {
+      return buildPrompt({ ...asked, earlier: earlier && { ...earlier, summary } }, texts)
+    } catch (error) {
+      if (!(error instanceof HttpError)) throw error
+    }
+  }
+  return null
 }

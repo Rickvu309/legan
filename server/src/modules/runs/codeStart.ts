@@ -1,0 +1,48 @@
+import { z } from 'zod'
+import type { WorkCodeStart, WorkSpec } from '../../../../shared/index.ts'
+import type { AccountId, MachineId, RunId, Tx } from '../../platform/index.ts'
+import type { AgentSpec } from './work.ts'
+
+const FROM = [0, 2, 218]
+
+export type CodeAsk = { run: RunId; owner: AccountId; person: AccountId; caller: MachineId; holder: MachineId; repository: string; commit: string }
+
+type Permit = { grant: string } | { reason: string; error: string }
+type Row = { id: RunId; account_id: AccountId; started_by: AccountId; state: string; stop_requested_at: Date | null; work: WorkSpec | null }
+type Ways = { grants: { code?(tx: Tx, ask: CodeAsk): Promise<Permit> } | null; followed(named: { machine: string }): Promise<{ machine: string | null }> }
+
+const started = z.object({ how: z.enum(['commit', 'summary']), from: z.enum(['here', 'computer']).optional().catch(undefined), why: z.string().regex(/^[a-z_]{1,32}$/).optional().catch(undefined) })
+
+const codeOf = (work: WorkSpec | null) => (work?.action === 'build' ? work.code : undefined)
+
+const startsFromCode = (version: string | null): boolean => {
+  const have = /^(\d+)\.(\d+)\.(\d+)$/.exec(version ?? '')?.slice(1).map(Number)
+  const at = have ? FROM.findIndex((part, i) => part !== have[i]) : 0
+  return !!have && (at < 0 || (have[at] ?? 0) > (FROM[at] ?? 0))
+}
+
+export function withCode(work: AgentSpec, prompt: string | null): AgentSpec {
+  if (work.action !== 'build' || !work.code) return work
+  const { machine: _machine, ...code } = work.code
+  return { ...work, code: { ...code, ...(prompt && { prompt }) } }
+}
+
+export const startAtClaim = (work: WorkSpec | null, version: string | null): WorkCodeStart | null =>
+  codeOf(work)?.other && !startsFromCode(version) ? { how: 'summary', why: 'runner_outdated_here' } : null
+
+export function startedFrom(work: WorkSpec | null, event: Record<string, unknown>): WorkCodeStart | null {
+  const found = codeOf(work) ? started.safeParse(event) : null
+  if (!found?.success) return null
+  const { how, from, why } = found.data
+  return how === 'commit' ? { how, from: from ?? 'here' } : { how, why: why ?? 'unknown' }
+}
+
+export const countedCode = ({ from, why }: WorkCodeStart) => ({ from: from ?? 'none', ...(why && { reason: why }) })
+
+export async function permitCode(tx: Tx, row: Row, caller: MachineId, { grants, followed }: Ways): Promise<Permit> {
+  const code = codeOf(row.work)
+  if (!code?.machine || !grants?.code || row.work?.action !== 'build' || row.stop_requested_at || !['running', 'lost'].includes(row.state)) return { reason: 'grant_refused', error: 'This build gets no code from another computer.' }
+  const { machine: holder } = await followed({ machine: code.machine })
+  if (!holder || holder === caller) return { reason: 'commit_missing', error: 'The commit of the earlier build is no longer on this computer.' }
+  return grants.code(tx, { run: row.id, owner: row.account_id, person: row.started_by, caller, holder: holder as MachineId, repository: row.work.repository, commit: code.commit })
+}
