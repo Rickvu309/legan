@@ -1623,6 +1623,44 @@ test('a person alone is mv and the owner', async () => {
   }
 })
 
+test('returning to a direct home page reloads its full address once when another workspace appears', async t => {
+  fresh()
+  const events = new EventTarget()
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener')
+  Object.defineProperty(globalThis, 'addEventListener', { value: events.addEventListener.bind(events), configurable: true })
+  t.after(() => { if (had) Object.defineProperty(globalThis, 'addEventListener', had); else Reflect.deleteProperty(globalThis, 'addEventListener') })
+  const show = () => events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  const path = '/linh-law/projects?tab=issues#/projects/launch'
+  const server = backend()
+  const left: string[] = []
+  let places = joinedPlaces.slice(0, 1)
+  let lists = 0
+  const started = await startRemote({
+    ...at(path), storage: memoryStorage(), EventSource: server.EventSource, leave: next => left.push(next),
+    fetch: async (url, init) => {
+      if (!url.endsWith('/auth/workspaces')) return server.fetch(url, init)
+      lists++
+      return response(200, { person: 'acct_1', workspaces: places })
+    },
+  })
+  assert.equal(started.state, 'signed-in')
+  const page = clientOf(started)
+  try {
+    show()
+    await becomes(() => lists, 1, { within: 500 })
+    assert.deepEqual(left, [])
+    assert.notEqual(page.status, 'stopped')
+    places = joinedPlaces
+    show()
+    show()
+    await becomes(() => left, [path], { within: 500 })
+    assert.equal(lists, 2)
+    assert.equal(page.status, 'stopped')
+  } finally {
+    page.stop()
+  }
+})
+
 test('the role follows the list and is never sent', async t => {
   const shown: (() => void)[] = []
   const had = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener')
