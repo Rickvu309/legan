@@ -15,7 +15,7 @@ async function reply(res: Response) {
   return { status: res.status, headers: Object.fromEntries(headers), body: await res.json() }
 }
 
-async function setup(t: TestContext, connect = true) {
+async function setup(t: TestContext, connect = true, alone = false) {
   const started = t.mock.method(identity, 'start')
   const { app, platform } = await testApp([identity])
   t.after(() => platform.close())
@@ -35,10 +35,12 @@ async function setup(t: TestContext, connect = true) {
     assert.equal((await call(who, 'POST', '/auth/workspace', { name })).status, 201)
   }
   const members = membersFor(db, workspace)
-  await members.allowSeveral()
-  await members.join(admin.accountId, 'Admin')
-  await members.join(member.accountId, 'Member')
-  await membersFor(db, other.accountId).join(admin.accountId, 'Admin')
+  if (!alone) {
+    await members.allowSeveral()
+    await members.join(admin.accountId, 'Admin')
+    await members.join(member.accountId, 'Member')
+    await membersFor(db, other.accountId).join(admin.accountId, 'Admin')
+  }
   const read = t.mock.method(service, 'requireReader', async (c: Parameters<IdentityHandle['requireReader']>[0]) => ({
     workspace: c.req.header('x-legan-workspace') === other.accountId ? other.accountId : workspace, person: await service.requireAccount(c),
   }))
@@ -55,7 +57,7 @@ async function setup(t: TestContext, connect = true) {
   const answer = (id: string, accept: boolean, who = person, name: unknown = 'Alex') => call(who, 'POST', inbox + '/' + id, { accept, name })
   const list = async () => (await (await received()).json() as { invitations: { id: string }[] }).invitations
   const role = async () => (await db.tx(tx => service.membershipIn(tx, { workspace, person: person.accountId })))?.role
-  return { config, members, call, send, withdraw, received, answer, list, role, read, person, other, member, owner, admin, clock, db, mail }
+  return { app, config, members, call, send, withdraw, received, answer, list, role, read, person, other, member, owner, admin, clock, db, mail }
 }
 
 test('invitation addresses stay closed until membership changes and names are connected', async t => {
@@ -132,6 +134,8 @@ test('only a manager can withdraw and all unavailable invitations give the same 
   await send()
   const next = (await list())[0]!.id
   clock.advance(14 * 86_400_000)
+  await answer('absent', true)
+  await withdraw('absent')
   assert.deepEqual(await reply(await answer(next, true)), missing)
   assert.deepEqual(await reply(await withdraw(next)), missing)
 })
@@ -232,4 +236,15 @@ test('a former inviter and an unknown invitation give the same answer', async t 
   await members.setRole(admin.accountId, 'Member')
   assert.deepEqual(await list(), [])
   assert.deepEqual(await reply(await answer(id, true)), await reply(await answer('absent', true)))
+})
+
+test('a sole owner with invitations closed gets the original session bytes', async t => {
+  const { app, owner, config } = await setup(t, true, true)
+  config.invitesOpenFor = new Set()
+  const { accountId, headers } = owner
+  const expected = `{"account":{"id":"${accountId}","email":"owner@example.test"},"workspace":{"slug":"studio","name":"Studio"}}`
+  for (const page of [false, true]) {
+    const response = await app.request('/api/auth/session', { headers: { ...headers, ...(page && { 'x-legan-page-session': 'open' }) } })
+    assert.equal(await response.text(), page ? expected.slice(0, -1) + ',"alone":true}' : expected)
+  }
 })

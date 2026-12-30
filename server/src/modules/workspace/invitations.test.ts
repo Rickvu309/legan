@@ -91,7 +91,7 @@ test('two accepts write one named profile and repeating respects the current mem
   await change(null)
   assert.equal((await accept(invite)).status, 404)
   assert.equal(await role(), undefined)
-  assert.equal((await profile())?.deleted, true)
+  assert.equal(await profile(), null)
 })
 
 test('a returning person keeps profile details and joins without previous assignments', async t => {
@@ -105,7 +105,7 @@ test('a returning person keeps profile details and joins without previous assign
   ])
   assert.ok(writes.every(result => result.status === 'applied'))
   await change(null)
-  assert.equal((await profile())?.deleted, true)
+  assert.equal(await profile(), null)
   assert.equal((await accept(await send(), 'Sam')).status, 200)
   const data = (await profile())?.data
   assert.deepEqual([data?.name, data?.role, data?.title, data?.color, data?.teams], ['Sam', 'Member', 'Designer', '#123456', []])
