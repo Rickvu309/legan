@@ -141,7 +141,7 @@ test('the ready sentence names only what works now, and says where a subscriptio
 test('a key whose requests had no count was used', () => {
   const row = { day: '2026-12-23', caller: 'x', account: 'a', model: 'm', kind: null, fresh: 0, cached: 0, written: 0, output: 0, requests: 3, notCounted: 3 }
   const used = usedByAccount({ from: '2026-12-21', first: '2026-12-02', callers: [], accounts: [{ id: 'a', name: 'Work key' }, { id: 'b', name: 'Quiet key' }], rows: [row] })
-  assert.deepEqual(['a', 'b'].map(id => accountTile(held({ id, kind: 'key', plan: null }), used[id]!, NOW).says.text), ['3 requests this week, tokens not counted', 'Not used this week'])
+  assert.deepEqual(['a', 'b'].map(id => accountTile(held({ id, kind: 'key', plan: null }), used[id]!, NOW).says), [{ tone: null, text: '3 requests this week', more: 'tokens not counted' }, { tone: null, text: 'Not used this week' }])
 })
 
 test('while the hub’s computer is away, an account says what Legan knew last and when', () => {

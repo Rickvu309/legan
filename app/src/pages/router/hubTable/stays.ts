@@ -41,6 +41,8 @@ const WHY: Partial<Record<Silence, (name: string) => string>> = {
   no_internet: name => `${name} lost its internet connection.`,
 }
 
+const ENDED: Partial<Record<Silence, string>> = { stopped: 'It stopped by itself. ', turned_off: 'It was turned off. ' }
+
 function whyAway(name: string, times: OnTimes | null, since: string | null): string {
   const ended = times?.computer.at(-1)?.ended
   const known = ended && WHY[ended]
@@ -51,12 +53,13 @@ export function standingOf({ name, state }: HubView, times: OnTimes | null, seen
   if (state === 'online') return { on: true, title: name, status: 'On', more: times && onFor(times.hub, now), since: null, gone: null, text: null }
   const since = awaySince(state, times, seenAt)
   const says = since ? `Since ${pointText(since, now)}` : state === 'off' ? 'Off' : 'Not seen yet'
+  const ended = times?.hub.at(-1)?.ended
   const wait = waiting ? ` ${waiting === 1 ? '1 job waits' : `${waiting} jobs wait`} for it.` : ''
   return {
     on: false, status: says, more: since ? spanText(now.getTime() - Date.parse(since)) : null,
     title: state === 'off' ? `The hub on ${name} is off` : `${name} is offline`,
     since: since ? `Off since ${pointText(since, now)}` : 'Off', gone: since && pointText(since, now),
-    text: state === 'off' ? `Until it’s on again, your other computers can’t use its AI accounts.${wait}`
+    text: state === 'off' ? `${(ended && ENDED[ended]) ?? ''}Until it’s on again, your other computers can’t use its AI accounts.${wait}`
       : `${whyAway(name, times, since)} Your other computers can’t count on its AI accounts until it’s back.${wait}`,
   }
 }

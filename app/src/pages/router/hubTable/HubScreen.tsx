@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type ComponentProps, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { Computer, Hub } from '../../../../../shared/index.ts'
 import { ActionMenu, Button, EmptyState } from '../../../design-system/index.ts'
@@ -35,7 +35,7 @@ import { standingOf, staysOf } from './stays.ts'
 import { choicesOf, heldOn, idsOf, readyLine, shortName, tableOf, usedByAccount } from './tableFacts.ts'
 import type { Room } from './tableLayout.ts'
 import { onSince } from '../../../lib/onTimes/onTimes.ts'
-import { flowsOf, isSettingUp, isUsed, limitNews, withWork, workOn, type Flow } from './workNow.ts'
+import { flowsOf, isUsed, limitNews, setupNow, withWork, workOn, type Flow } from './workNow.ts'
 import './hubTable.css'
 
 type MenuItem = Extract<ComponentProps<typeof ActionMenu>['items'], readonly unknown[]>[number]
@@ -97,10 +97,10 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const standing = standingOf(view, times, holder?.lastSeenAt ?? null, work.waiting.filter(({ forHub }) => forHub).length, now)
   const { on, title, status, more, since, text } = standing
   const table = withWork(tableOf({ hub, hubs, computers, held, used: week.answer?.week ? usedByAccount(week.answer.week) : {}, unread, going, failed, now }), work, since)
-  const unfinished = on && (held.length > 0 || !read.failed) && isSettingUp(table, isUsed(hub, work))
+  const unfinished = on && setupNow(table, isUsed(hub, work), read)
   if (unfinished && read.holds !== null && !settingUp) setSettingUp(true)
   const setup = unfinished || (on && settingUp)
-  const ready = setup && !unfinished ? readyLine(table) ?? `The hub on ${shortName(name)} is ready.` : null
+  const ready = setup && unfinished === false ? readyLine(table) ?? `The hub on ${shortName(name)} is ready.` : null
   const limit = on && !setup && !problem && !read.failed ? limitNews(table, held, now) : null
   const unreadNews = on && !ready && !problem ? read.failed : null
   const news = !!(problem ?? ready ?? unreadNews ?? limit ?? text)
@@ -108,6 +108,16 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
   const start = (machine: string) => { void bringIn(machine) }
   const show = (next: HubQuery) => navigate(hubPath(id, next), { replace: !!query.open || !!query.show })
   const open = (pane: Pane) => show(query.open === openOf(pane) ? {} : { open: openOf(pane) })
+  const retried = useRef(false)
+  const readAgain = () => {
+    retried.current = true
+    read.again()
+  }
+  useLayoutEffect(() => {
+    if (!retried.current || read.failed) return
+    retried.current = false
+    if (document.activeElement === document.body) row.querySelector<HTMLElement>('[data-accounts]')?.focus({ preventScroll: true })
+  }, [read.failed, row])
   const asked = paneAt(query.open, id)
   const there = !!asked && isThere(asked, { table, held })
   const isLost = !!asked && !there && (asked.is !== 'account' || read.known || !!read.failed)
@@ -134,13 +144,13 @@ function Running({ hub, room, row, query }: { hub: Hub; room: Room; row: HTMLEle
           <p className="hubt-status"><span role="status"><Dot tone={turning || !on ? 'pending' : 'review'}>{turning ? HUB_ACTIONS[turning].mark : time(status)}</Dot></span>{more && !turning && <span>{more}</span>}</p>
           {on && problem && <News alert text={problem}>{unturned && <Button onClick={() => show({ ...kept, show: questionOf(unturned) })}>Try again</Button>}</News>}
           {ready && !problem && <News text={ready}><Button kind="primary" onClick={() => setSettingUp(false)}>Open the hub</Button></News>}
-          {unreadNews && <News text={unreadNews}><Button onClick={read.again}>Try again</Button></News>}
+          {unreadNews && <News text={unreadNews}><Button onClick={readAgain}>Try again</Button></News>}
           {limit && <News text={time(limit.text)}><Button onClick={() => open({ is: 'account', id: limit.account })}>See the limits of {shortName(limit.name)}</Button></News>}
           {text && <News alert={!!problem} text={problem ?? text}>{state === 'off' && <Button disabledReason={turning ? HUB_ACTIONS[turning].mark : undefined} onClick={turnOn}>{unturned ? 'Try again' : 'Turn the hub on'}</Button>}</News>}
         </Intro>
         <HubTable table={table} room={room} news={news} on={on} does={does} flows={on ? flowsOf(work) : NONE} lit={lit} onLit={setLit} picked={pane} />
       </div>
-      {setup ? <SetupParts table={table} does={does} bringIn={start} /> : (
+      {setup ? <SetupParts table={table} does={does} bringIn={start} /> : unfinished === null ? <div className="hubt-parts" aria-busy="true" /> : (
         <div className="hubt-parts">
           <JobsPart work={work} on={on} onLit={setLit} />
           <DayPart hours={hours} times={times} on={on} now={now} holder={holder} />

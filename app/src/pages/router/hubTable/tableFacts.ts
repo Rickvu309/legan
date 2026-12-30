@@ -13,7 +13,7 @@ type Known = Pick<Computer, 'id' | 'name' | 'os' | 'status' | 'lastSeenAt'>
 
 type Tone = 'neutral' | 'review' | 'pending' | 'error'
 
-export type Says = { tone: Tone | null; text: string }
+export type Says = { tone: Tone | null; text: string; more?: string }
 
 export type Batteries = Readonly<Record<string, boolean>>
 
@@ -154,9 +154,10 @@ export function usedByAccount(week: Week): Record<string, Used> {
 
 const NOT_KNOWN = 'Not known'
 
-function usedText({ tokens, requests }: Used): string {
-  if (tokens !== null) return tokens === 0 ? 'Not used this week' : `${compact(tokens)} token${tokens === 1 ? '' : 's'} this week`
-  return requests === 0 ? 'Not used this week' : `${compact(requests)} request${requests === 1 ? '' : 's'} this week, tokens not counted`
+function usedSays({ tokens, requests }: Used): Says {
+  if (tokens === 0 || requests === 0) return { tone: null, text: 'Not used this week' }
+  if (tokens !== null) return { tone: null, text: `${compact(tokens)} token${tokens === 1 ? '' : 's'} this week` }
+  return { tone: null, text: `${compact(requests)} request${requests === 1 ? '' : 's'} this week`, more: 'tokens not counted' }
 }
 
 export function accountTile(account: HeldAccount, used: Used | null, now: Date, unread = NOT_KNOWN, own = account.kind !== 'subscription' && account.source === null): AccountTile {
@@ -172,12 +173,12 @@ export function accountTile(account: HeldAccount, used: Used | null, now: Date, 
   if (state === 'expired' && account.renews === 'key') return { ...about, says: { tone: 'error', text: 'Its key has expired' } }
   const [tightest] = windows.filter(window => !isOver(window, now)).sort((a, b) => a.leftPercent - b.leftPercent)
   const left = tightest && { left: tightest.leftPercent, says: { tone: null, text: `${Math.round(tightest.leftPercent)}% left ${readAt(tightest.reportedAt, now)}` } }
-  if (state === 'unknown') return { ...about, ...(left ?? { says: { tone: used ? null : 'neutral', text: used ? usedText(used) : unread } }) }
+  if (state === 'unknown') return { ...about, ...(left ?? { says: used ? usedSays(used) : { tone: 'neutral', text: unread } }) }
   if (state !== 'ready') return { ...about, says: STATES[state] ?? { tone: 'neutral', text: NOT_KNOWN } }
   if (agent === null) return { ...about, says: { tone: null, text: 'Only for your own tools' } }
   if (left) return { ...about, ...left }
   if (windows.length) return { ...about, says: RESET }
-  return { ...about, says: { tone: null, text: used ? usedText(used) : 'Ready' } }
+  return { ...about, says: used ? usedSays(used) : { tone: null, text: 'Ready' } }
 }
 
 const KNOWN: Record<AgentAccount['state'], HeldState> = { ready: 'unknown', signed_out: 'ended', expired: 'expired', changed: 'changed', disconnected: 'disconnected', unknown: 'not_ready' }
