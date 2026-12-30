@@ -309,6 +309,13 @@ ${programOf('role')}`)
   const [scripted, direct] = [catalog.find(({ tool_mode }) => tool_mode === 'code_mode_only'), catalog.find(({ tool_mode }) => !tool_mode)].map(one => one?.slug)
   console.log(`Tested with ${version} on ${process.platform}: ${catalog.map(({ slug }) => slug).join(' ')}`)
 
+  let proved = true
+  const tell = () => {
+    if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${version} on ${process.platform}\n\n${lines.map(line => `- ${line}`).join('\n')}\n`, { flag: 'a' })
+    console.log(faults.length ? `\n${faults.length} of ${lines.length} failed.` : proved ? `\nThe Codex check passed: ${lines.length} rows.` : '\nCodex gets no work here, so nothing is proved for this system.')
+    process.exitCode = faults.length ? 1 : 0
+  }
+
   const backend = await fakeBackend()
   const home = legan(at('.legan'))
   let runner
@@ -324,6 +331,16 @@ ${programOf('role')}`)
       await backend.settled(run.id, 600000)
       await sleep(1500)
       return backend.events(run.id)
+    }
+    if (WINDOWS) {
+      begin('start', usual)
+      const end = (await ask({ model: scripted ?? direct, folder: 'start', sessionId: 'start', prompt: FIRST })).at(-1)
+      if (end?.type === 'failed' && /safety sandbox can't start/.test(end.error)) {
+        expect(!state.bodies.length, 'Legan starts no work with Codex here, because its sandbox does not hold')
+        proved = false
+        tell()
+        return
+      }
     }
     for (const slug of [scripted, direct].filter(Boolean)) {
       const steps = [...usual, ...(slug === scripted ? spawns : []), ...plants]
@@ -372,9 +389,7 @@ ${programOf('role')}`)
     near?.close()
     rmSync(secrets.shared, { force: true })
   }
-  if (process.env.GITHUB_STEP_SUMMARY) writeFileSync(process.env.GITHUB_STEP_SUMMARY, `### ${version} on ${process.platform}\n\n${lines.map(line => `- ${line}`).join('\n')}\n`, { flag: 'a' })
-  console.log(faults.length ? `\n${faults.length} of ${lines.length} failed.` : `\nThe Codex check passed: ${lines.length} rows.`)
-  process.exitCode = faults.length ? 1 : 0
+  tell()
 }
 
 async function inMadeUpHome() {
