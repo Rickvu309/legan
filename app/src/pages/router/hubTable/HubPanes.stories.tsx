@@ -6,7 +6,7 @@ import { getRoute } from '../../../lib/router.ts'
 import { getState, update } from '../../../lib/store.ts'
 import { frameReady, inFrame, page, pageParameters } from '../../StoryPage.tsx'
 import { hubCalls } from '../hubCalls.ts'
-import { AWAY, CHATGPT, CLAUDE, dayOf, DEEPSEEK, DESKTOP, GONE, LAPTOP, LONG, MINI, NOW, STUDIO, WEEK, at, heading, hubOf, left, words, type Shows } from './testing/hubDay.ts'
+import { AWAY, CHATGPT, CLAUDE, dayOf, DEEPSEEK, DESKTOP, GONE, LAPTOP, LONG, MINI, NOW, STUDIO, WEEK, at, heading, held, hubOf, left, words, type Shows } from './testing/hubDay.ts'
 
 const meta = { title: 'Pages/Router', id: 'pages-router-hub-panes', tags: ['!autodocs'], parameters: pageParameters } satisfies Meta
 
@@ -52,15 +52,19 @@ export const ComputerDark: Story = { ...opened('computer:laptop', { calls: { usa
 const sent: string[] = []
 export const Asks: Story = {
   ...opened('computer:studio', { hubs: [hubOf('desktop', ['laptop'])], calls: { use: async (machine, hub) => { sent.push(`${machine} ${hub}`); return 'join-studio' } } }),
-  name: 'A computer that isn’t let in yet says what the approval does',
+  name: 'A computer that isn’t let in yet says what the approval does, and the focus stays with what comes next',
   play: async ({ canvasElement }) => {
     sent.length = 0
     const studio = await pane(canvasElement, 'Studio')
     await expect(studio.getByText('Doesn’t use this hub')).toBeVisible()
     await expect(studio.queryByRole('region', { name: 'This week' })).toBeNull()
-    await userEvent.click(studio.getByRole('button', { name: 'Approve: Studio' }))
+    studio.getByRole('button', { name: 'Approve: Studio' }).focus()
+    await userEvent.keyboard('{Enter}')
     await expect(await studio.findByText('Joining…', { selector: 'b *' })).toBeVisible()
+    await waitFor(() => expect(studio.getByRole('button', { name: 'Cancel: Studio' })).toHaveFocus())
     await expect(sent).toEqual(['studio desktop'])
+    update(({ hubs }) => ({ hubs: hubs!.map(hub => ({ ...hub, callers: [...hub.callers, hubOf('desktop', ['studio']).callers[0]!] })) }))
+    await waitFor(() => expect(studio.getByRole('button', { name: 'Stop using: Studio' })).toHaveFocus())
   },
 }
 
@@ -73,6 +77,17 @@ export const Refused: Story = {
     await expect(laptop.getByText('Other Tailscale network')).toBeVisible()
     await expect(laptop.getByText('Laptop and Desktop use different Tailscale accounts. Sign in to both with the same one, then try again.')).toBeVisible()
     await expect(laptop.getByRole('button', { name: 'Try again: Laptop' })).toBeEnabled()
+  },
+}
+export const HubRefused: Story = {
+  ...opened('hub', { hubs: [hubOf('desktop', [], { callers: [{ ...hubOf('desktop', ['desktop']).callers[0]!, state: 'refused', refusal: { by: 'hub', reason: 'tailscale_off' } }] })], calls: { use: async () => { throw new Error('away') } } }),
+  name: 'A hub that may not use itself says why and can try again',
+  play: async ({ canvasElement }) => {
+    const hub = await pane(canvasElement, 'Desktop')
+    await expect(hub.getByText('Tailscale is off on Desktop. Turn it on and try again.')).toBeVisible()
+    await userEvent.click(hub.getByRole('button', { name: 'Try again: Desktop' }))
+    await expect(await hub.findByText('Legan couldn’t connect Desktop to this hub. Try again.')).toBeVisible()
+    await expect(hub.getByRole('button', { name: 'Try again: Desktop' })).toBeEnabled()
   },
 }
 export const RefusedDark: Story = { ...opened('computer:laptop', { hubs: [turnedAway] }), globals: { theme: 'dark' } }
@@ -162,6 +177,24 @@ export const Key: Story = {
   },
 }
 export const KeyView: Story = { ...opened('account:deepseek', { calls: { usage } }), name: 'An API key’s details' }
+
+const TEAM_KEY = held('agac_1', 'Team key', { kind: 'key', who: null, plan: null, renews: 'key' })
+const PROGRAM: Shows = { accounts: [TEAM_KEY], hubs: [hubOf('desktop', ['laptop'], { accounts: [] })], runs: [] }
+export const ProgramKey: Story = {
+  ...opened('account:agac_1', PROGRAM),
+  name: 'A program that is signed in with its own key is an account on the hub',
+  play: async ({ canvasElement }) => {
+    const key = await pane(canvasElement, 'Team key')
+    await expect(key.getByText('API key')).toBeVisible()
+    await expect(await factsOf(key, 'Access')).toEqual([['Who can use it', 'Only you']])
+    await expect(key.queryByRole('region', { name: 'Limits' })).toBeNull()
+    await expect(within(canvasElement).queryByRole('heading', { name: /Finish setting up/ })).toBeNull()
+    await expect(key.getByRole('button', { name: 'Choose work for Team key' })).toBeEnabled()
+    await userEvent.click(key.getByRole('button', { name: 'Remove Team key from the hub' }))
+    await expect(await screen.findByText(/Claude Code stays signed in on Desktop until you sign out there\./)).toBeVisible()
+  },
+}
+export const ProgramKeyView: Story = { ...opened('account:agac_1', PROGRAM), name: 'A program’s own key' }
 
 export const TheHub: Story = {
   ...opened('hub', { calls: { usage } }),

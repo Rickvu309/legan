@@ -23,8 +23,9 @@ const run = (id: string, source: string | null, more: Partial<Run> & { kind?: Wo
 }
 const HUB = 'claude/hub/desktop'
 const work = (runs: Run[], accounts = [CLAUDE, KEY]) =>
-  workOn({ hub: hub(), held: accounts, runs, sessions: runs.map(({ session }) => ({ id: session, title: `Job ${session}` })), computers: COMPUTERS, factory: false, now: NOW })
-const table = (accounts: HeldAccount[], one = hub()) => tableOf({ hub: one, hubs: [one], computers: COMPUTERS, held: accounts, now: NOW })
+  workOn({ hub: hub({ accounts: keysOf(accounts) }), held: accounts, runs, sessions: runs.map(({ session }) => ({ id: session, title: `Job ${session}` })), computers: COMPUTERS, factory: false, now: NOW })
+const keysOf = (accounts: readonly HeldAccount[]): Hub['accounts'] => accounts.filter(({ source }) => source === null).map(({ id }) => ({ id, label: id, kind: 'key', form: 'anthropic', on: true }))
+const table = (accounts: HeldAccount[], one = hub({ accounts: keysOf(accounts) })) => tableOf({ hub: one, hubs: [one], computers: COMPUTERS, held: accounts, now: NOW })
 
 test('a job goes through the hub when it uses the hub’s own source or a sign-in on the hub’s computer', () => {
   const { now } = work([
@@ -36,6 +37,11 @@ test('a job goes through the hub when it uses the hub’s own source or a sign-i
   ])
   assert.deepEqual([now[0]!.title, now[0]!.to], ['Job s-key', '/work/s-key'])
   assert.deepEqual(work([run('long', HUB, { claimedAt: ago(150) }), run('one', HUB, { claimedAt: ago(1), createdAt: ago(200) })]).now.map(({ time }) => time), ['2 hours', '1 min'])
+})
+
+test('a program’s own key is the account of its own jobs, and never of a job that goes through the hub', () => {
+  const own = held('Team key', { kind: 'key', plan: null, renews: 'key' })
+  assert.deepEqual(work([run('key', HUB, { machine: 'laptop' }), run('mine', 'Team key/mark')], [own, KEY]).now.map(({ id, account }) => [id, account]), [['key', 'DeepSeek'], ['mine', 'Team key']])
 })
 
 test('with two keys nobody knows which one a job uses, so none is named', () => {

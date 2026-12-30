@@ -1,4 +1,4 @@
-import type { AgentId, AiKind, Computer, HeldAccount, HeldState, PlanWindow, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
+import type { AgentAccount, AgentId, AiKind, Computer, HeldAccount, HeldState, PlanWindow, SourceRoutes, SourceSetting } from '../../../../shared/index.ts'
 import { AGENTS, AGENT_IDS, NEEDS, can, mayPick } from '../../lib/agent/computer.ts'
 import { leganCommand } from '../../lib/agent/fixes.ts'
 import { WORK_ROWS, type WorkRow } from '../../lib/defaultAgent/workRows.ts'
@@ -35,6 +35,9 @@ const listed = (names: readonly string[]): string => new Intl.ListFormat('en').f
 export const SUBSCRIPTIONS: readonly AgentId[] = AGENT_IDS.filter(id => mayPick(id, 'documents'))
 
 export const subscriptionName = (agent: AgentId): string => AGENTS[agent].planSignIn!.label.replace(/ account$/, '')
+
+export const hasPlan = ({ agent, method, address }: Pick<AgentAccount, 'agent' | 'method' | 'address'>): boolean =>
+  !address?.custom && [AGENTS[agent].planSignIn?.method, 'oauth_token', 'unread'].includes(method)
 
 export const markOf = ({ state }: Pick<HeldAccount, 'state'>): Mark => MARKS[state]
 
