@@ -192,6 +192,37 @@ for (const handled of [false, true]) test(`the key of a sub-agent whose chat the
   if (!handled) assert.equal((await s.refused(main.id, { to: sub.session })).reason, 'deleted')
 })
 
+for (const which of ['main', 'sub'] as const) test(`the key of a sub-agent is refused after the ${which} chat was deleted and put back`, async () => {
+  const s = await bench()
+  const main = await s.main({ sessionId: 'talk' })
+  const sub = await s.started(main.id, { key: 'one' })
+  const id = which === 'main' ? 'talk' : sub.session
+  const chat = await s.records.get(s.me, 'agentSessions', id)
+  assert.ok(chat?.data)
+  await s.write('agentSessions', id, null)
+  await s.drain()
+  await s.write('agentSessions', id, chat.data)
+  await s.drain()
+  const before = (await keptRuns(s.platform.db)).length
+  const answer = await s.refused(main.id, { key: 'one' })
+  assert.equal(answer.reason, 'deleted')
+  assert.match(answer.text, /with a new key/)
+  assert.equal((await s.refused(main.id, { to: sub.session })).reason, 'unknown')
+  assert.equal((await keptRuns(s.platform.db)).length, before)
+})
+
+test('half a character in a request is made whole, for a new sub-agent and for its next message', async () => {
+  const s = await bench()
+  const main = await s.main()
+  const sub = await s.started(main.id, { key: 'one\ud83d', title: 'Part \ud83d', task: 'a\ud83d b 😀' })
+  const run = await s.run(sub.run)
+  assert.deepEqual([sub.title, run.message], ['Part \ufffd', 'a\ufffd b 😀'])
+  assert.deepEqual(await s.started(main.id, { key: 'one\ud83d' }), sub)
+  await s.done(await s.works(sub.run))
+  const next = await s.started(main.id, { to: sub.session, task: 'c\ude00' })
+  assert.equal((await s.run(next.run)).message, 'c\ufffd')
+})
+
 const WRONG: [string, Partial<StartAsk>, string][] = [
   ['no title', { title: '  ' }, 'title'], ['a title of two lines', { title: 'One\nTwo' }, 'title'], ['a title that is too long', { title: 'x'.repeat(TITLE_LIMIT + 1) }, 'title'],
   ['a NUL character in the task', { task: 'a\u0000b' }, 'not_text'],

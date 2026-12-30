@@ -3,12 +3,13 @@ import type { AccountId, Platform, Queryable, RunId, Tx } from '../../platform/i
 
 export type StartRow = { session: string; run: RunId; title: string; mainRun: RunId; startedBy: AccountId }
 export type StoppedBy = 'person' | 'main_agent' | 'with_main'
-export type NewStart = StartRow & { mainSession: string; key: string; requestRun: string; isNext: boolean; at: Date }
+export type NewStart = StartRow & { mainSession: string; key: string; requestRun: string; isNext: boolean; asked: readonly string[]; at: Date }
+export type KeptStart = StartRow & Pick<NewStart, 'isNext' | 'asked'>
 
 export type Store = {
   on(accountId: AccountId): boolean
   hold(tx: Tx, accountId: AccountId, mainSession: string): Promise<void>
-  byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<(StartRow & Pick<NewStart, 'isNext'>) | null>
+  byKey(q: Queryable, accountId: AccountId, mainSession: string, key: string): Promise<KeptStart | null>
   latest(q: Queryable, accountId: AccountId, mainSession: string): Promise<StartRow[]>
   ofRequest(q: Queryable, accountId: AccountId, requestRun: string, isNext: boolean): Promise<number>
   isSubagent(q: Queryable, accountId: AccountId, session: string): Promise<boolean>
@@ -40,7 +41,7 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
     await tx.query("select pg_advisory_xact_lock(hashtextextended('subagents:' || $1 || ':' || $2, 0))", [accountId, mainSession])
   },
   async byKey(q, accountId, mainSession, key) {
-    const { rows } = await q.query<StartRow & Pick<NewStart, 'isNext'>>(`select ${FIELDS}, is_next as "isNext" from subagents_starts where account_id = $1 and main_session = $2 and request_key = $3`, [accountId, mainSession, key])
+    const { rows } = await q.query<KeptStart>(`select ${FIELDS}, is_next as "isNext", asked from subagents_starts where account_id = $1 and main_session = $2 and request_key = $3`, [accountId, mainSession, key])
     return rows[0] ?? null
   },
   async latest(q, accountId, mainSession) {
@@ -72,11 +73,11 @@ export const createStore = ({ config }: Pick<Platform, 'config'>): Store => ({
   async stopped(tx, accountId, runs, by) {
     await tx.query('update subagents_starts set stopped_by = $3 where account_id = $1 and run_id = any($2)', [accountId, runs, by])
   },
-  async add(tx, accountId, { session, run, title, mainRun, startedBy, mainSession, key, requestRun, isNext, at }) {
+  async add(tx, accountId, { session, run, title, mainRun, startedBy, mainSession, key, requestRun, isNext, asked, at }) {
     await tx.query(
-      `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, created_at)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [accountId, mainSession, key, startedBy, mainRun, requestRun, session, run, title, isNext, at],
+      `insert into subagents_starts (account_id, main_session, request_key, started_by, main_run, request_run, session_id, run_id, title, is_next, asked, created_at)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      [accountId, mainSession, key, startedBy, mainRun, requestRun, session, run, title, isNext, asked, at],
     )
   },
 })
