@@ -6,6 +6,8 @@ import { lastFinished } from './lastFinished.ts'
 import { reviewPath } from './paths.ts'
 import { useReviews } from './useReview.ts'
 import { gapWords, plural } from './words.ts'
+import { StepName } from '../kit/Step.tsx'
+import { stepOf } from '../kit/steps.ts'
 import { whenText } from '../kit/clock.ts'
 import './review.css'
 
@@ -22,11 +24,12 @@ export function useReviewStep(order: WorkOrder, attempts: readonly WorkAttempt[]
 export function ReviewSlot({ order, attempts, attempt }: AttemptProps) {
   const review = useReviews(order.id).find(item => item.id === attempt.review)
   if (!review) return null
+  const step = stepOf(review)
   const met = review.criteria.filter(item => item.verdict === 'met').length
   const open = review.criteria.filter(item => item.verdict !== 'met')
   return (
-    <section className="fac-rv-said" aria-label="Your review">
-      <p className="fac-rv-decided-head"><b>{review.decision === 'accepted' ? 'You accepted this' : 'You asked for changes'}</b><span className="fac-rv-by">{whenText(review.at)}</span><Button kind="ghost" size="sm" to={reviewPath(order.key, attempt.n)}>Open review</Button></p>
+    <section className="fac-rv-said" aria-label={step ? 'Review' : 'Your review'}>
+      <p className="fac-rv-decided-head"><b>{step ? <StepName step={step} /> : 'You'} {review.decision === 'accepted' ? 'accepted this' : 'asked for changes'}</b><span className="fac-rv-by">{whenText(review.at)}</span><Button kind="ghost" size="sm" to={reviewPath(order.key, attempt.n)}>Open review</Button></p>
       {review.note && <p className="fac-rv-note">{review.note}</p>}
       <p className="fac-rv-by">{met} of {plural(attempt.criteria.length, 'criterion', 'criteria')} met</p>
       {review.decision === 'accepted'

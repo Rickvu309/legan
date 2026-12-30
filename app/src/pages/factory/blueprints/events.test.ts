@@ -16,3 +16,11 @@ test('activity names each approved revision, the requirement revisions it covers
     'created the blueprint', 'approved revision 1 with REQ-1 revision 1', 'added WO-1 from revision 1', 'approved revision 2 with REQ-1 revision 2',
   ])
 })
+
+test('activity names the agent of a step only where the record has one', () => {
+  const step = { by: 'an', agent: { id: 'grant', name: 'Claude Code' } }
+  const revisions = [revision('BP-1', 1, '2026-12-01'), { ...revision('BP-1', 2, '2026-12-03'), ...step }]
+  const workOrders = [{ id: 'w', key: 'WO-1', createdAt: '2026-12-02', createdBy: step, pins: { blueprint: { id: 'BP-1', revision: 1 }, requirements: [], at: '' } }] as unknown as WorkOrder[]
+  assert.deepEqual(eventsOf({ id: 'BP-1', createdAt: '2026-11-30' }, { revisions, workOrders }).map(e => e.step), [undefined, undefined, step, step])
+  assert.deepEqual(eventsOf({ id: 'BP-1', createdAt: '2026-11-30', createdBy: step }, { revisions: [], workOrders: [] }).map(e => e.step), [step])
+})
