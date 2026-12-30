@@ -7,7 +7,9 @@ import { serve } from '@hono/node-server'
 import { modules } from './modules.ts'
 import { testSignIn } from './modules/identity/index.ts'
 import { setPollHold } from './modules/machines/index.ts'
-import { testApp } from './platform/testing/index.ts'
+import type { Module } from './platform/index.ts'
+import { NO_MIGRATIONS, testApp } from './platform/testing/index.ts'
+import { AGENTS_HOST, standInAgents } from './testing/standInAgents.ts'
 
 const { app, platform } = await testApp(modules, { hub: { mode: 'on' } })
 after(() => platform.close())
@@ -102,6 +104,38 @@ test('every route that takes a request has a size limit, and a limit other than 
     const over = await says(route, bytes + 1)
     assert.deepEqual([route, over.status, over.code], [route, 413, code])
     assert.notEqual((await says(route, bytes)).status, 413, `${route} refuses a request of ${bytes} bytes`)
+  }
+})
+
+const SIGNING_IN: Limit = { bytes: 64 * 1024, code: 'too_large' }
+const DIRECT: Readonly<Record<string, Limit>> = {
+  'POST /mcp': MESSAGE,
+  'DELETE /mcp': MESSAGE,
+  'POST /oauth/register': SIGNING_IN,
+  'POST /oauth/token': SIGNING_IN,
+  'POST /oauth/revoke': SIGNING_IN,
+}
+
+test('every address for outside agents that takes a request has its size limit named here', async t => {
+  const found = new Set<string>()
+  const look: Module = {
+    name: 'look',
+    migrations: NO_MIGRATIONS,
+    start: () => ({
+      direct(at) {
+        for (const { method, path } of at.routes) if (!READS_NO_BODY.has(method) && !path.endsWith('*')) found.add(`${method} ${path}`)
+      },
+    }),
+  }
+  const agents = await testApp([...modules, standInAgents(), look], { mcp: { mode: 'on', host: AGENTS_HOST } })
+  t.after(() => agents.platform.close())
+  assert.deepEqual([...found].toSorted(), Object.keys(DIRECT).toSorted())
+  for (const [route, { bytes, code }] of Object.entries(DIRECT)) {
+    const { method, path } = parts(route)
+    const sized = (size: number) => agents.app.request(path, { method, headers: { host: AGENTS_HOST, 'content-type': 'application/json', 'content-length': String(size) }, body: '{}' })
+    const over = await sized(bytes + 1)
+    assert.deepEqual([route, over.status, await codeOf(over)], [route, 413, code])
+    assert.notEqual((await sized(bytes)).status, 413, route)
   }
 })
 
