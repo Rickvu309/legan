@@ -135,7 +135,7 @@ test('an invited person joins by name, reads shared work and switches workspaces
   assert.equal(record(rows, 'issues', 'QUI-1').title, 'Private plans')
   assert.equal((await owner.auth.session()).data.invites, true)
   const mails = platform.mail.sent.length
-  assert.deepEqual(await manager.invite(address, 'Member'), sent)
+  assert.deepEqual(await manager.invite(address, 'Member', 'Taylor'), sent)
   assert.deepEqual(await manager.invite(address, 'Member'), sent)
   assert.equal(platform.mail.sent.length, mails)
   const pending = await manager.pending()
@@ -186,8 +186,8 @@ test('an invited person joins by name, reads shared work and switches workspaces
   await member.open(joined, 'Member')
   assert.equal(record(await member.snapshot(workspace), 'documents', 'agenda').title, 'Agenda')
 
-  const another = async () => {
-    assert.deepEqual(await elsewhere.invite(address, 'Admin'), sent)
+  const another = async name => {
+    assert.deepEqual(await elsewhere.invite(address, 'Admin', name), sent)
     const [open] = await elsewhere.pending()
     assert.equal((await member.open(joined, 'Member')).invited, true)
     const received = await inbox.list()
@@ -200,7 +200,7 @@ test('an invited person joins by name, reads shared work and switches workspaces
     return member.last()
   }
   const absent = await ended('absent', join)
-  const declined = await another()
+  const declined = await another('Library')
   assert.deepEqual(await inbox.answer(declined, decline), { status: 'declined' })
   assert.deepEqual(await ended(declined, join), absent)
   assert.deepEqual(await ended(declined, decline), absent)
