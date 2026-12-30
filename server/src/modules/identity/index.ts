@@ -127,8 +127,8 @@ const email = z
   .transform(value => nfc(value.trim()).toLowerCase())
   .pipe(z.email().max(254))
 
-const sendBody = z.object({ address: email, role: z.enum(['Admin', 'Member']) }).strict()
-const answerBody = z.object({ accept: z.boolean() }).strict()
+const sendBody = z.object({ address: z.string(), role: z.enum(['Admin', 'Member']) }).strict()
+const answerBody = z.object({ accept: z.boolean(), name: z.unknown().optional() }).strict()
 const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
 const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
 const workspaceName = z
@@ -136,6 +136,10 @@ const workspaceName = z
   .max(1000)
   .transform(value => nfc(whole(value)).replace(/\s+/g, ' ').trim())
   .pipe(z.string().max(64).regex(VISIBLE, 'Enter a name that can be seen.'))
+function personName(value: unknown) {
+  const name = workspaceName.safeParse(value).data
+  return name && !name.includes('@') ? name : null
+}
 const slugText = z
   .string()
   .max(200)
@@ -257,7 +261,7 @@ const invitationResult = (c: Context<Env>, status: string) => {
 
 function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
-  const { memberships, invitations, openInvitations } = invitationService(platform, address => email.safeParse(address).data)
+  const { memberships, invitations, openInvitations } = invitationService(platform, address => email.safeParse(address).data, personName)
   let connected: ReturnType<typeof invitations> | undefined
   const invitationLimit = async (tx: Tx, person: AccountId) => {
     await tx.query("select pg_advisory_xact_lock(hashtextextended('identity:inviter:' || $1, 0))", [person])
@@ -514,7 +518,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     const rule = await rules.of(c)
     if (!rules.counts(rule, made)) throw turnedAway(key)
     matchPage(c, row.id)
-    readerAt(row.id, claim, row, true)
+    const reader = readerAt(row.id, claim, row, true)
     let expiresAt = row.expires_at.getTime()
     let extendedAt = row.extended_at.getTime()
     if (nowMs - extendedAt >= SESSION_EXTEND_AFTER) {
@@ -525,7 +529,8 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     rememberSession(key, { ...made, accountId: row.id, expiresAt, extendedAt, cachedAt: nowMs })
     const account = toAccount(row)
     if (!account) throw unauthenticated()
-    const answer = sessionBody(account)
+    const invites = connected?.openFor(reader.workspace) && (row.role === 'Owner' || row.role === 'Admin')
+    const answer = { ...sessionBody(account), ...(invites && { invites: true }) }
     if (!page) return c.json(answer)
     return c.json({ ...answer, alone: row.alone === true, ...(typeof rule === 'object' && { signIn: pageSession(made, hash) }) })
   }
@@ -725,6 +730,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     advanceReaders,
     memberships,
     invitations(effects, name) {
+      if (connected) throw new Error('Invitations are already connected.')
       connected = invitations(effects, name)
       return connected
     },
@@ -738,6 +744,12 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       return rows.map(row => row.id)
     },
     routes(app) {
+      for (const path of ['/auth/session', '/auth/workspaces', '/auth/workspace', '/auth/invitations', '/auth/invitations/:id', '/members/invitations', '/members/invitations/:id']) {
+        app.use(path, async (c, next) => {
+          await next()
+          c.header('cache-control', 'no-store')
+        })
+      }
       app.post('/auth/start', c => start(c))
       app.post('/auth/link', c => openLink(c))
       app.post('/auth/verify', c => verify(c))
@@ -754,7 +766,7 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         return c.json({ invitations: await openInvitations(reader) }, 200, { 'cache-control': 'no-store' })
       })
       app.post('/members/invitations', async c => {
-        if (!connected) return c.notFound()
+        if (!connected?.enabled()) return c.notFound()
         const { address, role } = sendBody.parse(await c.req.json())
         const result = await connected.send(await this.requireReader(c), address, role, invitationLimit)
         if (typeof result === 'string') return invitationResult(c, result)
@@ -769,14 +781,15 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
         return invitationResult(c, await connected.withdraw(await this.requireReader(c), c.req.param('id')))
       })
       app.get('/auth/invitations', async c => {
-        if (!connected) return c.notFound()
-        return c.json({ invitations: await connected.forPerson(await requireAccount(c)) }, 200, { 'cache-control': 'no-store' })
+        if (!connected?.enabled()) return c.notFound()
+        return c.json(await connected.forPerson(await requireAccount(c)), 200, { 'cache-control': 'no-store' })
       })
       app.post('/auth/invitations/:id', async c => {
-        if (!connected) return c.notFound()
+        if (!connected?.enabled()) return c.notFound()
         const person = await requireAccount(c)
-        const { accept } = answerBody.parse(await c.req.json())
-        return invitationResult(c, await connected.respond(person, c.req.param('id'), accept))
+        const { accept, name } = answerBody.parse(await c.req.json())
+        const outcome = await connected.respond(person, c.req.param('id'), accept, name)
+        return typeof outcome === 'string' ? invitationResult(c, outcome) : c.json(outcome, 200, { 'cache-control': 'no-store' })
       })
       handover.routes(app)
     },

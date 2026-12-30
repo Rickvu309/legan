@@ -10,7 +10,10 @@ type Name = (tx: Tx, reader: Reader) => Promise<string | null>
 type Person = { person: AccountId; role: Role | 'Owner' | 'Guest' }
 const manager = (role: Person['role'] | undefined) => role === 'Admin' || role === 'Owner'
 
-export function invitationService({ db, clock, every, shutdown, log }: Pick<Platform, 'db' | 'clock' | 'every' | 'shutdown' | 'log'>, normalize: (address: string) => string | undefined) {
+export function invitationService({ db, clock, every, shutdown, log, config }: Pick<Platform, 'db' | 'clock' | 'every' | 'shutdown' | 'log' | 'config'>, normalize: (address: string) => string | undefined, personName: (value: unknown) => string | null) {
+  const enabled = () => config.invitesOpenFor === 'all' || config.invitesOpenFor.size > 0
+  const openFor = (workspace: AccountId) => config.invitesOpenFor === 'all' || config.invitesOpenFor.has(workspace)
+
   async function revoke(tx: Tx, { workspace, person }: Reader) {
     await tx.query(
       `update identity_invitations set ended_at = least(expires_at, $3), state = case when expires_at <= $3 then 'expired' else 'revoked' end
@@ -72,7 +75,7 @@ export function invitationService({ db, clock, every, shutdown, log }: Pick<Plat
   })
 
   function invitations(effects: Effects, name: Name) {
-    inviterName = name
+    inviterName = async (tx, reader) => personName(await name(tx, reader))
     const { locked } = membershipWork(effects, revoke)
     const mayInvite = (actor: Reader, people: Person[], role: Role) => {
       const by = people.find(one => one.person === actor.person)
@@ -81,7 +84,7 @@ export function invitationService({ db, clock, every, shutdown, log }: Pick<Plat
 
     const send = (actor: Reader, address: string, role: Person['role'], limit?: (tx: Tx, person: AccountId) => Promise<number>) => db.tx(async tx => {
       const { workspace, person } = actor
-      if (!await tryEraseLock(tx, workspace, person)) return 'missing'
+      if (!openFor(workspace) || !await tryEraseLock(tx, workspace, person)) return 'missing'
       const { people } = await locked(tx, workspace)
       if (limit && !people.some(one => one.person === person && one.role !== 'Guest')) return 'missing'
       if ((role !== 'Admin' && role !== 'Member') || !mayInvite(actor, people, role)) return 'forbidden'
@@ -106,47 +109,52 @@ export function invitationService({ db, clock, every, shutdown, log }: Pick<Plat
       return 'sent'
     })
 
-    const end = (actor: Reader, id: string, request: 'accepted' | 'declined' | 'withdrawn') => db.tx(async tx => {
+    const end = async (tx: Tx, actor: Reader, id: string, request: 'accepted' | 'declined' | 'withdrawn', value?: unknown) => {
       const { workspace, person } = actor
+      const withdrawing = request === 'withdrawn'
+      if (!withdrawing && !openFor(workspace)) return 'missing'
       if (!await tryEraseLock(tx, workspace, person)) return 'missing'
       const { people, join } = await locked(tx, workspace)
-      if (request === 'withdrawn') {
-        const by = people.find(one => one.person === person)
-        if (!by || by.role === 'Guest') return 'missing'
-        if (!manager(by.role)) return 'forbidden'
+      const member = people.find(one => one.person === person)
+      if (withdrawing) {
+        if (!member || member.role === 'Guest') return 'missing'
+        if (!manager(member.role)) return 'forbidden'
       }
       const [one] = (await tx.query<Invitation>(
         `select * from identity_invitations where account_id = $1 and id = $2
          and ($3 or email = (select email from identity_accounts where id = $4)) for update`,
-        [workspace, id, request === 'withdrawn', person],
+        [workspace, id, withdrawing, person],
       )).rows
       if (!one) return 'missing'
-      if (one.state !== 'open') return one.state
-      if (request === 'accepted' && one.role !== 'Admin' && one.role !== 'Member') return 'forbidden'
+      if (one.state !== 'open') return request === 'accepted' && one.state === 'accepted' && member && member.role !== 'Guest' ? 'accepted' : 'missing'
       const now = clock.now()
-      let state: End = request
-      if (one.expires_at <= now) state = 'expired'
-      else if (!one.inviter || !mayInvite({ workspace, person: one.inviter }, people, one.role)) state = 'revoked'
-      else if (request === 'accepted' && !people.some(member => member.person === person)) {
-        const result = await join(one.inviter, person, one.role)
-        if (result.kind !== 'allowed') return result.as
+      if (one.expires_at <= now || (one.role !== 'Admin' && one.role !== 'Member')) return 'missing'
+      if (!withdrawing) {
+        if (!one.inviter || !mayInvite({ workspace, person: one.inviter }, people, one.role)) return 'missing'
+        if (request === 'accepted') {
+          const cleaned = personName(value)
+          if (!cleaned) throw new HttpError(400, 'invalid_name', 'Enter a name of 1 to 64 characters without @.')
+          if (!member && (await join(one.inviter, person, one.role, cleaned)).kind !== 'allowed') return 'missing'
+        }
       }
-      await tx.query('update identity_invitations set state = $2, ended_at = $3 where id = $1', [id, state, state === 'expired' ? one.expires_at : now])
-      return state
-    })
-
-    const respond = async (person: AccountId, id: string, accept: boolean) => {
-      const [found] = (await db.query<{ account_id: AccountId }>(
-        'select i.account_id from identity_invitations i join identity_accounts a on a.email = i.email where i.id = $1 and a.id = $2',
-        [id, person],
-      )).rows
-      if (!found) return 'missing'
-      return end({ workspace: found.account_id, person }, id, accept ? 'accepted' : 'declined')
+      await tx.query('update identity_invitations set state = $2, ended_at = $3 where id = $1', [id, request, now])
+      return request
     }
+
+    const respond = (person: AccountId, id: string, accept: boolean, value?: unknown) => db.tx(async tx => {
+      const [workspace] = (await tx.query<{ id: AccountId; slug: string; name: string }>(
+        `select w.account_id as id, w.slug, w.name from identity_invitations i
+         join identity_accounts a on a.email = i.email join identity_workspaces w on w.account_id = i.account_id
+         where i.id = $1 and a.id = $2`, [id, person],
+      )).rows
+      if (!workspace) return 'missing'
+      const status = await end(tx, { workspace: workspace.id, person }, id, accept ? 'accepted' : 'declined', value)
+      return status === 'accepted' ? { status, workspace } : status
+    })
 
     const forPerson = (person: AccountId) => db.tx(async tx => {
       const { rows } = await tx.query<Invitation & { name: string }>(
-        `select i.id, i.inviter, i.account_id, i.role, w.name from identity_invitations i
+        `select i.id, i.inviter, i.account_id, i.role, i.expires_at, w.name from identity_invitations i
          join identity_accounts a on a.email = i.email
          join identity_workspaces w on w.account_id = i.account_id
          join identity_members m on m.account_id = i.account_id and m.person_id = i.inviter
@@ -154,16 +162,17 @@ export function invitationService({ db, clock, every, shutdown, log }: Pick<Plat
       )
       const received = []
       for (const one of rows) {
-        const inviter = one.inviter ? await name(tx, { workspace: one.account_id, person: one.inviter }) : null
-        received.push({ id: one.id, workspace: one.name, role: one.role, inviter })
+        if (!openFor(one.account_id)) continue
+        const inviter = one.inviter ? personName(await name(tx, { workspace: one.account_id, person: one.inviter })) : null
+        received.push({ id: one.id, workspace: one.name, role: one.role, inviter, ends: one.expires_at.toISOString() })
       }
-      return received
+      const own = await tx.query('select 1 from identity_workspaces where account_id = $1', [person])
+      return { name: own.rowCount ? personName(await name(tx, { workspace: person, person })) : null, invitations: received }
     })
 
     return {
-      send, respond, forPerson, exportFor, expire, prune, openInvitations,
-      answer: (actor: Reader, id: string, yes: boolean) => end(actor, id, yes ? 'accepted' : 'declined'),
-      withdraw: (actor: Reader, id: string) => end(actor, id, 'withdrawn'),
+      enabled, openFor, send, respond, forPerson, exportFor, expire, prune, openInvitations,
+      withdraw: (actor: Reader, id: string) => db.tx(tx => end(tx, actor, id, 'withdrawn')),
     }
   }
 

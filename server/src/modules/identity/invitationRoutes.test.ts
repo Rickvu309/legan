@@ -20,7 +20,8 @@ async function setup(t: TestContext, connect = true) {
   const { app, platform } = await testApp([identity])
   t.after(() => platform.close())
   const service = started.mock.calls[0]!.result!
-  const { db, clock, mail } = platform
+  const { db, clock, mail, config } = platform
+  config.invitesOpenFor = 'all'
   const owner = await testSignIn(app, platform, 'owner@example.test')
   const admin = await testSignIn(app, platform, 'admin@example.test')
   const member = await testSignIn(app, platform, 'member@example.test')
@@ -51,15 +52,16 @@ async function setup(t: TestContext, connect = true) {
   const send = (to = address, who = owner, role = 'Member', where = workspace) => call(who, 'POST', path, { address: to, role }, where)
   const withdraw = (id: string, who = owner) => call(who, 'DELETE', path + '/' + id, undefined, workspace)
   const received = (who = person) => call(who, 'GET', inbox)
-  const answer = (id: string, accept: boolean, who = person) => call(who, 'POST', inbox + '/' + id, { accept })
+  const answer = (id: string, accept: boolean, who = person, name: unknown = 'Alex') => call(who, 'POST', inbox + '/' + id, { accept, name })
   const list = async () => (await (await received()).json() as { invitations: { id: string }[] }).invitations
   const role = async () => (await db.tx(tx => service.membershipIn(tx, { workspace, person: person.accountId })))?.role
-  return { call, send, withdraw, received, answer, list, role, read, person, other, member, owner, admin, clock, db, mail }
+  return { config, members, call, send, withdraw, received, answer, list, role, read, person, other, member, owner, admin, clock, db, mail }
 }
 
 test('invitation addresses stay closed until membership changes and names are connected', async t => {
   const { send, withdraw, received, answer, call, owner } = await setup(t, false)
   const missing = await reply(await call(owner, 'GET', '/absent'))
+  missing.headers['cache-control'] = 'no-store'
   for (const response of [await send(), await withdraw('any'), await received(), await answer('any', true)]) assert.deepEqual(await reply(response), missing)
 })
 
@@ -84,20 +86,20 @@ test('only Admin and Member are valid invitations and validation precedes the wo
 })
 
 test('the signed-in address alone sees and answers the invitation without selecting a workspace', async t => {
-  const { send, received, answer, person, other, role, read, call } = await setup(t)
+  const { send, received, answer, person, other, role, read, call, owner, clock } = await setup(t)
   assert.equal((await send(address, undefined, 'Admin')).status, 200)
   const reads = read.mock.callCount()
   const res = await received()
   assert.equal(res.headers.get('cache-control'), 'no-store')
   const body = await res.json() as { invitations: { id: string }[] }
   const id = body.invitations[0]!.id
-  assert.deepEqual(body, { invitations: [{ id, workspace: 'Studio', inviter: 'Taylor', role: 'Admin' }] })
-  assert.deepEqual(await (await received(other)).json(), { invitations: [] })
+  assert.deepEqual(body, { name: null, invitations: [{ id, workspace: 'Studio', inviter: 'Taylor', role: 'Admin', ends: new Date(clock.now().getTime() + 14 * 86_400_000).toISOString() }] })
+  assert.deepEqual(await (await received(other)).json(), { name: 'Morgan', invitations: [] })
   assert.deepEqual(await reply(await answer(id, true, other)), await reply(await answer('absent', true)))
   assert.equal((await call(person, 'POST', inbox + '/' + id, { accept: 'false' })).status, 400)
   assert.equal(await role(), undefined)
-  assert.deepEqual(await (await answer(id, true)).json(), { status: 'accepted' })
-  assert.deepEqual(await (await answer(id, false)).json(), { status: 'accepted' })
+  assert.deepEqual(await (await answer(id, true)).json(), { status: 'accepted', workspace: { id: owner.accountId, slug: 'studio', name: 'Studio' } })
+  assert.deepEqual(await reply(await answer(id, false)), await reply(await answer('absent', false)))
   assert.equal(await role(), 'Admin')
   assert.equal(read.mock.callCount(), reads)
 })
@@ -111,22 +113,27 @@ test('an invitation follows the current email and a decline stays final', async 
   assert.equal((await answer(id, true)).status, 404)
   await db.query('update identity_accounts set email = $1 where id = $2', [address, person.accountId])
   assert.deepEqual(await (await answer(id, false)).json(), { status: 'declined' })
-  assert.deepEqual(await (await answer(id, true)).json(), { status: 'declined' })
+  assert.deepEqual(await reply(await answer(id, true)), await reply(await answer('absent', true)))
   assert.equal(await role(), undefined)
 })
 
-test('only a manager can withdraw and the invited person hears how an invitation ended', async t => {
+test('only a manager can withdraw and all unavailable invitations give the same answer', async t => {
   const { send, withdraw, answer, list, member, other, admin, clock } = await setup(t)
   await send()
   const id = (await list())[0]!.id
   assert.equal((await withdraw(id, member)).status, 403)
   assert.deepEqual(await reply(await withdraw(id, other)), await reply(await withdraw('absent')))
   assert.deepEqual(await (await withdraw(id, admin)).json(), { status: 'withdrawn' })
-  assert.deepEqual(await (await answer(id, true)).json(), { status: 'withdrawn' })
+  const missing = await reply(await answer('absent', true))
+  assert.equal(missing.status, 404)
+  assert.equal(missing.headers['cache-control'], 'no-store')
+  assert.deepEqual(await reply(await answer(id, true)), missing)
+  assert.deepEqual(await reply(await withdraw(id)), missing)
   await send()
   const next = (await list())[0]!.id
   clock.advance(14 * 86_400_000)
-  assert.deepEqual(await (await answer(next, true)).json(), { status: 'expired' })
+  assert.deepEqual(await reply(await answer(next, true)), missing)
+  assert.deepEqual(await reply(await withdraw(next)), missing)
 })
 
 test('thirty stored invitations per sender in an hour count across workspaces even after withdrawal', async t => {
@@ -172,4 +179,57 @@ test('the invitation limit rounds up to whole minutes and keeps retry times in s
     assert.equal(response.headers.get('retry-after'), String(seconds))
     assert.deepEqual(await response.json(), { error: { code: 'auth_rate_limited', message: `Too many invitations. Try again in ${words}.`, retryAfter: seconds } })
   }
+})
+
+test('only managers in an open workspace get the invitation field in their session', async t => {
+  const { call, owner, admin, member, config, other } = await setup(t)
+  const session = async (who: TestSignIn) => (await call(who, 'GET', '/auth/session', undefined, owner.accountId)).text()
+  for (const who of [owner, admin, member]) {
+    config.invitesOpenFor = new Set()
+    const closed = await session(who)
+    assert.equal('invites' in JSON.parse(closed), false)
+    config.invitesOpenFor = new Set([other.accountId])
+    assert.equal(await session(who), closed)
+    config.invitesOpenFor = new Set([owner.accountId])
+    assert.equal(await session(who), who === member ? closed : JSON.stringify({ ...JSON.parse(closed), invites: true }))
+  }
+})
+
+test('a closed workspace keeps pending invitations for managers only', async t => {
+  const { send, list, config, other, owner, call, received, answer, withdraw } = await setup(t)
+  await send()
+  const id = (await list())[0]!.id
+  const before = await reply(await call(owner, 'GET', path))
+  const missing = await reply(await answer('absent', true))
+  config.invitesOpenFor = new Set([other.accountId])
+  assert.deepEqual(await list(), [])
+  for (const accept of [true, false]) assert.deepEqual(await reply(await answer(id, accept)), missing)
+  assert.deepEqual(await reply(await send()), missing)
+  config.invitesOpenFor = new Set()
+  for (const response of [await send(), await received(), await answer(id, true)]) assert.deepEqual(await reply(response), missing)
+  assert.deepEqual(await reply(await call(owner, 'GET', path)), before)
+  assert.deepEqual(await (await withdraw(id)).json(), { status: 'withdrawn' })
+})
+
+test('accepting requires a visible name of up to 64 characters without an address', async t => {
+  const { send, call, list, person, role } = await setup(t)
+  assert.deepEqual(await (await send('invalid')).json(), { status: 'invalid' })
+  await send()
+  const id = (await list())[0]!.id
+  for (const name of [undefined, null, 42, '', '   ', '\u200b', 'Alex@', address, 'x'.repeat(65)]) {
+    const res = await call(person, 'POST', inbox + '/' + id, { accept: true, name })
+    assert.equal(res.status, 400)
+    assert.equal((await res.json() as { error: { code: string } }).error.code, 'invalid_name')
+    assert.equal(await role(), undefined)
+  }
+  assert.equal((await call(person, 'POST', inbox + '/' + id, { accept: true, name: 'x'.repeat(64) })).status, 200)
+})
+
+test('a former inviter and an unknown invitation give the same answer', async t => {
+  const { send, admin, members, list, answer } = await setup(t)
+  await send(address, admin)
+  const id = (await list())[0]!.id
+  await members.setRole(admin.accountId, 'Member')
+  assert.deepEqual(await list(), [])
+  assert.deepEqual(await reply(await answer(id, true)), await reply(await answer('absent', true)))
 })
