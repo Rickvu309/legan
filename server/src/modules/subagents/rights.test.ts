@@ -107,6 +107,7 @@ test('the list leaves out a sub-agent of another person', async () => {
 
 for (const mainAgent of AGENT_IDS) for (const agent of AGENT_IDS) for (const outside of [false, true]) test(`${mainAgent} starts ${agent} ${outside ? 'with text from outside only when both can hold it' : 'for a person’s own work'}`, async () => {
   const s = await bench()
+  s.platform.config.outsideTextFor = () => () => true
   await s.settings({}, { agent })
   await s.write('issues', 'MAIL', OUTSIDE)
   const input = { ...(outside && { issueId: 'MAIL' }), pick: { agent: mainAgent as AgentId, chosen: true as const } }
