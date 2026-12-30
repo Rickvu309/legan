@@ -182,7 +182,7 @@
       "name": "ci",
       "root": "ci",
       "tags": [],
-      "implicitDependencies": ["app", "runner", "site", "nx-cache"],
+      "implicitDependencies": ["app", "runner", "site", "server", "nx-cache"],
       "targets": {
         "boundaries": {
           "command": "node ci/nx/task.mjs . node ci/nx/boundaries.mjs",

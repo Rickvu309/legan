@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import EmbeddedPostgres from 'embedded-postgres'
+import { temporaryPostgresFlags } from './postgres.ts'
 import { checkDeckEngine } from './deck-engine.mjs'
 import { filesOf } from './parts.mjs'
 
@@ -75,9 +76,7 @@ if ((inPart || !userArgs.length) && !process.env.CI && !process.env.LEGAN_HEAVY_
       postgresFlags: [
         '-c', 'listen_addresses=',
         '-c', `unix_socket_directories=${dir}`,
-        '-c', 'fsync=off',
-        '-c', 'synchronous_commit=off',
-        '-c', 'full_page_writes=off',
+        ...temporaryPostgresFlags,
         '-c', 'autovacuum=off',
         '-c', 'checkpoint_timeout=1h',
         '-c', 'max_wal_size=2GB',

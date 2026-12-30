@@ -1,15 +1,14 @@
 import { spawn } from 'node:child_process'
 import { randomBytes, randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import { createWriteStream, existsSync, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
+import { createWriteStream, mkdirSync, writeFileSync, chmodSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createServer as createNetServer } from 'node:net'
-import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
+import { startEmbeddedPostgres } from '../../server/scripts/postgres.ts'
 import { readCalls } from '../verify/core/call-log.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
-const serverDir = join(root, 'server')
 
 const PORTS = { from: 20_000, to: 32_767 }
 const given = new Set()
@@ -30,17 +29,8 @@ export async function freePort(pick = () => randomInt(PORTS.from, PORTS.to + 1))
   throw new Error(`no free port between ${PORTS.from} and ${PORTS.to}`)
 }
 
-export async function startPostgres(work, { persistent = false } = {}) {
-  const require = createRequire(join(serverDir, 'package.json'))
-  const { default: EmbeddedPostgres } = await import(require.resolve('embedded-postgres'))
-  const port = await freePort()
-  const databaseDir = join(work, 'pg')
-  const pg = new EmbeddedPostgres({ databaseDir, port, user: 'legan', password: 'legan', persistent, onLog: () => {}, onError: () => {} })
-  const fresh = !persistent || !existsSync(join(databaseDir, 'PG_VERSION'))
-  if (fresh) await pg.initialise()
-  await pg.start()
-  if (fresh) await pg.createDatabase('legan')
-  return { url: `postgres://legan:legan@127.0.0.1:${port}/legan`, port, stop: () => pg.stop() }
+export async function startPostgres(work, options) {
+  return startEmbeddedPostgres(work, await freePort(), options)
 }
 
 export async function startTelegram() {
