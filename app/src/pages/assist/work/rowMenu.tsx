@@ -8,6 +8,8 @@ import { canAssign } from '../access.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { RenameChat } from '../AgentPanel.tsx'
 import { runAgain, stopWork } from '../sessions.ts'
+import { countOf, stopsAlso, subagentsOf } from '../subagents.ts'
+import { stopSubagents } from '../subagentsRead.ts'
 import { itemFor, projectNames } from '../workList.ts'
 import { pendingRerun } from '../rerun.ts'
 import {
@@ -51,6 +53,7 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
   const documentId = 'document' in record ? record.document : undefined
   const projects = s.projects.filter(p => canAssign(s, p.team))
   const names = projectNames(projects, s.teams)
+  const also = stopsAlso(subagentsOf(s.agentSessions, item.id))
   const link = pageLink('/work/' + item.id)
   if (archived) {
     return [
@@ -89,8 +92,9 @@ export function workItemMenu(item: WorkRow, { header = false, archived = false }
     record.issue && { id: 'issue', label: 'Open issue', icon: 'issues', onSelect: () => navigate('/issue/' + record.issue) },
     documentId && { id: 'document', label: 'Open document', icon: documentMark(s.documents.find(d => d.id === documentId)), onSelect: () => navigate('/document/' + documentId) },
     kind === 'session' && !pendingRerun(record as AgentSession, s.rerunning?.[item.id]) && (live
-      ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(item.id) }
+      ? { id: 'stop', label: also ? `Stop, also ${countOf(also)}` : 'Stop', icon: 'stop', onSelect: () => stopWork(item.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(item.id) }),
+    kind === 'session' && !live && also > 0 && { id: 'stopAll', label: `Stop ${countOf(also)}`, icon: 'stop', onSelect: () => stopSubagents(item.id, 'stopAll') },
     { separator: true },
     { id: 'archive', label: 'Archive', icon: 'asArchive', onSelect: () => archive(item.id) },
   ])
