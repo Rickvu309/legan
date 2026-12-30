@@ -14,9 +14,9 @@ import { useKeepsFocus } from './keepsFocus.ts'
 import { shapeOf, shortName, stepsOf, type Choice, type HubTable, type Step } from './tableFacts.ts'
 import { smallToChoose, smallToSignIn, type Room } from './tableLayout.ts'
 
-export function Intro({ title, wide, width, children }: { title: string; wide?: boolean; width?: number; children?: ReactNode }) {
+export function Intro({ title, follows, wide, width, children }: { title: string; follows?: string | null; wide?: boolean; width?: number; children?: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null)
-  useEffect(() => { if (document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [title])
+  useEffect(() => { if (document.activeElement === document.body) ref.current?.focus({ preventScroll: true }) }, [title, follows])
   return (
     <div className="hubt-intro" data-wide={wide || undefined} style={width === undefined ? undefined : { maxWidth: px(width) }}>
       <h1 ref={ref} tabIndex={-1}>{title}</h1>

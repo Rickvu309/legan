@@ -24,6 +24,8 @@ export function dialogAt(show: string | undefined, on: boolean, invites: boolean
 
 export const actionOf = (at: Shows): HubAction | null => DIALOGS[at]
 
+export const questionOf = (action: HubAction): Shows => action === 'hub_on' ? 'on' : action === 'hub_restart' ? 'restart' : 'off'
+
 export const isSame = (a: Pane | null, b: Pane | null): boolean => a?.is === b?.is && a?.id === b?.id
 
 export type Share = { id: string; name: string; percent: string }

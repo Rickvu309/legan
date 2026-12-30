@@ -229,4 +229,6 @@ test('the line of a hub counts the sign-ins on its computer with its keys', () =
   assert.equal(signInsOn(hub(), undefined), 0)
   assert.match(hubView(hub(), [DESKTOP], NOW, 1).line, /^2 accounts\./)
   assert.match(hubView(hub([], { accounts: [] }), [DESKTOP], NOW, 1).line, /^1 account\./)
+  assert.equal(hubView(hub([], { accounts: [] }), [DESKTOP], NOW, null).line, 'No computer uses it yet.')
+  assert.match(hubView(hub(), [DESKTOP], NOW, null).line, /^1 account\./)
 })
