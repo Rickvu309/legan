@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import { testApp } from '../../platform/testing/index.ts'
+import { identity, testSignIn, type IdentityHandle, type TestSignIn } from './index.ts'
+import { membersFor } from './testing/members.ts'
+
+const address = 'alex@example.test'
+const path = '/members/invitations'
+const inbox = '/auth/invitations'
+
+async function reply(res: Response) {
+  const headers = new Headers(res.headers)
+  assert.ok(headers.has('x-request-id'))
+  headers.delete('x-request-id')
+  return { status: res.status, headers: Object.fromEntries(headers), body: await res.json() }
+}
+
+async function setup(t: TestContext, connect = true) {
+  const started = t.mock.method(identity, 'start')
+  const { app, platform } = await testApp([identity])
+  t.after(() => platform.close())
+  const service = started.mock.calls[0]!.result!
+  const { db, clock, mail } = platform
+  const owner = await testSignIn(app, platform, 'owner@example.test')
+  const admin = await testSignIn(app, platform, 'admin@example.test')
+  const member = await testSignIn(app, platform, 'member@example.test')
+  const person = await testSignIn(app, platform, address)
+  const other = await testSignIn(app, platform, 'other@example.test')
+  const workspace = owner.accountId
+  const call = (who: TestSignIn, method: string, route: string, data?: unknown, where?: string) => app.request('/api' + route, {
+    method, headers: { ...who.headers, ...(where && { 'x-legan-workspace': where }) }, ...(data !== undefined && { body: JSON.stringify(data) }),
+  })
+  for (const [who, name] of [[owner, 'Studio'], [other, 'Other']] as const) {
+    assert.equal((await call(who, 'POST', '/auth/workspace', { name })).status, 201)
+  }
+  const members = membersFor(db, workspace)
+  await members.allowSeveral()
+  await members.join(admin.accountId, 'Admin')
+  await members.join(member.accountId, 'Member')
+  await membersFor(db, other.accountId).join(admin.accountId, 'Admin')
+  const read = t.mock.method(service, 'requireReader', async (c: Parameters<IdentityHandle['requireReader']>[0]) => ({
+    workspace: c.req.header('x-legan-workspace') === other.accountId ? other.accountId : workspace, person: await service.requireAccount(c),
+  }))
+  if (connect) service.invitations({
+    async lockWorkspace(tx, id) { await tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [id]) },
+    membershipWrite(by) { return by.role === 'Owner' || by.role === 'Admin' ? { kind: 'allowed' } : { kind: 'refused', as: 'forbidden' } },
+    async joined() {},
+    async leaving() {},
+    async wake() {},
+  }, async (_tx, who) => who.person === workspace ? 'Taylor' : 'Morgan')
+  const send = (to = address, who = owner, role = 'Member', where = workspace) => call(who, 'POST', path, { address: to, role }, where)
+  const withdraw = (id: string, who = owner) => call(who, 'DELETE', path + '/' + id, undefined, workspace)
+  const received = (who = person) => call(who, 'GET', inbox)
+  const answer = (id: string, accept: boolean, who = person) => call(who, 'POST', inbox + '/' + id, { accept })
+  const list = async () => (await (await received()).json() as { invitations: { id: string }[] }).invitations
+  const role = async () => (await db.tx(tx => service.membershipIn(tx, { workspace, person: person.accountId })))?.role
+  return { call, send, withdraw, received, answer, list, role, read, person, other, member, owner, admin, clock, db, mail }
+}
+
+test('invitation addresses stay closed until membership changes and names are connected', async t => {
+  const { send, withdraw, received, answer, call, owner } = await setup(t, false)
+  const missing = await reply(await call(owner, 'GET', '/absent'))
+  for (const response of [await send(), await withdraw('any'), await received(), await answer('any', true)]) assert.deepEqual(await reply(response), missing)
+})
+
+test('sending gives the same answer for a new address, an account, another workspace and a repeat', async t => {
+  const { send, admin, mail, list } = await setup(t)
+  const before = mail.sent.length
+  const first = await reply(await send('new@example.test', admin))
+  assert.equal(first.status, 200)
+  assert.deepEqual(first.body, { status: 'sent' })
+  for (const to of [' Alex@EXAMPLE.TEST ', 'other@example.test', address]) assert.deepEqual(await reply(await send(to, admin)), first)
+  assert.deepEqual(await (await send('member@example.test')).json(), { status: 'member' })
+  assert.equal((await list()).length, 1)
+  assert.equal(mail.sent.length, before)
+})
+
+test('only Admin and Member are valid invitations and validation precedes the workspace read', async t => {
+  const { send, read, member, other } = await setup(t)
+  for (const role of ['Owner', 'Guest', 'admin', '']) assert.equal((await send(address, undefined, role)).status, 400)
+  assert.equal(read.mock.callCount(), 0)
+  assert.equal((await send(address, member)).status, 403)
+  assert.equal((await send(address, other)).status, 404)
+})
+
+test('the signed-in address alone sees and answers the invitation without selecting a workspace', async t => {
+  const { send, received, answer, person, other, role, read, call } = await setup(t)
+  assert.equal((await send(address, undefined, 'Admin')).status, 200)
+  const reads = read.mock.callCount()
+  const res = await received()
+  assert.equal(res.headers.get('cache-control'), 'no-store')
+  const body = await res.json() as { invitations: { id: string }[] }
+  const id = body.invitations[0]!.id
+  assert.deepEqual(body, { invitations: [{ id, workspace: 'Studio', inviter: 'Taylor', role: 'Admin' }] })
+  assert.deepEqual(await (await received(other)).json(), { invitations: [] })
+  assert.deepEqual(await reply(await answer(id, true, other)), await reply(await answer('absent', true)))
+  assert.equal((await call(person, 'POST', inbox + '/' + id, { accept: 'false' })).status, 400)
+  assert.equal(await role(), undefined)
+  assert.deepEqual(await (await answer(id, true)).json(), { status: 'accepted' })
+  assert.deepEqual(await (await answer(id, false)).json(), { status: 'accepted' })
+  assert.equal(await role(), 'Admin')
+  assert.equal(read.mock.callCount(), reads)
+})
+
+test('an invitation follows the current email and a decline stays final', async t => {
+  const { send, answer, list, db, person, role } = await setup(t)
+  await send()
+  const id = (await list())[0]!.id
+  await db.query("update identity_accounts set email = 'changed@example.test' where id = $1", [person.accountId])
+  assert.deepEqual(await list(), [])
+  assert.equal((await answer(id, true)).status, 404)
+  await db.query('update identity_accounts set email = $1 where id = $2', [address, person.accountId])
+  assert.deepEqual(await (await answer(id, false)).json(), { status: 'declined' })
+  assert.deepEqual(await (await answer(id, true)).json(), { status: 'declined' })
+  assert.equal(await role(), undefined)
+})
+
+test('only a manager can withdraw and the invited person hears how an invitation ended', async t => {
+  const { send, withdraw, answer, list, member, other, admin, clock } = await setup(t)
+  await send()
+  const id = (await list())[0]!.id
+  assert.equal((await withdraw(id, member)).status, 403)
+  assert.deepEqual(await reply(await withdraw(id, other)), await reply(await withdraw('absent')))
+  assert.deepEqual(await (await withdraw(id, admin)).json(), { status: 'withdrawn' })
+  assert.deepEqual(await (await answer(id, true)).json(), { status: 'withdrawn' })
+  await send()
+  const next = (await list())[0]!.id
+  clock.advance(14 * 86_400_000)
+  assert.deepEqual(await (await answer(next, true)).json(), { status: 'expired' })
+})
+
+test('thirty stored invitations per sender in an hour count across workspaces even after withdrawal', async t => {
+  const { send, admin, other, withdraw, list, clock } = await setup(t)
+  assert.equal((await send(address, admin)).status, 200)
+  await send(address, admin)
+  await send('member@example.test', admin)
+  const id = (await list())[0]!.id
+  clock.advance(10_000)
+  for (let i = 0; i < 28; i++) assert.equal((await send('p' + i + '@example.test', admin)).status, 200)
+  const pair = await Promise.all([send('one@example.test', admin), send('two@example.test', admin, 'Member', other.accountId)])
+  assert.deepEqual(pair.map(r => r.status).toSorted(), [200, 429])
+  assert.equal((await withdraw(id, admin)).status, 200)
+  const limited = await reply(await send(address, admin))
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers['retry-after'], '3590')
+  assert.deepEqual(await reply(await send('member@example.test', admin)), limited)
+  assert.equal((await send('owner-send@example.test')).status, 200)
+  clock.advance(3_590_000)
+  assert.equal((await send(address, admin)).status, 200)
+})
+
+test('invitation refusals explain who can see and manage invitations', async t => {
+  const { call, member, send, withdraw } = await setup(t)
+  const list = await reply(await call(member, 'GET', path))
+  assert.equal(list.status, 403)
+  assert.deepEqual(list.body, { error: { code: 'forbidden', message: 'Only the owner and admins can see invitations.' } })
+  for (const res of [await send(address, member), await withdraw('any', member)]) {
+    assert.equal(res.status, 403)
+    assert.deepEqual(await res.json(), { error: { code: 'forbidden', message: 'Only the owner and admins can manage invitations.' } })
+  }
+})
+
+test('the invitation limit rounds up to whole minutes and keeps retry times in seconds', async t => {
+  const { send, clock } = await setup(t)
+  for (let i = 0; i < 30; i++) assert.equal((await send('person' + i + '@example.test')).status, 200)
+  let remaining = 3600
+  for (const [seconds, words] of [[3600, '60 minutes'], [61, '2 minutes'], [60, '1 minute'], [59, '59 seconds'], [1, '1 second']] as const) {
+    clock.advance((remaining - seconds) * 1000)
+    remaining = seconds
+    const response = await send()
+    assert.equal(response.status, 429)
+    assert.equal(response.headers.get('retry-after'), String(seconds))
+    assert.deepEqual(await response.json(), { error: { code: 'auth_rate_limited', message: `Too many invitations. Try again in ${words}.`, retryAfter: seconds } })
+  }
+})

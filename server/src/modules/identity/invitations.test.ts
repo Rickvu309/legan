@@ -1,0 +1,310 @@
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
+import type { AccountId } from '../../platform/index.ts'
+import { countAccount, eraseAccount, testApp, waitFor } from '../../platform/testing/index.ts'
+import { identity, testSignIn, type IdentityHandle } from './index.ts'
+import { membersFor } from './testing/members.ts'
+
+const DAY = 86_400_000
+const address = 'alex@example.test'
+
+async function studio(t: TestContext) {
+  const started = t.mock.method(identity, 'start')
+  const { app, platform } = await testApp([identity])
+  t.after(() => platform.close())
+  const { db, clock } = platform
+  const service = started.mock.calls[0]?.result
+  assert.ok(service)
+  const owner = await testSignIn(app, platform)
+  const { accountId: workspace } = owner
+  const { accountId: person } = await testSignIn(app, platform, address)
+  const administrator = await testSignIn(app, platform, 'admin@example.test')
+  const admin = administrator.accountId
+  const { accountId: outsider } = await testSignIn(app, platform, 'else@example.test')
+  const made = await app.request('/api/auth/workspace', { method: 'POST', headers: owner.headers, body: JSON.stringify({ name: 'Studio' }) })
+  assert.equal(made.status, 201)
+  const members = membersFor(db, workspace)
+  await members.allowSeveral()
+  await members.join(admin, 'Admin')
+  const effects: Parameters<IdentityHandle['memberships']>[0] = {
+    async lockWorkspace(tx, id) { await tx.query("select pg_advisory_xact_lock(hashtextextended('workspace:' || $1, 0))", [id]) },
+    membershipWrite(by) { return by.role === 'Owner' || by.role === 'Admin' ? { kind: 'allowed' } : { kind: 'refused', as: 'forbidden' } },
+    async joined() {},
+    async leaving() {},
+    async wake() {},
+  }
+  const changes = service.memberships(effects)
+  const invite = service.invitations(effects, async (_tx, who) => who.person === workspace ? 'Taylor' : 'Morgan')
+  const actor = { workspace, person: workspace }
+  const reader = (id: AccountId) => ({ workspace, person: id })
+  const send = (to = address, by = workspace, role: 'Member' | 'Admin' = 'Member') => invite.send(reader(by), to, role)
+  const rows = () => db.query('select * from identity_invitations order by id').then(answer => answer.rows)
+  const first = async () => {
+    const [one] = await invite.forPerson(person)
+    assert.ok(one)
+    return one.id
+  }
+  const answer = (id: string, yes = true, by = person) => invite.answer(reader(by), id, yes)
+  const erase = async (id: AccountId) => {
+    const run = () => eraseAccount(platform, [service], id, { settleMs: 0, stopMs: 0 })
+    await run()
+    await run()
+    assert.deepEqual(await countAccount(platform, [service], id), { rows: {}, rawMails: 0 })
+  }
+  const list = (asAdmin = false) => app.request('/api/members/invitations', { headers: { ...(asAdmin ? administrator : owner).headers, 'x-legan-workspace': workspace } })
+  return { list, db, clock, service, members, actor, reader, changes, invite, send, rows, first, answer, erase, workspace, person, admin, outsider, platform }
+}
+
+test('only the invited address sees the names and role and may accept', async t => {
+  const { send, invite, answer, person, outsider, first, db, service, reader, platform } = await studio(t)
+  const sent = platform.mail.sent.length
+  assert.equal(await send('  Alex@EXAMPLE.TEST  '), 'sent')
+  assert.equal(platform.mail.sent.length, sent)
+  const id = await first()
+  assert.deepEqual(await invite.forPerson(person), [{ id, workspace: 'Studio', inviter: 'Taylor', role: 'Member' }])
+  assert.deepEqual(await invite.forPerson(outsider), [])
+  assert.equal(await answer(id, true, outsider), 'missing')
+  assert.equal(await db.tx(tx => service.membershipIn(tx, reader(person))), null)
+  assert.equal(await answer(id), 'accepted')
+  assert.equal((await db.tx(tx => service.membershipIn(tx, reader(person))))?.role, 'Member')
+  assert.deepEqual(await invite.forPerson(person), [])
+})
+
+test('sending reveals no account or other membership and only the Owner exports invitations', async t => {
+  const { send, invite, actor, reader, admin, person, outsider, db } = await studio(t)
+  await db.query("insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1,'other','Other',now(),now())", [outsider])
+  await membersFor(db, outsider).join(outsider, 'Owner')
+  for (const to of [address, 'else@example.test', 'unknown@example.test']) assert.equal(await send(to, admin), 'sent')
+  assert.equal(await send('another@example.test', person), 'forbidden')
+  assert.equal((await invite.exportFor(actor)).length, 3)
+  for (const id of [admin, person]) assert.deepEqual(await invite.exportFor(reader(id)), [])
+})
+
+test('two senders share one open invitation and cannot exceed fifty', async t => {
+  const { send, admin, rows } = await studio(t)
+  await Promise.all([send(), send(address.toUpperCase(), admin)])
+  assert.equal((await rows()).length, 1)
+  for (let i = 1; i < 49; i++) assert.equal(await send(`p${i}@example.test`), 'sent')
+  assert.deepEqual((await Promise.all([send('x@example.test'), send('y@example.test', admin)])).toSorted(), ['full', 'sent'])
+  assert.equal((await rows()).length, 50)
+})
+
+for (const withdraw of [true, false]) {
+  test(withdraw ? 'withdrawal and acceptance return the same final state' : 'two answers return the same final state', async t => {
+    const { send, first, invite, actor, answer, rows, db, service, reader, person } = await studio(t)
+    await send()
+    const id = await first()
+    const [one, two] = await Promise.all([answer(id), withdraw ? invite.withdraw(actor, id) : answer(id, false)])
+    assert.equal(one, two)
+    assert.ok(one === 'accepted' || one === (withdraw ? 'withdrawn' : 'declined'))
+    assert.equal(!!await db.tx(tx => service.membershipIn(tx, reader(person))), one === 'accepted')
+    assert.ok((await rows())[0]?.['ended_at'])
+  })
+}
+
+test('an invitation expires after fourteen days and its end is the deadline', async t => {
+  const { send, first, answer, rows, clock } = await studio(t)
+  await send()
+  const id = await first()
+  const deadline = clock.now().getTime() + 14 * DAY
+  clock.advance(15 * DAY)
+  assert.equal(await answer(id), 'expired')
+  assert.deepEqual((await rows())[0]?.['ended_at'], new Date(deadline))
+  assert.equal(await send(), 'sent')
+})
+
+test('losing the right to invite ends open invitations in the same transaction', async t => {
+  for (const leave of [false, true]) {
+    const { send, first, answer, changes, admin, db, actor } = await studio(t)
+    await send(address, admin, 'Admin')
+    const id = await first()
+    await db.tx(async tx => {
+      const result = leave ? await changes.leave(tx, actor, admin) : await changes.setRole(tx, actor, admin, 'Member')
+      assert.equal(result.kind, 'allowed')
+      assert.equal((await tx.query('select 1 from identity_invitations where ended_at is null')).rowCount, 0)
+    })
+    assert.equal(await answer(id), 'revoked')
+  }
+})
+
+test('accepting rechecks the inviter even when the invitation is still open', async t => {
+  const { send, admin, first, members, answer } = await studio(t)
+  await send(address, admin)
+  const id = await first()
+  await members.setRole(admin, 'Member')
+  assert.equal(await answer(id), 'revoked')
+})
+
+test('an erase lock makes sending and accepting return promptly without a change', async t => {
+  const { send, first, answer, admin, workspace, db, rows, person } = await studio(t)
+  await send()
+  const id = await first()
+  const before = await rows()
+  for (const held of [workspace, person, admin]) {
+    await db.tx(async tx => {
+      await tx.query("select pg_advisory_xact_lock(hashtextextended('identity:erasing:' || $1, 0))", [held])
+      if (held !== admin) assert.equal(await waitFor('accept', answer(id), { timeoutMs: 1500 }), 'missing')
+      if (held !== person) assert.equal(await waitFor('send', send('second@example.test', admin), { timeoutMs: 1500 }), 'missing')
+    })
+  }
+  assert.deepEqual(await rows(), before)
+})
+
+test('erasing the inviter removes open invitations and clears only their id on ended ones', async t => {
+  const { send, admin, first, answer, erase, rows } = await studio(t)
+  await send(address, admin)
+  await answer(await first(), false)
+  await send('other@example.test', admin)
+  await send('kept@example.test')
+  const before = await rows()
+  await erase(admin)
+  assert.deepEqual(await rows(), before.filter(row => row['email'] !== 'other@example.test').map(row => row['email'] === address ? { ...row, inviter: null } : row))
+})
+
+test('erasing the invited account removes open and ended invitations for its address', async t => {
+  const { send, first, answer, person, erase, rows } = await studio(t)
+  await send()
+  await answer(await first(), false)
+  await send()
+  await send('other@example.test')
+  const before = await rows()
+  await erase(person)
+  assert.deepEqual(await rows(), before.filter(row => row['email'] !== address))
+})
+
+test('erasing a workspace removes all its invitations', async t => {
+  const { send, first, answer, workspace, erase, rows, admin, members } = await studio(t)
+  await send()
+  await answer(await first(), false)
+  await send()
+  await members.leave(admin)
+  await erase(workspace)
+  assert.deepEqual(await rows(), [])
+})
+
+test('only ended invitations older than thirty days leave in a small batch', async t => {
+  const { send, first, answer, clock, rows, invite } = await studio(t)
+  await send()
+  await answer(await first(), false)
+  clock.advance(30 * DAY)
+  assert.equal(await invite.prune(), 0)
+  await send('open@example.test')
+  clock.advance(1)
+  assert.equal(await invite.prune(), 1)
+  assert.deepEqual((await rows()).map(row => row['email']), ['open@example.test'])
+})
+
+test('a Member cannot withdraw and another workspace cannot see the invitation', async t => {
+  const { send, first, members, outsider, invite, reader, rows, db, admin } = await studio(t)
+  await db.query("insert into identity_workspaces (account_id, slug, name, created_at, updated_at) values ($1,'other','Other',now(),now())", [outsider])
+  await membersFor(db, outsider).join(outsider, 'Owner')
+  await members.setRole(admin, 'Member')
+  await send()
+  const id = await first()
+  const before = await rows()
+  assert.equal(await invite.withdraw(reader(admin), id), 'forbidden')
+  assert.equal(await invite.withdraw(reader(outsider), id), 'missing')
+  assert.equal(await invite.withdraw({ workspace: outsider, person: outsider }, id), 'missing')
+  assert.deepEqual(await rows(), before)
+})
+
+test('accepting after joining another way closes the invitation and preserves the current role', async t => {
+  const { send, workspace, first, answer, members, person, db, service, reader, rows } = await studio(t)
+  await send(address, workspace, 'Admin')
+  const id = await first()
+  await members.join(person, 'Member')
+  assert.equal(await answer(id), 'accepted')
+  assert.equal((await db.tx(tx => service.membershipIn(tx, reader(person))))?.role, 'Member')
+  assert.ok((await rows())[0]?.['ended_at'])
+})
+
+test('sending to a current member reports membership without storing an invitation', async t => {
+  const { send, rows } = await studio(t)
+  assert.equal(await send('Admin@example.test'), 'member')
+  assert.deepEqual(await rows(), [])
+})
+
+test('an erased inviter stays unnamed in the export and is never replaced by the Owner', async t => {
+  const { send, first, answer, admin, actor, invite, erase, person } = await studio(t)
+  await send(address, admin)
+  await answer(await first(), false)
+  await erase(admin)
+  const exported = await invite.exportFor(actor)
+  assert.equal(exported.length, 1)
+  assert.equal(exported[0]?.inviter, null)
+  assert.doesNotMatch(JSON.stringify(exported), /Taylor/)
+  assert.deepEqual(await invite.forPerson(person), [])
+})
+
+test('an untouched invitation expires out of the limit and its address can be invited again', async t => {
+  const { send, first, clock, invite, person } = await studio(t)
+  await send()
+  const id = await first()
+  for (let i = 1; i < 50; i++) await send(`p${i}@example.test`)
+  clock.advance(14 * DAY)
+  assert.deepEqual(await invite.forPerson(person), [])
+  assert.equal(await send('new@example.test'), 'sent')
+  assert.equal(await send(), 'sent')
+  assert.notEqual(await first(), id)
+})
+
+test('an untouched invitation is removed thirty days after its deadline without an expiry pass', async t => {
+  const { send, clock, rows, invite } = await studio(t)
+  await send()
+  clock.advance(44 * DAY)
+  assert.equal(await invite.prune(), 0)
+  clock.advance(1)
+  assert.equal(await invite.prune(), 1)
+  assert.deepEqual(await rows(), [])
+})
+
+for (const role of ['Owner', 'Guest'] as const) {
+  test(`an invitation cannot give the role ${role} even from an older row`, async t => {
+    const { db, invite, actor, send, first, answer, rows, service, reader, person } = await studio(t)
+    assert.equal(await invite.send(actor, address, role), 'forbidden')
+    assert.deepEqual(await rows(), [])
+    await send()
+    const id = await first()
+    await db.query('alter table identity_invitations drop constraint identity_invitations_role_check')
+    await db.query('update identity_invitations set role = $1 where id = $2', [role, id])
+    assert.equal(await answer(id), 'forbidden')
+    assert.equal(await db.tx(tx => service.membershipIn(tx, reader(person))), null)
+  })
+}
+
+test('the Owner and an Admin can list current invitations and a Member cannot', async t => {
+  const { list, send, first, answer, clock, admin, members, service, workspace } = await studio(t)
+  await send('expired@example.test')
+  clock.advance(14 * DAY)
+  await send()
+  await answer(await first(), false)
+  await send(address, admin)
+  const id = await first()
+  const sent = clock.now()
+  const expected = { invitations: [{ id, address, role: 'Member', inviter: 'Morgan', sent: sent.toISOString(), ends: new Date(sent.getTime() + 14 * DAY).toISOString() }] }
+  t.mock.method(service, 'requireReader', async (c: Parameters<IdentityHandle['requireReader']>[0]) => ({ workspace, person: await service.requireAccount(c) }))
+  for (const asAdmin of [false, true]) {
+    const response = await list(asAdmin)
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), expected)
+  }
+  await members.setRole(admin, 'Member')
+  assert.equal((await list(true)).status, 403)
+})
+
+test('regaining the right to invite never reopens a revoked invitation', async t => {
+  const { send, first, changes, db, actor, admin, answer } = await studio(t)
+  await send(address, admin)
+  const id = await first()
+  for (const role of ['Member', 'Admin'] as const) await db.tx(tx => changes.setRole(tx, actor, admin, role))
+  assert.equal(await answer(id), 'revoked')
+})
+
+test('answering requires the address the account has today', async t => {
+  const { send, first, answer, db, invite, person } = await studio(t)
+  await send()
+  const id = await first()
+  await db.query("update identity_accounts set email = 'changed@example.test' where id = $1", [person])
+  assert.deepEqual(await invite.forPerson(person), [])
+  assert.equal(await answer(id), 'missing')
+})

@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { HttpError, newId, parseId, type AccountId, type Env, type ErrorBody, type MailMessage, type Module, type ModuleHandle, type Platform, type Queryable, type Tx, whole } from '../../platform/index.ts'
 import { nfc } from '../../platform/whole.ts'
 import { checkSlug, numbered, RESERVED, slugFromName, slugFromText, type SlugProblem } from './address.ts'
+import { invitationService } from './invitations.ts'
+import { advanceReaders, holdAccount } from './memberships.ts'
 import { createHandover, onward } from './handover.ts'
 import { readEveryFamilyMark, setFamilyTag, setNobody } from './familyTag.ts'
 import { browserName } from './browser.ts'
@@ -87,7 +89,9 @@ export type IdentityHandle = {
   membershipIn(tx: Tx, reader: Reader, options?: { forUpload: true }): Promise<Membership | null>
   membersIn(tx: Tx, workspace: AccountId): Promise<{ person: AccountId; role: Membership['role']; sole: boolean }[]>
   holdAccount(tx: Tx, person: AccountId): Promise<boolean>
-  advanceReaders(tx: Tx, workspace: AccountId, people: readonly AccountId[]): Promise<void>
+  advanceReaders: typeof advanceReaders
+  memberships: ReturnType<typeof invitationService>['memberships']
+  invitations: ReturnType<typeof invitationService>['invitations']
   connection(c: Context<Env>): Promise<Connection>
   testSignIn(app: Hono<Env>, platform: TestPlatform, email?: string): Promise<TestSignIn>
   account(accountId: AccountId): Promise<Account | null>
@@ -122,6 +126,8 @@ const email = z
   .transform(value => nfc(value.trim()).toLowerCase())
   .pipe(z.email().max(254))
 
+const sendBody = z.object({ address: email, role: z.enum(['Admin', 'Member']) }).strict()
+const answerBody = z.object({ accept: z.boolean() }).strict()
 const startBody = z.object({ email, app: z.string().max(40).optional().catch(undefined), next: z.string().max(MAX_NEXT).optional().catch(undefined) })
 const VISIBLE = /[^\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\u2800\ufff9-\ufffb]/u
 const workspaceName = z
@@ -242,8 +248,25 @@ export async function testSignIn(app: Hono<Env>, testPlatform: TestPlatform, add
   return { accountId: account.id, cookie, headers: { ...headers, cookie } }
 }
 
+const invitationResult = (c: Context<Env>, status: string) => {
+  if (status === 'missing') return c.notFound()
+  if (status === 'forbidden') throw new HttpError(403, 'forbidden', 'Only the owner and admins can manage invitations.')
+  return c.json({ status }, 200, { 'cache-control': 'no-store' })
+}
+
 function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
   const { db, clock, log, mail } = platform
+  const { memberships, invitations, openInvitations } = invitationService(platform, address => email.safeParse(address).data)
+  let connected: ReturnType<typeof invitations> | undefined
+  const invitationLimit = async (tx: Tx, person: AccountId) => {
+    await tx.query("select pg_advisory_xact_lock(hashtextextended('identity:inviter:' || $1, 0))", [person])
+    const now = clock.now().getTime()
+    const { rows } = await tx.query<{ sent_at: Date }>(
+      'select sent_at from identity_invitations where inviter = $1 and sent_at > $2 order by sent_at desc limit 30',
+      [person, new Date(now - HOUR)],
+    )
+    return retryAfter(rows.map(row => row.sent_at), [{ window: HOUR, max: 30 }], now)
+  }
   const rules = createSignInRule(platform)
   type CachedSession = SignInMade & { accountId: AccountId; expiresAt: number; extendedAt: number; cachedAt: number }
   const sessionCache = new Map<string, CachedSession>()
@@ -687,17 +710,12 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
     async membersIn(tx, workspace) {
       return (await tx.query<{ person: AccountId; role: Membership['role']; sole: boolean }>(`select m.person_id as person, m.role, ${IS_SOLE} as sole from identity_members m where m.account_id = $1 order by m.person_id`, [workspace])).rows
     },
-    async holdAccount(tx, person) {
-      return (await tx.query('select 1 from identity_accounts where id = $1 for key share', [person])).rowCount > 0
-    },
-    async advanceReaders(tx, workspace, people) {
-      await tx.query(
-        `with raised as materialized (select gen_random_uuid() as revision)
-         insert into identity_reader_revisions (account_id, person_id, revision)
-         select $1, person, raised.revision from raised cross join unnest($2::text[]) as person
-         on conflict (account_id, person_id) do update set revision = excluded.revision`,
-        [workspace, people],
-      )
+    holdAccount,
+    advanceReaders,
+    memberships,
+    invitations(effects, name) {
+      connected = invitations(effects, name)
+      return connected
     },
     connection: rules.connection,
     testSignIn,
@@ -720,6 +738,35 @@ function createIdentity(platform: Platform): IdentityHandle & ModuleHandle {
       app.delete('/auth/sessions/:id', c => endSession(c))
       app.post('/auth/workspace', c => createWorkspace(c))
       app.patch('/auth/workspace', c => changeWorkspace(c))
+      app.get('/members/invitations', async c => {
+        const reader = await this.requireReader(c)
+        return c.json({ invitations: await openInvitations(reader) }, 200, { 'cache-control': 'no-store' })
+      })
+      app.post('/members/invitations', async c => {
+        if (!connected) return c.notFound()
+        const { address, role } = sendBody.parse(await c.req.json())
+        const result = await connected.send(await this.requireReader(c), address, role, invitationLimit)
+        if (typeof result === 'string') return invitationResult(c, result)
+        const wait = result.retryAfter
+        const amount = wait < 60 ? wait : Math.ceil(wait / 60)
+        const unit = wait < 60 ? 'second' : 'minute'
+        const message = `Too many invitations. Try again in ${amount} ${unit}${amount === 1 ? '' : 's'}.`
+        return c.json({ error: { code: 'auth_rate_limited', message, retryAfter: wait } }, 429, { 'retry-after': String(wait) })
+      })
+      app.delete('/members/invitations/:id', async c => {
+        if (!connected) return c.notFound()
+        return invitationResult(c, await connected.withdraw(await this.requireReader(c), c.req.param('id')))
+      })
+      app.get('/auth/invitations', async c => {
+        if (!connected) return c.notFound()
+        return c.json({ invitations: await connected.forPerson(await requireAccount(c)) }, 200, { 'cache-control': 'no-store' })
+      })
+      app.post('/auth/invitations/:id', async c => {
+        if (!connected) return c.notFound()
+        const person = await requireAccount(c)
+        const { accept } = answerBody.parse(await c.req.json())
+        return invitationResult(c, await connected.respond(person, c.req.param('id'), accept))
+      })
       handover.routes(app)
     },
   }
