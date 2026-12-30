@@ -50,7 +50,7 @@ test('words are found with and without accents and capitals, in the title, the m
   ] as const) {
     assert.deepEqual((await s.find(text)).map(({ sessionId, title, runId, kind: where }) => [sessionId, title, runId, where]), [['ses-1', 'Đơn hàng Hà Nội', kind === 'title' ? null : run.id, kind]], text)
   }
-  for (const text of ['hoa don', '', '  ', `' | '`, `=${s.me}=${s.me}`, '\0']) assert.deepEqual(await s.find(text), [], text)
+  for (const text of ['hoa sen', '', '  ', `' | '`, `=${s.me}=${s.me}`, '\0']) assert.deepEqual(await s.find(text), [], text)
 })
 
 test('a chat whose title has the words comes first, then newer chats before older ones', async () => {
@@ -62,6 +62,19 @@ test('a chat whose title has the words comes first, then newer chats before olde
   assert.deepEqual(await s.chats('prices'), ['ses-title', 'ses-new', 'ses-old'])
   await s.ask('ses-old', 'The prices again')
   assert.deepEqual(await s.chats('prices'), ['ses-title', 'ses-old', 'ses-new'])
+})
+
+test('when no text has every word, the chats with the most and the rarest of them come after the exact ones', async () => {
+  const s = await desk()
+  for (const [id, message, answer] of [
+    ['ses-exact', 'We decided about prices', 'Good.'], ['ses-parts', 'What about the prices of March?', 'You decided on 40 euro.'],
+    ['ses-other', 'What about lunch?', 'Soup.'], ['ses-else', 'What about dinner?', 'Rice.'], ['ses-none', 'Hello', 'Hi.'],
+  ] as const) {
+    await s.ask(id, message)
+    await s.end({ type: 'done', text: answer })
+  }
+  assert.deepEqual(await s.chats('decided about prices'), ['ses-exact', 'ses-parts', 'ses-else', 'ses-other'])
+  assert.deepEqual(await s.chats('what did we decide about prices'), ['ses-exact', 'ses-parts', 'ses-else', 'ses-other'])
 })
 
 test('a question is found by its own words and by the text above it', async () => {
@@ -149,7 +162,7 @@ test('while the search is off nothing is written, and turning it on fills in wha
   assert.equal(new Set((await s.rows()).map(row => row.session_id)).size, 20)
   assert.deepEqual([await s.chats('number23'), await s.chats('answer22'), await s.chats('number1')], [['ses-23'], ['ses-22'], []])
   await s.fill()
-  assert.deepEqual([await s.chats('answer1'), await s.chats('chat 1')], [['ses-1'], ['ses-1']])
+  assert.deepEqual([await s.chats('answer1'), (await s.chats('chat 1'))[0]], [['ses-1'], 'ses-1'])
   const all = await s.rows()
   await s.fill()
   assert.deepEqual(await s.rows(), all)
