@@ -2484,8 +2484,8 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
   }
 
   async function missedBefore(tx: Tx, row: RunRow): Promise<{ messages: PromptMessage[]; groundless: number; since: boolean; told: string[] } | null> {
-    const { rows } = await tx.query<Attempt & { read: boolean }>(
-      `select id, repeats, state, stop_requested_at, reason, ${NEVER_BEGAN} as never, ${LATE_ANSWER} as late_end, ${BEGAN} as began,
+    const { rows } = await tx.query<Attempt & Pick<WaitingRow, 'given'> & { read: boolean }>(
+      `select id, repeats, state, stop_requested_at, reason, given, ${NEVER_BEGAN} as never, ${LATE_ANSWER} as late_end, ${BEGAN} as began,
          coalesce(agent_session_id = $4 and ${hasRead('$5')}, false) or (${LATE_BEGAN} and coalesce(late->>'session', agent_session_id, resume_session_id) is not distinct from $4) as read from runs_runs
        where account_id = $1 and session_id = $2 and n < (select n from runs_runs where id = $3) order by n`,
       [row.account_id, row.session_id, row.id, row.resume_session_id, READ_BEFORE_STOP],
@@ -2494,7 +2494,9 @@ export function createStore(platform: Platform, records: WorkspaceHandle, machin
     const read = rows.filter(run => run.read)
     const answered = new Set<string>(read.map(run => run.repeats ?? run.id))
     const told = [...answered].reduce((last, id) => Math.max(last, place.get(id) ?? -1), -1)
-    const missed = rows.slice(told + 1, row.repeats ? place.get(row.repeats) : undefined).filter(run => !run.read)
+    const heard = new Set(read.flatMap(run => run.given ?? []))
+    const end = row.repeats ? place.get(row.repeats) ?? rows.length : rows.length
+    const missed = rows.slice(0, end).filter((run, i) => !run.read && (i > told || (run.late_end?.text?.trim() && !row.without.includes(run.id) && !heard.has(LATE_NOTED + run.id))))
     if (!missed.length) return null
     const deleted = await deletedBefore(tx, row.account_id, missed.filter(run => !run.began))
     const keep = new Set<string>(missed.flatMap(run => (deleted.has(run.id) ? [] : run.id)))

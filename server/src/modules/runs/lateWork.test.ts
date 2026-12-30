@@ -40,7 +40,7 @@ const PLACES = {
   'another computer in its own earlier conversation': { begins: 'B', next: 'B', resumes: true },
 } as const
 
-async function silent(place: keyof typeof PLACES, { inside = false, starts = false, change = {}, ...first }: Partial<StartInput> & { inside?: boolean; starts?: boolean; change?: Partial<StartInput> } = {}) {
+async function silent(place: keyof typeof PLACES, { inside = false, starts = false, inTime = false, change = {}, ...first }: Partial<StartInput> & { inside?: boolean; starts?: boolean; inTime?: boolean; change?: Partial<StartInput> } = {}) {
   const { begins, next: where, resumes } = PLACES[place]
   const s = await setup()
   const account = newAccount()
@@ -71,10 +71,12 @@ async function silent(place: keyof typeof PLACES, { inside = false, starts = fal
   const run = await take('A')
   assert.equal(run.resumeSessionId, begins === 'A' ? 'agent-notes' : undefined)
   await report('A', run, starts ? [{ type: 'started', sessionId: 'agent-on-a' }] : [])
-  s.platform.clock.advance(61_000)
-  await s.runs.sweep()
-  assert.equal((await s.runs.get(account, run.id))?.state, 'lost')
-  await s.poll(a.token, [run.id])
+  if (!inTime) {
+    s.platform.clock.advance(61_000)
+    await s.runs.sweep()
+    assert.equal((await s.runs.get(account, run.id))?.state, 'lost')
+    await s.poll(a.token, [run.id])
+  }
   const lateReport = (events: object[]) => report('A', run, events, starts ? 2 : 1)
   const next = async ({ events, old }: Pick<Row, 'events' | 'old'>, meanwhile = () => {}) => {
     await send(NEXT, where)
@@ -293,4 +295,144 @@ test('an answer that comes after the next request was picked up changes only the
   const third = await s.later(null)
   assert.ok(third.includes(`\nPerson: ${CHANGE}\nYou: Rule 3 is out\nPerson: ${NEXT}\nYou: Two\n`), third)
   assert.doesNotMatch(third, /did not finish|Proposal 1/)
+})
+
+const ANSWERS = {
+  'in time': [1, 0, 0, 0],
+  'before the next request is picked up': [1, 0, 0, 0],
+  'after the next request was picked up': [0, 1, 0, 0],
+} as const
+
+async function goingOn(place: keyof typeof ELSEWHERE, when: keyof typeof ANSWERS = 'after the next request was picked up', end: object = DONE) {
+  const s = await silent(place, { inside: true, inTime: when === 'in time' })
+  const { begins, resumes } = PLACES[place]
+  const own = resumes && when !== 'in time' ? 'agent-notes' : 'agent-other'
+  const answered = () => s.lateReport([{ ...STARTED, sessionId: begins === 'A' ? 'agent-notes' : 'agent-late' }, end])
+  if (when === 'in time') await answered()
+  await s.send()
+  if (when.startsWith('before')) await answered()
+  const next = await s.take()
+  assert.equal(next.resumeSessionId, own === 'agent-notes' ? own : undefined)
+  await s.report('B', next, [{ type: 'started', sessionId: own }])
+  if (when.startsWith('after')) await answered()
+  await s.report('B', next, [{ type: 'done', text: 'Two', files: [] }], 2)
+  const pickUp = async () => {
+    const run = await s.takeOn('B')
+    assert.equal(run.resumeSessionId, own)
+    return run
+  }
+  const answer = (run: Awaited<ReturnType<typeof pickUp>>) => s.report('B', run, [{ type: 'started', sessionId: own }, { type: 'done', text: 'Fine', files: [] }])
+  const ask = async (message: string) => {
+    await s.say(message, 'B')
+    const run = await pickUp()
+    await answer(run)
+    return run.prompt
+  }
+  return { ...s, next: next.prompt, pickUp, answer, ask }
+}
+
+const LATE_TOLD = `\nPerson: ${CHANGE}\nYou: Rule 3 is out\n${LATE_ELSEWHERE}\n`
+const timesTold = (prompt: string) => prompt.split('Rule 3 is out').length - 1
+
+for (const place of Object.keys(ELSEWHERE) as (keyof typeof ELSEWHERE)[]) {
+  for (const [when, told] of Object.entries(ANSWERS) as [keyof typeof ANSWERS, readonly number[]][]) test(`${place} hears once of an answer that comes ${when}`, async () => {
+    const { next, ask } = await goingOn(place, when)
+    const prompts = [next, await ask('Fourth'), await ask('Fifth'), await ask('Sixth')]
+    assert.deepEqual(prompts.map(timesTold), told)
+    const prompt = prompts[told.indexOf(1)] ?? ''
+    if (when === 'in time') assert.ok(prompt.includes(`\nPerson: ${CHANGE}\nYou: Rule 3 is out\n\n`), prompt)
+    else assert.ok(prompt.endsWith(`${LATE_TOLD}\n${prompt === next ? NEXT : 'Fourth'}`), prompt)
+  })
+
+  test(`${place} hears once of a question that comes after the next request was picked up`, async () => {
+    const { ask } = await goingOn(place, undefined, { type: 'question', text: 'Which one?' })
+    const prompt = await ask('Fourth')
+    assert.ok(prompt.endsWith(`\nPerson: ${CHANGE}\nYou: Which one?\n${LATE_ELSEWHERE}\n\nFourth`), prompt)
+    assert.equal(prompt.split('Which one?').length, 2)
+    assert.ok(!(await ask('Fifth')).includes('Which one?'))
+  })
+
+  for (const picked of [false, true]) test(`${place} is told the late answer by the next request when the one before was stopped ${picked ? 'after it was picked up and before it was read' : 'while it waited'}`, async () => {
+    const { runs, account, say, takeOn, report, ask } = await goingOn(place)
+    const { id } = await say('Fourth', 'B')
+    const run = picked ? await takeOn('B') : null
+    await runs.stop(account, id as Parameters<typeof runs.stop>[1])
+    if (run) await report('B', run, [STOPPED])
+    assert.equal((await runs.get(account, id as Parameters<typeof runs.get>[1]))?.state, 'stopped')
+    const prompt = await ask('Fifth')
+    assert.ok(prompt.includes(LATE_TOLD), prompt)
+    assert.deepEqual([timesTold(prompt), timesTold(await ask('Sixth'))], [1, 0])
+  })
+}
+
+for (const [where, resumes] of [['a third computer', false], ['another agent on the same computer', true]] as const) test(`a computer hears once of a late answer when ${where} was told it in between`, async () => {
+  const s = await goingOn('another computer in its own earlier conversation')
+  const { token, machineId } = resumes ? s.computers.B : await s.pair(s.account, 'C')
+  const agents = resumes ? [CLAUDE, { id: 'codex', name: 'Codex', version: '0.177.3' }] : [CLAUDE]
+  await s.poll(token, [], agents)
+  await s.start(s.account, { sessionId: 'ses-notes', message: 'Fourth', machineId, agent: resumes ? 'codex' : 'claude' })
+  const [there] = (await s.poll(token, [], agents, { closes: true })).flatMap(command => (command.type === 'run' ? [command.run] : []))
+  assert.ok(there)
+  assert.deepEqual([there.agent, there.resumeSessionId, timesTold(there.prompt)], [resumes ? 'codex' : 'claude', undefined, 1])
+  const send = (run: typeof there, by: string, sessionId: string, text: string) => s.request('POST', `/api/runner/runs/${run.id}/events`, { token: by, body: { leaseToken: run.leaseToken, events: [{ seq: 1, type: 'started', sessionId }, { seq: 2, type: 'done', text, files: [] }] } })
+  assert.equal((await send(there, token, 'agent-third', 'Four')).status, 200)
+  await s.say('Fifth', 'B')
+  const back = await s.takeOn('B')
+  assert.equal(back.resumeSessionId, resumes ? 'agent-notes' : undefined)
+  assert.ok(back.prompt.endsWith(`${LATE_TOLD}${resumes ? '' : `Person: ${NEXT}\nYou: Two\n`}Person: Fourth\nYou: Four\n\nFifth`), back.prompt)
+  assert.equal(timesTold(back.prompt), 1)
+  assert.equal((await send(back, s.computers.B.token, 'agent-notes', 'Five')).status, 200)
+  await s.say('Sixth', 'B')
+  const same = await s.takeOn('B')
+  assert.deepEqual([same.resumeSessionId, timesTold(same.prompt)], ['agent-notes', 0])
+})
+
+for (const place of Object.keys(ELSEWHERE) as (keyof typeof ELSEWHERE)[]) test(`${place} hears nothing of late work that ended without words`, async () => {
+  const { ask } = await goingOn(place, undefined, { ...DONE, text: '' })
+  const prompt = await ask('Fourth')
+  assert.ok(prompt.endsWith('\n\n---\n\nFourth'), prompt)
+  assert.ok(!prompt.includes(CHANGE), prompt)
+})
+
+test('a conversation that began anew without the late work hears nothing of it', async () => {
+  const s = await silent('another computer in its own earlier conversation', { inside: true })
+  const note = async (data: Record<string, unknown>, op: 'put' | 'patch') => {
+    const [result] = await s.records.mutate<string>(s.account, 'browser', [{ mutationId: `note-${op}`, collection: 'issues', id: 'NOTE', op, data }])
+    assert.equal(result?.status, 'applied')
+  }
+  await note({ title: 'Budget notes' }, 'put')
+  await s.say(NEXT, 'B', { sources: ['NOTE'] })
+  await s.report('B', await s.takeOn('B'), [STARTED, { type: 'done', text: 'Two', files: [] }])
+  await note({ importedPrivate: true, project: null }, 'patch')
+  await s.say('Fourth', 'B')
+  const anew = await s.takeOn('B')
+  assert.equal(anew.resumeSessionId, undefined)
+  const { rows: [kept] } = await s.platform.db.query<{ without: string[] }>('select without from runs_runs where id = $1', [anew.id])
+  assert.ok(kept?.without.includes(s.run.id))
+  await s.report('B', anew, [{ type: 'started', sessionId: 'agent-anew' }])
+  await s.lateReport([{ ...STARTED, sessionId: 'agent-late' }, DONE])
+  await s.report('B', anew, [{ type: 'done', text: 'Four', files: [] }], 2)
+  await s.say('Fifth', 'B')
+  const { resumeSessionId, prompt } = await s.takeOn('B')
+  assert.equal(resumeSessionId, 'agent-anew')
+  assert.ok(prompt.endsWith('\n\n---\n\nOne linked work item is private and was left out. Say so in your answer if that matters.\n\nFifth'), prompt)
+  assert.ok(!prompt.includes(CHANGE), prompt)
+})
+
+test('a late answer is told with its request also after the message of that request was deleted', async () => {
+  const s = await goingOn('another computer in its own earlier conversation')
+  s.runs.deletedMessages(async (_tx, _account, ids) => new Set(ids.filter(id => id === s.run.id)))
+  assert.ok((await s.ask('Fourth')).endsWith(`${LATE_TOLD}\nFourth`))
+  assert.equal(timesTold(await s.ask('Fifth')), 0)
+})
+
+test('a late answer that a request without notes told is told once more, and then no more', async () => {
+  const s = await goingOn('another computer in its own earlier conversation')
+  const { id } = await s.say('Fourth', 'B')
+  await s.platform.db.query('update runs_runs set given = null where session_id = $1', ['ses-notes'])
+  const run = await s.pickUp()
+  assert.equal(run.id, id)
+  assert.equal((await s.saved(run.id)).given, null)
+  await s.answer(run)
+  assert.deepEqual([timesTold(run.prompt), timesTold(await s.ask('Fifth')), timesTold(await s.ask('Sixth')), timesTold(await s.ask('Seventh'))], [1, 1, 0, 0])
 })
