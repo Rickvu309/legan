@@ -67,7 +67,7 @@ export const dayOf = ({ path = '/router/hub/desktop', computers = FOUR, hubs = [
   beforeEach: () => {
     const before = { ...hubCalls }
     Object.assign(hubCalls, {
-      open: async () => true, accounts: async () => ({ accounts, shares: false }), onTimes: async () => TIMES, hours: async () => HOURS, signInEnd: async () => ({ endsAt: new Date(2027, 5, 10, 9).toISOString() }), usage: async () => WEEK, ...calls,
+      open: async () => true, asking: async () => ({ not: null, requests: [] }), accounts: async () => ({ accounts, shares: false }), onTimes: async () => TIMES, hours: async () => HOURS, signInEnd: async () => ({ endsAt: new Date(2027, 5, 10, 9).toISOString() }), usage: async () => WEEK, ...calls,
     } satisfies Partial<Calls>)
     return () => { Object.assign(hubCalls, before) }
   },

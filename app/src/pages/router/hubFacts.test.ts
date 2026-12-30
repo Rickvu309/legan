@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { Hub, HubCaller, HubRefusal, HubRefusalReason, HubUse } from '../../../../shared/index.ts'
-import { STOPPING, accountLine, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, signInsOn, useLabel, usedRows, usedView } from './hubFacts.ts'
+import { STOPPING, callerRows, crumbLabel, guestRows, hubView, kindsUsing, offersOf, refusalText, removalText, servesText, signInsOn, usedRows, usedView } from './hubFacts.ts'
 
 const NOW = new Date('2026-12-24T13:20:00.000Z')
 const before = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString()
@@ -17,42 +17,42 @@ const hub = (callers: HubCaller[] = [], more: Partial<Hub> = {}): Hub => ({
 const laptop = (one: HubCaller | null, { on = true, computers = [DESKTOP, LAPTOP], others = [] as Hub[] } = {}) => {
   const own = hub(one ? [one] : [], { on })
   const row = callerRows(own, [own, ...others], computers, NOW).find(({ machine }) => machine === 'laptop')!
-  return [row.mark?.label ?? null, row.line, row.actions.join(' ')]
+  return [row.line, row.actions.join(' ')]
 }
 
 test('a row says what the computer has with this hub, and what one press does', () => {
-  assert.deepEqual(laptop(null), [null, 'Doesn’t use this hub.', 'use'])
-  assert.deepEqual(laptop(caller()), ['Uses this hub', 'Not used yet.', 'stop'])
-  assert.deepEqual(laptop(caller({ lastUsedAt: before(20) })), ['Uses this hub', 'Used in the last half hour.', 'stop'])
-  assert.deepEqual(laptop(caller({ lastUsedAt: before(125) })), ['Uses this hub', 'Last used 2 hours ago.', 'stop'])
-  for (const state of ['asked', 'offered'] as const) assert.deepEqual(laptop(caller({ state })), ['Joining…', 'Checking both computers with Tailscale.', 'cancel'])
-  assert.deepEqual(laptop(caller({ state: 'refused', refusal: { by: 'caller', reason: 'tailscale_off' } })), ['Refused', 'Tailscale is off on Laptop. Turn it on and try again.', 'again'])
+  assert.deepEqual(laptop(null), ['Doesn’t use this hub.', 'use'])
+  assert.deepEqual(laptop(caller()), ['Not used yet.', 'stop'])
+  assert.deepEqual(laptop(caller({ lastUsedAt: before(20) })), ['Used in the last half hour.', 'stop'])
+  assert.deepEqual(laptop(caller({ lastUsedAt: before(125) })), ['Last used 2 hours ago.', 'stop'])
+  for (const state of ['asked', 'offered'] as const) assert.deepEqual(laptop(caller({ state })), ['Checking both computers with Tailscale.', 'cancel'])
+  assert.deepEqual(laptop(caller({ state: 'refused', refusal: { by: 'caller', reason: 'tailscale_off' } })), ['Tailscale is off on Laptop. Turn it on and try again.', 'again'])
 })
 
 test('a join that waits names the computer it waits for', () => {
   const away = (...names: string[]) => [DESKTOP, LAPTOP].map(one => names.includes(one.name) ? computer(one.id, one.name, 'offline') : one)
-  assert.equal(laptop(caller({ state: 'asked' }), { computers: away('Laptop') })[1], 'Waiting for Laptop to come back.')
-  assert.equal(laptop(caller({ state: 'offered' }), { computers: away('Laptop', 'Desktop') })[1], 'Waiting for Desktop to come back.')
-  assert.equal(laptop(caller({ state: 'offered' }), { on: false })[1], 'Waiting until the hub on Desktop is on.')
+  assert.equal(laptop(caller({ state: 'asked' }), { computers: away('Laptop') })[0], 'Waiting for Laptop to come back.')
+  assert.equal(laptop(caller({ state: 'offered' }), { computers: away('Laptop', 'Desktop') })[0], 'Waiting for Desktop to come back.')
+  assert.equal(laptop(caller({ state: 'offered' }), { on: false })[0], 'Waiting until the hub on Desktop is on.')
 })
 
 test('a joined computer the hub turned away reads as refused', () => {
-  assert.deepEqual(laptop(caller({ refusal: { by: 'hub', reason: 'other_device' } })), ['Refused', 'Tailscale now shows another device in place of Laptop. Check Laptop in Tailscale, then try again.', 'again stop'])
+  assert.deepEqual(laptop(caller({ refusal: { by: 'hub', reason: 'other_device' } })), ['Tailscale now shows another device in place of Laptop. Check Laptop in Tailscale, then try again.', 'again stop'])
 })
 
 test('a computer on another hub is told which one this hub replaces, and a refused join there counts for nothing', () => {
   const at = (one: HubCaller) => hub([one], { id: 'studio', machine: 'studio' })
   const computers = [DESKTOP, LAPTOP, STUDIO]
-  assert.deepEqual(laptop(null, { computers, others: [at(caller())] }), [null, 'Uses the hub on Studio. This hub would replace it.', 'use'])
-  assert.equal(laptop(null, { computers, others: [at(caller({ state: 'refused', refusal: { by: 'hub', reason: 'tagged' } }))] })[1], 'Doesn’t use this hub.')
+  assert.deepEqual(laptop(null, { computers, others: [at(caller())] }), ['Uses the hub on Studio. This hub would replace it.', 'use'])
+  assert.equal(laptop(null, { computers, others: [at(caller({ state: 'refused', refusal: { by: 'hub', reason: 'tagged' } }))] })[0], 'Doesn’t use this hub.')
 })
 
 test('a Windows computer is never offered the hub, never counted as using it, and can still end a join', () => {
   const PC = { ...computer('laptop', 'Laptop'), os: 'Windows 11' }
   const says = (one: HubCaller | null) => laptop(one, { computers: [DESKTOP, PC] })
   const line = 'Runs Windows. Legan can’t send its work through a hub yet.'
-  assert.deepEqual([says(null), says(caller()), says(caller({ state: 'offered' })), says(caller({ state: 'refused', refusal: { by: 'hub', reason: 'tagged' } }))], [[null, line, ''], [null, line, 'stop'], [null, line, 'cancel'], [null, line, '']])
-  assert.equal(says(caller({ refusal: { by: 'hub', reason: 'other_device' } }))[2], 'stop')
+  assert.deepEqual([says(null), says(caller()), says(caller({ state: 'offered' })), says(caller({ state: 'refused', refusal: { by: 'hub', reason: 'tagged' } }))], [[line, ''], [line, 'stop'], [line, 'cancel'], [line, '']])
+  assert.equal(says(caller({ refusal: { by: 'hub', reason: 'other_device' } }))[1], 'stop')
   assert.equal(hubView(hub([caller()]), [DESKTOP, PC], NOW).line, '1 account. No computer uses it yet.')
 })
 
@@ -74,7 +74,7 @@ test('every reason names a computer and a way out, and a reason of a newer serve
 
 test('a refusal between two computers of the same name says which one is the hub', () => {
   const twin = computer('laptop', 'Desktop')
-  const says = (refusal: HubRefusal) => laptop(caller({ state: 'refused', refusal }), { computers: [DESKTOP, twin] })[1]
+  const says = (refusal: HubRefusal) => laptop(caller({ state: 'refused', refusal }), { computers: [DESKTOP, twin] })[0]
   assert.equal(says({ by: 'hub', reason: 'other_user' }), 'Desktop and Desktop (the hub) use different Tailscale accounts. Sign in to both with the same one, then try again.')
   assert.equal(says({ by: 'hub', reason: 'not_found' }), 'Tailscale on Desktop (the hub) doesn’t know Desktop. Sign in to both with the same Tailscale account, then try again.')
   assert.equal(says({ by: 'caller', reason: 'tailscale_off' }), 'Tailscale is off on Desktop. Turn it on and try again.')
@@ -91,15 +91,11 @@ test('the hub is off, offline or online, and counts only computers that can use 
   assert.equal(says(hub(), [])[0], 'Offline')
 })
 
-test('an account names its kind and the program its form serves', () => {
-  assert.equal(accountLine({ kind: 'key', form: 'anthropic' }), 'API key for Claude Code')
-  assert.equal(accountLine({ kind: 'local', form: 'responses' }), 'Local model for Codex')
-  assert.equal(accountLine({ kind: 'local', form: 'chat' }), 'Local model for other tools')
+test('an account names the program its form serves', () => {
+  assert.deepEqual((['anthropic', 'responses', 'chat', 'newer_form' as never] as const).map(form => servesText({ form })), ['Claude Code', 'Codex', 'other tools', 'other tools'])
 })
 
-test('a long hub name leaves the button and the top bar', () => {
-  assert.equal(useLabel('Desktop'), 'Use the hub on Desktop')
-  assert.equal(useLabel('ProductionAndPublishingWorkstation'), 'Use this hub')
+test('a long hub name leaves the top bar', () => {
   assert.deepEqual(['Desktop', 'ProductionAndPublishingWorkstation', undefined].map(name => crumbLabel(name)), ['Hub on Desktop', 'Hub', 'Hub'])
   assert.deepEqual(['Mira', null].map(name => crumbLabel(name, 'of')), ['Mira’s hub', 'Hub'])
 })
@@ -214,10 +210,6 @@ test('removing the computer of a hub says that teammates keep their access and h
   const more = `${plain} Teammates keep their access to its hub while it’s on. To end that, run ~/.legan/bin/legan hub forget there with each name, or turn off the hub.`
   assert.deepEqual([hub(), hub([]), hub([guest]), hub([{ ...guest, removed: true }])].map(one => removalText('desktop', [one])), [plain, plain, more, more])
   assert.equal(removalText('laptop', [hub([guest])]), null)
-})
-
-test('an account for a form this page does not know serves other tools', () => {
-  assert.equal(accountLine({ kind: 'key', form: 'newer_form' as never }), 'API key for other tools')
 })
 
 test('the question before a computer stops using a hub says what happens to work that waits for it', () => {

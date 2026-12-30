@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
+import { Suspense, lazy, useLayoutEffect, useMemo, useState, type MouseEvent, type ComponentProps, type ReactNode } from 'react'
 import type { AgentRun } from '../../../../shared/index.ts'
 import { Button, Crumbs, Icon, Panel, SettingsCard, SettingsPage, SettingsRow, SettingsSection, confirmDialog, hasOpenLayer, useHotkey } from '../../design-system/index.ts'
 import { useAccounts } from '../../lib/accounts/accounts.ts'
@@ -13,7 +13,7 @@ import { useTime } from '../../lib/presentation.ts'
 import { recentText, whenText } from '../../lib/when.ts'
 import { happened, type Past } from './happened.ts'
 import { headlineOf } from './headline.ts'
-import { HubHome, HubPage } from './hub.tsx'
+import { HubHome } from './hub.tsx'
 import { UsedHubPage } from './hubUsed.tsx'
 import { thisWeek } from './hubTokens.ts'
 import { Tokens, useHubWeek } from './hubUsage.tsx'
@@ -199,26 +199,6 @@ function HubScreenPage({ params: { id }, query }: Pick<Route, 'params' | 'query'
   )
 }
 
-function toPart(part: string) {
-  const target = [...document.querySelectorAll<HTMLElement>('.s-page [data-part]')].find(one => one.dataset['part'] === part)
-  if (!target) return
-  target.tabIndex = -1
-  target.focus({ preventScroll: true })
-  target.scrollIntoView({ block: 'start' })
-}
-
-function HubDetailsPage({ params: { id = '' }, query: { part } }: Pick<Route, 'params' | 'query'>) {
-  const synced = useStore(s => computersOf(s).synced)
-  const name = useStore(s => s.computers?.find(computer => computer.id === id)?.name)
-  useHotkey('escape', () => navigate(hubPath(id)))
-  useEffect(() => { if (synced && part) toPart(part) }, [synced, part])
-  return (
-    <Panel title={<Crumbs items={[{ label: 'Router', to: ROUTER }, { label: crumbLabel(name), to: hubPath(id) }, { label: 'Details' }]} />} bodyClassName="s-panel" aria-busy={!synced || undefined}>
-      {synced && <HubPage key={id} id={id} />}
-    </Panel>
-  )
-}
-
 function Router({ params, path }: Omit<Route, 'query'>) {
   const { id } = params
   const synced = useStore(s => computersOf(s).synced)
@@ -253,7 +233,6 @@ export const routes = [
   { path: '/router/computer/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/router/hub', area: 'router', layout: 'router', Component: HubScreenPage },
   { path: '/router/hub/:id', area: 'router', layout: 'router', Component: HubScreenPage },
-  { path: '/router/hub/:id/details', area: 'router', layout: 'router', Component: HubDetailsPage },
   { path: '/router/used-hub/:id', area: 'router', layout: 'router', Component: Router },
   { path: '/settings/agents/computer', area: 'router', Component: Moved },
   { path: '/settings/computer', area: 'router', Component: Moved },

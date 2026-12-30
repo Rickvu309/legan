@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import test, { beforeEach } from 'node:test'
 import type { AiKind, HeldAccount, MachineRepository, SourceRoutes } from '../../../../shared/index.ts'
 import { WORK_ROWS } from '../../lib/defaultAgent/workRows.ts'
-import { buildsNote, choiceOf, elsewhereText, isSet, kindsHere, kindsToAsk, linesOf, markOf, mayAsk, onAnswer, questionOf, noteAnswer, signInsIn, titleOf, type SignIn } from './hubHeld.ts'
+import { buildsNote, choiceOf, elsewhereText, helpOf, isSet, kindsHere, kindsToAsk, mayAsk, onAnswer, questionOf, noteAnswer, signInsIn, titleOf, windowsOf, type SignIn } from './hubHeld.ts'
 
-const NOW = new Date(2026, 11, 24, 13, 20)
 const SOURCE = 'claude/mark/one'
 const account = (more: Partial<HeldAccount> = {}): SignIn => ({
   id: 'one', kind: 'subscription', agent: 'claude', name: 'Claude', who: 'm•••@e•••.com', plan: 'max', source: SOURCE, alsoOn: [], renews: 'sign_in', state: 'ready', windows: [], ...more,
@@ -21,21 +20,17 @@ beforeEach(() => {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value) } } })
 })
 
-test('a subscription says who it is, who may use it, what is left and when that was reported', () => {
+test('a subscription is named with its plan, and its limits are what is used of them', () => {
   const at = (hour: number) => new Date(2026, 11, 24, hour).toISOString()
-  const held = account({ alsoOn: ['Laptop'], windows: [{ name: 'five_hour', leftPercent: 62, resetsAt: at(16), reportedAt: at(13) }] })
+  const held = account({ windows: [{ name: 'five_hour', leftPercent: 62, resetsAt: at(16), reportedAt: at(13) }] })
   assert.equal(titleOf(held), 'Claude Max')
-  assert.deepEqual(linesOf(held, 'Desktop', NOW), [
-    'm•••@e•••.com. Only you can use it.',
-    'Also signed in on Laptop. It’s one account, and Legan can use it on each computer.',
-    '62% of the five-hour window left. Resets at 4:00 PM. As of 1:00 PM.',
-  ])
-  assert.deepEqual(linesOf(account(), 'Desktop', NOW).at(-1), 'What is left: not reported.')
+  assert.deepEqual(windowsOf(held), [{ window: 'five_hour', used: 38, resetsAt: at(16), reportedAt: at(13) }])
 })
 
-test('a sign-in that ended and a program that is missing say what to do, and nothing about limits that are not known', () => {
-  assert.deepEqual([markOf(account({ state: 'ended' })).label, linesOf(account({ state: 'ended' }), 'Desktop', NOW)[1]], ['Signed out', 'Sign in again on Desktop. Legan never asks for the password here.'])
-  assert.deepEqual([markOf(account({ state: 'missing' })).label, linesOf(account({ state: 'missing' }), 'Desktop', NOW).slice(1)], ['Not installed', ['Claude Code isn’t installed on Desktop.']])
+test('a sign-in that ended and a program that is missing say what to do', () => {
+  assert.equal(helpOf(account({ state: 'ended' }), 'Desktop'), 'Sign in again on Desktop. Legan never asks for the password here.')
+  assert.equal(helpOf(account({ state: 'missing' }), 'Desktop'), 'Claude Code isn’t installed on Desktop.')
+  assert.equal(helpOf(account(), 'Desktop'), null)
   assert.match(elsewhereText('claude', 'Desktop'), /your own terminal on another computer can’t use it, and needs its own sign-in there/)
 })
 
@@ -59,10 +54,10 @@ test('a yes to some of the work leaves the rest as it was', () => {
 })
 
 test('a paused hub, an expired sign-in and an expired key each have their own words', () => {
-  const words = (more: Partial<HeldAccount>) => [markOf(account(more)).label, linesOf(account(more), 'Desktop', NOW)[1]]
-  assert.deepEqual(words({ state: 'paused' }), ['Paused', 'Desktop is paused, so it starts no new work. Resume it in Router.'])
-  assert.deepEqual(words({ state: 'expired' }), ['Sign-in expired', 'Sign in again on Desktop. Legan never asks for the password here.'])
-  assert.deepEqual(words({ state: 'expired', kind: 'key', renews: 'key' }), ['Sign-in expired', 'Replace the key or token on Desktop. Legan never asks for it here.'])
+  const words = (more: Partial<HeldAccount>) => helpOf(account(more), 'Desktop')
+  assert.equal(words({ state: 'paused' }), 'Desktop is paused, so it starts no new work. Resume it in Router.')
+  assert.equal(words({ state: 'expired' }), 'Sign in again on Desktop. Legan never asks for the password here.')
+  assert.equal(words({ state: 'expired', kind: 'key', renews: 'key' }), 'Replace the key or token on Desktop. Legan never asks for it here.')
   assert.equal(mayAsk('desktop', account({ state: 'paused' }), {}), false)
 })
 

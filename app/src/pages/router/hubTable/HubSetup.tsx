@@ -1,9 +1,12 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import type { Computer } from '../../../../../shared/index.ts'
 import { Button, EmptyState, Icon } from '../../../design-system/index.ts'
 import { navigate } from '../../../lib/router.ts'
 import { actions } from '../../../shell/actions.ts'
 import { HUB_SETUP, hubPath } from '../moved.ts'
 import { HubChoose, LEAD } from './HubChoose.tsx'
+import { useHubRequests } from '../hubAsking.ts'
+import { HUB_ACTIONS, powerOf } from '../hubRequests.ts'
 import { HubSignIn, signInLead, type SignInWay } from './HubSignIn.tsx'
 import type { TableDoes } from './HubTable.tsx'
 import { px } from './HubThings.tsx'
@@ -68,14 +71,27 @@ export function Choosing({ choices, room }: { choices: readonly Choice[]; room: 
   )
 }
 
-const BY_COMMAND: SignInWay = { by: 'command' }
+function useWay(computer: Computer): SignInWay | null {
+  const { id, name, status, runnerVersion } = computer
+  const { answer, unread, pressed, refused, ask } = useHubRequests(id, `${status} ${runnerVersion}`)
+  if (answer === undefined && !unread) return null
+  if (!answer || (answer.not !== null && answer.not !== 'offline')) return { by: 'command', name, computer, old: answer?.not === 'too_old' }
+  const { going, failed, problem } = powerOf(answer, false, name, pressed)
+  return {
+    by: 'press', press: () => { void ask('hub_on') }, going: going && HUB_ACTIONS[going].mark, again: !!(refused ?? failed), problem: going ? null : refused ?? problem,
+    wait: answer.not === 'offline' || status !== 'online' ? `${name} is offline.` : undefined,
+  }
+}
 
-export function SigningIn({ id, name, os, room }: { id: string; name: string; os: string; room: Room }) {
-  const { title, text } = signInLead(name, BY_COMMAND)
+export function SigningIn({ computer, room }: { computer: Computer; room: Room }) {
+  const { id, name, os } = computer
+  const way = useWay(computer)
+  if (!way) return <div aria-busy="true" />
+  const { title, text } = signInLead(name, way)
   return (
     <div className="hubt-top" data-small={smallToSignIn(room.width) || undefined}>
       <Intro title={title} wide><p>{text}</p></Intro>
-      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={BY_COMMAND} onBack={() => navigate(HUB_SETUP)} />
+      <HubSignIn name={name} shape={shapeOf({ id, os }, true)} room={room} way={way} onBack={() => navigate(HUB_SETUP)} />
     </div>
   )
 }

@@ -17,6 +17,7 @@ export function nothingThere(error: unknown): null {
 
 export const hubCalls = {
   countsAfterMs: 6 * 60_000,
+  waitsLongMs: 2 * 60_000,
   open: async (): Promise<boolean> => !!remote() && (await api().request<{ hubs?: boolean }>('GET', '/machines')).hubs === true,
   staysOn: async (machine: string): Promise<StaysOn | null> => remote() ? api().request<StaysOn>('GET', `${one(machine)}/stays-on`).catch(nothingThere) : null,
   asking: async (machine: string): Promise<HubRequests | null> => remote() ? api().request<HubRequests>('GET', `${at(machine)}/requests`).catch(nothingThere) : null,

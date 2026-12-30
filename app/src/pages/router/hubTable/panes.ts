@@ -1,9 +1,8 @@
+import type { HubAction } from '../../../../../shared/index.ts'
 import { whenText } from '../../../lib/when.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
 
 export type Pane = { is: 'hub'; id: null } | { is: 'computer' | 'account'; id: string }
-
-export type Query = { open?: string; show?: string }
 
 export function paneAt(open: string | undefined, hub: string): Pane | null {
   if (open === 'hub' || open === `computer:${hub}`) return { is: 'hub', id: null }
@@ -12,6 +11,18 @@ export function paneAt(open: string | undefined, hub: string): Pane | null {
 }
 
 export const openOf = ({ is, id }: Pane): string => id === null ? is : `${is}:${id}`
+
+const DIALOGS = { counts: null, invite: null, on: 'hub_on', restart: 'hub_restart', off: 'hub_off' } as const satisfies Record<string, HubAction | null>
+
+export type Shows = keyof typeof DIALOGS
+
+export function dialogAt(show: string | undefined, on: boolean, invites: boolean): Shows | null {
+  if (!show || !Object.hasOwn(DIALOGS, show)) return null
+  const at = show as Shows
+  return at === 'invite' ? invites ? at : null : at === 'on' ? on ? null : at : at === 'restart' || at === 'off' ? on ? at : null : at
+}
+
+export const actionOf = (at: Shows): HubAction | null => DIALOGS[at]
 
 export const isSame = (a: Pane | null, b: Pane | null): boolean => a?.is === b?.is && a?.id === b?.id
 

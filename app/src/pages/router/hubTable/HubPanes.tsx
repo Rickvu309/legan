@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { HeldAccount, Hub, HubAccount } from '../../../../../shared/index.ts'
 import { Button, Callout, Icon, ModelLogo, SettingsSection, SidePane } from '../../../design-system/index.ts'
 import { AGENTS } from '../../../lib/agent/computer.ts'
@@ -42,7 +42,9 @@ export type HubNow = {
   startedAt: string | null
   now: Date
   does: TableDoes
+  part: string | undefined
   allCounts: () => void
+  invite: () => void
   unnamed: () => void
 }
 
@@ -251,7 +253,7 @@ function ComputerPane({ id, at }: { id: string; at: HubNow }) {
 }
 
 function HubPane({ at }: { at: HubNow }) {
-  const { hub, view, table, held, read, week, standing, going, failed, startedAt, now, allCounts, unnamed } = at
+  const { hub, view, table, held, read, week, standing, going, failed, startedAt, now, allCounts, invite, unnamed } = at
   const { name } = table
   const time = useTime()
   const os = useMyComputers().find(({ id }) => id === hub.machine)?.os
@@ -279,7 +281,7 @@ function HubPane({ at }: { at: HubNow }) {
         <p>{kinds ? `Set to use this hub: ${kinds}.` : 'No kind of work is set to use only this hub.'}</p>
       </Section>
       <ThisWeek pane={{ is: 'hub', id: null }} week={week} gone={standing.gone} all={allCounts} />
-      <Guests hub={hub} view={view} unnamed={unnamed} />
+      <Guests hub={hub} view={view} unnamed={unnamed} invite={invite} />
     </>
   )
 }
@@ -287,12 +289,23 @@ function HubPane({ at }: { at: HubNow }) {
 export const isThere = ({ is, id }: Pane, { table, held }: Pick<HubNow, 'table' | 'held'>): boolean =>
   is === 'hub' || (is === 'computer' ? table.computers : held).some(one => one.id === id)
 
+function toPart(body: HTMLElement | null, part: string | undefined) {
+  const target = part ? body?.querySelector<HTMLElement>(`[data-part="${CSS.escape(part)}"]`) : null
+  if (!target) return
+  target.tabIndex = -1
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ block: 'start' })
+}
+
 export function HubDetail({ pane, at, onClose }: { pane: Pane; at: HubNow; onClose: () => void }) {
+  const body = useRef<HTMLDivElement>(null)
+  const { part } = at
   const { is, id } = pane
   const title = is === 'hub' ? at.table.name : (is === 'computer' ? at.table.computers : at.table.accounts).find(one => one.id === id)?.name ?? ''
+  useEffect(() => toPart(body.current, part), [part])
   return (
     <SidePane id="hub" title={title} onClose={onClose}>
-      <div key={`${is} ${id}`} className="hubt-pane">
+      <div key={`${is} ${id}`} ref={body} className="hubt-pane">
         {is === 'hub' ? <HubPane at={at} /> : is === 'computer' ? <ComputerPane id={id} at={at} /> : <AccountPane id={id} at={at} />}
       </div>
     </SidePane>
