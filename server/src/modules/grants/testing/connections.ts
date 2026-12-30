@@ -12,7 +12,7 @@ import { createStore, type Choice, type Reader } from '../store.ts'
 export const ADDRESS = 'https://mcp.legan.test/mcp'
 export const EVERYWHERE: Choice = { level: 'act', projects: 'all', repositories: 'all' }
 
-const MODULES: readonly Module[] = [identity, workspace, grants]
+export const MODULES: readonly Module[] = [identity, workspace, grants]
 const CALLBACK = 'http://127.0.0.1:8123/callback'
 
 export async function connections(t: TestContext) {
@@ -35,10 +35,20 @@ export async function connections(t: TestContext) {
   const storeOn = (through: Platform['db']) => createStore({ ...platform, db: through }, anyMember)
   const store = storeOn(db)
 
+  const signedIn = new Map<Reader['person'], Record<string, string>>()
   const person = async (name = 'Studio'): Promise<Reader> => {
     const { accountId, headers } = await testSignIn(app, platform)
+    signedIn.set(accountId, headers)
     assert.equal((await app.request('/api/auth/workspace', { method: 'POST', headers, body: JSON.stringify({ name }) })).status, 201)
     return { workspace: accountId, person: accountId }
+  }
+  let hasSeveral = false
+  const join = async ({ workspace: place }: Reader, { person: who }: Reader): Promise<Reader> => {
+    const members = membersFor(db, place)
+    if (!hasSeveral) await members.allowSeveral()
+    hasSeveral = true
+    await members.join(who, 'Member')
+    return { workspace: place, person: who }
   }
   const asked = async (reader: Reader) => {
     const verifier = randomBytes(32).toString('base64url')
@@ -80,5 +90,5 @@ export async function connections(t: TestContext) {
   const queued = (id: Grant['id'], jobs: ReadonlyArray<() => Promise<unknown>>) =>
     inThisOrder(platform, tx => tx.query('select id from grants_grants where id = $1 for update', [id]), jobs)
   const count = async (table: string) => (await db.query<{ n: number }>(`select count(*)::int as n from ${table}`)).rows[0]?.n
-  return { platform, clock: platform.clock, db, store, storeOn, start, grants: own.grants, person, asked, allow, connect, hold, write, leave, erase, queued, count }
+  return { platform, clock: platform.clock, db, store, storeOn, start, grants: own.grants, person, join, asked, allow, connect, hold, write, leave, erase, queued, count }
 }
