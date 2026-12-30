@@ -91,7 +91,7 @@ export type Found = { kind: string; id: string; title: string; status: string | 
 export type RecordKind = {
   kind: string
   app: App
-  find(asked: Find, call: Call): Promise<readonly Found[]>
+  find?(asked: Find, call: Call): Promise<readonly Found[]>
   read(id: string, call: Call, from: string | null): Promise<(ReadAnswer & { rev: number | null; outside: boolean }) | null>
 }
 
