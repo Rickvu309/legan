@@ -276,7 +276,12 @@ function departure(leave: boolean): Story {
       const screen = within(canvasElement.ownerDocument.body)
       await userEvent.click(await screen.findByRole('button', { name: 'More for Mai' }))
       await userEvent.click(await screen.findByText(leave ? 'Leave workspace' : 'Remove from workspace'))
-      const dialog = within(await screen.findByRole('dialog'))
+      const question = await screen.findByRole('dialog', { name: leave ? 'Leave workspace?' : 'Remove Mai?' })
+      const dialog = within(question)
+      await expect(question).toHaveAccessibleDescription(leave ? /Your unfinished jobs stop/ : /Their unfinished jobs stop/)
+      await expect(question).toHaveAccessibleDescription(/computers disconnect from this workspace/)
+      await expect(question).toHaveAccessibleDescription(/Issues, projects and documents stay/)
+      await expect(question).toHaveAccessibleDescription(leave ? /documents you kept private/ : /documents they kept private/)
       await expect(dialog.getByText('Autumn launch')).toBeVisible()
       await expect(dialog.getByText('Private teams without members')).toBeVisible()
     },
