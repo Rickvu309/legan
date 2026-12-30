@@ -158,7 +158,7 @@ for (const [who, erasedOf] of [['the workspace', 'workspace'], ['the person', 'p
       waitsFor = (await c.db.query("select wait_event from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")).rows
     })).answerAsk(ask, shared, EVERYWHERE)
     assert.deepEqual(waitsFor, [{ wait_event: 'advisory' }])
-    assert.ok(answer && answer !== 'answered' && answer.code)
+    assert.ok(answer && typeof answer === 'object' && answer.code)
     await erased
     assert.deepEqual(await Promise.all(OF_PEOPLE.map(c.count)), [0, 0, 0, 0])
     assert.equal(await c.store.exchange({ code: answer.code, verifier, clientId: 'app-one', redirectUri: undefined }, ADDRESS), null)
