@@ -6,7 +6,7 @@ import { serve } from '@hono/node-server'
 import { modules } from './modules.ts'
 import { testSignIn } from './modules/identity/index.ts'
 import { takesUpTo, type Module } from './platform/index.ts'
-import { NO_MIGRATIONS, testApp, TEST_SITE_ORIGIN, type TestPlatformOptions } from './platform/testing/index.ts'
+import { NO_MIGRATIONS, testApp, TEST_SITE_ORIGIN, waitFor, type TestPlatformOptions } from './platform/testing/index.ts'
 import { AGENT_ROUTES, AGENTS_HOST as NAME, standInAgents, type Heard } from './testing/standInAgents.ts'
 
 const EDGE = 'edge-secret-0123456789-abcdefghijkl'
@@ -165,25 +165,168 @@ test('a request is refused above its size, said or not, and no handler can take 
   }
 })
 
-test('one caller is refused after its share of a minute, all callers together after theirs, and the signing in has shares of its own', async t => {
-  for (const [route, other, each, all] of [['GET /mcp', 'POST /oauth/token', 1200, 12_000], ['POST /oauth/token', 'GET /mcp', 300, 3000]] as const) {
+test('one caller is refused after its share of a minute, all callers together after theirs, and each kind of address has shares of its own', async t => {
+  const kinds = [['GET /mcp', 1200, 12_000], ['POST /oauth/token', 300, 3000], ['POST /oauth/register', 10, 60]] as const
+  for (const [route, each, all] of kinds) {
     const { ask, platform, heard } = await setup(t)
-    const from = (ip: string | undefined, asked: string = route) => ask(asked, { headers: ip === undefined ? {} : { 'x-real-ip': ip, 'x-forwarded-for': `${Math.random()}`, 'x-legan-client-ip': `${Math.random()}` } })
-    for (let n = 0; n < each; n++) assert.equal((await from('198.51.100.1')).status, 200)
+    const others = kinds.map(([other]) => other).filter(other => other !== route)
+    const from = (n: number, asked: string = route) => ask(asked, { headers: { 'x-real-ip': `10.0.${n >> 8}.${n & 255}`, 'x-forwarded-for': `${Math.random()}`, 'x-legan-client-ip': `${Math.random()}` } })
+    for (let n = 0; n < each; n++) assert.equal((await from(0)).status, 200)
     platform.clock.advance(20_000)
-    const refused = await from('198.51.100.1')
+    const refused = await from(0)
     assert.deepEqual([refused.status, refused.headers.get('retry-after'), await codeOf(refused)], [429, '40', 'too_many_requests'])
-    assert.equal((await from('198.51.100.1', other)).status, 200)
-    for (let n = each; n < all; n++) assert.equal((await from(n % 7 ? `203.0.113.${n}` : ` 203.0.113.${n} `)).status, 200)
-    assert.equal((await from('192.0.2.1')).status, 429, 'a new caller')
-    assert.equal((await from(undefined)).status, 429, 'a caller without an address')
-    assert.equal((await from('192.0.2.1', other)).status, 200)
+    for (const other of others) assert.equal((await from(0, other)).status, 200, `${other} beside ${route}`)
+    for (let n = each; n < all; n++) assert.equal((await from(n)).status, 200)
+    assert.equal((await from(all)).status, 429, 'a new caller')
+    for (const other of others) assert.equal((await from(all, other)).status, 200, `${other} when nobody can use ${route}`)
     platform.clock.advance(40_000)
-    assert.equal((await from('198.51.100.1')).status, 200)
-    for (let n = 0; n < each; n++) await from(undefined)
-    assert.equal((await from(undefined)).status, 429, 'callers without an address share one share')
-    assert.equal(heard.length, all + 2 + 1 + each)
+    assert.equal((await from(0)).status, 200)
+    assert.equal(heard.length, all + 5)
   }
+})
+
+test('a clock that is set back does not keep a caller out', async t => {
+  const { ask, platform } = await setup(t)
+  const register = () => ask('POST /oauth/register', { headers: { 'x-real-ip': '198.51.100.1' } })
+  for (let n = 0; n < 10; n++) await register()
+  assert.equal((await register()).status, 429)
+  platform.clock.advance(-6 * 3_600_000)
+  assert.equal((await register()).status, 200)
+})
+
+test('a caller is one IPv4 address or one IPv6 network, however it is written, and a handler reads the same', async t => {
+  const same = [
+    ['198.51.100.7', ['198.51.100.7', '::ffff:198.51.100.7', '::FFFF:c633:6407', '0:0:0:0:0:ffff:c633:6407', '64:ff9b::198.51.100.7', '2002:c633:6407::1', '2002:c633:6407:9::1']],
+    ['2001:db8:0:1::', ['2001:db8:0:1::1', '2001:db8:0:1:ffff::', '2001:0DB8:0000:0001:1:2:3:4', '2001:db8::1:0:0:0:9']],
+    ['2001:db8:0:2::', ['2001:db8:0:2::1']],
+    ['0:0:0:0::', ['::1']],
+  ] as const
+  const { ask, heard } = await setup(t)
+  for (const [caller, written] of same) {
+    for (let n = 0; n < 10; n++) assert.equal((await ask('POST /oauth/register', { headers: { 'x-real-ip': written[n % written.length] ?? '' } })).status, 200, `${caller} ${n}`)
+    assert.deepEqual([...new Set(heard.splice(0).map(({ headers }) => headers['x-real-ip']))], [caller])
+    for (const one of written) assert.equal((await ask('POST /oauth/register', { headers: { 'x-real-ip': one } })).status, 429, one)
+  }
+})
+
+test('without one plain address of the caller only the total counts, and a handler gets no address', async t => {
+  for (const said of [undefined, '', 'unknown', '198.51.100.1, 198.51.100.2', '198.51.100.1, 198.51.100.1', '198.51.100.1:443', '[2001:db8::1]', 'fe80::1%eth0', '198.51.100.256']) {
+    const { ask, heard } = await setup(t)
+    const register = () => ask('POST /oauth/register', { headers: said === undefined ? {} : { 'x-real-ip': said } })
+    for (let n = 0; n < 60; n++) assert.equal((await register()).status, 200, `${said} ${n}`)
+    assert.equal((await register()).status, 429, said)
+    assert.ok(heard.every(({ headers }) => !('x-real-ip' in headers)), said)
+  }
+})
+
+test('a body in tiny pieces reaches a handler in large ones', async t => {
+  const sizes: number[] = []
+  const reads: Module = {
+    name: 'reads',
+    migrations: NO_MIGRATIONS,
+    start: () => ({
+      direct: app => void app.post('/oauth/token', async c => {
+        for await (const piece of c.req.raw.body ?? []) sizes.push(piece.byteLength)
+        return c.body(null, 204)
+      }),
+    }),
+  }
+  const { app } = await setup(t, {}, [reads])
+  let left = 40_000
+  const body = new ReadableStream<Uint8Array>({ pull: controller => (left-- ? controller.enqueue(new Uint8Array(1)) : controller.close()) })
+  assert.equal((await app.request('/oauth/token', { method: 'POST', headers: { host: NAME, 'content-length': '40000' }, body, duplex: 'half' } as RequestInit)).status, 204)
+  assert.equal(sizes.reduce((sum, size) => sum + size, 0), 40_000)
+  assert.ok(sizes.length <= 5, `${sizes.length} pieces`)
+})
+
+async function listening(t: TestContext, app: { fetch: (request: Request) => Response | Promise<Response> }) {
+  const server = serve({ fetch: app.fetch, port: 0, hostname: '127.0.0.1' })
+  await once(server, 'listening')
+  t.after(() => {
+    if ('closeAllConnections' in server) server.closeAllConnections()
+    server.close()
+  })
+  return (path: string, ip: string, { host = NAME, headers = ['content-length: 60000'], sent = 'x'.repeat(30_000) }: { host?: string; headers?: readonly string[]; sent?: string } = {}) => {
+    const socket = connect((server.address() as AddressInfo).port, '127.0.0.1')
+    const upload = { text: '', isClosed: false, status: () => Number(upload.text.split(' ')[1] ?? 0), destroy: () => socket.destroy() }
+    socket.on('data', piece => { upload.text += String(piece) }).on('error', () => {}).on('close', () => { upload.isClosed = true })
+    socket.write([`POST ${path} HTTP/1.1`, `host: ${host}`, `x-real-ip: ${ip}`, `x-legan-edge: ${EDGE}`, ...headers, '', sent].join('\r\n'))
+    return upload
+  }
+}
+
+test('a body that does not arrive in ten seconds is refused, and only so many are waited for, of one caller and of all', async t => {
+  const jobs: Array<{ ms: number; job: () => unknown }> = []
+  const reads: Module = {
+    name: 'reads',
+    migrations: NO_MIGRATIONS,
+    start: () => ({ routes: app => void app.post('/read', async c => c.json({ size: (await c.req.text()).length })) }),
+  }
+  const { app, platform, ask } = await setup(t, { every: (ms, job) => void jobs.push({ ms, job }) }, [standInAgents(), reads])
+  const upload = await listening(t, app)
+  const started = performance.now()
+  const elsewhere = upload('/api/read', '198.51.100.1', { host: 'legan.test' })
+  const uploads = (path: string, count: number, ip: (n: number) => string) => Array.from({ length: count }, (_, n) => upload(path, ip(n), n % 2 ? { headers: ['transfer-encoding: chunked'], sent: '2\r\nab\r\n' } : {}))
+  const answered = (all: ReturnType<typeof uploads>) => all.filter(one => one.status()).length
+  const one = uploads('/mcp', 40, () => '198.51.100.1')
+  await waitFor('eight refusals', () => answered(one) === 8)
+  assert.deepEqual([...new Set(one.filter(each => each.status()).map(each => each.status()))], [429])
+  assert.equal((await ask('POST /mcp', { headers: { 'x-real-ip': '198.51.100.2' } })).status, 200, 'another caller')
+  const many = uploads('/oauth/register', 40, n => `10.0.0.${n}`)
+  await waitFor('eight refusals of all', () => answered(many) === 8)
+  assert.equal((await ask('POST /oauth/register', { headers: { 'x-real-ip': '198.51.100.2' } })).status, 429, 'nobody has a place to register')
+  assert.equal((await ask('POST /oauth/token', { headers: { 'x-real-ip': '198.51.100.1' } })).status, 200, 'a renewal beside them')
+  assert.ok(performance.now() - started < 9000, 'the uploads were not all open together')
+  await waitFor('every upload to be closed', () => [...one, ...many].every(each => each.isClosed), { timeoutMs: 15_000 })
+  const took = performance.now() - started
+  assert.ok(took > 9900 && took < 14_000, `${took} ms`)
+  for (const all of [one, many]) assert.deepEqual([408, 429].map(status => all.filter(each => each.status() === status).length), [32, 8])
+  assert.deepEqual([elsewhere.status(), elsewhere.isClosed], [0, false], 'at another name nothing is cut')
+  for (const path of ['/mcp', '/oauth/register']) assert.equal((await ask(`POST ${path}`, { headers: { 'x-real-ip': '198.51.100.1' } })).status, 200, `${path} afterwards`)
+  for (const { ms, job } of jobs) if (ms === 60_000) await job()
+  assert.deepEqual(platform.logs.filter(line => line['event'] === 'http.refused').map(({ count, limited }) => [count, limited]), [[81, 17]])
+  assert.equal(platform.logs.filter(line => line['event'] === 'http.request').length, 4)
+  assert.equal(platform.logs.filter(line => line['event'] === 'http.error').length, 0)
+})
+
+test('uploads broken off are counted in the line of the minute and give their places back', async t => {
+  const jobs: Array<{ ms: number; job: () => unknown }> = []
+  const { app, platform, ask } = await setup(t, { every: (ms, job) => void jobs.push({ ms, job }) })
+  const upload = await listening(t, app)
+  const minute = async () => { for (const { ms, job } of jobs) if (ms === 60_000) await job() }
+  const taken = async (count: number) => {
+    platform.clock.advance(60_000)
+    return Promise.all(Array.from({ length: count }, async () => (await ask('POST /oauth/token', { headers: { 'x-real-ip': '198.51.100.1' } })).status))
+  }
+  const before = platform.logs.length
+  for (let round = 0; round < 3; round++) {
+    const uploads = Array.from({ length: 32 }, () => upload('/oauth/token', '198.51.100.1'))
+    await waitFor('every place to be taken', async () => (await taken(1))[0] === 429)
+    for (const one of uploads) one.destroy()
+    await waitFor('every place to be free', async () => (await taken(32)).every(status => status === 200))
+  }
+  await minute()
+  const told = platform.logs.slice(before)
+  assert.deepEqual([...new Set(told.map(line => line['event']))].toSorted(), ['http.refused', 'http.request'])
+  assert.deepEqual([...new Set(told.filter(line => line['event'] === 'http.request').map(line => line['status']))], [200])
+  const [line] = told.filter(({ event }) => event === 'http.refused')
+  assert.equal(Number(line?.['count']) - Number(line?.['limited']), 96)
+})
+
+test('a handler that answers without reading is not held up by a slow body, and the place is free again', async t => {
+  const refuses: Module = {
+    name: 'refuses',
+    migrations: NO_MIGRATIONS,
+    start: () => ({ direct: app => void app.post('/mcp', c => c.body(null, 401)) }),
+  }
+  const { app, platform } = await setup(t, {}, [refuses])
+  const upload = await listening(t, app)
+  for (let round = 0; round < 3; round++) {
+    const uploads = Array.from({ length: 30 }, () => upload('/mcp', '198.51.100.1'))
+    await waitFor('every answer', () => uploads.every(one => one.isClosed), { timeoutMs: 5000 })
+    assert.deepEqual([...new Set(uploads.map(one => one.status()))], [401])
+  }
+  assert.equal(platform.logs.filter(line => line['event'] === 'http.request').length, 90)
 })
 
 const SECRETS = { access_token: 'held-access', refresh_token: 'held-refresh', code: 'held-code', code_verifier: 'held-verifier', client_secret: 'held-secret', Authorization: 'Bearer held-bearer' }
@@ -226,7 +369,7 @@ test('refusals are counted in one line a minute and write none of their own', as
   await ask('POST /mcp', { headers: { origin: 'null' } })
   await ask('POST /mcp', { headers: { cookie: 'a=b' } })
   assert.equal(platform.logs.length, before)
-  for (let n = 0; n < 302; n++) await ask('POST /oauth/token')
+  for (let n = 0; n < 302; n++) await ask('POST /oauth/token', { headers: { 'x-real-ip': '198.51.100.1' } })
   await minute()
   await minute()
   assert.deepEqual(platform.logs.filter(line => line['event'] === 'http.refused').map(({ host, count, limited }) => ({ host, count, limited })), [{ host: NAME, count: 5, limited: 2 }])

@@ -180,12 +180,10 @@ const usualSize = ({ clock }: Platform) => bodySize(() => new HttpError(413, 'to
 function agentsApp(handles: readonly ModuleHandle[], platform: Platform): Hono<Env> {
   const app = new Hono<Env>()
   answered(app, platform)
-  app.use(mcpHostGuard(platform, { nothing, fail }))
-  app.use(browserMutationGuard(platform.config))
+  app.use(mcpHostGuard(platform, (status, code, message) => new HttpError(status, code, message)))
   app.use('/mcp/*', takesUpTo(1_000_000))
   app.use('/oauth/*', takesUpTo(64 * 1024))
   app.use(usualSize(platform))
-  app.use(responseCompression())
   for (const handle of handles) handle.direct?.(app)
   return app
 }
@@ -197,7 +195,7 @@ export function createApp(modules: readonly Module[], platform: Platform): Hono<
   const { mode, host } = platform.config.mcp
   if (mode !== 'off' && host) {
     const agents = agentsApp(handles, platform)
-    app.use(async (c, next) => (hostOf(c.req.header('host')) === host ? agents.fetch(c.req.raw, c.env) : next()))
+    app.use(async (c, next) => (hostOf(c.req.header('host')) === host ? agents.fetch(c.req.raw) : next()))
   }
   answered(app, platform)
   app.use(runnerHostGuard(platform, handles, { nothing }))
