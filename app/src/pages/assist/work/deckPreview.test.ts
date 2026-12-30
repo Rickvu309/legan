@@ -25,6 +25,19 @@ test('the working strip shows slide progress and then says the deck is being sav
   assert.deepEqual(previewStatus({ state: 'done', saving: true }, progress), { line: 'Saving the deck…', note: undefined })
 })
 
+test('a deck whose computer lost contact goes on only while that computer is connected and nobody stopped it', () => {
+  const note = (computers: { id: string; name: string; status: 'online' | 'offline' }[], stopRequested = false) =>
+    previewStatus({ state: 'lost' }, progress, { machine: 'studio', stopRequested }, computers).note
+  const studio = { id: 'studio', name: 'Máy của Ánh', status: 'offline' as const }
+  const LOST = 'Legan lost contact with the computer making this deck.'
+  assert.equal(note([studio]), `${LOST} It goes on when the computer is back.`)
+  assert.equal(note([]), `${LOST} These slides aren’t saved.`)
+  assert.equal(note([{ ...studio, id: 'studio-again' }]), `${LOST} These slides aren’t saved.`)
+  assert.equal(note([studio], true), `${LOST} It stops when Máy của Ánh is back.`)
+  assert.equal(note([{ ...studio, status: 'online' }], true), `${LOST} These slides aren’t saved.`)
+  assert.equal(note([], true), `${LOST} These slides aren’t saved.`)
+})
+
 test('a deck deleted from an open chat stays out of the preview', () => {
   const deck = { id: 'deck-first' }
   const linked = [deck.id]

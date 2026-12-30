@@ -112,8 +112,7 @@ url /work-order/WO-1
 drawn
 click button Mark ready
 find button Build
-see Build needs an account.
-click button Account: Choose account
+click button Account: Claude Code Max
 click menuitemradio ~On Second computer
 find button ~on Second computer
 see The prompt and a copy of the files go from Verify computer to Second computer
@@ -177,8 +176,7 @@ go /work-order/WO-2
 drawn
 click button Mark ready
 find button Build
-see Build needs an account.
-click button Account: Choose account
+click button Account: Claude Code Max
 click menuitemradio ~On Second computer
 find button ~on Second computer
 second-computer proxy-off

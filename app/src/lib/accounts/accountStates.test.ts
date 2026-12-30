@@ -322,6 +322,17 @@ test('a Mac names two agents even when an older report lists Grok Build as missi
   assert.equal(line([{ id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }]), 'Get Claude Code or Codex working on Studio Mac, then sign in there.')
 })
 
+test('where no agent works, every agent the sentence names has its way to install it', () => {
+  const missing = { id: 'grok', name: 'Grok Build', version: '', model: null, problem: 'missing' }
+  const shown = (on: Partial<Computer>, ids = BOTH) => noAccountView({ ...computer, os: 'Ubuntu 24.04', ...on }, ids).agents.map(({ id, help }) => `${id} ${help}`)
+  assert.deepEqual(shown({ agents: [missing] }), ['claude fix_agent', 'codex fix_agent', 'grok fix_agent'])
+  assert.deepEqual(shown({ agents: [] }), ['claude fix_agent', 'codex fix_agent'], 'a computer that says nothing about Grok Build')
+  for (const os of ['macOS 16.2', 'Darwin 24', 'Windows 11']) assert.deepEqual(shown({ os, agents: [missing] }), ['claude fix_agent', 'codex fix_agent'], os)
+  assert.deepEqual(shown({ agents: [computer.agents[0]!, missing] }), ['claude sign_in', 'codex fix_agent'], 'an agent works already')
+  assert.deepEqual(shown({ agents: [{ ...missing, problem: 'sandbox' }] }, [...BOTH, 'grok']), ['claude fix_agent', 'codex fix_agent', 'grok fix_agent'])
+  withComputers((_, documents) => assert.equal(shown({ agents: [missing] }).includes('grok fix_agent'), documents))
+})
+
 test('a sign-in that doesn’t say which account it is can’t be used, and an API key says why', () => {
   const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
   const there = { ...computer, agents: [...computer.agents, grok] }

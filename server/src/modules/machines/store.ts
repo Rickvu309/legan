@@ -121,7 +121,7 @@ export function createStore(platform: Platform, mirror: Mirror, changed: ChangeH
   async function sameNamed(tx: Tx, accountId: AccountId, machineId: MachineId, name: string): Promise<MachineId | null> {
     const { rows } = await tx.query<{ id: MachineId }>(
       `select id from machines_computers
-       where account_id = $1 and coalesce(owner_id, account_id) = $1 and id <> $2 and name = $3 and revoked_at is null and last_seen_at is not null
+       where account_id = $1 and coalesce(owner_id, account_id) = $1 and id <> $2 and normalize(name) = normalize($3) and revoked_at is null and last_seen_at is not null
        order by last_seen_at > $4, last_seen_at desc, id desc limit 1 for no key update`,
       [accountId, machineId, name, new Date(clock.now().getTime() - OFFLINE_AFTER_MS)],
     )

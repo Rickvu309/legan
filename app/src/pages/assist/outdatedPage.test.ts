@@ -141,3 +141,12 @@ test('assigning an issue with an existing chat sends its inputs in that chat', a
   assert.deepEqual(taken[0]?.sources, ['outline'])
   assert.deepEqual(taken[0]?.files, [{ fileId: 'data' }])
 })
+
+test('waiting work goes to the computer picked for it, with the account it has', async t => {
+  const { taken, server } = oldPage(t)
+  server.refuses = false
+  const chat = chatOn(null)
+  update({ agentSessions: [{ ...chat, runs: [{ ...chat.runs[0]!, state: 'queued' }] }] } as unknown as Parameters<typeof update>[0])
+  await runAgain('ses-old', 'claude/mark/one', 'office')
+  assert.deepEqual(taken.map(input => ({ ...input, requestId: null })), [{ requestId: null, pick: { source: 'claude/mark/one', machine: 'office' }, ifWaiting: true }])
+})

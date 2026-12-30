@@ -7,7 +7,7 @@ Object.assign(createRequire(import.meta.url)('react') as object, { useSyncExtern
 
 const { demoComputer, workTarget } = await import('../../lib/agent/computer.ts')
 const { getState, update } = await import('../../lib/store.ts')
-const { chooseAccount, moveWork, pickFor, runModel, touched, chosenModel } = await import('./runModel.ts')
+const { chooseAccount, moveWork, onListed, pickFor, runModel, touched, chosenModel } = await import('./runModel.ts')
 const { accountsOf } = await import('../../lib/accounts/accounts.ts')
 const { outsideWork } = await import('./work/sendReason.ts')
 const { startPick } = await import('./pick.ts')
@@ -107,4 +107,29 @@ for (const both of [true, false]) test(`choosing Claude Code for an outside file
   const stored = readWorkPick('chat')
   const selected = chooseAccount({ agent, source, model: null }, stored?.machine, id => workTarget(computer, computers, { machine: id }).agentIds, listed, agentAccounts)
   assert.deepEqual(startPick(selected), both ? { source, machine } : { source })
+})
+
+test('a computer that left the list is no longer picked for new work, and the agent and model picked by hand stay', () => {
+  const away = (saved: WorkRunWith) => {
+    set({ agent: 'codex' }, saved)
+    const left = { ...getState().computers![0]!, id: 'left', name: 'Laptop' }
+    update({ computers: [left] })
+    return sent('chat')
+  }
+  assert.equal(away(moved), null)
+  assert.deepEqual(away({ agent: 'claude', model: 'haiku', machine, pickedAgent: true }), { agent: 'claude', model: 'haiku' })
+  assert.equal(away({ agent: 'claude', model: 'haiku', machine }), null)
+  assert.deepEqual(getState().workView.runWith, { agent: 'claude', model: 'haiku', machine })
+})
+
+test('a picked computer stays picked until the list of computers has loaded', () => {
+  set({})
+  update({ computers: undefined })
+  assert.equal(sent('chat')?.machine, machine)
+})
+
+test('an account chosen on the open page goes without the computer that left the list', () => {
+  const held = { agent: 'claude' as const, source: 'claude/mark/one', model: null, machine }
+  assert.deepEqual(startPick(onListed(held, [{ id: 'left' }])), { source: held.source })
+  for (const listed of [undefined, [{ id: machine }]]) assert.deepEqual(startPick(onListed(held, listed)), { source: held.source, machine })
 })

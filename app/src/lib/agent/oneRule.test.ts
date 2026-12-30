@@ -7,7 +7,7 @@ const src = join(import.meta.dirname, '../..')
 const SHOWS_THE_SETTING = new Set(['lib/agent/computer.ts', 'pages/assist/workTarget.ts', 'pages/settings/computers.tsx', 'pages/settings/oneComputer.tsx', 'pages/settings/workRoutes.ts'])
 
 const CHOOSES: [RegExp, string][] = [
-  [/\bchosenComputer\b/, 'reads the default computer'],
+  [/\b(chosen|saved)Computer\b/, 'reads the default computer'],
   [/\bworkTarget\(/, 'works out the computer without the server’s answer'],
   [/\.find\([^\n]*\.status === 'online'/, 'takes the first computer that is online'],
   [/\.computer\??\.machine\b/, 'reads the default computer'],

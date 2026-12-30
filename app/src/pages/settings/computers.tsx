@@ -5,7 +5,7 @@ import { useStore } from '../../lib/store.ts'
 import { factoryOn } from '../../lib/available.ts'
 import { SettingsSection, SettingsCard, SettingsRow, Badge, Button, Icon, Select, toast } from '../../design-system/index.ts'
 import { Go, Page } from './kit.tsx'
-import { AGENTS, anyAgent, chosenComputer, computersOf, modelOf, modelsOf, setComputer, workTarget } from '../../lib/agent/computer.ts'
+import { AGENTS, anyAgent, computersOf, modelOf, modelsOf, setComputer, workTarget } from '../../lib/agent/computer.ts'
 import { setModel } from './setAgent.ts'
 import { useDates } from './dates.ts'
 import { openAddComputer } from './addComputer.tsx'
@@ -17,6 +17,7 @@ import { givenAgents, givenDefaults } from './givenAgents.ts'
 import { Readable } from './readable.tsx'
 import { recentText } from '../../lib/when.ts'
 import './computer.css'
+import { savedComputer } from './workRoutes.ts'
 
 const NONE: ComputerRecord[] = []
 const NO_MODEL = undefined as unknown as string
@@ -112,7 +113,7 @@ export function Computers() {
   const list = useStore(s => s.computers) ?? NONE
   const computer = useStore(s => s.computer)
   const builds = useStore(factoryOn)
-  const chosen = chosenComputer(computer, list)
+  const chosen = savedComputer(computer, list)
   const { sub, add, ready } = use(ComputersPlace)
   const none = list.length === 0
   return (

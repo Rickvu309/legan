@@ -14,7 +14,7 @@ import { useKeptUploads } from '../keptUploads.ts'
 import { extrasOf, keepExtras, pickedSources, useKeptExtras } from '../keptExtras.ts'
 import { COMPUTER_LINK, canStartWork, hostedRuns, sessionOfIssue, setSessionModel, startWork } from '../sessions.ts'
 import { moveToReply, useReplySending } from '../replies.ts'
-import { chosenModel, chooseAccount, moveAccount, moveWork, pickFor, pickWorkModel, runModel, sentModel, touched } from '../runModel.ts'
+import { chosenModel, chooseAccount, moveAccount, moveWork, onListed, pickFor, pickWorkModel, runModel, sentModel, touched } from '../runModel.ts'
 import { isLive, latestRun } from '../../../lib/agent/agentSession.ts'
 import { waitingOf } from '../../../lib/waiting/waiting.ts'
 import { useDraft } from '../drafts.ts'
@@ -178,7 +178,9 @@ export function NewSession({ issue: linked = null }: { issue?: string | null }) 
   const [mode, setMode] = useState('chat')
   const [issueRound, setIssueRound] = useState(0)
   const [text, setText] = useDraft('work')
-  const [selected, setSelected] = useState<Touched | null>(null)
+  const [held, setSelected] = useState<Touched | null>(null)
+  const arrived = useStore(s => s.computers)
+  const selected = held && onListed(held, arrived)
   const stored = useWorkPick('chat')
   const own = selected ?? stored
   const { agent = null, model = null } = own ?? {}

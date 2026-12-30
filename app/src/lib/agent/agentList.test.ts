@@ -75,13 +75,17 @@ test('a default agent the page doesn’t know counts as ready only on a computer
   assert.deepEqual([on('laptop'), on('office')], [['claude'], ['claude', quill]])
 })
 
+test('an agent stopped by its sandbox names the computer only on the page about this computer', () => {
+  const page = (id: AgentId) => agentIssue({ os: 'Debian 13', agents: { [id]: { version: null, state: 'sandbox' } } }, id)?.title
+  assert.deepEqual([AGENTS.grok.sandboxTitle, AGENTS.codex.sandboxTitle], ['Grok Build can’t start', 'Codex can’t write files'])
+  assert.deepEqual([page('grok'), page('codex')], ['Grok Build can’t start on this computer', 'Codex can’t write files on this computer'])
+})
+
 test('a program unavailable on the laptop is named only when another computer supports it', () => {
   const grok = { id: 'grok', name: 'Grok Build', version: '1.0.121', model: null }
   const mac = { ...LAPTOP, agents: [{ ...grok, problem: 'not_on_mac' }] }
   const stopped = { ...mac, os: 'Debian', agents: ['grok', 'codex'].map(id => ({ ...grok, id, problem: 'sandbox' })) }
   assert.deepEqual([sandboxRepair(stopped, 'grok'), sandboxRepair(stopped, 'codex')], [false, true])
-  assert.equal(AGENTS.grok.sandboxTitle, 'Grok Build can’t start on this computer')
-  assert.equal(AGENTS.codex.sandboxTitle, 'Codex can’t write files on this computer')
   opened([mac])
   assert.equal(anyAgent(), 'Claude Code or Codex')
   opened([mac, { ...LAPTOP, os: 'Debian', id: 'desk', agents: [grok] }])
