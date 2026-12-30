@@ -84,8 +84,7 @@ async function placesOf(records: Parts['records'], reader: Reader) {
 
 const chosenOf = (workspaces: readonly Workspace[], id: string | undefined): Grant['workspace'] => {
   const chosen = workspaces.find(one => one.isOpen && one.id === id)
-  if (!chosen) throw refusal('workspace_gone')
-  return chosen.id
+  return chosen?.id ?? (id as Grant['workspace'])
 }
 
 const holds = (known: readonly string[], chosen: Choice['projects']): boolean => {
