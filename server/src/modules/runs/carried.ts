@@ -1,5 +1,10 @@
 import { HttpError, type AccountId, type Queryable, type RunId } from '../../platform/index.ts'
 
+export type Writer = { by: 'agent'; chat: string } | { by: 'legan' }
+export type WrittenBy = { by: 'agent'; run: RunId } | { by: 'legan' }
+
+export type WrittenPlace = { run: RunId | null; document: null; wrote: Writer }
+
 export type Carried = { outside: boolean; usedWeb: boolean }
 
 const CLEAN = "(r.mode = 'work' and r.web)"
@@ -17,6 +22,14 @@ export async function carriedBy(q: Queryable, accountId: AccountId, person: Acco
   )
   if (rows.length !== asked.length) throw new HttpError(404, 'not_found', 'Nothing is here.')
   return { outside: rows.some(row => row.outside), usedWeb: rows.some(row => row.used_web) }
+}
+
+export async function writerOf(q: Queryable, accountId: AccountId, person: AccountId, written: WrittenBy | undefined): Promise<{ place: WrittenPlace | null; outside: boolean }> {
+  if (!written) return { place: null, outside: false }
+  if (written.by === 'legan') return { place: { run: null, document: null, wrote: { by: 'legan' } }, outside: false }
+  const { outside } = await carriedBy(q, accountId, person, [written.run])
+  const { rows: [row] } = await q.query<{ chat: string }>('select session_id as chat from runs_runs where account_id = $1 and id = $2', [accountId, written.run])
+  return { place: row ? { run: written.run, document: null, wrote: { by: 'agent', chat: row.chat } } : null, outside }
 }
 
 export async function holdOutside(q: Queryable, accountId: AccountId, sessionIds: readonly string[]): Promise<ReadonlySet<string>> {
