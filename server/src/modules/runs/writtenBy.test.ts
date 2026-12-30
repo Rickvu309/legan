@@ -36,7 +36,7 @@ test('a message that the agent of another chat wrote is never called the personâ
   assert.deepEqual((await s.run(run.id)).writtenBy, AGENT)
   assert.deepEqual((await s.runs.chats.asker(s.platform.db, me, run.id))?.writtenBy, AGENT)
   assert.deepEqual(await said(), [['READ-IT', AGENT, undefined]])
-  assert.deepEqual((await s.records.get(me, 'agentRuns', run.id))?.data?.['writtenBy' as never], AGENT)
+  assert.deepEqual((await s.records.get(me, 'agentRuns', run.id))?.data?.writtenBy, AGENT)
   await s.end(first)
   await s.platform.db.query('update runs_runs set agent_session_id = null, resume_session_id = null')
   const own = await s.given({ sessionId: 'part', message: 'MY-WORDS' })

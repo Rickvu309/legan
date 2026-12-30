@@ -1,6 +1,7 @@
+import type { MessageWriter } from '../../../../shared/index.ts'
 import { HttpError, type AccountId, type Queryable, type RunId } from '../../platform/index.ts'
 
-export type Writer = { by: 'agent'; chat: string } | { by: 'legan' }
+export type Writer = MessageWriter
 export type WrittenBy = { by: 'agent'; run: RunId } | { by: 'legan' }
 
 export type WrittenPlace = { run: RunId | null; document: null; wrote: Writer }
