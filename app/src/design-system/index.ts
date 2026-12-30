@@ -119,6 +119,7 @@ export { CommandMenu, CommandShortcut } from './overlays/CommandMenu/CommandMenu
 export { keepFound } from './overlays/CommandMenu/command/search.ts'
 export { ShortcutSheet } from './overlays/ShortcutSheet/ShortcutSheet.tsx'
 export { DisplayPopover } from './overlays/DisplayPopover/DisplayPopover.tsx'
+export { isViaTouch } from './overlays/modality.ts'
 export { FilterPanel } from './overlays/FilterPanel/FilterPanel.tsx'
 export { filterIcons } from './overlays/FilterPanel/filter-icons.ts'
 export type { FilterPanelProps, FilterPanelOption, FilterPanelChoice, FilterPanelChecks } from './overlays/FilterPanel/FilterPanel.tsx'

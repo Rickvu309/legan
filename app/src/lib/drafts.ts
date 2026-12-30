@@ -1,6 +1,6 @@
 import { update, useStore } from './store.ts'
 
-type DraftKey = `factory:${string}` | `factory-chat:${string}` | `attempt:${string}` | 'work' | 'bot' | `bot:${string}` | `work:${string}` | `session:${string}` | `start:${string}` | `issue:${string}` | `comment:${string}` | `reply:${string}`
+type DraftKey = `activity:${'comment' | 'update'}:${'project' | 'initiative'}:${string}` | `factory:${string}` | `factory-chat:${string}` | `attempt:${string}` | 'work' | 'bot' | `bot:${string}` | `work:${string}` | `session:${string}` | `start:${string}` | `issue:${string}` | `comment:${string}` | `reply:${string}`
 
 type FileEdit = { taken: (id: string) => boolean; dropUploads: string[]; moving: boolean; arrival?: { keys: string[] } | undefined }
 export const fileEdits = new WeakMap<object, FileEdit>()

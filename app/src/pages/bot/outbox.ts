@@ -1,5 +1,6 @@
 import type { IssueFile } from '../../../../shared/index.ts'
 import { saveDraft } from '../../lib/drafts.ts'
+import { pendingUndos } from '../../lib/undo/index.ts'
 import { getState, subscribe } from '../../lib/store.ts'
 import type { Reply, Source } from './conversation.ts'
 
@@ -8,7 +9,7 @@ export const KEEP_TRYING_MS: number = 5 * 60_000
 const KEY = /^bot:(msg-[\w-]+)$/
 const WAITS_MS = [1000, 2000, 5000, 15_000, 30_000]
 
-type Kept = { text: string; files: IssueFile[]; seen: string | null; at: string; answer?: Reply }
+type Kept = { text: string; files: IssueFile[]; seen: string | null; at: string; answer?: Reply; paused?: string | null }
 
 export type Unsent = Kept & { id: string; state: 'sending' | 'late' | 'sent' | 'unsent'; why: string | null }
 
@@ -17,7 +18,7 @@ type Deps = { send: Source['send']; newId(): string; onRepeat(): void; now?(): n
 function readKept(saved: string): Kept | null {
   try {
     const kept = JSON.parse(saved) as Partial<Kept> | null
-    return kept && typeof kept.text === 'string' && typeof kept.at === 'string' && Array.isArray(kept.files) ? { text: kept.text, files: kept.files, seen: kept.seen ?? null, at: kept.at, ...(kept.answer && { answer: kept.answer }) } : null
+    return kept && typeof kept.text === 'string' && typeof kept.at === 'string' && Array.isArray(kept.files) ? { text: kept.text, files: kept.files, seen: kept.seen ?? null, at: kept.at, ...(kept.answer && { answer: kept.answer }), ...(kept.paused === null || typeof kept.paused === 'string' ? { paused: kept.paused } : {}) } : null
   } catch {
     return null
   }
@@ -39,6 +40,9 @@ const refusal = (error: unknown): string | null => {
   return status >= 400 && status < 500 && ![401, 408, 429].includes(status) ? message : null
 }
 
+const deleted = pendingUndos<string>()
+const cleared = pendingUndos<string>()
+
 export function createOutbox({ send, newId, onRepeat, now = Date.now, wait = ms => new Promise(resolve => setTimeout(resolve, ms)) }: Deps) {
   const arriving = new Map<string, Unsent>()
   const refused = new Map<string, string | null>()
@@ -49,8 +53,8 @@ export function createOutbox({ send, newId, onRepeat, now = Date.now, wait = ms 
   let working = false
   let open = false
 
-  const kept = (): Unsent[] => leftIn(getState().composerDrafts).map(message => (
-    { ...message, state: refused.has(message.id) ? 'unsent' : late.has(message.id) ? 'late' : 'sending', why: refused.get(message.id) ?? null }
+  const kept = (): Unsent[] => leftIn(getState().composerDrafts).map(({ paused, ...message }) => (
+    { ...message, state: paused !== undefined || refused.has(message.id) ? 'unsent' : late.has(message.id) ? 'late' : 'sending', why: paused ?? refused.get(message.id) ?? null }
   ))
 
   function tell(): void {
@@ -69,8 +73,16 @@ export function createOutbox({ send, newId, onRepeat, now = Date.now, wait = ms 
     try {
       for (let next = due(); open && next; next = due()) {
         const { id, text, files, seen, answer } = next
+        if (tooOld(next)) {
+          refused.set(id, null)
+          onRepeat()
+          tell()
+          continue
+        }
         try {
           const { stored } = await send({ id, text, files: files.map(file => file.fileId), seen, ...(answer && { answer }) })
+          deleted.cancel(key => key === id)
+          cleared.cancel(typed => typed.trim() === text)
           failures = 0
           if (stored) arriving.set(id, { ...next, state: 'sent' })
           else onRepeat()
@@ -131,11 +143,28 @@ export function createOutbox({ send, newId, onRepeat, now = Date.now, wait = ms 
     again({ id, text, files, seen, answer }: Unsent) {
       keep(id, { text, files, seen, at: new Date(now()).toISOString(), ...(answer && { answer }) })
     },
-    remove(id: string) {
+    remove(id?: string) {
+      if (!id) {
+        const typed = getState().composerDrafts['bot']
+        if (!typed) return
+        saveDraft('bot', '')
+        return cleared.keep(typed, words => {
+          const current = getState().composerDrafts['bot']
+          if (current !== words) saveDraft('bot', [words, current].filter(Boolean).join('\n\n'))
+        })
+      }
+      const message = leftIn(getState().composerDrafts).find(one => one.id === id)
+      if (!message) return
+      const paused = message.paused ?? refused.get(id) ?? null
       drop(id)
       tell()
+      return deleted.keep(id, () => {
+        if (arriving.has(id) || getState().composerDrafts[`bot:${id}`]) return
+        saveDraft(`bot:${id}`, JSON.stringify({ ...message, paused }))
+      })
     },
     arrived(ids: ReadonlySet<unknown>) {
+      deleted.cancel(id => ids.has(id))
       const here = shown.filter(message => ids.has(message.id))
       for (const { id, state } of here) {
         if (state === 'sent') arriving.delete(id)

@@ -23,7 +23,7 @@ const METHODS = { codex: 'chatgpt', grok: 'grok.com' }
 const computer = (agent: 'codex' | 'grok', name: string): Computer => ({ id: 'mach_desk', name, os: 'Ubuntu 24.04', status: 'online', lastSeenAt: AT, pausedAt: null, agents: [PROGRAMS[agent]], runnerVersion: '0.3.0', updateAvailable: false })
 const signIn = (agent: 'codex' | 'grok'): AgentAccount => ({ id: 'acct_desk', machine: 'mach_desk', agent, method: METHODS[agent], plan: null, label: 'mira@example.com', state: 'ready', connectedAt: AT, checkedAt: AT, expiresAt: null })
 const CHAT: AgentSession = { id: 'first', issue: null, document: null, project: null, title: 'Summarize the supplier contract', agent: 'claude', createdAt: AT, activities: [], runs: [], plan: null, sessionId: null }
-const waits = (): Need => ({ id: 'waiting:first', since: new Date(Date.now() - 1_800_000).toISOString(), reason: 'waiting', product: 'office', title: CHAT.title, key: null, project: null, path: '/workbench/first', step: 'Get the agent ready on a computer', count: 1, issue: null, session: 'first', run: null })
+const waits = (): Need => ({ id: 'waiting:first', since: new Date(Date.now() - 1_800_000).toISOString(), reason: 'waiting', product: 'office', title: CHAT.title, key: null, project: null, path: '/work/first', step: 'Get the agent ready on a computer', count: 1, issue: null, session: 'first', run: null })
 
 const home = ({ agent = 'codex', name = 'Desk', work = false }: { agent?: 'codex' | 'grok'; name?: string; work?: boolean } = {}) => page('/workspace', {
   fresh: true,

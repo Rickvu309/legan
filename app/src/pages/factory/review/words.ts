@@ -10,6 +10,10 @@ export const CHECK: Record<CheckStatus, { word: string; counted: string; icon: s
   passed: { word: 'Passed', counted: 'passed', icon: 'check', rank: 3 },
 }
 
+const UNKNOWN = { word: 'Unknown state', counted: 'has an unknown state', icon: 'help', rank: 2 }
+
+export const checkLook = (status: CheckStatus) => Object.hasOwn(CHECK, status) ? CHECK[status] : UNKNOWN
+
 export const VERDICTS: { id: Verdict; label: string; icon: string }[] = [
   { id: 'met', label: 'Met', icon: 'check' },
   { id: 'unmet', label: 'Not met', icon: 'close' },
@@ -27,7 +31,7 @@ export function sentBack(judged: readonly CriterionVerdict[]): string | null {
   return `the ${open.length === 1 ? 'criterion' : `${open.length} criteria`} you marked ${marks.join(' or ')}`
 }
 
-export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => CHECK[a.status].rank - CHECK[b.status].rank || Number(b.before === 'passed') - Number(a.before === 'passed'))
+export const ranked = (checks: readonly WorkCheck[]): WorkCheck[] => checks.toSorted((a, b) => checkLook(a.status).rank - checkLook(b.status).rank || Number(b.before === 'passed') - Number(a.before === 'passed'))
 
 const SINCE: Record<NonNullable<WorkCheck['before']>, string> = {
   failed: 'Failed before this build too',
@@ -73,7 +77,7 @@ export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string
     case 'redacted': return 'These changes contain what looks like a key, and the pull request would publish it.'
     case 'evidence': return 'Legan didn’t get the result of this build.'
     case 'checks': return 'No check ran in this build.'
-    case 'check': return visibleText(`${gap.name} ${CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
+    case 'check': return visibleText(`${gap.name} ${checkLook(gap.status) === UNKNOWN ? UNKNOWN.counted : CHECK_GAP[gap.status]}.${gap.reason ? ` ${gap.reason}` : ''}`)
     case 'check_doubt': return visibleText(`${gap.name} passed, but this needs a look. ${gap.reason}`)
     case 'weak_tests': return 'The new tests don’t show that it works. Without the change, the checks still pass.'
     case 'unseen': return `${allOf(gap) === 1 ? 'A changed file has' : `${allOf(gap).toLocaleString('en-US')} changed files have`} no text to show${namesOf(gap)}.`
@@ -87,11 +91,18 @@ export const gapWords = (gap: ReviewGap, criteria: readonly Criterion[]): string
   }
 }
 
+export function unknownChecks(checks: readonly Pick<WorkCheck, 'status'>[]): string[] {
+  const n = checks.filter(check => checkLook(check.status) === UNKNOWN).length
+  return n ? [plural(n, 'unknown state', 'unknown states')] : []
+}
+
 export const evidenceShort = (gaps: readonly ReviewGap[]): string => {
+  const reported = gaps.filter(gap => gap.kind === 'check')
   const checks = (['failed', 'timed_out', 'not_run'] as const).flatMap(status => {
-    const n = gaps.filter(gap => gap.kind === 'check' && gap.status === status).length
+    const n = reported.filter(gap => gap.status === status).length
     return n ? [`${n} ${CHECK[status].counted}`] : []
   })
+  checks.push(...unknownChecks(reported))
   return [
     ...(gaps.some(gap => gap.kind === 'redacted') ? ['These changes contain what looks like a key'] : []),
     ...(gaps.some(gap => gap.kind === 'evidence') ? ['No result of this build'] : []),
@@ -133,7 +144,7 @@ export const duration = (ms: number | null): string => {
 export const resultOf = ({ status, exitCode, durationMs }: WorkCheck): string => {
   const time = duration(durationMs)
   if (status === 'timed_out') return time ? `Timed out after ${time}` : 'Timed out'
-  return [CHECK[status].word, ...(status === 'failed' && exitCode !== null ? [`exit code ${exitCode}`] : []), ...(time && status !== 'not_run' ? [time] : [])].join(', ')
+  return [checkLook(status).word, ...(status === 'failed' && exitCode !== null ? [`exit code ${exitCode}`] : []), ...(time && status !== 'not_run' ? [time] : [])].join(', ')
 }
 
 export const plainText = (markdown: string): string => markdown

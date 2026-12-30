@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { saveDraft } from '../../lib/drafts.ts'
-import { getState, reset } from '../../lib/store.ts'
+import { getState, reset, update } from '../../lib/store.ts'
 import type { Message } from './conversation.ts'
 import { createOutbox, KEEP_TRYING_MS } from './outbox.ts'
 import { written } from './words.ts'
@@ -12,7 +12,7 @@ const refusal = (status: number, message: string) => Object.assign(new Error(mes
 
 beforeEach(() => reset())
 
-function box(answer: (message: Message) => Promise<{ stored: boolean }>) {
+function box(answer: (message: Message) => Promise<{ stored: boolean }>, refresh?: () => void) {
   const sent: Message[] = []
   const waits: Array<() => void> = []
   let at = START
@@ -24,7 +24,7 @@ function box(answer: (message: Message) => Promise<{ stored: boolean }>) {
       return answer(message)
     },
     newId: () => `msg-${++n}`,
-    onRepeat: () => { repeats++ },
+    onRepeat: () => { repeats++; refresh?.() },
     now: () => at++,
     wait: () => new Promise<void>(resolve => waits.push(resolve)),
   })
@@ -141,4 +141,83 @@ test('the word that marks a question is never shown while an answer is written',
   assert.equal(at('I would cut:\n**LEGAN_A'), 'I would cut:\n')
   assert.equal(at('I would cut:\nLEGAN_ASKS: Is that fine?'), 'I would cut:\nIs that fine?')
   assert.equal(at('Legan is ready'), 'Legan is ready')
+})
+
+test('Undo keeps a deleted message and its files unsent even after reopening the conversation', async () => {
+  const { outbox, sent } = box(() => Promise.reject(refusal(404, 'Attach it again.')))
+  const close = outbox.start()
+  outbox.send('One', [{ fileId: 'f-1', name: 'Plan.pdf', size: 3, text: '', lineCount: null, truncated: false }], 'e-1')
+  await settle()
+  const before = outbox.get()[0]!
+  const undo = outbox.remove(before.id)
+  assert.deepEqual(kept(), [])
+  close()
+  undo!()
+  const reopened = box(async () => ({ stored: true }))
+  reopened.outbox.start()
+  assert.deepEqual(reopened.outbox.get(), [before])
+  assert.equal(sent.length, 1)
+  assert.equal(reopened.sent.length, 0)
+  reopened.outbox.remove(before.id)
+  undo!()
+  assert.deepEqual(kept(), [])
+})
+
+test('Undo leaves a deleted message out if it arrived or the account changed', () => {
+  const { outbox } = box(async () => ({ stored: true }))
+  outbox.send('One', [], null)
+  const undo = outbox.remove('msg-1')
+  const reopened = box(async () => ({ stored: true }))
+  reopened.outbox.arrived(new Set(['msg-1']))
+  reopened.outbox.arrived(new Set())
+  undo!()
+  assert.deepEqual(kept(), [])
+  outbox.send('Two', [], null)
+  const again = outbox.remove('msg-2')
+  update(s => ({ session: { ...s.session, me: 'another' } }))
+  again!()
+  assert.deepEqual(kept(), [])
+})
+
+test('Undo restores the words left in the box once and keeps newer text', () => {
+  const { outbox } = box(async () => ({ stored: true }))
+  saveDraft('bot', 'One')
+  const undo = outbox.remove()
+  assert.equal(getState().composerDrafts['bot'], undefined)
+  saveDraft('bot', 'Two')
+  undo!()
+  undo!()
+  assert.equal(getState().composerDrafts['bot'], 'One\n\nTwo')
+})
+
+test('a reply that outlasts the retry window waits for Send when the connection returns', async () => {
+  const { outbox, states, sent, later, retry } = box(() => sent.length === 1 ? Promise.reject(new TypeError('offline')) : Promise.resolve({ stored: true }))
+  outbox.start()
+  outbox.send('Yes, do exactly that.', [], 'e-1')
+  await settle()
+  later(10 * 60_000)
+  await retry()
+  assert.equal(sent.length, 1)
+  assert.deepEqual(states(), ['msg-1 unsent'])
+  assert.deepEqual(kept(), ['bot:msg-1'])
+  outbox.again(outbox.get()[0]!)
+  await settle()
+  assert.deepEqual(sent, [sent[0], sent[0]])
+  assert.deepEqual(states(), ['msg-1 sent'])
+})
+
+test('an expired reply leaves the outbox when a fresh read finds it in the conversation', async () => {
+  const stored = new Set<string>()
+  const { outbox, sent, later, retry, repeats } = box(({ id }) => {
+    stored.add(id)
+    return Promise.reject(new TypeError('lost response'))
+  }, () => outbox.arrived(stored))
+  outbox.start()
+  outbox.send('Yes', [], 'e-1')
+  await settle()
+  later(KEEP_TRYING_MS + 1)
+  await retry()
+  assert.equal(sent.length, 1)
+  assert.deepEqual([outbox.get(), kept()], [[], []])
+  assert.equal(repeats(), 1)
 })

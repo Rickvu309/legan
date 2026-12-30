@@ -11,7 +11,7 @@ const EXAMPLES = {
   'sign-in builder': ['sign-in builder', { verb: 'sign-in', email: null, list: 'builder' }],
   'sign-in bot': ['sign-in bot', { verb: 'sign-in', email: null, list: 'bot' }],
   'open <path>': ['open /login', { verb: 'open', path: '/login' }],
-  'go <route>': ['go /workbench', { verb: 'go', route: '/workbench' }],
+  'go <route>': ['go /work', { verb: 'go', route: '/work' }],
   reload: ['reload', { verb: 'reload' }],
   'tab <name>': ['tab B', { verb: 'tab', name: 'B' }],
   'tab <name> in another browser': ['tab B in another browser', { verb: 'tab', name: 'B', another: true }],
@@ -66,7 +66,7 @@ const EXAMPLES = {
   'in <role> <name>: <step>': ['in dialog Create team: click button Create team', { verb: 'click', role: 'button', name: 'Create team', scope: { role: 'dialog', name: 'Create team' } }],
   'see <text>': ['see Wrote report.md', { verb: 'see', text: 'Wrote report.md' }],
   'see-no <text>': ['see-no Billing', { verb: 'see-no', text: 'Billing' }],
-  'url <text>': ['url /workbench/', { verb: 'url', text: '/workbench/' }],
+  'url <text>': ['url /work/', { verb: 'url', text: '/work/' }],
   'value <role> <name> = <text>': ['value textbox Leave a comment = Typed = kept', { verb: 'value', role: 'textbox', name: 'Leave a comment', absent: false, text: 'Typed = kept' }],
   'server [new] <collection> has [no|once] <words>': ['server new agentSessions has no Draft the brief', { verb: 'server', collection: 'agentSessions', fresh: true, absent: true, words: 'Draft the brief' }],
   'agent-started with model <model> [and file <name>]': ['agent-started with model sonnet and file brief notes.md', { verb: 'agent-started', model: 'sonnet', file: 'brief notes.md' }],
@@ -144,7 +144,7 @@ test('a control step needs a known role and a name, and a value step needs " = "
   assert.deepEqual(parseStep('fill textbox Workspace name ='), { said: 'fill textbox Workspace name =', verb: 'fill', role: 'textbox', name: 'Workspace name', text: '' })
   assert.deepEqual(parseStep('fill textbox Workspace name = '), parseStep('fill textbox Workspace name ='))
   assert.throws(() => parseStep('mark button Save ='), /separate it with " = "/)
-  assert.throws(() => parseStep('go workbench'), /starts with \//)
+  assert.throws(() => parseStep('go work'), /starts with \//)
   assert.throws(() => parseStep('value textbox Title'), /value <role> <name> = <text>/)
   assert.throws(() => parseStep('server issues Stock'), /server \[new\] <collection> has \[no\|once\] <words>/)
   assert.throws(() => parseStep('hover button Save'), /unknown step "hover button Save"/)

@@ -129,7 +129,7 @@ export const AgentRecentWork: Story = {
     const rows = recent.getAllByRole('link')
     await expect(rows.length).toBeGreaterThan(0)
     await expect(rows.length).toBeLessThanOrEqual(5)
-    await expect(rows[0]!.getAttribute('href')).toMatch(/\/workbench\//)
+    await expect(rows[0]!.getAttribute('href')).toMatch(/\/work\//)
     const words = [...Object.values(STATE_LABEL), 'Open']
     for (const row of rows) await expect(words.some(word => row.textContent.includes(word))).toBe(true)
   },

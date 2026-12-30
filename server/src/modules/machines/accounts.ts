@@ -11,7 +11,7 @@ import { ADDRESS_FROM, isBehind } from './install.ts'
 import { EARLIER_ENTRIES, holdLater, sourceMoved, type MachineRef, type Part, type PartContext } from './parts.ts'
 import type { ComputerAgent } from './mirror.ts'
 import { reportedTime } from './reported-time.ts'
-import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, PLAN_SIGN_INS, sharedBy, sourceKey, type SignInFacts } from './sources.ts'
+import { addressSchema, CUSTOM_ADDRESS, OWN_PROVIDER, markSchema, PLAN_SIGN_INS, sharedBy, sourceKey, holds, type SignInFacts } from './sources.ts'
 import { ownComputer } from './store.ts'
 import { notOwnAccount, whoseSchema, type Whose } from './whose.ts'
 
@@ -428,13 +428,14 @@ export function createAccounts({ platform, records, requireAccount, requireMachi
         return facts ? [{ id: row.id, machine: row.machine_id, agent: row.agent, version: row.version, mark: facts.mark, label: facts.label, on: row.choice === 'on', expects: expectsOf(facts), refusal: refusalOf(row), unnamed: unclear(row), ...(lostName(row) && { lostName: true as const }), buildRefusal: buildRefusalOf(row) ?? (facts.method === OWN_PROVIDER ? 'account_signed_out' : null) }] : []
       })
     },
-    async now(tx: Tx, owner: AccountId, id: string): Promise<AccountNow | null> {
+    async now(tx: Tx, owner: AccountId, id: string, source?: string | null): Promise<AccountNow | null> {
       const { rows } = await tx.query<Row>(`select ${FIELDS} where a.id = $1 and a.account_id = $2`, [id, owner])
       const row = rows[0]
       const facts = row?.connected ?? row?.detected
       if (!row || !facts) return null
       const [state, unnamed] = [stateOf(row), unclear(row)]
-      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state, refusal: buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null, ...(unnamed && { unnamed }), ...(lostName(row) && { lostName: true }) }
+      const changed = source && !holds({ id, version: row.version, mark: facts.mark, agent: row.agent }, source)
+      return { machine: row.machine_id, owner: row.owner, agent: row.agent, method: facts.method, fingerprint: facts.fingerprint, state: changed ? 'changed' : state, refusal: changed ? 'account_changed' : buildRefusalOf(row), expiresAt: row.detected?.expiresAt ?? null, ...(unnamed && { unnamed }), ...(lostName(row) && { lostName: true }) }
     },
   }
 }

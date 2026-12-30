@@ -52,7 +52,7 @@ export const WorkAndInitiatives = {
     await c.findByRole('checkbox', { name: 'Select ADV-1' })
     await expect(c.queryByRole('link', { name: 'Initiatives' })).toBeNull()
     await expect(c.queryByRole('link', { name: 'Work' })).toBeNull()
-    navigate('/workbench/email')
+    navigate('/work/email')
     await waitFor(() => expect(c.getByRole('button', { name: 'Documents and details' })).toHaveAttribute('aria-expanded', 'false'))
   },
 }

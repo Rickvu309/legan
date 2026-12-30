@@ -3,7 +3,7 @@ import { Avatar, Button, ProgressRing, Tooltip, usePopover } from '../../../desi
 import { useDisplayPeople } from '../../../lib/presentation.ts'
 import { recordPath } from '../kit/kinds.ts'
 import { Section } from '../kit/RecordPage.tsx'
-import { useShortList } from '../kit/ShortList.tsx'
+import type { LinkedList } from './useLinkedList.ts'
 import { linkOrder } from './changes.ts'
 import { openNewWorkOrder } from './NewWorkOrder.tsx'
 import { OrderLink } from './OrderLink.tsx'
@@ -13,13 +13,10 @@ import { canBeParent } from './relations.ts'
 import type { OrderRow } from './row.ts'
 import { settled } from './rows.ts'
 
-const FIRST = 8
-
-export function OrderChildren({ order, rows }: { order: WorkOrder; rows: readonly OrderRow[] }) {
+export function OrderChildren({ order, rows, list }: { order: WorkOrder; rows: readonly OrderRow[]; list: LinkedList }) {
   const menu = usePopover<HTMLButtonElement>()
   const people = useDisplayPeople()
-  const children = rows.filter(row => row.order.parent === order.id)
-  const { shown, more } = useShortList(children, { first: FIRST })
+  const { linked: children, shown, more } = list
   if (settled(order) && !children.length) return null
   const done = children.filter(row => row.stage === 'delivered').length
   const orders = rows.map(row => row.order)

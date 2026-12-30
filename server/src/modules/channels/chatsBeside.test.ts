@@ -135,13 +135,16 @@ for (const [what, before] of Object.entries(BESIDE)) test(`a yes takes what Lega
   await checkOmitted(c, await before(c))
 })
 
-for (const [title, word] of [['Client letter Azalea', 'Azalea'], ['', 'Marigold']] as const) test(`a proposal stays behind when an issue shows the ${title ? 'mail subject' : 'chat title'}`, async t => {
+for (const [title, word] of [['Client letter Azalea', 'Azalea'], ['', 'Marigold']] as const) test(`a yes takes what Legan proposed beside an issue from a mail, with the ${title ? 'mail subject' : 'chat title'} left out`, async t => {
   const c = await talking(t)
   await mail(c, title)
   await chatted(c, { issueId: 'MAIL-1' })
   const { prompts, start } = await proposal(c)
-  for (const prompt of prompts) assert.ok(prompt.includes(word))
-  assert.match(await start(), /^REFUSED: The person’s short answer/)
+  for (const prompt of prompts) {
+    assert.match(prompt, /MAIL-1/)
+    assert.ok(!prompt.includes(word))
+  }
+  assert.match(await start(), /goes with it/)
 })
 
 for (const [what, args, word] of [
@@ -167,9 +170,10 @@ const FORWARDED: Record<string, (c: Setup) => Promise<unknown>> = {
   'work from a forwarded mail': c => c.mailed(),
 }
 
-for (const [what, before] of Object.entries(FORWARDED)) test(`what Legan proposed stays behind next to ${what}`, async t => {
+for (const [what, before] of Object.entries(FORWARDED)) test(`a yes takes what Legan proposed next to ${what}, whose words are left out`, async t => {
   const c = await talking(t)
   await before(c)
-  const { start } = await proposal(c)
-  assert.match(await start(), /^REFUSED: The person’s short answer/)
+  const { prompts, start } = await proposal(c)
+  for (const prompt of prompts) assert.doesNotMatch(prompt, /Pay me|Client memo|everything away/)
+  assert.match(await start(), /goes with it/)
 })

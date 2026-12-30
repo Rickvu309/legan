@@ -7,7 +7,7 @@ import {
   Inline, Spinner, Stack, WorkSessionMark, Text, copyWithToast, Chip, Field, Textarea, STATUSES,
   Icon, IconButton, Avatar, AvatarStack, StatusIcon, PriorityIcon, statusLabel, priorityLabel, EmptyState, Button, Menu, openDialog, toast, useHotkey, sendsMessage, Panel, Crumbs,
   SplitButton, LeganLogo, ModelLogo, PropertyList, PropertySection, PropertyRow, RelationChip, ProgressRing, ActivityTimeline, ActivityItem, Composer,
-  Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog,
+  Popover, usePopover, Tooltip, Callout, useCut, breakable, confirmDialog, isViaTouch,
 } from '../../design-system/index.ts'
 import { branchName } from './creation.ts'
 import { useMissingDocument } from './linkWords.ts'
@@ -19,7 +19,7 @@ import { listOf } from './issueNav.ts'
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { agentDocument, canAssign, linkedDocument } from '../assist/access.ts'
-import { AccountLine, COMPUTER_LINK, OutsidePlace, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useOutsideChoice, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
+import { AccountLine, COMPUTER_LINK, OutsidePlace, beforeBuild, buildInputs, canStartWork, canUseTools, isBusy, markSeen, pendingOf, pendingStarts, pickFor, runModel, sessionOfIssue, setSessionModel, startWork, stopWork, toolDraftKey, touched, useIssueWork, useOutsideChoice, useRunTarget, usesHeader, workSources } from '../assist/sessions.ts'
 import { AGENTS, computersOf, knowsAgent, modelShortName } from '../../lib/agent/computer.ts'
 import { isLive, isUnread, latestRun } from '../../lib/agent/agentSession.ts'
 import { SessionBody, SessionCard, SessionMenu, SessionReply, SessionState, useLatestTryTime, useSessionOrPending } from '../assist/SessionView.tsx'
@@ -40,6 +40,7 @@ import { FileRow, openFilePreview } from '../../lib/files/FileView.tsx'
 import { IssueSource, TriageActions } from './TriageActions.tsx'
 import { IssueWeb } from './IssueWeb.tsx'
 import { showsActivity } from './feed.ts'
+import { commentPrompt, threadSessions, type Thread } from './threadSessions.ts'
 import { commentPath, commentSeeker } from './commentPlace.ts'
 import { dueFields, stamp, personName, usePersonName, setStatus, nextIssueId, isSubscribed, logActivity, useDraft } from './lib.ts'
 import { documentMark } from '../../lib/documentMark.ts'
@@ -50,8 +51,6 @@ type MenuItem = Extract<NonNullable<ComponentProps<typeof Menu>['items']>, unkno
 type OpenMenu = { kind: string; el: HTMLElement | null }
 
 type RunTarget = ReturnType<typeof useRunTarget>
-
-type Thread = { id: string | undefined; time: string | undefined; at: string | undefined }
 
 type ChipFile = string | { name?: string; path?: string; fileId?: string; key?: string; state?: string; progress?: number; error?: string }
 
@@ -279,7 +278,7 @@ function IssueView({ issue, headerActions, as, comment, stepping }: IssueViewPro
       if (getState().agentPanel) actions.askLegan?.()
       return askAgent()
     }
-    if (kind === 'work') return navigate(session ? '/workbench/' + session.id : '/workbench?issue=' + encodeURIComponent(id))
+    if (kind === 'work') return navigate(session ? '/work/' + session.id : '/work?issue=' + encodeURIComponent(id))
     if (kind === 'build') {
       if (!canStartWork()) return
       if (!startWork({ issue: id, agent: buildAgent, model: buildModel, touched: touched(buildChoice), ...buildInputs(getState(), id) })) return toast('Legan doesn’t have access here')
@@ -680,6 +679,7 @@ function useCommentShown(page: RefObject<HTMLElement | null>, feed: FeedItem[], 
 function Activity({ issue, feed: saved, subscribed, onSub, page, comment, stepping = false }: ActivityProps) {
   const id = issue.id
   const allSessions = useStore(s => s.agentSessions) ?? NO_SESSIONS
+  const starts = useStore(pendingStarts)
   useEffect(() => { for (const one of allSessions) if (one.issue === id && isUnread(one)) markSeen(one.id) }, [allSessions, id])
   const feed = useMemo(() => withSessions(withCreated(issue, saved), allSessions.filter(x => x.issue === id)), [issue, saved, allSessions, id])
   const meId = useStore(s => s.session.me)
@@ -692,14 +692,14 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
     if (!t && !files.value.length) return
     saveFeed(id, f => [...f, { id: uid('act'), kind: 'comment', who: meId, text: t, ...stamp(), replies: [], attach: files.value } satisfies NewActivityItem])
     setText(''); files.clear()
-    if (!/@legan\b/i.test(t)) return
-    const ask = t.replace(/@legan\b/gi, '').replace(/\s+/g, ' ').trim() || t
+    const ask = commentPrompt(t)
+    if (!ask) return
     const session = sessionOfIssue(getState(), id)
     if (session && isBusy(session)) return toast('Legan is still working. Ask again when it finishes, or stop it.')
     if (canStartWork() && !startWork({ issue: id, prompt: ask, files: filesOf(files.value), sources: workSources(getState(), id) })) toast('Legan doesn’t have access here')
   }
   const sessions = new Set(feed.filter(a => a.kind === 'session').map(a => a.session))
-  const threads = useMemo(() => threadSessions(feed), [feed])
+  const threads = useMemo(() => threadSessions(feed, allSessions, starts), [feed, allSessions, starts])
   const reply = useCallback((cid: string, body: string, names: ActivityAttachment[]) => saveFeed(id, f => f.map(a => a.id === cid ? { ...a, replies: [...(a.replies || []), { id: uid('act'), who: meId, text: body, ...stamp(), attach: names } satisfies NewActivityReply] } : a)), [id, meId])
   useCommentShown(page, feed, comment, !stepping)
   const day = new Date().toDateString()
@@ -726,20 +726,6 @@ function Activity({ issue, feed: saved, subscribed, onSub, page, comment, steppi
           : <Event key={a.id} a={a} day={day} />)}
     </ActivityTimeline>
   )
-}
-
-function threadSessions(feed: FeedItem[]) {
-  const of: Record<string, Thread> = {}, started = new Set<string | undefined>()
-  let asking: FeedItem | null = null
-  for (const a of feed) {
-    if (a.kind === 'comment') asking = a.who !== 'legan' && /@legan\b/i.test(a.text ?? '') ? a : null
-    else if (a.kind === 'session' && asking && !started.has(a.session)) {
-      of[asking.id] = { id: a.session, time: a.time, at: a.at }
-      started.add(a.session)
-      asking = null
-    }
-  }
-  return { of, started }
 }
 
 function SessionEntry({ a }: { a: FeedItem }) {
@@ -886,7 +872,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
     void confirmDialog({
       title: 'Delete this comment?', body: <DeletedToo issueId={issueId} comment={c.id} />, confirm: 'Delete comment', tone: 'danger',
       onConfirm: () => saveFeed(issueId, f => f.filter(a => a.id !== c.id)),
-    }).then(deleted => { if (deleted) next?.focus({ preventScroll: true }) })
+    }).then(deleted => { if (deleted && !isViaTouch()) next?.focus({ preventScroll: true }) })
   }
   const tools = (
     <span className="cm-tools">
@@ -953,7 +939,7 @@ const Comment = memo(function Comment({ c, issueId, onReply, session: thread }: 
             <div className="rp ses-threaded">
               <div className="cm-head"><Avatar id="legan" size={18} /><b>Legan</b><SessionState session={session} /><span>{threadTime}</span>
                 <span className="cm-head-end"><SessionMenu session={session} /></span></div>
-              <SessionBody session={session} skipFirstPrompt={!replied} />
+              <SessionBody session={session} skipFirstPrompt={!replied && !!thread?.skipFirstPrompt} />
             </div>
           )}
         </div>

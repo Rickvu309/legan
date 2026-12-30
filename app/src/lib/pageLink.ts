@@ -5,7 +5,7 @@ const pages: Record<string, string> = {
   project: 'project-detail', projects: 'projects', initiative: 'initiative-detail', initiatives: 'initiatives',
   document: 'document-detail', documents: 'documents', library: 'library', view: 'saved-view', views: 'views',
   automation: 'automation-detail', automations: 'automations', person: 'member-profile', members: 'members', invitation: 'members',
-  review: 'review-detail', reviews: 'reviews', agent: 'agent-profile', workbench: 'work', inbox: 'inbox',
+  review: 'review-detail', reviews: 'reviews', agent: 'agent-profile', work: 'work', workbench: 'work', inbox: 'inbox',
   search: 'search', settings: 'settings',
 }
 
@@ -18,7 +18,7 @@ function storiesFor(path: string): string[] {
   if (section === 'team' && area === 'issues') story = params.get('view') === 'board' ? 'marketing-board' : 'marketing-issues'
   if (section === 'team' && (area === 'projects' || area === 'documents')) story = area
   if (section === 'team' && area === 'triage') story = 'triage'
-  if (section === 'workbench' && id) story = 'work-session'
+  if ((section === 'work' || section === 'workbench') && id) story = 'work-session'
   if (section === 'inbox' && id) story = 'inbox-issue'
   if (section === 'project' && params.get('tab') === 'issues') story = 'project-issues'
   if (section === 'search' && params.has('q')) story = 'search-results'

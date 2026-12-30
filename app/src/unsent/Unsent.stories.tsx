@@ -20,13 +20,13 @@ const LONG = 'The review found three places where the numbers do not agree.\n\n1
 const saved = {
   [MINE]: {
     issueDrafts: { ENG: { team: 'ENG', status: 'todo', priority: 'none', title: 'Check the March numbers', description: LONG, links: [], subs: [] } },
-    composerDrafts: { 'comment:ENG-12': 'I can take this one tomorrow.', 'factory:comment:requirement:r1': 'This needs a limit.' },
+    composerDrafts: { 'comment:ENG-12': 'I can take this one tomorrow.', 'factory:comment:requirement:r1': 'This needs a limit.', 'activity:comment:project:p1': 'The new prices start in June.', 'activity:update:initiative:i1': JSON.stringify({ version: 2, by: null, author: null, health: 'On track', lines: ['Two of three offices have moved.'], links: [] }) },
   },
   [`legan.drafts.documents.${ME}.1-2-3`]: { doc_1: { requestId: 'r', baseRev: 1, content: { title: 'Plan for January', body: [{ id: 'b1', type: 'h', text: 'Goal' }, { id: 'b2', type: 'p', text: 'One address for every app.' }] } } },
   [`legan.drafts.changes.${ME}.1-2-3`]: { format: 1, changes: [{ id: 'c1', turn: 1, at: 1, op: 'patch', collection: 'issues', record: 'ENG-9', data: { title: 'Send the report on Friday' }, from: {} }] },
   [THEIRS]: { composerDrafts: { 'comment:ENG-1': 'Words of someone else' } },
 }
-const NAMES = ['New issue', 'Comment on ENG-12', 'Comment in the Factory', 'Document', 'Change to ENG-9']
+const NAMES = ['New issue', 'Comment on ENG-12', 'Comment in the Factory', 'Comment on a project', 'Update on an initiative', 'Document', 'Change to ENG-9']
 const everything = () => Object.entries(localStorage).sort().join('\n')
 
 const meta = {
@@ -49,7 +49,7 @@ type Story = StoryObj<typeof meta>
 const dark = { globals: { theme: 'dark' } }
 const noText = async (root: HTMLElement) => {
   await expect(within(root).queryByRole('list')).toBeNull()
-  for (const words of ['March', 'tomorrow', 'someone else', 'limit', 'January', 'Friday']) await expect(document.body.textContent).not.toContain(words)
+  for (const words of ['March', 'tomorrow', 'someone else', 'limit', 'June', 'offices', 'January', 'Friday']) await expect(document.body.textContent).not.toContain(words)
 }
 
 export const WithText: Story = {

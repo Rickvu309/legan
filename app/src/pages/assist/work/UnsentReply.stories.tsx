@@ -46,8 +46,8 @@ function openChat(issue: string | null = null, state: RunState = 'done') {
   }))
 }
 
-const replyStory = (name: string, play: Story['play'], to = '/workbench/' + ID, state: RunState = 'done'): Story => ({
-  ...page('/workbench', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null, state); return to } }),
+const replyStory = (name: string, play: Story['play'], to = '/work/' + ID, state: RunState = 'done'): Story => ({
+  ...page('/work', { setup: () => { openChat(to.startsWith('/issue/') ? to.slice(7) : null, state); return to } }),
   name,
   beforeEach: () => {
     server = { starts: [], answers: [], refusal: { status: 409, code: 'not_waiting' }, stops: [], answer: async () => ({ id: ID + '-r2', state: 'queued' }), saves: [], uploads: [], refusing: false, stopFails: false }
@@ -597,6 +597,8 @@ export const TwoRepliesNotSent = replyStory('Replies that weren’t sent all sta
   await userEvent.click(within(await bubbleOf(canvasElement, ASK)).getByRole('button', { name: 'Discard' }))
   await waitFor(() => expect(unsentWords(canvasElement)).toEqual([]))
   await expect(Object.keys(getState().composerDrafts).filter(key => key.startsWith(`session:${ID}`))).toEqual([])
+  await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+  await waitFor(() => expect(unsentWords(canvasElement)).toEqual([ASK]))
   await expect(server.starts).toHaveLength(4)
 })
 

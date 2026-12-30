@@ -34,6 +34,14 @@ export function returnTarget(): FocusTarget | null {
   return active === document.body ? null : active
 }
 
+export function returnToastFocus(trigger: FocusTarget | null) {
+  const previous = document.activeElement
+  const layer = top()
+  if (layer?.modal && !layer.node.contains(trigger)) layer.node.focus({ preventScroll: true })
+  else if (trigger?.isConnected) trigger.focus?.({ preventScroll: true })
+  if (previous instanceof HTMLElement && document.activeElement === previous) previous.blur()
+}
+
 export function stops(node: HTMLElement): HTMLElement[] {
   return [...node.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [contenteditable=true], [tabindex]')]
     .filter(el => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert], [aria-hidden=true]') &&
@@ -57,8 +65,12 @@ function keydown(event: KeyboardEvent) {
   if (controls.includes(current as HTMLElement) && current !== (event.shiftKey ? first : last)) return
   if (layer.modal) {
     event.preventDefault()
-    const target = (event.shiftKey ? last : first) || layer.node
-    target.focus()
+    const toasts = document.querySelector<HTMLElement>('.toasts')
+    const cycle = toasts ? [...controls, ...stops(toasts)] : controls
+    const index = cycle.indexOf(current as HTMLElement)
+    const target = event.shiftKey ? cycle.at(index > 0 ? index - 1 : -1) : cycle[index + 1] ?? first
+    const destination = target ?? layer.node
+    destination.focus()
   } else {
     layer.trigger?.focus?.({ preventScroll: true })
     layer.dismiss()

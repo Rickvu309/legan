@@ -43,3 +43,19 @@ test('numbers that are no day of the calendar, other separators and letters afte
     assert.deepEqual(both(text), [null, []], text)
   }
 })
+
+test('a number of hours, days, weeks or months that leads past the year 9999 gives no date', () => {
+  for (const unit of ['hours', 'days', 'weeks', 'months']) {
+    for (const text of [`999999999999 ${unit}`, `in ${'9'.repeat(400)} ${unit} from now`]) assert.deepEqual(both(text), [null, []], text)
+  }
+  for (const text of ['99999999 days', '999999 weeks', '99999 months']) assert.deepEqual(both(text), [null, []], text)
+  assert.deepEqual(both('10 days'), ['2027-1-8', ['2027-1-8']])
+  assert.deepEqual(both('48 hours'), ['2026-12-31', ['2026-12-31']])
+  assert.deepEqual(both('2 weeks'), ['2027-1-12', ['2027-1-12']])
+  assert.deepEqual(both('2 months'), ['2027-2-28', ['2027-2-28']])
+})
+
+test('a year typed as four digits is that year or gives no date', () => {
+  for (const text of ['05/01/0027', '0027-01-05', 'Jan 5, 0027', '5 jan 0000']) assert.deepEqual(both(text), [null, []], text)
+  for (const text of ['31/12/9999', '9999-12-31', 'Dec 31, 9999']) assert.deepEqual(both(text), ['9999-12-31', ['9999-12-31']], text)
+})

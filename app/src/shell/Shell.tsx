@@ -45,7 +45,7 @@ const teamStyle = (color: string | undefined): TeamStyle | undefined => color ? 
 const RAIL = [
   { id: 'home', icon: 'railHome', label: 'Home', to: '/workspace', keys: 'G H' },
   { id: 'inbox', icon: 'railInbox', label: 'Inbox', to: '/inbox', keys: 'G I' },
-  { id: 'workbench', icon: 'railWorkbench', label: 'Work', to: '/workbench', keys: 'G W' },
+  { id: 'work', icon: 'railWork', label: 'Work', to: '/work', keys: 'G W' },
   { id: 'reviews', icon: 'railReviews', label: 'Reviews', to: '/reviews', keys: 'G R' },
   { id: 'search', icon: 'railSearch', label: 'Search', to: '/search', keys: '/' },
 ]
@@ -56,13 +56,13 @@ export function WorkspaceFrame({ area, children, sidebar }: { area?: string; chi
   const showWork = useStore(s => s.settings.features?.work?.enabled !== false)
   const pendingReviews = useStore(s => s.reviewsPending ?? 0)
   const unread = useStore(s => s.inboxUnread ?? 0)
-  const rail = RAIL.filter(item => (item.id !== 'workbench' || showWork) && !hiddenPath(item.to))
+  const rail = RAIL.filter(item => (item.id !== 'work' || showWork) && !hiddenPath(item.to))
   useHotkey('g h', () => navigate('/workspace'))
   useHotkey('g i', () => navigate('/inbox'))
-  useHotkey('g w', () => navigate('/workbench'))
+  useHotkey('g w', () => navigate('/work'))
   useHotkey('g r', () => navigate('/reviews'), { enabled: !hiddenPath('/reviews') })
   useHotkey('/', () => navigate('/search'))
-  useHotkey('b', () => navigate('/workbench'), { enabled: showWork, fallback: true })
+  useHotkey('b', () => navigate('/work'), { enabled: showWork, fallback: true })
   useHotkey(rail.map((_, i) => String(i + 1)), e => navigate(rail[Number(e.key) - 1]!.to), { fallback: true })
   const wsMenu = usePopover<HTMLButtonElement>()
   const help = usePopover<HTMLButtonElement>()

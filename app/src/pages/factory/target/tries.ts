@@ -1,5 +1,5 @@
 import type { CheckTry, Computer, MachineRepository, WorkCheck } from '../../../../../shared/index.ts'
-import { CHECK, plural } from '../review/words.ts'
+import { CHECK, plural, unknownChecks } from '../review/words.ts'
 
 type Look = 'good' | 'bad' | 'open' | 'busy' | 'none'
 type Shown = { look: Look; says: string; why?: string }
@@ -15,6 +15,7 @@ export const saysOf = (checks: readonly WorkCheck[]): string => {
       const n = checks.filter(check => check.status === status).length
       return n ? [`${n} ${CHECK[status].counted}`] : []
     }),
+    ...unknownChecks(checks),
   ].join(', ')
 }
 

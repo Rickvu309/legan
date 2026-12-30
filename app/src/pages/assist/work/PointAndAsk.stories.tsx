@@ -65,7 +65,7 @@ function askSession({ docs = ['doc-ask-1'], long = false, emptySlide = false, vi
       ],
     }, ...s.agentSessions],
   }))
-  return '/workbench/story-ask?pane=' + docs.at(-1)
+  return '/work/story-ask?pane=' + docs.at(-1)
 }
 
 let server: ReturnType<typeof fakeServer> | null = null
@@ -82,7 +82,7 @@ function fakeServer() {
 }
 
 const workStory = (name: string, options: AskOptions, play: Story['play'], extra: Partial<Story> = {}): Story => ({
-  ...page('/workbench', { setup: () => askSession(options) }),
+  ...page('/work', { setup: () => askSession(options) }),
   name,
   beforeEach: () => {
     localStorage.removeItem('legan.split.work-session')
@@ -223,7 +223,7 @@ export const PointAskAfterScroll = workStory('Point and ask, the button is back 
 const SENT = '> **Sales by month**\n> Revenue grew 12% in March, mostly from the new riverside kiosk.\n\nMake this shorter'
 
 export const PointAskSentStill: Story = {
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const to = askSession()
       update(s => ({
@@ -392,7 +392,7 @@ export const PointAskFullPage: Story = {
     await waitFor(() => expect(panel.getByRole('button', { name: ASK + ', chat history' })).toBeVisible())
     const chat = getState().runs.find(r => r.kind === 'chat' && r.messages?.[0]?.text.startsWith('> **Audience**'))
     await expect(chat!.title).toBe(ASK)
-    navigate('/workbench')
+    navigate('/work')
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Agent' })).toBeNull())
     await waitFor(() => expect(screen.getAllByText(ASK).length).toBeGreaterThan(0))
     await expect(screen.queryByText(/Audience/)).toBeNull()

@@ -112,7 +112,7 @@ export function sessionMenuItems(session: Session, inWork = true) {
     pendingRerun(session, getState().rerunning?.[session.id]) ? null : isLive(run)
       ? { id: 'stop', label: 'Stop', icon: 'stop', onSelect: () => stopWork(session.id) }
       : { id: 'again', label: 'Run again', icon: 'asUp', onSelect: () => runAgain(session.id) },
-    inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/workbench/' + session.id) },
+    inWork && { id: 'work', label: 'Open in Work', icon: 'openOut', onSelect: () => navigate('/work/' + session.id) },
     { separator: true },
     { id: 'copy', label: 'Copy response', icon: 'copy', disabled: !answer, onSelect: () => copyWithToast(answer!.body!, 'Response copied') },
   ]
@@ -220,7 +220,10 @@ export function SessionActivities({ session: stored, stated = false, skipFirstPr
     if (retryReply(stored.id, requestId)) return
     followUp(stored.id, reply.text, { quote: reply.quote, ...sentAgainWith(reply) })
   }, [stored.id, replyBox])
-  const discard = useCallback((requestId: string) => discardReply(stored.id, requestId), [stored.id])
+  const discard = useCallback((requestId: string) => {
+    const undo = discardReply(stored.id, requestId)
+    if (undo) toast('Message discarded', { action: 'Undo', onAction: undo })
+  }, [stored.id])
   const refusal = useStore(s => s.refusedRuns?.[session.id])
   const refused = refusal && refusal.run === last?.id ? refusal.text : null
   const computers = useStore(computerList)

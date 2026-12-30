@@ -1,6 +1,6 @@
 import type { WorkAttempt, WorkCheck, WorkEvidence } from '../../../../../shared/index.ts'
 import { checksOf } from '../gaps.ts'
-import { CHECK, plural } from '../review/words.ts'
+import { checkLook, plural } from '../review/words.ts'
 import { span } from './times.ts'
 
 export type CheckRow = WorkCheck & { words: string }
@@ -9,7 +9,7 @@ export type Checked = Pick<WorkAttempt, 'evidence' | 'target' | 'checks'>
 
 export const checkRows = (attempt: Checked): CheckRow[] => checksOf(attempt).map(check => {
   const { status, durationMs } = check
-  const { word } = CHECK[status]
+  const { word } = checkLook(status)
   return { ...check, words: (status === 'passed' || status === 'failed') && durationMs !== null ? `${word}, ${span(durationMs)}` : word }
 })
 

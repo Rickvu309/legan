@@ -75,7 +75,7 @@ function runNeed(run: Latest, session: Session, issue: Item | undefined): Need[]
     title: titleOf(issue?.title) ?? titleOf(session.title) ?? 'Untitled chat',
     key: about || null,
     project: textOf(issue?.project) ?? textOf(session.project),
-    path: about ? issuePath(about) : `/workbench/${encodeURIComponent(run.sessionId)}`,
+    path: about ? issuePath(about) : `/work/${encodeURIComponent(run.sessionId)}`,
     step, count: 1, issue: about || null, session: run.sessionId, run: run.id,
   }]
 }

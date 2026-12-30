@@ -53,10 +53,11 @@ export function clockTime(at: Date, now: Date, zone: string | null): string {
 export const NOTHING_STARTED = 'Nothing has started yet, because I still have a question.'
 
 export function withNothingStarted(answer: string): string {
+  if (answer.includes(NOTHING_STARTED)) return answer
   const text = answer.trimEnd()
   const start = text.lastIndexOf('\n') + 1
   const above = text.slice(0, start).trimEnd()
-  return above.endsWith(NOTHING_STARTED) ? answer : [above, NOTHING_STARTED, text.slice(start)].filter(Boolean).join('\n\n')
+  return [above, NOTHING_STARTED, text.slice(start)].filter(Boolean).join('\n\n')
 }
 
 export const NOTHING_STOPPED = 'Nothing I can stop from here was running. Send /now to see all your work.'
@@ -78,8 +79,12 @@ const ONLY_AGREES = new Set(('yes yep yeah yup ok okay sure agreed please thanks
   + 'đồng ý dong y vâng vang dạ ừ ừm được duyệt có co làm sửa cắt đổi đi nhé nha ạ a rồi luôn ngay giúp cho em anh chị bạn mình tôi cảm ơn như vậy thế hết cả cứ triển khai theo đó đấy lam di').split(' '))
 const MOST_WORDS_OF_YES = 8
 
+const asSaid = (text: string): string => nfc(text.trim()).toLowerCase()
+
+export const beginsWithYes = (text: string): boolean => AGREES.test(asSaid(text.replace(/^[^\p{L}\p{N}]+/u, '')))
+
 export function onlyAgrees(text: string): boolean {
-  const said = nfc(text.trim()).toLowerCase()
+  const said = asSaid(text)
   const words = said.match(/[\p{L}\p{N}]+/gu) ?? []
   return AGREES.test(said) && !/[?？]/u.test(said) && words.length <= MOST_WORDS_OF_YES && words.every(word => ONLY_AGREES.has(word))
 }

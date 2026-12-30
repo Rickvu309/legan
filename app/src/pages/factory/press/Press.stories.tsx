@@ -81,6 +81,15 @@ export const None: Story = {
 }
 export const NoneDark = dark(None, 'None can start, dark')
 
+export const UnknownStage: Story = {
+  ...list([['draft'], ['newer_stage' as never]]),
+  name: 'A work order in a stage this page doesn’t know asks for a new page',
+  play: async context => {
+    await openBuild('Build 0 of 2', 'None of these can start')(context)
+    await waitFor(() => expect(screen.getByText('WO-2 is in a stage this page doesn’t know. Reload the page.')).toBeVisible())
+  },
+}
+
 export const NoHint: Story = {
   ...list(READY),
   name: 'The press starts three',

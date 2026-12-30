@@ -45,13 +45,13 @@ function leganScreens(slug) {
   const nav = to => `a[href="/${slug}${to}"]`
   return {
     myIssues: { url: '/issues', path: '/issues$', ready: '.il-row' },
-    work: { url: '/workbench', path: '/workbench$', ready: '.composer textarea' },
+    work: { url: '/work', path: '/work$', ready: '.composer textarea' },
     routes: [
       { name: 'Projects', link: nav('/projects'), path: '/projects$', ready: '.collection-main' },
       { name: 'Documents', link: nav('/documents'), path: '/documents$', ready: '.ws-row' },
       { name: 'My issues', link: nav('/issues'), path: '/issues$', ready: '.il-row' },
       { name: 'Inbox', link: nav('/inbox'), path: '/inbox$', ready: '.panel-body > *' },
-      { name: 'Work', link: nav('/workbench'), path: '/workbench$', ready: '.composer textarea' },
+      { name: 'Work', link: nav('/work'), path: '/work$', ready: '.composer textarea' },
       { name: 'home from Work', link: nav('/workspace'), path: '/workspace$', ready: '.panel-body > *' },
     ],
     issue: { link: '.il-row .title', path: '/issue/', ready: '.iss-main textarea' },

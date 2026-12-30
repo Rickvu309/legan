@@ -57,11 +57,11 @@ function hostedRun(agent: AgentId = 'claude', model = 'sonnet') {
       runs: [{ id: RUN, state: 'running', startedAt: ago(60), agent, model }],
     } satisfies AgentSession, ...s.agentSessions],
   }))
-  return '/workbench/' + ID
+  return '/work/' + ID
 }
 
 export const SessionLiveHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session live hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -101,7 +101,7 @@ const showPage = (state: DocumentVisibilityState) => {
 }
 
 export const SessionSeenWhenVisible: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session answer is seen on a visible page only, and when a hidden page comes back',
   play: async ({ canvasElement }) => {
     const session = () => getState().agentSessions.find(x => x.id === ID)!
@@ -128,7 +128,7 @@ export const SessionSeenWhenVisible: Story = {
 }
 
 export const SessionEndingHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session ending hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -156,7 +156,7 @@ export const SessionEndingHosted: Story = {
 }
 
 export const SessionToolsHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session tools hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -178,7 +178,7 @@ const ENDINGS: [state: RunState, last: Partial<SessionActivity>, said: string, i
 ]
 
 export const SessionEndingsAnnounced: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session endings are each announced once',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -213,7 +213,7 @@ export const SessionEndingsAnnounced: Story = {
 const drawnWith = (el: Element) => Reflect.get(el, Object.keys(el).find(key => key.startsWith('__reactProps$'))!) as unknown
 
 export const SessionCountingHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session counting hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -250,7 +250,7 @@ export const SessionCountingHosted: Story = {
 const BRIEF = ['# Office lease brief', '', 'The lease runs three years from March.', '', '## Costs', '', '- Rent: 42 million a month', '- Deposit: three months', '- Service fee: included', '', '## Risks', '', '| Building | Desks |', '| --- | --- |', '| Han River | 40 |', '', 'Prices come from the [market report](https://example.com/market).', '', 'The landlord may raise the rent after the first year.']
 
 export const SessionWritingHosted: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session writing hosted',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -302,7 +302,7 @@ function writingRun() {
 }
 
 export const SessionWritingStill: Story = {
-  ...page('/workbench', { setup: writingRun }),
+  ...page('/work', { setup: writingRun }),
   name: 'Session writing still',
   play: async ({ canvasElement }) => {
     const box = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-writing')!)
@@ -330,7 +330,7 @@ function savedResult(doc: Pick<Doc, 'title' | 'body'>) {
 }
 
 export const SessionResultGrows: Story = {
-  ...page('/workbench', { setup: () => { localStorage.removeItem('legan.split.work-session'); return hostedRun() } }),
+  ...page('/work', { setup: () => { localStorage.removeItem('legan.split.work-session'); return hostedRun() } }),
   name: 'Session document grows into its result card',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)
@@ -370,7 +370,7 @@ export const SessionResultGrows: Story = {
 }
 
 export const SessionWritesPointsToCheck: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session writes the points to check, by name only',
   play: async ({ canvasElement }) => {
     const status = await waitFor(() => canvasElement.querySelector<HTMLElement>('.ses-thread .ses-status')!)
@@ -386,7 +386,7 @@ export const SessionWritesPointsToCheck: Story = {
 }
 
 export const SessionDeckGrows: Story = {
-  ...page('/workbench', { setup: hostedRun }),
+  ...page('/work', { setup: hostedRun }),
   name: 'Session deck lists its slides while it is written',
   play: async ({ canvasElement }) => {
     await waitFor(() => expect(canvasElement.querySelector('.ses-thread .ses-status')).toHaveTextContent('Working…'))
@@ -401,7 +401,7 @@ export const SessionDeckGrows: Story = {
 }
 
 export const SessionLiveGrokBuild: Story = {
-  ...page('/workbench', { setup: () => hostedRun('grok', 'model-one') }),
+  ...page('/work', { setup: () => hostedRun('grok', 'model-one') }),
   name: 'A run by Grok Build shows its steps, its answer and its name',
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement)

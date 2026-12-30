@@ -144,7 +144,7 @@ drawn
 click button Display options
 find button Ordering: Manual
 press Escape
-go /workbench
+go /work
 drawn
 click button Display options
 click button Ordering: Activity
@@ -157,14 +157,14 @@ click button Display options
 find button Ordering: Created
 shot work-display of dialog Display options
 press Escape
-go /workbench
+go /work
 click button Add computer
 find dialog Add computer
 connect-computer
 see Claude Code is ready
 click button Done
 server computers has Verify computer
-go /workbench
+go /work
 drawn
 click button ~Computer:
 find menuitem ~Add computer
@@ -182,7 +182,7 @@ find button Model: Claude Haiku
 click textbox Message Legan
 type [stand-in:report] Sum up this week's stock counts
 press Enter
-url /workbench/
+url /work/
 wait run settled
 agent-started with model haiku
 server new agentRuns has "requestedModel":"haiku"

@@ -404,6 +404,11 @@ export const LeftBehind: Story = {
     await expect(canvasElement).toHaveTextContent('The conversation is off for this account. Notices still arrive here.')
     await userEvent.click(left.getAllByRole('button', { name: 'Delete this text' })[0]!)
     await waitFor(() => expect(left.queryByText('Send Mira the floor plan.')).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await expect(await left.findByText('Floor plan.pdf')).toBeVisible()
+    await userEvent.click(left.getAllByRole('button', { name: 'Delete this text' })[1]!)
+    await waitFor(() => expect(left.queryByText('Ask Jo whether the projector')).toBeNull())
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
     await userEvent.click(left.getByRole('button', { name: 'Remove Guests.csv' }))
     await waitFor(() => expect(left.queryByText('Guests.csv')).toBeNull())
     await expect(left.getByText('Ask Jo whether the projector')).toBeVisible()
@@ -470,7 +475,9 @@ export const NotSent: Story = {
     await ready(canvasElement, 40)
     await userEvent.type(within(canvasElement).getByRole('textbox', { name: 'Message Legan' }), 'Send Mira the floor plan.{Enter}')
     await expect(await within(canvasElement).findByRole('alert')).toHaveTextContent('Not sent. One of the files is gone. Attach it again.')
-    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Edit this message' }))
+    await userEvent.click(within(canvasElement).getByRole('button', { name: 'Delete this message' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Edit this message' }))
     await expect(within(canvasElement).getByRole('textbox', { name: 'Message Legan' })).toHaveValue('Send Mira the floor plan.')
     await ready(canvasElement, 40)
   },
@@ -1009,6 +1016,22 @@ export const AnswerFile: Story = {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await waitFor(() => expect(file).toHaveFocus())
     await expect(file.closest('article')).not.toHaveAttribute('data-shown')
+  },
+}
+
+export const SharedAnswerFile: Story = {
+  name: 'A shared file opens only from the answer whose issue remains',
+  ...show(() => scripted({ entries: [
+    entry({ at: at(9, 10), itemId: 'EVT-130', text: 'Here is the workshop plan.', content: { files: [{ name: 'Plan.docx' }] } }),
+    entry({ at: at(9, 15), itemId: 'EVT-131', text: 'I attached the same plan to the invitation.', content: { files: [{ name: 'Plan.docx', fileId: 'plan' }] } }),
+  ] }), { work: [{ id: 'EVT-131', title: 'Prepare the workshop invitation', state: 'Finished' }] }),
+  play: async ({ canvasElement }) => {
+    await ready(canvasElement, 2)
+    const canvas = within(canvasElement)
+    const answers = canvas.getAllByRole('article', { name: 'Legan' })
+    await expect(within(answers[0]!).getByText('Plan.docx').closest('button, a')).toBeNull()
+    const file = canvas.getByRole('button', { name: 'Plan.docx' })
+    await expect(answers[1]).toContainElement(file)
   },
 }
 

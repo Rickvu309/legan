@@ -93,7 +93,34 @@ test('a version from before gives the old list back, and the version after it gi
   assert.deepEqual(await body(), COUNTED)
 })
 
-test('a Markdown text gives no list a start that the text before did not have', () => {
-  assert.deepEqual(starts(read(NOTE)), [undefined, undefined, undefined])
-  assert.deepEqual(starts(read(NOTE, OLD)), [undefined, undefined, undefined])
+test('numbered steps keep their numbers when a paragraph stands between them', () => {
+  assert.deepEqual(starts(read(NOTE)), [undefined, 2, undefined])
+  assert.deepEqual(read(NOTE, OLD), COUNTED)
+  assert.equal(blocksToMarkdown(read(NOTE)), NOTE)
+})
+
+test('numbered steps keep their numbers when a code block or points stand inside a step', () => {
+  assert.equal(blocksToMarkdown(read('1. Run this.\n\n   ```\n   make\n   ```\n\n2. Read the log.\n')), '1. Run this.\n\n```\nmake\n```\n\n2. Read the log.\n')
+  assert.equal(blocksToMarkdown(read('1. Pack.\n   - Books\n2. Send.\n')), '1. Pack.\n\n- Books\n\n2. Send.\n')
+})
+
+test('a list that starts at another number keeps it on its first step, and one that starts at 0, at 1 or too far for Word gets none', () => {
+  assert.deepEqual(starts(read('3. Third.\n4. Fourth.\n')), [3, undefined])
+  assert.deepEqual(starts(read('32767. The last one.\n')), [32_767])
+  for (const none of ['0. Zero.\n1. One.\n', '1. One.\n2. Two.\n', '32768. Too far for Word.\n']) assert.ok(read(none).every(b => !('start' in b)), none)
+})
+
+test('Legan’s result gives the steps their numbers, and a version from before gives the old list back', async () => {
+  const s = await setup()
+  const browser = await testSignIn(s.app, s.platform)
+  const runner = s.runner(await s.pair(browser.accountId))
+  await s.newDocument(browser, 'doc-1', { title: 'Office rules', body: OLD })
+  const body = async () => (await s.doc(browser.accountId, 'doc-1')).data['body'] as DocumentBody
+  const old = JSON.stringify(await body())
+  await s.ask(browser, 'doc-1')
+  const spec = await runner.claim()
+  await runner.finish(spec, { 'report.md': NOTE })
+  assert.deepEqual(starts(await body()), [undefined, 2, undefined])
+  await s.ok(browser, 'POST', '/api/documents/doc-1/versions/1/restore', { requestId: 'back' })
+  assert.equal(JSON.stringify(await body()), old)
 })

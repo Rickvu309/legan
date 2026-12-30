@@ -57,6 +57,7 @@ import {
   type StartInput,
   type QuoteSource,
   type Handed,
+  type WebBehind,
   type NamedFiles,
   type Written,
   type HasMoreResults,
@@ -85,6 +86,7 @@ export type { Agent, PromptRules, PromptRulesRun, RunEvent, RunFile, RunSettled,
 
 export type SessionView = { id: string; title: string; issueId: string | null; documentId: string | null; documentIds: string[]; projectId: string | null }
 
+type LatestOptions = { tx?: Tx } & ({ startedBy?: AccountId; ownOnly?: false } | { startedBy: AccountId; ownOnly: true })
 type LinkOptions = { tx?: Tx; behind?: boolean; beside?: boolean; live?: (documentId: string) => Promise<boolean> }
 
 export type LatestRun = { sessionId: string; runId: string | null; state: string | null }
@@ -115,6 +117,7 @@ export type RunsHandle = {
   questionPrefix: string
   startedBy(accountId: AccountId, runId: RunId, person: AccountId): Promise<boolean>
   get(accountId: AccountId, runId: RunId, options?: { tx?: Tx }): Promise<RunView | null>
+  usedWeb(accountId: AccountId, runIds: readonly RunId[]): Promise<ReadonlyMap<RunId, boolean | null>>
   wroteOutside(accountId: AccountId, runId: RunId, options?: { afresh?: boolean; held?: HeldText }): Promise<boolean>
   cleanSessions(accountId: AccountId, sessionIds: readonly string[], options?: { tx?: Tx }): Promise<ReadonlySet<string>>
   givenTo(accountId: AccountId, runIds: RunId | readonly string[], options?: { tx?: Tx; currentOnly?: boolean }): Promise<string[]>
@@ -128,7 +131,7 @@ export type RunsHandle = {
   chatToolsPath: string
   chatTools(provider: ToolsProvider): void
   slidesReady(listener: SlidesReady): void
-  handed(provider: Handed): void
+  handed(provider: Handed, webBehind?: WebBehind): void
   written(provider: Written): void
   checkTool(check: ToolCheck, file?: string): void
   chatTurns(keeper: TurnKeeper): ChatTurns
@@ -138,7 +141,7 @@ export type RunsHandle = {
   startedIn(provider: StartedIn): void
   session(accountId: AccountId, sessionId: string, options?: { tx?: Tx }): Promise<SessionView | null>
   linkDocument(accountId: AccountId, sessionId: string, documentId: string, options?: LinkOptions): Promise<void>
-  latestForIssue(accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null>
+  latestForIssue(accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null>
   latest(accountId: AccountId, options?: { tx?: Tx }): Promise<SessionLatest[]>
   newestOn(accountId: AccountId, issueId: string, person?: AccountId): Promise<RunView | null>
   keepResults(hasMore?: HasMoreResults): void
@@ -263,7 +266,7 @@ const rerunBody = z.object({ requestId: pageRequest, pick, agent: agent.optional
 const namesBody = z.object({ leaseToken: z.string().min(1).max(200) })
 const eventsBody = z.object({
   leaseToken: z.string().min(1).max(200),
-  events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES) })).max(200),
+  events: z.array(z.looseObject({ seq: z.number().int().min(1).max(10_000_000), type: z.enum(EVENT_TYPES), usedWeb: z.boolean().optional() })).max(200),
 })
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : null)
@@ -316,8 +319,12 @@ export const runs: Module<RunsHandle> = {
       undeleted: async (tx, accountId, sessionId, last) => ({ ...await storedSession(tx, accountId, sessionId), ...await linkedSince(tx, records, written, accountId, sessionId, last) }),
     })
     const wake = createWake(platform.db, platform.log)
-    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
+    const rules: { providers: PromptRules[]; tools: ToolsProvider[]; chatTools: ToolsProvider[]; slidesReady: SlidesReady | null; namedFiles: NamedFiles | null; handed: Handed[]; webBehind?: WebBehind; hasMoreResults: HasMoreResults | null; grants: WorkGrants | null; buildGate: BuildGate; buildHold: HeldFor | null; toolCheck: ToolCheck | null; toolFile: string | null; turns: TurnKeeper | null; material: Material | null; standing: Standing | null; startedIn: StartedIn | null } = { providers: [], tools: [], chatTools: [], slidesReady: null, namedFiles: null, handed: [], hasMoreResults: null, grants: null, buildGate: neverOpen, buildHold: null, toolCheck: null, toolFile: null, turns: null, material: null, standing: null, startedIn: null }
     const store = createStore(platform, records, computers, stored, wake, rules, accounts)
+    computers.grants.readSource(async (tx, run, owner) => {
+      const { rows } = await tx.query<{ source: string | null }>('select source from runs_runs where id = $1 and account_id = $2', [run, owner])
+      return rows[0]?.source
+    })
     computers.onPoll(poll => store.onPoll(poll))
     computers.onChange((tx, machine, change) => store.computerChanged(tx, machine, change))
     computers.onJoining((tx, joining) => store.computersJoin(tx, joining))
@@ -548,7 +555,7 @@ export const runs: Module<RunsHandle> = {
       await records.mutate(accountId, 'server:runs', [{ mutationId: `runs:document:${key}`, collection: SESSIONS_COLLECTION, id: sessionId, op: 'patch', data: { document, documents } }], { ...(options.tx && { tx: options.tx }) })
     }
 
-    const latestForIssue = async (accountId: AccountId, issueId: string, options?: { tx?: Tx; startedBy?: AccountId }): Promise<LatestRun | null> => {
+    const latestForIssue = async (accountId: AccountId, issueId: string, options?: LatestOptions): Promise<LatestRun | null> => {
       const named = await records.list(accountId, SESSIONS_COLLECTION, { ...options, issue: issueId })
       const closed = await records.closedRefs(accountId, named.map(s => ({ id: issueId, at: new Date(text(s.data?.['createdAt']) ?? 0), session: s.id })), options)
       const before = new Set(closed.flatMap(({ again, session: old }) => (again ? [old] : [])))
@@ -559,10 +566,10 @@ export const runs: Module<RunsHandle> = {
         const at = last?.startedAt ?? String(s.data?.['createdAt'] ?? '')
         return { sessionId: s.id, runId: last?.id ?? null, state: last?.state ?? null, at }
       })
-      const own = options?.startedBy && choices.length > 1 ? await store.ownRuns(accountId, options.startedBy, choices.flatMap(c => c.runId ? [c.runId] : []), options.tx) : null
+      const own = options?.startedBy && (options.ownOnly || choices.length > 1) ? await store.ownRuns(accountId, options.startedBy, choices.flatMap(c => c.runId ? [c.runId] : []), options.tx) : null
       let best: (LatestRun & { at: string }) | null = null
       for (const choice of choices) {
-        if (own?.size && (!choice.runId || !own.has(choice.runId))) continue
+        if (own && (options?.ownOnly || own.size) && (!choice.runId || !own.has(choice.runId))) continue
         if (!best || choice.at > best.at) best = choice
       }
       return best && { sessionId: best.sessionId, runId: best.runId, state: best.state }
@@ -600,6 +607,7 @@ export const runs: Module<RunsHandle> = {
           runs_artifacts: 'run_id in (select id from runs_runs where account_id = (select id from erasing))',
         },
       },
+      usedWeb: store.usedWeb,
       wroteOutside: store.wroteOutside,
       cleanSessions: store.cleanSessions,
       givenTo: store.givenTo,
@@ -653,7 +661,8 @@ export const runs: Module<RunsHandle> = {
         rules.toolCheck = check
         rules.toolFile = file ?? null
       },
-      handed(provider) {
+      handed(provider, webBehind) {
+        if (webBehind) rules.webBehind = webBehind
         rules.handed.push(provider)
       },
       written(provider) {

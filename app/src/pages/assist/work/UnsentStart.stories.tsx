@@ -34,12 +34,12 @@ const started = async () => ({ id: 'run-story-unsent', state: 'queued' })
 const gone = () => Promise.reject(Object.assign(new Error('One of the files is gone. Attach it again.'), { code: 'file_not_found', status: 404 }))
 
 const unsentStory = (name: string, files: Input['files'], play: Story['play'], answer = never): Story => ({
-  ...page('/workbench', {
+  ...page('/work', {
     setup: () => {
       const input = { requestId: 'req-story-unsent', sessionId: ID, issueId: null, documentId: null, projectId: null, title: 'Count the weekly stock', message: ASK, agent: 'claude', model: 'sonnet', machineId: 'mach-story', sources: [], ...(files && { files }) }
       update(s => ({ pendingWork: { ...s.pendingWork, [ID]: { input, at: now(), error: 'waiting' } } }))
       void retryStart(ID)
-      return '/workbench/' + ID
+      return '/work/' + ID
     },
     beforeEach: () => {
       server = { calls: [], answer }
@@ -104,13 +104,13 @@ export const UnsentStartDiscarded = unsentStory('Unsent start is gone for good o
   await c.findByText('Sending…', { selector: '.ses-status *' })
   reloadPage()
   await userEvent.click(await c.findByRole('button', { name: 'Discard' }))
-  await waitFor(() => expect(getRoute().path).toBe('/workbench'))
+  await waitFor(() => expect(getRoute().path).toBe('/work'))
   await waitFor(() => expect(c.getByRole('textbox', { name: 'Message Legan' })).toHaveFocus())
   await waitFor(() => expect(row(canvasElement)).toBeUndefined())
   await expect(c.queryByText(DELETED)).toBeNull()
   reloadPage()
   await expect(row(canvasElement)).toBeUndefined()
-  navigate('/workbench/' + ID)
+  navigate('/work/' + ID)
   await c.findByText(DELETED)
 })
 
@@ -257,7 +257,7 @@ export const UnsentStartWaitUndone = unsentStory('Undo restores the reply and ke
   const c = within(canvasElement)
   await waitForFirst(canvasElement)
   await userEvent.click(c.getByRole('button', { name: 'Discard' }))
-  await waitFor(() => expect(getRoute().path).toBe('/workbench'))
+  await waitFor(() => expect(getRoute().path).toBe('/work'))
   await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
   await c.findByText(waiting)
   await expect(c.queryByRole('button', { name: 'Try again' })).toBeNull()
@@ -435,7 +435,7 @@ export const UnsentStartDiscardUndone = unsentStory('Unsent start comes back fro
   reloadPage()
   await userEvent.click(await c.findByRole('button', { name: 'Discard' }))
   await userEvent.click(await screen.findByRole('button', { name: 'Undo' }))
-  await waitFor(() => expect(getRoute().path).toBe('/workbench/' + ID))
+  await waitFor(() => expect(getRoute().path).toBe('/work/' + ID))
   await c.findByText('Not sent', { selector: '.ses-callout *' })
   await userEvent.click(c.getByRole('button', { name: 'Try again' }))
   await waitFor(() => expect(server.calls).toHaveLength(2))

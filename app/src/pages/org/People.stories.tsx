@@ -90,6 +90,34 @@ export const SidebarLongFolders: Story = {
   },
 }
 
+export const SidebarUndoFolder: Story = {
+  ...page('/issues', { setup: () => update(s => ({ sidebar: { ...s.sidebar, folders: FOLDERS } })) }),
+  name: 'Undo restores a folder with the keyboard while Customize sidebar stays open',
+  play: async ({ canvasElement }) => {
+    await userEvent.click(await within(canvasElement).findByRole('button', { name: 'Sidebar options' }))
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Customize sidebar…' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Customize sidebar' }))
+    const name = FOLDERS[0]!.name
+    const remove = dialog.getByRole('button', { name: `Remove ${name}` })
+    await userEvent.tab({ shift: true })
+    await userEvent.tab({ shift: true })
+    await expect(dialog.getByRole('button', { name: 'Done' })).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    await userEvent.tab({ shift: true })
+    await userEvent.tab({ shift: true })
+    await expect(remove).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(dialog.queryByText(name)).toBeNull()
+    const undo = await screen.findByRole('button', { name: 'Undo' })
+    await userEvent.tab({ shift: true })
+    await expect(screen.getByRole('button', { name: 'Dismiss notification' })).toHaveFocus()
+    await userEvent.tab({ shift: true })
+    await expect(undo).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await expect(await dialog.findByText(name)).toBeVisible()
+  },
+}
+
 const NO_HOVER = /\(\s*hover:\s*none\s*\)/g
 
 function asOnTouch() {

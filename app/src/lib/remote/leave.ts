@@ -1,3 +1,4 @@
+import { readUpdate } from '../activity/index.ts'
 import type { AppState } from '../store.ts'
 import type { Client } from './client.ts'
 import type { Saver } from './documents.ts'
@@ -77,6 +78,7 @@ const parsed = (saved: unknown): unknown => {
 function drafts({ composerDrafts }: Known): Unsaved[] {
   return Object.entries(composerDrafts ?? {}).flatMap(([key, saved]): Unsaved[] => {
     if (UNSENT.test(key) || isStarted('composerDrafts', key) || !saved.trim()) return []
+    if (key.startsWith('activity:update:') && !readUpdate(saved)) return []
     if (key.endsWith(SOURCES)) return [{ collection: 'unsent', id: key.slice(0, -SOURCES.length), stuck: true }]
     const owed = OWED.exec(key)?.[1]
     const attached = ATTACHED.exec(key)?.[1]

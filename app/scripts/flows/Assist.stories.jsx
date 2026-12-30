@@ -47,7 +47,7 @@ export const SearchRunsOnEnter = {
   },
 }
 
-const issueSession = issue => page('/workbench', { setup: () => '/workbench/' + actions.startWork({ issue }) })
+const issueSession = issue => page('/work', { setup: () => '/work/' + actions.startWork({ issue }) })
 
 export const WorkSessionShowsIssueAnswer = {
   ...issueSession('ADV-84'),
@@ -66,7 +66,7 @@ export const WorkSessionShowsIssueAnswer = {
 }
 
 export const WorkStaysUntilMarkedDone = {
-  ...page('/workbench'),
+  ...page('/work'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const open = within(await c.findByRole('navigation', { name: 'Chats' }))
@@ -115,7 +115,7 @@ export const WorkedForOpensTools = {
 }
 
 export const SessionHeaderMenu = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await userEvent.click(await c.findByRole('button', { name: 'Chat options' }))
@@ -139,7 +139,7 @@ export const SessionHeaderMenu = {
 }
 
 export const ReplyCardKeys = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     const reply = await c.findByRole('textbox', { name: 'Reply' })
@@ -154,13 +154,13 @@ export const ReplyCardKeys = {
 }
 
 export const WorkCStartsNewChat = {
-  ...page('/workbench/email'),
+  ...page('/work/email'),
   play: async ({ canvasElement }) => {
     const c = within(canvasElement)
     await c.findByRole('textbox', { name: 'Reply' })
     canvasElement.ownerDocument.activeElement?.blur()
     await userEvent.keyboard('c')
-    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/workbench'))
+    await waitFor(() => expect(canvasElement.ownerDocument.location.hash).toBe('#/work'))
     await expect(screen.queryByRole('dialog')).toBeNull()
   },
 }
