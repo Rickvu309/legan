@@ -1,0 +1,43 @@
+import { ApiError } from './api.ts'
+
+type Role = 'Admin' | 'Member'
+type Invitation = { id: string; address: string; role: Role; inviter: string | null; sent: string; ends: string }
+type Answer = { status: 'sent' | 'member' | 'full' | 'invalid' } | { status: 'wait'; retryAfter: number }
+type Send = (url: string, init: RequestInit) => Promise<Response>
+const invitations = '/api/members/invitations'
+
+export function createMembers(send: Send, onSignedOut: () => void) {
+  async function request<T>(method: string, path: string, body?: object): Promise<T> {
+    const response = await send(path, {
+      method, cache: 'no-store', credentials: 'same-origin',
+      ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+    })
+    const data = await response.json().catch(() => null)
+    if (response.status === 401) onSignedOut()
+    if (response.status !== 200 || !data) {
+      const error = new ApiError({ status: response.status, code: data?.error?.code ?? 'unavailable' })
+      throw Object.assign(error, { retryAfter: Number(response.headers.get('retry-after') || data?.error?.retryAfter) || 60 })
+    }
+    return data as T
+  }
+
+  return {
+    async pending() {
+      const { invitations: list } = await request<{ invitations: Invitation[] }>('GET', invitations)
+      if (!Array.isArray(list)) throw new Error('Invalid invitations')
+      return list
+    },
+    async invite(address: string, role: Role): Promise<Answer> {
+      try {
+        return await request<Answer>('POST', invitations, { address, role })
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 429 && 'retryAfter' in error) return { status: 'wait', retryAfter: Number(error.retryAfter) }
+        throw error
+      }
+    },
+    async withdraw(id: string) {
+      const result = await request<{ status: string }>('DELETE', invitations + '/' + encodeURIComponent(id))
+      if (result.status !== 'withdrawn') throw new Error('Unexpected invitation status')
+    },
+  }
+}
