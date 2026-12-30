@@ -252,7 +252,7 @@ export const Running: Story = {
   render: MakingFile,
   play: async () => {
     const { card } = await parts(making)
-    await expect(card.querySelector('.spin-atom')).toBeVisible()
+    await expect(card).toHaveAttribute('data-tone', 'running')
     await expect(within(card).queryByRole('status')).toBeNull()
     toast('Saved')
     await screen.findByText('Saved')
@@ -269,13 +269,12 @@ const outcome = (button: string, message: string, tone: string): Story => ({
   render: MakingFile,
   play: async ({ canvasElement }) => {
     const start = await parts(making)
-    const width = start.card.firstElementChild!.getBoundingClientRect().width
+    const left = start.words.getBoundingClientRect().left
     await userEvent.click(within(canvasElement).getByRole('button', { name: button }))
-    const { card } = await parts(message)
+    const { card, words } = await parts(message)
     await expect(cards()).toHaveLength(1)
     await expect(card).toHaveAttribute('data-tone', tone)
-    await expect(card.querySelector('.toast-mark .ico')).toBeVisible()
-    await expect(card.firstElementChild!.getBoundingClientRect().width).toBe(width)
+    await expect(words.getBoundingClientRect().left).toBe(left)
   },
 })
 
