@@ -365,6 +365,27 @@ for (const kind of CARRIERS) test(`a request continued on another computer after
   assert.equal(await markOf(quoting.id), YES)
 })
 
+for (const kind of [...CARRIERS, null]) test(`a request continued on the same computer after a stop ${kind ? `keeps the web mark of its ${kind}` : 'has no web mark when the stopped one had none'}`, async () => {
+  const s = await desk()
+  const request = kind ? await webResult(s, kind) : { message: 'Read it' }
+  const markOf = async (id: RunId) => (await s.runs.usedWeb(s.accountId, [id])).get(id)
+  const ask = (more: Partial<StartInput>) => s.runs.start(s.accountId, { sessionId: 'ses-same', startedBy: s.accountId, agent: 'claude', message: 'Begin', ...more })
+  await ask({})
+  const first = await s.runner.claim()
+  await s.runner.end(first, { type: 'started', sessionId: 'agent-same' }, false)
+  await s.runner.end(first, { seq: 2, ...done(NO) })
+  assert.equal((await s.runs.stop(s.accountId, (await ask(request)).id))?.state, 'stopped')
+  const run = await ask({ message: 'Continue' })
+  const spec = await s.runner.claim()
+  assert.equal(spec.id, run.id)
+  assert.equal(spec.resumeSessionId, 'agent-same')
+  assert.ok(spec.prompt.includes(kind?.endsWith('quote') ? 'Count chairs.' : 'Read it'))
+  assert.equal(spec.inputs.some(file => file.path === 'inputs/count.txt'), kind === 'result file')
+  assert.equal(await markOf(run.id), kind ? YES : UNKNOWN)
+  await s.runner.end(spec, done(NO))
+  assert.equal(await markOf(run.id), kind ? YES : NO)
+})
+
 test('work handed to another computer keeps the source mark in its answer and the version it writes', async () => {
   const s = await desk(SIGNED_IN)
   const source = await s.make(YES)

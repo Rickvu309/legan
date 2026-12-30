@@ -9,7 +9,7 @@ export type PromptDocument = { id: string; title: string; kind: 'document' | 'de
 export type PromptProject = { id: string; name: string; client?: string | null; description?: string | null; notes: Array<{ name: string; lines: string[] }> }
 export type PromptSources = { documents: Array<{ id: string; title: string; lines: string[] }>; issues: PromptIssue[] }
 
-export type PromptMessage = { from: 'person' | 'legan'; text: string; asks?: boolean; quoted?: readonly Span[] }
+export type PromptMessage = { from: 'person' | 'legan'; text: string; unstarted?: 'stopped' | 'lost' | 'other'; asks?: boolean; quoted?: readonly Span[] }
 
 export type PromptInput = {
   issue: PromptIssue | null
@@ -28,7 +28,9 @@ export type PromptInput = {
   groundless?: number
   files: string[]
   earlierFiles: string[]
+  textLater?: readonly string[]
   notReadNow?: readonly string[]
+  earlierNotRead?: readonly string[]
   damaged?: readonly string[]
   cutShort?: readonly string[]
   message: string
@@ -64,11 +66,15 @@ const withoutWeb = ({ allowOn, inNewChat }: NonNullable<PromptInput['noWeb']>) =
   return advice ? `, say in your answer that the web was not used, and tell the person directly: ${advice}` : ' and say in your answer that the web was not used.'
 }
 
-const rules = ({ noWeb, outside, earlier, message, quoted }: PromptInput) => [
-  'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
-  'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
+const textRules = ({ outside, earlier, message, quoted }: Pick<PromptInput, 'outside' | 'earlier' | 'message' | 'quoted'>) => [
   (outside || quoted?.length || marked(earlier).length > 0) && OUTSIDE,
   (marked(earlier).some(said => said.from === 'legan' || quotesMarked(said)) || quotesMarked({ text: message, ...(quoted && { quoted }) })) && OWN + (askedMarked(earlier) ? ` ${ANSWER_DECIDES} If it is not clear which lines the answer agrees to, ask.` : ''),
+].filter((line): line is string => !!line)
+
+const rules = ({ noWeb, ...input }: PromptInput) => [
+  'You are Legan, working in this folder on the person’s computer. Save every file you produce in this folder; Legan sends what you change back to the person.',
+  'Write your final answer for the person in the language of their request. Do not mention this folder’s path.',
+  ...textRules(input),
   noWeb && `You cannot use the web in this work, because part of it comes from someone else. If the request needs the web, do what the files allow${withoutWeb(noWeb)}`,
   `If you need information you cannot find in these files${noWeb ? '' : ' or on the web'}, do not guess. End your turn with one line that starts with ${QUESTION_PREFIX} followed by your question, and stop. Write that line only when you have a question. The person’s answer comes back in this conversation.`,
 ]
@@ -85,17 +91,29 @@ const COPIES = 'Each file ending in .txt next to a Word, PowerPoint, Excel or PD
 
 const HAS_TEXT_COPY = /\.(docx|pptx|xlsx|pdf)$/i
 
-function filesLine({ files, earlierFiles: earlier, notReadNow = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
+const fileNames = (paths: readonly string[]) => paths.map(path => path.replace(/[\r\n\u2028\u2029]/g, ' ')).join(', ')
+const earlierLine = (paths: readonly string[]) => `Files from earlier in this conversation are in this folder too: ${fileNames(paths)}.`
+const hasCopies = (paths: ReadonlySet<string>) => [...paths].some(f => TEXT_COPY.test(f) && paths.has(f.slice(0, -4)))
+
+export function withEarlierFiles(prompt: string, paths: readonly string[]): string {
+  const head = prompt.split(PROMPT_BREAK, 1)[0] ?? ''
+  const copies = hasCopies(new Set(paths)) && !head.includes(COPIES)
+  return prompt.replace(PROMPT_BREAK, () => `\n${earlierLine(paths)}${copies ? '\n' + COPIES : ''}${PROMPT_BREAK}`)
+}
+
+function filesLine({ files, earlierFiles: earlier, textLater = [], notReadNow = [], earlierNotRead = [], damaged = [], cutShort = [] }: PromptInput, resuming: boolean): string {
+  const current = files.filter(path => !textLater.includes(path) && !textLater.includes(path.replace(/\.txt$/, '')))
   const all = new Set([...files, ...earlier])
-  const without = notReadNow.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && !all.has(`${f}.txt`))
-  const copied = (names: readonly string[]) => names.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && all.has(`${f}.txt`)).join(', ')
+  const without = [...notReadNow.filter(f => files.includes(f) && !all.has(`${f}.txt`)), ...earlierNotRead].filter(f => HAS_TEXT_COPY.test(f))
+  const copied = (names: readonly string[]) => fileNames(names.filter(f => HAS_TEXT_COPY.test(f) && files.includes(f) && all.has(`${f}.txt`)))
   const partly = copied(damaged)
   const early = copied(cutShort)
   return [
-    files.length ? `The files for this request are in this folder: ${files.join(', ')}.` : !resuming && 'The person gave you no files for this request.',
-    earlier.length > 0 && `Files from earlier in this conversation are in this folder too: ${earlier.join(', ')}.`,
-    [...all].some(f => TEXT_COPY.test(f) && all.has(f.slice(0, -4))) && COPIES,
-    without.length > 0 && `Legan could not read the text of these files right now, so they have no text copy: ${without.join(', ')}. Nothing is known to be wrong with them. Open them yourself.`,
+    current.length ? `The files for this request are in this folder: ${fileNames(current)}.` : !resuming && 'The person gave you no files for this request.',
+    textLater.length > 0 && `Legan has now read the text of these files from earlier in this conversation: ${fileNames(textLater)}. Read the copy with the same name and .txt at the end.`,
+    earlier.length > 0 && earlierLine(earlier),
+    hasCopies(all) && COPIES,
+    without.length > 0 && `Legan could not read the text of these files right now, so they have no text copy: ${fileNames(without)}. Nothing is known to be wrong with them. Open them yourself.`,
     partly && `Legan could not read a part of these files, so their text copies are not complete: ${partly}. Open the file itself for the missing part, and say so in your answer if you cannot get it.`,
     early && `Legan kept only the start of the text of these files, so their text copies end early: ${early}. Open the file itself for the rest.`,
   ].filter(Boolean).join('\n')
@@ -206,14 +224,68 @@ const groundlessLine = (count: number): string => count === 1
   ? '(1 earlier answer of yours is left out, because what it was based on is gone. If the request needs it, ask.)'
   : `(${count} earlier answers of yours are left out, because what they were based on is gone. If the request needs them, ask.)`
 
-function earlierPart(messages: readonly PromptMessage[], groundless: number): string | null {
+const PLACEHOLDER = '(One request was cancelled. It is named below.)'
+const cancelled = (m: PromptMessage) => m.unstarted === 'stopped' || m.unstarted === 'lost'
+
+const NEW_REQUEST = '\n\nThe new request:\n'
+const leaveUndone = (plural: boolean) => (plural ? 'leave them undone, unless the new request names them.' : 'leave it undone, unless the new request names it.')
+const leaveLine = (plural: boolean) => leaveUndone(plural).replace(/^leave/, 'Leave')
+const goOn = (plural: boolean) => `If the new request only tells you to go on, such as “Continue”, it means ${plural ? 'the last one' : 'this one'}: do it now. In every other case ${leaveUndone(plural)}`
+
+export function withoutGoingOn(prompt: string, message: string): string {
+  for (const plural of [false, true]) {
+    const line = `\n${goOn(plural)}${NEW_REQUEST}`
+    const parts = prompt.split(line)
+    const at = parts.length - message.split(line).length
+    const request = parts.slice(at).join(line)
+    if (at > 0 && /(^|\n)> [^\n]*$/.test(parts[at - 1] ?? '') && (request === message.trim() || request.includes(MARK))) return `${parts.slice(0, at).join(line)}\n${leaveLine(plural)}${NEW_REQUEST}${request}`
+  }
+  return prompt
+}
+
+function cancellations(messages: readonly PromptMessage[], atEnd: boolean, message: string, proposed = false) {
+  const stops = messages.filter(cancelled)
+  if (!stops.length) return { block: '', count: 0 }
+  const kept: string[] = []
+  let left = EARLIER_CHARS - 1000
+  for (const { text, quoted } of stops.toReversed()) {
+    const words = withBlocks(text, quoted ?? [], MESSAGE_CHARS).replace(/^/gm, '> ')
+    left -= words.length + 2 + PLACEHOLDER.length + 1
+    if (left < 0) break
+    kept.unshift(words)
+  }
+  const missing = stops.length - kept.length
+  const plural = kept.length > 1
+  const uncertain = stops.some(m => m.unstarted === 'lost')
+  const what = plural ? 'these earlier requests' : 'this earlier request'
+  const why = uncertain ? `. ${plural ? 'They' : 'It'} may have been started, so check before you change anything` : ` before you began, so ${plural ? 'they were' : 'it was'} not done`
+  const next = message && !proposed && messages.findLast(m => m.from === 'person') === stops.at(-1)
+  const block = [
+    missing && `(${missing} older cancelled ${missing === 1 ? 'request is' : 'requests are'} left out.)`,
+    kept.length && `The person cancelled ${what}${why}:`,
+    kept.join('\n\n'),
+    kept.length && (next ? goOn(plural) : leaveLine(plural)),
+  ].filter(Boolean).join('\n')
+  const ending = !message ? '' : atEnd ? NEW_REQUEST : '\n\nThe new request stands at the end of this message.'
+  return { block: block + ending + (atEnd ? '' : '\n\n'), count: kept.length }
+}
+
+function earlierPart(messages: readonly PromptMessage[], groundless: number, { block, count }: ReturnType<typeof cancellations>): string | null {
   if (!messages.length && !groundless) return null
   const kept: string[] = []
-  let left = EARLIER_CHARS
-  for (const { from, text, quoted } of messages.toReversed()) {
-    const line = `${from === 'person' ? 'Person' : 'You'}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
-    if (line.length > left) break
+  let left = block ? EARLIER_CHARS - block.length - 300 - count * (PLACEHOLDER.length + 1) : EARLIER_CHARS
+  for (const message of messages.toReversed()) {
+    const { from, text, quoted, unstarted } = message
+    if (cancelled(message)) {
+      if (count-- > 0) kept.unshift(PLACEHOLDER)
+      continue
+    }
+    if (left < 0) continue
+    const person = unstarted === 'other' ? 'Person (not started)' : 'Person'
+    const line = `${from === 'person' ? person : 'You'}: ${indent(withBlocks(text, quoted ?? [], MESSAGE_CHARS))}`
+    if (block) left--
     left -= line.length
+    if (left < 0) continue
     kept.unshift(line)
   }
   const missing = messages.length - kept.length
@@ -223,6 +295,16 @@ function earlierPart(messages: readonly PromptMessage[], groundless: number): st
     groundless > 0 && groundlessLine(groundless),
     ...kept,
   ].filter(Boolean).join('\n')
+}
+
+export function withEarlierMessages(prompt: string, messages: readonly PromptMessage[], message: string, proposed = false): string {
+  const atEnd = !!message && prompt.endsWith('\n\n' + message)
+  const parts = cancellations(messages, atEnd, message, proposed)
+  if (parts.block && atEnd) prompt = prompt.slice(0, -message.length) + parts.block + message
+  const head = prompt.split(PROMPT_BREAK, 1)[0] ?? ''
+  const extra = textRules({ earlier: messages, message: '' }).filter(line => !head.includes(line)).map(line => '\n' + line).join('')
+  const start = prompt.startsWith(PROMPT_BREAK + OMITTED + '\n\n', head.length) ? PROMPT_BREAK + OMITTED + '\n\n' : PROMPT_BREAK
+  return prompt.replace(start, () => `${extra}${start}${earlierPart(messages, 0, parts)}\n\n${atEnd ? '' : parts.block}`)
 }
 
 const within = (spans: readonly Span[], from: number, to: number): Span[] =>
@@ -265,6 +347,7 @@ export function buildPrompt(input: PromptInput): string {
   const { versions, work, project, sources } = contextParts(input)
   const followUp = input.resuming && !input.retry
   const head = [...rules(input), input.instructions?.trim(), filesLine(input, followUp), versions && VERSIONS, input.retry && RETRY].filter(Boolean).join('\n')
+  const parts = cancellations(input.resuming ? [] : input.earlier, true, input.message)
   const request = [
     work,
     !followUp && input.document && `Document: ${input.outside?.has(input.document.id) ? cleaned(input.document.title) : input.document.title} (${input.document.kind === 'deck' ? 'a slide deck' : 'a document'} in Legan, id ${input.document.id})`,
@@ -273,8 +356,8 @@ export function buildPrompt(input: PromptInput): string {
     input.omitted && OMITTED,
     input.unreadWithoutNames && UNREAD,
     input.context && !(followUp && input.held.some(prompt => prompt.includes(input.context ?? ''))) && input.context,
-    !input.resuming && earlierPart(input.earlier, input.groundless ?? 0),
-    messagePart(input),
+    !input.resuming && earlierPart(input.earlier, input.groundless ?? 0, parts),
+    parts.block + messagePart(input),
   ]
   return head + PROMPT_BREAK + request.filter(Boolean).join('\n\n')
 }

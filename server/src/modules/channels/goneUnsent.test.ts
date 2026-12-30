@@ -3,7 +3,7 @@ import { test, type TestContext } from 'node:test'
 import type { BotEntry } from '../../../../shared/index.ts'
 import type { Queryable } from '../../platform/index.ts'
 import { LATEST_RUNNER_VERSION, type RunSpec } from '../machines/index.ts'
-import { CLAUDE, fixture, linkBot, postUpdate, privateMessage, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
+import { CLAUDE, fixture, linkBot, postUpdate, privateMessage, readFiles, runner, sendEmail, setup, signIn, type Setup, type TelegramUser } from './testing/support.ts'
 
 const NEW = fixture('1-new-request.eml')
 const REPLY = fixture('2-reply.eml')
@@ -36,6 +36,7 @@ async function bench(t: TestContext) {
   await sendEmail(s, NEW)
   await postUpdate(s, privateMessage(an, { text: 'Làm báo cáo tháng 12' }, 501))
   await heard()
+  await readFiles(s, accountId)
   for (let given = await poll(); given.length; given = await poll()) for (const spec of given) {
     assert.equal(spec.hub?.name, 'Mira')
     await computer.finish(spec, 'Xong.')
