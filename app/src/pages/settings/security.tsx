@@ -1,4 +1,5 @@
 import { useTime } from '../../lib/presentation.ts'
+import { AgentMark, Byline, byline } from '../../lib/byline/byline.tsx'
 import { useMemo, useState } from 'react'
 import type { AuditEntry, SecuritySettings } from '../../../../shared/index.ts'
 import { useStore, getState } from '../../lib/store.ts'
@@ -86,7 +87,10 @@ export function Security() {
   )
 }
 
-function Actor({ id }: { id: string }) {
+const actorKey = ({ actor, agent }: AuditEntry) => JSON.stringify([actor, agent?.name])
+
+function Actor({ e: { actor: id, agent } }: { e: AuditEntry }) {
+  if (agent) return <span className="who"><AgentMark size={18} /><span><Byline person={nameOf(id)} agent={agent} /></span></span>
   if (id === 'gmail') return <span className="who"><span className="gi"><Icon name="mail" /></span>Gmail</span>
   if (id === 'legan') return <span className="who"><LeganLogo size={18} />Legan</span>
   return <span className="who"><Avatar id={id} size={18} />{nameOf(id)}</span>
@@ -105,13 +109,13 @@ export function AuditLog({ query }: { query: Record<string, string> }) {
   const rows = useMemo(() => {
     const t = q.trim(), finds = findsIn(t)
     return log.filter(e => {
-      if (actor !== 'all' && e.actor !== actor) return false
+      if (actor !== 'all' && actorKey(e) !== actor) return false
       if (!t) return true
       const title = e.issue == null ? '' : titles?.get(e.issue) ?? ''
-      return [e.time, e.date, nameOf(e.actor, people), e.event, e.issue ?? '', title].some(finds)
+      return [e.time, e.date, byline(nameOf(e.actor, people), e.agent), e.event, e.issue ?? '', title].some(finds)
     })
   }, [log, q, actor, titles, people])
-  const actors = useMemo(() => [{ value: 'all', label: 'All actors' }, ...[...new Set(log.map(e => e.actor))].map(a => ({ value: a, label: nameOf(a, people) }))], [log, people])
+  const actors = useMemo(() => [{ value: 'all', label: 'All actors' }, ...new Map(log.map(e => [actorKey(e), { value: actorKey(e), label: byline(nameOf(e.actor, people), e.agent) }])).values()], [log, people])
   const ids = [...new Set(rows.map(r => r.issue).filter(Boolean))]
   const single = ids.length === 1 && rows.every(r => r.issue === ids[0]) ? ids[0] : null
   const singleIssue = single && issues.find(i => i.id === single)
@@ -121,7 +125,7 @@ export function AuditLog({ query }: { query: Record<string, string> }) {
   const stamp = (e: AuditEntry) => time(e.date === 'Jan 15' ? e.time : `${e.date}, ${e.time}`)
 
   const exportCsv = () => {
-    download('audit-log.csv', [['Date', 'Time', 'Actor', 'Event', 'Issue'], ...rows.map(e => [e.date, e.time, nameOf(e.actor), e.event, e.issue ?? ''])].map(r => r.map(csvCell).join(',')).join('\n'))
+    download('audit-log.csv', [['Date', 'Time', 'Actor', 'Event', 'Issue'], ...rows.map(e => [e.date, e.time, byline(nameOf(e.actor), e.agent), e.event, e.issue ?? ''])].map(r => r.map(csvCell).join(',')).join('\n'))
     toast('Exported audit-log.csv')
   }
 
@@ -148,7 +152,7 @@ export function AuditLog({ query }: { query: Record<string, string> }) {
           {rows.map(e => (
             <div key={e.id} className="s-audit-row">
               <div className="tm">{stamp(e)}</div>
-              <div><Actor id={e.actor} /></div>
+              <div><Actor e={e} /></div>
               <div>{e.event}</div>
             </div>
           ))}
