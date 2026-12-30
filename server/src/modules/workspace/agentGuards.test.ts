@@ -8,7 +8,7 @@ import { writers } from './testing/writers.ts'
 type Data = Record<string, unknown>
 type Setup = Awaited<ReturnType<typeof setup>>
 type Change = Parameters<Setup['mutations']>[0][number]
-type Guard = { who?: 'owner' | 'member'; before?: (s: Setup) => Change[]; sends: (s: Setup) => Change[]; answers: string[]; agentAnswers?: string[] }
+type Guard = { who?: 'owner' | 'member'; before?: (s: Setup) => Change[]; sends: (s: Setup) => Change[]; answers: string[] }
 
 const agent = { id: 'grant-1', name: 'Claude' }
 const EMPTY_LEVELS = (): Data => Array.from({ length: LIMITS.recordLevels + 1 }).reduce<Data>(inner => ({ inner }), {})
@@ -34,7 +34,7 @@ const GUARDS: Record<RefusalReason, Guard> & Record<string, Guard> = {
     sends: s => [['patch', 'projects', 'p-1', { members: [s.owner, s.member] }]], answers: ['taken_out'],
   },
   forbidden: { before: () => [['put', 'issues', 'i-1', issue()]], sends: s => [['put', 'activity', 'c-1', said(s, { who: s.colleague })]], answers: ['forbidden'] },
-  identifier_taken: { before: s => [['put', 'teams', 't-1', team('OPS', [s.owner])]], sends: s => [['put', 'teams', 't-2', team('OPS', [s.member])]], answers: ['identifier_taken'], agentAnswers: ['forbidden'] },
+  identifier_taken: { before: s => [['put', 'teams', 't-1', team('OPS', [s.owner])]], sends: s => [['put', 'teams', 't-2', team('OPS', [s.member])]], answers: ['identifier_taken'] },
   agent_not_open: { who: 'owner', sends: () => [['put', 'askingNotes', 'n-1', { text: 'Ready' }]], answers: ['agent_not_open'] },
   'an older revision': { before: () => [['put', 'issues', 'i-1', issue()]], sends: () => [['patch', 'issues', 'i-1', { title: 'Changed' }, { baseRev: 0 }]], answers: ['conflict'] },
   'a field that somebody else changed': {
@@ -48,6 +48,10 @@ const GUARDS: Record<RefusalReason, Guard> & Record<string, Guard> = {
     answers: ['applied', 'duplicate', 'invalid_mutation'],
   },
   'a title that is too long': { sends: () => [['put', 'issues', 'i-1', issue({ title: 'x'.repeat(LIMITS.titleChars + 1) })]], answers: ['applied'] },
+  'a team that is not there, and one that is hidden': {
+    before: s => [['put', 'teams', 't-1', { ...team('OPS', [s.owner, s.colleague]), access: 'invite' }]],
+    sends: () => [['patch', 'teams', 't-1', { name: 'Changed' }], ['patch', 'teams', 't-2', { name: 'Changed' }]], answers: ['not_found', 'not_found'],
+  },
   'a private team': { before: s => [['put', 'teams', 't-1', { ...team('OPS', [s.owner, s.colleague]), access: 'invite' }]], sends: () => [['put', 'issues', 'i-1', issue({ team: 't-1' })]], answers: ['not_found'] },
 }
 
@@ -65,15 +69,14 @@ async function result(t: TestContext, { who = 'member', before, sends }: Guard, 
   const changes = sends(s)
   const answers: MutationResult[] = await s.records.mutate(s.readerOf(s[who] as AccountId), 'browser', s.mutations(changes), options)
   const stored = await Promise.all(changes.map(([, collection, id]) => s.stored(id, collection)))
-  const same = (value: unknown): unknown => JSON.parse(people.reduce((text, [name, id]) => text.replaceAll(id, name), JSON.stringify(value, (key, inner: unknown) => (key === 'outside' && inner === true) || key === 'agent' || key === 'changedAt' || key === 'createdAt' ? undefined : inner)))
+  const same = (value: unknown): unknown => JSON.parse(people.reduce((text, [name, id]) => text.replaceAll(id, name), JSON.stringify(value, (key, inner: unknown) => (key === 'outside' && inner === true) || key === 'agent' || key === 'agentWords' || key === 'changedAt' || key === 'createdAt' ? undefined : inner)))
   return { said: answers.map(one => (one.status === 'refused' ? one.reason : one.status)), all: same({ answers, stored }) }
 }
 
 for (const [name, guard] of Object.entries(GUARDS)) test(`an agent meets the same guard as the person it writes for: ${name}`, async t => {
   const [person, byAgent] = [await result(t, guard, {}), await result(t, guard, { agent })]
   assert.deepEqual(person.said, guard.answers)
-  if (guard.agentAnswers) assert.deepEqual(byAgent.said, guard.agentAnswers)
-  else assert.deepEqual(byAgent, person)
+  assert.deepEqual(byAgent, person)
 })
 
 for (const collection of ['initiatives', 'teams', 'templates', 'documentGuidelines']) test(`an agent writes nothing in ${collection}, which its person can change`, async t => {

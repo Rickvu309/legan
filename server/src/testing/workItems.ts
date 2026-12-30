@@ -14,7 +14,7 @@ const item = (data: Data = {}): Data => ({ title: 'Plan the visit', description:
 const AGENT = { id: 'grant-1', name: 'Claude' }
 const isTeam = ({ collection }: Mutation) => collection === 'teams'
 
-const unmarked = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key, inner: unknown) => (key === 'agent' || (key === 'outside' && inner === true) ? undefined : inner))) as T
+const unmarked = <T>(value: T): T => JSON.parse(JSON.stringify(value, (key, inner: unknown) => (key === 'agent' || key === 'agentWords' || (key === 'outside' && inner === true) ? undefined : inner))) as T
 
 export async function workItems() {
   const place = await oneWorkspace()

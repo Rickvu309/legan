@@ -1,4 +1,4 @@
-import type { ActivityFile, DataOf, Delivery, IssueWeb, MessageSource, RunOutcome, ValueRecord } from '../../../../shared/index.ts'
+import type { ActivityFile, DataOf, Delivery, WebAnswer, MessageSource, RunOutcome, ValueRecord } from '../../../../shared/index.ts'
 import { WorkspaceError } from './grammar.ts'
 import type { Mutation } from './index.ts'
 
@@ -83,7 +83,7 @@ export const issueWordsSet = ({ mutationId, id, baseRev, words }: Write<{ baseRe
 export const issueMarked = (write: Write<object>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { outside: true, web: null } })
 
-export const issueWebSet = (write: Write<{ web: IssueWeb | null; mark: boolean }>): Mutation<'issues'> =>
+export const issueWebSet = (write: Write<{ web: WebAnswer | null; mark: boolean }>): Mutation<'issues'> =>
   ({ mutationId: write.mutationId, collection: ISSUES_COLLECTION, id: write.id, op: 'patch', data: { web: write.web, ...(write.mark && { outside: true }) } })
 
 const objectOf = (value: unknown): Record<string, unknown> | null =>

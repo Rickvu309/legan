@@ -157,6 +157,7 @@ export type Project = {
   description?: string
   descriptionBody?: unknown[]
   outside?: boolean
+  agentWords?: string
   members?: string[]
   labels?: string[]
   color?: string | null
