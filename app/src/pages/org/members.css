@@ -17,3 +17,4 @@
 .invitation-row p { color: var(--muted); }
 .invitation-signin { justify-items: start; }
 .member-departure { display: grid; gap: var(--space-3); overflow-wrap: anywhere; }
+.invitation-name { margin-bottom: var(--space-4); }

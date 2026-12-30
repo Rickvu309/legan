@@ -39,3 +39,25 @@ test('a refusal leaves the address editable and the next answer still appears', 
   assert.equal(remaining, 'a, b')
   assert.deepEqual(results.map(r => r.message), ['Only an Owner or Admin can invite people.', 'Invitations are closed.', 'Invitation sent'])
 })
+
+test('each address goes with the name the Owner confirmed', async () => {
+  const calls: unknown[] = []
+  const reply = await sendInvitations(['a', 'b'], 'Admin', async (...args) => {
+    calls.push(args)
+    return { status: 'sent' }
+  }, 'Studio Lead')
+  assert.deepEqual(calls, [['a', 'Admin', 'Studio Lead'], ['b', 'Admin', 'Studio Lead']])
+  assert.equal(reply.remaining, '')
+})
+
+test('a request for the Owner’s name keeps the addresses and the server’s words', async () => {
+  const calls: string[] = []
+  const reply = await sendInvitations(['a', 'b'], 'Member', async address => {
+    calls.push(address)
+    return { status: 'invalid_name', message: 'Choose your name.' }
+  })
+  assert.deepEqual(calls, ['a'])
+  assert.equal(reply.nameError, 'Choose your name.')
+  assert.equal(reply.remaining, 'a, b')
+  assert.deepEqual(reply.results, [])
+})

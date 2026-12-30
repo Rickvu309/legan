@@ -26,16 +26,21 @@ function message(answer: Answer): string {
   }
 }
 
-export async function sendInvitations(list: string[], role: 'Member' | 'Admin', invite: Members['invite']) {
+export async function sendInvitations(list: string[], role: 'Member' | 'Admin', invite: Members['invite'], name?: string) {
   const results: Result[] = []
+  let nameError = ''
   for (const address of list) {
     try {
-      const answer = await invite(address, role)
+      const answer = await invite(address, role, name)
+      if (answer.status === 'invalid_name') {
+        nameError = answer.message
+        break
+      }
       results.push({ address, sent: answer.status === 'sent', message: message(answer) })
     } catch (error) {
       const status = error && typeof error === 'object' && 'status' in error && error.status
       results.push({ address, sent: false, message: status === 403 ? 'Only an Owner or Admin can invite people.' : status === 404 ? 'Invitations are closed.' : 'Couldn’t send. Try again.' })
     }
   }
-  return { results, remaining: results.filter(r => !r.sent).map(r => r.address).join(', ') }
+  return { results, nameError, remaining: list.filter((_, index) => !results[index]?.sent).join(', ') }
 }

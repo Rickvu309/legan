@@ -16,7 +16,7 @@ import { getState, useStore, patch, insert, remove, uid } from '../../lib/store.
 import { actions } from '../../shell/actions.ts'
 import { useWait } from '../../shell/wait/useWait.tsx'
 import { firstName, useMe, useAutoFocus, downloadCsv } from './common.tsx'
-import { saysWhatTheySee } from './firstInvite.ts'
+import { invitationWarning, saysWhatTheySee } from './firstInvite.ts'
 import { joinedDate, personFacts } from './personFacts.ts'
 import { teamMemberships } from './teamMemberships.ts'
 import './members.css'
@@ -359,7 +359,7 @@ export function Person({ params }: { params: { id: string } }) {
 function InviteWarning() {
   return (
           <p className="oinvite-sees">
-            Members can also see what you made before. They can open every project and issue that isn’t in a private team, and may see the chats and work there. Documents keep the sharing you gave them, and a chat you started without an issue, document, project or file stays yours alone. Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
+            {invitationWarning} Before you invite someone, open <a href={hrefTo('/settings/teams')} target="_blank" rel="noreferrer">Settings</a> and check the visibility of your teams.
           </p>
   )
 }
