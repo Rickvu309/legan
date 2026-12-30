@@ -37,7 +37,6 @@ function standIn() {
 const setup = () => update(s => ({
   workspaceInvites: true, workspace: { ...s.workspace, role: 'Owner', isShared: false },
   people: s.people.filter(p => p.id === s.session.me),
-  settings: { ...s.settings, preferences: { ...s.settings.preferences, theme: 'Light' } },
 }))
 
 const nameLabel = 'Your colleagues will see you as'
