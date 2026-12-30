@@ -117,7 +117,8 @@
     "`guidance-${action}:${key}:${records.replayKey(reader, input.requestId)}`": ["input.requestId"]
   },
   "factory/store.ts": {
-    "`factory:${newId('req', clock.now().getTime())}`": []
+    "`factory:${newId('req', clock.now().getTime())}`": [],
+    "keyOf(actor, name)": []
   },
   "factory/suggestions.ts": {
     "`suggestions:${records.replayKey(reader, request)}`": ["request"],
