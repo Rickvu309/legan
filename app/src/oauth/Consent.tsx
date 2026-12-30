@@ -163,7 +163,6 @@ function Form({ given, settled, read, answer }: FormProps) {
     if (!failed) return
     isAnswered.current = false
     setBusy(null)
-    if (loading !== null) void readWorkspace(loading)
     setProblem(failed.state === 'refused' ? failed.message : 'Unable to send your answer. Check your connection and try again.')
   }
   const changeWorkspace = async (next: string) => {
