@@ -1,14 +1,17 @@
-import type { AgentAccount, Computer, HeldAccount, HeldState, HeldWindow, Hub, HubHolds, HubRefusalReason, OnTimes } from '../../../../../shared/index.ts'
+import type { AgentAccount, Computer, HeldAccount, HeldState, HeldWindow, Hub, HubHolds, HubPlan, HubUse, OnTimes } from '../../../../../shared/index.ts'
 import { isWindows } from '../../../lib/agent/computer.ts'
-import { cutText } from '../../../lib/cutText.ts'
 import { whenText } from '../../../lib/when.ts'
 import { agentServed, capital } from '../../../lib/hubs/hubs.ts'
 import { callerRows, type CallerRow } from '../hubFacts.ts'
 import { hasPlan, signInsIn, subscriptionName } from '../hubHeld.ts'
 import { tokenTable, type Week } from '../hubTokens.ts'
 import { SEE, needText, type Need } from './needs.ts'
+import { standingIn } from './planFacts.ts'
 import { lastingOf, type Lasting } from './onWeek.ts'
 import type { Shape } from './tableLayout.ts'
+import { ADD, AGAIN, APPROVE, INSTALL, REFUSED, and, shortName } from './words.ts'
+
+export { and, shortName }
 
 type Known = Pick<Computer, 'id' | 'name' | 'os' | 'status' | 'lastSeenAt'>
 
@@ -25,7 +28,7 @@ export type OnTable = {
   name: string
   shape: Shape
   lit: boolean
-  state: 'joined' | 'cut' | 'joining' | 'waits' | 'asks' | 'refused' | 'unable'
+  state: 'joined' | 'cut' | 'joining' | 'waits' | 'asks' | 'refused' | 'offers' | 'unable'
   says: Says | null
   why: string
   act: string | null
@@ -43,12 +46,6 @@ export type Failed = Readonly<Record<string, { text: string; old: boolean }>>
 export type Step = { ok: boolean; name: string; says: string; act: { does: 'use' | 'see' | 'add_computer' | 'add_account'; machine?: string; label: string } | null }
 
 export const SHOWN = 5
-
-const LONGEST = 28
-
-export const shortName = (name: string): string => cutText(name, LONGEST)
-
-export const and = (names: readonly string[]): string => new Intl.ListFormat('en-GB').format(names.map(shortName))
 
 export function shapeOf({ id, os }: Pick<Computer, 'id' | 'os'>, asHub: boolean, batteries: Batteries = {}): Shape {
   const battery = batteries[id]
@@ -83,28 +80,16 @@ export function cutToFit<T extends { id: string }>(list: readonly T[], keep?: st
   return { shown, rest: list.filter(one => !shown.includes(one)) }
 }
 
-export const REFUSED: Record<HubRefusalReason, string> = {
-  other_user: 'Other Tailscale network',
-  tagged: 'Has a tag in Tailscale',
-  subnet_router: 'Passes on another network',
-  not_found: 'Not found in Tailscale',
-  tailscale_off: 'Tailscale is off',
-  other_device: 'Another device in Tailscale',
-  removed_on_hub: 'Removed on the hub',
-  too_old: 'Legan is too old',
-  windows_hub: 'The hub runs Windows',
-}
-
-const APPROVE = 'Approve'
-const AGAIN = 'Try again'
-
 type Standing = Pick<OnTable, 'state' | 'says' | 'why' | 'act' | 'stuck'>
 
-function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined): Standing {
+function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[string] | undefined, { plan, hubName, uses }: { plan: HubPlan | null; hubName: string; uses: readonly HubUse[] }): Standing {
   const caller = hub.callers.find(({ machine }) => machine === computer.id)
   const online = computer.status === 'online'
   const why = row.line
   if (isWindows(computer)) return { state: 'unable', says: { tone: null, text: 'Runs Windows' }, why, act: null }
+  const entry = plan?.computers.find(({ machine }) => machine === computer.id)
+  const inPlan = () => standingIn(entry!, computer, { name: hubName, on: hub.on }, uses)
+  if (entry?.state === 'left_out' && (!caller || caller.refusal)) return inPlan()
   if (caller?.refusal) {
     const { reason } = caller.refusal
     return { state: 'refused', says: { tone: 'error', text: REFUSED[reason] ?? 'Refused' }, why, act: AGAIN }
@@ -114,18 +99,20 @@ function standing(computer: Known, row: CallerRow, hub: Hub, failed: Failed[stri
     return online ? { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why, act: null } : { state: 'waits', says: { tone: 'neutral', text: 'Joins when it’s back' }, why, act: null }
   }
   if (failed) return { state: failed.old ? 'unable' : 'refused', says: { tone: failed.old ? null : 'error', text: failed.old ? REFUSED.too_old : 'Couldn’t connect' }, why: failed.text, act: failed.old ? null : AGAIN }
+  if (entry) return inPlan()
+  if (plan) return { state: 'offers', says: { tone: null, text: 'Left out' }, why: `${computer.name} isn’t part of this setup.`, act: ADD }
   const other = row.line.startsWith('Uses the hub on ')
-  return { state: 'asks', says: other ? { tone: null, text: 'Uses another hub' } : null, why, act: other ? 'Use this hub' : APPROVE }
+  return { state: other ? 'offers' : 'asks', says: other ? { tone: null, text: 'Uses another hub' } : null, why, act: other ? 'Use this hub' : APPROVE }
 }
 
 function withNeed(standing: Standing, need: Need | null | undefined): Standing {
-  if (!need || standing.state === 'unable') return standing
+  if (!need || standing.state === 'unable' || standing.state === 'offers') return standing
   const { tone, label } = need.short
   const said = { says: { tone, text: label }, why: needText(need) }
   return standing.state === 'asks' ? { ...standing, ...said } : { state: standing.state === 'joined' ? 'cut' : standing.state, ...said, act: null, stuck: true }
 }
 
-const ORDER: readonly OnTable['state'][] = ['joined', 'cut', 'joining', 'asks', 'refused', 'waits', 'unable']
+const ORDER: readonly OnTable['state'][] = ['joined', 'cut', 'joining', 'asks', 'refused', 'waits', 'offers', 'unable']
 
 const KINDS: Record<HeldAccount['kind'], string> = { subscription: 'Subscription', key: 'API key', local: 'Local model' }
 
@@ -225,6 +212,8 @@ export type TableAsk = {
   failed?: Failed
   going?: ReadonlySet<string>
   needs?: Readonly<Record<string, Need | null>>
+  plan?: HubPlan | null | undefined
+  uses?: readonly HubUse[]
   now: Date
 }
 
@@ -232,13 +221,14 @@ const NOBODY: ReadonlySet<string> = new Set()
 
 const JOINING: Standing = { state: 'joining', says: { tone: 'pending', text: 'Joining…' }, why: 'Checking both computers with Tailscale.', act: null }
 
-export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, needs = {}, now }: TableAsk): HubTable {
+export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteries = {}, failed = {}, going = NOBODY, needs = {}, plan, uses = [], now }: TableAsk): HubTable {
   const holder = computers.find(({ id }) => id === hub.machine)
   const away = holder?.status !== 'online'
   const own = idsOf(hub)
+  const within = { plan: plan?.hub.machine === hub.machine ? plan : null, hubName: holder?.name ?? 'the hub', uses }
   const others = callerRows(hub, hubs, computers, now).filter(({ machine }) => machine !== hub.machine).map((row): OnTable => {
     const computer = computers.find(({ id }) => id === row.machine)!
-    return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : withNeed(standing(computer, row, hub, failed[row.machine]), needs[row.machine])) }
+    return { id: row.machine, name: row.name, shape: shapeOf(computer, false, batteries), lit: computer.status === 'online', ...(going.has(row.machine) ? JOINING : withNeed(standing(computer, row, hub, failed[row.machine], within), needs[row.machine])) }
   })
   return {
     id: hub.machine,
@@ -251,24 +241,32 @@ export function tableOf({ hub, hubs, computers, held, used = {}, unread, batteri
   }
 }
 
+export function nextOf(computers: readonly OnTable[]): OnTable | undefined {
+  const first = (...states: OnTable['state'][]) => computers.find(({ state }) => states.includes(state))
+  return computers.find(({ state, act }) => state === 'asks' && act !== INSTALL) ?? first('asks') ?? first('refused') ?? (first('joined', 'joining', 'waits') ? undefined : first('offers'))
+}
+
 function bringIn({ computers }: HubTable): Step {
   const name = 'Bring in your other computers'
   const inState = (...states: OnTable['state'][]) => computers.filter(({ state }) => states.includes(state))
-  const [joined, cut, open, coming, refused] = [inState('joined'), inState('cut'), inState('asks'), inState('joining', 'waits'), inState('refused')]
-  if (joined.length + cut.length + open.length + coming.length + refused.length === 0) return {
+  const [joined, cut, open, coming, refused, offers] = [inState('joined'), inState('cut'), inState('asks'), inState('joining', 'waits'), inState('refused'), inState('offers')]
+  if (joined.length + cut.length + open.length + coming.length + refused.length + offers.length === 0) return {
     ok: false, name, act: { does: 'add_computer', label: 'Add computer' },
     says: computers.length ? 'None of your other computers can use a hub yet' : 'Add another computer, and it shows here',
   }
   const lost = !open.length && computers.find(({ stuck }) => stuck)
   if (lost) return { ok: false, name, says: lost.why, act: { does: 'see', machine: lost.id, label: SEE } }
-  const next = open[0] ?? refused[0]
-  const says = open.length ? `${and(open.map(one => one.name))} ${open.length === 1 ? 'needs' : 'need'} your approval`
+  const installs = open.filter(({ act }) => act === INSTALL)
+  const approves = open.filter(({ act }) => act !== INSTALL)
+  const next = nextOf(computers)
+  const needs = (list: readonly OnTable[], what: string) => list.length ? [`${and(list.map(one => one.name))} ${list.length === 1 ? 'needs' : 'need'} ${what}`] : []
+  const says = open.length ? [...needs(approves, 'your approval'), ...needs(installs, 'Tailscale first')].join(', ')
     : refused.length ? refused[0]!.why
       : coming.length ? `${and(coming.map(one => one.name))} ${coming.length === 1 ? 'joins' : 'join'} by ${coming.length === 1 ? 'itself' : 'themselves'} once both computers are awake`
-        : `${and(joined.map(one => one.name))} joined`
+        : joined.length ? `${and(joined.map(one => one.name))} joined` : `${and(offers.map(one => one.name))} can use this hub too`
   return {
     ok: joined.length > 0 && !next && !inState('joining').length, name, says,
-    act: next ? { does: 'use', machine: next.id, label: next.act === APPROVE ? `Approve ${shortName(next.name)}` : `${next.act}: ${shortName(next.name)}` } : null,
+    act: next ? { does: 'use', machine: next.id, label: next.act === APPROVE ? `Approve ${shortName(next.name)}` : next.act === INSTALL ? `${INSTALL} on ${shortName(next.name)}` : `${next.act}: ${shortName(next.name)}` } : null,
   }
 }
 

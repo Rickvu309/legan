@@ -1,7 +1,14 @@
 import { useState } from 'react'
 import { Button, Icon, Input } from '../../../design-system/index.ts'
+import { navigate } from '../../../lib/router.ts'
+import { hubCalls } from '../hubCalls.ts'
+import { useMyComputers, useMyHubUses } from '../mine.ts'
+import { hubPath } from '../moved.ts'
+import { PLAN } from '../tailscaleSignIn.ts'
 import { Dot, MoreComputers, Slab, Sprite, WeekStrip, around, at, px } from './HubThings.tsx'
-import { ChoicesDialog } from './HubMore.tsx'
+import { ChoicesDialog, JoinersDialog } from './HubMore.tsx'
+import { useAsking, useBefore } from './planAsking.ts'
+import { joinersLine, joinersOf, namedIn } from './planFacts.ts'
 import { cutToFit, shortName, type Choice } from './tableFacts.ts'
 import { choiceLayout, type Room, type Spot } from './tableLayout.ts'
 
@@ -23,14 +30,46 @@ function One({ choice, spot, drop, label, chosen, onChoose }: { choice: Choice; 
   )
 }
 
-export function HubChoose({ choices, room, onMake }: { choices: readonly Choice[]; room: Room; onMake: (id: string) => void }) {
-  const [picked, setPicked] = useState<string | null>(null)
+const NOBODY: ReadonlySet<string> = new Set()
+
+function Joiners({ hub, small }: { hub: Choice; small: boolean }) {
+  const computers = useMyComputers()
+  const uses = useMyHubUses()
+  const [out, setOut] = useState(NOBODY)
+  const [open, setOpen] = useState(false)
+  const { before, failed, again } = useBefore(hub.id, computers.map(({ id, status, runnerVersion }) => `${id} ${status} ${runnerVersion}`).join('\n'))
+  const { busy, failed: refused, ask } = useAsking()
+  const name = shortName(hub.name)
+  const joiners = before && joinersOf(before, computers, uses, out)
+  const make = async () => {
+    if (joiners && await ask(() => hubCalls.plan(hub.id, namedIn(joiners)), `Legan couldn’t make ${name} the hub. Try again.`)) navigate(hubPath(hub.id), { replace: true })
+  }
+  const toggle = (id: string) => setOut(all => new Set(all.has(id) ? [...all].filter(one => one !== id) : [...all, id]))
+  const says = joiners && joinersLine(joiners)
+  return (
+    <>
+      <div className="hubt-decide-text">
+        <p role="status" data-good={hub.lasting?.good || undefined} data-plain={!hub.lasting || undefined}><Icon name={hub.lasting?.good ? 'checkCircle' : hub.lasting ? 'alert' : 'computer'} size={16} /><span>{hub.tells}</span></p>
+        <div className="hubt-joiners" aria-busy={(!before && !failed) || undefined}>
+          <p role={failed ? 'alert' : 'status'} data-plain><Icon name="connection" size={16} /><span>{failed ?? says ?? 'Checking your other computers…'}</span></p>
+          {failed ? <Button size="sm" onClick={again}>Try again</Button> : joiners?.length ? <Button size="sm" onClick={() => setOpen(true)}>Choose computers</Button> : null}
+        </div>
+        <p className="hubt-trust">Whoever controls {name} can read every prompt sent through it. {PLAN}</p>
+        {refused && <p role="alert" className="hubt-failed">{refused}</p>}
+      </div>
+      <Button kind="primary" size="lg" data-small={small || undefined} disabledReason={busy ? 'Setting up…' : before ? undefined : failed ? 'Try the check again first.' : 'Checking your other computers…'} onClick={() => { void make() }}>{busy ? 'Setting up…' : `Make ${name} the hub`}</Button>
+      {open && joiners && <JoinersDialog hub={name} joiners={joiners} onToggle={toggle} onClose={() => setOpen(false)} />}
+    </>
+  )
+}
+
+export function HubChoose({ choices, room, first }: { choices: readonly Choice[]; room: Room; first?: string | undefined }) {
+  const [picked, setPicked] = useState<string | null>(first ?? null)
   const [open, setOpen] = useState(false)
   const chosen = choices.find(({ id, able }) => able && id === picked) ?? choices.find(({ able }) => able)
   const { shown, rest } = cutToFit(choices, chosen?.id)
   const layout = choiceLayout(room, [...shown.map(({ shape }) => shape), ...(rest.length ? ['mini' as const] : [])], shown.findIndex(({ id }) => id === chosen?.id))
   const { small, height, spots, drop, label, slab } = layout
-  const good = chosen?.lasting?.good
   return (
     <>
       <fieldset className="hubt-stage" style={{ height: px(height) }}>
@@ -40,8 +79,12 @@ export function HubChoose({ choices, room, onMake }: { choices: readonly Choice[
         {rest.length > 0 && <MoreComputers count={rest.length} spot={spots.at(-1)!} drop={drop} label={label} onOpen={() => setOpen(true)} />}
       </fieldset>
       <div className="hubt-decide" data-small={small || undefined}>
-        <p role="status" data-good={good || undefined} data-plain={(chosen && !chosen.lasting) || undefined}><Icon name={good ? 'checkCircle' : chosen && !chosen.lasting ? 'computer' : 'alert'} size={16} /><span>{chosen?.tells ?? 'None of your computers can be the hub. It has to be a Mac or a Linux computer.'}</span></p>
-        <Button kind="primary" size="lg" disabledReason={chosen ? undefined : 'Add a Mac or a Linux computer first.'} onClick={() => { if (chosen) onMake(chosen.id) }}>{chosen ? `Make ${shortName(chosen.name)} the hub` : 'Make it the hub'}</Button>
+        {chosen ? <Joiners hub={chosen} small={small} /> : (
+          <>
+            <p role="status"><Icon name="alert" size={16} /><span>None of your computers can be the hub. It has to be a Mac or a Linux computer.</span></p>
+            <Button kind="primary" size="lg" disabledReason="Add a Mac or a Linux computer first.">Make it the hub</Button>
+          </>
+        )}
       </div>
       {open && <ChoicesDialog choices={choices} chosen={chosen?.id ?? null} onChoose={id => { setPicked(id); setOpen(false) }} onClose={() => setOpen(false)} />}
     </>

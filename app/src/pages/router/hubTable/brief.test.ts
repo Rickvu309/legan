@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { brief, fitting } from './brief.ts'
 import { SHORT } from './needs.ts'
-import { ACCOUNT_STATES, REFUSED } from './tableFacts.ts'
+import { ACCOUNT_STATES } from './tableFacts.ts'
+import { REFUSED } from './words.ts'
 
 const MOST = 13
 
