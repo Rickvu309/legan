@@ -5,11 +5,12 @@ import type { Env } from '../../platform/index.ts'
 import type { Grant } from '../grants/index.ts'
 import { refusal, type Sent } from './answers.ts'
 import { inputOf } from './call.ts'
-import { createLimits } from './limits.ts'
+import { createLimits, createTurns } from './limits.ts'
 import type { AgentTool, Lane } from './types.ts'
 
 const DOCS = 'https://docs.legan.app'
 const LOOK_EVERY_MS = 1000
+const RESTARTING = 'Legan is restarting. Call again in a minute.'
 const HANDSHAKE_VERSIONS = ['2025-11-25', '2025-06-18']
 
 export const INSTRUCTIONS = `Legan holds a person’s work: issues, projects, documents and, for some, a software Factory. You act for that person, only as far as they chose for this connection.
@@ -44,6 +45,7 @@ const broken = (c: Context<Env>, code: number, message: string) => c.json({ json
 export const door: Lane = (app, { platform, grants, calls }) => {
   const { config: { mcp: { host }, version }, db, shutdown } = platform
   const limit = createLimits(platform)
+  const enter = createTurns()
   const about = `resource_metadata="https://${host}/.well-known/oauth-protected-resource/mcp"`
 
   async function caller(c: Context<Env>): Promise<Grant | Response> {
@@ -76,12 +78,14 @@ export const door: Lane = (app, { platform, grants, calls }) => {
   async function use(grant: Grant, name: string, given: unknown, gone: AbortSignal): Promise<Sent> {
     const seconds = limit(grant)
     if (seconds) return refusal(`Too many calls. Try again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`)
+    const isWrite = calls.list(grant).some(tool => tool.name === name && tool.writes)
+    const leave = await enter({ id: grant.id, person: grant.person, writes: isWrite }, AbortSignal.any([gone, shutdown]))
+    if (!leave) return refusal(shutdown.aborted ? RESTARTING : 'Too many calls are running at once, so this one was not started. Try again in 5 seconds.')
     const { ended, stop } = whileStanding(grant)
     const signal = AbortSignal.any([gone, shutdown, ended])
-    const answer = calls.use(grant, name, given, signal)
-    const isWrite = calls.list(grant).some(tool => tool.name === name && tool.writes)
+    const answer = calls.use(grant, name, given, signal).finally(leave)
     const cut = Promise.withResolvers<Sent>()
-    const end = () => cut.resolve(refusal(ended.aborted ? 'This connection has ended.' : 'Legan is restarting. Call again in a minute.'))
+    const end = () => cut.resolve(refusal(ended.aborted ? 'This connection has ended.' : RESTARTING))
     if (signal.aborted) end()
     signal.addEventListener('abort', end, { once: true })
     try {
