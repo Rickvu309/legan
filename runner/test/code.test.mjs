@@ -323,8 +323,11 @@ test('Tailscale that is off, a proxy that is off and a computer that doesn’t a
   await leavesNothing(desk, () => desk.get(head, { api: nobody }), refused('proxy_unreachable'))
   const elsewhere = { code: { open: async () => ({ proof: 'q'.repeat(43), address: desk.host.reported().address, computer: 'Laptop' }) } }
   await leavesNothing(desk, () => desk.get(head, { api: elsewhere, grant: grantOf('b') }), refused('grant_refused'))
+  const { address } = desk.host.reported()
   proxySwitch(desk.home).turn(false)
-  await leavesNothing(desk, () => desk.get(head, { grant: grantOf('c') }), error => ['proxy_off', 'proxy_unreachable'].includes(error.reason))
+  await desk.host.check()
+  const off = { code: { open: async () => ({ proof: PROOF, address, computer: 'Laptop' }) } }
+  await leavesNothing(desk, () => desk.get(head, { api: off, grant: grantOf('c') }), refused('proxy_unreachable'))
 })
 
 test('turning the proxy off ends a transfer, and only two run at once', async t => {

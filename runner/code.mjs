@@ -20,7 +20,7 @@ const holding = ({ signal, gitMs = GIT_MS }) => ({ env: { ...gitEnv(), GIT_NO_RE
 
 export function failureFrom(error) {
   if (error instanceof ProxyFailure) return error
-  if (error.code === 'ENOSPC' || error.code === 'EDQUOT' || FULL.test(error.message)) return new ProxyFailure('disk_full', 'The disk of this computer is full, so the code of the earlier build couldn’t be kept.', { cause: error })
+  if (error.code === 'ENOSPC' || error.code === 'EDQUOT' || FULL.test(error.message) || FULL.test(error.cause?.message)) return new ProxyFailure('disk_full', 'The disk of this computer is full, so the code of the earlier build couldn’t be kept.', { cause: error })
   return damaged(error)
 }
 
@@ -140,7 +140,7 @@ export async function receiveCommit(repo, commit, base, { temp, limits = LIMITS,
     async write(chunk) {
       got += chunk.length
       if (got > limits.pack) throw tooLarge(`it takes more than ${megabytes(limits.pack)} compressed`, limits)
-      if (!index.stdin.write(chunk)) await Promise.race([once(index.stdin, 'drain'), done])
+      if (!index.stdin.write(chunk)) await Promise.race([once(index.stdin, 'drain').catch(() => done), done])
     },
     async finish() {
       index.stdin.end()

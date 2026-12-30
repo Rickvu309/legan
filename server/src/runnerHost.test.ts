@@ -36,6 +36,8 @@ const SERVED = [
   ['POST', '/api/runner/connections/start', 403],
   ['POST', '/api/runner/connections/redeem', 403],
   ['POST', '/api/runner/connections/answer', 204],
+  ['POST', '/api/runner/code/open', 400],
+  ['POST', '/api/runner/code/redeem', 400],
   ['POST', '/api/runner/grants/open', 400],
   ['POST', '/api/runner/grants/redeem', 400],
   ['POST', '/api/runner/grants/beat', 400],

@@ -1,12 +1,13 @@
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdir, mkdtemp, open, readdir, rm, writeFile } from 'node:fs/promises'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LIMITS, ProxyFailure, plain } from './proxy-wire.mjs'
 import { hiding, redact } from './redact.mjs'
 
-const NOTHING_ELSE = ['-c', 'core.hooksPath=' + devNull, '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', '-c', 'core.quotepath=false', '-c', 'core.excludesFile=' + devNull, '-c', 'core.attributesFile=' + devNull, '-c', 'protocol.allow=never', '-c', 'core.bigFileThreshold=64m']
+const NO_FILE = '/dev/null'
+const NOTHING_ELSE = ['-c', 'core.hooksPath=' + NO_FILE, '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false', '-c', 'core.quotepath=false', '-c', 'core.excludesFile=' + NO_FILE, '-c', 'core.attributesFile=' + NO_FILE, '-c', 'protocol.allow=never', '-c', 'core.bigFileThreshold=64m']
 const GIT_MS = 5 * 60_000
 const AS_SENT = '* -text -ident -filter -working-tree-encoding\n'
 const TREE = /^([0-9a-f]{40}|[0-9a-f]{64})$/
@@ -15,7 +16,7 @@ export const isTree = value => typeof value === 'string' && TREE.test(value)
 
 export function gitEnv() {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.toUpperCase().startsWith('GIT_')))
-  return { ...env, GIT_CONFIG_GLOBAL: devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ALLOC_LIMIT: '256m', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' }
+  return { ...env, GIT_CONFIG_GLOBAL: NO_FILE, GIT_CONFIG_NOSYSTEM: '1', GIT_ATTR_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0', GIT_ALLOC_LIMIT: '256m', GIT_NO_LAZY_FETCH: '1', LC_ALL: 'C' }
 }
 
 export const git = (args, options = {}) => spawn('git', [...NOTHING_ELSE, ...args], { env: gitEnv(), windowsHide: true, ...options })

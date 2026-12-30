@@ -60,6 +60,8 @@
   "POST /api/runner/connections/start": ["computer", "a ticket for a check"],
   "POST /api/runner/connections/redeem": ["computer", "a word for a check"],
   "POST /api/runner/connections/answer": ["computer", "nothing (204)"],
+  "POST /api/runner/code/open": ["computer", "where the computer with the code of a build is"],
+  "POST /api/runner/code/redeem": ["computer", "which commit it may send"],
   "POST /api/runner/grants/open": ["computer", "what a grant allows"],
   "POST /api/runner/grants/redeem": ["computer", "a session of a grant"],
   "POST /api/runner/grants/beat": ["computer", "the state of that session"],
