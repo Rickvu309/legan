@@ -344,6 +344,29 @@ export const FailedThenLeftOut: Story = {
     await waitFor(async () => expect(await others(canvasElement)).toEqual(['StudioConnected', 'LaptopApprove']))
   },
 }
+export const LeavesTheLastOne: Story = {
+  ...table([entry('laptop', 'needs_approval'), entry('studio', 'joined')], FOUR.slice(0, 3), {
+    path: `${ON_DESKTOP}?open=computer:laptop`, hubs: [{ ...HUB, callers: [caller('studio')] }],
+    calls: { plan: async (...named) => {
+      server.asked.push(['plan', ...named])
+      return null
+    } },
+  }),
+  name: 'Leaving out the last open computer counts before its record comes',
+  play: async ({ canvasElement }) => {
+    const laptop = within(await within(canvasElement).findByRole('complementary', { name: 'Laptop' }))
+    await userEvent.click(laptop.getByRole('button', { name: 'Leave out: Laptop' }))
+    await waitFor(async () => expect(await others(canvasElement)).toEqual(['StudioConnected', 'LaptopLeft outAdd']))
+    await expect(mains(canvasElement)).toEqual(['Add AI account'])
+    await expect(laptop.getByRole('group', { name: 'Laptop' })).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    update({ hubPlans: [], hubs: [{ ...HUB, callers: [caller('studio')], leftOut: ['laptop'] }] })
+    await waitFor(async () => expect(await others(canvasElement)).toEqual(['StudioConnected', 'LaptopLeft outAdd']))
+    await expect(server.asked).toEqual([['plan', 'desktop', ['studio'], ['laptop'], getState().hubPlanNews?.ended.at(-1)]])
+    update({ hubs: [{ ...HUB, callers: [caller('studio')] }] })
+    await waitFor(async () => expect(await others(canvasElement)).toEqual(['StudioConnected', 'LaptopApprove']))
+  },
+}
 export const AsksAgain: Story = {
   ...table([entry('laptop', 'needs_approval'), entry('mini', 'joining')], FOUR, { path: `${ON_DESKTOP}?open=computer:laptop` }),
   name: 'Tailscale can’t be read there, so Legan asks again by itself',
@@ -352,6 +375,8 @@ export const AsksAgain: Story = {
     await userEvent.click(laptop.getByRole('button', { name: 'Approve: Laptop' }))
     await expect(await laptop.findByText('Asks again by itself')).toBeVisible()
     await expect(laptop.getByText('Legan can’t read Tailscale on Laptop now, so it asks again by itself.')).toBeVisible()
+    update({ hubPlans: [] })
+    await waitFor(() => expect(laptop.queryByText('Asks again by itself')).toBeNull())
   },
 }
 export const EndedElsewhere: Story = {
@@ -361,8 +386,13 @@ export const EndedElsewhere: Story = {
     await heading(canvasElement, 'Desktop')
     const c = within(canvasElement)
     await userEvent.click(c.getByRole('button', { name: 'Add: Laptop' }))
-    await expect(await c.findByText('The setup was ended somewhere else.')).toBeVisible()
+    await expect(await c.findByText('This setup is over.')).toBeVisible()
     await expect(await others(canvasElement)).toEqual(['StudioApprove', 'LaptopLeft outAdd'])
+    update({ hubPlans: [ownPlan(planOf([entry('studio', 'joining')], { state: 'on' }))] })
+    await waitFor(() => expect(c.queryByText('This setup is over.')).toBeNull())
+    update({ hubPlans: [] })
+    await waitFor(async () => expect(await others(canvasElement)).toContain('StudioApprove'))
+    await expect(c.queryByText('This setup is over.')).toBeNull()
   },
 }
 const KEY: Hub['accounts'] = [{ id: 'deepseek', label: 'DeepSeek', kind: 'key', form: 'anthropic', on: true }]
