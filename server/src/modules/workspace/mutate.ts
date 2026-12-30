@@ -250,7 +250,11 @@ async function lockAccount(q: Queryable, accountId: AccountId) {
 
 const without = (data: unknown, fields: readonly string[]) => (isData(data) ? Object.fromEntries(Object.entries(data).filter(([key]) => !fields.includes(key))) : data)
 
-type Deleted = { issues: Map<string, { data: Data; isPrivate: boolean }>; people: Set<string> }
+type WrittenRecord = { id: string; before: Data | null; after: Data | null }
+
+type WrittenBatch = Map<string, { rule: NonNullable<Policy['written']>; records: Map<string, WrittenRecord> }>
+
+type Deleted = { issues: Map<string, { data: Data; isPrivate: boolean }>; people: Set<string>; written?: WrittenBatch }
 
 function noteDeleted(gone: Deleted['issues'], id: string, before: Data | null, data: Data | null): void {
   const earlier = gone.get(id)
@@ -524,6 +528,17 @@ export async function applyBatch(
       mutationRow,
       duplicates: [],
     }
+    if (origin === 'browser' && policy?.written) {
+      const written = gone.written ??= new Map()
+      let collection = written.get(m.collection)
+      if (!collection) {
+        collection = { rule: policy.written, records: new Map() }
+        written.set(m.collection, collection)
+      }
+      const previousWrite = collection.records.get(m.id)
+      if (previousWrite) previousWrite.after = data
+      else collection.records.set(m.id, { id: m.id, before: current?.deleted ? null : current?.data ?? null, after: data })
+    }
     pendingChanges.push(pending)
     pendingMutations.push(mutationRow)
     inBatch.set(m.mutationId, { kind: 'applied', pending })
@@ -599,6 +614,10 @@ export async function applyMutations(tx: Tx, clock: Clock, rules: ReadonlyMap<st
   const results = await applyInOrder(tx, clock, rules, accountId, origin, mutations, gone, page)
   if (gone.people.size) await takeOut(tx, clock, rules, accountId, [...gone.people])
   if (gone.issues.size) await onDeleted([...gone.issues].map(([id, { isPrivate }]) => ({ id, isPrivate })))
+  if (gone.written) for (const { rule, records } of gone.written.values()) {
+    const live = [...records.values()].flatMap(({ id, before, after }) => after === null ? [] : [{ id, before, after }])
+    if (live.length) await rule(tx, accountId, live)
+  }
   return results
 }
 

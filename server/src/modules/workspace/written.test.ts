@@ -14,12 +14,12 @@ await platform.db.query('create table saved_text (account_id text, id text, data
 const signedIn = identity.start(platform, () => { throw new Error('Unexpected module') })
 const records = workspace.start(platform, <H extends object>() => signedIn as unknown as H)
 
-type Data = Readonly<Record<string, unknown>>
-type Entry = { id: string; before: Data | null; after: Data }
-type Written = (tx: Tx, accountId: AccountId, entries: readonly Entry[]) => Promise<void>
+type Data = Record<string, unknown>
+type Written = NonNullable<Policy['written']>
+type Entries = Parameters<Written>[2]
 
-const observed = new Map<AccountId, { tx: Tx; entries: readonly Entry[] }[]>()
-const policy: Policy & { written: Written } = {
+const observed = new Map<AccountId, { tx: Tx; entries: Entries }[]>()
+const policy: Policy = {
   owner: 'probe',
   reads: 'owner',
   refuses: async (_tx, _accountId, _id, _before, next) => next['refuse'] ? { reason: 'invalid_mutation', text: 'Cannot save.' } : null,
@@ -46,14 +46,14 @@ records.policy('failing', failing)
 
 function account() {
   const id = newId('acct')
-  const calls: { tx: Tx; entries: readonly Entry[] }[] = []
+  const calls: { tx: Tx; entries: Entries }[] = []
   observed.set(id, calls)
   return { id, calls, send: (...changes: Mutation[]) => records.mutate(id, 'browser', changes) }
 }
 
 let counter = 0
 const change = (id: string, op: Mutation['op'], data?: Data, collection = 'notes'): Mutation =>
-  ({ mutationId: `m-${++counter}`, collection, id, op, ...(data && { data }) }) as Mutation
+  ({ mutationId: `m-${++counter}`, collection, id, op, ...(data && { data }) })
 
 test('one call receives each live record with its first before and final after in the write transaction', async () => {
   const { id, calls } = account()
@@ -92,7 +92,7 @@ test('only fresh applied browser writes to the registered collection reach the r
     change('a', 'delete'),
   )).map(result => result.status), ['duplicate', 'refused', 'conflict', 'applied', 'applied'])
   await records.mutate(id, 'server:probe', [{ ...change('server', 'put', {}), mutationId: 'probe:server' }])
-  assert.deepEqual(calls, [])
+  assert.equal(calls.length, 0)
 
   await send(change('a', 'put', { text: 'back' }))
   assert.deepEqual(calls.map(call => call.entries), [[{ id: 'a', before: null, after: { text: 'back' } }]])
@@ -128,15 +128,16 @@ test('each transaction of mutateInParts delivers its own before and after', asyn
   assert.notEqual(calls[0]?.tx, calls[1]?.tx)
 })
 
+async function queries(collection: string) {
+  const { id } = account()
+  const sqls: string[] = []
+  await platform.db.tx(tx => records.mutate(id, 'browser', [change('a', 'put', { text: 'first' }, collection), change('a', 'patch', { text: 'last' }, collection)], {
+    tx: { ...tx, query: (sql, params) => { sqls.push(sql); return tx.query(sql, params) } },
+  }))
+  return sqls
+}
+
 test('browser saves use the same seven workspace queries with and without a written rule', async () => {
-  async function queries(collection: string) {
-    const { id } = account()
-    const sqls: string[] = []
-    await platform.db.tx(tx => records.mutate(id, 'browser', [change('a', 'put', { text: 'first' }, collection), change('a', 'patch', { text: 'last' }, collection)], {
-      tx: { ...tx, query: (sql, params) => { sqls.push(sql); return tx.query(sql, params) } },
-    }))
-    return sqls
-  }
   const plain = await queries('plain')
   assert.deepEqual(plain.map(sql => sql.trim().split(/\s+/).slice(0, 3).join(' ')), [
     'select pg_advisory_xact_lock(hashtextextended(\'workspace:\' ||',
